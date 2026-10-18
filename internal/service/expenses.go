@@ -1,0 +1,135 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type Repository interface {
+	UpsertUser(context.Context, int64, string) error
+	CreateExpense(context.Context, domain.CreateExpense) (domain.Expense, error)
+	GetExpense(context.Context, int64, *int64) (domain.Expense, error)
+	ListExpenses(context.Context, domain.ExpenseFilter) (domain.ExpenseList, error)
+	UpdateExpense(context.Context, int64, *int64, domain.UpdateExpense) (domain.Expense, error)
+	DeleteExpense(context.Context, int64, *int64) (domain.Expense, error)
+	ListUsers(context.Context) ([]domain.User, error)
+}
+
+type Expenses struct {
+	repo     Repository
+	now      func() time.Time
+	location *time.Location
+}
+
+func New(repo Repository, location *time.Location) *Expenses {
+	return &Expenses{repo: repo, location: location, now: time.Now}
+}
+
+func (s *Expenses) UpsertUser(ctx context.Context, id int64, name string) error {
+	if id <= 0 {
+		return fmt.Errorf("%w: требуется ID пользователя", domain.ErrValidation)
+	}
+	return s.repo.UpsertUser(ctx, id, strings.TrimSpace(name))
+}
+
+func (s *Expenses) Create(ctx context.Context, in domain.CreateExpense) (domain.Expense, error) {
+	if in.UserID <= 0 {
+		return domain.Expense{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	if !in.Amount.Valid() {
+		return domain.Expense{}, fmt.Errorf("%w: сумма должна быть больше нуля", domain.ErrValidation)
+	}
+	if !in.Category.Valid() {
+		return domain.Expense{}, fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)
+	}
+	if in.SpentAt.IsZero() {
+		in.SpentAt = s.today()
+	}
+	if !validDate(in.SpentAt) {
+		return domain.Expense{}, fmt.Errorf("%w: дата траты должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	in.SpentAt = dateOnly(in.SpentAt, s.location)
+	return s.repo.CreateExpense(ctx, in)
+}
+
+func (s *Expenses) Get(ctx context.Context, id int64, userID *int64) (domain.Expense, error) {
+	if id <= 0 {
+		return domain.Expense{}, fmt.Errorf("%w: некорректный ID расхода", domain.ErrValidation)
+	}
+	return s.repo.GetExpense(ctx, id, userID)
+}
+
+func (s *Expenses) List(ctx context.Context, f domain.ExpenseFilter) (domain.ExpenseList, error) {
+	if f.Category != nil && !f.Category.Valid() {
+		return domain.ExpenseList{}, fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)
+	}
+	if f.From != nil && !validDate(*f.From) || f.To != nil && !validDate(*f.To) {
+		return domain.ExpenseList{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	if f.From != nil && f.To != nil && f.From.After(*f.To) {
+		return domain.ExpenseList{}, fmt.Errorf("%w: начальная дата не должна быть позже конечной", domain.ErrValidation)
+	}
+	if f.Order != "" && f.Order != "by_date" && f.Order != "by_added" {
+		return domain.ExpenseList{}, fmt.Errorf("%w: недопустимый порядок сортировки", domain.ErrValidation)
+	}
+	if f.Limit < 0 || f.Offset < 0 {
+		return domain.ExpenseList{}, fmt.Errorf("%w: limit и offset не могут быть отрицательными", domain.ErrValidation)
+	}
+	return s.repo.ListExpenses(ctx, f)
+}
+
+func (s *Expenses) Update(ctx context.Context, id int64, userID *int64, in domain.UpdateExpense) (domain.Expense, error) {
+	if id <= 0 {
+		return domain.Expense{}, fmt.Errorf("%w: некорректный ID расхода", domain.ErrValidation)
+	}
+	if in.Amount == nil && in.Category == nil && in.SpentAt == nil && in.Comment == nil {
+		return domain.Expense{}, fmt.Errorf("%w: нужно указать хотя бы одно поле для изменения", domain.ErrValidation)
+	}
+	if in.Amount != nil && !in.Amount.Valid() {
+		return domain.Expense{}, fmt.Errorf("%w: сумма должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.Category != nil && !in.Category.Valid() {
+		return domain.Expense{}, fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)
+	}
+	if in.SpentAt != nil {
+		if !validDate(*in.SpentAt) {
+			return domain.Expense{}, fmt.Errorf("%w: дата траты должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+		}
+		date := dateOnly(*in.SpentAt, s.location)
+		in.SpentAt = &date
+	}
+	return s.repo.UpdateExpense(ctx, id, userID, in)
+}
+
+func (s *Expenses) Delete(ctx context.Context, id int64, userID *int64) (domain.Expense, error) {
+	if id <= 0 {
+		return domain.Expense{}, fmt.Errorf("%w: некорректный ID расхода", domain.ErrValidation)
+	}
+	return s.repo.DeleteExpense(ctx, id, userID)
+}
+
+func (s *Expenses) Users(ctx context.Context) ([]domain.User, error) { return s.repo.ListUsers(ctx) }
+func (s *Expenses) Today() time.Time                                 { return s.today() }
+func (s *Expenses) today() time.Time                                 { return dateOnly(s.now().In(s.location), s.location) }
+
+func (s *Expenses) ParseDate(value string) (time.Time, error) {
+	if len(value) != len("2006-01-02") {
+		return time.Time{}, fmt.Errorf("%w: дата должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	date, err := time.ParseInLocation("2006-01-02", value, s.location)
+	if err != nil || !validDate(date) {
+		return time.Time{}, fmt.Errorf("%w: дата должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	return date, nil
+}
+
+func dateOnly(t time.Time, location *time.Location) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, location)
+}
+func validDate(t time.Time) bool {
+	return t.Year() >= 2000 && t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() == 0
+}

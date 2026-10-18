@@ -1,0 +1,8 @@
+# Project rules
+
+- Never open, search, print, copy, or edit `.env`, `.env.*`, private-key files, credential stores, or their contents. Use `.env.example` for configuration shape. If a task genuinely needs a secret, ask the user to supply it through the appropriate secret-management mechanism rather than reading a workspace file.
+- Keep money as `domain.Money` (integer kopecks); do not introduce floating-point arithmetic.
+- All bot expense reads and mutations must be scoped by `user_id`; tool schemas never accept it.
+- Keep the service layer as the single place for validation and dates.
+- Check every returned error and close database rows.
+- Run `make fmt vet test` after Go changes. Do not add dependencies without a clear need.

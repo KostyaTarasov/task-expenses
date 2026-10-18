@@ -1,0 +1,159 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/KostyaTarasov/task-expenses/internal/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/service"
+)
+
+type scriptedLLM struct {
+	messages []llm.Message
+	mu       sync.Mutex
+	seen     [][]llm.Message
+}
+
+func (f *scriptedLLM) Chat(_ context.Context, m []llm.Message, _ []llm.Tool) (llm.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.seen = append(f.seen, m)
+	out := f.messages[0]
+	f.messages = f.messages[1:]
+	return out, nil
+}
+
+type memoryRepo struct{ entries map[int64]domain.Expense }
+
+func (r *memoryRepo) UpsertUser(context.Context, int64, string) error { return nil }
+func (r *memoryRepo) CreateExpense(_ context.Context, e domain.CreateExpense) (domain.Expense, error) {
+	if r.entries == nil {
+		r.entries = map[int64]domain.Expense{}
+	}
+	out := domain.Expense{ID: int64(len(r.entries) + 1), UserID: e.UserID, Amount: e.Amount, Category: e.Category, SpentAt: e.SpentAt, Comment: e.Comment}
+	r.entries[out.ID] = out
+	return out, nil
+}
+func (r *memoryRepo) GetExpense(_ context.Context, id int64, user *int64) (domain.Expense, error) {
+	e, ok := r.entries[id]
+	if !ok || user != nil && e.UserID != *user {
+		return domain.Expense{}, domain.ErrNotFound
+	}
+	return e, nil
+}
+func (r *memoryRepo) ListExpenses(context.Context, domain.ExpenseFilter) (domain.ExpenseList, error) {
+	return domain.ExpenseList{}, nil
+}
+func (r *memoryRepo) UpdateExpense(_ context.Context, id int64, user *int64, u domain.UpdateExpense) (domain.Expense, error) {
+	e, err := r.GetExpense(context.Background(), id, user)
+	if err != nil {
+		return e, err
+	}
+	if u.Amount != nil {
+		e.Amount = *u.Amount
+	}
+	r.entries[id] = e
+	return e, nil
+}
+func (r *memoryRepo) DeleteExpense(_ context.Context, id int64, user *int64) (domain.Expense, error) {
+	e, err := r.GetExpense(context.Background(), id, user)
+	if err == nil {
+		delete(r.entries, id)
+	}
+	return e, err
+}
+func (r *memoryRepo) ListUsers(context.Context) ([]domain.User, error) { return nil, nil }
+
+func TestToolCycleCreatesExpense(t *testing.T) {
+	repo := &memoryRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"еда","comment":"кофе"}`}}}}, {Role: "assistant", Content: "Записал кофе."}}}
+	a := New(fake, service.New(repo, time.UTC), time.UTC)
+	a.now = func() time.Time { return time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC) }
+	got, err := a.Handle(context.Background(), 7, "кофе 350")
+	if err != nil || got != "Записал кофе." || len(repo.entries) != 1 {
+		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
+	}
+}
+
+func TestTrimHistoryKeepsWholeUserTurns(t *testing.T) {
+	messages := []llm.Message{
+		{Role: "user", Content: "вопрос 1"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call-1"}}},
+		{Role: "tool", ToolCallID: "call-1"},
+		{Role: "assistant", Content: "ответ 1"},
+		{Role: "user", Content: "вопрос 2"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call-2"}}},
+		{Role: "tool", ToolCallID: "call-2"},
+		{Role: "assistant", Content: "ответ 2"},
+		{Role: "user", Content: "вопрос 3"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call-3"}}},
+		{Role: "tool", ToolCallID: "call-3"},
+		{Role: "assistant", Content: "ответ 3"},
+	}
+
+	got := trimHistory(messages, 10)
+	if len(got) != 8 || got[0].Role != "user" || got[0].Content != "вопрос 2" {
+		t.Fatalf("trimmed history = %#v; want the last two complete turns", got)
+	}
+	for i := 0; i < len(got); i++ {
+		if got[i].Role == "tool" {
+			if i == 0 || got[i-1].Role != "assistant" || len(got[i-1].ToolCalls) == 0 {
+				t.Fatalf("tool message at %d has no preceding assistant tool call", i)
+			}
+		}
+	}
+}
+
+func TestTrimHistoryKeepsNewestTurnEvenWhenItExceedsLimit(t *testing.T) {
+	messages := []llm.Message{
+		{Role: "user", Content: "старый вопрос"},
+		{Role: "assistant", Content: "старый ответ"},
+		{Role: "user", Content: "новый вопрос"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call-1"}}},
+		{Role: "tool", ToolCallID: "call-1"},
+		{Role: "assistant", Content: "новый ответ"},
+	}
+
+	got := trimHistory(messages, 2)
+	if len(got) != 4 || got[0].Role != "user" || got[0].Content != "новый вопрос" {
+		t.Fatalf("trimmed history = %#v; want the complete newest turn", got)
+	}
+}
+
+func TestToolSchemasDoNotExposeUserID(t *testing.T) {
+	for _, tool := range tools() {
+		raw, err := json.Marshal(tool.Function.Parameters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), `"user_id"`) {
+			t.Fatalf("%s exposes user_id", tool.Function.Name)
+		}
+	}
+}
+
+func TestValidationErrorReturnsToModel(t *testing.T) {
+	repo := &memoryRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":0,"category":"еда"}`}}}}, {Role: "assistant", Content: "Укажите сумму больше нуля."}}}
+	a := New(fake, service.New(repo, time.UTC), time.UTC)
+	_, err := a.Handle(context.Background(), 1, "кофе 0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.seen) < 2 || !strings.Contains(fake.seen[1][len(fake.seen[1])-1].Content, "error") {
+		t.Fatalf("tool error was not sent to model: %#v", fake.seen)
+	}
+}
+func TestOtherUsersExpenseCannotBeUpdated(t *testing.T) {
+	repo := &memoryRepo{entries: map[int64]domain.Expense{1: {ID: 1, UserID: 2, Amount: 100, Category: domain.Food}}}
+	a := New(&scriptedLLM{}, service.New(repo, time.UTC), time.UTC)
+	result := a.update(context.Background(), 1, `{"id":1,"amount":300}`)
+	if !strings.Contains(result, "error") || repo.entries[1].Amount != 100 {
+		t.Fatalf("cross-user update escaped isolation: %s", result)
+	}
+}

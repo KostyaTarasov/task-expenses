@@ -1,0 +1,94 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	TelegramToken string
+	AllowedIDs    map[int64]struct{}
+	LLMBaseURL    string
+	LLMAPIKey     string
+	LLMModel      string
+	LLMTimeout    time.Duration
+	Temperature   float64
+	DatabaseURL   string
+	HTTPAddr      string
+	Location      *time.Location
+	Currency      string
+	SeedDemo      bool
+}
+
+func Load() (Config, error) {
+	timeout, err := time.ParseDuration(value("LLM_TIMEOUT", "30s"))
+	if err != nil || timeout <= 0 {
+		return Config{}, fmt.Errorf("LLM_TIMEOUT должен быть положительной длительностью")
+	}
+	temperature, err := strconv.ParseFloat(value("LLM_TEMPERATURE", "0"), 64)
+	if err != nil {
+		return Config{}, fmt.Errorf("не удалось разобрать LLM_TEMPERATURE: %w", err)
+	}
+	location, err := time.LoadLocation(value("TZ", "Europe/Moscow"))
+	if err != nil {
+		return Config{}, fmt.Errorf("не удалось загрузить часовой пояс TZ: %w", err)
+	}
+	allowed, err := parseIDs(os.Getenv("ALLOWED_TELEGRAM_IDS"))
+	if err != nil {
+		return Config{}, err
+	}
+	seed, err := strconv.ParseBool(value("SEED_DEMO", "false"))
+	if err != nil {
+		return Config{}, fmt.Errorf("не удалось разобрать SEED_DEMO: %w", err)
+	}
+	return Config{
+		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), AllowedIDs: allowed,
+		LLMBaseURL: strings.TrimRight(value("LLM_BASE_URL", "https://api.openai.com/v1"), "/"),
+		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
+		LLMTimeout: timeout, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
+		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
+		Currency: value("CURRENCY", "RUB"), SeedDemo: seed,
+	}, nil
+}
+
+func (c Config) ValidateDatabase() error {
+	if c.DatabaseURL == "" {
+		return fmt.Errorf("необходимо задать DATABASE_URL")
+	}
+	return nil
+}
+
+func (c Config) ValidateBot() error {
+	if err := c.ValidateDatabase(); err != nil {
+		return err
+	}
+	if c.TelegramToken == "" {
+		return fmt.Errorf("необходимо задать TELEGRAM_BOT_TOKEN")
+	}
+	return nil
+}
+
+func value(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func parseIDs(raw string) (map[int64]struct{}, error) {
+	ids := make(map[int64]struct{})
+	if strings.TrimSpace(raw) == "" {
+		return ids, nil
+	}
+	for _, part := range strings.Split(raw, ",") {
+		id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+		if err != nil || id <= 0 {
+			return nil, fmt.Errorf("ALLOWED_TELEGRAM_IDS содержит некорректный ID %q", part)
+		}
+		ids[id] = struct{}{}
+	}
+	return ids, nil
+}

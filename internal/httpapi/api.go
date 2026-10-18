@@ -1,0 +1,326 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/KostyaTarasov/task-expenses/internal/service"
+)
+
+type API struct {
+	service   *service.Expenses
+	logger    *slog.Logger
+	requestID atomic.Uint64
+}
+
+func New(s *service.Expenses, logger *slog.Logger) http.Handler {
+	a := &API{service: s, logger: logger}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", a.health)
+	mux.HandleFunc("GET /api/meta", a.meta)
+	mux.HandleFunc("GET /api/categories", a.categories)
+	mux.HandleFunc("GET /api/users", a.users)
+	mux.HandleFunc("GET /api/expenses", a.list)
+	mux.HandleFunc("POST /api/expenses", a.create)
+	mux.HandleFunc("GET /api/expenses/{id}", a.get)
+	mux.HandleFunc("PATCH /api/expenses/{id}", a.update)
+	mux.HandleFunc("DELETE /api/expenses/{id}", a.delete)
+	return a.middleware(mux)
+}
+func (a *API) health(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
+
+type metaResponse struct {
+	Today string `json:"today"`
+}
+
+func (a *API) meta(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, metaResponse{Today: a.service.Today().Format("2006-01-02")})
+}
+
+type itemsResponse[T any] struct {
+	Items T `json:"items"`
+}
+
+func (a *API) categories(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, itemsResponse[[]domain.Category]{Items: domain.Categories})
+}
+func (a *API) users(w http.ResponseWriter, r *http.Request) {
+	users, err := a.service.Users(r.Context())
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, itemsResponse[[]domain.User]{Items: users})
+}
+
+type expenseInput struct {
+	UserID   int64            `json:"user_id"`
+	Amount   json.RawMessage  `json:"amount"`
+	Category *domain.Category `json:"category"`
+	SpentAt  *string          `json:"spent_at"`
+	Comment  *string          `json:"comment"`
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return fmt.Errorf("%w: некорректный JSON", domain.ErrValidation)
+	}
+	if err := d.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("%w: некорректный JSON", domain.ErrValidation)
+	}
+	return nil
+}
+func (a *API) create(w http.ResponseWriter, r *http.Request) {
+	var input expenseInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if input.Category == nil {
+		a.error(w, fmt.Errorf("%w: укажите категорию", domain.ErrValidation))
+		return
+	}
+	amount, err := domain.ParseMoneyJSON(input.Amount)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	var spent time.Time
+	if input.SpentAt != nil {
+		spent, err = a.service.ParseDate(*input.SpentAt)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+	}
+	comment := ""
+	if input.Comment != nil {
+		comment = *input.Comment
+	}
+	e, err := a.service.Create(r.Context(), domain.CreateExpense{UserID: input.UserID, Amount: amount, Category: *input.Category, SpentAt: spent, Comment: comment})
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, expenseDTO(e))
+}
+func (a *API) get(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	e, err := a.service.Get(r.Context(), id, nil)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, expenseDTO(e))
+}
+func (a *API) update(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	var input expenseInput
+	if err = decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	var update domain.UpdateExpense
+	if input.Amount != nil {
+		v, err := domain.ParseMoneyJSON(input.Amount)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		update.Amount = &v
+	}
+	update.Category = input.Category
+	update.Comment = input.Comment
+	if input.SpentAt != nil {
+		v, err := a.service.ParseDate(*input.SpentAt)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		update.SpentAt = &v
+	}
+	e, err := a.service.Update(r.Context(), id, nil, update)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, expenseDTO(e))
+}
+func (a *API) delete(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if _, err = a.service.Delete(r.Context(), id, nil); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+func (a *API) list(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := domain.ExpenseFilter{Query: q.Get("query"), Order: q.Get("order")}
+	if raw := q.Get("user_id"); raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || v <= 0 {
+			a.error(w, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation))
+			return
+		}
+		f.UserID = &v
+	}
+	if raw := q.Get("category"); raw != "" {
+		v := domain.Category(raw)
+		f.Category = &v
+	}
+	if raw := q.Get("from"); raw != "" {
+		v, err := a.service.ParseDate(raw)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		f.From = &v
+	}
+	if raw := q.Get("to"); raw != "" {
+		v, err := a.service.ParseDate(raw)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		f.To = &v
+	}
+	if raw := q.Get("limit"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil {
+			a.error(w, fmt.Errorf("%w: некорректный limit", domain.ErrValidation))
+			return
+		}
+		f.Limit = v
+	}
+	if raw := q.Get("offset"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil {
+			a.error(w, fmt.Errorf("%w: некорректный offset", domain.ErrValidation))
+			return
+		}
+		f.Offset = v
+	}
+	result, err := a.service.List(r.Context(), f)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, listDTO(result))
+}
+
+type expenseResponse struct {
+	ID        int64           `json:"id"`
+	UserID    int64           `json:"user_id"`
+	Amount    domain.Money    `json:"amount"`
+	Category  domain.Category `json:"category"`
+	SpentAt   string          `json:"spent_at"`
+	Comment   string          `json:"comment"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+func expenseDTO(e domain.Expense) expenseResponse {
+	return expenseResponse{ID: e.ID, UserID: e.UserID, Amount: e.Amount, Category: e.Category, SpentAt: e.SpentAt.Format("2006-01-02"), Comment: e.Comment, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
+}
+
+type expenseListResponse struct {
+	Items       []expenseResponse `json:"items"`
+	TotalCount  int               `json:"total_count"`
+	TotalAmount domain.Money      `json:"total_amount"`
+}
+
+type apiErrorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type apiErrorResponse struct {
+	Error apiErrorDetail `json:"error"`
+}
+
+func listDTO(list domain.ExpenseList) expenseListResponse {
+	items := make([]expenseResponse, 0, len(list.Items))
+	for _, e := range list.Items {
+		items = append(items, expenseDTO(e))
+	}
+	return expenseListResponse{Items: items, TotalCount: list.TotalCount, TotalAmount: list.TotalAmount}
+}
+func pathID(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		return 0, fmt.Errorf("%w: некорректный ID расхода", domain.ErrValidation)
+	}
+	return id, nil
+}
+func (a *API) error(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	code := "internal"
+	message := "Внутренняя ошибка сервера"
+	if errors.Is(err, domain.ErrValidation) {
+		status = http.StatusBadRequest
+		code = "validation"
+		message = strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
+	} else if errors.Is(err, domain.ErrNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Расход не найден"
+	}
+	a.logger.Error("ошибка обработки запроса", "error", err, "status", status)
+	writeJSON(w, status, apiErrorResponse{Error: apiErrorDetail{Code: code, Message: message}})
+}
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (a *API) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Request-ID")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		id := strconv.FormatUint(a.requestID.Add(1), 10)
+		w.Header().Set("X-Request-ID", id)
+		sw := &statusWriter{ResponseWriter: w, status: 200}
+		start := time.Now()
+		next.ServeHTTP(sw, r)
+		a.logger.Info("HTTP-запрос", "method", r.Method, "path", r.URL.Path, "status", sw.status, "request_id", id, "duration", time.Since(start).String())
+	})
+}
+func (w *statusWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
