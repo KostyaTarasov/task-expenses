@@ -144,7 +144,7 @@ func TestTrimHistoryKeepsNewestTurnEvenWhenItExceedsLimit(t *testing.T) {
 }
 
 func TestToolSchemasDoNotExposeUserID(t *testing.T) {
-	for _, tool := range tools() {
+	for _, tool := range append(tools(), investmentTools()...) {
 		raw, err := json.Marshal(tool.Function.Parameters)
 		if err != nil {
 			t.Fatal(err)
@@ -173,5 +173,43 @@ func TestOtherUsersExpenseCannotBeUpdated(t *testing.T) {
 	result := a.update(context.Background(), 1, `{"id":1,"amount":300}`)
 	if !strings.Contains(result, "error") || repo.entries[1].Amount != 100 {
 		t.Fatalf("cross-user update escaped isolation: %s", result)
+	}
+}
+
+type toolRecordingLLM struct{ tools [][]llm.Tool }
+
+func (f *toolRecordingLLM) Chat(_ context.Context, _ []llm.Message, tools []llm.Tool) (llm.Message, error) {
+	f.tools = append(f.tools, tools)
+	return llm.Message{Role: "assistant", Content: "ok"}, nil
+}
+
+func TestInvestmentToolsAreSentOnlyForInvestmentMessages(t *testing.T) {
+	fake := &toolRecordingLLM{}
+	a := New(fake, service.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(&service.Investments{})
+	for _, text := range []string{"кофе 300", "купил эфира на 580 долларов", "сколько стоит мой BTC?", "открыл вклад 300к под 18%"} {
+		if _, err := a.Handle(context.Background(), 1, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []int{len(tools()), len(tools()) + len(investmentTools()), len(tools()) + len(investmentTools()), len(tools()) + len(investmentTools())}
+	for i, count := range want {
+		if len(fake.tools[i]) != count {
+			t.Fatalf("message %d got %d tools; want %d", i, len(fake.tools[i]), count)
+		}
+	}
+}
+
+func TestInvestmentToolsStayForFollowUps(t *testing.T) {
+	history := []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{Function: llm.Function{Name: "get_portfolio"}}}}}
+	if !aboutInvestments("а сколько их сейчас?", history) {
+		t.Fatal("follow-up lost investment tools")
+	}
+	for _, text := range []string{"такси 500", "Магнит продукты 1200", "яндекс такси 400", "МТС связь 600", "бензин лукойл 3000"} {
+		if aboutInvestments(text, nil) {
+			t.Fatalf("expense message %q got investment tools", text)
+		}
+	}
+	if !aboutInvestments("купил 10 акций Сбера", nil) {
+		t.Fatal("stock purchase lost investment tools")
 	}
 }

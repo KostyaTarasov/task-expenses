@@ -133,7 +133,7 @@ func tools() []llm.Tool {
 			Type: "function",
 			Function: llm.ToolFunction{
 				Name:        "get_balance",
-				Description: "Посчитать доходы, расходы и разницу текущего пользователя за период",
+				Description: "Бюджет текущего пользователя за период: доходы, расходы, сколько отложено, сколько из этого вложено в инвестиции и вклады и сколько осталось деньгами",
 				Parameters: objectSchema(map[string]jsonSchema{
 					"date_from": {Type: "string"},
 					"date_to":   {Type: "string"},

@@ -1,0 +1,320 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"unicode"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/KostyaTarasov/task-expenses/internal/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/service"
+)
+
+const investmentsPrompt = `
+	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD; если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта (если точная дата неизвестна, возьми примерную); такие вклады и активы считаются уже имевшимися.`
+
+// Инвестиционные инструменты отправляются модели только для сообщений про инвестиции:
+// так обычное «кофе 300» не тратит лишние токены и не путает слабую модель.
+var investmentStems = []string{
+	"крипт", "биткоин", "биток", "битк", "эфир", "ethereum", "bitcoin", "солан", "тезер", "тетер", "монет", "токен", "стейблкоин",
+	"акци", "облигац", "бирж", "тикер", "портфел", "инвест", "дивиденд", "котировк", "брокер",
+	// Бренды вроде Сбера, Яндекса, МТС, Магнита и Лукойла сюда не входят: это частые обычные траты.
+	// «купил 10 акций Сбера» распознаётся по слову «акци», а тикер SBER — по списку ниже.
+	"новатэк", "норникел",
+	"вклад", "депозит", "накопительн", "ставк", "процент", "капитал", "всего денег", "сколько у меня всего", "состояни",
+	"начальн", "стартов", "накоплен", "накопил", "на руках", "до начала",
+}
+
+var investmentTickers = map[string]bool{
+	"btc": true, "eth": true, "ton": true, "usdt": true, "usdc": true, "sol": true, "bnb": true, "xrp": true, "doge": true, "trx": true, "ada": true,
+	"sber": true, "sberp": true, "lkoh": true, "gazp": true, "ydex": true, "vtbr": true, "rosn": true, "gmkn": true, "nvtk": true,
+	"mgnt": true, "tatn": true, "plzl": true, "mtss": true, "aflt": true, "moex": true,
+}
+
+func aboutInvestments(text string, history []llm.Message) bool {
+	lower := strings.ToLower(text)
+	for _, stem := range investmentStems {
+		if strings.Contains(lower, stem) {
+			return true
+		}
+	}
+	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if investmentTickers[word] {
+			return true
+		}
+	}
+	// Уточнения вроде «а сколько их сейчас?» продолжают недавний разговор об инвестициях.
+	names := map[string]bool{}
+	for _, tool := range investmentTools() {
+		names[tool.Function.Name] = true
+	}
+	for _, message := range history {
+		for _, call := range message.ToolCalls {
+			if names[call.Function.Name] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// WithInvestments включает инструменты для крипты, акций и вкладов.
+func (a *Agent) WithInvestments(investments *service.Investments) *Agent {
+	a.investments = investments
+	return a
+}
+
+func investmentTools() []llm.Tool {
+	function := func(name, description string, parameters jsonSchema) llm.Tool {
+		return llm.Tool{Type: "function", Function: llm.ToolFunction{Name: name, Description: description, Parameters: parameters}}
+	}
+	assetTypes := []string{string(domain.CryptoAsset), string(domain.StockAsset)}
+	currencies := []string{string(domain.RUB), string(domain.USD)}
+	payouts := []string{string(domain.PayoutMonthly), string(domain.PayoutQuarterly), string(domain.PayoutYearly), string(domain.PayoutAtEnd)}
+	return []llm.Tool{
+		function("add_holding", "Записать покупку криптовалюты или акции", objectSchema(map[string]jsonSchema{
+			"asset_type":    {Type: "string", Enum: assetTypes},
+			"ticker":        {Type: "string", Description: "Тикер латиницей: ETH, BTC, SBER, LKOH"},
+			"cost":          {Type: "number", Description: "Сколько заплачено всего"},
+			"cost_currency": {Type: "string", Enum: currencies, Description: "Валюта оплаты, по умолчанию RUB"},
+			"quantity":      {Type: "number", Description: "Количество монет или акций, если известно"},
+			"bought_at":     {Type: "string", Description: "YYYY-MM-DD"},
+			"comment":       {Type: "string"},
+		}, "asset_type", "ticker", "cost")),
+		function("get_portfolio", "Портфель текущего пользователя с актуальными ценами, стоимостью и прибылью; lots содержат id покупок", objectSchema(map[string]jsonSchema{})),
+		function("get_net_worth", "Весь капитал текущего пользователя на сегодня: свободные деньги (доходы минус расходы минус вложения), крипта и акции по текущим ценам, вклады с процентами", objectSchema(map[string]jsonSchema{})),
+		function("set_opening_balance", "Записать стартовые деньги на руках (карты, наличные) к началу учёта — то, что накоплено раньше и не является доходом этого месяца", objectSchema(map[string]jsonSchema{
+			"amount":     {Type: "number", Description: "Сумма в рублях без учёта вкладов и инвестиций"},
+			"started_at": {Type: "string", Description: "Дата начала учёта YYYY-MM-DD, по умолчанию сегодня"},
+		}, "amount")),
+		function("update_holding", "Изменить покупку актива текущего пользователя", objectSchema(map[string]jsonSchema{
+			"id":        {Type: "integer"},
+			"quantity":  {Type: "number"},
+			"cost":      {Type: "number"},
+			"bought_at": {Type: "string"},
+			"comment":   {Type: "string"},
+		}, "id")),
+		function("delete_holding", "Удалить покупку актива текущего пользователя", objectSchema(map[string]jsonSchema{
+			"id": {Type: "integer"},
+		}, "id")),
+		function("add_deposit", "Открыть вклад", objectSchema(map[string]jsonSchema{
+			"amount":         {Type: "number", Description: "Сумма вклада в рублях"},
+			"rate":           {Type: "number", Description: "Годовая ставка в процентах, например 16.5"},
+			"payout":         {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
+			"capitalization": {Type: "boolean", Description: "Проценты прибавляются к вкладу"},
+			"term_months":    {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
+			"opened_at":      {Type: "string", Description: "YYYY-MM-DD"},
+			"bank":           {Type: "string"},
+			"comment":        {Type: "string"},
+		}, "amount", "rate")),
+		function("list_deposits", "Вклады текущего пользователя с начисленными процентами", objectSchema(map[string]jsonSchema{})),
+		function("delete_deposit", "Удалить (закрыть) вклад текущего пользователя", objectSchema(map[string]jsonSchema{
+			"id": {Type: "integer"},
+		}, "id")),
+	}
+}
+
+func (a *Agent) executeInvestment(ctx context.Context, userID int64, call llm.ToolCall) (string, bool) {
+	if a.investments == nil {
+		return "", false
+	}
+	raw := call.Function.Arguments
+	switch call.Function.Name {
+	case "add_holding":
+		return a.addHolding(ctx, userID, raw), true
+	case "get_portfolio":
+		portfolio, err := a.investments.Portfolio(ctx, &userID)
+		if err != nil {
+			return toolError(err), true
+		}
+		return encoded(portfolio), true
+	case "get_net_worth":
+		summary, err := a.expenses.Summary(ctx, domain.SummaryFilter{UserID: &userID})
+		if err != nil {
+			return toolError(err), true
+		}
+		worth, err := a.investments.NetWorth(ctx, &userID, summary)
+		if err != nil {
+			return toolError(err), true
+		}
+		return encoded(worth), true
+	case "set_opening_balance":
+		var in struct {
+			Amount    json.RawMessage `json:"amount"`
+			StartedAt *string         `json:"started_at"`
+		}
+		if err := json.Unmarshal([]byte(raw), &in); err != nil {
+			return toolError(err), true
+		}
+		cash := domain.Money(0)
+		if string(in.Amount) != "0" {
+			value, err := domain.ParseMoneyJSON(in.Amount)
+			if err != nil {
+				return toolError(err), true
+			}
+			cash = value
+		}
+		date, err := parseToolDate(in.StartedAt, a.expenses)
+		if err != nil {
+			return toolError(err), true
+		}
+		opening, err := a.investments.SetOpening(ctx, domain.Opening{UserID: userID, Cash: cash, StartedAt: date})
+		if err != nil {
+			return toolError(err), true
+		}
+		return encoded(opening), true
+	case "update_holding":
+		return a.updateHolding(ctx, userID, raw), true
+	case "delete_holding":
+		var in struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(raw), &in); err != nil {
+			return toolError(err), true
+		}
+		holding, err := a.investments.DeleteHolding(ctx, in.ID, &userID)
+		if err != nil {
+			return toolError(err), true
+		}
+		return encoded(map[string]any{"deleted": true, "holding": holding}), true
+	case "add_deposit":
+		return a.addDeposit(ctx, userID, raw), true
+	case "list_deposits":
+		deposits, err := a.investments.ListDeposits(ctx, &userID)
+		if err != nil {
+			return toolError(err), true
+		}
+		return encoded(map[string]any{"items": deposits}), true
+	case "delete_deposit":
+		var in struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(raw), &in); err != nil {
+			return toolError(err), true
+		}
+		deposit, err := a.investments.DeleteDeposit(ctx, in.ID, &userID)
+		if err != nil {
+			return toolError(err), true
+		}
+		return encoded(map[string]any{"deleted": true, "deposit": deposit}), true
+	}
+	return "", false
+}
+
+type addHoldingArgs struct {
+	AssetType    domain.AssetType `json:"asset_type"`
+	Ticker       string           `json:"ticker"`
+	Cost         json.RawMessage  `json:"cost"`
+	CostCurrency domain.Currency  `json:"cost_currency"`
+	Quantity     json.RawMessage  `json:"quantity"`
+	BoughtAt     *string          `json:"bought_at"`
+	Comment      string           `json:"comment"`
+}
+
+func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string {
+	var in addHoldingArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	cost, err := domain.ParseMoneyJSON(in.Cost)
+	if err != nil {
+		return toolError(err)
+	}
+	var quantity domain.Quantity
+	if len(in.Quantity) > 0 && string(in.Quantity) != "null" {
+		if quantity, err = domain.ParseQuantityJSON(in.Quantity); err != nil {
+			return toolError(err)
+		}
+	}
+	date, err := parseToolDate(in.BoughtAt, a.expenses)
+	if err != nil {
+		return toolError(err)
+	}
+	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment})
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(holding)
+}
+
+type updateHoldingArgs struct {
+	ID       int64           `json:"id"`
+	Quantity json.RawMessage `json:"quantity"`
+	Cost     json.RawMessage `json:"cost"`
+	BoughtAt *string         `json:"bought_at"`
+	Comment  *string         `json:"comment"`
+}
+
+func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) string {
+	var in updateHoldingArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	var update domain.UpdateHolding
+	if in.Quantity != nil {
+		value, err := domain.ParseQuantityJSON(in.Quantity)
+		if err != nil {
+			return toolError(err)
+		}
+		update.Quantity = &value
+	}
+	if in.Cost != nil {
+		value, err := domain.ParseMoneyJSON(in.Cost)
+		if err != nil {
+			return toolError(err)
+		}
+		update.Cost = &value
+	}
+	if in.BoughtAt != nil {
+		value, err := parseToolDate(in.BoughtAt, a.expenses)
+		if err != nil {
+			return toolError(err)
+		}
+		update.BoughtAt = &value
+	}
+	update.Comment = in.Comment
+	holding, err := a.investments.UpdateHolding(ctx, in.ID, &userID, update)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(holding)
+}
+
+type addDepositArgs struct {
+	Amount         json.RawMessage `json:"amount"`
+	Rate           json.RawMessage `json:"rate"`
+	Payout         domain.Payout   `json:"payout"`
+	Capitalization bool            `json:"capitalization"`
+	TermMonths     *int            `json:"term_months"`
+	OpenedAt       *string         `json:"opened_at"`
+	Bank           string          `json:"bank"`
+	Comment        string          `json:"comment"`
+}
+
+func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string {
+	var in addDepositArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	amount, err := domain.ParseMoneyJSON(in.Amount)
+	if err != nil {
+		return toolError(err)
+	}
+	rate, err := domain.ParseRateJSON(in.Rate)
+	if err != nil {
+		return toolError(err)
+	}
+	date, err := parseToolDate(in.OpenedAt, a.expenses)
+	if err != nil {
+		return toolError(err)
+	}
+	if in.TermMonths != nil && *in.TermMonths == 0 {
+		in.TermMonths = nil
+	}
+	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment})
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(deposit)
+}

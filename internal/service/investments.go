@@ -1,0 +1,506 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type InvestmentRepository interface {
+	CreateHolding(context.Context, domain.CreateHolding) (domain.Holding, error)
+	ListHoldings(context.Context, *int64) ([]domain.Holding, error)
+	UpdateHolding(context.Context, int64, *int64, domain.UpdateHolding) (domain.Holding, error)
+	DeleteHolding(context.Context, int64, *int64) (domain.Holding, error)
+	StaleAssets(context.Context, time.Time) ([]domain.Asset, error)
+	ListPrices(context.Context, []domain.Asset) ([]domain.AssetPrice, error)
+	UpsertPrices(context.Context, []domain.AssetPrice) error
+	CreateDeposit(context.Context, domain.CreateDeposit) (domain.Deposit, error)
+	ListDeposits(context.Context, *int64) ([]domain.Deposit, error)
+	DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error)
+	ListOpenings(context.Context, *int64) ([]domain.Opening, error)
+	SetOpening(context.Context, domain.Opening) (domain.Opening, error)
+}
+
+type Quotes interface {
+	Fetch(context.Context, []domain.Asset) ([]domain.AssetPrice, error)
+}
+
+// Investments хранит крипту, акции и вклады. Котировки общие для всех пользователей: при чтении
+// портфеля устаревшие цены всех активов обновляются одним запросом на провайдера, не чаще priceTTL.
+type Investments struct {
+	repo     InvestmentRepository
+	quotes   Quotes
+	priceTTL time.Duration
+	now      func() time.Time
+	location *time.Location
+
+	refreshMu   sync.Mutex
+	lastAttempt time.Time
+}
+
+const minRefreshInterval = time.Minute
+
+var tickerPattern = regexp.MustCompile(`^[A-Z0-9]{1,15}$`)
+
+func NewInvestments(repo InvestmentRepository, quotes Quotes, priceTTL time.Duration, location *time.Location) *Investments {
+	return &Investments{repo: repo, quotes: quotes, priceTTL: priceTTL, now: time.Now, location: location}
+}
+
+func (s *Investments) today() time.Time { return dateOnly(s.now().In(s.location), s.location) }
+
+func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding) (domain.Holding, error) {
+	if in.UserID <= 0 {
+		return domain.Holding{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	if !in.AssetType.Valid() {
+		return domain.Holding{}, fmt.Errorf("%w: тип актива должен быть crypto или stock", domain.ErrValidation)
+	}
+	in.Ticker = strings.ToUpper(strings.TrimSpace(in.Ticker))
+	if !tickerPattern.MatchString(in.Ticker) {
+		return domain.Holding{}, fmt.Errorf("%w: некорректный тикер", domain.ErrValidation)
+	}
+	if in.CostCurrency == "" {
+		in.CostCurrency = domain.RUB
+	}
+	if !in.CostCurrency.Valid() {
+		return domain.Holding{}, fmt.Errorf("%w: валюта покупки должна быть RUB или USD", domain.ErrValidation)
+	}
+	if in.AssetType == domain.StockAsset && in.CostCurrency != domain.RUB {
+		return domain.Holding{}, fmt.Errorf("%w: акции Мосбиржи покупаются в рублях", domain.ErrValidation)
+	}
+	if !in.Cost.Valid() {
+		return domain.Holding{}, fmt.Errorf("%w: сумма покупки должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.Quantity < 0 {
+		return domain.Holding{}, fmt.Errorf("%w: количество должно быть больше нуля", domain.ErrValidation)
+	}
+	if in.BoughtAt.IsZero() {
+		in.BoughtAt = s.today()
+	}
+	if !validDate(in.BoughtAt) {
+		return domain.Holding{}, fmt.Errorf("%w: дата покупки должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	in.BoughtAt = dateOnly(in.BoughtAt, s.location)
+	if in.BoughtAt.After(s.today()) {
+		return domain.Holding{}, fmt.Errorf("%w: дата покупки не может быть в будущем", domain.ErrValidation)
+	}
+	price, err := s.currentPrice(ctx, domain.Asset{Type: in.AssetType, Ticker: in.Ticker}, in.CostCurrency)
+	if err != nil {
+		return domain.Holding{}, err
+	}
+	if in.Quantity == 0 {
+		if !in.BoughtAt.Equal(s.today()) {
+			return domain.Holding{}, fmt.Errorf("%w: для прошлой покупки укажите количество", domain.ErrValidation)
+		}
+		in.Quantity = domain.QuantityFor(in.Cost, price)
+		if in.Quantity <= 0 {
+			return domain.Holding{}, fmt.Errorf("%w: не удалось вычислить количество, укажите его явно", domain.ErrValidation)
+		}
+	}
+	return s.repo.CreateHolding(ctx, in)
+}
+
+// currentPrice проверяет, что тикер существует, и заодно кладёт его цену в общий кэш.
+func (s *Investments) currentPrice(ctx context.Context, asset domain.Asset, currency domain.Currency) (domain.Price, error) {
+	cached, err := s.repo.ListPrices(ctx, []domain.Asset{asset})
+	if err != nil {
+		return 0, err
+	}
+	for _, price := range cached {
+		if price.Currency == currency && s.now().Sub(price.UpdatedAt) < s.priceTTL {
+			return price.Price, nil
+		}
+	}
+	if s.quotes == nil {
+		return 0, fmt.Errorf("%w: котировки недоступны", domain.ErrValidation)
+	}
+	fetched, fetchErr := s.quotes.Fetch(ctx, []domain.Asset{asset})
+	if len(fetched) > 0 {
+		if err := s.repo.UpsertPrices(ctx, fetched); err != nil {
+			return 0, err
+		}
+	}
+	for _, price := range fetched {
+		if price.Currency == currency {
+			return price.Price, nil
+		}
+	}
+	if fetchErr != nil {
+		return 0, fmt.Errorf("%w: не удалось получить котировку %s, попробуйте позже", domain.ErrValidation, asset.Ticker)
+	}
+	where := "на CoinGecko"
+	if asset.Type == domain.StockAsset {
+		where = "на Мосбирже (режим TQBR)"
+	}
+	return 0, fmt.Errorf("%w: тикер %s не найден %s", domain.ErrValidation, asset.Ticker, where)
+}
+
+func (s *Investments) UpdateHolding(ctx context.Context, id int64, userID *int64, in domain.UpdateHolding) (domain.Holding, error) {
+	if id <= 0 {
+		return domain.Holding{}, fmt.Errorf("%w: некорректный ID актива", domain.ErrValidation)
+	}
+	if in.Quantity == nil && in.Cost == nil && in.BoughtAt == nil && in.Comment == nil {
+		return domain.Holding{}, fmt.Errorf("%w: нужно указать хотя бы одно поле для изменения", domain.ErrValidation)
+	}
+	if in.Quantity != nil && *in.Quantity <= 0 {
+		return domain.Holding{}, fmt.Errorf("%w: количество должно быть больше нуля", domain.ErrValidation)
+	}
+	if in.Cost != nil && !in.Cost.Valid() {
+		return domain.Holding{}, fmt.Errorf("%w: сумма покупки должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.BoughtAt != nil {
+		if !validDate(*in.BoughtAt) {
+			return domain.Holding{}, fmt.Errorf("%w: дата покупки должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+		}
+		date := dateOnly(*in.BoughtAt, s.location)
+		in.BoughtAt = &date
+	}
+	return s.repo.UpdateHolding(ctx, id, userID, in)
+}
+
+func (s *Investments) DeleteHolding(ctx context.Context, id int64, userID *int64) (domain.Holding, error) {
+	if id <= 0 {
+		return domain.Holding{}, fmt.Errorf("%w: некорректный ID актива", domain.ErrValidation)
+	}
+	return s.repo.DeleteHolding(ctx, id, userID)
+}
+
+// Portfolio собирает позиции; userID == nil — все пользователи (веб-панель).
+func (s *Investments) Portfolio(ctx context.Context, userID *int64) (domain.Portfolio, error) {
+	return s.portfolio(ctx, userID, true)
+}
+
+// portfolio без refresh использует только сохранённые цены и не ходит во внешние API.
+func (s *Investments) portfolio(ctx context.Context, userID *int64, refresh bool) (domain.Portfolio, error) {
+	if userID != nil && *userID <= 0 {
+		return domain.Portfolio{}, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
+	}
+	holdings, err := s.repo.ListHoldings(ctx, userID)
+	if err != nil {
+		return domain.Portfolio{}, err
+	}
+	portfolio := domain.Portfolio{Positions: []domain.Position{}}
+	if len(holdings) == 0 {
+		return portfolio, nil
+	}
+	if refresh {
+		if err := s.refreshPrices(ctx); err != nil {
+			portfolio.Warning = "Не удалось обновить часть котировок, показаны последние сохранённые цены"
+		}
+	}
+	assets := []domain.Asset{}
+	seen := map[domain.Asset]bool{}
+	for _, holding := range holdings {
+		asset := domain.Asset{Type: holding.AssetType, Ticker: holding.Ticker}
+		if !seen[asset] {
+			seen[asset] = true
+			assets = append(assets, asset)
+		}
+	}
+	prices, err := s.repo.ListPrices(ctx, assets)
+	if err != nil {
+		return domain.Portfolio{}, err
+	}
+	type priceKey struct {
+		asset    domain.Asset
+		currency domain.Currency
+	}
+	priceBy := map[priceKey]domain.AssetPrice{}
+	for _, price := range prices {
+		priceBy[priceKey{price.Asset, price.Currency}] = price
+	}
+	type positionKey struct {
+		userID   int64
+		asset    domain.Asset
+		currency domain.Currency
+	}
+	index := map[positionKey]int{}
+	for _, holding := range holdings {
+		key := positionKey{holding.UserID, domain.Asset{Type: holding.AssetType, Ticker: holding.Ticker}, holding.CostCurrency}
+		i, ok := index[key]
+		if !ok {
+			i = len(portfolio.Positions)
+			index[key] = i
+			portfolio.Positions = append(portfolio.Positions, domain.Position{UserID: holding.UserID, AssetType: holding.AssetType, Ticker: holding.Ticker, CostCurrency: holding.CostCurrency})
+		}
+		position := &portfolio.Positions[i]
+		position.Quantity += holding.Quantity
+		position.Cost += holding.Cost
+		position.Lots = append(position.Lots, holding)
+	}
+	for i := range portfolio.Positions {
+		position := &portfolio.Positions[i]
+		asset := domain.Asset{Type: position.AssetType, Ticker: position.Ticker}
+		if price, ok := priceBy[priceKey{asset, position.CostCurrency}]; ok {
+			value := domain.Value(position.Quantity, price.Price)
+			profit := value - position.Cost
+			updated := price.UpdatedAt
+			position.Price, position.Value, position.Profit, position.PriceUpdatedAt = &price.Price, &value, &profit, &updated
+		}
+		if price, ok := priceBy[priceKey{asset, domain.RUB}]; ok {
+			value := domain.Value(position.Quantity, price.Price)
+			position.PriceRUB, position.ValueRUB = &price.Price, &value
+			portfolio.TotalValueRUB += value
+		}
+		position.CostRUB = costRUB(*position, position.Cost)
+	}
+	sort.SliceStable(portfolio.Positions, func(a, b int) bool {
+		left, right := portfolio.Positions[a], portfolio.Positions[b]
+		if left.UserID != right.UserID {
+			return left.UserID < right.UserID
+		}
+		if left.AssetType != right.AssetType {
+			return left.AssetType < right.AssetType
+		}
+		return left.Ticker < right.Ticker
+	})
+	return portfolio, nil
+}
+
+// refreshPrices обновляет разом все устаревшие котировки всех пользователей. Мьютекс не даёт
+// параллельным запросам дублировать обращения к API, а minRefreshInterval защищает от повторов
+// при недоступном провайдере или несуществующем тикере.
+func (s *Investments) refreshPrices(ctx context.Context) error {
+	if s.quotes == nil {
+		return nil
+	}
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	now := s.now()
+	if now.Sub(s.lastAttempt) < minRefreshInterval {
+		return nil
+	}
+	stale, err := s.repo.StaleAssets(ctx, now.Add(-s.priceTTL))
+	if err != nil || len(stale) == 0 {
+		return err
+	}
+	s.lastAttempt = now
+	fetched, fetchErr := s.quotes.Fetch(ctx, stale)
+	if len(fetched) > 0 {
+		if err := s.repo.UpsertPrices(ctx, fetched); err != nil {
+			return errors.Join(fetchErr, err)
+		}
+	}
+	return fetchErr
+}
+
+func (s *Investments) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (domain.DepositView, error) {
+	if in.UserID <= 0 {
+		return domain.DepositView{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	if !in.Principal.Valid() {
+		return domain.DepositView{}, fmt.Errorf("%w: сумма вклада должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.RateBP <= 0 || in.RateBP > 100000 {
+		return domain.DepositView{}, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", domain.ErrValidation)
+	}
+	if in.Payout == "" {
+		in.Payout = domain.PayoutMonthly
+	}
+	if !in.Payout.Valid() {
+		return domain.DepositView{}, fmt.Errorf("%w: период выплат: monthly, quarterly, yearly или end", domain.ErrValidation)
+	}
+	if in.TermMonths != nil && (*in.TermMonths < 1 || *in.TermMonths > 120) {
+		return domain.DepositView{}, fmt.Errorf("%w: срок вклада должен быть от 1 до 120 месяцев", domain.ErrValidation)
+	}
+	if in.Payout == domain.PayoutAtEnd && in.TermMonths == nil {
+		return domain.DepositView{}, fmt.Errorf("%w: для выплаты в конце срока укажите срок в месяцах", domain.ErrValidation)
+	}
+	if in.OpenedAt.IsZero() {
+		in.OpenedAt = s.today()
+	}
+	if !validDate(in.OpenedAt) {
+		return domain.DepositView{}, fmt.Errorf("%w: дата открытия должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	in.OpenedAt = dateOnly(in.OpenedAt, s.location)
+	in.Bank = strings.TrimSpace(in.Bank)
+	deposit, err := s.repo.CreateDeposit(ctx, in)
+	if err != nil {
+		return domain.DepositView{}, err
+	}
+	return domain.DepositView{Deposit: deposit, State: deposit.StateAt(s.today())}, nil
+}
+
+func (s *Investments) ListDeposits(ctx context.Context, userID *int64) ([]domain.DepositView, error) {
+	if userID != nil && *userID <= 0 {
+		return nil, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
+	}
+	deposits, err := s.repo.ListDeposits(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	today := s.today()
+	views := make([]domain.DepositView, 0, len(deposits))
+	for _, deposit := range deposits {
+		views = append(views, domain.DepositView{Deposit: deposit, State: deposit.StateAt(today)})
+	}
+	return views, nil
+}
+
+func (s *Investments) DeleteDeposit(ctx context.Context, id int64, userID *int64) (domain.Deposit, error) {
+	if id <= 0 {
+		return domain.Deposit{}, fmt.Errorf("%w: некорректный ID вклада", domain.ErrValidation)
+	}
+	return s.repo.DeleteDeposit(ctx, id, userID)
+}
+
+// NetWorth считает капитал: summary — доходы и расходы за всё время для того же пользователя.
+func (s *Investments) NetWorth(ctx context.Context, userID *int64, summary domain.Summary) (domain.NetWorth, error) {
+	portfolio, err := s.Portfolio(ctx, userID)
+	if err != nil {
+		return domain.NetWorth{}, err
+	}
+	deposits, err := s.ListDeposits(ctx, userID)
+	if err != nil {
+		return domain.NetWorth{}, err
+	}
+	openings, err := s.openings(ctx, userID)
+	if err != nil {
+		return domain.NetWorth{}, err
+	}
+	worth := domain.NetWorth{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, Warning: portfolio.Warning}
+	for _, opening := range openings {
+		worth.OpeningCash += opening.Cash
+	}
+	for _, position := range portfolio.Positions {
+		if position.ValueRUB == nil {
+			worth.Warning = "Для части активов нет котировок, они не учтены в итоге"
+			continue
+		}
+		worth.AssetsValue += *position.ValueRUB
+		for _, lot := range position.Lots {
+			if openings[lot.UserID].Before(lot.BoughtAt) {
+				continue
+			}
+			if cost := costRUB(position, lot.Cost); cost != nil {
+				worth.InvestedInAssets += *cost
+			}
+		}
+	}
+	today := s.today()
+	for _, deposit := range deposits {
+		worth.DepositsValue += deposit.State.Balance + deposit.State.AccruedInterest
+		opening := openings[deposit.UserID]
+		if opening.Before(deposit.OpenedAt) {
+			// Вклад был до начала учёта: на карту с тех пор пришли только выплаты после старта.
+			worth.DepositPaidOut += deposit.State.PaidInterest - deposit.StateAt(minDate(opening.StartedAt, today)).PaidInterest
+			continue
+		}
+		worth.InvestedInDeposits += deposit.Principal
+		worth.DepositPaidOut += deposit.State.PaidInterest
+	}
+	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositPaidOut
+	worth.Total = worth.FreeCash + worth.AssetsValue + worth.DepositsValue
+	return worth, nil
+}
+
+func minDate(a, b time.Time) time.Time {
+	if a.Format("2006-01-02") < b.Format("2006-01-02") {
+		return a
+	}
+	return b
+}
+
+func (s *Investments) openings(ctx context.Context, userID *int64) (map[int64]domain.Opening, error) {
+	list, err := s.repo.ListOpenings(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	openings := make(map[int64]domain.Opening, len(list))
+	for _, opening := range list {
+		openings[opening.UserID] = opening
+	}
+	return openings, nil
+}
+
+func (s *Investments) Openings(ctx context.Context, userID *int64) ([]domain.Opening, error) {
+	if userID != nil && *userID <= 0 {
+		return nil, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
+	}
+	return s.repo.ListOpenings(ctx, userID)
+}
+
+// SetOpening записывает деньги на руках к началу учёта; без даты началом учёта считается сегодня.
+func (s *Investments) SetOpening(ctx context.Context, in domain.Opening) (domain.Opening, error) {
+	if in.UserID <= 0 {
+		return domain.Opening{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	if in.Cash < 0 {
+		return domain.Opening{}, fmt.Errorf("%w: стартовая сумма не может быть отрицательной", domain.ErrValidation)
+	}
+	if in.StartedAt.IsZero() {
+		in.StartedAt = s.today()
+	}
+	if !validDate(in.StartedAt) {
+		return domain.Opening{}, fmt.Errorf("%w: дата начала учёта должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	in.StartedAt = dateOnly(in.StartedAt, s.location)
+	if in.StartedAt.After(s.today()) {
+		return domain.Opening{}, fmt.Errorf("%w: дата начала учёта не может быть в будущем", domain.ErrValidation)
+	}
+	return s.repo.SetOpening(ctx, in)
+}
+
+// costRUB переводит валютную покупку в рубли по текущему курсу, выведенному из цен самого актива.
+func costRUB(position domain.Position, cost domain.Money) *domain.Money {
+	if position.CostCurrency == domain.RUB {
+		return &cost
+	}
+	if position.Price == nil || position.PriceRUB == nil {
+		return nil
+	}
+	converted := domain.Convert(cost, *position.Price, *position.PriceRUB)
+	return &converted
+}
+
+// Budget считает, куда ушли деньги за период; summary — доходы и расходы за тот же период.
+// Котировки не обновляются: для перевода долларовых покупок хватает сохранённого курса.
+func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.Time, summary domain.Summary) (domain.Budget, error) {
+	if from != nil && !validDate(*from) || to != nil && !validDate(*to) {
+		return domain.Budget{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	inPeriod := func(date time.Time) bool {
+		day := date.Format("2006-01-02")
+		return (from == nil || day >= from.Format("2006-01-02")) && (to == nil || day <= to.Format("2006-01-02"))
+	}
+	portfolio, err := s.portfolio(ctx, userID, false)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	deposits, err := s.repo.ListDeposits(ctx, userID)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	openings, err := s.openings(ctx, userID)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount}
+	for _, position := range portfolio.Positions {
+		for _, lot := range position.Lots {
+			if !inPeriod(lot.BoughtAt) || openings[lot.UserID].Before(lot.BoughtAt) {
+				continue
+			}
+			if cost := costRUB(position, lot.Cost); cost != nil {
+				budget.InvestedInAssets += *cost
+			} else {
+				budget.Warning = "Для части валютных покупок нет курса, они не учтены во вложениях"
+			}
+		}
+	}
+	for _, deposit := range deposits {
+		if inPeriod(deposit.OpenedAt) && !openings[deposit.UserID].Before(deposit.OpenedAt) {
+			budget.InvestedInDeposits += deposit.Principal
+		}
+	}
+	budget.Saved = budget.IncomeAmount - budget.ExpenseAmount
+	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits
+	return budget, nil
+}

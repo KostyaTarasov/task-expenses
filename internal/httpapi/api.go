@@ -17,13 +17,15 @@ import (
 )
 
 type API struct {
-	service   *service.Expenses
-	logger    *slog.Logger
-	requestID atomic.Uint64
+	service     *service.Expenses
+	investments *service.Investments
+	logger      *slog.Logger
+	requestID   atomic.Uint64
 }
 
-func New(s *service.Expenses, logger *slog.Logger) http.Handler {
-	a := &API{service: s, logger: logger}
+// New собирает HTTP API; investments может быть nil, тогда маршруты инвестиций не регистрируются.
+func New(s *service.Expenses, investments *service.Investments, logger *slog.Logger) http.Handler {
+	a := &API{service: s, investments: investments, logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /api/meta", a.meta)
@@ -41,6 +43,16 @@ func New(s *service.Expenses, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/incomes/{id}", a.getIncome)
 	mux.HandleFunc("PATCH /api/incomes/{id}", a.updateIncome)
 	mux.HandleFunc("DELETE /api/incomes/{id}", a.deleteIncome)
+	if investments != nil {
+		mux.HandleFunc("GET /api/portfolio", a.portfolio)
+		mux.HandleFunc("GET /api/net-worth", a.netWorth)
+		mux.HandleFunc("GET /api/budget", a.budget)
+		mux.HandleFunc("GET /api/openings", a.openings)
+		mux.HandleFunc("PUT /api/users/{id}/opening", a.setOpening)
+		mux.HandleFunc("DELETE /api/holdings/{id}", a.deleteHolding)
+		mux.HandleFunc("GET /api/deposits", a.deposits)
+		mux.HandleFunc("DELETE /api/deposits/{id}", a.deleteDeposit)
+	}
 	return a.middleware(mux)
 }
 func (a *API) health(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
@@ -489,6 +501,14 @@ func (a *API) error(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "not_found"
 		message = "Доход не найден"
+	} else if errors.Is(err, domain.ErrHoldingNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Актив не найден"
+	} else if errors.Is(err, domain.ErrDepositNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Вклад не найден"
 	}
 	a.logger.Error("ошибка обработки запроса", "error", err, "status", status)
 	writeJSON(w, status, apiErrorResponse{Error: apiErrorDetail{Code: code, Message: message}})
@@ -507,7 +527,7 @@ type statusWriter struct {
 func (a *API) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Request-ID")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

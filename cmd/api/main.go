@@ -11,6 +11,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	"github.com/KostyaTarasov/task-expenses/internal/httpapi"
+	"github.com/KostyaTarasov/task-expenses/internal/quotes"
 	"github.com/KostyaTarasov/task-expenses/internal/service"
 	"github.com/KostyaTarasov/task-expenses/internal/storage"
 )
@@ -39,7 +40,8 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(service.New(repo, cfg.Location), logger), ReadHeaderTimeout: 5 * time.Second}
+	investments := service.NewInvestments(repo, quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second), cfg.PriceTTL, cfg.Location)
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(service.New(repo, cfg.Location), investments, logger), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		logger.Info("API запущен", "addr", cfg.HTTPAddr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

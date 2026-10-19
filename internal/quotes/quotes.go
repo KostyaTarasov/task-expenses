@@ -1,0 +1,194 @@
+// Package quotes получает котировки из бесплатных API без ключей:
+// крипта — CoinGecko (сразу в USD и RUB), акции — Московская биржа (ISS, режим TQBR).
+// Все тикеры одного типа запрашиваются одним HTTP-запросом.
+package quotes
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+const (
+	DefaultCoinGeckoURL = "https://api.coingecko.com/api/v3"
+	DefaultMOEXURL      = "https://iss.moex.com/iss"
+	batchSize           = 50
+)
+
+type Client struct {
+	coinGeckoURL string
+	moexURL      string
+	client       *http.Client
+}
+
+func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
+	return &Client{
+		coinGeckoURL: strings.TrimRight(coinGeckoURL, "/"),
+		moexURL:      strings.TrimRight(moexURL, "/"),
+		client:       &http.Client{Timeout: timeout},
+	}
+}
+
+// Fetch возвращает найденные цены; отсутствующие тикеры просто не попадают в результат.
+func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
+	var crypto, stocks []string
+	for _, asset := range assets {
+		switch asset.Type {
+		case domain.CryptoAsset:
+			crypto = append(crypto, asset.Ticker)
+		case domain.StockAsset:
+			stocks = append(stocks, asset.Ticker)
+		}
+	}
+	var prices []domain.AssetPrice
+	var errs []error
+	for _, batch := range chunks(crypto) {
+		found, err := c.fetchCrypto(ctx, batch)
+		prices = append(prices, found...)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("CoinGecko: %w", err))
+		}
+	}
+	for _, batch := range chunks(stocks) {
+		found, err := c.fetchStocks(ctx, batch)
+		prices = append(prices, found...)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("MOEX: %w", err))
+		}
+	}
+	return prices, errors.Join(errs...)
+}
+
+func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.AssetPrice, error) {
+	query := url.Values{}
+	query.Set("symbols", strings.ToLower(strings.Join(tickers, ",")))
+	query.Set("vs_currencies", "usd,rub")
+	var body map[string]map[string]json.Number
+	if err := c.get(ctx, c.coinGeckoURL+"/simple/price?"+query.Encode(), &body); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	var prices []domain.AssetPrice
+	for _, ticker := range tickers {
+		quote, ok := body[strings.ToLower(ticker)]
+		if !ok {
+			continue
+		}
+		for key, currency := range map[string]domain.Currency{"usd": domain.USD, "rub": domain.RUB} {
+			raw, ok := quote[key]
+			if !ok {
+				continue
+			}
+			value, err := domain.ParseDecimal(raw.String())
+			if err != nil {
+				return prices, fmt.Errorf("цена %s: %w", ticker, err)
+			}
+			prices = append(prices, domain.AssetPrice{Asset: domain.Asset{Type: domain.CryptoAsset, Ticker: ticker}, Currency: currency, Price: domain.Price(value), UpdatedAt: now})
+		}
+	}
+	return prices, nil
+}
+
+type issTable struct {
+	Columns []string `json:"columns"`
+	Data    [][]any  `json:"data"`
+}
+
+func (t issTable) values(column string) map[string]string {
+	index, secid := -1, -1
+	for i, name := range t.Columns {
+		switch name {
+		case column:
+			index = i
+		case "SECID":
+			secid = i
+		}
+	}
+	result := map[string]string{}
+	if index < 0 || secid < 0 {
+		return result
+	}
+	for _, row := range t.Data {
+		if len(row) <= index || len(row) <= secid {
+			continue
+		}
+		ticker, _ := row[secid].(string)
+		if number, ok := row[index].(json.Number); ok && ticker != "" && number.String() != "0" {
+			result[ticker] = number.String()
+		}
+	}
+	return result
+}
+
+func (c *Client) fetchStocks(ctx context.Context, tickers []string) ([]domain.AssetPrice, error) {
+	query := url.Values{}
+	query.Set("securities", strings.Join(tickers, ","))
+	query.Set("iss.meta", "off")
+	query.Set("iss.only", "securities,marketdata")
+	query.Set("securities.columns", "SECID,PREVPRICE")
+	query.Set("marketdata.columns", "SECID,LAST,LCURRENTPRICE")
+	var body struct {
+		Securities issTable `json:"securities"`
+		Marketdata issTable `json:"marketdata"`
+	}
+	if err := c.get(ctx, c.moexURL+"/engines/stock/markets/shares/boards/TQBR/securities.json?"+query.Encode(), &body); err != nil {
+		return nil, err
+	}
+	// Вне торговой сессии LAST пуст — берём текущую оценку или цену закрытия.
+	sources := []map[string]string{body.Marketdata.values("LAST"), body.Marketdata.values("LCURRENTPRICE"), body.Securities.values("PREVPRICE")}
+	now := time.Now()
+	var prices []domain.AssetPrice
+	for _, ticker := range tickers {
+		for _, source := range sources {
+			raw, ok := source[ticker]
+			if !ok {
+				continue
+			}
+			value, err := domain.ParseDecimal(raw)
+			if err != nil {
+				return prices, fmt.Errorf("цена %s: %w", ticker, err)
+			}
+			prices = append(prices, domain.AssetPrice{Asset: domain.Asset{Type: domain.StockAsset, Ticker: ticker}, Currency: domain.RUB, Price: domain.Price(value), UpdatedAt: now})
+			break
+		}
+	}
+	return prices, nil
+}
+
+func (c *Client) get(ctx context.Context, endpoint string, target any) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Accept", "application/json")
+	response, err := c.client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
+		return fmt.Errorf("HTTP %d", response.StatusCode)
+	}
+	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
+	decoder.UseNumber()
+	return decoder.Decode(target)
+}
+
+func chunks(items []string) [][]string {
+	var result [][]string
+	for len(items) > 0 {
+		n := min(batchSize, len(items))
+		result = append(result, items[:n])
+		items = items[n:]
+	}
+	return result
+}

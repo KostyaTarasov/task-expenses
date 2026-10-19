@@ -1,129 +1,66 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api } from './api'
-import { ExpenseFilters } from './ExpenseFilters'
-import { ExpenseModal } from './ExpenseModal'
-import { ExpenseTable } from './ExpenseTable'
+import { Entries } from './Entries'
+import { Investments } from './Investments'
+import { Overview } from './Overview'
 import { localDateString } from './date'
-import type { Category, Expense, ExpenseList, Filters, User } from './types'
+import type { User } from './types'
 import './style.css'
 
-const perPage = 10
+type Tab = 'overview' | 'expenses' | 'incomes' | 'investments'
+
+const tabs: { id: Tab; title: string }[] = [
+  { id: 'overview', title: 'Обзор' },
+  { id: 'expenses', title: 'Расходы' },
+  { id: 'incomes', title: 'Доходы' },
+  { id: 'investments', title: 'Инвестиции и вклады' },
+]
 
 function App() {
   const [users, setUsers] = useState<User[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
   const [today, setToday] = useState(() => localDateString(new Date()))
-  const [filters, setFilters] = useState<Filters>({ limit: String(perPage), offset: '0' })
-  const [data, setData] = useState<ExpenseList>()
-  const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
-  const [editing, setEditing] = useState<Expense | null>(null)
-  const [modalOpen, setModalOpen] = useState(false)
-
-  const loadExpenses = () => {
-    setLoading(true)
-    setError('')
-    api.expenses(filters)
-      .then(setData)
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoading(false))
-  }
+  const [tab, setTab] = useState<Tab>('overview')
 
   useEffect(() => {
-    Promise.all([api.users(), api.categories(), api.meta()])
-      .then(([userResponse, categoryResponse, metaResponse]) => {
+    Promise.all([api.users(), api.meta()])
+      .then(([userResponse, metaResponse]) => {
         setUsers(userResponse.items)
-        setCategories(categoryResponse.items)
         setToday(metaResponse.today)
       })
       .catch((cause: Error) => setError(cause.message))
+      .finally(() => setLoaded(true))
   }, [])
-
-  useEffect(loadExpenses, [filters])
-
-  const changeFilter = (key: keyof Filters, value: string) => {
-    setFilters(current => ({ ...current, [key]: value, offset: '0' }))
-  }
-
-  const openCreate = () => {
-    setEditing(null)
-    setModalOpen(true)
-  }
-
-  const openEdit = (expense: Expense) => {
-    setEditing(expense)
-    setModalOpen(true)
-  }
-
-  const offset = Number(filters.offset ?? 0)
-  const page = Math.floor(offset / perPage) + 1
-  const pages = Math.max(1, Math.ceil((data?.total_count ?? 0) / perPage))
 
   return (
     <main>
       <header>
         <div>
-          <h1>Семейные расходы</h1>
-          <p>Все траты в одном месте</p>
+          <h1>Семейный бюджет</h1>
+          <p>Расходы, доходы, инвестиции и вклады в одном месте</p>
         </div>
-        <button onClick={openCreate} disabled={!users.length}>Добавить трату</button>
       </header>
 
-      {!users.length && !loading && (
+      <nav className="tabs">
+        {tabs.map(item => (
+          <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>
+            {item.title}
+          </button>
+        ))}
+      </nav>
+
+      {error && <p className="error">{error}</p>}
+      {loaded && !users.length && (
         <p className="notice">Пока нет членов семьи. Отправьте первое сообщение боту или включите SEED_DEMO.</p>
       )}
 
-      <ExpenseFilters
-        users={users}
-        categories={categories}
-        filters={filters}
-        onChange={changeFilter}
-      />
-
-      {error && <p className="error">{error}</p>}
-      {loading ? (
-        <p>Загрузка…</p>
-      ) : !data?.items.length ? (
-        <p className="empty">По этому фильтру трат нет.</p>
-      ) : (
-        <ExpenseTable
-          users={users}
-          data={data}
-          page={page}
-          pages={pages}
-          onEdit={openEdit}
-          onRemove={expense => removeExpense(expense, loadExpenses, setError)}
-          onPageChange={direction => {
-            setFilters(current => ({
-              ...current,
-              offset: String(Math.max(0, offset + direction * perPage)),
-            }))
-          }}
-        />
-      )}
-
-      {modalOpen && (
-        <ExpenseModal
-          users={users}
-          categories={categories}
-          expense={editing}
-          today={today}
-          onClose={() => setModalOpen(false)}
-          onSaved={() => {
-            setModalOpen(false)
-            loadExpenses()
-          }}
-          onError={message => setError(message)}
-        />
-      )}
+      {tab === 'overview' && <Overview users={users} today={today} />}
+      {(tab === 'expenses' || tab === 'incomes') && <Entries key={tab} kind={tab} users={users} today={today} />}
+      {tab === 'investments' && <Investments users={users} />}
     </main>
   )
-}
-
-function removeExpense(expense: Expense, onRemoved: () => void, onError: (message: string) => void) {
-  if (!window.confirm(`Удалить трату «${expense.comment || expense.category}»?`)) return
-  api.removeExpense(expense.id).then(onRemoved).catch((cause: Error) => onError(cause.message))
 }
 
 createRoot(document.getElementById('root')!).render(<App />)

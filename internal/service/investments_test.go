@@ -1,0 +1,266 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type memoryInvestments struct {
+	openings []domain.Opening
+	holdings []domain.Holding
+	deposits []domain.Deposit
+	prices   map[domain.Asset]map[domain.Currency]domain.AssetPrice
+}
+
+func (r *memoryInvestments) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
+	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt}
+	r.holdings = append(r.holdings, h)
+	return h, nil
+}
+func (r *memoryInvestments) ListHoldings(_ context.Context, userID *int64) ([]domain.Holding, error) {
+	out := []domain.Holding{}
+	for _, h := range r.holdings {
+		if userID == nil || h.UserID == *userID {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+func (r *memoryInvestments) UpdateHolding(context.Context, int64, *int64, domain.UpdateHolding) (domain.Holding, error) {
+	return domain.Holding{}, domain.ErrHoldingNotFound
+}
+func (r *memoryInvestments) DeleteHolding(context.Context, int64, *int64) (domain.Holding, error) {
+	return domain.Holding{}, domain.ErrHoldingNotFound
+}
+func (r *memoryInvestments) StaleAssets(_ context.Context, before time.Time) ([]domain.Asset, error) {
+	seen, out := map[domain.Asset]bool{}, []domain.Asset{}
+	for _, h := range r.holdings {
+		asset := domain.Asset{Type: h.AssetType, Ticker: h.Ticker}
+		price, ok := r.prices[asset][domain.RUB]
+		if !seen[asset] && (!ok || price.UpdatedAt.Before(before)) {
+			seen[asset] = true
+			out = append(out, asset)
+		}
+	}
+	return out, nil
+}
+func (r *memoryInvestments) ListPrices(_ context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
+	out := []domain.AssetPrice{}
+	for _, asset := range assets {
+		for _, price := range r.prices[asset] {
+			out = append(out, price)
+		}
+	}
+	return out, nil
+}
+func (r *memoryInvestments) UpsertPrices(_ context.Context, prices []domain.AssetPrice) error {
+	if r.prices == nil {
+		r.prices = map[domain.Asset]map[domain.Currency]domain.AssetPrice{}
+	}
+	for _, price := range prices {
+		if r.prices[price.Asset] == nil {
+			r.prices[price.Asset] = map[domain.Currency]domain.AssetPrice{}
+		}
+		r.prices[price.Asset][price.Currency] = price
+	}
+	return nil
+}
+func (r *memoryInvestments) CreateDeposit(context.Context, domain.CreateDeposit) (domain.Deposit, error) {
+	return domain.Deposit{}, nil
+}
+func (r *memoryInvestments) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
+	return r.deposits, nil
+}
+func (r *memoryInvestments) ListOpenings(context.Context, *int64) ([]domain.Opening, error) {
+	return r.openings, nil
+}
+func (r *memoryInvestments) SetOpening(_ context.Context, in domain.Opening) (domain.Opening, error) {
+	r.openings = []domain.Opening{in}
+	return in, nil
+}
+func (r *memoryInvestments) DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error) {
+	return domain.Deposit{}, domain.ErrDepositNotFound
+}
+
+type fakeQuotes struct {
+	calls [][]domain.Asset
+	now   func() time.Time
+}
+
+func (f *fakeQuotes) Fetch(_ context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
+	f.calls = append(f.calls, assets)
+	table := map[string]map[domain.Currency]domain.Price{
+		"ETH":  {domain.USD: 200000000000, domain.RUB: 16000000000000},
+		"SBER": {domain.RUB: 30000000000},
+	}
+	var out []domain.AssetPrice
+	for _, asset := range assets {
+		for currency, price := range table[asset.Ticker] {
+			out = append(out, domain.AssetPrice{Asset: asset, Currency: currency, Price: price, UpdatedAt: f.now()})
+		}
+	}
+	return out, nil
+}
+
+func newTestInvestments() (*Investments, *memoryInvestments, *fakeQuotes, *time.Time) {
+	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+	repo := &memoryInvestments{}
+	quotes := &fakeQuotes{now: func() time.Time { return now }}
+	s := NewInvestments(repo, quotes, 10*time.Minute, time.UTC)
+	s.now = func() time.Time { return now }
+	return s, repo, quotes, &now
+}
+
+func TestCreateHoldingDerivesQuantityFromCurrentPrice(t *testing.T) {
+	s, _, _, _ := newTestInvestments()
+	h, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: " eth ", Cost: 58000, CostCurrency: domain.USD})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Ticker != "ETH" || h.Quantity != 29000000 {
+		t.Fatalf("holding = %+v", h)
+	}
+	_, err = s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "NOPE", Cost: 100})
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown ticker err = %v", err)
+	}
+	_, err = s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Cost: 100, CostCurrency: domain.USD})
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("stock in USD err = %v", err)
+	}
+}
+
+func TestPortfolioRefreshesAllUsersInOneBatch(t *testing.T) {
+	s, repo, quotes, now := newTestInvestments()
+	for _, h := range []domain.Holding{
+		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD},
+		{ID: 2, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 80000, CostCurrency: domain.USD},
+		{ID: 3, UserID: 2, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 100000000, Cost: 150000, CostCurrency: domain.USD},
+		{ID: 4, UserID: 2, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 1000000000, Cost: 250000, CostCurrency: domain.RUB},
+	} {
+		repo.holdings = append(repo.holdings, h)
+	}
+	user := int64(1)
+	portfolio, err := s.Portfolio(context.Background(), &user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(quotes.calls) != 1 || len(quotes.calls[0]) != 2 {
+		t.Fatalf("quote calls = %v; want one batch with ETH and SBER", quotes.calls)
+	}
+	if len(portfolio.Positions) != 1 {
+		t.Fatalf("positions = %+v", portfolio.Positions)
+	}
+	p := portfolio.Positions[0]
+	if p.Quantity != 100000000 || p.Cost != 180000 || *p.Value != 200000 || *p.Profit != 20000 || *p.ValueRUB != 16000000 || len(p.Lots) != 2 {
+		t.Fatalf("position = %+v", p)
+	}
+	other := int64(2)
+	if _, err := s.Portfolio(context.Background(), &other); err != nil {
+		t.Fatal(err)
+	}
+	if len(quotes.calls) != 1 {
+		t.Fatalf("fresh prices were fetched again: %v", quotes.calls)
+	}
+	*now = now.Add(11 * time.Minute)
+	if _, err := s.Portfolio(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(quotes.calls) != 2 {
+		t.Fatalf("stale prices were not refreshed: %v", quotes.calls)
+	}
+}
+
+func TestNetWorthSubtractsInvestmentsFromFreeCash(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD}}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly}}
+	user := int64(1)
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 30000000, ExpenseAmount: 5000000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// $1000 при курсе 80 ₽/$ (160000 ₽ / 2000 $) = 80000 ₽; 0.5 ETH по 160000 ₽ = 80000 ₽.
+	// Вклад 100000 ₽ под 12%: выплаты 19.09 (31 день) = 1019.17 ₽ и сегодня, 19.10 (30 дней) = 986.30 ₽.
+	if worth.InvestedInAssets != 8000000 || worth.AssetsValue != 8000000 || worth.InvestedInDeposits != 10000000 {
+		t.Fatalf("worth = %+v", worth)
+	}
+	if worth.DepositPaidOut != 101917+98630 || worth.DepositsValue != 10000000 {
+		t.Fatalf("deposits = %+v", worth)
+	}
+	if worth.FreeCash != 30000000-5000000-8000000-10000000+101917+98630 || worth.Total != worth.FreeCash+worth.AssetsValue+worth.DepositsValue {
+		t.Fatalf("totals = %+v", worth)
+	}
+}
+
+func TestBudgetAndNetWorthForMonth(t *testing.T) {
+	// Пример: заработал 100 000, потратил 50 000, 10 000 вложил в SBER, 40 000 осталось деньгами.
+	s, repo, _, _ := newTestInvestments()
+	october := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	repo.holdings = []domain.Holding{
+		{ID: 1, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 40 * 100000000, Cost: 1000000, CostCurrency: domain.RUB, BoughtAt: october},
+		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 25000, CostCurrency: domain.RUB, BoughtAt: october.AddDate(0, -1, 0)},
+	}
+	user := int64(1)
+	if _, err := s.Portfolio(context.Background(), &user); err != nil {
+		t.Fatal(err)
+	}
+	from, to := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+	budget, err := s.Budget(context.Background(), &user, &from, &to, domain.Summary{IncomeAmount: 10000000, ExpenseAmount: 5000000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if budget.Saved != 5000000 || budget.InvestedInAssets != 1000000 || budget.FreeCash != 4000000 {
+		t.Fatalf("budget = %+v", budget)
+	}
+	// Сентябрьская покупка в октябрьский бюджет не попала. Для капитала оставляем только октябрьскую:
+	// акции подорожали до 300 ₽, 40 × 300 = 12 000 ₽, капитал = 40 000 + 12 000 = 52 000 ₽.
+	repo.holdings = repo.holdings[:1]
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 10000000, ExpenseAmount: 5000000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worth.FreeCash != 4000000 || worth.AssetsValue != 1200000 || worth.Total != 5200000 {
+		t.Fatalf("net worth = %+v", worth)
+	}
+}
+
+func TestNetWorthTreatsPreStartAssetsAsAlreadyOwned(t *testing.T) {
+	// Старт 1 октября: 200 000 на картах, вклад 500 000 с марта и 0.5 ETH, купленный в 2025 году.
+	// В октябре: доход 100 000, расходы 50 000, куплено SBER на 10 000.
+	s, repo, _, _ := newTestInvestments()
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := s.SetOpening(context.Background(), domain.Opening{UserID: 1, Cash: 20000000, StartedAt: start}); err != nil {
+		t.Fatal(err)
+	}
+	repo.holdings = []domain.Holding{
+		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 50000, CostCurrency: domain.USD, BoughtAt: time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)},
+		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 40 * 100000000, Cost: 1000000, CostCurrency: domain.RUB, BoughtAt: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)},
+	}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 50000000, RateBP: 1200, OpenedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly, Capitalization: true}}
+	user := int64(1)
+	summary := domain.Summary{IncomeAmount: 10000000, ExpenseAmount: 5000000}
+	worth, err := s.NetWorth(context.Background(), &user, summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worth.OpeningCash != 20000000 || worth.InvestedInAssets != 1000000 || worth.InvestedInDeposits != 0 || worth.DepositPaidOut != 0 {
+		t.Fatalf("worth = %+v", worth)
+	}
+	// Свободные: 200 000 + 100 000 − 50 000 − 10 000 = 240 000; ETH 80 000 + SBER 12 000; вклад с капитализацией.
+	if worth.FreeCash != 24000000 || worth.AssetsValue != 8000000+1200000 || worth.DepositsValue <= 50000000 {
+		t.Fatalf("worth = %+v", worth)
+	}
+	from, to := start, time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+	budget, err := s.Budget(context.Background(), &user, &from, &to, summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if budget.InvestedInAssets != 1000000 || budget.InvestedInDeposits != 0 || budget.FreeCash != 4000000 {
+		t.Fatalf("budget = %+v", budget)
+	}
+}

@@ -1,0 +1,398 @@
+package domain
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"math/big"
+	"strings"
+	"time"
+)
+
+var (
+	ErrHoldingNotFound = errors.New("актив не найден")
+	ErrDepositNotFound = errors.New("вклад не найден")
+)
+
+// DecimalScale — масштаб количества и цены: 1 единица = 1e-8 (как сатоши).
+const DecimalScale = 8
+
+const decimalFactor = 100_000_000
+
+type AssetType string
+
+const (
+	CryptoAsset AssetType = "crypto"
+	StockAsset  AssetType = "stock"
+)
+
+func (t AssetType) Valid() bool { return t == CryptoAsset || t == StockAsset }
+
+type Currency string
+
+const (
+	RUB Currency = "RUB"
+	USD Currency = "USD"
+)
+
+func (c Currency) Valid() bool { return c == RUB || c == USD }
+
+// Quantity — количество актива в единицах 1e-8.
+type Quantity int64
+
+func (q Quantity) String() string               { return formatDecimal(int64(q)) }
+func (q Quantity) MarshalJSON() ([]byte, error) { return []byte(q.String()), nil }
+
+// Price — цена одной единицы актива в единицах 1e-8 валюты.
+type Price int64
+
+func (p Price) String() string               { return formatDecimal(int64(p)) }
+func (p Price) MarshalJSON() ([]byte, error) { return []byte(p.String()), nil }
+
+func ParseQuantityJSON(raw json.RawMessage) (Quantity, error) {
+	value, err := ParseDecimal(strings.Trim(strings.TrimSpace(string(raw)), "\""))
+	if err != nil {
+		return 0, fmt.Errorf("%w: некорректное количество", ErrValidation)
+	}
+	if value <= 0 {
+		return 0, fmt.Errorf("%w: количество должно быть больше нуля", ErrValidation)
+	}
+	return Quantity(value), nil
+}
+
+// ParseRateJSON переводит годовую ставку в процентах (16.5) в базисные пункты (1650).
+func ParseRateJSON(raw json.RawMessage) (int, error) {
+	value, err := ParseDecimal(strings.TrimSuffix(strings.Trim(strings.TrimSpace(string(raw)), "\""), "%"))
+	if err != nil || value <= 0 || value/1_000_000 > 100000 {
+		return 0, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", ErrValidation)
+	}
+	return int(value / 1_000_000), nil
+}
+
+// ParseDecimal переводит десятичную строку (в том числе 1.2e-05) в целое с масштабом 1e-8 без float.
+func ParseDecimal(input string) (int64, error) {
+	s := strings.ReplaceAll(strings.TrimSpace(input), ",", ".")
+	if s == "" || strings.HasPrefix(s, "-") {
+		return 0, fmt.Errorf("%w: некорректное число", ErrValidation)
+	}
+	r, ok := new(big.Rat).SetString(s)
+	if !ok {
+		return 0, fmt.Errorf("%w: некорректное число", ErrValidation)
+	}
+	r.Mul(r, new(big.Rat).SetInt64(decimalFactor))
+	n := new(big.Int).Quo(r.Num(), r.Denom())
+	if !n.IsInt64() {
+		return 0, fmt.Errorf("%w: число слишком велико", ErrValidation)
+	}
+	return n.Int64(), nil
+}
+
+func formatDecimal(value int64) string {
+	sign := ""
+	if value < 0 {
+		sign, value = "-", -value
+	}
+	frac := strings.TrimRight(fmt.Sprintf("%08d", value%decimalFactor), "0")
+	if frac == "" {
+		return fmt.Sprintf("%s%d", sign, value/decimalFactor)
+	}
+	return fmt.Sprintf("%s%d.%s", sign, value/decimalFactor, frac)
+}
+
+// Value возвращает стоимость количества по цене в копейках/центах с округлением до ближайшего.
+func Value(q Quantity, p Price) Money {
+	product := new(big.Int).Mul(big.NewInt(int64(q)), big.NewInt(int64(p)))
+	divisor := big.NewInt(decimalFactor * decimalFactor / 100)
+	product.Add(product, new(big.Int).Quo(divisor, big.NewInt(2)))
+	product.Quo(product, divisor)
+	if !product.IsInt64() {
+		return Money(math.MaxInt64)
+	}
+	return Money(product.Int64())
+}
+
+// QuantityFor возвращает количество, которое можно купить на сумму по цене.
+func QuantityFor(cost Money, p Price) Quantity {
+	if p <= 0 {
+		return 0
+	}
+	n := new(big.Int).Mul(big.NewInt(int64(cost)), big.NewInt(decimalFactor*decimalFactor/100))
+	n.Quo(n, big.NewInt(int64(p)))
+	if !n.IsInt64() {
+		return 0
+	}
+	return Quantity(n.Int64())
+}
+
+// Convert пересчитывает сумму между валютами по ценам одного актива в обеих валютах.
+func Convert(amount Money, from, to Price) Money {
+	if from <= 0 {
+		return 0
+	}
+	n := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(int64(to)))
+	n.Add(n, big.NewInt(int64(from)/2))
+	n.Quo(n, big.NewInt(int64(from)))
+	if !n.IsInt64() {
+		return Money(math.MaxInt64)
+	}
+	return Money(n.Int64())
+}
+
+type Holding struct {
+	ID           int64     `json:"id"`
+	UserID       int64     `json:"user_id"`
+	AssetType    AssetType `json:"asset_type"`
+	Ticker       string    `json:"ticker"`
+	Quantity     Quantity  `json:"quantity"`
+	Cost         Money     `json:"cost"`
+	CostCurrency Currency  `json:"cost_currency"`
+	BoughtAt     time.Time `json:"bought_at"`
+	Comment      string    `json:"comment"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type CreateHolding struct {
+	UserID       int64
+	AssetType    AssetType
+	Ticker       string
+	Quantity     Quantity
+	Cost         Money
+	CostCurrency Currency
+	BoughtAt     time.Time
+	Comment      string
+}
+
+type UpdateHolding struct {
+	Quantity *Quantity
+	Cost     *Money
+	BoughtAt *time.Time
+	Comment  *string
+}
+
+type Asset struct {
+	Type   AssetType
+	Ticker string
+}
+
+type AssetPrice struct {
+	Asset
+	Currency  Currency
+	Price     Price
+	UpdatedAt time.Time
+}
+
+// Position — все покупки одного актива пользователя в одной валюте.
+type Position struct {
+	UserID         int64      `json:"user_id"`
+	AssetType      AssetType  `json:"asset_type"`
+	Ticker         string     `json:"ticker"`
+	Quantity       Quantity   `json:"quantity"`
+	Cost           Money      `json:"cost"`
+	CostCurrency   Currency   `json:"cost_currency"`
+	CostRUB        *Money     `json:"cost_rub"`
+	Price          *Price     `json:"price"`
+	PriceRUB       *Price     `json:"price_rub"`
+	Value          *Money     `json:"value"`
+	Profit         *Money     `json:"profit"`
+	ValueRUB       *Money     `json:"value_rub"`
+	PriceUpdatedAt *time.Time `json:"price_updated_at"`
+	Lots           []Holding  `json:"lots"`
+}
+
+type Portfolio struct {
+	Positions     []Position `json:"positions"`
+	TotalValueRUB Money      `json:"total_value_rub"`
+	Warning       string     `json:"warning,omitempty"`
+}
+
+// Opening — деньги на руках к началу учёта. Вклады и активы с датой раньше StartedAt
+// считаются уже имевшимися: их стоимость входит в капитал, но из свободных денег не вычитается.
+type Opening struct {
+	UserID    int64     `json:"user_id"`
+	Cash      Money     `json:"cash"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// Before сообщает, что дата раньше начала учёта.
+func (o Opening) Before(date time.Time) bool {
+	return date.Format("2006-01-02") < o.StartedAt.Format("2006-01-02")
+}
+
+// Budget — движение денег за период. Saved = доходы − расходы: всё, что осталось от заработанного;
+// из этого InvestedIn* ушло в активы и вклады, а FreeCash осталось деньгами на руках.
+type Budget struct {
+	IncomeAmount       Money  `json:"income_amount"`
+	ExpenseAmount      Money  `json:"expense_amount"`
+	Saved              Money  `json:"saved"`
+	InvestedInAssets   Money  `json:"invested_in_assets"`
+	InvestedInDeposits Money  `json:"invested_in_deposits"`
+	FreeCash           Money  `json:"free_cash"`
+	Warning            string `json:"warning,omitempty"`
+}
+
+// NetWorth — капитал на сегодня. Вложения во вклады и активы после начала учёта считаются взятыми
+// из стартовых денег и баланса доходов и расходов, поэтому вычитаются из свободных денег,
+// а выплаченные на карту после начала учёта проценты прибавляются.
+type NetWorth struct {
+	OpeningCash        Money  `json:"opening_cash"`
+	IncomeAmount       Money  `json:"income_amount"`
+	ExpenseAmount      Money  `json:"expense_amount"`
+	InvestedInAssets   Money  `json:"invested_in_assets"`
+	InvestedInDeposits Money  `json:"invested_in_deposits"`
+	DepositPaidOut     Money  `json:"deposit_paid_out"`
+	FreeCash           Money  `json:"free_cash"`
+	AssetsValue        Money  `json:"assets_value"`
+	DepositsValue      Money  `json:"deposits_value"`
+	Total              Money  `json:"total"`
+	Warning            string `json:"warning,omitempty"`
+}
+
+type Payout string
+
+const (
+	PayoutMonthly   Payout = "monthly"
+	PayoutQuarterly Payout = "quarterly"
+	PayoutYearly    Payout = "yearly"
+	PayoutAtEnd     Payout = "end"
+)
+
+func (p Payout) Valid() bool {
+	return p == PayoutMonthly || p == PayoutQuarterly || p == PayoutYearly || p == PayoutAtEnd
+}
+
+type Deposit struct {
+	ID             int64     `json:"id"`
+	UserID         int64     `json:"user_id"`
+	Bank           string    `json:"bank"`
+	Principal      Money     `json:"principal"`
+	RateBP         int       `json:"rate_bp"`
+	OpenedAt       time.Time `json:"opened_at"`
+	TermMonths     *int      `json:"term_months"`
+	Payout         Payout    `json:"payout"`
+	Capitalization bool      `json:"capitalization"`
+	Comment        string    `json:"comment"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type CreateDeposit struct {
+	UserID         int64
+	Bank           string
+	Principal      Money
+	RateBP         int
+	OpenedAt       time.Time
+	TermMonths     *int
+	Payout         Payout
+	Capitalization bool
+	Comment        string
+}
+
+// DepositState — расчётное состояние вклада на дату.
+type DepositState struct {
+	Balance          Money      `json:"balance"`
+	PaidInterest     Money      `json:"paid_interest"`
+	AccruedInterest  Money      `json:"accrued_interest"`
+	NextPayoutAt     *time.Time `json:"next_payout_at"`
+	MaturityAt       *time.Time `json:"maturity_at"`
+	ExpectedInterest *Money     `json:"expected_interest"`
+	Matured          bool       `json:"matured"`
+}
+
+type DepositView struct {
+	Deposit
+	State DepositState `json:"state"`
+}
+
+func (d Deposit) periodMonths() int {
+	switch d.Payout {
+	case PayoutQuarterly:
+		return 3
+	case PayoutYearly:
+		return 12
+	case PayoutAtEnd:
+		if d.TermMonths != nil {
+			return *d.TermMonths
+		}
+	}
+	return 1
+}
+
+// MaturityAt возвращает дату окончания срочного вклада.
+func (d Deposit) MaturityAt() *time.Time {
+	if d.TermMonths == nil {
+		return nil
+	}
+	date := AddMonths(d.OpenedAt, *d.TermMonths)
+	return &date
+}
+
+// StateAt считает проценты по дням (база 365) с выплатой в конце каждого периода; при капитализации
+// выплата прибавляется к телу вклада. Даты периодов отсчитываются от даты открытия.
+func (d Deposit) StateAt(asOf time.Time) DepositState {
+	asOf = time.Date(asOf.Year(), asOf.Month(), asOf.Day(), 0, 0, 0, 0, d.OpenedAt.Location())
+	state := d.walk(asOf)
+	if maturity := d.MaturityAt(); maturity != nil {
+		final := d.walk(*maturity)
+		expected := final.Balance - d.Principal + final.PaidInterest
+		state.ExpectedInterest = &expected
+		state.MaturityAt = maturity
+	}
+	return state
+}
+
+func (d Deposit) walk(asOf time.Time) DepositState {
+	state := DepositState{Balance: d.Principal}
+	maturity := d.MaturityAt()
+	start := d.OpenedAt
+	for k := 1; ; k++ {
+		end := AddMonths(d.OpenedAt, k*d.periodMonths())
+		if maturity != nil && end.After(*maturity) {
+			end = *maturity
+		}
+		if end.After(asOf) {
+			state.AccruedInterest = interest(state.Balance, d.RateBP, days(start, asOf))
+			state.NextPayoutAt = &end
+			return state
+		}
+		paid := interest(state.Balance, d.RateBP, days(start, end))
+		if d.Capitalization {
+			state.Balance += paid
+		} else {
+			state.PaidInterest += paid
+		}
+		if maturity != nil && !end.Before(*maturity) {
+			state.Matured = true
+			return state
+		}
+		start = end
+	}
+}
+
+func interest(balance Money, rateBP int, days int) Money {
+	if days <= 0 {
+		return 0
+	}
+	n := new(big.Int).Mul(big.NewInt(int64(balance)), big.NewInt(int64(rateBP)))
+	n.Mul(n, big.NewInt(int64(days)))
+	n.Quo(n, big.NewInt(10000*365))
+	return Money(n.Int64())
+}
+
+func days(from, to time.Time) int {
+	a := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
+	b := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, time.UTC)
+	return int(b.Sub(a) / (24 * time.Hour))
+}
+
+// AddMonths прибавляет месяцы, не перескакивая в следующий месяц: 31 января + 1 месяц = 28/29 февраля.
+func AddMonths(t time.Time, months int) time.Time {
+	first := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location()).AddDate(0, months, 0)
+	last := first.AddDate(0, 1, -1).Day()
+	day := t.Day()
+	if day > last {
+		day = last
+	}
+	return time.Date(first.Year(), first.Month(), day, 0, 0, 0, 0, t.Location())
+}

@@ -1,5 +1,7 @@
 import type {
+  Budget,
   Category,
+  Deposit,
   Expense,
   ExpenseList,
   ExpensePayload,
@@ -8,6 +10,9 @@ import type {
   IncomeCategory,
   IncomeList,
   IncomePayload,
+  NetWorth,
+  Opening,
+  Portfolio,
   Summary,
   User,
 } from './types'
@@ -70,4 +75,19 @@ export const api = {
     body: JSON.stringify(data),
   }),
   removeIncome: (id: number) => request<void>(`/incomes/${id}`, { method: 'DELETE' }),
+  budget: (userID: string, from: string, to: string) => {
+    const params = new URLSearchParams({ from, to })
+    if (userID) params.set('user_id', userID)
+    return request<Budget>(`/budget?${params.toString()}`)
+  },
+  openings: (userID: string) => request<{ items: Opening[] }>(`/openings${userID ? `?user_id=${userID}` : ''}`),
+  setOpening: (userID: number, data: { cash: string; started_at: string }) => request<Opening>(`/users/${userID}/opening`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  }),
+  netWorth: (userID: string) => request<NetWorth>(`/net-worth${userID ? `?user_id=${userID}` : ''}`),
+  portfolio: (userID: string) => request<Portfolio>(`/portfolio${userID ? `?user_id=${userID}` : ''}`),
+  removeHolding: (id: number) => request<void>(`/holdings/${id}`, { method: 'DELETE' }),
+  deposits: (userID: string) => request<{ items: Deposit[] }>(`/deposits${userID ? `?user_id=${userID}` : ''}`),
+  removeDeposit: (id: number) => request<void>(`/deposits/${id}`, { method: 'DELETE' }),
 }

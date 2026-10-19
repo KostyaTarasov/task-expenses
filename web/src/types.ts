@@ -45,3 +45,74 @@ export type Filters = {
   limit?: string
   offset?: string
 }
+export type AssetType = 'crypto' | 'stock'
+export type AssetCurrency = 'RUB' | 'USD'
+export type Holding = {
+  id: number
+  user_id: number
+  asset_type: AssetType
+  ticker: string
+  quantity: number
+  cost: number
+  cost_currency: AssetCurrency
+  bought_at: string
+  comment: string
+}
+export type Position = {
+  user_id: number
+  asset_type: AssetType
+  ticker: string
+  quantity: number
+  cost: number
+  cost_currency: AssetCurrency
+  cost_rub: number | null
+  price: number | null
+  value: number | null
+  profit: number | null
+  value_rub: number | null
+  price_updated_at: string | null
+  lots: Holding[]
+}
+export type Portfolio = { positions: Position[]; total_value_rub: number; warning?: string }
+export type Deposit = {
+  id: number
+  user_id: number
+  bank: string
+  principal: number
+  rate_bp: number
+  opened_at: string
+  term_months: number | null
+  payout: 'monthly' | 'quarterly' | 'yearly' | 'end'
+  capitalization: boolean
+  comment: string
+  balance: number
+  paid_interest: number
+  accrued_interest: number
+  next_payout_at: string | null
+  maturity_at: string | null
+  expected_interest: number | null
+  matured: boolean
+}
+export type Opening = { user_id: number; cash: number; started_at: string }
+export type NetWorth = {
+  opening_cash: number
+  income_amount: number
+  expense_amount: number
+  invested_in_assets: number
+  invested_in_deposits: number
+  deposit_paid_out: number
+  free_cash: number
+  assets_value: number
+  deposits_value: number
+  total: number
+  warning?: string
+}
+export type Budget = {
+  income_amount: number
+  expense_amount: number
+  saved: number
+  invested_in_assets: number
+  invested_in_deposits: number
+  free_cash: number
+  warning?: string
+}

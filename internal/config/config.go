@@ -21,6 +21,7 @@ type Config struct {
 	Location      *time.Location
 	Currency      string
 	SeedDemo      bool
+	PriceTTL      time.Duration
 }
 
 func Load() (Config, error) {
@@ -44,13 +45,17 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("не удалось разобрать SEED_DEMO: %w", err)
 	}
+	priceTTL, err := time.ParseDuration(value("PRICE_TTL", "10m"))
+	if err != nil || priceTTL <= 0 {
+		return Config{}, fmt.Errorf("PRICE_TTL должен быть положительной длительностью")
+	}
 	return Config{
 		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), AllowedIDs: allowed,
 		LLMBaseURL: strings.TrimRight(value("LLM_BASE_URL", "https://api.openai.com/v1"), "/"),
 		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
 		LLMTimeout: timeout, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
-		Currency: value("CURRENCY", "RUB"), SeedDemo: seed,
+		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, PriceTTL: priceTTL,
 	}, nil
 }
 

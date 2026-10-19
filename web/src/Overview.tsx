@@ -1,0 +1,212 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { api } from './api'
+import { formatMoney } from './Entries'
+import type { Budget, NetWorth, Opening, User } from './types'
+
+type Props = { users: User[]; today: string }
+
+function monthRange(month: string) {
+  const [year, monthNumber] = month.split('-').map(Number)
+  const lastDay = new Date(year, monthNumber, 0).getDate()
+  return { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, '0')}` }
+}
+
+export function Overview({ users, today }: Props) {
+  const [userID, setUserID] = useState('')
+  const [month, setMonth] = useState(today.slice(0, 7))
+  const [budget, setBudget] = useState<Budget>()
+  const [worth, setWorth] = useState<NetWorth>()
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const load = () => {
+    setLoading(true)
+    setError('')
+    const { from, to } = monthRange(month)
+    Promise.all([api.budget(userID, from, to), api.netWorth(userID)])
+      .then(([budgetResponse, worthResponse]) => {
+        setBudget(budgetResponse)
+        setWorth(worthResponse)
+      })
+      .catch((cause: Error) => setError(cause.message))
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => setMonth(today.slice(0, 7)), [today])
+  useEffect(load, [userID, month])
+
+  return (
+    <>
+      <section className="filters">
+        <label>
+          Член семьи
+          <select value={userID} onChange={event => setUserID(event.target.value)}>
+            <option value="">Вся семья</option>
+            {users.map(user => (
+              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Месяц бюджета
+          <input type="month" required value={month} onChange={event => event.target.value && setMonth(event.target.value)} />
+        </label>
+        <div className="actions push">
+          <button className="text" onClick={load} disabled={loading}>Обновить</button>
+        </div>
+      </section>
+
+      {error && <p className="error">{error}</p>}
+      {worth?.warning && <p className="error">{worth.warning}</p>}
+      {budget?.warning && <p className="error">{budget.warning}</p>}
+      {loading && !worth ? <p>Загрузка…</p> : worth && budget && (
+        <>
+          <h2>Бюджет за месяц</h2>
+          <section className="cards">
+            <div className="card">
+              <span>Заработано</span>
+              <strong>{formatMoney(budget.income_amount)}</strong>
+            </div>
+            <div className="card">
+              <span>Потрачено</span>
+              <strong>{formatMoney(budget.expense_amount)}</strong>
+            </div>
+            <div className="card">
+              <span>Отложено</span>
+              <strong className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved)}</strong>
+              <small>доходы − расходы</small>
+            </div>
+            <div className="card">
+              <span>Из них вложено</span>
+              <strong>{formatMoney(budget.invested_in_assets + budget.invested_in_deposits)}</strong>
+              <small>
+                акции и крипта {formatMoney(budget.invested_in_assets)}, вклады {formatMoney(budget.invested_in_deposits)}
+              </small>
+            </div>
+            <div className="card">
+              <span>Осталось деньгами</span>
+              <strong className={budget.free_cash < 0 ? 'loss' : ''}>{formatMoney(budget.free_cash)}</strong>
+            </div>
+          </section>
+
+          <h2 className="section-title">Капитал</h2>
+          <section className="total-card">
+            <span>Капитал на сегодня</span>
+            <strong>{formatMoney(worth.total)}</strong>
+          </section>
+
+          <section className="cards">
+            <div className="card">
+              <span>Свободные деньги</span>
+              <strong className={worth.free_cash < 0 ? 'loss' : ''}>{formatMoney(worth.free_cash)}</strong>
+            </div>
+            <div className="card">
+              <span>Крипта и акции сейчас</span>
+              <strong>{formatMoney(worth.assets_value)}</strong>
+              <Delta value={worth.assets_value - worth.invested_in_assets} />
+            </div>
+            <div className="card">
+              <span>Вклады с процентами</span>
+              <strong>{formatMoney(worth.deposits_value)}</strong>
+            </div>
+          </section>
+
+          <div className="table-wrap breakdown">
+            <table>
+              <tbody>
+                <tr><td>Стартовые деньги на руках</td><td>{formatMoney(worth.opening_cash)}</td></tr>
+                <tr><td>Доходы за всё время</td><td>{formatMoney(worth.income_amount)}</td></tr>
+                <tr><td>Расходы за всё время</td><td>− {formatMoney(worth.expense_amount)}</td></tr>
+                <tr><td>Вложено в крипту и акции (по текущему курсу)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
+                <tr><td>Вложено во вклады</td><td>− {formatMoney(worth.invested_in_deposits)}</td></tr>
+                <tr><td>Выплачено процентов по вкладам</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>
+                <tr className="sum"><td>Свободные деньги</td><td>{formatMoney(worth.free_cash)}</td></tr>
+                <tr><td>Крипта и акции по текущим ценам</td><td>+ {formatMoney(worth.assets_value)}</td></tr>
+                <tr><td>Вклады вместе с начисленными процентами</td><td>+ {formatMoney(worth.deposits_value)}</td></tr>
+                <tr className="sum"><td>Капитал</td><td>{formatMoney(worth.total)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <OpeningEditor userID={userID} users={users} today={today} onSaved={load} onError={setError} />
+        </>
+      )}
+    </>
+  )
+}
+
+function Delta({ value }: { value: number }) {
+  if (!value) return null
+  return <small className={value > 0 ? 'profit' : 'loss'}>{value > 0 ? '+' : ''}{formatMoney(value)} к вложенному</small>
+}
+
+type EditorProps = {
+  userID: string
+  users: User[]
+  today: string
+  onSaved: () => void
+  onError: (message: string) => void
+}
+
+function OpeningEditor({ userID, users, today, onSaved, onError }: EditorProps) {
+  const [openings, setOpenings] = useState<Opening[]>([])
+  const [form, setForm] = useState({ cash: '', started_at: today })
+
+  useEffect(() => {
+    api.openings(userID)
+      .then(response => {
+        setOpenings(response.items)
+        const own = response.items[0]
+        if (userID && own) setForm({ cash: own.cash ? String(own.cash) : '', started_at: own.started_at })
+      })
+      .catch((cause: Error) => onError(cause.message))
+  }, [userID])
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    api.setOpening(Number(userID), { cash: form.cash.trim() || '0', started_at: form.started_at })
+      .then(onSaved)
+      .catch((cause: Error) => onError(cause.message))
+  }
+
+  const name = (id: number) => users.find(user => user.telegram_id === id)?.name || String(id)
+
+  return (
+    <section className="opening">
+      <h2>Стартовые накопления</h2>
+      <p className="hint">
+        Деньги на картах и наличные, которые были к началу учёта, — они не считаются доходом месяца. Вклады и
+        крипту, которые уже были, добавьте как обычно, но с их настоящей датой до начала учёта: тогда они войдут в
+        капитал, но не будут вычитаться из денег на руках и не попадут во «вложено» за месяц.
+      </p>
+      {userID ? (
+        <form className="filters" onSubmit={submit}>
+          <label>
+            Деньги на руках
+            <input inputMode="decimal" placeholder="1000000" value={form.cash} onChange={event => setForm({ ...form, cash: event.target.value })} />
+          </label>
+          <label>
+            Начало учёта
+            <input type="date" required max={today} value={form.started_at} onChange={event => setForm({ ...form, started_at: event.target.value })} />
+          </label>
+          <div className="actions push">
+            <button type="submit">Сохранить</button>
+          </div>
+        </form>
+      ) : (
+        <div className="table-wrap breakdown">
+          <table>
+            <tbody>
+              {openings.map(opening => (
+                <tr key={opening.user_id}>
+                  <td>{name(opening.user_id)}, учёт с {opening.started_at}</td>
+                  <td>{formatMoney(opening.cash)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="hint pad">Чтобы изменить сумму, выберите члена семьи вверху.</p>
+        </div>
+      )}
+    </section>
+  )
+}

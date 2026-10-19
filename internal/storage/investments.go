@@ -1,0 +1,236 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/jackc/pgx/v5"
+)
+
+const holdingColumns = `id, user_id, asset_type, ticker, quantity, cost, cost_currency, bought_at, comment, created_at, updated_at`
+
+func scanHolding(row pgx.Row) (domain.Holding, error) {
+	var h domain.Holding
+	err := row.Scan(&h.ID, &h.UserID, &h.AssetType, &h.Ticker, &h.Quantity, &h.Cost, &h.CostCurrency, &h.BoughtAt, &h.Comment, &h.CreatedAt, &h.UpdatedAt)
+	return h, err
+}
+
+func (p *Postgres) CreateHolding(ctx context.Context, in domain.CreateHolding) (domain.Holding, error) {
+	return scanHolding(p.pool.QueryRow(ctx, `INSERT INTO holdings (user_id,asset_type,ticker,quantity,cost,cost_currency,bought_at,comment)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+holdingColumns,
+		in.UserID, in.AssetType, in.Ticker, in.Quantity, in.Cost, in.CostCurrency, in.BoughtAt, in.Comment))
+}
+
+func (p *Postgres) ListHoldings(ctx context.Context, userID *int64) ([]domain.Holding, error) {
+	query, args := `SELECT `+holdingColumns+` FROM holdings`, []any{}
+	if userID != nil {
+		query += ` WHERE user_id=$1`
+		args = append(args, *userID)
+	}
+	rows, err := p.pool.Query(ctx, query+` ORDER BY user_id, asset_type, ticker, bought_at, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	holdings := []domain.Holding{}
+	for rows.Next() {
+		h, err := scanHolding(rows)
+		if err != nil {
+			return nil, err
+		}
+		holdings = append(holdings, h)
+	}
+	return holdings, rows.Err()
+}
+
+func (p *Postgres) UpdateHolding(ctx context.Context, id int64, userID *int64, in domain.UpdateHolding) (domain.Holding, error) {
+	sets, args := []string{}, []any{}
+	add := func(column string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf("%s=$%d", column, len(args)))
+	}
+	if in.Quantity != nil {
+		add("quantity", *in.Quantity)
+	}
+	if in.Cost != nil {
+		add("cost", *in.Cost)
+	}
+	if in.BoughtAt != nil {
+		add("bought_at", *in.BoughtAt)
+	}
+	if in.Comment != nil {
+		add("comment", *in.Comment)
+	}
+	sets = append(sets, "updated_at=now()")
+	args = append(args, id)
+	where := fmt.Sprintf("id=$%d", len(args))
+	if userID != nil {
+		args = append(args, *userID)
+		where += fmt.Sprintf(" AND user_id=$%d", len(args))
+	}
+	h, err := scanHolding(p.pool.QueryRow(ctx, `UPDATE holdings SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING `+holdingColumns, args...))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Holding{}, domain.ErrHoldingNotFound
+	}
+	return h, err
+}
+
+func (p *Postgres) DeleteHolding(ctx context.Context, id int64, userID *int64) (domain.Holding, error) {
+	query, args := `DELETE FROM holdings WHERE id=$1`, []any{id}
+	if userID != nil {
+		query += ` AND user_id=$2`
+		args = append(args, *userID)
+	}
+	h, err := scanHolding(p.pool.QueryRow(ctx, query+` RETURNING `+holdingColumns, args...))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Holding{}, domain.ErrHoldingNotFound
+	}
+	return h, err
+}
+
+// StaleAssets возвращает активы из портфелей всех пользователей, у которых нет рублёвой цены
+// или она старше staleBefore. Рублёвая цена есть и у крипты, и у акций.
+func (p *Postgres) StaleAssets(ctx context.Context, staleBefore time.Time) ([]domain.Asset, error) {
+	rows, err := p.pool.Query(ctx, `SELECT DISTINCT h.asset_type, h.ticker FROM holdings h
+		LEFT JOIN asset_prices ap ON ap.asset_type=h.asset_type AND ap.ticker=h.ticker AND ap.currency='RUB'
+		WHERE ap.updated_at IS NULL OR ap.updated_at < $1`, staleBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	assets := []domain.Asset{}
+	for rows.Next() {
+		var asset domain.Asset
+		if err := rows.Scan(&asset.Type, &asset.Ticker); err != nil {
+			return nil, err
+		}
+		assets = append(assets, asset)
+	}
+	return assets, rows.Err()
+}
+
+func (p *Postgres) ListPrices(ctx context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
+	types, tickers := make([]string, 0, len(assets)), make([]string, 0, len(assets))
+	for _, asset := range assets {
+		types = append(types, string(asset.Type))
+		tickers = append(tickers, asset.Ticker)
+	}
+	rows, err := p.pool.Query(ctx, `SELECT ap.asset_type, ap.ticker, ap.currency, ap.price, ap.updated_at
+		FROM asset_prices ap JOIN unnest($1::text[], $2::text[]) AS a(asset_type, ticker)
+		ON ap.asset_type=a.asset_type AND ap.ticker=a.ticker`, types, tickers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	prices := []domain.AssetPrice{}
+	for rows.Next() {
+		var price domain.AssetPrice
+		if err := rows.Scan(&price.Type, &price.Ticker, &price.Currency, &price.Price, &price.UpdatedAt); err != nil {
+			return nil, err
+		}
+		prices = append(prices, price)
+	}
+	return prices, rows.Err()
+}
+
+// UpsertPrices записывает все котировки одним запросом.
+func (p *Postgres) UpsertPrices(ctx context.Context, prices []domain.AssetPrice) error {
+	types, tickers, currencies, values, updated := []string{}, []string{}, []string{}, []int64{}, []time.Time{}
+	for _, price := range prices {
+		types = append(types, string(price.Type))
+		tickers = append(tickers, price.Ticker)
+		currencies = append(currencies, string(price.Currency))
+		values = append(values, int64(price.Price))
+		updated = append(updated, price.UpdatedAt)
+	}
+	_, err := p.pool.Exec(ctx, `INSERT INTO asset_prices (asset_type, ticker, currency, price, updated_at)
+		SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::bigint[], $5::timestamptz[])
+		ON CONFLICT (asset_type, ticker, currency) DO UPDATE SET price=EXCLUDED.price, updated_at=EXCLUDED.updated_at`,
+		types, tickers, currencies, values, updated)
+	return err
+}
+
+const depositColumns = `id, user_id, bank, principal, rate_bp, opened_at, term_months, payout, capitalization, comment, created_at, updated_at`
+
+func scanDeposit(row pgx.Row) (domain.Deposit, error) {
+	var d domain.Deposit
+	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.Comment, &d.CreatedAt, &d.UpdatedAt)
+	return d, err
+}
+
+func (p *Postgres) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
+	return scanDeposit(p.pool.QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+depositColumns,
+		in.UserID, in.Bank, in.Principal, in.RateBP, in.OpenedAt, in.TermMonths, in.Payout, in.Capitalization, in.Comment))
+}
+
+func (p *Postgres) ListDeposits(ctx context.Context, userID *int64) ([]domain.Deposit, error) {
+	query, args := `SELECT `+depositColumns+` FROM deposits`, []any{}
+	if userID != nil {
+		query += ` WHERE user_id=$1`
+		args = append(args, *userID)
+	}
+	rows, err := p.pool.Query(ctx, query+` ORDER BY user_id, opened_at, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	deposits := []domain.Deposit{}
+	for rows.Next() {
+		d, err := scanDeposit(rows)
+		if err != nil {
+			return nil, err
+		}
+		deposits = append(deposits, d)
+	}
+	return deposits, rows.Err()
+}
+
+func (p *Postgres) DeleteDeposit(ctx context.Context, id int64, userID *int64) (domain.Deposit, error) {
+	query, args := `DELETE FROM deposits WHERE id=$1`, []any{id}
+	if userID != nil {
+		query += ` AND user_id=$2`
+		args = append(args, *userID)
+	}
+	d, err := scanDeposit(p.pool.QueryRow(ctx, query+` RETURNING `+depositColumns, args...))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Deposit{}, domain.ErrDepositNotFound
+	}
+	return d, err
+}
+
+func (p *Postgres) ListOpenings(ctx context.Context, userID *int64) ([]domain.Opening, error) {
+	query, args := `SELECT telegram_id, opening_cash, COALESCE(started_at, created_at::date) FROM users`, []any{}
+	if userID != nil {
+		query += ` WHERE telegram_id=$1`
+		args = append(args, *userID)
+	}
+	rows, err := p.pool.Query(ctx, query+` ORDER BY telegram_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	openings := []domain.Opening{}
+	for rows.Next() {
+		var o domain.Opening
+		if err := rows.Scan(&o.UserID, &o.Cash, &o.StartedAt); err != nil {
+			return nil, err
+		}
+		openings = append(openings, o)
+	}
+	return openings, rows.Err()
+}
+
+func (p *Postgres) SetOpening(ctx context.Context, in domain.Opening) (domain.Opening, error) {
+	var o domain.Opening
+	err := p.pool.QueryRow(ctx, `UPDATE users SET opening_cash=$2, started_at=$3 WHERE telegram_id=$1
+		RETURNING telegram_id, opening_cash, started_at`, in.UserID, in.Cash, in.StartedAt).Scan(&o.UserID, &o.Cash, &o.StartedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Opening{}, fmt.Errorf("%w: пользователь не найден", domain.ErrValidation)
+	}
+	return o, err
+}

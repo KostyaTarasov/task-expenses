@@ -6,10 +6,12 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/agent"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	"github.com/KostyaTarasov/task-expenses/internal/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/quotes"
 	"github.com/KostyaTarasov/task-expenses/internal/service"
 	"github.com/KostyaTarasov/task-expenses/internal/storage"
 	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/telegram"
@@ -37,7 +39,9 @@ func main() {
 	defer repo.Close()
 	expenses := service.New(repo, cfg.Location)
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature)
-	handler := telegramadapter.New(agent.New(chat, expenses, cfg.Location), expenses, cfg.AllowedIDs, logger)
+	investments := service.NewInvestments(repo, quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second), cfg.PriceTTL, cfg.Location)
+	runner := agent.New(chat, expenses, cfg.Location).WithInvestments(investments)
+	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)

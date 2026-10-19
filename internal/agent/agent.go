@@ -21,13 +21,14 @@ type history struct {
 	touched  time.Time
 }
 type Agent struct {
-	client    llm.Client
-	expenses  *service.Expenses
-	location  *time.Location
-	now       func() time.Time
-	mu        sync.Mutex
-	histories map[int64]history
-	locks     map[int64]*sync.Mutex
+	client      llm.Client
+	expenses    *service.Expenses
+	investments *service.Investments
+	location    *time.Location
+	now         func() time.Time
+	mu          sync.Mutex
+	histories   map[int64]history
+	locks       map[int64]*sync.Mutex
 }
 
 func New(client llm.Client, expenses *service.Expenses, location *time.Location) *Agent {
@@ -52,10 +53,15 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 		old = history{}
 	}
 	a.mu.Unlock()
-	messages := append([]llm.Message{{Role: "system", Content: systemPrompt(now, a.location)}}, old.messages...)
+	investing := a.investments != nil && aboutInvestments(text, old.messages)
+	prompt := systemPrompt(now, a.location)
+	if investing {
+		prompt += investmentsPrompt
+	}
+	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})
 	for iteration := 0; iteration < maxIterations; iteration++ {
-		response, err := a.client.Chat(ctx, messages, tools())
+		response, err := a.client.Chat(ctx, messages, a.tools(investing))
 		if err != nil {
 			return "", err
 		}
@@ -138,7 +144,17 @@ func encoded(v any) string {
 	}
 	return string(b)
 }
+func (a *Agent) tools(investing bool) []llm.Tool {
+	if !investing {
+		return tools()
+	}
+	return append(tools(), investmentTools()...)
+}
+
 func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) string {
+	if result, ok := a.executeInvestment(ctx, userID, call); ok {
+		return result
+	}
 	switch call.Function.Name {
 	case "add_expense":
 		return a.add(ctx, userID, call.Function.Arguments)
@@ -425,5 +441,12 @@ func (a *Agent) balance(ctx context.Context, userID int64, raw string) string {
 	if err != nil {
 		return toolError(err)
 	}
-	return encoded(summary)
+	if a.investments == nil {
+		return encoded(summary)
+	}
+	budget, err := a.investments.Budget(ctx, &userID, f.From, f.To, summary)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(budget)
 }
