@@ -27,5 +27,7 @@ COPY web/ .
 RUN npm run build
 
 FROM nginx:1.27-alpine AS web
+RUN apk add --no-cache openssl
 COPY web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=755 web/basic-auth.sh /docker-entrypoint.d/05-basic-auth.sh
 COPY --from=web-build /web/dist /usr/share/nginx/html

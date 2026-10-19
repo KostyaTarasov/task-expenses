@@ -79,6 +79,9 @@ services:
       target: web
     restart: unless-stopped
     mem_limit: 64m
+    environment:
+      WEB_USER: ${WEB_USER:-}
+      WEB_PASSWORD: ${WEB_PASSWORD:-}
     ports:
       - "8080:80"
     depends_on:
