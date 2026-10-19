@@ -139,6 +139,16 @@ func Convert(amount Money, from, to Price) Money {
 	return Money(n.Int64())
 }
 
+func ConvertAt(amount Money, rate Price) Money {
+	n := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(int64(rate)))
+	n.Add(n, big.NewInt(decimalFactor/2))
+	n.Quo(n, big.NewInt(decimalFactor))
+	if !n.IsInt64() {
+		return Money(math.MaxInt64)
+	}
+	return Money(n.Int64())
+}
+
 type Holding struct {
 	ID           int64     `json:"id"`
 	UserID       int64     `json:"user_id"`

@@ -31,7 +31,8 @@ func tools() []llm.Tool {
 				Name:        "add_expense",
 				Description: "Создать расход",
 				Parameters: objectSchema(map[string]jsonSchema{
-					"amount":   {Type: "number", Description: "Сумма в рублях"},
+					"amount":   {Type: "number", Description: "Сумма в валюте currency"},
+					"currency": {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), USD, EUR…"},
 					"category": {Type: "string", Enum: categories},
 					"spent_at": {Type: "string", Description: "YYYY-MM-DD"},
 					"comment":  {Type: "string"},
@@ -44,7 +45,8 @@ func tools() []llm.Tool {
 				Name:        "add_income",
 				Description: "Создать доход",
 				Parameters: objectSchema(map[string]jsonSchema{
-					"amount":      {Type: "number", Description: "Сумма в рублях"},
+					"amount":      {Type: "number", Description: "Сумма в валюте currency"},
+					"currency":    {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), USD, EUR…"},
 					"category":    {Type: "string", Enum: incomeCategories},
 					"received_at": {Type: "string", Description: "YYYY-MM-DD"},
 					"comment":     {Type: "string"},

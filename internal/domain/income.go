@@ -44,6 +44,7 @@ type CreateIncome struct {
 	Category   IncomeCategory
 	ReceivedAt time.Time
 	Comment    string
+	Currency   string
 }
 
 type UpdateIncome struct {

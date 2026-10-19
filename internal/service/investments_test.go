@@ -264,3 +264,17 @@ func TestNetWorthTreatsPreStartAssetsAsAlreadyOwned(t *testing.T) {
 		t.Fatalf("budget = %+v", budget)
 	}
 }
+
+func TestCreateHoldingWithoutCostUsesMarketValue(t *testing.T) {
+	s, _, _, _ := newTestInvestments()
+	h, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 208579800, CostCurrency: domain.USD, BoughtAt: time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Cost != 417160 || h.Quantity != 208579800 {
+		t.Fatalf("holding = %+v", h)
+	}
+	if _, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("empty holding err = %v", err)
+	}
+}

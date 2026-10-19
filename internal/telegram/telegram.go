@@ -2,12 +2,14 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/agent"
+	"github.com/KostyaTarasov/task-expenses/internal/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/service"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -55,6 +57,14 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	answer, err := h.agent.Handle(requestCtx, m.From.ID, m.Text)
 	if err != nil {
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
+		if errors.Is(err, llm.ErrDailyLimit) {
+			h.send(ctx, b, m.Chat.ID, "На сегодня исчерпан суточный лимит бесплатных запросов к ИИ. Он обновится в 00:00 UTC, данные не потеряны.")
+			return
+		}
+		if errors.Is(err, llm.ErrRateLimited) {
+			h.send(ctx, b, m.Chat.ID, "Все модели ИИ сейчас перегружены. Попробуйте через минуту.")
+			return
+		}
 		h.send(ctx, b, m.Chat.ID, "Сервис сейчас недоступен, попробуйте позже")
 		return
 	}

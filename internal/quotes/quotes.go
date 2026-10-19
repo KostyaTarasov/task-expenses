@@ -20,12 +20,14 @@ import (
 const (
 	DefaultCoinGeckoURL = "https://api.coingecko.com/api/v3"
 	DefaultMOEXURL      = "https://iss.moex.com/iss"
+	DefaultCBRURL       = "https://www.cbr-xml-daily.ru"
 	batchSize           = 50
 )
 
 type Client struct {
 	coinGeckoURL string
 	moexURL      string
+	cbrURL       string
 	client       *http.Client
 }
 
@@ -33,6 +35,7 @@ func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 	return &Client{
 		coinGeckoURL: strings.TrimRight(coinGeckoURL, "/"),
 		moexURL:      strings.TrimRight(moexURL, "/"),
+		cbrURL:       DefaultCBRURL,
 		client:       &http.Client{Timeout: timeout},
 	}
 }
@@ -163,6 +166,41 @@ func (c *Client) fetchStocks(ctx context.Context, tickers []string) ([]domain.As
 	return prices, nil
 }
 
+var errNoRates = errors.New("курсы на эту дату не опубликованы")
+
+func (c *Client) Rate(ctx context.Context, currency string, date time.Time) (domain.Price, error) {
+	for back := 0; back < 10; back++ {
+		day := date.AddDate(0, 0, -back)
+		var body struct {
+			Valute map[string]struct {
+				Nominal json.Number `json:"Nominal"`
+				Value   json.Number `json:"Value"`
+			} `json:"Valute"`
+		}
+		err := c.get(ctx, c.cbrURL+day.Format("/archive/2006/01/02/daily_json.js"), &body)
+		if errors.Is(err, errNoRates) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("ЦБ: %w", err)
+		}
+		valute, ok := body.Valute[currency]
+		if !ok {
+			return 0, fmt.Errorf("ЦБ: валюта %s не найдена", currency)
+		}
+		value, err := domain.ParseDecimal(valute.Value.String())
+		if err != nil {
+			return 0, fmt.Errorf("ЦБ: курс %s: %w", currency, err)
+		}
+		nominal, err := valute.Nominal.Int64()
+		if err != nil || nominal <= 0 {
+			return 0, fmt.Errorf("ЦБ: некорректный номинал %s", currency)
+		}
+		return domain.Price(value / nominal), nil
+	}
+	return 0, fmt.Errorf("ЦБ: %w", errNoRates)
+}
+
 func (c *Client) get(ctx context.Context, endpoint string, target any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -174,6 +212,9 @@ func (c *Client) get(ctx context.Context, endpoint string, target any) error {
 		return err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound && strings.Contains(endpoint, "/archive/") {
+		return errNoRates
+	}
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
 		return fmt.Errorf("HTTP %d", response.StatusCode)

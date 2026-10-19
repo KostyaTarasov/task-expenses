@@ -9,19 +9,22 @@ import (
 )
 
 type Config struct {
-	TelegramToken string
-	AllowedIDs    map[int64]struct{}
-	LLMBaseURL    string
-	LLMAPIKey     string
-	LLMModel      string
-	LLMTimeout    time.Duration
-	Temperature   float64
-	DatabaseURL   string
-	HTTPAddr      string
-	Location      *time.Location
-	Currency      string
-	SeedDemo      bool
-	PriceTTL      time.Duration
+	TelegramToken      string
+	AllowedIDs         map[int64]struct{}
+	LLMBaseURL         string
+	LLMAPIKey          string
+	LLMModel           string
+	LLMFallbackBaseURL string
+	LLMFallbackAPIKey  string
+	LLMFallbackModels  string
+	LLMTimeout         time.Duration
+	Temperature        float64
+	DatabaseURL        string
+	HTTPAddr           string
+	Location           *time.Location
+	Currency           string
+	SeedDemo           bool
+	PriceTTL           time.Duration
 }
 
 func Load() (Config, error) {
@@ -53,10 +56,19 @@ func Load() (Config, error) {
 		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), AllowedIDs: allowed,
 		LLMBaseURL: strings.TrimRight(value("LLM_BASE_URL", "https://api.openai.com/v1"), "/"),
 		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
-		LLMTimeout: timeout, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
+		LLMFallbackBaseURL: strings.TrimRight(os.Getenv("LLM_FALLBACK_BASE_URL"), "/"), LLMFallbackAPIKey: os.Getenv("LLM_FALLBACK_API_KEY"),
+		LLMFallbackModels: os.Getenv("LLM_FALLBACK_MODELS"),
+		LLMTimeout:        timeout, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
 		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, PriceTTL: priceTTL,
 	}, nil
+}
+
+func (c Config) FallbackEndpoint() (string, string) {
+	if c.LLMFallbackBaseURL == "" {
+		return c.LLMBaseURL, c.LLMAPIKey
+	}
+	return c.LLMFallbackBaseURL, c.LLMFallbackAPIKey
 }
 
 func (c Config) ValidateDatabase() error {

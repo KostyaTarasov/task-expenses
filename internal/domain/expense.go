@@ -138,6 +138,7 @@ type CreateExpense struct {
 	Category Category
 	SpentAt  time.Time
 	Comment  string
+	Currency string
 }
 
 type UpdateExpense struct {

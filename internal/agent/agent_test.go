@@ -213,3 +213,13 @@ func TestInvestmentToolsStayForFollowUps(t *testing.T) {
 		t.Fatal("stock purchase lost investment tools")
 	}
 }
+
+func TestInvestmentToolsStayWhenEarlierMessageMentionedCrypto(t *testing.T) {
+	history := []llm.Message{
+		{Role: "user", Content: "У меня 2,085798 ETH и 0,0576933 BTC"},
+		{Role: "assistant", Content: "Сколько вы за них заплатили?"},
+	}
+	if !aboutInvestments("Суммарно заплатил 8500 долларов", history) {
+		t.Fatal("follow-up without keywords lost investment tools")
+	}
+}

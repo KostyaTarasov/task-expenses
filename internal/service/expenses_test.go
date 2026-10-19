@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"testing"
 	"time"
@@ -80,5 +82,35 @@ func TestParseDateRejectsInvalidDates(t *testing.T) {
 		if _, err := expenses.ParseDate(value); err == nil {
 			t.Errorf("ParseDate(%q) succeeded, want validation error", value)
 		}
+	}
+}
+
+type fixedRates struct{ dates []string }
+
+func (f *fixedRates) Rate(_ context.Context, currency string, date time.Time) (domain.Price, error) {
+	f.dates = append(f.dates, currency+" "+date.Format("2006-01-02"))
+	return 10327070000, nil // 103.2707 ₽ за доллар
+}
+
+func TestCreateConvertsForeignCurrencyByDateRate(t *testing.T) {
+	r := &fakeRepo{}
+	rates := &fixedRates{}
+	s := New(r, time.UTC).WithRates(rates)
+	date := time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)
+	_, err := s.Create(context.Background(), domain.CreateExpense{UserID: 1, Amount: 850000, Currency: "usd", Category: domain.Other, SpentAt: date, Comment: "ноутбук"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.created.Amount != 87780095 || r.created.Comment != "ноутбук (8500.00 USD по курсу ЦБ 103.2707)" {
+		t.Fatalf("created = %+v", r.created)
+	}
+	if _, err := s.Create(context.Background(), domain.CreateExpense{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Other, SpentAt: date}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rates.dates) != 1 || rates.dates[0] != "USD 2024-12-12" {
+		t.Fatalf("rate requests = %v; want one cached request", rates.dates)
+	}
+	if _, err := New(r, time.UTC).Create(context.Background(), domain.CreateExpense{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Other}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("currency without rates err = %v", err)
 	}
 }

@@ -57,3 +57,31 @@ func TestFetchBatchesByProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestRateFallsBackToLastPublishedDay(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/archive/2024/12/15/daily_json.js", "/archive/2024/12/14/daily_json.js":
+			http.NotFound(w, r)
+		case "/archive/2024/12/13/daily_json.js":
+			_, _ = w.Write([]byte(`{"Valute":{"USD":{"Nominal":1,"Value":102.7092},"AMD":{"Nominal":100,"Value":26.0123}}}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, time.Second)
+	client.cbrURL = server.URL
+	sunday := time.Date(2024, 12, 15, 0, 0, 0, 0, time.UTC)
+	usd, err := client.Rate(context.Background(), "USD", sunday)
+	if err != nil || usd != 10270920000 {
+		t.Fatalf("USD = %d, %v", usd, err)
+	}
+	amd, err := client.Rate(context.Background(), "AMD", sunday)
+	if err != nil || amd != 26012300 {
+		t.Fatalf("AMD = %d, %v", amd, err)
+	}
+	if _, err := client.Rate(context.Background(), "XXX", sunday); err == nil {
+		t.Fatal("unknown currency succeeded")
+	}
+}

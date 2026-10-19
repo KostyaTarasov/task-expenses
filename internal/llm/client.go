@@ -4,12 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 )
+
+var ErrRateLimited = errors.New("ошибка LLM: превышен лимит запросов")
+
+var ErrDailyLimit = fmt.Errorf("%w: суточный лимит бесплатных моделей", ErrRateLimited)
+
+var errAccountDailyLimit = fmt.Errorf("%w: на весь аккаунт", ErrDailyLimit)
 
 type Function struct {
 	Name      string `json:"name"`
@@ -38,15 +45,67 @@ type ToolFunction struct {
 type Client interface {
 	Chat(context.Context, []Message, []Tool) (Message, error)
 }
-type OpenAI struct {
+type endpoint struct {
 	baseURL, key, model string
-	timeout             time.Duration
-	temperature         float64
-	client              *http.Client
+}
+
+type OpenAI struct {
+	endpoints   []endpoint
+	timeout     time.Duration
+	temperature float64
+	client      *http.Client
 }
 
 func NewOpenAI(baseURL, key, model string, timeout time.Duration, temperature float64) *OpenAI {
-	return &OpenAI{baseURL: strings.TrimRight(baseURL, "/"), key: key, model: model, timeout: timeout, temperature: temperature, client: &http.Client{Timeout: timeout}}
+	o := &OpenAI{timeout: timeout, temperature: temperature, client: &http.Client{Timeout: timeout}}
+	return o.WithFallback(baseURL, key, model)
+}
+
+func (o *OpenAI) WithFallback(baseURL, key, models string) *OpenAI {
+	for _, name := range strings.Split(models, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			o.endpoints = append(o.endpoints, endpoint{baseURL: strings.TrimRight(baseURL, "/"), key: key, model: name})
+		}
+	}
+	return o
+}
+
+func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
+	var last error
+	exhausted := map[string]bool{}
+	onlyLimits, anyDaily := true, false
+	for _, e := range o.endpoints {
+		if exhausted[e.baseURL] {
+			continue
+		}
+		message, err := o.chat(ctx, e, messages, tools)
+		if err == nil {
+			return message, nil
+		}
+		if ctx.Err() != nil {
+			return Message{}, err
+		}
+		if errors.Is(err, errAccountDailyLimit) {
+			exhausted[e.baseURL] = true
+		}
+		if errors.Is(err, ErrDailyLimit) {
+			anyDaily = true
+		}
+		if !errors.Is(err, ErrRateLimited) {
+			onlyLimits = false
+		}
+		last = err
+		if len(o.endpoints) > 1 {
+			last = fmt.Errorf("%s: %w", e.model, err)
+		}
+	}
+	if last == nil {
+		return Message{}, fmt.Errorf("ошибка LLM: модель не задана")
+	}
+	if onlyLimits && anyDaily {
+		return Message{}, fmt.Errorf("%w: %v", ErrDailyLimit, last)
+	}
+	return Message{}, last
 }
 
 type request struct {
@@ -64,12 +123,12 @@ type response struct {
 	} `json:"error"`
 }
 
-func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
-	body, err := json.Marshal(request{Model: o.model, Messages: messages, Tools: tools, Temperature: o.temperature})
+func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools []Tool) (Message, error) {
+	body, err := json.Marshal(request{Model: e.model, Messages: messages, Tools: tools, Temperature: o.temperature})
 	if err != nil {
 		return Message{}, err
 	}
-	url := o.baseURL
+	url := e.baseURL
 	if !strings.HasSuffix(url, "/chat/completions") {
 		url += "/chat/completions"
 	}
@@ -87,8 +146,8 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 			return Message{}, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if o.key != "" {
-			req.Header.Set("Authorization", "Bearer "+o.key)
+		if e.key != "" {
+			req.Header.Set("Authorization", "Bearer "+e.key)
 		}
 		res, err := o.client.Do(req)
 		if err != nil {
@@ -100,7 +159,17 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 		if readErr != nil {
 			return Message{}, readErr
 		}
-		if res.StatusCode == 429 || res.StatusCode >= 500 {
+		if res.StatusCode == 429 {
+			if strings.Contains(string(raw), "free-models-per-day") {
+				return Message{}, errAccountDailyLimit
+			}
+			if dailyLimit(string(raw)) {
+				return Message{}, ErrDailyLimit
+			}
+			last = fmt.Errorf("%w: HTTP-статус 429", ErrRateLimited)
+			continue
+		}
+		if res.StatusCode >= 500 {
 			last = fmt.Errorf("ошибка LLM: HTTP-статус %d", res.StatusCode)
 			continue
 		}
@@ -120,4 +189,14 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 		return out.Choices[0].Message, nil
 	}
 	return Message{}, last
+}
+
+func dailyLimit(body string) bool {
+	body = strings.ToLower(body)
+	for _, marker := range []string{"per-day", "per day", "(rpd)", "(tpd)"} {
+		if strings.Contains(body, marker) {
+			return true
+		}
+	}
+	return false
 }

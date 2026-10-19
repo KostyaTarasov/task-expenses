@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -25,14 +27,70 @@ type Repository interface {
 	ListUsers(context.Context) ([]domain.User, error)
 }
 
+type Rates interface {
+	Rate(context.Context, string, time.Time) (domain.Price, error)
+}
+
 type Expenses struct {
 	repo     Repository
 	now      func() time.Time
 	location *time.Location
+	rates    Rates
+
+	ratesMu    sync.Mutex
+	ratesCache map[string]domain.Price
 }
 
 func New(repo Repository, location *time.Location) *Expenses {
-	return &Expenses{repo: repo, location: location, now: time.Now}
+	return &Expenses{repo: repo, location: location, now: time.Now, ratesCache: map[string]domain.Price{}}
+}
+
+func (s *Expenses) WithRates(rates Rates) *Expenses {
+	s.rates = rates
+	return s
+}
+
+var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+
+func (s *Expenses) toRubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, string, error) {
+	currency = strings.ToUpper(strings.TrimSpace(currency))
+	if currency == "" || currency == "RUB" {
+		return amount, "", nil
+	}
+	if !currencyPattern.MatchString(currency) {
+		return 0, "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например USD", domain.ErrValidation)
+	}
+	if s.rates == nil {
+		return 0, "", fmt.Errorf("%w: суммы в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+	}
+	key := currency + date.Format("2006-01-02")
+	s.ratesMu.Lock()
+	rate, ok := s.ratesCache[key]
+	s.ratesMu.Unlock()
+	if !ok {
+		var err error
+		if rate, err = s.rates.Rate(ctx, currency, date); err != nil {
+			return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажите сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
+		}
+		s.ratesMu.Lock()
+		s.ratesCache[key] = rate
+		s.ratesMu.Unlock()
+	}
+	rubles := domain.ConvertAt(amount, rate)
+	if !rubles.Valid() {
+		return 0, "", fmt.Errorf("%w: сумма в рублях получилась нулевой", domain.ErrValidation)
+	}
+	return rubles, fmt.Sprintf("%s %s по курсу ЦБ %s", amount, currency, rate), nil
+}
+
+func withNote(comment, note string) string {
+	if note == "" {
+		return comment
+	}
+	if strings.TrimSpace(comment) == "" {
+		return note
+	}
+	return comment + " (" + note + ")"
 }
 
 func (s *Expenses) UpsertUser(ctx context.Context, id int64, name string) error {
@@ -59,6 +117,11 @@ func (s *Expenses) Create(ctx context.Context, in domain.CreateExpense) (domain.
 		return domain.Expense{}, fmt.Errorf("%w: дата траты должна быть в формате YYYY-MM-DD", domain.ErrValidation)
 	}
 	in.SpentAt = dateOnly(in.SpentAt, s.location)
+	amount, note, err := s.toRubles(ctx, in.Amount, in.Currency, in.SpentAt)
+	if err != nil {
+		return domain.Expense{}, err
+	}
+	in.Amount, in.Comment = amount, withNote(in.Comment, note)
 	return s.repo.CreateExpense(ctx, in)
 }
 
@@ -135,6 +198,11 @@ func (s *Expenses) CreateIncome(ctx context.Context, in domain.CreateIncome) (do
 		return domain.Income{}, fmt.Errorf("%w: дата дохода должна быть в формате YYYY-MM-DD", domain.ErrValidation)
 	}
 	in.ReceivedAt = dateOnly(in.ReceivedAt, s.location)
+	amount, note, err := s.toRubles(ctx, in.Amount, in.Currency, in.ReceivedAt)
+	if err != nil {
+		return domain.Income{}, err
+	}
+	in.Amount, in.Comment = amount, withNote(in.Comment, note)
 	return s.repo.CreateIncome(ctx, in)
 }
 

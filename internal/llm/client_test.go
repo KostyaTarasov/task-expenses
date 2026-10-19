@@ -3,8 +3,10 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -58,5 +60,70 @@ func TestOpenAIChatReturnsAPIError(t *testing.T) {
 	_, err := client.Chat(context.Background(), nil, nil)
 	if err == nil || err.Error() != `ошибка LLM: HTTP-статус 400: {"error":{"message":"invalid request"}}` {
 		t.Fatalf("error = %v, want API status and body", err)
+	}
+}
+
+func TestOpenAIChatFallsBackToNextModel(t *testing.T) {
+	var models []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		models = append(models, body.Model)
+		switch body.Model {
+		case "busy:free":
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"busy:free is temporarily rate-limited upstream"}}`))
+		case "gone:free":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"No endpoints found"}}`))
+		default:
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+		}
+	}))
+	defer server.Close()
+	client := NewOpenAI(server.URL, "key", "busy:free, gone:free ,good:free", time.Second, 0)
+	message, err := client.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil)
+	if err != nil || message.Content != "ok" {
+		t.Fatalf("message = %+v, err = %v", message, err)
+	}
+	if strings.Join(models, ",") != "busy:free,busy:free,gone:free,good:free" {
+		t.Fatalf("models tried = %v", models)
+	}
+}
+
+func TestOpenAIChatStopsOnDailyLimit(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"Rate limit exceeded: free-models-per-day"}}`))
+	}))
+	defer server.Close()
+	_, err := NewOpenAI(server.URL, "key", "a:free,b:free", time.Second, 0).Chat(context.Background(), nil, nil)
+	if !errors.Is(err, ErrDailyLimit) || !errors.Is(err, ErrRateLimited) || calls != 1 {
+		t.Fatalf("err = %v, calls = %d", err, calls)
+	}
+}
+
+func TestOpenAIChatSwitchesProviderAfterDailyLimit(t *testing.T) {
+	var groqCalls int
+	groq := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		groqCalls++
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached for model on tokens per day (TPD)"}}`))
+	}))
+	defer groq.Close()
+	var auth string
+	openrouter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer openrouter.Close()
+	client := NewOpenAI(groq.URL, "groq-key", "a,b", time.Second, 0).WithFallback(openrouter.URL, "or-key", "c:free")
+	message, err := client.Chat(context.Background(), nil, nil)
+	if err != nil || message.Content != "ok" || groqCalls != 2 || auth != "Bearer or-key" {
+		t.Fatalf("message = %+v, err = %v, groq calls = %d, auth = %q", message, err, groqCalls, auth)
 	}
 }

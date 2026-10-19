@@ -75,11 +75,11 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 	if in.AssetType == domain.StockAsset && in.CostCurrency != domain.RUB {
 		return domain.Holding{}, fmt.Errorf("%w: акции Мосбиржи покупаются в рублях", domain.ErrValidation)
 	}
-	if !in.Cost.Valid() {
-		return domain.Holding{}, fmt.Errorf("%w: сумма покупки должна быть больше нуля", domain.ErrValidation)
+	if in.Cost < 0 || in.Quantity < 0 {
+		return domain.Holding{}, fmt.Errorf("%w: сумма и количество должны быть больше нуля", domain.ErrValidation)
 	}
-	if in.Quantity < 0 {
-		return domain.Holding{}, fmt.Errorf("%w: количество должно быть больше нуля", domain.ErrValidation)
+	if in.Cost == 0 && in.Quantity == 0 {
+		return domain.Holding{}, fmt.Errorf("%w: укажите сумму покупки или количество", domain.ErrValidation)
 	}
 	if in.BoughtAt.IsZero() {
 		in.BoughtAt = s.today()
@@ -94,6 +94,12 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 	price, err := s.currentPrice(ctx, domain.Asset{Type: in.AssetType, Ticker: in.Ticker}, in.CostCurrency)
 	if err != nil {
 		return domain.Holding{}, err
+	}
+	if in.Cost == 0 {
+		in.Cost = domain.Value(in.Quantity, price)
+		if !in.Cost.Valid() {
+			return domain.Holding{}, fmt.Errorf("%w: не удалось оценить стоимость, укажите сумму покупки", domain.ErrValidation)
+		}
 	}
 	if in.Quantity == 0 {
 		if !in.BoughtAt.Equal(s.today()) {

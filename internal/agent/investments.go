@@ -12,7 +12,7 @@ import (
 )
 
 const investmentsPrompt = `
-	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD; если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта (если точная дата неизвестна, возьми примерную); такие вклады и активы считаются уже имевшимися.`
+	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта (если точная дата неизвестна, возьми примерную); такие вклады и активы считаются уже имевшимися.`
 
 // Инвестиционные инструменты отправляются модели только для сообщений про инвестиции:
 // так обычное «кофе 300» не тратит лишние токены и не путает слабую модель.
@@ -23,7 +23,7 @@ var investmentStems = []string{
 	// «купил 10 акций Сбера» распознаётся по слову «акци», а тикер SBER — по списку ниже.
 	"новатэк", "норникел",
 	"вклад", "депозит", "накопительн", "ставк", "процент", "капитал", "всего денег", "сколько у меня всего", "состояни",
-	"начальн", "стартов", "накоплен", "накопил", "на руках", "до начала",
+	"начальн", "стартов", "накоплен", "накопил", "на руках", "до начала", "актив", "финансов",
 }
 
 var investmentTickers = map[string]bool{
@@ -33,6 +33,27 @@ var investmentTickers = map[string]bool{
 }
 
 func aboutInvestments(text string, history []llm.Message) bool {
+	if mentionsInvestments(text) {
+		return true
+	}
+	names := map[string]bool{}
+	for _, tool := range investmentTools() {
+		names[tool.Function.Name] = true
+	}
+	for _, message := range history {
+		if message.Role == "user" && mentionsInvestments(message.Content) {
+			return true
+		}
+		for _, call := range message.ToolCalls {
+			if names[call.Function.Name] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func mentionsInvestments(text string) bool {
 	lower := strings.ToLower(text)
 	for _, stem := range investmentStems {
 		if strings.Contains(lower, stem) {
@@ -42,18 +63,6 @@ func aboutInvestments(text string, history []llm.Message) bool {
 	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		if investmentTickers[word] {
 			return true
-		}
-	}
-	// Уточнения вроде «а сколько их сейчас?» продолжают недавний разговор об инвестициях.
-	names := map[string]bool{}
-	for _, tool := range investmentTools() {
-		names[tool.Function.Name] = true
-	}
-	for _, message := range history {
-		for _, call := range message.ToolCalls {
-			if names[call.Function.Name] {
-				return true
-			}
 		}
 	}
 	return false
@@ -76,12 +85,12 @@ func investmentTools() []llm.Tool {
 		function("add_holding", "Записать покупку криптовалюты или акции", objectSchema(map[string]jsonSchema{
 			"asset_type":    {Type: "string", Enum: assetTypes},
 			"ticker":        {Type: "string", Description: "Тикер латиницей: ETH, BTC, SBER, LKOH"},
-			"cost":          {Type: "number", Description: "Сколько заплачено всего"},
-			"cost_currency": {Type: "string", Enum: currencies, Description: "Валюта оплаты, по умолчанию RUB"},
+			"cost":          {Type: "number", Description: "Сколько заплачено всего в валюте cost_currency; если неизвестно — не указывай, возьмём текущую рыночную стоимость"},
+			"cost_currency": {Type: "string", Enum: currencies, Description: "Валюта оплаты, по умолчанию RUB; доллары не переводи в рубли сам"},
 			"quantity":      {Type: "number", Description: "Количество монет или акций, если известно"},
 			"bought_at":     {Type: "string", Description: "YYYY-MM-DD"},
 			"comment":       {Type: "string"},
-		}, "asset_type", "ticker", "cost")),
+		}, "asset_type", "ticker")),
 		function("get_portfolio", "Портфель текущего пользователя с актуальными ценами, стоимостью и прибылью; lots содержат id покупок", objectSchema(map[string]jsonSchema{})),
 		function("get_net_worth", "Весь капитал текущего пользователя на сегодня: свободные деньги (доходы минус расходы минус вложения), крипта и акции по текущим ценам, вклады с процентами", objectSchema(map[string]jsonSchema{})),
 		function("set_opening_balance", "Записать стартовые деньги на руках (карты, наличные) к началу учёта — то, что накоплено раньше и не является доходом этого месяца", objectSchema(map[string]jsonSchema{
@@ -217,10 +226,15 @@ func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
 	}
-	cost, err := domain.ParseMoneyJSON(in.Cost)
-	if err != nil {
-		return toolError(err)
+	var cost domain.Money
+	if len(in.Cost) > 0 && string(in.Cost) != "null" {
+		value, err := domain.ParseMoneyJSON(in.Cost)
+		if err != nil {
+			return toolError(err)
+		}
+		cost = value
 	}
+	var err error
 	var quantity domain.Quantity
 	if len(in.Quantity) > 0 && string(in.Quantity) != "null" {
 		if quantity, err = domain.ParseQuantityJSON(in.Quantity); err != nil {
