@@ -12,7 +12,7 @@ import (
 )
 
 const investmentsPrompt = `
-	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта (если точная дата неизвестна, возьми примерную); такие вклады и активы считаются уже имевшимися.`
+	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта (если точная дата неизвестна, возьми примерную); такие вклады и активы считаются уже имевшимися. Если названы только год или месяц, сам возьми первое число (2024 → 2024-01-01, июнь 2024 → 2024-06-01) и не переспрашивай дату.`
 
 // Инвестиционные инструменты отправляются модели только для сообщений про инвестиции:
 // так обычное «кофе 300» не тратит лишние токены и не путает слабую модель.
@@ -98,11 +98,12 @@ func investmentTools() []llm.Tool {
 			"started_at": {Type: "string", Description: "Дата начала учёта YYYY-MM-DD, по умолчанию сегодня"},
 		}, "amount")),
 		function("update_holding", "Изменить покупку актива текущего пользователя", objectSchema(map[string]jsonSchema{
-			"id":        {Type: "integer"},
-			"quantity":  {Type: "number"},
-			"cost":      {Type: "number"},
-			"bought_at": {Type: "string"},
-			"comment":   {Type: "string"},
+			"id":            {Type: "integer"},
+			"quantity":      {Type: "number"},
+			"cost":          {Type: "number", Description: "Сколько заплачено всего в валюте cost_currency"},
+			"cost_currency": {Type: "string", Enum: currencies, Description: "Валюта оплаты; передавай вместе с cost, если пользователь назвал валюту"},
+			"bought_at":     {Type: "string", Description: "YYYY-MM-DD"},
+			"comment":       {Type: "string"},
 		}, "id")),
 		function("delete_holding", "Удалить покупку актива текущего пользователя", objectSchema(map[string]jsonSchema{
 			"id": {Type: "integer"},
@@ -253,11 +254,12 @@ func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string
 }
 
 type updateHoldingArgs struct {
-	ID       int64           `json:"id"`
-	Quantity json.RawMessage `json:"quantity"`
-	Cost     json.RawMessage `json:"cost"`
-	BoughtAt *string         `json:"bought_at"`
-	Comment  *string         `json:"comment"`
+	ID           int64            `json:"id"`
+	Quantity     json.RawMessage  `json:"quantity"`
+	Cost         json.RawMessage  `json:"cost"`
+	CostCurrency *domain.Currency `json:"cost_currency"`
+	BoughtAt     *string          `json:"bought_at"`
+	Comment      *string          `json:"comment"`
 }
 
 func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) string {
@@ -288,6 +290,7 @@ func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) str
 		update.BoughtAt = &value
 	}
 	update.Comment = in.Comment
+	update.CostCurrency = in.CostCurrency
 	holding, err := a.investments.UpdateHolding(ctx, in.ID, &userID, update)
 	if err != nil {
 		return toolError(err)

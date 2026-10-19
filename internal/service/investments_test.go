@@ -278,3 +278,19 @@ func TestCreateHoldingWithoutCostUsesMarketValue(t *testing.T) {
 		t.Fatalf("empty holding err = %v", err)
 	}
 }
+
+func TestUpdateHoldingCurrencyRejectsUSDForStocks(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	repo.holdings = []domain.Holding{
+		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.RUB},
+		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 29000, CostCurrency: domain.RUB},
+	}
+	user := int64(1)
+	usd := domain.USD
+	if _, err := s.UpdateHolding(context.Background(), 2, &user, domain.UpdateHolding{CostCurrency: &usd}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("stock in USD err = %v", err)
+	}
+	if _, err := s.UpdateHolding(context.Background(), 1, &user, domain.UpdateHolding{CostCurrency: &usd}); errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("crypto in USD rejected: %v", err)
+	}
+}

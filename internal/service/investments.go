@@ -152,8 +152,24 @@ func (s *Investments) UpdateHolding(ctx context.Context, id int64, userID *int64
 	if id <= 0 {
 		return domain.Holding{}, fmt.Errorf("%w: некорректный ID актива", domain.ErrValidation)
 	}
-	if in.Quantity == nil && in.Cost == nil && in.BoughtAt == nil && in.Comment == nil {
+	if in.Quantity == nil && in.Cost == nil && in.CostCurrency == nil && in.BoughtAt == nil && in.Comment == nil {
 		return domain.Holding{}, fmt.Errorf("%w: нужно указать хотя бы одно поле для изменения", domain.ErrValidation)
+	}
+	if in.CostCurrency != nil {
+		if !in.CostCurrency.Valid() {
+			return domain.Holding{}, fmt.Errorf("%w: валюта покупки должна быть RUB или USD", domain.ErrValidation)
+		}
+		if *in.CostCurrency != domain.RUB {
+			holdings, err := s.repo.ListHoldings(ctx, userID)
+			if err != nil {
+				return domain.Holding{}, err
+			}
+			for _, holding := range holdings {
+				if holding.ID == id && holding.AssetType == domain.StockAsset {
+					return domain.Holding{}, fmt.Errorf("%w: акции Мосбиржи покупаются в рублях", domain.ErrValidation)
+				}
+			}
+		}
 	}
 	if in.Quantity != nil && *in.Quantity <= 0 {
 		return domain.Holding{}, fmt.Errorf("%w: количество должно быть больше нуля", domain.ErrValidation)

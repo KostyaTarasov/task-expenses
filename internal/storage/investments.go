@@ -59,6 +59,9 @@ func (p *Postgres) UpdateHolding(ctx context.Context, id int64, userID *int64, i
 	if in.Cost != nil {
 		add("cost", *in.Cost)
 	}
+	if in.CostCurrency != nil {
+		add("cost_currency", *in.CostCurrency)
+	}
 	if in.BoughtAt != nil {
 		add("bought_at", *in.BoughtAt)
 	}

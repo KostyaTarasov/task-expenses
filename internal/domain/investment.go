@@ -175,10 +175,11 @@ type CreateHolding struct {
 }
 
 type UpdateHolding struct {
-	Quantity *Quantity
-	Cost     *Money
-	BoughtAt *time.Time
-	Comment  *string
+	Quantity     *Quantity
+	Cost         *Money
+	CostCurrency *Currency
+	BoughtAt     *time.Time
+	Comment      *string
 }
 
 type Asset struct {
