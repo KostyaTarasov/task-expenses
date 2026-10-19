@@ -9,13 +9,18 @@ import (
 )
 
 type Repository struct {
-	mu       sync.Mutex
-	nextID   int64
-	expenses map[int64]domain.Expense
+	mu           sync.Mutex
+	nextID       int64
+	nextIncomeID int64
+	expenses     map[int64]domain.Expense
+	incomes      map[int64]domain.Income
 }
 
 func New() *Repository {
-	return &Repository{expenses: make(map[int64]domain.Expense)}
+	return &Repository{
+		expenses: make(map[int64]domain.Expense),
+		incomes:  make(map[int64]domain.Income),
+	}
 }
 
 func (r *Repository) UpsertUser(context.Context, int64, string) error { return nil }
@@ -116,10 +121,143 @@ func (r *Repository) ListUsers(context.Context) ([]domain.User, error) {
 	return []domain.User{{TelegramID: 1, Name: "Eval"}}, nil
 }
 
+func (r *Repository) CreateIncome(_ context.Context, in domain.CreateIncome) (domain.Income, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.nextIncomeID++
+	now := time.Now()
+	income := domain.Income{
+		ID:         r.nextIncomeID,
+		UserID:     in.UserID,
+		Amount:     in.Amount,
+		Category:   in.Category,
+		ReceivedAt: in.ReceivedAt,
+		Comment:    in.Comment,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	r.incomes[income.ID] = income
+	return income, nil
+}
+
+func (r *Repository) GetIncome(_ context.Context, id int64, userID *int64) (domain.Income, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.getIncome(id, userID)
+}
+
+func (r *Repository) ListIncomes(_ context.Context, filter domain.IncomeFilter) (domain.IncomeList, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	result := domain.IncomeList{Items: []domain.Income{}}
+	for _, income := range r.incomes {
+		if filter.UserID != nil && income.UserID != *filter.UserID {
+			continue
+		}
+		if filter.Category != nil && income.Category != *filter.Category {
+			continue
+		}
+		if filter.From != nil && income.ReceivedAt.Before(*filter.From) {
+			continue
+		}
+		if filter.To != nil && income.ReceivedAt.After(*filter.To) {
+			continue
+		}
+		result.Items = append(result.Items, income)
+		result.TotalCount++
+		result.TotalAmount += income.Amount
+	}
+	return result, nil
+}
+
+func (r *Repository) UpdateIncome(
+	_ context.Context,
+	id int64,
+	userID *int64,
+	update domain.UpdateIncome,
+) (domain.Income, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	income, err := r.getIncome(id, userID)
+	if err != nil {
+		return domain.Income{}, err
+	}
+	if update.Amount != nil {
+		income.Amount = *update.Amount
+	}
+	if update.Category != nil {
+		income.Category = *update.Category
+	}
+	if update.ReceivedAt != nil {
+		income.ReceivedAt = *update.ReceivedAt
+	}
+	if update.Comment != nil {
+		income.Comment = *update.Comment
+	}
+	r.incomes[id] = income
+	return income, nil
+}
+
+func (r *Repository) DeleteIncome(_ context.Context, id int64, userID *int64) (domain.Income, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	income, err := r.getIncome(id, userID)
+	if err != nil {
+		return domain.Income{}, err
+	}
+	delete(r.incomes, id)
+	return income, nil
+}
+
+func (r *Repository) Summary(_ context.Context, filter domain.SummaryFilter) (domain.Summary, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var summary domain.Summary
+	for _, income := range r.incomes {
+		if filter.UserID != nil && income.UserID != *filter.UserID {
+			continue
+		}
+		if filter.From != nil && income.ReceivedAt.Before(*filter.From) {
+			continue
+		}
+		if filter.To != nil && income.ReceivedAt.After(*filter.To) {
+			continue
+		}
+		summary.IncomeAmount += income.Amount
+	}
+	for _, expense := range r.expenses {
+		if filter.UserID != nil && expense.UserID != *filter.UserID {
+			continue
+		}
+		if filter.From != nil && expense.SpentAt.Before(*filter.From) {
+			continue
+		}
+		if filter.To != nil && expense.SpentAt.After(*filter.To) {
+			continue
+		}
+		summary.ExpenseAmount += expense.Amount
+	}
+	summary.Balance = summary.IncomeAmount - summary.ExpenseAmount
+	return summary, nil
+}
+
 func (r *Repository) getExpense(id int64, userID *int64) (domain.Expense, error) {
 	expense, exists := r.expenses[id]
 	if !exists || userID != nil && expense.UserID != *userID {
 		return domain.Expense{}, domain.ErrNotFound
 	}
 	return expense, nil
+}
+
+func (r *Repository) getIncome(id int64, userID *int64) (domain.Income, error) {
+	income, exists := r.incomes[id]
+	if !exists || userID != nil && income.UserID != *userID {
+		return domain.Income{}, domain.ErrIncomeNotFound
+	}
+	return income, nil
 }

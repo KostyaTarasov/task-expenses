@@ -28,12 +28,19 @@ func New(s *service.Expenses, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /api/meta", a.meta)
 	mux.HandleFunc("GET /api/categories", a.categories)
+	mux.HandleFunc("GET /api/income-categories", a.incomeCategories)
 	mux.HandleFunc("GET /api/users", a.users)
+	mux.HandleFunc("GET /api/summary", a.summary)
 	mux.HandleFunc("GET /api/expenses", a.list)
 	mux.HandleFunc("POST /api/expenses", a.create)
 	mux.HandleFunc("GET /api/expenses/{id}", a.get)
 	mux.HandleFunc("PATCH /api/expenses/{id}", a.update)
 	mux.HandleFunc("DELETE /api/expenses/{id}", a.delete)
+	mux.HandleFunc("GET /api/incomes", a.listIncomes)
+	mux.HandleFunc("POST /api/incomes", a.createIncome)
+	mux.HandleFunc("GET /api/incomes/{id}", a.getIncome)
+	mux.HandleFunc("PATCH /api/incomes/{id}", a.updateIncome)
+	mux.HandleFunc("DELETE /api/incomes/{id}", a.deleteIncome)
 	return a.middleware(mux)
 }
 func (a *API) health(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
@@ -53,6 +60,9 @@ type itemsResponse[T any] struct {
 func (a *API) categories(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, itemsResponse[[]domain.Category]{Items: domain.Categories})
 }
+func (a *API) incomeCategories(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, itemsResponse[[]domain.IncomeCategory]{Items: domain.IncomeCategories})
+}
 func (a *API) users(w http.ResponseWriter, r *http.Request) {
 	users, err := a.service.Users(r.Context())
 	if err != nil {
@@ -68,6 +78,14 @@ type expenseInput struct {
 	Category *domain.Category `json:"category"`
 	SpentAt  *string          `json:"spent_at"`
 	Comment  *string          `json:"comment"`
+}
+
+type incomeInput struct {
+	UserID     int64                  `json:"user_id"`
+	Amount     json.RawMessage        `json:"amount"`
+	Category   *domain.IncomeCategory `json:"category"`
+	ReceivedAt *string                `json:"received_at"`
+	Comment    *string                `json:"comment"`
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
@@ -177,52 +195,69 @@ func (a *API) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
-func (a *API) list(w http.ResponseWriter, r *http.Request) {
+
+type listParameters struct {
+	UserID   *int64
+	Category string
+	From     *time.Time
+	To       *time.Time
+	Query    string
+	Order    string
+	Limit    int
+	Offset   int
+}
+
+func (a *API) parseListParameters(r *http.Request) (listParameters, error) {
 	q := r.URL.Query()
-	f := domain.ExpenseFilter{Query: q.Get("query"), Order: q.Get("order")}
+	input := listParameters{Category: q.Get("category"), Query: q.Get("query"), Order: q.Get("order")}
 	if raw := q.Get("user_id"); raw != "" {
 		v, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || v <= 0 {
-			a.error(w, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation))
-			return
+			return input, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
 		}
-		f.UserID = &v
-	}
-	if raw := q.Get("category"); raw != "" {
-		v := domain.Category(raw)
-		f.Category = &v
+		input.UserID = &v
 	}
 	if raw := q.Get("from"); raw != "" {
 		v, err := a.service.ParseDate(raw)
 		if err != nil {
-			a.error(w, err)
-			return
+			return input, err
 		}
-		f.From = &v
+		input.From = &v
 	}
 	if raw := q.Get("to"); raw != "" {
 		v, err := a.service.ParseDate(raw)
 		if err != nil {
-			a.error(w, err)
-			return
+			return input, err
 		}
-		f.To = &v
+		input.To = &v
 	}
 	if raw := q.Get("limit"); raw != "" {
 		v, err := strconv.Atoi(raw)
 		if err != nil {
-			a.error(w, fmt.Errorf("%w: некорректный limit", domain.ErrValidation))
-			return
+			return input, fmt.Errorf("%w: некорректный limit", domain.ErrValidation)
 		}
-		f.Limit = v
+		input.Limit = v
 	}
 	if raw := q.Get("offset"); raw != "" {
 		v, err := strconv.Atoi(raw)
 		if err != nil {
-			a.error(w, fmt.Errorf("%w: некорректный offset", domain.ErrValidation))
-			return
+			return input, fmt.Errorf("%w: некорректный offset", domain.ErrValidation)
 		}
-		f.Offset = v
+		input.Offset = v
+	}
+	return input, nil
+}
+
+func (a *API) list(w http.ResponseWriter, r *http.Request) {
+	input, err := a.parseListParameters(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	f := domain.ExpenseFilter{UserID: input.UserID, From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset}
+	if input.Category != "" {
+		category := domain.Category(input.Category)
+		f.Category = &category
 	}
 	result, err := a.service.List(r.Context(), f)
 	if err != nil {
@@ -230,6 +265,139 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, listDTO(result))
+}
+
+func (a *API) createIncome(w http.ResponseWriter, r *http.Request) {
+	var input incomeInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if input.Category == nil {
+		a.error(w, fmt.Errorf("%w: укажите категорию дохода", domain.ErrValidation))
+		return
+	}
+	amount, err := domain.ParseMoneyJSON(input.Amount)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	var received time.Time
+	if input.ReceivedAt != nil {
+		received, err = a.service.ParseDate(*input.ReceivedAt)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+	}
+	comment := ""
+	if input.Comment != nil {
+		comment = *input.Comment
+	}
+	income, err := a.service.CreateIncome(r.Context(), domain.CreateIncome{UserID: input.UserID, Amount: amount, Category: *input.Category, ReceivedAt: received, Comment: comment})
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, incomeDTO(income))
+}
+
+func (a *API) getIncome(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	income, err := a.service.GetIncome(r.Context(), id, nil)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, incomeDTO(income))
+}
+
+func (a *API) updateIncome(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	var input incomeInput
+	if err = decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	var update domain.UpdateIncome
+	if input.Amount != nil {
+		value, err := domain.ParseMoneyJSON(input.Amount)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		update.Amount = &value
+	}
+	update.Category = input.Category
+	update.Comment = input.Comment
+	if input.ReceivedAt != nil {
+		value, err := a.service.ParseDate(*input.ReceivedAt)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		update.ReceivedAt = &value
+	}
+	income, err := a.service.UpdateIncome(r.Context(), id, nil, update)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, incomeDTO(income))
+}
+
+func (a *API) deleteIncome(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if _, err = a.service.DeleteIncome(r.Context(), id, nil); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) listIncomes(w http.ResponseWriter, r *http.Request) {
+	input, err := a.parseListParameters(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	f := domain.IncomeFilter{UserID: input.UserID, From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset}
+	if input.Category != "" {
+		category := domain.IncomeCategory(input.Category)
+		f.Category = &category
+	}
+	result, err := a.service.ListIncomes(r.Context(), f)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, incomeListDTO(result))
+}
+
+func (a *API) summary(w http.ResponseWriter, r *http.Request) {
+	input, err := a.parseListParameters(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	result, err := a.service.Summary(r.Context(), domain.SummaryFilter{UserID: input.UserID, From: input.From, To: input.To})
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 type expenseResponse struct {
@@ -245,6 +413,21 @@ type expenseResponse struct {
 
 func expenseDTO(e domain.Expense) expenseResponse {
 	return expenseResponse{ID: e.ID, UserID: e.UserID, Amount: e.Amount, Category: e.Category, SpentAt: e.SpentAt.Format("2006-01-02"), Comment: e.Comment, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
+}
+
+type incomeResponse struct {
+	ID         int64                 `json:"id"`
+	UserID     int64                 `json:"user_id"`
+	Amount     domain.Money          `json:"amount"`
+	Category   domain.IncomeCategory `json:"category"`
+	ReceivedAt string                `json:"received_at"`
+	Comment    string                `json:"comment"`
+	CreatedAt  time.Time             `json:"created_at"`
+	UpdatedAt  time.Time             `json:"updated_at"`
+}
+
+func incomeDTO(income domain.Income) incomeResponse {
+	return incomeResponse{ID: income.ID, UserID: income.UserID, Amount: income.Amount, Category: income.Category, ReceivedAt: income.ReceivedAt.Format("2006-01-02"), Comment: income.Comment, CreatedAt: income.CreatedAt, UpdatedAt: income.UpdatedAt}
 }
 
 type expenseListResponse struct {
@@ -269,10 +452,24 @@ func listDTO(list domain.ExpenseList) expenseListResponse {
 	}
 	return expenseListResponse{Items: items, TotalCount: list.TotalCount, TotalAmount: list.TotalAmount}
 }
+
+type incomeListResponse struct {
+	Items       []incomeResponse `json:"items"`
+	TotalCount  int              `json:"total_count"`
+	TotalAmount domain.Money     `json:"total_amount"`
+}
+
+func incomeListDTO(list domain.IncomeList) incomeListResponse {
+	items := make([]incomeResponse, 0, len(list.Items))
+	for _, income := range list.Items {
+		items = append(items, incomeDTO(income))
+	}
+	return incomeListResponse{Items: items, TotalCount: list.TotalCount, TotalAmount: list.TotalAmount}
+}
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
-		return 0, fmt.Errorf("%w: некорректный ID расхода", domain.ErrValidation)
+		return 0, fmt.Errorf("%w: некорректный ID", domain.ErrValidation)
 	}
 	return id, nil
 }
@@ -288,6 +485,10 @@ func (a *API) error(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "not_found"
 		message = "Расход не найден"
+	} else if errors.Is(err, domain.ErrIncomeNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Доход не найден"
 	}
 	a.logger.Error("ошибка обработки запроса", "error", err, "status", status)
 	writeJSON(w, status, apiErrorResponse{Error: apiErrorDetail{Code: code, Message: message}})

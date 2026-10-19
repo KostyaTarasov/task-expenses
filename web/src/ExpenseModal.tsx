@@ -48,13 +48,13 @@ export function ExpenseModal({ users, categories, expense, today, onClose, onSav
       user_id: Number(form.user_id),
     }
     const request = expense
-      ? api.update(expense.id, {
+      ? api.updateExpense(expense.id, {
           amount: payload.amount,
           category: payload.category,
           spent_at: payload.spent_at,
           comment: payload.comment,
         })
-      : api.create(payload)
+      : api.createExpense(payload)
 
     request.then(onSaved).catch((cause: Error) => onError(cause.message))
   }

@@ -7,13 +7,13 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/go-telegram/bot"
 	"github.com/KostyaTarasov/task-expenses/internal/agent"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	"github.com/KostyaTarasov/task-expenses/internal/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/service"
 	"github.com/KostyaTarasov/task-expenses/internal/storage"
 	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/telegram"
+	"github.com/go-telegram/bot"
 )
 
 func main() {

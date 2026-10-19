@@ -73,6 +73,24 @@ func (r *repo) DeleteExpense(_ context.Context, id int64, _ *int64) (domain.Expe
 	}
 	return e, err
 }
+func (r *repo) CreateIncome(context.Context, domain.CreateIncome) (domain.Income, error) {
+	return domain.Income{}, domain.ErrValidation
+}
+func (r *repo) GetIncome(context.Context, int64, *int64) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (r *repo) ListIncomes(context.Context, domain.IncomeFilter) (domain.IncomeList, error) {
+	return domain.IncomeList{Items: []domain.Income{}}, nil
+}
+func (r *repo) UpdateIncome(context.Context, int64, *int64, domain.UpdateIncome) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (r *repo) DeleteIncome(context.Context, int64, *int64) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (r *repo) Summary(context.Context, domain.SummaryFilter) (domain.Summary, error) {
+	return domain.Summary{}, nil
+}
 func (r *repo) ListUsers(context.Context) ([]domain.User, error) { return []domain.User{}, nil }
 func testAPI() http.Handler {
 	return New(service.New(&repo{}, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil)))

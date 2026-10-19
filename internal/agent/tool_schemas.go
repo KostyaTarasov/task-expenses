@@ -19,6 +19,10 @@ func tools() []llm.Tool {
 	for _, category := range domain.Categories {
 		categories = append(categories, string(category))
 	}
+	incomeCategories := make([]string, 0, len(domain.IncomeCategories))
+	for _, category := range domain.IncomeCategories {
+		incomeCategories = append(incomeCategories, string(category))
+	}
 
 	return []llm.Tool{
 		{
@@ -37,12 +41,40 @@ func tools() []llm.Tool {
 		{
 			Type: "function",
 			Function: llm.ToolFunction{
+				Name:        "add_income",
+				Description: "Создать доход",
+				Parameters: objectSchema(map[string]jsonSchema{
+					"amount":      {Type: "number", Description: "Сумма в рублях"},
+					"category":    {Type: "string", Enum: incomeCategories},
+					"received_at": {Type: "string", Description: "YYYY-MM-DD"},
+					"comment":     {Type: "string"},
+				}, "amount", "category"),
+			},
+		},
+		{
+			Type: "function",
+			Function: llm.ToolFunction{
 				Name:        "list_expenses",
 				Description: "Найти расходы текущего пользователя и посчитать итог",
 				Parameters: objectSchema(map[string]jsonSchema{
 					"date_from": {Type: "string"},
 					"date_to":   {Type: "string"},
 					"category":  {Type: "string", Enum: categories},
+					"query":     {Type: "string"},
+					"order":     {Type: "string", Enum: []string{"by_date", "by_added"}},
+					"limit":     {Type: "integer"},
+				}),
+			},
+		},
+		{
+			Type: "function",
+			Function: llm.ToolFunction{
+				Name:        "list_incomes",
+				Description: "Найти доходы текущего пользователя и посчитать итог",
+				Parameters: objectSchema(map[string]jsonSchema{
+					"date_from": {Type: "string"},
+					"date_to":   {Type: "string"},
+					"category":  {Type: "string", Enum: incomeCategories},
 					"query":     {Type: "string"},
 					"order":     {Type: "string", Enum: []string{"by_date", "by_added"}},
 					"limit":     {Type: "integer"},
@@ -66,11 +98,46 @@ func tools() []llm.Tool {
 		{
 			Type: "function",
 			Function: llm.ToolFunction{
+				Name:        "update_income",
+				Description: "Изменить доход текущего пользователя",
+				Parameters: objectSchema(map[string]jsonSchema{
+					"id":          {Type: "integer"},
+					"amount":      {Type: "number"},
+					"category":    {Type: "string", Enum: incomeCategories},
+					"received_at": {Type: "string"},
+					"comment":     {Type: "string"},
+				}, "id"),
+			},
+		},
+		{
+			Type: "function",
+			Function: llm.ToolFunction{
 				Name:        "delete_expense",
 				Description: "Удалить расход текущего пользователя",
 				Parameters: objectSchema(map[string]jsonSchema{
 					"id": {Type: "integer"},
 				}, "id"),
+			},
+		},
+		{
+			Type: "function",
+			Function: llm.ToolFunction{
+				Name:        "delete_income",
+				Description: "Удалить доход текущего пользователя",
+				Parameters: objectSchema(map[string]jsonSchema{
+					"id": {Type: "integer"},
+				}, "id"),
+			},
+		},
+		{
+			Type: "function",
+			Function: llm.ToolFunction{
+				Name:        "get_balance",
+				Description: "Посчитать доходы, расходы и разницу текущего пользователя за период",
+				Parameters: objectSchema(map[string]jsonSchema{
+					"date_from": {Type: "string"},
+					"date_to":   {Type: "string"},
+				}),
 			},
 		},
 	}

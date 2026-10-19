@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	ErrNotFound   = errors.New("расход не найден")
-	ErrValidation = errors.New("ошибка проверки данных")
+	ErrNotFound       = errors.New("расход не найден")
+	ErrIncomeNotFound = errors.New("доход не найден")
+	ErrValidation     = errors.New("ошибка проверки данных")
 )
 
 type Category string

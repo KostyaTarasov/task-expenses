@@ -123,7 +123,7 @@ function App() {
 
 function removeExpense(expense: Expense, onRemoved: () => void, onError: (message: string) => void) {
   if (!window.confirm(`Удалить трату «${expense.comment || expense.category}»?`)) return
-  api.remove(expense.id).then(onRemoved).catch((cause: Error) => onError(cause.message))
+  api.removeExpense(expense.id).then(onRemoved).catch((cause: Error) => onError(cause.message))
 }
 
 createRoot(document.getElementById('root')!).render(<App />)

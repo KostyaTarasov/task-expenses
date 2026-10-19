@@ -16,6 +16,12 @@ type Repository interface {
 	ListExpenses(context.Context, domain.ExpenseFilter) (domain.ExpenseList, error)
 	UpdateExpense(context.Context, int64, *int64, domain.UpdateExpense) (domain.Expense, error)
 	DeleteExpense(context.Context, int64, *int64) (domain.Expense, error)
+	CreateIncome(context.Context, domain.CreateIncome) (domain.Income, error)
+	GetIncome(context.Context, int64, *int64) (domain.Income, error)
+	ListIncomes(context.Context, domain.IncomeFilter) (domain.IncomeList, error)
+	UpdateIncome(context.Context, int64, *int64, domain.UpdateIncome) (domain.Income, error)
+	DeleteIncome(context.Context, int64, *int64) (domain.Income, error)
+	Summary(context.Context, domain.SummaryFilter) (domain.Summary, error)
 	ListUsers(context.Context) ([]domain.User, error)
 }
 
@@ -110,6 +116,95 @@ func (s *Expenses) Delete(ctx context.Context, id int64, userID *int64) (domain.
 		return domain.Expense{}, fmt.Errorf("%w: некорректный ID расхода", domain.ErrValidation)
 	}
 	return s.repo.DeleteExpense(ctx, id, userID)
+}
+
+func (s *Expenses) CreateIncome(ctx context.Context, in domain.CreateIncome) (domain.Income, error) {
+	if in.UserID <= 0 {
+		return domain.Income{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	if !in.Amount.Valid() {
+		return domain.Income{}, fmt.Errorf("%w: сумма должна быть больше нуля", domain.ErrValidation)
+	}
+	if !in.Category.Valid() {
+		return domain.Income{}, fmt.Errorf("%w: недопустимая категория дохода", domain.ErrValidation)
+	}
+	if in.ReceivedAt.IsZero() {
+		in.ReceivedAt = s.today()
+	}
+	if !validDate(in.ReceivedAt) {
+		return domain.Income{}, fmt.Errorf("%w: дата дохода должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	in.ReceivedAt = dateOnly(in.ReceivedAt, s.location)
+	return s.repo.CreateIncome(ctx, in)
+}
+
+func (s *Expenses) GetIncome(ctx context.Context, id int64, userID *int64) (domain.Income, error) {
+	if id <= 0 {
+		return domain.Income{}, fmt.Errorf("%w: некорректный ID дохода", domain.ErrValidation)
+	}
+	return s.repo.GetIncome(ctx, id, userID)
+}
+
+func (s *Expenses) ListIncomes(ctx context.Context, f domain.IncomeFilter) (domain.IncomeList, error) {
+	if f.Category != nil && !f.Category.Valid() {
+		return domain.IncomeList{}, fmt.Errorf("%w: недопустимая категория дохода", domain.ErrValidation)
+	}
+	if f.From != nil && !validDate(*f.From) || f.To != nil && !validDate(*f.To) {
+		return domain.IncomeList{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	if f.From != nil && f.To != nil && f.From.After(*f.To) {
+		return domain.IncomeList{}, fmt.Errorf("%w: начальная дата не должна быть позже конечной", domain.ErrValidation)
+	}
+	if f.Order != "" && f.Order != "by_date" && f.Order != "by_added" {
+		return domain.IncomeList{}, fmt.Errorf("%w: недопустимый порядок сортировки", domain.ErrValidation)
+	}
+	if f.Limit < 0 || f.Offset < 0 {
+		return domain.IncomeList{}, fmt.Errorf("%w: limit и offset не могут быть отрицательными", domain.ErrValidation)
+	}
+	return s.repo.ListIncomes(ctx, f)
+}
+
+func (s *Expenses) UpdateIncome(ctx context.Context, id int64, userID *int64, in domain.UpdateIncome) (domain.Income, error) {
+	if id <= 0 {
+		return domain.Income{}, fmt.Errorf("%w: некорректный ID дохода", domain.ErrValidation)
+	}
+	if in.Amount == nil && in.Category == nil && in.ReceivedAt == nil && in.Comment == nil {
+		return domain.Income{}, fmt.Errorf("%w: нужно указать хотя бы одно поле для изменения", domain.ErrValidation)
+	}
+	if in.Amount != nil && !in.Amount.Valid() {
+		return domain.Income{}, fmt.Errorf("%w: сумма должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.Category != nil && !in.Category.Valid() {
+		return domain.Income{}, fmt.Errorf("%w: недопустимая категория дохода", domain.ErrValidation)
+	}
+	if in.ReceivedAt != nil {
+		if !validDate(*in.ReceivedAt) {
+			return domain.Income{}, fmt.Errorf("%w: дата дохода должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+		}
+		date := dateOnly(*in.ReceivedAt, s.location)
+		in.ReceivedAt = &date
+	}
+	return s.repo.UpdateIncome(ctx, id, userID, in)
+}
+
+func (s *Expenses) DeleteIncome(ctx context.Context, id int64, userID *int64) (domain.Income, error) {
+	if id <= 0 {
+		return domain.Income{}, fmt.Errorf("%w: некорректный ID дохода", domain.ErrValidation)
+	}
+	return s.repo.DeleteIncome(ctx, id, userID)
+}
+
+func (s *Expenses) Summary(ctx context.Context, f domain.SummaryFilter) (domain.Summary, error) {
+	if f.UserID != nil && *f.UserID <= 0 {
+		return domain.Summary{}, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
+	}
+	if f.From != nil && !validDate(*f.From) || f.To != nil && !validDate(*f.To) {
+		return domain.Summary{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	if f.From != nil && f.To != nil && f.From.After(*f.To) {
+		return domain.Summary{}, fmt.Errorf("%w: начальная дата не должна быть позже конечной", domain.ErrValidation)
+	}
+	return s.repo.Summary(ctx, f)
 }
 
 func (s *Expenses) Users(ctx context.Context) ([]domain.User, error) { return s.repo.ListUsers(ctx) }

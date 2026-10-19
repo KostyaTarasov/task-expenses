@@ -26,6 +26,24 @@ func (f *fakeRepo) UpdateExpense(context.Context, int64, *int64, domain.UpdateEx
 func (f *fakeRepo) DeleteExpense(context.Context, int64, *int64) (domain.Expense, error) {
 	return domain.Expense{}, nil
 }
+func (f *fakeRepo) CreateIncome(context.Context, domain.CreateIncome) (domain.Income, error) {
+	return domain.Income{}, domain.ErrValidation
+}
+func (f *fakeRepo) GetIncome(context.Context, int64, *int64) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (f *fakeRepo) ListIncomes(context.Context, domain.IncomeFilter) (domain.IncomeList, error) {
+	return domain.IncomeList{Items: []domain.Income{}}, nil
+}
+func (f *fakeRepo) UpdateIncome(context.Context, int64, *int64, domain.UpdateIncome) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (f *fakeRepo) DeleteIncome(context.Context, int64, *int64) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (f *fakeRepo) Summary(context.Context, domain.SummaryFilter) (domain.Summary, error) {
+	return domain.Summary{}, nil
+}
 func (f *fakeRepo) ListUsers(context.Context) ([]domain.User, error) { return nil, nil }
 func TestCreateDefaultsDate(t *testing.T) {
 	r := &fakeRepo{}

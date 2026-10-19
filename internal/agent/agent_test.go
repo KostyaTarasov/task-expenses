@@ -67,6 +67,24 @@ func (r *memoryRepo) DeleteExpense(_ context.Context, id int64, user *int64) (do
 	}
 	return e, err
 }
+func (r *memoryRepo) CreateIncome(context.Context, domain.CreateIncome) (domain.Income, error) {
+	return domain.Income{}, domain.ErrValidation
+}
+func (r *memoryRepo) GetIncome(context.Context, int64, *int64) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (r *memoryRepo) ListIncomes(context.Context, domain.IncomeFilter) (domain.IncomeList, error) {
+	return domain.IncomeList{Items: []domain.Income{}}, nil
+}
+func (r *memoryRepo) UpdateIncome(context.Context, int64, *int64, domain.UpdateIncome) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (r *memoryRepo) DeleteIncome(context.Context, int64, *int64) (domain.Income, error) {
+	return domain.Income{}, domain.ErrIncomeNotFound
+}
+func (r *memoryRepo) Summary(context.Context, domain.SummaryFilter) (domain.Summary, error) {
+	return domain.Summary{}, nil
+}
 func (r *memoryRepo) ListUsers(context.Context) ([]domain.User, error) { return nil, nil }
 
 func TestToolCycleCreatesExpense(t *testing.T) {

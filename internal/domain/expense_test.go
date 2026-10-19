@@ -16,3 +16,14 @@ func TestCategory(t *testing.T) {
 		t.Fatal("category validation is wrong")
 	}
 }
+
+func TestIncomeCategories(t *testing.T) {
+	for _, category := range []IncomeCategory{Crypto, Deposits} {
+		if !category.Valid() {
+			t.Errorf("income category %q should be valid", category)
+		}
+	}
+	if len(IncomeCategories) != 9 {
+		t.Fatalf("income category count = %d, want 9", len(IncomeCategories))
+	}
+}
