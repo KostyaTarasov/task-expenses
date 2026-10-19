@@ -15,6 +15,8 @@ import (
 
 const maxIterations = 5
 const maxHistoryMessages = 10
+const maxHistoryChars = 6000
+const maxStoredToolResultChars = 600
 
 type history struct {
 	messages []llm.Message
@@ -95,10 +97,47 @@ func withoutSystem(messages []llm.Message) []llm.Message {
 	return nil
 }
 func (a *Agent) save(userID int64, messages []llm.Message, now time.Time) {
-	messages = trimHistory(messages, maxHistoryMessages)
+	messages = compactHistory(trimHistory(messages, maxHistoryMessages), maxStoredToolResultChars, maxHistoryChars)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.histories[userID] = history{messages: messages, touched: now}
+}
+
+func compactHistory(messages []llm.Message, maxToolChars, maxChars int) []llm.Message {
+	compacted := make([]llm.Message, len(messages))
+	copy(compacted, messages)
+	for i, message := range compacted {
+		if message.Role == "tool" {
+			if runes := []rune(message.Content); len(runes) > maxToolChars {
+				compacted[i].Content = string(runes[:maxToolChars]) + "…"
+			}
+		}
+	}
+	for historyChars(compacted) > maxChars {
+		next := -1
+		for i := 1; i < len(compacted); i++ {
+			if compacted[i].Role == "user" {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			break
+		}
+		compacted = compacted[next:]
+	}
+	return compacted
+}
+
+func historyChars(messages []llm.Message) int {
+	total := 0
+	for _, message := range messages {
+		total += len([]rune(message.Content))
+		for _, call := range message.ToolCalls {
+			total += len([]rune(call.Function.Arguments))
+		}
+	}
+	return total
 }
 
 func trimHistory(messages []llm.Message, maxMessages int) []llm.Message {

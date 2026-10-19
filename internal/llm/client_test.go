@@ -149,3 +149,29 @@ func TestOpenAIChatSkipsDegenerateAnswer(t *testing.T) {
 		t.Fatal("degenerate detection is wrong")
 	}
 }
+
+func TestOpenAIChatReportsDailyLimitOnlyWhenAllModelsAreOut(t *testing.T) {
+	groq := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		_, _ = w.Write([]byte(`{"error":{"message":"Request too large for model on tokens per minute (TPM): Limit 8000, Requested 9100"}}`))
+	}))
+	defer groq.Close()
+	openrouter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"Rate limit exceeded: free-models-per-day"}}`))
+	}))
+	defer openrouter.Close()
+	_, err := NewOpenAI(groq.URL, "", "a,b", time.Second, 0).WithFallback(openrouter.URL, "", "c:free").Chat(context.Background(), nil, nil)
+	if err == nil || errors.Is(err, ErrDailyLimit) || errors.Is(err, ErrRateLimited) {
+		t.Fatalf("err = %v; want a generic failure, not a daily limit", err)
+	}
+	for _, part := range []string{"a: ", "b: ", "c:free: ", "413"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Fatalf("err = %v; want details for every model (%q)", err, part)
+		}
+	}
+	_, err = NewOpenAI(openrouter.URL, "", "x:free,y:free", time.Second, 0).Chat(context.Background(), nil, nil)
+	if !errors.Is(err, ErrDailyLimit) {
+		t.Fatalf("err = %v; want daily limit", err)
+	}
+}

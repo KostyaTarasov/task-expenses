@@ -230,3 +230,27 @@ func TestSystemPromptForbidsToolNames(t *testing.T) {
 		t.Fatal("system prompt allows exposing tool names")
 	}
 }
+
+func TestCompactHistoryTruncatesToolResultsAndDropsOldTurns(t *testing.T) {
+	big := strings.Repeat("я", 5000)
+	messages := []llm.Message{
+		{Role: "user", Content: "вопрос 1"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call-1"}}},
+		{Role: "tool", ToolCallID: "call-1", Content: big},
+		{Role: "assistant", Content: strings.Repeat("ответ ", 400)},
+		{Role: "user", Content: "вопрос 2"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call-2"}}},
+		{Role: "tool", ToolCallID: "call-2", Content: big},
+		{Role: "assistant", Content: "ответ 2"},
+	}
+	got := compactHistory(messages, 600, 1500)
+	if got[0].Content != "вопрос 2" || len(got) != 4 {
+		t.Fatalf("history = %#v; want only the last turn", got)
+	}
+	if n := len([]rune(got[2].Content)); n != 601 {
+		t.Fatalf("tool result has %d runes; want truncated to 600 plus ellipsis", n)
+	}
+	if len([]rune(messages[6].Content)) != 5000 {
+		t.Fatal("original history was modified")
+	}
+}

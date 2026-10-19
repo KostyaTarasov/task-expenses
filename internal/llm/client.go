@@ -74,9 +74,12 @@ func (o *OpenAI) WithFallback(baseURL, key, models string) *OpenAI {
 }
 
 func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
-	var last error
+	if len(o.endpoints) == 0 {
+		return Message{}, fmt.Errorf("ошибка LLM: модель не задана")
+	}
+	var failures []error
 	exhausted := map[string]bool{}
-	onlyLimits, anyDaily := true, false
+	allLimits, allDaily := true, true
 	for _, e := range o.endpoints {
 		if exhausted[e.baseURL] {
 			continue
@@ -91,27 +94,25 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 		if ctx.Err() != nil {
 			return Message{}, err
 		}
+		if len(o.endpoints) == 1 {
+			return Message{}, err
+		}
 		if errors.Is(err, errAccountDailyLimit) {
 			exhausted[e.baseURL] = true
 		}
-		if errors.Is(err, ErrDailyLimit) {
-			anyDaily = true
-		}
-		if !errors.Is(err, ErrRateLimited) {
-			onlyLimits = false
-		}
-		last = err
-		if len(o.endpoints) > 1 {
-			last = fmt.Errorf("%s: %w", e.model, err)
-		}
+		allLimits = allLimits && errors.Is(err, ErrRateLimited)
+		allDaily = allDaily && errors.Is(err, ErrDailyLimit)
+		failures = append(failures, fmt.Errorf("%s: %v", e.model, err))
 	}
-	if last == nil {
-		return Message{}, fmt.Errorf("ошибка LLM: модель не задана")
+	details := errors.Join(failures...)
+	switch {
+	case allDaily:
+		return Message{}, fmt.Errorf("%w: %v", ErrDailyLimit, details)
+	case allLimits:
+		return Message{}, fmt.Errorf("%w: %v", ErrRateLimited, details)
+	default:
+		return Message{}, fmt.Errorf("ошибка LLM: ни одна модель не ответила: %v", details)
 	}
-	if onlyLimits && anyDaily {
-		return Message{}, fmt.Errorf("%w: %v", ErrDailyLimit, last)
-	}
-	return Message{}, last
 }
 
 type request struct {
