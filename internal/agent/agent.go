@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -31,10 +33,16 @@ type Agent struct {
 	mu          sync.Mutex
 	histories   map[int64]history
 	locks       map[int64]*sync.Mutex
+	logger      *slog.Logger
 }
 
 func New(client llm.Client, expenses *service.Expenses, location *time.Location) *Agent {
-	return &Agent{client: client, expenses: expenses, location: location, now: time.Now, histories: map[int64]history{}, locks: map[int64]*sync.Mutex{}}
+	return &Agent{client: client, expenses: expenses, location: location, now: time.Now, histories: map[int64]history{}, locks: map[int64]*sync.Mutex{}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+func (a *Agent) WithLogger(logger *slog.Logger) *Agent {
+	a.logger = logger
+	return a
 }
 func (a *Agent) userLock(id int64) *sync.Mutex {
 	a.mu.Lock()
@@ -62,6 +70,7 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 	}
 	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})
+	var steps []string
 	for iteration := 0; iteration < maxIterations; iteration++ {
 		response, err := a.client.Chat(ctx, messages, a.tools(investing))
 		if err != nil {
@@ -87,9 +96,31 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 		}
 		wg.Wait()
 		messages = append(messages, results...)
+		names, failures := toolTrace(response.ToolCalls, results)
+		steps = append(steps, strings.Join(names, ","))
+		a.logger.Info("шаг агента", "user_id", userID, "step", iteration+1, "tools", names)
+		for _, failure := range failures {
+			a.logger.Warn("инструмент вернул ошибку", "user_id", userID, "step", iteration+1, "tool", failure[0], "error", failure[1])
+		}
 	}
+	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
 	return "Не удалось завершить запрос. Попробуйте сформулировать его проще.", nil
 }
+func toolTrace(calls []llm.ToolCall, results []llm.Message) ([]string, [][2]string) {
+	names := make([]string, 0, len(calls))
+	var failures [][2]string
+	for i, call := range calls {
+		names = append(names, call.Function.Name)
+		var result struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal([]byte(results[i].Content), &result) == nil && result.Error != "" {
+			failures = append(failures, [2]string{call.Function.Name, result.Error})
+		}
+	}
+	return names, failures
+}
+
 func withoutSystem(messages []llm.Message) []llm.Message {
 	if len(messages) > 1 {
 		return messages[1:]

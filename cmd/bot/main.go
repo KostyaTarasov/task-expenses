@@ -42,7 +42,7 @@ func main() {
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
 	investments := service.NewInvestments(repo, quoteClient, cfg.PriceTTL, cfg.Location)
-	runner := agent.New(chat, expenses, cfg.Location).WithInvestments(investments)
+	runner := agent.New(chat, expenses, cfg.Location).WithInvestments(investments).WithLogger(logger)
 	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
 	if err != nil {

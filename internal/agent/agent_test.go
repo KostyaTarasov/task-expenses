@@ -254,3 +254,21 @@ func TestCompactHistoryTruncatesToolResultsAndDropsOldTurns(t *testing.T) {
 		t.Fatal("original history was modified")
 	}
 }
+
+func TestToolTraceReportsNamesAndErrorsOnly(t *testing.T) {
+	calls := []llm.ToolCall{
+		{Function: llm.Function{Name: "update_holding", Arguments: `{"id":5,"cost":1000}`}},
+		{Function: llm.Function{Name: "get_portfolio", Arguments: `{}`}},
+	}
+	results := []llm.Message{
+		{Role: "tool", Content: `{"error":"ошибка проверки данных: валюта покупки должна быть RUB или USD"}`},
+		{Role: "tool", Content: `{"positions":[{"ticker":"ETH","cost":1000}]}`},
+	}
+	names, failures := toolTrace(calls, results)
+	if strings.Join(names, ",") != "update_holding,get_portfolio" {
+		t.Fatalf("names = %v", names)
+	}
+	if len(failures) != 1 || failures[0][0] != "update_holding" || strings.Contains(failures[0][1], "1000") {
+		t.Fatalf("failures = %v", failures)
+	}
+}
