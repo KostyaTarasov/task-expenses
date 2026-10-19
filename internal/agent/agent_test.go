@@ -223,3 +223,10 @@ func TestInvestmentToolsStayWhenEarlierMessageMentionedCrypto(t *testing.T) {
 		t.Fatal("follow-up without keywords lost investment tools")
 	}
 }
+
+func TestSystemPromptForbidsToolNames(t *testing.T) {
+	prompt := systemPrompt(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), time.UTC)
+	if !strings.Contains(prompt, "Никогда не называй пользователю названия инструментов") {
+		t.Fatal("system prompt allows exposing tool names")
+	}
+}
