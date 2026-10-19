@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,7 +63,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 			return
 		}
 		if errors.Is(err, llm.ErrRateLimited) {
-			h.send(ctx, b, m.Chat.ID, "Все модели ИИ сейчас перегружены. Попробуйте через минуту.")
+			h.send(ctx, b, m.Chat.ID, "Все модели ИИ сейчас перегружены. Попробуйте "+retryText(err)+".")
 			return
 		}
 		h.send(ctx, b, m.Chat.ID, "Сервис сейчас недоступен, попробуйте позже")
@@ -104,4 +105,32 @@ func nextMessageChunk(text string) (string, string) {
 		end = lastNewline
 	}
 	return text[:end], text[end:]
+}
+
+func retryText(err error) string {
+	var limited *llm.RateLimitError
+	if !errors.As(err, &limited) || limited.RetryAfter <= 0 {
+		return "через минуту"
+	}
+	seconds := int((limited.RetryAfter + time.Second - 1) / time.Second)
+	if seconds < 60 {
+		return "через " + plural(seconds, "секунду", "секунды", "секунд")
+	}
+	minutes := (seconds + 59) / 60
+	if minutes < 60 {
+		return "через " + plural(minutes, "минуту", "минуты", "минут")
+	}
+	hours := (minutes + 59) / 60
+	return "через " + plural(hours, "час", "часа", "часов")
+}
+
+func plural(n int, one, few, many string) string {
+	word := many
+	switch {
+	case n%10 == 1 && n%100 != 11:
+		word = one
+	case n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14):
+		word = few
+	}
+	return strconv.Itoa(n) + " " + word
 }

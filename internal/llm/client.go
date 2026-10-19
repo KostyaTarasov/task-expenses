@@ -19,6 +19,17 @@ var ErrDailyLimit = fmt.Errorf("%w: суточный лимит бесплатн
 
 const maxRetryWait = 10 * time.Second
 
+type RateLimitError struct {
+	RetryAfter time.Duration
+	Details    string
+}
+
+func (e *RateLimitError) Error() string {
+	return fmt.Sprintf("%v: повторить через %v: %s", ErrRateLimited, e.RetryAfter, e.Details)
+}
+
+func (e *RateLimitError) Unwrap() error { return ErrRateLimited }
+
 var ErrDegenerate = errors.New("ошибка LLM: модель зациклилась")
 
 var errAccountDailyLimit = fmt.Errorf("%w: на весь аккаунт", ErrDailyLimit)
@@ -82,6 +93,7 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 	var failures []error
 	exhausted := map[string]bool{}
 	allLimits, allDaily := true, true
+	var soonest time.Duration
 	for _, e := range o.endpoints {
 		if exhausted[e.baseURL] {
 			continue
@@ -103,6 +115,10 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 			exhausted[e.baseURL] = true
 		}
 		allLimits = allLimits && errors.Is(err, ErrRateLimited)
+		var limited *RateLimitError
+		if errors.As(err, &limited) && limited.RetryAfter > 0 && (soonest == 0 || limited.RetryAfter < soonest) {
+			soonest = limited.RetryAfter
+		}
 		allDaily = allDaily && errors.Is(err, ErrDailyLimit)
 		failures = append(failures, fmt.Errorf("%s: %v", e.model, err))
 	}
@@ -111,7 +127,7 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 	case allDaily:
 		return Message{}, fmt.Errorf("%w: %v", ErrDailyLimit, details)
 	case allLimits:
-		return Message{}, fmt.Errorf("%w: %v", ErrRateLimited, details)
+		return Message{}, &RateLimitError{RetryAfter: soonest, Details: details.Error()}
 	default:
 		return Message{}, fmt.Errorf("ошибка LLM: ни одна модель не ответила: %v", details)
 	}
@@ -176,10 +192,11 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 			if dailyLimit(string(raw)) {
 				return Message{}, ErrDailyLimit
 			}
-			if wait := retryAfter(res.Header.Get("Retry-After")); wait > 0 && wait <= maxRetryWait {
+			wait := retryAfter(res.Header.Get("Retry-After"))
+			if wait > 0 && wait <= maxRetryWait {
 				delay = wait
 			}
-			last = fmt.Errorf("%w: HTTP-статус 429: %s", ErrRateLimited, snippet(raw))
+			last = &RateLimitError{RetryAfter: wait, Details: "HTTP-статус 429: " + snippet(raw)}
 			continue
 		}
 		if res.StatusCode >= 500 {

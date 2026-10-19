@@ -201,3 +201,21 @@ func TestOpenAIChatWaitsRetryAfterOnRateLimit(t *testing.T) {
 		t.Fatal("retryAfter parsing is wrong")
 	}
 }
+
+func TestOpenAIChatReportsSoonestRetryAfter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Retry-After", map[string]string{"a": "120", "b": "45"}[body.Model])
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached on tokens per minute (TPM)"}}`))
+	}))
+	defer server.Close()
+	_, err := NewOpenAI(server.URL, "", "a,b", time.Second, 0).Chat(context.Background(), nil, nil)
+	var limited *RateLimitError
+	if !errors.As(err, &limited) || limited.RetryAfter != 45*time.Second || !errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDailyLimit) {
+		t.Fatalf("err = %v", err)
+	}
+}

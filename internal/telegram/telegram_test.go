@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -9,7 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
+
+	"github.com/KostyaTarasov/task-expenses/internal/llm"
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -92,5 +96,27 @@ func TestNextMessageChunkPrefersNewline(t *testing.T) {
 
 	if !strings.HasSuffix(part, "\n") || !strings.HasPrefix(rest, "следующая") {
 		t.Fatalf("chunks do not preserve newline boundary: part suffix=%q, rest=%q", part[len(part)-1:], rest)
+	}
+}
+
+func TestRetryText(t *testing.T) {
+	cases := map[time.Duration]string{
+		0:                       "через минуту",
+		1500 * time.Millisecond: "через 2 секунды",
+		21 * time.Second:        "через 21 секунду",
+		45 * time.Second:        "через 45 секунд",
+		61 * time.Second:        "через 2 минуты",
+		5 * time.Minute:         "через 5 минут",
+		11 * time.Minute:        "через 11 минут",
+		90 * time.Minute:        "через 2 часа",
+	}
+	for wait, want := range cases {
+		err := fmt.Errorf("обёртка: %w", &llm.RateLimitError{RetryAfter: wait})
+		if got := retryText(err); got != want {
+			t.Fatalf("retryText(%v) = %q; want %q", wait, got, want)
+		}
+	}
+	if got := retryText(llm.ErrRateLimited); got != "через минуту" {
+		t.Fatalf("plain error = %q", got)
 	}
 }
