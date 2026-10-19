@@ -86,6 +86,7 @@ export function Overview({ users, today }: Props) {
             <div className="card">
               <span>Осталось деньгами</span>
               <strong className={budget.free_cash < 0 ? 'loss' : ''}>{formatMoney(budget.free_cash)}</strong>
+              {budget.deposit_paid_out > 0 && <small>включая проценты по вкладам {formatMoney(budget.deposit_paid_out)}</small>}
             </div>
           </section>
 
@@ -117,7 +118,7 @@ export function Overview({ users, today }: Props) {
                 <tr><td>Стартовые деньги на руках</td><td>{formatMoney(worth.opening_cash)}</td></tr>
                 <tr><td>Доходы за всё время</td><td>{formatMoney(worth.income_amount)}</td></tr>
                 <tr><td>Расходы за всё время</td><td>− {formatMoney(worth.expense_amount)}</td></tr>
-                <tr><td>Вложено в крипту и акции (по текущему курсу)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
+                <tr><td>Вложено в крипту и акции (в рублях на день покупки)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
                 <tr><td>Вложено во вклады</td><td>− {formatMoney(worth.invested_in_deposits)}</td></tr>
                 <tr><td>Выплачено процентов по вкладам</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>
                 <tr className="sum"><td>Свободные деньги</td><td>{formatMoney(worth.free_cash)}</td></tr>

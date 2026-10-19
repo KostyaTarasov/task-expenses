@@ -113,6 +113,7 @@ export type Budget = {
   saved: number
   invested_in_assets: number
   invested_in_deposits: number
+  deposit_paid_out: number
   free_cash: number
   warning?: string
 }

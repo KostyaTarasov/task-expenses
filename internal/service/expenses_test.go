@@ -143,17 +143,25 @@ func TestUpdateConvertsCurrencyAndReplacesRateNote(t *testing.T) {
 	}
 }
 
-func TestTodayRateIsNotCached(t *testing.T) {
+func TestTodayRateIsCachedForAnHour(t *testing.T) {
 	r := &fakeRepo{}
 	rates := &fixedRates{}
 	s := New(r, time.UTC).WithRates(rates)
-	s.now = func() time.Time { return time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC) }
-	for i := 0; i < 2; i++ {
+	now := time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	add := func() {
 		if _, err := s.Create(context.Background(), domain.CreateExpense{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Other}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	add()
+	add()
+	if len(rates.dates) != 1 {
+		t.Fatalf("rate requests = %v; want one within an hour", rates.dates)
+	}
+	now = now.Add(61 * time.Minute)
+	add()
 	if len(rates.dates) != 2 {
-		t.Fatalf("rate requests = %v; today's rate must not be cached", rates.dates)
+		t.Fatalf("rate requests = %v; today's rate must be refreshed after an hour", rates.dates)
 	}
 }

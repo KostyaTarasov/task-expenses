@@ -239,6 +239,7 @@ type Budget struct {
 	Saved              Money  `json:"saved"`
 	InvestedInAssets   Money  `json:"invested_in_assets"`
 	InvestedInDeposits Money  `json:"invested_in_deposits"`
+	DepositPaidOut     Money  `json:"deposit_paid_out"`
 	FreeCash           Money  `json:"free_cash"`
 	Warning            string `json:"warning,omitempty"`
 }

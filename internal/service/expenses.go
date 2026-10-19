@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -27,26 +26,19 @@ type Repository interface {
 	ListUsers(context.Context) ([]domain.User, error)
 }
 
-type Rates interface {
-	Rate(context.Context, string, time.Time) (domain.Price, error)
-}
-
 type Expenses struct {
 	repo     Repository
 	now      func() time.Time
 	location *time.Location
-	rates    Rates
-
-	ratesMu    sync.Mutex
-	ratesCache map[string]domain.Price
+	rates    *rateCache
 }
 
 func New(repo Repository, location *time.Location) *Expenses {
-	return &Expenses{repo: repo, location: location, now: time.Now, ratesCache: map[string]domain.Price{}}
+	return &Expenses{repo: repo, location: location, now: time.Now}
 }
 
 func (s *Expenses) WithRates(rates Rates) *Expenses {
-	s.rates = rates
+	s.rates = newRateCache(rates, func() time.Time { return s.now() }, s.today)
 	return s
 }
 
@@ -65,20 +57,9 @@ func (s *Expenses) toRubles(ctx context.Context, amount domain.Money, currency s
 	if s.rates == nil {
 		return 0, "", fmt.Errorf("%w: суммы в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
 	}
-	key := currency + date.Format("2006-01-02")
-	s.ratesMu.Lock()
-	rate, ok := s.ratesCache[key]
-	s.ratesMu.Unlock()
-	if !ok {
-		var err error
-		if rate, err = s.rates.Rate(ctx, currency, date); err != nil {
-			return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажите сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
-		}
-		if date.Format("2006-01-02") < s.today().Format("2006-01-02") {
-			s.ratesMu.Lock()
-			s.ratesCache[key] = rate
-			s.ratesMu.Unlock()
-		}
+	rate, err := s.rates.Rate(ctx, currency, date)
+	if err != nil {
+		return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажите сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
 	}
 	rubles := domain.ConvertAt(amount, rate)
 	if !rubles.Valid() {

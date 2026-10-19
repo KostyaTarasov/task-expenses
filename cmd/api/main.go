@@ -41,7 +41,7 @@ func main() {
 		}
 	}
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
-	investments := service.NewInvestments(repo, quoteClient, cfg.PriceTTL, cfg.Location)
+	investments := service.NewInvestments(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
 	expenses := service.New(repo, cfg.Location).WithRates(quoteClient)
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, logger), ReadHeaderTimeout: 5 * time.Second}
 	go func() {

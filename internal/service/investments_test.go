@@ -294,3 +294,51 @@ func TestUpdateHoldingCurrencyRejectsUSDForStocks(t *testing.T) {
 		t.Fatalf("crypto in USD rejected: %v", err)
 	}
 }
+
+func TestNetWorthConvertsUSDCostAtPurchaseDateRate(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	rates := &fixedRates{}
+	s.WithRates(rates)
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD, BoughtAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}
+	user := int64(1)
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worth.InvestedInAssets != 10327070 || worth.AssetsValue != 8000000 {
+		t.Fatalf("worth = %+v; want $1000 at 103.2707 ₽", worth)
+	}
+	if len(rates.dates) != 1 || rates.dates[0] != "USD 2026-10-19" {
+		t.Fatalf("rate requests = %v", rates.dates)
+	}
+}
+
+func TestBudgetCountsDepositPayoutsInPeriodButNotFutureOnes(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	repo.deposits = []domain.Deposit{
+		{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly},
+		{ID: 2, UserID: 1, Principal: 5000000, RateBP: 1200, OpenedAt: time.Date(2026, 9, 25, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly},
+	}
+	user := int64(1)
+	month := func(m time.Month) (*time.Time, *time.Time) {
+		from := time.Date(2026, m, 1, 0, 0, 0, 0, time.UTC)
+		to := from.AddDate(0, 1, -1)
+		return &from, &to
+	}
+	from, to := month(time.September)
+	september, err := s.Budget(context.Background(), &user, from, to, domain.Summary{IncomeAmount: 10000000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if september.DepositPaidOut != 101917 || september.InvestedInDeposits != 5000000 || september.FreeCash != 10000000-5000000+101917 {
+		t.Fatalf("september = %+v", september)
+	}
+	from, to = month(time.October)
+	october, err := s.Budget(context.Background(), &user, from, to, domain.Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if october.DepositPaidOut != 98630 {
+		t.Fatalf("october = %+v; want only the 5 October payout, not the future 25 October one", october)
+	}
+}

@@ -43,6 +43,7 @@ type Investments struct {
 
 	refreshMu   sync.Mutex
 	lastAttempt time.Time
+	rates       *rateCache
 }
 
 const minRefreshInterval = time.Minute
@@ -51,6 +52,11 @@ var tickerPattern = regexp.MustCompile(`^[A-Z0-9]{1,15}$`)
 
 func NewInvestments(repo InvestmentRepository, quotes Quotes, priceTTL time.Duration, location *time.Location) *Investments {
 	return &Investments{repo: repo, quotes: quotes, priceTTL: priceTTL, now: time.Now, location: location}
+}
+
+func (s *Investments) WithRates(rates Rates) *Investments {
+	s.rates = newRateCache(rates, func() time.Time { return s.now() }, s.today)
+	return s
 }
 
 func (s *Investments) today() time.Time { return dateOnly(s.now().In(s.location), s.location) }
@@ -271,7 +277,7 @@ func (s *Investments) portfolio(ctx context.Context, userID *int64, refresh bool
 			position.PriceRUB, position.ValueRUB = &price.Price, &value
 			portfolio.TotalValueRUB += value
 		}
-		position.CostRUB = costRUB(*position, position.Cost)
+		position.CostRUB = s.positionCostRUB(ctx, *position)
 	}
 	sort.SliceStable(portfolio.Positions, func(a, b int) bool {
 		left, right := portfolio.Positions[a], portfolio.Positions[b]
@@ -401,7 +407,7 @@ func (s *Investments) NetWorth(ctx context.Context, userID *int64, summary domai
 			if openings[lot.UserID].Before(lot.BoughtAt) {
 				continue
 			}
-			if cost := costRUB(position, lot.Cost); cost != nil {
+			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
 				worth.InvestedInAssets += *cost
 			}
 		}
@@ -470,6 +476,28 @@ func (s *Investments) SetOpening(ctx context.Context, in domain.Opening) (domain
 	return s.repo.SetOpening(ctx, in)
 }
 
+func (s *Investments) lotCostRUB(ctx context.Context, position domain.Position, lot domain.Holding) *domain.Money {
+	if lot.CostCurrency != domain.RUB && s.rates != nil {
+		if rate, err := s.rates.Rate(ctx, string(lot.CostCurrency), lot.BoughtAt); err == nil {
+			converted := domain.ConvertAt(lot.Cost, rate)
+			return &converted
+		}
+	}
+	return costRUB(position, lot.Cost)
+}
+
+func (s *Investments) positionCostRUB(ctx context.Context, position domain.Position) *domain.Money {
+	var total domain.Money
+	for _, lot := range position.Lots {
+		cost := s.lotCostRUB(ctx, position, lot)
+		if cost == nil {
+			return nil
+		}
+		total += *cost
+	}
+	return &total
+}
+
 // costRUB переводит валютную покупку в рубли по текущему курсу, выведенному из цен самого актива.
 func costRUB(position domain.Position, cost domain.Money) *domain.Money {
 	if position.CostCurrency == domain.RUB {
@@ -483,7 +511,6 @@ func costRUB(position domain.Position, cost domain.Money) *domain.Money {
 }
 
 // Budget считает, куда ушли деньги за период; summary — доходы и расходы за тот же период.
-// Котировки не обновляются: для перевода долларовых покупок хватает сохранённого курса.
 func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.Time, summary domain.Summary) (domain.Budget, error) {
 	if from != nil && !validDate(*from) || to != nil && !validDate(*to) {
 		return domain.Budget{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
@@ -510,19 +537,34 @@ func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.
 			if !inPeriod(lot.BoughtAt) || openings[lot.UserID].Before(lot.BoughtAt) {
 				continue
 			}
-			if cost := costRUB(position, lot.Cost); cost != nil {
+			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
 				budget.InvestedInAssets += *cost
 			} else {
 				budget.Warning = "Для части валютных покупок нет курса, они не учтены во вложениях"
 			}
 		}
 	}
+	upper := s.today()
+	if to != nil && to.Format("2006-01-02") < upper.Format("2006-01-02") {
+		upper = *to
+	}
 	for _, deposit := range deposits {
-		if inPeriod(deposit.OpenedAt) && !openings[deposit.UserID].Before(deposit.OpenedAt) {
+		opening := openings[deposit.UserID]
+		if inPeriod(deposit.OpenedAt) && !opening.Before(deposit.OpenedAt) {
 			budget.InvestedInDeposits += deposit.Principal
+		}
+		lower := deposit.OpenedAt.AddDate(0, 0, -1)
+		if from != nil {
+			lower = from.AddDate(0, 0, -1)
+		}
+		if opening.Before(deposit.OpenedAt) && lower.Format("2006-01-02") < opening.StartedAt.Format("2006-01-02") {
+			lower = opening.StartedAt
+		}
+		if lower.Format("2006-01-02") < upper.Format("2006-01-02") {
+			budget.DepositPaidOut += deposit.StateAt(upper).PaidInterest - deposit.StateAt(lower).PaidInterest
 		}
 	}
 	budget.Saved = budget.IncomeAmount - budget.ExpenseAmount
-	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits
+	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositPaidOut
 	return budget, nil
 }
