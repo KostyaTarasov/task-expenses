@@ -157,13 +157,9 @@ func (a *Agent) executeInvestment(ctx context.Context, userID int64, call llm.To
 		if err := json.Unmarshal([]byte(raw), &in); err != nil {
 			return toolError(err), true
 		}
-		cash := domain.Money(0)
-		if string(in.Amount) != "0" {
-			value, err := domain.ParseMoneyJSON(in.Amount)
-			if err != nil {
-				return toolError(err), true
-			}
-			cash = value
+		cash, err := domain.ParseMoneyOrZeroJSON(in.Amount)
+		if err != nil {
+			return toolError(err), true
 		}
 		date, err := parseToolDate(in.StartedAt, a.expenses)
 		if err != nil {

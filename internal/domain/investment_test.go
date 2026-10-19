@@ -86,3 +86,15 @@ func TestDepositPayoutAtEnd(t *testing.T) {
 		t.Fatalf("final = %+v", final)
 	}
 }
+
+func TestParseMoneyOrZeroJSON(t *testing.T) {
+	for raw, want := range map[string]Money{`0`: 0, `"0.00"`: 0, `""`: 0, `0.0`: 0, `"1 000 000"`: 100000000, `1500.5`: 150050} {
+		got, err := ParseMoneyOrZeroJSON([]byte(raw))
+		if err != nil || got != want {
+			t.Fatalf("ParseMoneyOrZeroJSON(%s) = %v, %v; want %v", raw, got, err, want)
+		}
+	}
+	if _, err := ParseMoneyOrZeroJSON([]byte(`"-5"`)); err == nil {
+		t.Fatal("negative accepted")
+	}
+}

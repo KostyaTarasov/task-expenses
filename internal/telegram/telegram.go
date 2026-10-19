@@ -25,7 +25,7 @@ type Handler struct {
 }
 
 func New(a *agent.Agent, s *service.Expenses, allowed map[int64]struct{}, logger *slog.Logger) *Handler {
-	return &Handler{agent: a, service: s, allowed: allowed, logger: logger, timeout: 45 * time.Second}
+	return &Handler{agent: a, service: s, allowed: allowed, logger: logger, timeout: 90 * time.Second}
 }
 
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {

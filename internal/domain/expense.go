@@ -115,6 +115,14 @@ func ParseMoneyJSON(raw json.RawMessage) (Money, error) {
 	return ParseMoney(s)
 }
 
+func ParseMoneyOrZeroJSON(raw json.RawMessage) (Money, error) {
+	s := strings.Trim(strings.TrimSpace(string(raw)), "\"")
+	if strings.Trim(s, "0., ₽") == "" {
+		return 0, nil
+	}
+	return ParseMoney(s)
+}
+
 type User struct {
 	TelegramID int64     `json:"telegram_id"`
 	Name       string    `json:"name"`
@@ -143,6 +151,7 @@ type CreateExpense struct {
 
 type UpdateExpense struct {
 	Amount   *Money
+	Currency string
 	Category *Category
 	SpentAt  *time.Time
 	Comment  *string

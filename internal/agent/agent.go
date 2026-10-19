@@ -386,6 +386,7 @@ func (a *Agent) listIncomes(ctx context.Context, userID int64, raw string) strin
 type updateArgs struct {
 	ID       int64            `json:"id"`
 	Amount   json.RawMessage  `json:"amount"`
+	Currency string           `json:"currency"`
 	Category *domain.Category `json:"category"`
 	SpentAt  *string          `json:"spent_at"`
 	Comment  *string          `json:"comment"`
@@ -404,6 +405,7 @@ func (a *Agent) update(ctx context.Context, userID int64, raw string) string {
 		}
 		u.Amount = &v
 	}
+	u.Currency = in.Currency
 	u.Category = in.Category
 	u.Comment = in.Comment
 	if in.SpentAt != nil {
@@ -436,6 +438,7 @@ func (a *Agent) delete(ctx context.Context, userID int64, raw string) string {
 type updateIncomeArgs struct {
 	ID         int64                  `json:"id"`
 	Amount     json.RawMessage        `json:"amount"`
+	Currency   string                 `json:"currency"`
 	Category   *domain.IncomeCategory `json:"category"`
 	ReceivedAt *string                `json:"received_at"`
 	Comment    *string                `json:"comment"`
@@ -454,6 +457,7 @@ func (a *Agent) updateIncome(ctx context.Context, userID int64, raw string) stri
 		}
 		update.Amount = &value
 	}
+	update.Currency = in.Currency
 	update.Category = in.Category
 	update.Comment = in.Comment
 	if in.ReceivedAt != nil {

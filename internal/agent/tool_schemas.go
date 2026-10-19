@@ -90,7 +90,8 @@ func tools() []llm.Tool {
 				Description: "Изменить расход текущего пользователя",
 				Parameters: objectSchema(map[string]jsonSchema{
 					"id":       {Type: "integer"},
-					"amount":   {Type: "number"},
+					"amount":   {Type: "number", Description: "Сумма в валюте currency"},
+					"currency": {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), USD, EUR…"},
 					"category": {Type: "string", Enum: categories},
 					"spent_at": {Type: "string"},
 					"comment":  {Type: "string"},
@@ -104,7 +105,8 @@ func tools() []llm.Tool {
 				Description: "Изменить доход текущего пользователя",
 				Parameters: objectSchema(map[string]jsonSchema{
 					"id":          {Type: "integer"},
-					"amount":      {Type: "number"},
+					"amount":      {Type: "number", Description: "Сумма в валюте currency"},
+					"currency":    {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), USD, EUR…"},
 					"category":    {Type: "string", Enum: incomeCategories},
 					"received_at": {Type: "string"},
 					"comment":     {Type: "string"},

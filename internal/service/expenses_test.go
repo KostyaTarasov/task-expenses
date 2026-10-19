@@ -9,7 +9,11 @@ import (
 	"time"
 )
 
-type fakeRepo struct{ created domain.CreateExpense }
+type fakeRepo struct {
+	created  domain.CreateExpense
+	existing domain.Expense
+	updated  domain.UpdateExpense
+}
 
 func (f *fakeRepo) UpsertUser(context.Context, int64, string) error { return nil }
 func (f *fakeRepo) CreateExpense(_ context.Context, e domain.CreateExpense) (domain.Expense, error) {
@@ -17,12 +21,13 @@ func (f *fakeRepo) CreateExpense(_ context.Context, e domain.CreateExpense) (dom
 	return domain.Expense{}, nil
 }
 func (f *fakeRepo) GetExpense(context.Context, int64, *int64) (domain.Expense, error) {
-	return domain.Expense{}, nil
+	return f.existing, nil
 }
 func (f *fakeRepo) ListExpenses(context.Context, domain.ExpenseFilter) (domain.ExpenseList, error) {
 	return domain.ExpenseList{}, nil
 }
-func (f *fakeRepo) UpdateExpense(context.Context, int64, *int64, domain.UpdateExpense) (domain.Expense, error) {
+func (f *fakeRepo) UpdateExpense(_ context.Context, _ int64, _ *int64, u domain.UpdateExpense) (domain.Expense, error) {
+	f.updated = u
 	return domain.Expense{}, nil
 }
 func (f *fakeRepo) DeleteExpense(context.Context, int64, *int64) (domain.Expense, error) {
@@ -112,5 +117,43 @@ func TestCreateConvertsForeignCurrencyByDateRate(t *testing.T) {
 	}
 	if _, err := New(r, time.UTC).Create(context.Background(), domain.CreateExpense{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Other}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("currency without rates err = %v", err)
+	}
+}
+
+func TestUpdateConvertsCurrencyAndReplacesRateNote(t *testing.T) {
+	r := &fakeRepo{existing: domain.Expense{ID: 1, UserID: 1, Amount: 877801, SpentAt: time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC), Comment: "подписка (85.00 USD по курсу ЦБ 103.2707)"}}
+	s := New(r, time.UTC).WithRates(&fixedRates{})
+	amount := domain.Money(9000)
+	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Amount: &amount, Currency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	if *r.updated.Amount != 929436 || r.updated.Comment == nil || *r.updated.Comment != "подписка (90.00 USD по курсу ЦБ 103.2707)" {
+		t.Fatalf("updated = %+v comment = %v", r.updated, r.updated.Comment)
+	}
+	rubles := domain.Money(500000)
+	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Amount: &rubles}); err != nil {
+		t.Fatal(err)
+	}
+	if *r.updated.Amount != 500000 || r.updated.Comment == nil || *r.updated.Comment != "подписка" {
+		t.Fatalf("rub update = %+v comment = %v", r.updated, r.updated.Comment)
+	}
+	comment := "ок"
+	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Currency: "USD", Comment: &comment}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("currency without amount err = %v", err)
+	}
+}
+
+func TestTodayRateIsNotCached(t *testing.T) {
+	r := &fakeRepo{}
+	rates := &fixedRates{}
+	s := New(r, time.UTC).WithRates(rates)
+	s.now = func() time.Time { return time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC) }
+	for i := 0; i < 2; i++ {
+		if _, err := s.Create(context.Background(), domain.CreateExpense{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Other}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(rates.dates) != 2 {
+		t.Fatalf("rate requests = %v; today's rate must not be cached", rates.dates)
 	}
 }

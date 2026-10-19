@@ -52,6 +52,8 @@ func (s *Expenses) WithRates(rates Rates) *Expenses {
 
 var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
 
+var rateNotePattern = regexp.MustCompile(`\s*\(?[0-9]+\.[0-9]{2} [A-Z]{3} по курсу ЦБ [0-9.]+\)?$`)
+
 func (s *Expenses) toRubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, string, error) {
 	currency = strings.ToUpper(strings.TrimSpace(currency))
 	if currency == "" || currency == "RUB" {
@@ -72,15 +74,33 @@ func (s *Expenses) toRubles(ctx context.Context, amount domain.Money, currency s
 		if rate, err = s.rates.Rate(ctx, currency, date); err != nil {
 			return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажите сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
 		}
-		s.ratesMu.Lock()
-		s.ratesCache[key] = rate
-		s.ratesMu.Unlock()
+		if date.Format("2006-01-02") < s.today().Format("2006-01-02") {
+			s.ratesMu.Lock()
+			s.ratesCache[key] = rate
+			s.ratesMu.Unlock()
+		}
 	}
 	rubles := domain.ConvertAt(amount, rate)
 	if !rubles.Valid() {
 		return 0, "", fmt.Errorf("%w: сумма в рублях получилась нулевой", domain.ErrValidation)
 	}
 	return rubles, fmt.Sprintf("%s %s по курсу ЦБ %s", amount, currency, rate), nil
+}
+
+func (s *Expenses) convertUpdate(ctx context.Context, amount domain.Money, currency string, date time.Time, current string, requested *string) (domain.Money, *string, error) {
+	rubles, note, err := s.toRubles(ctx, amount, currency, date)
+	if err != nil {
+		return 0, nil, err
+	}
+	comment := current
+	if requested != nil {
+		comment = *requested
+	}
+	updated := withNote(strings.TrimSpace(rateNotePattern.ReplaceAllString(comment, "")), note)
+	if requested == nil && updated == current {
+		return rubles, nil, nil
+	}
+	return rubles, &updated, nil
 }
 
 func withNote(comment, note string) string {
@@ -171,6 +191,24 @@ func (s *Expenses) Update(ctx context.Context, id int64, userID *int64, in domai
 		date := dateOnly(*in.SpentAt, s.location)
 		in.SpentAt = &date
 	}
+	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
+		return domain.Expense{}, fmt.Errorf("%w: валюту можно указать только вместе с суммой", domain.ErrValidation)
+	}
+	if in.Amount != nil {
+		current, err := s.repo.GetExpense(ctx, id, userID)
+		if err != nil {
+			return domain.Expense{}, err
+		}
+		date := current.SpentAt
+		if in.SpentAt != nil {
+			date = *in.SpentAt
+		}
+		amount, comment, err := s.convertUpdate(ctx, *in.Amount, in.Currency, date, current.Comment, in.Comment)
+		if err != nil {
+			return domain.Expense{}, err
+		}
+		in.Amount, in.Comment = &amount, comment
+	}
 	return s.repo.UpdateExpense(ctx, id, userID, in)
 }
 
@@ -251,6 +289,24 @@ func (s *Expenses) UpdateIncome(ctx context.Context, id int64, userID *int64, in
 		}
 		date := dateOnly(*in.ReceivedAt, s.location)
 		in.ReceivedAt = &date
+	}
+	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
+		return domain.Income{}, fmt.Errorf("%w: валюту можно указать только вместе с суммой", domain.ErrValidation)
+	}
+	if in.Amount != nil {
+		current, err := s.repo.GetIncome(ctx, id, userID)
+		if err != nil {
+			return domain.Income{}, err
+		}
+		date := current.ReceivedAt
+		if in.ReceivedAt != nil {
+			date = *in.ReceivedAt
+		}
+		amount, comment, err := s.convertUpdate(ctx, *in.Amount, in.Currency, date, current.Comment, in.Comment)
+		if err != nil {
+			return domain.Income{}, err
+		}
+		in.Amount, in.Comment = &amount, comment
 	}
 	return s.repo.UpdateIncome(ctx, id, userID, in)
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
+import { formatMoney } from './Entries'
 import type { Deposit, Portfolio, Position, User } from './types'
 
 type Props = { users: User[] }
@@ -177,10 +178,6 @@ export function Investments({ users }: Props) {
       )}
     </>
   )
-}
-
-function formatMoney(value: number, currency: string) {
-  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency }).format(value)
 }
 
 function formatPrice(value: number, currency: string) {

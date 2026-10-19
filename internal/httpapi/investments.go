@@ -231,12 +231,10 @@ func (a *API) setOpening(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	cash := domain.Money(0)
-	if raw := string(input.Cash); raw != "0" && raw != `"0"` && raw != `""` {
-		if cash, err = domain.ParseMoneyJSON(input.Cash); err != nil {
-			a.error(w, err)
-			return
-		}
+	cash, err := domain.ParseMoneyOrZeroJSON(input.Cash)
+	if err != nil {
+		a.error(w, err)
+		return
 	}
 	var started time.Time
 	if input.StartedAt != nil {
