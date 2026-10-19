@@ -175,3 +175,29 @@ func TestOpenAIChatReportsDailyLimitOnlyWhenAllModelsAreOut(t *testing.T) {
 		t.Fatalf("err = %v; want daily limit", err)
 	}
 }
+
+func TestOpenAIChatWaitsRetryAfterOnRateLimit(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached on tokens per minute (TPM)"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer server.Close()
+	start := time.Now()
+	message, err := NewOpenAI(server.URL, "", "a,b", 5*time.Second, 0).Chat(context.Background(), nil, nil)
+	if err != nil || message.Content != "ok" || calls != 2 {
+		t.Fatalf("message = %+v, err = %v, calls = %d", message, err, calls)
+	}
+	if elapsed := time.Since(start); elapsed < time.Second {
+		t.Fatalf("retried after %v; want to wait Retry-After", elapsed)
+	}
+	if retryAfter("2.5") != 2500*time.Millisecond || retryAfter("") != 0 || retryAfter("abc") != 0 {
+		t.Fatal("retryAfter parsing is wrong")
+	}
+}

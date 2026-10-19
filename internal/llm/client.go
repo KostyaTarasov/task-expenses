@@ -17,6 +17,8 @@ var ErrRateLimited = errors.New("ошибка LLM: превышен лимит �
 
 var ErrDailyLimit = fmt.Errorf("%w: суточный лимит бесплатных моделей", ErrRateLimited)
 
+const maxRetryWait = 10 * time.Second
+
 var ErrDegenerate = errors.New("ошибка LLM: модель зациклилась")
 
 var errAccountDailyLimit = fmt.Errorf("%w: на весь аккаунт", ErrDailyLimit)
@@ -140,12 +142,13 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 		url += "/chat/completions"
 	}
 	var last error
+	delay := 250 * time.Millisecond
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt == 1 {
 			select {
 			case <-ctx.Done():
 				return Message{}, ctx.Err()
-			case <-time.After(250 * time.Millisecond):
+			case <-time.After(delay):
 			}
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
@@ -173,7 +176,10 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 			if dailyLimit(string(raw)) {
 				return Message{}, ErrDailyLimit
 			}
-			last = fmt.Errorf("%w: HTTP-статус 429", ErrRateLimited)
+			if wait := retryAfter(res.Header.Get("Retry-After")); wait > 0 && wait <= maxRetryWait {
+				delay = wait
+			}
+			last = fmt.Errorf("%w: HTTP-статус 429: %s", ErrRateLimited, snippet(raw))
 			continue
 		}
 		if res.StatusCode >= 500 {
@@ -224,4 +230,24 @@ func degenerate(content string) bool {
 		run = 1
 	}
 	return false
+}
+
+func retryAfter(value string) time.Duration {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0
+	}
+	wait, err := time.ParseDuration(value + "s")
+	if err != nil || wait < 0 {
+		return 0
+	}
+	return wait
+}
+
+func snippet(raw []byte) string {
+	text := []rune(strings.TrimSpace(string(raw)))
+	if len(text) > 200 {
+		return string(text[:200]) + "…"
+	}
+	return string(text)
 }
