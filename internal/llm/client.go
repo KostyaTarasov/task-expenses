@@ -10,11 +10,14 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 )
 
 var ErrRateLimited = errors.New("ошибка LLM: превышен лимит запросов")
 
 var ErrDailyLimit = fmt.Errorf("%w: суточный лимит бесплатных моделей", ErrRateLimited)
+
+var ErrDegenerate = errors.New("ошибка LLM: модель зациклилась")
 
 var errAccountDailyLimit = fmt.Errorf("%w: на весь аккаунт", ErrDailyLimit)
 
@@ -79,6 +82,9 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 			continue
 		}
 		message, err := o.chat(ctx, e, messages, tools)
+		if err == nil && degenerate(message.Content) {
+			err = ErrDegenerate
+		}
 		if err == nil {
 			return message, nil
 		}
@@ -197,6 +203,24 @@ func dailyLimit(body string) bool {
 		if strings.Contains(body, marker) {
 			return true
 		}
+	}
+	return false
+}
+
+func degenerate(content string) bool {
+	words := strings.FieldsFunc(strings.ToLower(content), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	run := 1
+	for i := 1; i < len(words); i++ {
+		if words[i] == words[i-1] && len([]rune(words[i])) > 1 && strings.IndexFunc(words[i], unicode.IsLetter) >= 0 {
+			run++
+			if run >= 3 {
+				return true
+			}
+			continue
+		}
+		run = 1
 	}
 	return false
 }

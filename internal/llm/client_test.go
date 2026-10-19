@@ -127,3 +127,25 @@ func TestOpenAIChatSwitchesProviderAfterDailyLimit(t *testing.T) {
 		t.Fatalf("message = %+v, err = %v, groq calls = %d, auth = %q", message, err, groqCalls, auth)
 	}
 }
+
+func TestOpenAIChatSkipsDegenerateAnswer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Model == "loop" {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"Записал — только только только"}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"Записал зарплату 150 000 ₽."}}]}`))
+	}))
+	defer server.Close()
+	message, err := NewOpenAI(server.URL, "", "loop,good", time.Second, 0).Chat(context.Background(), nil, nil)
+	if err != nil || message.Content != "Записал зарплату 150 000 ₽." {
+		t.Fatalf("message = %+v, err = %v", message, err)
+	}
+	if !degenerate("да да да") || degenerate("кофе 350 и такси 1200, итого 1550 ₽") || degenerate("на счёте 10 000 000 000 ₽") {
+		t.Fatal("degenerate detection is wrong")
+	}
+}
