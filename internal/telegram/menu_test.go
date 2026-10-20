@@ -24,6 +24,10 @@ func TestActionFor(t *testing.T) {
 		"📈 Портфель":         actionPortfolio,
 		"📈 Крипта и акции":   actionPortfolio,
 		"📈 Акции":            actionStocks,
+		"💎 Крипта":           actionCrypto,
+		"🧾 Последние":        actionRecent,
+		"💰 Всего":            actionCapital,
+		"/recent":            actionRecent,
 		"₿ Крипта":           actionCrypto,
 		"🌐 Веб-панель":       actionPanel,
 		"🪙 Крипта":           actionCrypto,
@@ -174,7 +178,7 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 func TestFormatPortfolioSeparateButtons(t *testing.T) {
 	msk := time.FixedZone("MSK", 3*60*60)
 	crypto := formatPortfolio(testPortfolio(), actionCrypto, msk)
-	if !strings.HasPrefix(crypto, "₿ <b>Крипта, $</b>\n<pre>Монета") || strings.Contains(crypto, "SBER") || !strings.Contains(crypto, "Всего в рублях: <b>17 046,45 ₽</b>") {
+	if !strings.HasPrefix(crypto, "💎 <b>Крипта, $</b>\n<pre>Монета") || strings.Contains(crypto, "SBER") || !strings.Contains(crypto, "Всего в рублях: <b>17 046,45 ₽</b>") {
 		t.Fatalf("crypto:\n%s", crypto)
 	}
 	stocks := formatPortfolio(testPortfolio(), actionStocks, msk)
@@ -209,5 +213,46 @@ func TestFormatNetWorthSplitsCryptoAndStocks(t *testing.T) {
 	text := formatNetWorth(domain.NetWorth{Total: 1000000, FreeCash: 500000, AssetsValue: 300000, CryptoValue: 300000, DepositsValue: 200000})
 	if !strings.Contains(text, "Крипта: 3 000,00 ₽") || strings.Contains(text, "Акции:") || !strings.Contains(text, "Вклады: 2 000,00 ₽") {
 		t.Fatalf("text = %q", text)
+	}
+}
+
+func TestFormatRecentMergesNewestFirst(t *testing.T) {
+	day := func(d, h int) time.Time { return time.Date(2026, 10, d, h, 0, 0, 0, time.UTC) }
+	text := formatRecent([]recentEntry{
+		{date: day(20, 0), added: day(21, 9), id: 1, amount: -99420, what: entryLabel("такси", "транспорт")},
+		{date: day(21, 0), added: day(21, 10), id: 2, amount: -35000, what: entryLabel("", "еда")},
+		{date: day(21, 0), added: day(21, 8), id: 3, amount: 15000000, what: entryLabel("зарплата за октябрь и премия", "зарплата")},
+		{date: day(19, 0), added: day(21, 10), id: 1, amount: 120000, what: entryLabel("<возврат>", "возврат")},
+	})
+	want := "🧾 <b>Последние записи, ₽</b>\n<pre>" +
+		"Дата      Сумма  Что\n" +
+		"---------------------------------\n" +
+		"21.10      -350  еда\n" +
+		"19.10     +1200  &lt;возврат&gt;\n" +
+		"20.10   -994,20  такси\n" +
+		"21.10  +150 000  зарплата за окт…</pre>"
+	if !strings.HasPrefix(text, want) {
+		t.Fatalf("text:\n%s\nwant prefix:\n%s", text, want)
+	}
+	if formatRecent(nil) != "🧾 Записей пока нет. Напишите, например: «кофе 350»." {
+		t.Fatal("empty recent")
+	}
+}
+
+func TestRecentButtonReadsOwnEntries(t *testing.T) {
+	expenses := service.New(evalrepo.New(), time.UTC)
+	ctx := context.Background()
+	for _, in := range []domain.CreateExpense{
+		{UserID: 1, Amount: 35000, Category: domain.Food, SpentAt: expenses.Today(), Comment: "кофе"},
+		{UserID: 2, Amount: 99900, Category: domain.Food, SpentAt: expenses.Today(), Comment: "чужое"},
+	} {
+		if _, err := expenses.Create(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := New(nil, expenses, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	text, err := handler.menuText(ctx, 1, actionRecent)
+	if err != nil || !strings.Contains(text, "-350  кофе") || strings.Contains(text, "чужое") {
+		t.Fatalf("text = %q err = %v", text, err)
 	}
 }

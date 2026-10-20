@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,10 +19,11 @@ import (
 
 const (
 	buttonBudget   = "📊 Бюджет"
-	buttonCapital  = "💰 Всего денег"
+	buttonCapital  = "💰 Всего"
 	buttonDeposits = "🏦 Вклады"
 	buttonStocks   = "📈 Акции"
-	buttonCrypto   = "₿ Крипта"
+	buttonCrypto   = "💎 Крипта"
+	buttonRecent   = "🧾 Последние"
 	buttonPanel    = "🌐 Веб-панель"
 )
 
@@ -34,16 +37,18 @@ const (
 	actionPortfolio menuAction = "portfolio"
 	actionStocks    menuAction = "stocks"
 	actionCrypto    menuAction = "crypto"
+	actionRecent    menuAction = "recent"
 	actionDeposits  menuAction = "deposits"
 	actionPanel     menuAction = "panel"
 )
 
 var BotCommands = []models.BotCommand{
-	{Command: "budget", Description: "Бюджет за текущий месяц"},
-	{Command: "capital", Description: "Сколько всего денег на сегодня"},
 	{Command: "deposits", Description: "Вклады и начисленные проценты"},
 	{Command: "stocks", Description: "Акции по текущим ценам"},
 	{Command: "crypto", Description: "Крипта по текущим ценам"},
+	{Command: "recent", Description: "Последние записи"},
+	{Command: "budget", Description: "Бюджет за текущий месяц"},
+	{Command: "capital", Description: "Сколько всего денег на сегодня"},
 	{Command: "panel", Description: "Открыть веб-панель"},
 	{Command: "help", Description: "Шпаргалка: что и как писать"},
 }
@@ -57,7 +62,7 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonDeposits}, {Text: buttonStocks}, {Text: buttonCrypto}},
-			{{Text: buttonBudget}, {Text: buttonCapital}},
+			{{Text: buttonRecent}, {Text: buttonBudget}, {Text: buttonCapital}},
 			{{Text: buttonPanel}},
 		},
 		ResizeKeyboard: true,
@@ -69,7 +74,7 @@ func actionFor(text string) menuAction {
 	switch strings.TrimSpace(text) {
 	case buttonBudget:
 		return actionBudget
-	case buttonCapital, "💰 Капитал":
+	case buttonCapital, "💰 Всего денег", "💰 Капитал":
 		return actionCapital
 	case "📈 Крипта и акции", "📈 Портфель":
 		return actionPortfolio
@@ -77,8 +82,10 @@ func actionFor(text string) menuAction {
 		return actionDeposits
 	case buttonStocks:
 		return actionStocks
-	case buttonCrypto, "🪙 Крипта":
+	case buttonCrypto, "₿ Крипта", "🪙 Крипта":
 		return actionCrypto
+	case buttonRecent:
+		return actionRecent
 	case buttonPanel, "🔐 Веб-панель":
 		return actionPanel
 	}
@@ -100,6 +107,8 @@ func actionFor(text string) menuAction {
 		return actionStocks
 	case "crypto":
 		return actionCrypto
+	case "recent":
+		return actionRecent
 	case "deposits":
 		return actionDeposits
 	case "panel":
@@ -134,9 +143,10 @@ const greeting = `👋 Я веду семейный бюджет. Пишите �
 
 <b>Кнопки внизу</b>
 🏦 Вклады — суммы, ставки и сроки
-📈 Акции и ₿ Крипта — стоимость и прибыль
+📈 Акции и 💎 Крипта — стоимость и прибыль
+🧾 Последние — что недавно записано
 📊 Бюджет — доходы и расходы за месяц
-💰 Всего денег — всё, что есть, по текущим курсам
+💰 Всего — все деньги по текущим курсам
 🌐 Веб-панель — таблицы и правка записей
 
 Каждый член семьи пишет со своего аккаунта, записи у всех свои.
@@ -164,6 +174,9 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction) (string, error) {
 	if action == actionStart {
 		return greeting, nil
+	}
+	if action == actionRecent {
+		return h.recentText(ctx, userID)
 	}
 	if h.investments == nil {
 		return "Раздел пока недоступен.", nil
@@ -209,6 +222,82 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 }
 
 var months = []string{"январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"}
+
+const recentLimit = 10
+
+type recentEntry struct {
+	date   time.Time
+	added  time.Time
+	id     int64
+	amount domain.Money
+	what   string
+}
+
+func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) {
+	expenses, err := h.service.List(ctx, domain.ExpenseFilter{UserID: &userID, Order: "by_added", Limit: recentLimit})
+	if err != nil {
+		return "", err
+	}
+	incomes, err := h.service.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID, Order: "by_added", Limit: recentLimit})
+	if err != nil {
+		return "", err
+	}
+	var entries []recentEntry
+	for _, e := range expenses.Items {
+		entries = append(entries, recentEntry{date: e.SpentAt, added: e.CreatedAt, id: e.ID, amount: -e.Amount, what: entryLabel(e.Comment, string(e.Category))})
+	}
+	for _, i := range incomes.Items {
+		entries = append(entries, recentEntry{date: i.ReceivedAt, added: i.CreatedAt, id: i.ID, amount: i.Amount, what: entryLabel(i.Comment, string(i.Category))})
+	}
+	return formatRecent(entries), nil
+}
+
+func entryLabel(comment, category string) string {
+	label := []rune(strings.TrimSpace(comment))
+	if len(label) == 0 {
+		label = []rune(category)
+	}
+	if len(label) > 16 {
+		label = append(label[:15], '…')
+	}
+	return string(label)
+}
+
+func formatRecent(entries []recentEntry) string {
+	if len(entries) == 0 {
+		return "🧾 Записей пока нет. Напишите, например: «кофе 350»."
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if !entries[i].added.Equal(entries[j].added) {
+			return entries[i].added.After(entries[j].added)
+		}
+		return entries[i].id > entries[j].id
+	})
+	if len(entries) > recentLimit {
+		entries = entries[:recentLimit]
+	}
+	rows := [][]string{{"Дата", "Сумма", "Что"}}
+	for _, entry := range entries {
+		rows = append(rows, []string{entry.date.Format("02.01"), recentMoney(entry.amount), entry.what})
+	}
+	return strings.Join([]string{
+		"🧾 <b>Последние записи, ₽</b>",
+		table(rows, false, 2),
+		"Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400».",
+	}, "\n")
+}
+
+func recentMoney(m domain.Money) string {
+	value := int64(m)
+	sign := "+"
+	if value < 0 {
+		sign, value = "-", -value
+	}
+	if value%100 == 0 {
+		return sign + tableDigits(value/100)
+	}
+	return fmt.Sprintf("%s%s,%02d", sign, tableDigits(value/100), value%100)
+}
 
 func formatBudget(month time.Time, b domain.Budget) string {
 	lines := []string{
@@ -259,7 +348,7 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 	switch action {
 	case actionCrypto:
 		types = types[:1]
-		title, empty = "₿ <b>Крипта</b>", "₿ Крипты пока нет. Напишите, например: «у меня 0,01 BTC, купил давно»."
+		title, empty = "💎 <b>Крипта</b>", "💎 Крипты пока нет. Напишите, например: «у меня 0,01 BTC, купил давно»."
 	case actionStocks:
 		types = types[1:]
 		title, empty = "📈 <b>Акции</b>", "📈 Акций пока нет. Напишите, например: «купил 10 акций Сбера по 300 ₽»."
@@ -402,7 +491,7 @@ func shortQuantity(q domain.Quantity) string {
 	return tableDigits(rounded/divisor) + "," + fraction
 }
 
-func table(rows [][]string, footer bool) string {
+func table(rows [][]string, footer bool, leftColumns ...int) string {
 	widths := make([]int, len(rows[0]))
 	for _, row := range rows {
 		for i, cell := range row {
@@ -417,12 +506,12 @@ func table(rows [][]string, footer bool) string {
 	for i, row := range rows {
 		cells := make([]string, len(row))
 		for j, cell := range row {
-			cells[j] = pad(cell, widths[j], j > 0)
+			cells[j] = pad(cell, widths[j], j > 0 && !slices.Contains(leftColumns, j))
 		}
 		if footer && i == len(rows)-1 {
 			out.WriteString(strings.Repeat("-", width) + "\n")
 		}
-		out.WriteString(strings.Join(cells, "  ") + "\n")
+		out.WriteString(strings.TrimRight(strings.Join(cells, "  "), " ") + "\n")
 		if i == 0 {
 			out.WriteString(strings.Repeat("-", width) + "\n")
 		}
