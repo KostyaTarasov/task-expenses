@@ -401,3 +401,11 @@ func TestCurrentPriceFallsBackToStoredPriceWhenProviderFails(t *testing.T) {
 		t.Fatalf("unknown asset without provider err = %v", err)
 	}
 }
+
+func TestCreateHoldingFromQuantityAndLoss(t *testing.T) {
+	s, _, _, _ := newTestInvestments()
+	h, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", CostCurrency: domain.USD, Quantity: 50000000, Profit: -1134, DateUnknown: true})
+	if err != nil || h.Cost != 101134 {
+		t.Fatalf("holding = %+v, err = %v; want cost $1011.34 (value $1000 + loss $11.34)", h, err)
+	}
+}

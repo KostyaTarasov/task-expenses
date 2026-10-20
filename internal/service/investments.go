@@ -126,7 +126,7 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 		}
 	}
 	if in.Cost == 0 {
-		in.Cost = domain.Value(in.Quantity, price)
+		in.Cost = domain.Value(in.Quantity, price) - in.Profit
 		if !in.Cost.Valid() {
 			return domain.Holding{}, fmt.Errorf("%w: не удалось оценить стоимость, укажите сумму покупки", domain.ErrValidation)
 		}
