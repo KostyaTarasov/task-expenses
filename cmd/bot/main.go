@@ -16,7 +16,6 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/storage"
 	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/telegram"
 	"github.com/go-telegram/bot"
-	"github.com/go-telegram/bot/models"
 )
 
 func main() {
@@ -44,13 +43,13 @@ func main() {
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
 	investments := service.NewInvestments(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
 	runner := agent.New(chat, expenses, cfg.Location).WithInvestments(investments).WithLogger(logger)
-	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger).WithPanel(service.NewAuth(repo, cfg.AdminIDs), cfg.PanelURL)
+	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger).WithPanel(service.NewAuth(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)
 	}
-	if _, err := b.SetMyCommands(ctx, &bot.SetMyCommandsParams{Commands: []models.BotCommand{{Command: "panel", Description: "Открыть веб-панель"}}}); err != nil {
+	if _, err := b.SetMyCommands(ctx, &bot.SetMyCommandsParams{Commands: telegramadapter.BotCommands}); err != nil {
 		logger.Warn("не удалось обновить меню команд бота", "error", err)
 	}
 	if len(cfg.AllowedIDs) == 0 {

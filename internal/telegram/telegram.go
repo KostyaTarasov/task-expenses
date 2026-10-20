@@ -24,6 +24,8 @@ type Handler struct {
 	timeout time.Duration
 	auth    *service.Auth
 	panel   string
+
+	investments *service.Investments
 }
 
 func New(a *agent.Agent, s *service.Expenses, allowed map[int64]struct{}, logger *slog.Logger) *Handler {
@@ -92,9 +94,8 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.send(ctx, b, m.Chat.ID, "Сервис сейчас недоступен, попробуйте позже")
 		return
 	}
-	if command := strings.Fields(strings.ToLower(m.Text))[0]; command == "/panel" || strings.HasPrefix(command, "/panel@") {
-		text, link := h.panelLink(requestCtx, m.From.ID)
-		h.sendPanel(ctx, b, m.Chat.ID, text, link)
+	if action := actionFor(m.Text); action != actionNone {
+		h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
 		return
 	}
 	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})
@@ -112,7 +113,26 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.send(ctx, b, m.Chat.ID, "Сервис сейчас недоступен, попробуйте позже")
 		return
 	}
-	h.send(ctx, b, m.Chat.ID, answer)
+	h.sendWithMenu(ctx, b, m.Chat.ID, answer)
+}
+
+func (h *Handler) sendWithMenu(ctx context.Context, b *bot.Bot, chatID int64, text string) {
+	if h.investments == nil {
+		h.send(ctx, b, chatID, text)
+		return
+	}
+	for len(text) > 0 {
+		part, rest := nextMessageChunk(text)
+		params := &bot.SendMessageParams{ChatID: chatID, Text: part}
+		if rest == "" {
+			params.ReplyMarkup = menuKeyboard()
+		}
+		if _, err := b.SendMessage(ctx, params); err != nil {
+			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
+			return
+		}
+		text = rest
+	}
 }
 
 func (h *Handler) send(ctx context.Context, b *bot.Bot, chatID int64, text string) {
