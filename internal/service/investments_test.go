@@ -409,3 +409,23 @@ func TestCreateHoldingFromQuantityAndLoss(t *testing.T) {
 		t.Fatalf("holding = %+v, err = %v; want cost $1011.34 (value $1000 + loss $11.34)", h, err)
 	}
 }
+
+type gelRates struct{}
+
+func (gelRates) Rate(context.Context, string, time.Time) (domain.Price, error) {
+	return 3188760000, nil
+}
+
+func TestSetOpeningConvertsCurrencyAndKeepsStartDate(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	s.WithRates(gelRates{})
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: start}}
+	opening, err := s.SetOpening(context.Background(), domain.Opening{UserID: 1, Cash: 21132, Currency: "gel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opening.Cash != 673849 || !opening.StartedAt.Equal(start) {
+		t.Fatalf("opening = %+v; want 211.32 GEL × 31.8876 = 6738.49 ₽ and the old start date", opening)
+	}
+}

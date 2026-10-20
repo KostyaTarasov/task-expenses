@@ -246,6 +246,7 @@ type Opening struct {
 	UserID    int64     `json:"user_id"`
 	Cash      Money     `json:"cash"`
 	StartedAt time.Time `json:"started_at"`
+	Currency  string    `json:"-"`
 }
 
 // Before сообщает, что дата раньше начала учёта.

@@ -531,6 +531,13 @@ func (s *Investments) SetOpening(ctx context.Context, in domain.Opening) (domain
 	}
 	if in.StartedAt.IsZero() {
 		in.StartedAt = s.today()
+		existing, err := s.repo.ListOpenings(ctx, &in.UserID)
+		if err != nil {
+			return domain.Opening{}, err
+		}
+		if len(existing) > 0 && !existing[0].StartedAt.IsZero() {
+			in.StartedAt = existing[0].StartedAt
+		}
 	}
 	if !validDate(in.StartedAt) {
 		return domain.Opening{}, fmt.Errorf("%w: дата начала учёта должна быть в формате YYYY-MM-DD", domain.ErrValidation)
@@ -538,6 +545,19 @@ func (s *Investments) SetOpening(ctx context.Context, in domain.Opening) (domain
 	in.StartedAt = dateOnly(in.StartedAt, s.location)
 	if in.StartedAt.After(s.today()) {
 		return domain.Opening{}, fmt.Errorf("%w: дата начала учёта не может быть в будущем", domain.ErrValidation)
+	}
+	if currency := strings.ToUpper(strings.TrimSpace(in.Currency)); currency != "" && currency != "RUB" {
+		if !currencyPattern.MatchString(currency) {
+			return domain.Opening{}, fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
+		}
+		if s.rates == nil {
+			return domain.Opening{}, fmt.Errorf("%w: суммы в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+		}
+		rate, err := s.rates.Rate(ctx, currency, in.StartedAt)
+		if err != nil {
+			return domain.Opening{}, fmt.Errorf("%w: не удалось получить курс %s, укажите сумму в рублях", domain.ErrValidation, currency)
+		}
+		in.Cash = domain.ConvertAt(in.Cash, rate)
 	}
 	return s.repo.SetOpening(ctx, in)
 }

@@ -102,8 +102,9 @@ func investmentTools() []llm.Tool {
 		function("get_portfolio", "Портфель текущего пользователя с актуальными ценами, стоимостью и прибылью; lots содержат id покупок", objectSchema(map[string]jsonSchema{})),
 		function("get_net_worth", "Весь капитал текущего пользователя на сегодня: свободные деньги (доходы минус расходы минус вложения), крипта и акции по текущим ценам, вклады с процентами", objectSchema(map[string]jsonSchema{})),
 		function("set_opening_balance", "Записать стартовые деньги на руках (карты, наличные) к началу учёта — то, что накоплено раньше и не является доходом этого месяца", objectSchema(map[string]jsonSchema{
-			"amount":     {Type: "number", Description: "Сумма в рублях без учёта вкладов и инвестиций"},
-			"started_at": {Type: "string", Description: "Дата начала учёта YYYY-MM-DD, по умолчанию сегодня"},
+			"amount":     {Type: "number", Description: "Сумма в валюте currency без учёта вкладов и инвестиций"},
+			"currency":   {Type: "string", Description: "Код валюты суммы: RUB по умолчанию, GEL для лари, USD, EUR…; сам не конвертируй"},
+			"started_at": {Type: "string", Description: "Дата начала учёта YYYY-MM-DD; не передавай, если пользователь её не назвал — останется прежняя"},
 		}, "amount")),
 		function("update_holding", "Изменить покупку актива текущего пользователя", objectSchema(map[string]jsonSchema{
 			"id":            {Type: "integer"},
@@ -161,6 +162,7 @@ func (a *Agent) executeInvestment(ctx context.Context, userID int64, call llm.To
 	case "set_opening_balance":
 		var in struct {
 			Amount    json.RawMessage `json:"amount"`
+			Currency  string          `json:"currency"`
 			StartedAt *string         `json:"started_at"`
 		}
 		if err := json.Unmarshal([]byte(raw), &in); err != nil {
@@ -174,7 +176,7 @@ func (a *Agent) executeInvestment(ctx context.Context, userID int64, call llm.To
 		if err != nil {
 			return toolError(err), true
 		}
-		opening, err := a.investments.SetOpening(ctx, domain.Opening{UserID: userID, Cash: cash, StartedAt: date})
+		opening, err := a.investments.SetOpening(ctx, domain.Opening{UserID: userID, Cash: cash, StartedAt: date, Currency: in.Currency})
 		if err != nil {
 			return toolError(err), true
 		}
