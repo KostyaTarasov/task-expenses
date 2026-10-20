@@ -17,8 +17,8 @@ import (
 
 const (
 	buttonBudget    = "📊 Бюджет"
-	buttonCapital   = "💰 Капитал"
-	buttonPortfolio = "📈 Портфель"
+	buttonCapital   = "💰 Всего денег"
+	buttonPortfolio = "📈 Крипта и акции"
 	buttonDeposits  = "🏦 Вклады"
 	buttonPanel     = "🔐 Веб-панель"
 )
@@ -37,11 +37,11 @@ const (
 
 var BotCommands = []models.BotCommand{
 	{Command: "budget", Description: "Бюджет за текущий месяц"},
-	{Command: "capital", Description: "Капитал на сегодня"},
+	{Command: "capital", Description: "Сколько всего денег на сегодня"},
 	{Command: "portfolio", Description: "Крипта и акции по текущим ценам"},
 	{Command: "deposits", Description: "Вклады и начисленные проценты"},
 	{Command: "panel", Description: "Открыть веб-панель"},
-	{Command: "start", Description: "Показать кнопки и подсказку"},
+	{Command: "help", Description: "Шпаргалка: что и как писать"},
 }
 
 func (h *Handler) WithMenu(investments *service.Investments) *Handler {
@@ -65,9 +65,9 @@ func actionFor(text string) menuAction {
 	switch strings.TrimSpace(text) {
 	case buttonBudget:
 		return actionBudget
-	case buttonCapital:
+	case buttonCapital, "💰 Капитал":
 		return actionCapital
-	case buttonPortfolio:
+	case buttonPortfolio, "📈 Портфель":
 		return actionPortfolio
 	case buttonDeposits:
 		return actionDeposits
@@ -96,7 +96,39 @@ func actionFor(text string) menuAction {
 	return actionNone
 }
 
-const greeting = "Я веду семейный бюджет. Пишите обычным текстом: «кофе 350», «зарплата 150к», «купил 0,01 BTC», «открыл вклад 300к под 16% на полгода».\n\nКнопки внизу — быстрый доступ к бюджету, капиталу, портфелю и вкладам."
+const greeting = `👋 Я веду семейный бюджет. Пишите обычным текстом, своими словами: ниже только примеры, повторять их дословно не нужно. Если чего-то не хватит, я переспрошу.
+
+<b>С чего начать</b>
+• стартовые накопления: 250к на картах и наличными
+С этой суммы начнёт считаться «Всего денег».
+
+<b>Расходы и доходы</b>
+• кофе 350
+• вчера такси 12$
+• зарплата 150к
+Валюту перевожу в рубли по курсу ЦБ на дату записи.
+
+<b>Крипта и акции</b>
+• купил 0,05 ETH за 580$
+• у меня 0,01 BTC, купил давно
+• 10 акций SBER по 300 ₽
+
+<b>Вклады</b>
+• сегодня открыл вклад в Сбере 300к под 16% на полгода, проценты ежемесячно
+
+<b>Исправить или спросить</b>
+• удали последнюю трату
+• сколько потратил на еду в этом месяце?
+
+<b>Кнопки внизу</b>
+📊 Бюджет — доходы и расходы за месяц
+💰 Всего денег — всё, что есть, по текущим курсам
+📈 Крипта и акции — стоимость и прибыль
+🏦 Вклады — суммы, ставки и сроки
+🔐 Веб-панель — таблицы и правка записей
+
+Каждый член семьи пишет со своего аккаунта, записи у всех свои.
+Шпаргалка снова: /help`
 
 func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, action menuAction) {
 	if action == actionPanel {
@@ -111,7 +143,7 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		return
 	}
 	mode := models.ParseMode("")
-	if action == actionPortfolio {
+	if action == actionPortfolio || action == actionDeposits || action == actionStart {
 		mode = models.ParseModeHTML
 	}
 	h.sendMenuMessage(ctx, b, chatID, text, mode)
@@ -183,7 +215,7 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	if b.DepositPaidOut != 0 {
 		lines = append(lines, "Проценты по вкладам: +"+money(b.DepositPaidOut, "RUB"))
 	}
-	lines = append(lines, "Осталось деньгами: "+money(b.FreeCash, "RUB"))
+	lines = append(lines, "Осталось: "+money(b.FreeCash, "RUB"))
 	if b.Warning != "" {
 		lines = append(lines, "", "⚠️ "+b.Warning)
 	}
@@ -192,11 +224,11 @@ func formatBudget(month time.Time, b domain.Budget) string {
 
 func formatNetWorth(w domain.NetWorth) string {
 	lines := []string{
-		"💰 Капитал на сегодня: " + money(w.Total, "RUB"),
+		"💰 Всего денег на сегодня: " + money(w.Total, "RUB"),
 		"",
 		"Деньги на руках: " + money(w.FreeCash, "RUB"),
 		"Акции и крипта: " + money(w.AssetsValue, "RUB"),
-		"Вклады с процентами: " + money(w.DepositsValue, "RUB"),
+		"Вклады: " + money(w.DepositsValue, "RUB"),
 	}
 	if w.Warning != "" {
 		lines = append(lines, "", "⚠️ "+w.Warning)
@@ -208,7 +240,7 @@ func formatPortfolio(p domain.Portfolio, location *time.Location) string {
 	if len(p.Positions) == 0 {
 		return "📈 Крипты и акций пока нет. Напишите, например: «у меня 0,01 BTC, купил давно»."
 	}
-	rows := [][3]string{{"Актив", "Стоимость", "Прибыль"}}
+	rows := [][]string{{"Актив", "Стоимость", "Прибыль"}}
 	var oldest *time.Time
 	for _, position := range p.Positions {
 		value, change := "—", "—"
@@ -218,27 +250,14 @@ func formatPortfolio(p domain.Portfolio, location *time.Location) string {
 		if position.Profit != nil {
 			change = strings.ReplaceAll(percent(*position.Profit, position.Cost), "−", "-")
 		}
-		rows = append(rows, [3]string{position.Ticker, value, change})
+		rows = append(rows, []string{position.Ticker, value, change})
 		if position.PriceUpdatedAt != nil && (oldest == nil || position.PriceUpdatedAt.Before(*oldest)) {
 			oldest = position.PriceUpdatedAt
 		}
 	}
-	widths := [3]int{}
-	for _, row := range rows {
-		for i, cell := range row {
-			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
-		}
-	}
-	var table strings.Builder
-	for i, row := range rows {
-		table.WriteString(pad(row[0], widths[0], false) + "  " + pad(row[1], widths[1], true) + "  " + pad(row[2], widths[2], true) + "\n")
-		if i == 0 {
-			table.WriteString(strings.Repeat("-", widths[0]+widths[1]+widths[2]+4) + "\n")
-		}
-	}
 	lines := []string{
-		"📈 <b>Портфель</b>",
-		"<pre>" + html.EscapeString(strings.TrimRight(table.String(), "\n")) + "</pre>",
+		"📈 <b>Крипта и акции</b>",
+		table(rows),
 		"Итого: <b>" + html.EscapeString(money(p.TotalValueRUB, "RUB")) + "</b>",
 	}
 	if oldest != nil {
@@ -248,6 +267,31 @@ func formatPortfolio(p domain.Portfolio, location *time.Location) string {
 		lines = append(lines, "⚠️ "+html.EscapeString(p.Warning))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func table(rows [][]string) string {
+	widths := make([]int, len(rows[0]))
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+		}
+	}
+	var out strings.Builder
+	for i, row := range rows {
+		cells := make([]string, len(row))
+		for j, cell := range row {
+			cells[j] = pad(cell, widths[j], j > 0)
+		}
+		out.WriteString(strings.Join(cells, "  ") + "\n")
+		if i == 0 {
+			total := 2 * (len(widths) - 1)
+			for _, width := range widths {
+				total += width
+			}
+			out.WriteString(strings.Repeat("-", total) + "\n")
+		}
+	}
+	return "<pre>" + html.EscapeString(strings.TrimRight(out.String(), "\n")) + "</pre>"
 }
 
 func pad(text string, width int, right bool) string {
@@ -262,36 +306,28 @@ func formatDeposits(deposits []domain.DepositView) string {
 	if len(deposits) == 0 {
 		return "🏦 Вкладов пока нет. Напишите, например: «открыл вклад в Сбере 300к под 16% на полгода»."
 	}
-	lines := []string{"🏦 Вклады"}
+	rows := [][]string{{"Банк", "Сумма", "Ставка", "До"}}
 	var total domain.Money
 	for _, d := range deposits {
-		bank := d.Bank
-		if bank == "" {
-			bank = "Вклад"
+		bank := []rune(d.Bank)
+		if len(bank) == 0 {
+			bank = []rune("Вклад")
 		}
-		head := bank + " — " + money(d.State.Balance, d.Currency)
-		if d.Currency != "RUB" && d.ValueRUB != nil {
-			head += " (≈ " + money(*d.ValueRUB, "RUB") + ")"
+		if len(bank) > 12 {
+			bank = append(bank[:11], '…')
 		}
-		details := []string{rate(d.RateBP)}
-		if d.State.MaturityAt != nil {
-			details = append(details, "до "+d.State.MaturityAt.Format("02.01.2006"))
-		} else {
-			details = append(details, "без срока")
-		}
-		if d.State.AccruedInterest != 0 {
-			details = append(details, "начислено "+money(d.State.AccruedInterest, d.Currency))
-		}
+		until := "—"
 		if d.State.Matured {
-			details = append(details, "срок закончился")
+			until = "закрыт"
+		} else if d.State.MaturityAt != nil {
+			until = d.State.MaturityAt.Format("02.01.06")
 		}
-		lines = append(lines, "", head, "  "+strings.Join(details, ", "))
+		rows = append(rows, []string{string(bank), groupDigits(int64(d.State.Balance+d.State.AccruedInterest)/100) + " " + d.Currency, rate(d.RateBP), until})
 		if d.ValueRUB != nil {
 			total += *d.ValueRUB
 		}
 	}
-	lines = append(lines, "", "Всего с процентами: "+money(total, "RUB"))
-	return strings.Join(lines, "\n")
+	return strings.Join([]string{"🏦 <b>Вклады</b>", table(rows), "Всего с процентами: <b>" + html.EscapeString(money(total, "RUB")) + "</b>"}, "\n")
 }
 
 var currencySigns = map[string]string{"RUB": "₽", "USD": "$", "EUR": "€", "GEL": "₾"}

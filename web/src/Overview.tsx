@@ -86,15 +86,15 @@ export function Overview({ users, today }: Props) {
               </small>
             </div>
             <div className="card">
-              <span>Осталось деньгами</span>
+              <span>Осталось</span>
               <strong className={budget.free_cash < 0 ? 'loss' : ''}>{formatMoney(budget.free_cash)}</strong>
               {budget.deposit_paid_out > 0 && <small>включая проценты по вкладам {formatMoney(budget.deposit_paid_out)}</small>}
             </div>
           </section>
 
-          <h2 className="section-title">Капитал</h2>
+          <h2 className="section-title">Всего денег</h2>
           <section className="total-card">
-            <span>Капитал на сегодня</span>
+            <span>Всего денег на сегодня</span>
             <strong>{formatMoney(worth.total)}</strong>
           </section>
 
@@ -109,7 +109,7 @@ export function Overview({ users, today }: Props) {
               <Delta value={worth.assets_value - worth.invested_in_assets} />
             </div>
             <div className="card">
-              <span>Вклады с процентами</span>
+              <span>Вклады</span>
               <strong>{formatMoney(worth.deposits_value)}</strong>
             </div>
           </section>
@@ -126,7 +126,7 @@ export function Overview({ users, today }: Props) {
                 <tr className="sum"><td>Свободные деньги</td><td>{formatMoney(worth.free_cash)}</td></tr>
                 <tr><td>Крипта и акции по текущим ценам</td><td>+ {formatMoney(worth.assets_value)}</td></tr>
                 <tr><td>Вклады вместе с начисленными процентами</td><td>+ {formatMoney(worth.deposits_value)}</td></tr>
-                <tr className="sum"><td>Капитал</td><td>{formatMoney(worth.total)}</td></tr>
+                <tr className="sum"><td>Всего денег</td><td>{formatMoney(worth.total)}</td></tr>
               </tbody>
             </table>
           </div>

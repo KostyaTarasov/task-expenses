@@ -22,6 +22,8 @@ func TestActionFor(t *testing.T) {
 		"📊 Бюджет":           actionBudget,
 		" 💰 Капитал ":        actionCapital,
 		"📈 Портфель":         actionPortfolio,
+		"📈 Крипта и акции":   actionPortfolio,
+		"💰 Всего денег":      actionCapital,
 		"🏦 Вклады":           actionDeposits,
 		"🔐 Веб-панель":       actionPanel,
 		"/start":             actionStart,
@@ -68,7 +70,7 @@ func TestFormatDepositsShowsCurrencyAndRubles(t *testing.T) {
 		State:    domain.DepositState{Balance: 300000, AccruedInterest: 4800, MaturityAt: &maturity},
 		ValueRUB: &value,
 	}})
-	for _, part := range []string{"Bank of Georgia — 3 000,00 ₾ (≈ 97 193,40 ₽)", "8,85%, до 15.11.2026, начислено 48,00 ₾", "Всего с процентами: 97 193,40 ₽"} {
+	for _, part := range []string{"Банк              Сумма  Ставка        До", "Bank of Geo…  3 048 GEL   8,85%  15.11.26", "Всего с процентами: <b>97 193,40 ₽</b>"} {
 		if !strings.Contains(text, part) {
 			t.Fatalf("text = %q; missing %q", text, part)
 		}
@@ -77,7 +79,7 @@ func TestFormatDepositsShowsCurrencyAndRubles(t *testing.T) {
 
 func TestFormatBudgetHidesEmptyInvestmentLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, FreeCash: 9000000})
-	if !strings.HasPrefix(text, "📊 Бюджет за октябрь 2026") || !strings.Contains(text, "— в акции и крипту: 10 000,00 ₽") || strings.Contains(text, "во вклады") || !strings.Contains(text, "Осталось деньгами: 90 000,00 ₽") {
+	if !strings.HasPrefix(text, "📊 Бюджет за октябрь 2026") || !strings.Contains(text, "— в акции и крипту: 10 000,00 ₽") || strings.Contains(text, "во вклады") || !strings.Contains(text, "Осталось: 90 000,00 ₽") {
 		t.Fatalf("text = %q", text)
 	}
 }

@@ -315,7 +315,10 @@ func TestDuplicateToolResultAsksUser(t *testing.T) {
 	}
 }
 
-type agentInvestRepo struct{ holdings []domain.Holding }
+type agentInvestRepo struct {
+	holdings []domain.Holding
+	openings []domain.Opening
+}
 
 func (r *agentInvestRepo) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
 	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt}
@@ -354,6 +357,7 @@ func (r *agentInvestRepo) ListOpenings(context.Context, *int64) ([]domain.Openin
 	return []domain.Opening{{UserID: 1, StartedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}, nil
 }
 func (r *agentInvestRepo) SetOpening(_ context.Context, in domain.Opening) (domain.Opening, error) {
+	r.openings = append(r.openings, in)
 	return in, nil
 }
 
@@ -444,5 +448,86 @@ func TestMentionedCurrency(t *testing.T) {
 	}
 	if got := mentionedBank("bank of Georgia"); got != "Bank of Georgia" {
 		t.Fatalf("bank normalisation = %q", got)
+	}
+}
+
+func TestFalseWriteClaimIsRetried(t *testing.T) {
+	repo := &memoryRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", Content: "Записал кофе 350 ₽."},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"еда","comment":"кофе"}`}}}},
+		{Role: "assistant", Content: "Записал кофе."},
+	}}
+	a := New(fake, service.New(repo, time.UTC), time.UTC)
+	got, err := a.Handle(context.Background(), 7, "кофе 350")
+	if err != nil || got != "Записал кофе." || len(repo.entries) != 1 {
+		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
+	}
+	retry := fake.seen[1]
+	if last := retry[len(retry)-1]; last.Content != falseClaimNudge {
+		t.Fatalf("retry ended with %+v", last)
+	}
+	for _, message := range a.histories[7].messages {
+		if message.Content == falseClaimNudge || message.Content == "Записал кофе 350 ₽." {
+			t.Fatalf("history kept %+v", message)
+		}
+	}
+}
+
+func TestRepeatedFalseWriteClaimIsReportedHonestly(t *testing.T) {
+	repo := &memoryRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", Content: "Записал начальный остаток 120 000 ₽."},
+		{Role: "assistant", Content: "Готово, сохранено."},
+	}}
+	a := New(fake, service.New(repo, time.UTC), time.UTC)
+	got, err := a.Handle(context.Background(), 7, "начальный остаток 120 тысяч")
+	if err != nil || !strings.HasPrefix(got, "Не получилось сохранить") || len(repo.entries) != 0 {
+		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
+	}
+}
+
+func TestClaimsWrite(t *testing.T) {
+	cases := map[string]bool{
+		"Записал стартовые накопления: 120 000 ₽.": true,
+		"Учет стартовых накоплений записан.":       true,
+		"Понял, зафиксирую стартовые накопления.":  true,
+		"Вклад удалён.": true,
+		"Хорошо, запишу стартовые накопления.":                   true,
+		"Запишу как стартовые накопления, верно?":                false,
+		"Ничего не записал: уточните, пожалуйста, сумму.":        false,
+		"Записать это как доход или как стартовые накопления?":   false,
+		"Привет! Я помогаю вести семейный бюджет, пишите траты.": false,
+		"Какого числа открыли вклад?":                            false,
+	}
+	for text, want := range cases {
+		if got := claimsWrite(text); got != want {
+			t.Fatalf("claimsWrite(%q) = %v; want %v", text, got, want)
+		}
+	}
+}
+
+func TestOpeningBalanceIsNotSavedAsIncome(t *testing.T) {
+	repo := &agentInvestRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_income", Arguments: `{"amount":250000,"category":"другое","comment":"начало учёта"}`}}}},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "2", Function: llm.Function{Name: "set_opening_balance", Arguments: `{"amount":250000}`}}}},
+		{Role: "assistant", Content: "Записал стартовые накопления."},
+	}}
+	investments := service.NewInvestments(repo, usdQuotes{}, time.Hour, time.UTC)
+	a := New(fake, service.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(investments)
+	text := "на начало учёта у меня 250к на картах и наличными"
+	if !mentionsInvestments(text) {
+		t.Fatal("opening balance tools are not offered")
+	}
+	got, err := a.Handle(context.Background(), 1, text)
+	if err != nil || got != "Записал стартовые накопления." {
+		t.Fatalf("got=%q err=%v", got, err)
+	}
+	if result := fake.seen[1][len(fake.seen[1])-1]; !strings.Contains(result.Content, "доход не записан") {
+		t.Fatalf("add_income result = %q", result.Content)
+	}
+	if len(repo.openings) != 1 || repo.openings[0].Cash != 25000000 {
+		t.Fatalf("openings = %+v", repo.openings)
 	}
 }
