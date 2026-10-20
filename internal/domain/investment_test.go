@@ -107,3 +107,20 @@ func TestParseSignedMoneyJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestDepositDailyCapitalization(t *testing.T) {
+	d := Deposit{Principal: 4347014, RateBP: 1300, OpenedAt: date(2026, 10, 20), Payout: PayoutDaily, Capitalization: true}
+	if s := d.StateAt(date(2026, 10, 20)); s.Balance != 4347014 || !s.NextPayoutAt.Equal(date(2026, 10, 21)) {
+		t.Fatalf("day 0 = %+v", s)
+	}
+	if s := d.StateAt(date(2026, 10, 21)); s.Balance != 4348562 || s.AccruedInterest != 0 {
+		t.Fatalf("day 1 = %+v; want 43485.62", s)
+	}
+	if s := d.StateAt(date(2026, 10, 22)); s.Balance != 4350110 {
+		t.Fatalf("day 2 = %+v; want 43501.10", s)
+	}
+	paid := Deposit{Principal: 4347014, RateBP: 1300, OpenedAt: date(2026, 10, 20), Payout: PayoutDaily}
+	if s := paid.StateAt(date(2026, 10, 22)); s.Balance != 4347014 || s.PaidInterest != 3096 {
+		t.Fatalf("daily payout to card = %+v", s)
+	}
+}

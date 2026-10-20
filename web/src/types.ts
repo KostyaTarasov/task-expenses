@@ -82,7 +82,7 @@ export type Deposit = {
   rate_bp: number
   opened_at: string
   term_months: number | null
-  payout: 'monthly' | 'quarterly' | 'yearly' | 'end'
+  payout: 'daily' | 'monthly' | 'quarterly' | 'yearly' | 'end'
   capitalization: boolean
   comment: string
   balance: number

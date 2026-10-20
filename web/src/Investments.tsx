@@ -6,6 +6,7 @@ import type { Deposit, Portfolio, Position, User } from './types'
 type Props = { users: User[] }
 
 const payoutLabels: Record<Deposit['payout'], string> = {
+  daily: 'ежедневно',
   monthly: 'ежемесячно',
   quarterly: 'ежеквартально',
   yearly: 'ежегодно',

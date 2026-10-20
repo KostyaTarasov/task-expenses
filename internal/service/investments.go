@@ -390,7 +390,7 @@ func (s *Investments) CreateDeposit(ctx context.Context, in domain.CreateDeposit
 		in.Payout = domain.PayoutMonthly
 	}
 	if !in.Payout.Valid() {
-		return domain.DepositView{}, fmt.Errorf("%w: период выплат: monthly, quarterly, yearly или end", domain.ErrValidation)
+		return domain.DepositView{}, fmt.Errorf("%w: период выплат: daily, monthly, quarterly, yearly или end", domain.ErrValidation)
 	}
 	if in.TermMonths != nil && (*in.TermMonths < 1 || *in.TermMonths > 120) {
 		return domain.DepositView{}, fmt.Errorf("%w: срок вклада должен быть от 1 до 120 месяцев", domain.ErrValidation)
@@ -481,7 +481,7 @@ func (s *Investments) UpdateDeposit(ctx context.Context, id int64, userID *int64
 		return domain.DepositView{}, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", domain.ErrValidation)
 	}
 	if in.Payout != nil && !in.Payout.Valid() {
-		return domain.DepositView{}, fmt.Errorf("%w: период выплат: monthly, quarterly, yearly или end", domain.ErrValidation)
+		return domain.DepositView{}, fmt.Errorf("%w: период выплат: daily, monthly, quarterly, yearly или end", domain.ErrValidation)
 	}
 	if in.TermMonths != nil && (*in.TermMonths < 1 || *in.TermMonths > 120) {
 		return domain.DepositView{}, fmt.Errorf("%w: срок вклада должен быть от 1 до 120 месяцев", domain.ErrValidation)

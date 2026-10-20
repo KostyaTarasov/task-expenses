@@ -289,6 +289,7 @@ type NetWorth struct {
 type Payout string
 
 const (
+	PayoutDaily     Payout = "daily"
 	PayoutMonthly   Payout = "monthly"
 	PayoutQuarterly Payout = "quarterly"
 	PayoutYearly    Payout = "yearly"
@@ -296,7 +297,7 @@ const (
 )
 
 func (p Payout) Valid() bool {
-	return p == PayoutMonthly || p == PayoutQuarterly || p == PayoutYearly || p == PayoutAtEnd
+	return p == PayoutDaily || p == PayoutMonthly || p == PayoutQuarterly || p == PayoutYearly || p == PayoutAtEnd
 }
 
 type Deposit struct {
@@ -408,6 +409,9 @@ func (d Deposit) walk(asOf time.Time) DepositState {
 	start := d.OpenedAt
 	for k := 1; ; k++ {
 		end := AddMonths(d.OpenedAt, k*d.periodMonths())
+		if d.Payout == PayoutDaily {
+			end = d.OpenedAt.AddDate(0, 0, k)
+		}
 		if maturity != nil && end.After(*maturity) {
 			end = *maturity
 		}
