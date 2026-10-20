@@ -490,3 +490,16 @@ func TestDepositWithUnknownOpenDateIsPreStartAndCanBeUpdated(t *testing.T) {
 		t.Fatalf("empty update err = %v", err)
 	}
 }
+
+func TestCreateDepositConvertsCurrencyAtOpeningDate(t *testing.T) {
+	s, _, _, _ := newTestInvestments()
+	s.WithRates(gelRates{})
+	term := 3
+	view, err := s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Bank: "Bank of Georgia", Principal: 300000, Currency: "GEL", RateBP: 885, OpenedAt: time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC), TermMonths: &term, Payout: domain.PayoutAtEnd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Principal != 9566280 || view.Comment != "3000.00 GEL по курсу ЦБ 31.8876" {
+		t.Fatalf("deposit = %+v; want 3000 GEL × 31.8876 = 95662.80 ₽", view.Deposit)
+	}
+}

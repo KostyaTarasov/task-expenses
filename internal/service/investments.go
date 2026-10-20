@@ -411,6 +411,11 @@ func (s *Investments) CreateDeposit(ctx context.Context, in domain.CreateDeposit
 	}
 	in.OpenedAt = dateOnly(in.OpenedAt, s.location)
 	in.Bank = strings.TrimSpace(in.Bank)
+	principal, note, err := s.depositRubles(ctx, in.Principal, in.Currency, in.OpenedAt)
+	if err != nil {
+		return domain.DepositView{}, err
+	}
+	in.Principal, in.Comment = principal, withNote(in.Comment, note)
 	if !in.AllowDuplicate {
 		existing, err := s.repo.ListDeposits(ctx, &in.UserID)
 		if err != nil {
@@ -475,11 +480,63 @@ func (s *Investments) UpdateDeposit(ctx context.Context, id int64, userID *int64
 		bank := strings.TrimSpace(*in.Bank)
 		in.Bank = &bank
 	}
+	if in.Principal != nil {
+		var current domain.Deposit
+		deposits, err := s.repo.ListDeposits(ctx, userID)
+		if err != nil {
+			return domain.DepositView{}, err
+		}
+		for _, d := range deposits {
+			if d.ID == id {
+				current = d
+			}
+		}
+		if current.ID == 0 {
+			return domain.DepositView{}, domain.ErrDepositNotFound
+		}
+		opened := current.OpenedAt
+		if in.OpenedAt != nil {
+			opened = *in.OpenedAt
+		}
+		principal, note, err := s.depositRubles(ctx, *in.Principal, in.Currency, opened)
+		if err != nil {
+			return domain.DepositView{}, err
+		}
+		in.Principal = &principal
+		if note != "" {
+			comment := current.Comment
+			if in.Comment != nil {
+				comment = *in.Comment
+			}
+			comment = withNote(strings.TrimSpace(rateNotePattern.ReplaceAllString(comment, "")), note)
+			in.Comment = &comment
+		}
+	} else if strings.TrimSpace(in.Currency) != "" {
+		return domain.DepositView{}, fmt.Errorf("%w: валюту можно указать только вместе с суммой", domain.ErrValidation)
+	}
 	deposit, err := s.repo.UpdateDeposit(ctx, id, userID, in)
 	if err != nil {
 		return domain.DepositView{}, err
 	}
 	return domain.DepositView{Deposit: deposit, State: deposit.StateAt(s.today())}, nil
+}
+
+func (s *Investments) depositRubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, string, error) {
+	currency = strings.ToUpper(strings.TrimSpace(currency))
+	if currency == "" || currency == "RUB" {
+		return amount, "", nil
+	}
+	if !currencyPattern.MatchString(currency) {
+		return 0, "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
+	}
+	if s.rates == nil {
+		return 0, "", fmt.Errorf("%w: суммы в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+	}
+	rate, err := s.rates.Rate(ctx, currency, date)
+	if err != nil {
+		return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажите сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
+	}
+	return domain.ConvertAt(amount, rate), fmt.Sprintf("%s %s по курсу ЦБ %s", amount, currency, rate), nil
 }
 
 func (s *Investments) DeleteDeposit(ctx context.Context, id int64, userID *int64) (domain.Deposit, error) {

@@ -134,7 +134,8 @@ func investmentTools() []llm.Tool {
 		function("update_deposit", "Изменить вклад текущего пользователя: банк, сумму, ставку, дату открытия, срок, выплаты, отметку «был до начала учёта»", objectSchema(map[string]jsonSchema{
 			"id":             {Type: "integer"},
 			"bank":           {Type: "string"},
-			"amount":         {Type: "number", Description: "Сумма вклада в рублях"},
+			"amount":         {Type: "number", Description: "Сумма вклада в валюте currency"},
+			"currency":       {Type: "string", Description: "Код валюты суммы: RUB по умолчанию, GEL, USD…"},
 			"rate":           {Type: "number", Description: "Годовая ставка в процентах"},
 			"opened_at":      {Type: "string", Description: "YYYY-MM-DD"},
 			"term_months":    {Type: "integer"},
@@ -354,6 +355,7 @@ func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) str
 }
 
 type addDepositArgs struct {
+	Currency          string          `json:"currency"`
 	BeforeStart       bool            `json:"before_start"`
 	OpenedDateUnknown bool            `json:"opened_date_unknown"`
 	ConfirmDuplicate  bool            `json:"confirm_duplicate"`
@@ -387,7 +389,7 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	if in.TermMonths != nil && *in.TermMonths == 0 {
 		in.TermMonths = nil
 	}
-	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown})
+	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
 	if err != nil {
 		return writeError(err)
 	}
@@ -395,6 +397,7 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 }
 
 type updateDepositArgs struct {
+	Currency       string          `json:"currency"`
 	ID             int64           `json:"id"`
 	Bank           *string         `json:"bank"`
 	Amount         json.RawMessage `json:"amount"`
@@ -412,7 +415,7 @@ func (a *Agent) updateDeposit(ctx context.Context, userID int64, raw string) str
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
 	}
-	update := domain.UpdateDeposit{Bank: in.Bank, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, PreStart: in.BeforeStart, Comment: in.Comment}
+	update := domain.UpdateDeposit{Bank: in.Bank, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, PreStart: in.BeforeStart, Comment: in.Comment, Currency: in.Currency}
 	if len(in.Amount) > 0 && string(in.Amount) != "null" {
 		amount, err := domain.ParseMoneyJSON(in.Amount)
 		if err != nil {

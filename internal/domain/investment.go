@@ -328,6 +328,7 @@ type CreateDeposit struct {
 	AllowDuplicate bool
 	PreStart       bool
 	OpenedUnknown  bool
+	Currency       string
 }
 
 type UpdateDeposit struct {
@@ -340,6 +341,7 @@ type UpdateDeposit struct {
 	Capitalization *bool
 	PreStart       *bool
 	Comment        *string
+	Currency       string
 }
 
 func (o Opening) Owned(preStart bool, date time.Time) bool {

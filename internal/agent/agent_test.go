@@ -398,3 +398,14 @@ func TestAddHoldingRecordsAllItemsInOneCallInUSDByDefault(t *testing.T) {
 		t.Fatalf("failures = %v", failures)
 	}
 }
+
+func TestHumanizeReplacesInternalNames(t *testing.T) {
+	got := humanize("Уточните сумму — в запросе `add_deposit` можно указать только рубли, поле cost_currency и free_cash.")
+	want := "Уточните сумму — в запросе запись вклада можно указать только рубли, поле валюта и свободные деньги."
+	if got != want {
+		t.Fatalf("humanize = %q", got)
+	}
+	if humanize("Добавил расход 350 ₽") != "Добавил расход 350 ₽" {
+		t.Fatal("ordinary text changed")
+	}
+}
