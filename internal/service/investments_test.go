@@ -70,7 +70,7 @@ func (r *memoryInvestments) UpsertPrices(_ context.Context, prices []domain.Asse
 	return nil
 }
 func (r *memoryInvestments) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, RateBP: in.RateBP, OpenedAt: in.OpenedAt, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment}, nil
+	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: in.OpenedAt, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment}, nil
 }
 func (r *memoryInvestments) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
 	return r.deposits, nil
@@ -491,16 +491,37 @@ func TestDepositWithUnknownOpenDateIsPreStartAndCanBeUpdated(t *testing.T) {
 	}
 }
 
-func TestCreateDepositConvertsCurrencyAtOpeningDate(t *testing.T) {
-	s, _, _, _ := newTestInvestments()
-	s.WithRates(gelRates{})
+type datedGELRates struct{}
+
+func (datedGELRates) Rate(_ context.Context, _ string, date time.Time) (domain.Price, error) {
+	if date.Before(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)) {
+		return 3230480000, nil
+	}
+	return 3188760000, nil
+}
+
+func TestDepositInForeignCurrencyIsStoredAsIsAndValuedAtCurrentRate(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	s.WithRates(datedGELRates{})
 	term := 3
-	view, err := s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Bank: "Bank of Georgia", Principal: 300000, Currency: "GEL", RateBP: 885, OpenedAt: time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC), TermMonths: &term, Payout: domain.PayoutAtEnd})
+	view, err := s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Bank: "Bank of Georgia", Principal: 300000, Currency: "gel", RateBP: 885, OpenedAt: time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC), TermMonths: &term, Payout: domain.PayoutAtEnd})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Principal != 9566280 || view.Comment != "3000.00 GEL по курсу ЦБ 31.8876" {
-		t.Fatalf("deposit = %+v; want 3000 GEL × 31.8876 = 95662.80 ₽", view.Deposit)
+	if view.Principal != 300000 || view.Currency != "GEL" || view.ValueRUB == nil {
+		t.Fatalf("deposit = %+v", view)
+	}
+	if want := domain.ConvertAt(view.State.Balance+view.State.AccruedInterest, 3188760000); *view.ValueRUB != want {
+		t.Fatalf("value = %v; want %v at today's rate", *view.ValueRUB, want)
+	}
+	repo.deposits = []domain.Deposit{view.Deposit}
+	user := int64(1)
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worth.InvestedInDeposits != 9691440 || worth.DepositsValue != *view.ValueRUB {
+		t.Fatalf("worth = %+v; want 3000 GEL invested at 32.3048 and valued at 31.8876", worth)
 	}
 }
 

@@ -84,12 +84,15 @@ func TestPostgresInvestmentsScopedByUser(t *testing.T) {
 	if list, err := p.ListDeposits(ctx, &second); err != nil || len(list) != 0 {
 		t.Fatalf("second user deposits = %+v, err = %v", list, err)
 	}
+	if d.Currency != "RUB" {
+		t.Fatalf("default currency = %q", d.Currency)
+	}
 	bank, pre, rate := "Bank of Georgia", true, 1400
 	if _, err := p.UpdateDeposit(ctx, d.ID, &second, domain.UpdateDeposit{Bank: &bank}); !errors.Is(err, domain.ErrDepositNotFound) {
 		t.Fatalf("other user updated deposit: %v", err)
 	}
-	changed, err := p.UpdateDeposit(ctx, d.ID, &first, domain.UpdateDeposit{Bank: &bank, PreStart: &pre, RateBP: &rate})
-	if err != nil || changed.Bank != bank || !changed.PreStart || changed.RateBP != 1400 || changed.Principal != 30000000 {
+	changed, err := p.UpdateDeposit(ctx, d.ID, &first, domain.UpdateDeposit{Bank: &bank, PreStart: &pre, RateBP: &rate, Currency: "GEL"})
+	if err != nil || changed.Bank != bank || !changed.PreStart || changed.RateBP != 1400 || changed.Principal != 30000000 || changed.Currency != "GEL" {
 		t.Fatalf("changed = %+v, err = %v", changed, err)
 	}
 

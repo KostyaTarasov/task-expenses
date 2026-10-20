@@ -305,6 +305,7 @@ type Deposit struct {
 	UserID         int64     `json:"user_id"`
 	Bank           string    `json:"bank"`
 	Principal      Money     `json:"principal"`
+	Currency       string    `json:"currency"`
 	RateBP         int       `json:"rate_bp"`
 	OpenedAt       time.Time `json:"opened_at"`
 	TermMonths     *int      `json:"term_months"`
@@ -363,7 +364,8 @@ type DepositState struct {
 
 type DepositView struct {
 	Deposit
-	State DepositState `json:"state"`
+	State    DepositState `json:"state"`
+	ValueRUB *Money       `json:"value_rub"`
 }
 
 func (d Deposit) periodMonths() int {

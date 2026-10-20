@@ -47,11 +47,11 @@ export function Investments({ users }: Props) {
   }
 
   const removeDeposit = (deposit: Deposit) => {
-    if (!window.confirm(`Удалить вклад «${deposit.bank || formatMoney(deposit.principal, 'RUB')}»?`)) return
+    if (!window.confirm(`Удалить вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}»?`)) return
     api.removeDeposit(deposit.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
-  const depositTotal = deposits.reduce((sum, deposit) => sum + deposit.balance + deposit.accrued_interest, 0)
+  const depositTotal = deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)
 
   return (
     <>
@@ -143,6 +143,7 @@ export function Investments({ users }: Props) {
                     <th>Начислено</th>
                     <th>След. выплата</th>
                     <th>Доход за срок</th>
+                    <th>В рублях сейчас</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -151,7 +152,7 @@ export function Investments({ users }: Props) {
                     <tr key={deposit.id}>
                       <td>{names.get(deposit.user_id) ?? deposit.user_id}</td>
                       <td>{deposit.bank || '—'}</td>
-                      <td>{formatMoney(deposit.balance, 'RUB')}</td>
+                      <td>{formatMoney(deposit.balance, deposit.currency)}</td>
                       <td>{(deposit.rate_bp / 100).toLocaleString('ru-RU')}%</td>
                       <td>
                         {payoutLabels[deposit.payout]}
@@ -159,10 +160,11 @@ export function Investments({ users }: Props) {
                       </td>
                       <td>{deposit.opened_at}</td>
                       <td>{deposit.maturity_at ?? 'бессрочно'}</td>
-                      <td>{formatMoney(deposit.paid_interest, 'RUB')}</td>
-                      <td>{formatMoney(deposit.accrued_interest, 'RUB')}</td>
+                      <td>{formatMoney(deposit.paid_interest, deposit.currency)}</td>
+                      <td>{formatMoney(deposit.accrued_interest, deposit.currency)}</td>
                       <td>{deposit.matured ? 'закрыт' : deposit.next_payout_at ?? '—'}</td>
-                      <td>{deposit.expected_interest === null ? '—' : formatMoney(deposit.expected_interest, 'RUB')}</td>
+                      <td>{deposit.expected_interest === null ? '—' : formatMoney(deposit.expected_interest, deposit.currency)}</td>
+                      <td>{deposit.value_rub === null ? '—' : formatMoney(deposit.value_rub, 'RUB')}</td>
                       <td>
                         <button className="text danger" onClick={() => removeDeposit(deposit)}>Удалить</button>
                       </td>

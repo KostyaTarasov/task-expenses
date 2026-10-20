@@ -157,18 +157,18 @@ func (p *Postgres) UpsertPrices(ctx context.Context, prices []domain.AssetPrice)
 	return err
 }
 
-const depositColumns = `id, user_id, bank, principal, rate_bp, opened_at, term_months, payout, capitalization, pre_start, comment, created_at, updated_at`
+const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, comment, created_at, updated_at`
 
 func scanDeposit(row pgx.Row) (domain.Deposit, error) {
 	var d domain.Deposit
-	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.Comment, &d.CreatedAt, &d.UpdatedAt)
+	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.Comment, &d.CreatedAt, &d.UpdatedAt)
 	return d, err
 }
 
 func (p *Postgres) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return scanDeposit(p.pool.QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment,pre_start)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING `+depositColumns,
-		in.UserID, in.Bank, in.Principal, in.RateBP, in.OpenedAt, in.TermMonths, in.Payout, in.Capitalization, in.Comment, in.PreStart))
+	return scanDeposit(p.pool.QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment,pre_start,currency)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE(NULLIF($11,''),'RUB')) RETURNING `+depositColumns,
+		in.UserID, in.Bank, in.Principal, in.RateBP, in.OpenedAt, in.TermMonths, in.Payout, in.Capitalization, in.Comment, in.PreStart, in.Currency))
 }
 
 func (p *Postgres) ListDeposits(ctx context.Context, userID *int64) ([]domain.Deposit, error) {
@@ -225,6 +225,9 @@ func (p *Postgres) UpdateDeposit(ctx context.Context, id int64, userID *int64, i
 	}
 	if in.Comment != nil {
 		add("comment", *in.Comment)
+	}
+	if in.Currency != "" {
+		add("currency", in.Currency)
 	}
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id)

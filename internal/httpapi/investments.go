@@ -59,6 +59,8 @@ type depositResponse struct {
 	UserID           int64         `json:"user_id"`
 	Bank             string        `json:"bank"`
 	Principal        domain.Money  `json:"principal"`
+	Currency         string        `json:"currency"`
+	ValueRUB         *domain.Money `json:"value_rub"`
 	RateBP           int           `json:"rate_bp"`
 	OpenedAt         string        `json:"opened_at"`
 	TermMonths       *int          `json:"term_months"`
@@ -84,7 +86,7 @@ func optionalDate(t *time.Time) *string {
 
 func depositDTO(d domain.DepositView) depositResponse {
 	return depositResponse{
-		ID: d.ID, UserID: d.UserID, Bank: d.Bank, Principal: d.Principal, RateBP: d.RateBP,
+		ID: d.ID, UserID: d.UserID, Bank: d.Bank, Principal: d.Principal, Currency: d.Currency, ValueRUB: d.ValueRUB, RateBP: d.RateBP,
 		OpenedAt: d.OpenedAt.Format("2006-01-02"), TermMonths: d.TermMonths, Payout: d.Payout,
 		Capitalization: d.Capitalization, Comment: d.Comment, Balance: d.State.Balance,
 		PaidInterest: d.State.PaidInterest, AccruedInterest: d.State.AccruedInterest,

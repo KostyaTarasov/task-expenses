@@ -79,6 +79,8 @@ export type Deposit = {
   user_id: number
   bank: string
   principal: number
+  currency: string
+  value_rub: number | null
   rate_bp: number
   opened_at: string
   term_months: number | null

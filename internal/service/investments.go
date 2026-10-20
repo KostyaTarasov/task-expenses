@@ -428,11 +428,11 @@ func (s *Investments) CreateDeposit(ctx context.Context, in domain.CreateDeposit
 	}
 	in.OpenedAt = dateOnly(in.OpenedAt, s.location)
 	in.Bank = strings.TrimSpace(in.Bank)
-	principal, note, err := s.depositRubles(ctx, in.Principal, in.Currency, in.OpenedAt)
+	currency, err := s.depositCurrency(ctx, in.Currency)
 	if err != nil {
 		return domain.DepositView{}, err
 	}
-	in.Principal, in.Comment = principal, withNote(in.Comment, note)
+	in.Currency = currency
 	if !in.AllowDuplicate {
 		existing, err := s.repo.ListDeposits(ctx, &in.UserID)
 		if err != nil {
@@ -448,7 +448,7 @@ func (s *Investments) CreateDeposit(ctx context.Context, in domain.CreateDeposit
 	if err != nil {
 		return domain.DepositView{}, err
 	}
-	return domain.DepositView{Deposit: deposit, State: deposit.StateAt(s.today())}, nil
+	return s.depositView(ctx, deposit), nil
 }
 
 func (s *Investments) ListDeposits(ctx context.Context, userID *int64) ([]domain.DepositView, error) {
@@ -459,10 +459,9 @@ func (s *Investments) ListDeposits(ctx context.Context, userID *int64) ([]domain
 	if err != nil {
 		return nil, err
 	}
-	today := s.today()
 	views := make([]domain.DepositView, 0, len(deposits))
 	for _, deposit := range deposits {
-		views = append(views, domain.DepositView{Deposit: deposit, State: deposit.StateAt(today)})
+		views = append(views, s.depositView(ctx, deposit))
 	}
 	return views, nil
 }
@@ -497,39 +496,12 @@ func (s *Investments) UpdateDeposit(ctx context.Context, id int64, userID *int64
 		bank := strings.TrimSpace(*in.Bank)
 		in.Bank = &bank
 	}
-	if in.Principal != nil {
-		var current domain.Deposit
-		deposits, err := s.repo.ListDeposits(ctx, userID)
+	if strings.TrimSpace(in.Currency) != "" {
+		currency, err := s.depositCurrency(ctx, in.Currency)
 		if err != nil {
 			return domain.DepositView{}, err
 		}
-		for _, d := range deposits {
-			if d.ID == id {
-				current = d
-			}
-		}
-		if current.ID == 0 {
-			return domain.DepositView{}, domain.ErrDepositNotFound
-		}
-		opened := current.OpenedAt
-		if in.OpenedAt != nil {
-			opened = *in.OpenedAt
-		}
-		principal, note, err := s.depositRubles(ctx, *in.Principal, in.Currency, opened)
-		if err != nil {
-			return domain.DepositView{}, err
-		}
-		in.Principal = &principal
-		if note != "" {
-			comment := current.Comment
-			if in.Comment != nil {
-				comment = *in.Comment
-			}
-			comment = withNote(strings.TrimSpace(rateNotePattern.ReplaceAllString(comment, "")), note)
-			in.Comment = &comment
-		}
-	} else if strings.TrimSpace(in.Currency) != "" {
-		return domain.DepositView{}, fmt.Errorf("%w: валюту можно указать только вместе с суммой", domain.ErrValidation)
+		in.Currency = currency
 	}
 	deposit, err := s.repo.UpdateDeposit(ctx, id, userID, in)
 	if err != nil {
@@ -538,22 +510,43 @@ func (s *Investments) UpdateDeposit(ctx context.Context, id int64, userID *int64
 	return domain.DepositView{Deposit: deposit, State: deposit.StateAt(s.today())}, nil
 }
 
-func (s *Investments) depositRubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, string, error) {
+func (s *Investments) depositCurrency(ctx context.Context, currency string) (string, error) {
 	currency = strings.ToUpper(strings.TrimSpace(currency))
 	if currency == "" || currency == "RUB" {
-		return amount, "", nil
+		return "RUB", nil
 	}
 	if !currencyPattern.MatchString(currency) {
-		return 0, "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
+		return "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
 	}
 	if s.rates == nil {
-		return 0, "", fmt.Errorf("%w: суммы в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+		return "", fmt.Errorf("%w: вклады в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+	}
+	if _, err := s.rates.Rate(ctx, currency, s.today()); err != nil {
+		return "", fmt.Errorf("%w: не удалось получить курс %s", domain.ErrValidation, currency)
+	}
+	return currency, nil
+}
+
+func (s *Investments) rubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, bool) {
+	if currency == "" || currency == "RUB" {
+		return amount, true
+	}
+	if s.rates == nil {
+		return 0, false
 	}
 	rate, err := s.rates.Rate(ctx, currency, date)
 	if err != nil {
-		return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажите сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
+		return 0, false
 	}
-	return domain.ConvertAt(amount, rate), fmt.Sprintf("%s %s по курсу ЦБ %s", amount, currency, rate), nil
+	return domain.ConvertAt(amount, rate), true
+}
+
+func (s *Investments) depositView(ctx context.Context, deposit domain.Deposit) domain.DepositView {
+	view := domain.DepositView{Deposit: deposit, State: deposit.StateAt(s.today())}
+	if value, ok := s.rubles(ctx, view.State.Balance+view.State.AccruedInterest, deposit.Currency, s.today()); ok {
+		view.ValueRUB = &value
+	}
+	return view
 }
 
 func (s *Investments) DeleteDeposit(ctx context.Context, id int64, userID *int64) (domain.Deposit, error) {
@@ -598,15 +591,22 @@ func (s *Investments) NetWorth(ctx context.Context, userID *int64, summary domai
 	}
 	today := s.today()
 	for _, deposit := range deposits {
-		worth.DepositsValue += deposit.State.Balance + deposit.State.AccruedInterest
-		opening := openings[deposit.UserID]
-		if opening.Owned(deposit.PreStart, deposit.OpenedAt) {
-			// Вклад был до начала учёта: на карту с тех пор пришли только выплаты после старта.
-			worth.DepositPaidOut += deposit.State.PaidInterest - deposit.StateAt(minDate(opening.StartedAt, today)).PaidInterest
+		if deposit.ValueRUB == nil {
+			worth.Warning = "Для части вкладов нет курса валюты, они не учтены в итоге"
 			continue
 		}
-		worth.InvestedInDeposits += deposit.Principal
-		worth.DepositPaidOut += deposit.State.PaidInterest
+		worth.DepositsValue += *deposit.ValueRUB
+		opening := openings[deposit.UserID]
+		paid := deposit.State.PaidInterest
+		if opening.Owned(deposit.PreStart, deposit.OpenedAt) {
+			// Вклад был до начала учёта: на карту с тех пор пришли только выплаты после старта.
+			paid -= deposit.StateAt(minDate(opening.StartedAt, today)).PaidInterest
+		} else if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt); ok {
+			worth.InvestedInDeposits += principal
+		}
+		if paidRUB, ok := s.rubles(ctx, paid, deposit.Currency, today); ok {
+			worth.DepositPaidOut += paidRUB
+		}
 	}
 	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositPaidOut
 	worth.Total = worth.FreeCash + worth.AssetsValue + worth.DepositsValue
@@ -755,7 +755,9 @@ func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.
 	for _, deposit := range deposits {
 		opening := openings[deposit.UserID]
 		if inPeriod(deposit.OpenedAt) && !opening.Owned(deposit.PreStart, deposit.OpenedAt) {
-			budget.InvestedInDeposits += deposit.Principal
+			if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt); ok {
+				budget.InvestedInDeposits += principal
+			}
 		}
 		lower := deposit.OpenedAt.AddDate(0, 0, -1)
 		if from != nil {
@@ -765,7 +767,9 @@ func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.
 			lower = opening.StartedAt
 		}
 		if lower.Format("2006-01-02") < upper.Format("2006-01-02") {
-			budget.DepositPaidOut += deposit.StateAt(upper).PaidInterest - deposit.StateAt(lower).PaidInterest
+			if paid, ok := s.rubles(ctx, deposit.StateAt(upper).PaidInterest-deposit.StateAt(lower).PaidInterest, deposit.Currency, upper); ok {
+				budget.DepositPaidOut += paid
+			}
 		}
 	}
 	budget.Saved = budget.IncomeAmount - budget.ExpenseAmount
