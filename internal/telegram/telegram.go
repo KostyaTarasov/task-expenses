@@ -46,7 +46,7 @@ func (h *Handler) panelLink(ctx context.Context, userID int64) (string, string) 
 		h.logger.Error("не удалось выдать ссылку для входа", "error", err, "user_id", userID)
 		return "Не удалось подготовить ссылку, попробуйте позже.", ""
 	}
-	return "🔐 Вход в веб-панель", h.panel + "/api/auth/login?token=" + token
+	return "🌐 Вход в веб-панель", h.panel + "/api/auth/login?token=" + token
 }
 
 func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, link string) {

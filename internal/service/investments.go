@@ -580,6 +580,11 @@ func (s *Investments) NetWorth(ctx context.Context, userID *int64, summary domai
 			continue
 		}
 		worth.AssetsValue += *position.ValueRUB
+		if position.AssetType == domain.CryptoAsset {
+			worth.CryptoValue += *position.ValueRUB
+		} else {
+			worth.StocksValue += *position.ValueRUB
+		}
 		for _, lot := range position.Lots {
 			if openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt) {
 				continue

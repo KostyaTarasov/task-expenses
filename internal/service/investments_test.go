@@ -273,7 +273,7 @@ func TestNetWorthTreatsPreStartAssetsAsAlreadyOwned(t *testing.T) {
 		t.Fatalf("worth = %+v", worth)
 	}
 	// Свободные: 200 000 + 100 000 − 50 000 − 10 000 = 240 000; ETH 80 000 + SBER 12 000; вклад с капитализацией.
-	if worth.FreeCash != 24000000 || worth.AssetsValue != 8000000+1200000 || worth.DepositsValue <= 50000000 {
+	if worth.FreeCash != 24000000 || worth.AssetsValue != 8000000+1200000 || worth.CryptoValue != 8000000 || worth.StocksValue != 1200000 || worth.DepositsValue <= 50000000 {
 		t.Fatalf("worth = %+v", worth)
 	}
 	from, to := start, time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)

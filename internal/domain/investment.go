@@ -281,6 +281,8 @@ type NetWorth struct {
 	DepositPaidOut     Money  `json:"deposit_paid_out"`
 	FreeCash           Money  `json:"free_cash"`
 	AssetsValue        Money  `json:"assets_value"`
+	CryptoValue        Money  `json:"crypto_value"`
+	StocksValue        Money  `json:"stocks_value"`
 	DepositsValue      Money  `json:"deposits_value"`
 	Total              Money  `json:"total"`
 	Warning            string `json:"warning,omitempty"`

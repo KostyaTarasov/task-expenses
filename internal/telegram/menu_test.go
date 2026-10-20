@@ -23,6 +23,12 @@ func TestActionFor(t *testing.T) {
 		" 💰 Капитал ":        actionCapital,
 		"📈 Портфель":         actionPortfolio,
 		"📈 Крипта и акции":   actionPortfolio,
+		"📈 Акции":            actionStocks,
+		"₿ Крипта":           actionCrypto,
+		"🌐 Веб-панель":       actionPanel,
+		"🪙 Крипта":           actionCrypto,
+		"/crypto":            actionCrypto,
+		"/stocks":            actionStocks,
 		"💰 Всего денег":      actionCapital,
 		"🏦 Вклады":           actionDeposits,
 		"🔐 Веб-панель":       actionPanel,
@@ -119,38 +125,89 @@ func TestMenuButtonIsAnsweredWithoutAI(t *testing.T) {
 	}
 }
 
-func TestFormatPortfolioIsAlignedTable(t *testing.T) {
-	value, profit := domain.Money(12345678), domain.Money(-1234567)
-	sber, sberProfit := domain.Money(3105000), domain.Money(105000)
+func testPortfolio() domain.Portfolio {
+	money := func(v domain.Money) *domain.Money { return &v }
 	updated := time.Date(2026, 10, 21, 9, 5, 0, 0, time.UTC)
-	text := formatPortfolio(domain.Portfolio{
+	return domain.Portfolio{
 		Positions: []domain.Position{
-			{Ticker: "BTC", Cost: 13691245, CostCurrency: "USD", Value: &value, Profit: &profit, PriceUpdatedAt: &updated},
-			{Ticker: "SBER", Cost: 3000000, CostCurrency: "RUB", Value: &sber, Profit: &sberProfit, PriceUpdatedAt: &updated},
-			{Ticker: "HPOS10I", Cost: 1000, CostCurrency: "USD"},
+			{AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100 * 100000000, Cost: 3000000, CostCurrency: "RUB", Value: money(3105000), Profit: money(105000), ValueRUB: money(3105000), PriceUpdatedAt: &updated},
+			{AssetType: domain.CryptoAsset, Ticker: "BTC", Quantity: 312084, Cost: 21957, CostCurrency: "USD", Value: money(21045), Profit: money(-912), ValueRUB: money(1704645), PriceUpdatedAt: &updated},
+			{AssetType: domain.CryptoAsset, Ticker: "XAUT", Quantity: 23313487, Cost: 109829, CostCurrency: "USD", Value: money(95935), Profit: money(-13894), PriceUpdatedAt: &updated},
+			{AssetType: domain.CryptoAsset, Ticker: "XLM", Quantity: 150000000, Cost: 50, CostCurrency: "USD", Value: money(45), Profit: money(-5), PriceUpdatedAt: &updated},
+			{AssetType: domain.CryptoAsset, Ticker: "HPOS10I", Quantity: 1234567800000, Cost: 1000, CostCurrency: "USD"},
 		},
-		TotalValueRUB: 1234567890,
+		TotalValueRUB: 4809645,
 		Warning:       "котировки <MOEX> недоступны",
-	}, time.FixedZone("MSK", 3*60*60))
+	}
+}
 
-	start, end := strings.Index(text, "<pre>"), strings.Index(text, "</pre>")
-	if start < 0 || end < start {
-		t.Fatalf("no table:\n%s", text)
-	}
-	rows := strings.Split(text[start+len("<pre>"):end], "\n")
+func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
+	text := formatPortfolio(testPortfolio(), actionPortfolio, time.FixedZone("MSK", 3*60*60))
 	want := []string{
-		"Актив         Стоимость  Прибыль",
-		"--------------------------------",
-		"BTC      123 456,78 USD    -9,0%",
-		"SBER      31 050,00 RUB    +3,5%",
-		"HPOS10I               —        —",
+		"<b>Крипта, $</b>\n<pre>" +
+			"Монета    Кол-во  Сумма  Прибыль      %\n" +
+			"---------------------------------------\n" +
+			"BTC      0,00312    210    -9,12   -4,1\n" +
+			"XAUT       0,233    959     -139  -12,6\n" +
+			"XLM          1,5   0,45    -0,05  -10,0\n" +
+			"HPOS10I   12 346      —        —      —\n" +
+			"---------------------------------------\n" +
+			"Итого              1170     -148  -11,2</pre>",
+		"<b>Акции, ₽</b>\n<pre>" +
+			"Акция  Кол-во   Сумма  Прибыль     %\n" +
+			"------------------------------------\n" +
+			"SBER      100  31 050    +1050  +3,5</pre>",
+		"Всего в рублях: <b>48 096,45 ₽</b>",
+		"Цены на 21.10 12:05",
+		"⚠️ котировки &lt;MOEX&gt; недоступны",
 	}
-	if strings.Join(rows, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("table:\n%s\nwant:\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
-	}
-	for _, line := range []string{"Итого: <b>12 345 678,90 ₽</b>", "Цены на 21.10 12:05", "⚠️ котировки &lt;MOEX&gt; недоступны"} {
-		if !strings.Contains(text, line) {
-			t.Fatalf("missing %q in:\n%s", line, text)
+	for _, part := range want {
+		if !strings.Contains(text, part) {
+			t.Fatalf("missing:\n%s\nin:\n%s", part, text)
 		}
+	}
+	if strings.Index(text, "Крипта, $") > strings.Index(text, "Акции, ₽") {
+		t.Fatal("crypto must go first")
+	}
+}
+
+func TestFormatPortfolioSeparateButtons(t *testing.T) {
+	msk := time.FixedZone("MSK", 3*60*60)
+	crypto := formatPortfolio(testPortfolio(), actionCrypto, msk)
+	if !strings.HasPrefix(crypto, "₿ <b>Крипта, $</b>\n<pre>Монета") || strings.Contains(crypto, "SBER") || !strings.Contains(crypto, "Всего в рублях: <b>17 046,45 ₽</b>") {
+		t.Fatalf("crypto:\n%s", crypto)
+	}
+	stocks := formatPortfolio(testPortfolio(), actionStocks, msk)
+	if !strings.HasPrefix(stocks, "📈 <b>Акции, ₽</b>\n<pre>Акция") || strings.Contains(stocks, "BTC") || strings.Contains(stocks, "Всего в рублях") {
+		t.Fatalf("stocks:\n%s", stocks)
+	}
+	if empty := formatPortfolio(domain.Portfolio{Positions: testPortfolio().Positions[1:]}, actionStocks, msk); !strings.HasPrefix(empty, "📈 Акций пока нет") {
+		t.Fatalf("empty stocks: %s", empty)
+	}
+}
+
+func TestShortQuantity(t *testing.T) {
+	cases := map[domain.Quantity]string{
+		312084:        "0,00312",
+		23313487:      "0,233",
+		12:            "0,00000012",
+		99996000:      "1",
+		150000000:     "1,5",
+		1234560000:    "12,35",
+		1000000000:    "10",
+		123456700000:  "1235",
+		1234567800000: "12 346",
+	}
+	for q, want := range cases {
+		if got := shortQuantity(q); got != want {
+			t.Fatalf("shortQuantity(%d) = %q; want %q", q, got, want)
+		}
+	}
+}
+
+func TestFormatNetWorthSplitsCryptoAndStocks(t *testing.T) {
+	text := formatNetWorth(domain.NetWorth{Total: 1000000, FreeCash: 500000, AssetsValue: 300000, CryptoValue: 300000, DepositsValue: 200000})
+	if !strings.Contains(text, "Крипта: 3 000,00 ₽") || strings.Contains(text, "Акции:") || !strings.Contains(text, "Вклады: 2 000,00 ₽") {
+		t.Fatalf("text = %q", text)
 	}
 }
