@@ -43,7 +43,7 @@ func main() {
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
 	investments := service.NewInvestments(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
 	runner := agent.New(chat, expenses, cfg.Location).WithInvestments(investments).WithLogger(logger)
-	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger)
+	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger).WithPanel(service.NewAuth(repo, cfg.AdminIDs), cfg.PanelURL)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)

@@ -119,3 +119,4 @@ export type Budget = {
   free_cash: number
   warning?: string
 }
+export type Viewer = { user_id: number; admin: boolean }

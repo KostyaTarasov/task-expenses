@@ -56,15 +56,17 @@ export function Investments({ users }: Props) {
   return (
     <>
       <section className="filters">
-        <label>
-          Член семьи
-          <select value={userID} onChange={event => setUserID(event.target.value)}>
-            <option value="">Все</option>
-            {users.map(user => (
-              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-            ))}
-          </select>
-        </label>
+        {users.length > 1 && (
+          <label>
+            Член семьи
+            <select value={userID} onChange={event => setUserID(event.target.value)}>
+              <option value="">Все</option>
+              {users.map(user => (
+                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="actions">
           <button className="text" onClick={load} disabled={loading}>Обновить цены</button>
         </div>

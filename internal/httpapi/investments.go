@@ -115,7 +115,7 @@ func (a *API) deleteHolding(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	if _, err = a.investments.DeleteHolding(r.Context(), id, nil); err != nil {
+	if _, err = a.investments.DeleteHolding(r.Context(), id, a.scope(r)); err != nil {
 		a.error(w, err)
 		return
 	}
@@ -146,7 +146,7 @@ func (a *API) deleteDeposit(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	if _, err = a.investments.DeleteDeposit(r.Context(), id, nil); err != nil {
+	if _, err = a.investments.DeleteDeposit(r.Context(), id, a.scope(r)); err != nil {
 		a.error(w, err)
 		return
 	}
@@ -244,6 +244,10 @@ func (a *API) setOpening(w http.ResponseWriter, r *http.Request) {
 			a.error(w, err)
 			return
 		}
+	}
+	if self := a.scope(r); self != nil && *self != id {
+		a.error(w, domain.ErrForbidden)
+		return
 	}
 	result, err := a.investments.SetOpening(r.Context(), domain.Opening{UserID: id, Cash: cash, StartedAt: started})
 	if err != nil {

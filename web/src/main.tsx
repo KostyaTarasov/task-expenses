@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api } from './api'
+import { api, HttpError } from './api'
 import { Entries } from './Entries'
 import { Investments } from './Investments'
 import { Overview } from './Overview'
 import { localDateString } from './date'
-import type { User } from './types'
+import type { User, Viewer } from './types'
 import './style.css'
 
 type Tab = 'overview' | 'expenses' | 'incomes' | 'investments'
@@ -24,15 +24,39 @@ function App() {
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('overview')
 
+  const [viewer, setViewer] = useState<Viewer | null>(null)
+  const [needLogin, setNeedLogin] = useState(false)
+
   useEffect(() => {
-    Promise.all([api.users(), api.meta()])
-      .then(([userResponse, metaResponse]) => {
+    Promise.all([api.me(), api.users(), api.meta()])
+      .then(([me, userResponse, metaResponse]) => {
+        setViewer(me)
         setUsers(userResponse.items)
         setToday(metaResponse.today)
       })
-      .catch((cause: Error) => setError(cause.message))
+      .catch((cause: Error) => {
+        if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
+        else setError(cause.message)
+      })
       .finally(() => setLoaded(true))
   }, [])
+
+  const logout = () => {
+    api.logout().finally(() => window.location.assign('/'))
+  }
+
+  if (needLogin) {
+    const expired = new URLSearchParams(window.location.search).get('login') === 'expired'
+    return (
+      <main>
+        <section className="login">
+          <h1>Семейный бюджет</h1>
+          {expired && <p className="error">Ссылка для входа устарела или уже использована.</p>}
+          <p>Чтобы войти, отправьте боту в Telegram команду <strong>/panel</strong> и откройте ссылку из ответа.</p>
+        </section>
+      </main>
+    )
+  }
 
   return (
     <main>
@@ -41,6 +65,12 @@ function App() {
           <h1>Семейный бюджет</h1>
           <p>Расходы, доходы, инвестиции и вклады в одном месте</p>
         </div>
+        {viewer && (
+          <div className="viewer">
+            <span>{viewer.admin ? 'Администратор' : users.find(user => user.telegram_id === viewer.user_id)?.name}</span>
+            <button className="text" onClick={logout}>Выйти</button>
+          </div>
+        )}
       </header>
 
       <nav className="tabs">

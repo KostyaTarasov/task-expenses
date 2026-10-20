@@ -1,0 +1,100 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+const (
+	loginTokenTTL = 5 * time.Minute
+	sessionTTL    = 30 * 24 * time.Hour
+)
+
+type AuthRepository interface {
+	SaveToken(context.Context, string, int64, string, time.Time) error
+	ConsumeToken(context.Context, string, string) (int64, error)
+	TokenUser(context.Context, string, string) (int64, error)
+	DeleteToken(context.Context, string) error
+}
+
+type Auth struct {
+	repo   AuthRepository
+	admins map[int64]struct{}
+	now    func() time.Time
+}
+
+func NewAuth(repo AuthRepository, admins map[int64]struct{}) *Auth {
+	return &Auth{repo: repo, admins: admins, now: time.Now}
+}
+
+func (a *Auth) SessionTTL() time.Duration { return sessionTTL }
+
+func (a *Auth) IssueLogin(ctx context.Context, userID int64) (string, error) {
+	if userID <= 0 {
+		return "", fmt.Errorf("%w: требуется ID пользователя", domain.ErrValidation)
+	}
+	return a.issue(ctx, userID, "login", loginTokenTTL)
+}
+
+func (a *Auth) Login(ctx context.Context, token string) (string, domain.Viewer, error) {
+	if strings.TrimSpace(token) == "" {
+		return "", domain.Viewer{}, domain.ErrUnauthorized
+	}
+	userID, err := a.repo.ConsumeToken(ctx, hashToken(token), "login")
+	if err != nil {
+		return "", domain.Viewer{}, err
+	}
+	session, err := a.issue(ctx, userID, "session", sessionTTL)
+	if err != nil {
+		return "", domain.Viewer{}, err
+	}
+	return session, a.viewer(userID), nil
+}
+
+func (a *Auth) Session(ctx context.Context, token string) (domain.Viewer, error) {
+	if strings.TrimSpace(token) == "" {
+		return domain.Viewer{}, domain.ErrUnauthorized
+	}
+	userID, err := a.repo.TokenUser(ctx, hashToken(token), "session")
+	if err != nil {
+		return domain.Viewer{}, err
+	}
+	return a.viewer(userID), nil
+}
+
+func (a *Auth) Logout(ctx context.Context, token string) error {
+	if strings.TrimSpace(token) == "" {
+		return nil
+	}
+	return a.repo.DeleteToken(ctx, hashToken(token))
+}
+
+func (a *Auth) viewer(userID int64) domain.Viewer {
+	_, admin := a.admins[userID]
+	return domain.Viewer{UserID: userID, Admin: admin}
+}
+
+func (a *Auth) issue(ctx context.Context, userID int64, kind string, ttl time.Duration) (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	if err := a.repo.SaveToken(ctx, hashToken(token), userID, kind, a.now().Add(ttl)); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}

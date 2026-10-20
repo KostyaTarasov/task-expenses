@@ -94,15 +94,17 @@ export function Entries({ kind, users, today }: Props) {
   return (
     <>
       <section className="filters">
-        <label>
-          Член семьи
-          <select value={filters.user_id ?? ''} onChange={event => changeFilter('user_id', event.target.value)}>
-            <option value="">Все</option>
-            {users.map(user => (
-              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-            ))}
-          </select>
-        </label>
+        {users.length > 1 && (
+          <label>
+            Член семьи
+            <select value={filters.user_id ?? ''} onChange={event => changeFilter('user_id', event.target.value)}>
+              <option value="">Все</option>
+              {users.map(user => (
+                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           С даты
           <input type="date" value={filters.from ?? ''} onChange={event => changeFilter('from', event.target.value)} />

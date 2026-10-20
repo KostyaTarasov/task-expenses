@@ -11,6 +11,8 @@ import (
 type Config struct {
 	TelegramToken      string
 	AllowedIDs         map[int64]struct{}
+	AdminIDs           map[int64]struct{}
+	PanelURL           string
 	LLMBaseURL         string
 	LLMAPIKey          string
 	LLMModel           string
@@ -44,6 +46,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	admins, err := parseIDs(os.Getenv("ADMIN_TELEGRAM_IDS"))
+	if err != nil {
+		return Config{}, fmt.Errorf("ADMIN_TELEGRAM_IDS: %w", err)
+	}
 	seed, err := strconv.ParseBool(value("SEED_DEMO", "false"))
 	if err != nil {
 		return Config{}, fmt.Errorf("не удалось разобрать SEED_DEMO: %w", err)
@@ -53,7 +59,8 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("PRICE_TTL должен быть положительной длительностью")
 	}
 	return Config{
-		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), AllowedIDs: allowed,
+		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), AllowedIDs: allowed, AdminIDs: admins,
+		PanelURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("PANEL_URL")), "/"),
 		LLMBaseURL: strings.TrimRight(value("LLM_BASE_URL", "https://api.openai.com/v1"), "/"),
 		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
 		LLMFallbackBaseURL: strings.TrimRight(os.Getenv("LLM_FALLBACK_BASE_URL"), "/"), LLMFallbackAPIKey: os.Getenv("LLM_FALLBACK_API_KEY"),

@@ -1,4 +1,5 @@
 import type {
+  Viewer,
   Budget,
   Category,
   Deposit,
@@ -19,6 +20,12 @@ import type {
 
 type ApiError = { error?: { message?: string } }
 
+export class HttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
@@ -27,13 +34,15 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body: ApiError = await response.json().catch(() => ({}))
-    throw new Error(body.error?.message ?? `Ошибка ${response.status}`)
+    throw new HttpError(body.error?.message ?? `Ошибка ${response.status}`, response.status)
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
 
 export const api = {
+  me: () => request<Viewer>('/auth/me'),
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
   users: () => request<{ items: User[] }>('/users'),
   categories: () => request<{ items: Category[] }>('/categories'),
   incomeCategories: () => request<{ items: IncomeCategory[] }>('/income-categories'),

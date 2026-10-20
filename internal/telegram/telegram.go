@@ -22,10 +22,29 @@ type Handler struct {
 	allowed map[int64]struct{}
 	logger  *slog.Logger
 	timeout time.Duration
+	auth    *service.Auth
+	panel   string
 }
 
 func New(a *agent.Agent, s *service.Expenses, allowed map[int64]struct{}, logger *slog.Logger) *Handler {
 	return &Handler{agent: a, service: s, allowed: allowed, logger: logger, timeout: 90 * time.Second}
+}
+
+func (h *Handler) WithPanel(auth *service.Auth, panelURL string) *Handler {
+	h.auth, h.panel = auth, panelURL
+	return h
+}
+
+func (h *Handler) panelLink(ctx context.Context, userID int64) string {
+	if h.auth == nil || h.panel == "" {
+		return "Веб-панель не настроена."
+	}
+	token, err := h.auth.IssueLogin(ctx, userID)
+	if err != nil {
+		h.logger.Error("не удалось выдать ссылку для входа", "error", err, "user_id", userID)
+		return "Не удалось подготовить ссылку, попробуйте позже."
+	}
+	return "Ссылка для входа в веб-панель, действует 5 минут и только один раз:\n" + h.panel + "/api/auth/login?token=" + token
 }
 
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
@@ -52,6 +71,10 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if err := h.service.UpsertUser(requestCtx, m.From.ID, name); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
 		h.send(ctx, b, m.Chat.ID, "Сервис сейчас недоступен, попробуйте позже")
+		return
+	}
+	if command := strings.Fields(strings.ToLower(m.Text))[0]; command == "/panel" || strings.HasPrefix(command, "/panel@") {
+		h.send(ctx, b, m.Chat.ID, h.panelLink(requestCtx, m.From.ID))
 		return
 	}
 	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})

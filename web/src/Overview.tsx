@@ -38,15 +38,17 @@ export function Overview({ users, today }: Props) {
   return (
     <>
       <section className="filters">
-        <label>
-          Член семьи
-          <select value={userID} onChange={event => setUserID(event.target.value)}>
-            <option value="">Вся семья</option>
-            {users.map(user => (
-              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-            ))}
-          </select>
-        </label>
+        {users.length > 1 && (
+          <label>
+            Член семьи
+            <select value={userID} onChange={event => setUserID(event.target.value)}>
+              <option value="">Вся семья</option>
+              {users.map(user => (
+                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Месяц бюджета
           <input type="month" required value={month} onChange={event => event.target.value && setMonth(event.target.value)} />

@@ -43,6 +43,7 @@ services:
       TZ: ${TZ:-Europe/Moscow}
       CURRENCY: ${CURRENCY:-RUB}
       SEED_DEMO: ${SEED_DEMO:-false}
+      ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-}
       PRICE_TTL: ${PRICE_TTL:-10m}
     depends_on:
       migrate:
@@ -58,6 +59,7 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
       ALLOWED_TELEGRAM_IDS: ${ALLOWED_TELEGRAM_IDS:-}
+      PANEL_URL: ${PANEL_URL:-}
       LLM_BASE_URL: ${LLM_BASE_URL}
       LLM_API_KEY: ${LLM_API_KEY}
       LLM_MODEL: ${LLM_MODEL}
@@ -79,9 +81,6 @@ services:
       target: web
     restart: unless-stopped
     mem_limit: 64m
-    environment:
-      WEB_USER: ${WEB_USER:-}
-      WEB_PASSWORD: ${WEB_PASSWORD:-}
     ports:
       - "8080:80"
     depends_on:

@@ -43,7 +43,7 @@ func main() {
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
 	investments := service.NewInvestments(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
 	expenses := service.New(repo, cfg.Location).WithRates(quoteClient)
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, logger), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, logger, service.NewAuth(repo, cfg.AdminIDs)), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		logger.Info("API запущен", "addr", cfg.HTTPAddr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

@@ -16,6 +16,8 @@ var (
 	ErrIncomeNotFound = errors.New("доход не найден")
 	ErrValidation     = errors.New("ошибка проверки данных")
 	ErrDuplicate      = errors.New("такая же запись только что добавлена")
+	ErrUnauthorized   = errors.New("требуется вход")
+	ErrForbidden      = errors.New("нет доступа")
 )
 
 type Category string
@@ -174,4 +176,9 @@ type ExpenseList struct {
 	Items       []Expense `json:"items"`
 	TotalCount  int       `json:"total_count"`
 	TotalAmount Money     `json:"total_amount"`
+}
+
+type Viewer struct {
+	UserID int64 `json:"user_id"`
+	Admin  bool  `json:"admin"`
 }

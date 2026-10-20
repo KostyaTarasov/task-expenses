@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,16 +20,20 @@ import (
 type API struct {
 	service     *service.Expenses
 	investments *service.Investments
+	auth        *service.Auth
 	logger      *slog.Logger
 	requestID   atomic.Uint64
 }
 
 // New собирает HTTP API; investments может быть nil, тогда маршруты инвестиций не регистрируются.
-func New(s *service.Expenses, investments *service.Investments, logger *slog.Logger) http.Handler {
-	a := &API{service: s, investments: investments, logger: logger}
+func New(s *service.Expenses, investments *service.Investments, logger *slog.Logger, auth *service.Auth) http.Handler {
+	a := &API{service: s, investments: investments, logger: logger, auth: auth}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /api/meta", a.meta)
+	mux.HandleFunc("GET /api/auth/login", a.login)
+	mux.HandleFunc("GET /api/auth/me", a.me)
+	mux.HandleFunc("POST /api/auth/logout", a.logout)
 	mux.HandleFunc("GET /api/categories", a.categories)
 	mux.HandleFunc("GET /api/income-categories", a.incomeCategories)
 	mux.HandleFunc("GET /api/users", a.users)
@@ -80,6 +85,15 @@ func (a *API) users(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.error(w, err)
 		return
+	}
+	if self := a.scope(r); self != nil {
+		visible := []domain.User{}
+		for _, user := range users {
+			if user.TelegramID == *self {
+				visible = append(visible, user)
+			}
+		}
+		users = visible
 	}
 	writeJSON(w, http.StatusOK, itemsResponse[[]domain.User]{Items: users})
 }
@@ -138,6 +152,9 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	if input.Comment != nil {
 		comment = *input.Comment
 	}
+	if self := a.scope(r); self != nil {
+		input.UserID = *self
+	}
 	e, err := a.service.Create(r.Context(), domain.CreateExpense{UserID: input.UserID, Amount: amount, Category: *input.Category, SpentAt: spent, Comment: comment, AllowDuplicate: true})
 	if err != nil {
 		a.error(w, err)
@@ -151,7 +168,7 @@ func (a *API) get(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	e, err := a.service.Get(r.Context(), id, nil)
+	e, err := a.service.Get(r.Context(), id, a.scope(r))
 	if err != nil {
 		a.error(w, err)
 		return
@@ -188,7 +205,7 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		}
 		update.SpentAt = &v
 	}
-	e, err := a.service.Update(r.Context(), id, nil, update)
+	e, err := a.service.Update(r.Context(), id, a.scope(r), update)
 	if err != nil {
 		a.error(w, err)
 		return
@@ -201,7 +218,7 @@ func (a *API) delete(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	if _, err = a.service.Delete(r.Context(), id, nil); err != nil {
+	if _, err = a.service.Delete(r.Context(), id, a.scope(r)); err != nil {
 		a.error(w, err)
 		return
 	}
@@ -257,6 +274,9 @@ func (a *API) parseListParameters(r *http.Request) (listParameters, error) {
 		}
 		input.Offset = v
 	}
+	if self := a.scope(r); self != nil {
+		input.UserID = self
+	}
 	return input, nil
 }
 
@@ -306,6 +326,9 @@ func (a *API) createIncome(w http.ResponseWriter, r *http.Request) {
 	if input.Comment != nil {
 		comment = *input.Comment
 	}
+	if self := a.scope(r); self != nil {
+		input.UserID = *self
+	}
 	income, err := a.service.CreateIncome(r.Context(), domain.CreateIncome{UserID: input.UserID, Amount: amount, Category: *input.Category, ReceivedAt: received, Comment: comment, AllowDuplicate: true})
 	if err != nil {
 		a.error(w, err)
@@ -320,7 +343,7 @@ func (a *API) getIncome(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	income, err := a.service.GetIncome(r.Context(), id, nil)
+	income, err := a.service.GetIncome(r.Context(), id, a.scope(r))
 	if err != nil {
 		a.error(w, err)
 		return
@@ -358,7 +381,7 @@ func (a *API) updateIncome(w http.ResponseWriter, r *http.Request) {
 		}
 		update.ReceivedAt = &value
 	}
-	income, err := a.service.UpdateIncome(r.Context(), id, nil, update)
+	income, err := a.service.UpdateIncome(r.Context(), id, a.scope(r), update)
 	if err != nil {
 		a.error(w, err)
 		return
@@ -372,7 +395,7 @@ func (a *API) deleteIncome(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	if _, err = a.service.DeleteIncome(r.Context(), id, nil); err != nil {
+	if _, err = a.service.DeleteIncome(r.Context(), id, a.scope(r)); err != nil {
 		a.error(w, err)
 		return
 	}
@@ -501,6 +524,14 @@ func (a *API) error(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "not_found"
 		message = "Доход не найден"
+	} else if errors.Is(err, domain.ErrUnauthorized) {
+		status = http.StatusUnauthorized
+		code = "unauthorized"
+		message = "Войдите через бота: отправьте ему /panel"
+	} else if errors.Is(err, domain.ErrForbidden) {
+		status = http.StatusForbidden
+		code = "forbidden"
+		message = "Нет доступа"
 	} else if errors.Is(err, domain.ErrHoldingNotFound) {
 		status = http.StatusNotFound
 		code = "not_found"
@@ -537,6 +568,15 @@ func (a *API) middleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-ID", id)
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		start := time.Now()
+		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/login" {
+			viewer, err := a.auth.Session(r.Context(), sessionToken(r))
+			if err != nil {
+				a.error(sw, err)
+				a.logger.Info("HTTP-запрос", "method", r.Method, "path", r.URL.Path, "status", sw.status, "request_id", id, "duration", time.Since(start).String())
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), viewerKey{}, viewer))
+		}
 		next.ServeHTTP(sw, r)
 		a.logger.Info("HTTP-запрос", "method", r.Method, "path", r.URL.Path, "status", sw.status, "request_id", id, "duration", time.Since(start).String())
 	})
