@@ -59,6 +59,7 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 	lock := a.userLock(userID)
 	lock.Lock()
 	defer lock.Unlock()
+	ctx = withUserText(ctx, text)
 	now := a.now().In(a.location)
 	a.mu.Lock()
 	old := a.histories[userID]

@@ -329,6 +329,7 @@ type CreateDeposit struct {
 	PreStart       bool
 	OpenedUnknown  bool
 	Currency       string
+	MaturityAt     *time.Time
 }
 
 type UpdateDeposit struct {
@@ -443,6 +444,11 @@ func days(from, to time.Time) int {
 	a := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
 	b := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, time.UTC)
 	return int(b.Sub(a) / (24 * time.Hour))
+}
+
+func MonthsBetween(from, to time.Time) (int, bool) {
+	months := (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
+	return months, months > 0 && AddMonths(from, months).Format("2006-01-02") == to.Format("2006-01-02")
 }
 
 // AddMonths прибавляет месяцы, не перескакивая в следующий месяц: 31 января + 1 месяц = 28/29 февраля.

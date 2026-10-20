@@ -409,3 +409,19 @@ func TestHumanizeReplacesInternalNames(t *testing.T) {
 		t.Fatal("ordinary text changed")
 	}
 }
+
+func TestMentionedBank(t *testing.T) {
+	cases := map[string]string{
+		"меня есть вклады на Яндексе: первый 43470.14":      "Яндекс Банк",
+		"вклад в альфа: 2681032.90 под 13 процентов":        "Альфа-Банк",
+		"Вклад в сбере на 1596392.77 рублей":                "Сбер",
+		"ещё есть вклад в bank of Georgia на 3000 лари":     "Bank of Georgia",
+		"вклад в сбере и ещё один в альфе":                  "",
+		"вклад под 14 процентов на 6 месяцев до 22 октября": "",
+	}
+	for text, want := range cases {
+		if got := mentionedBank(text); got != want {
+			t.Fatalf("mentionedBank(%q) = %q; want %q", text, got, want)
+		}
+	}
+}

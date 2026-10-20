@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -13,7 +14,7 @@ import (
 )
 
 const investmentsPrompt = `
-	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. Для вклада спроси дату открытия, если её не назвали: от неё зависят проценты и дата окончания; сегодняшнюю дату не подставляй. Вклад, открытый до начала учёта, отмечай before_start=true; если пользователь не помнит дату открытия — opened_date_unknown=true. Банк, дату, ставку или срок существующего вклада меняй через update_deposit (id бери из list_deposits), не удаляя вклад. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта; если пользователь не помнит дату покупки, не выдумывай её — передай purchase_date_unknown=true. Такие вклады и активы считаются уже имевшимися. Если пользователь называет текущую стоимость актива вместо количества («эфир сейчас на 575 долларов, в плюсе на 13,68»), передай current_value=575, cost_currency=USD и profit=13.68 (убыток со знаком минус); количество и сумма покупки посчитаются сами, ничего не вычисляй сам. Если названо количество и прибыль или убыток («0,0031 BTC, в минусе на 11,34 доллара»), передай quantity и profit=-11.34 с cost_currency=USD. Все покупки из одного сообщения передавай одним вызовом add_holding списком items; для крипты указывай cost_currency=USD, если пользователь называет суммы в долларах. Если дата неполная (названы только год или месяц), уточни день; только если пользователь ответит, что не помнит, возьми первое число и прямо скажи, что дата записана примерно.`
+	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. Для вклада спроси дату открытия, если её не назвали: от неё зависят проценты и дата окончания; сегодняшнюю дату не подставляй. Вклад, открытый до начала учёта, отмечай before_start=true; если пользователь не помнит дату открытия — opened_date_unknown=true. Банк вклада всегда передавай в bank, если он упомянут («в альфа», «на Яндексе»). Если названа дата окончания («до 22 октября 2026»), передай её в maturity_at вместе со сроком — дату открытия не выдумывай. Банк, дату, ставку или срок существующего вклада меняй через update_deposit (id бери из list_deposits), не удаляя вклад. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта; если пользователь не помнит дату покупки, не выдумывай её — передай purchase_date_unknown=true. Такие вклады и активы считаются уже имевшимися. Если пользователь называет текущую стоимость актива вместо количества («эфир сейчас на 575 долларов, в плюсе на 13,68»), передай current_value=575, cost_currency=USD и profit=13.68 (убыток со знаком минус); количество и сумма покупки посчитаются сами, ничего не вычисляй сам. Если названо количество и прибыль или убыток («0,0031 BTC, в минусе на 11,34 доллара»), передай quantity и profit=-11.34 с cost_currency=USD. Все покупки из одного сообщения передавай одним вызовом add_holding списком items; для крипты указывай cost_currency=USD, если пользователь называет суммы в долларах. Если дата неполная (названы только год или месяц), уточни день; только если пользователь ответит, что не помнит, возьми первое число и прямо скажи, что дата записана примерно.`
 
 // Инвестиционные инструменты отправляются модели только для сообщений про инвестиции:
 // так обычное «кофе 300» не тратит лишние токены и не путает слабую модель.
@@ -355,6 +356,7 @@ func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) str
 }
 
 type addDepositArgs struct {
+	MaturityAt        *string         `json:"maturity_at"`
 	Currency          string          `json:"currency"`
 	BeforeStart       bool            `json:"before_start"`
 	OpenedDateUnknown bool            `json:"opened_date_unknown"`
@@ -389,7 +391,18 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	if in.TermMonths != nil && *in.TermMonths == 0 {
 		in.TermMonths = nil
 	}
-	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
+	var maturity *time.Time
+	if in.MaturityAt != nil {
+		value, err := parseToolDate(in.MaturityAt, a.expenses)
+		if err != nil {
+			return toolError(err)
+		}
+		maturity = &value
+	}
+	if strings.TrimSpace(in.Bank) == "" {
+		in.Bank = mentionedBank(userText(ctx))
+	}
+	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
 	if err != nil {
 		return writeError(err)
 	}
@@ -442,4 +455,52 @@ func (a *Agent) updateDeposit(ctx context.Context, userID int64, raw string) str
 		return toolError(err)
 	}
 	return encoded(deposit)
+}
+
+var knownBanks = []struct {
+	stems []string
+	name  string
+}{
+	{[]string{"сбер"}, "Сбер"},
+	{[]string{"альф"}, "Альфа-Банк"},
+	{[]string{"т-банк", "т банк", "тинькоф", "тиньков"}, "Т-Банк"},
+	{[]string{"втб"}, "ВТБ"},
+	{[]string{"яндекс"}, "Яндекс Банк"},
+	{[]string{"газпромбанк"}, "Газпромбанк"},
+	{[]string{"озон"}, "Озон Банк"},
+	{[]string{"райф"}, "Райффайзенбанк"},
+	{[]string{"совком"}, "Совкомбанк"},
+	{[]string{"мтс банк", "мтс-банк"}, "МТС Банк"},
+	{[]string{"почта банк"}, "Почта Банк"},
+	{[]string{"росбанк"}, "Росбанк"},
+	{[]string{"bank of georgia", "банк грузии", "банке грузии"}, "Bank of Georgia"},
+	{[]string{"tbc", "тбс", "тбц"}, "TBC Bank"},
+	{[]string{"liberty", "либерти"}, "Liberty Bank"},
+}
+
+func mentionedBank(text string) string {
+	lower := strings.ToLower(text)
+	found := ""
+	for _, bank := range knownBanks {
+		for _, stem := range bank.stems {
+			if strings.Contains(lower, stem) {
+				if found != "" && found != bank.name {
+					return ""
+				}
+				found = bank.name
+			}
+		}
+	}
+	return found
+}
+
+type userTextKey struct{}
+
+func withUserText(ctx context.Context, text string) context.Context {
+	return context.WithValue(ctx, userTextKey{}, text)
+}
+
+func userText(ctx context.Context) string {
+	text, _ := ctx.Value(userTextKey{}).(string)
+	return text
 }

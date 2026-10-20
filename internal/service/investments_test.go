@@ -70,7 +70,7 @@ func (r *memoryInvestments) UpsertPrices(_ context.Context, prices []domain.Asse
 	return nil
 }
 func (r *memoryInvestments) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, RateBP: in.RateBP, OpenedAt: in.OpenedAt, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment}, nil
+	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, RateBP: in.RateBP, OpenedAt: in.OpenedAt, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment}, nil
 }
 func (r *memoryInvestments) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
 	return r.deposits, nil
@@ -501,5 +501,24 @@ func TestCreateDepositConvertsCurrencyAtOpeningDate(t *testing.T) {
 	}
 	if view.Principal != 9566280 || view.Comment != "3000.00 GEL по курсу ЦБ 31.8876" {
 		t.Fatalf("deposit = %+v; want 3000 GEL × 31.8876 = 95662.80 ₽", view.Deposit)
+	}
+}
+
+func TestCreateDepositUsesMaturityDate(t *testing.T) {
+	s, _, _, _ := newTestInvestments()
+	six := 6
+	maturity := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
+	view, err := s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Principal: 46000000, RateBP: 1400, TermMonths: &six, MaturityAt: &maturity, Payout: domain.PayoutMonthly})
+	if err != nil || !view.OpenedAt.Equal(time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("opened = %v, err = %v; want 2026-04-22", view.OpenedAt, err)
+	}
+	end := time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)
+	view, err = s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Principal: 268103290, RateBP: 1300, OpenedAt: time.Date(2026, 7, 27, 0, 0, 0, 0, time.UTC), MaturityAt: &end, Payout: domain.PayoutMonthly, AllowDuplicate: true})
+	if err != nil || view.TermMonths == nil || *view.TermMonths != 3 {
+		t.Fatalf("term = %v, err = %v; want 3 months", view.TermMonths, err)
+	}
+	odd := time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)
+	if _, err := s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Principal: 100, RateBP: 1300, OpenedAt: time.Date(2026, 7, 27, 0, 0, 0, 0, time.UTC), MaturityAt: &odd, AllowDuplicate: true}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("non-whole months err = %v", err)
 	}
 }

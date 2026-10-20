@@ -398,6 +398,23 @@ func (s *Investments) CreateDeposit(ctx context.Context, in domain.CreateDeposit
 	if in.Payout == domain.PayoutAtEnd && in.TermMonths == nil {
 		return domain.DepositView{}, fmt.Errorf("%w: для выплаты в конце срока укажите срок в месяцах", domain.ErrValidation)
 	}
+	if in.MaturityAt != nil {
+		if !validDate(*in.MaturityAt) {
+			return domain.DepositView{}, fmt.Errorf("%w: дата окончания должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+		}
+		maturity := dateOnly(*in.MaturityAt, s.location)
+		switch {
+		case in.OpenedAt.IsZero() && in.TermMonths != nil:
+			in.OpenedAt = domain.AddMonths(maturity, -*in.TermMonths)
+			in.OpenedUnknown = false
+		case !in.OpenedAt.IsZero() && in.TermMonths == nil:
+			months, exact := domain.MonthsBetween(dateOnly(in.OpenedAt, s.location), maturity)
+			if !exact {
+				return domain.DepositView{}, fmt.Errorf("%w: между датой открытия и окончания должно быть целое число месяцев, укажите срок", domain.ErrValidation)
+			}
+			in.TermMonths = &months
+		}
+	}
 	if in.OpenedUnknown {
 		in.OpenedAt = s.today()
 		in.PreStart = true
