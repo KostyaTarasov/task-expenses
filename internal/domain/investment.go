@@ -164,14 +164,15 @@ type Holding struct {
 }
 
 type CreateHolding struct {
-	UserID       int64
-	AssetType    AssetType
-	Ticker       string
-	Quantity     Quantity
-	Cost         Money
-	CostCurrency Currency
-	BoughtAt     time.Time
-	Comment      string
+	UserID         int64
+	AssetType      AssetType
+	Ticker         string
+	Quantity       Quantity
+	Cost           Money
+	CostCurrency   Currency
+	BoughtAt       time.Time
+	Comment        string
+	AllowDuplicate bool
 }
 
 type UpdateHolding struct {
@@ -299,6 +300,7 @@ type CreateDeposit struct {
 	Payout         Payout
 	Capitalization bool
 	Comment        string
+	AllowDuplicate bool
 }
 
 // DepositState — расчётное состояние вклада на дату.

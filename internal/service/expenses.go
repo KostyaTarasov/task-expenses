@@ -123,6 +123,17 @@ func (s *Expenses) Create(ctx context.Context, in domain.CreateExpense) (domain.
 		return domain.Expense{}, err
 	}
 	in.Amount, in.Comment = amount, withNote(in.Comment, note)
+	if !in.AllowDuplicate {
+		recent, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &in.UserID, Category: &in.Category, From: &in.SpentAt, To: &in.SpentAt, Order: "by_added", Limit: 20})
+		if err != nil {
+			return domain.Expense{}, err
+		}
+		for _, e := range recent.Items {
+			if e.Amount == in.Amount && s.justCreated(e.CreatedAt) {
+				return domain.Expense{}, fmt.Errorf("%w: расход %s ₽ «%s» за %s", domain.ErrDuplicate, e.Amount, e.Category, e.SpentAt.Format("2006-01-02"))
+			}
+		}
+	}
 	return s.repo.CreateExpense(ctx, in)
 }
 
@@ -222,6 +233,17 @@ func (s *Expenses) CreateIncome(ctx context.Context, in domain.CreateIncome) (do
 		return domain.Income{}, err
 	}
 	in.Amount, in.Comment = amount, withNote(in.Comment, note)
+	if !in.AllowDuplicate {
+		recent, err := s.repo.ListIncomes(ctx, domain.IncomeFilter{UserID: &in.UserID, Category: &in.Category, From: &in.ReceivedAt, To: &in.ReceivedAt, Order: "by_added", Limit: 20})
+		if err != nil {
+			return domain.Income{}, err
+		}
+		for _, income := range recent.Items {
+			if income.Amount == in.Amount && s.justCreated(income.CreatedAt) {
+				return domain.Income{}, fmt.Errorf("%w: доход %s ₽ «%s» за %s", domain.ErrDuplicate, income.Amount, income.Category, income.ReceivedAt.Format("2006-01-02"))
+			}
+		}
+	}
 	return s.repo.CreateIncome(ctx, in)
 }
 
@@ -310,6 +332,12 @@ func (s *Expenses) Summary(ctx context.Context, f domain.SummaryFilter) (domain.
 		return domain.Summary{}, fmt.Errorf("%w: начальная дата не должна быть позже конечной", domain.ErrValidation)
 	}
 	return s.repo.Summary(ctx, f)
+}
+
+const duplicateWindow = 3 * time.Minute
+
+func (s *Expenses) justCreated(createdAt time.Time) bool {
+	return s.now().Sub(createdAt) < duplicateWindow
 }
 
 func (s *Expenses) Users(ctx context.Context) ([]domain.User, error) { return s.repo.ListUsers(ctx) }

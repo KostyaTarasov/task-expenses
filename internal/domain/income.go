@@ -39,12 +39,13 @@ type Income struct {
 }
 
 type CreateIncome struct {
-	UserID     int64
-	Amount     Money
-	Category   IncomeCategory
-	ReceivedAt time.Time
-	Comment    string
-	Currency   string
+	UserID         int64
+	Amount         Money
+	Category       IncomeCategory
+	ReceivedAt     time.Time
+	Comment        string
+	Currency       string
+	AllowDuplicate bool
 }
 
 type UpdateIncome struct {

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -70,11 +71,15 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 	}
 	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})
-	var steps []string
+	var steps, done []string
 	for iteration := 0; iteration < maxIterations; iteration++ {
 		response, err := a.client.Chat(ctx, messages, a.tools(investing))
 		if err != nil {
-			return "", err
+			if len(done) == 0 {
+				return "", err
+			}
+			a.logger.Error("модель не ответила после сохранения", "user_id", userID, "error", err)
+			return a.finishWithSummary(userID, messages, done, now), nil
 		}
 		messages = append(messages, response)
 		if len(response.ToolCalls) == 0 {
@@ -96,6 +101,7 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 		}
 		wg.Wait()
 		messages = append(messages, results...)
+		done = append(done, completedWrites(response.ToolCalls, results)...)
 		names, failures := toolTrace(response.ToolCalls, results)
 		steps = append(steps, strings.Join(names, ","))
 		a.logger.Info("шаг агента", "user_id", userID, "step", iteration+1, "tools", names)
@@ -104,8 +110,97 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 		}
 	}
 	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
+	if len(done) > 0 {
+		return a.finishWithSummary(userID, messages, done, now), nil
+	}
 	return "Не удалось завершить запрос. Попробуйте сформулировать его проще.", nil
 }
+func (a *Agent) finishWithSummary(userID int64, messages []llm.Message, done []string, now time.Time) string {
+	answer := "Готово, но ИИ сейчас перегружен и не смог ответить подробнее.\n✅ " + strings.Join(done, "\n✅ ")
+	messages = append(messages, llm.Message{Role: "assistant", Content: answer})
+	a.save(userID, withoutSystem(messages), now)
+	return answer
+}
+
+var writeTools = map[string]string{
+	"add_expense":         "записан расход",
+	"add_income":          "записан доход",
+	"update_expense":      "изменён расход",
+	"update_income":       "изменён доход",
+	"delete_expense":      "удалён расход",
+	"delete_income":       "удалён доход",
+	"add_holding":         "записана покупка",
+	"update_holding":      "изменена покупка",
+	"delete_holding":      "удалена покупка",
+	"add_deposit":         "открыт вклад",
+	"delete_deposit":      "удалён вклад",
+	"set_opening_balance": "записаны стартовые накопления",
+}
+
+func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
+	var done []string
+	for i, call := range calls {
+		action, ok := writeTools[call.Function.Name]
+		if !ok {
+			continue
+		}
+		var result map[string]any
+		decoder := json.NewDecoder(strings.NewReader(results[i].Content))
+		decoder.UseNumber()
+		if decoder.Decode(&result) != nil || result["error"] != nil {
+			continue
+		}
+		for _, key := range []string{"expense", "income", "holding", "deposit"} {
+			if nested, ok := result[key].(map[string]any); ok {
+				result = nested
+			}
+		}
+		done = append(done, describeWrite(action, result))
+	}
+	return done
+}
+
+func describeWrite(action string, record map[string]any) string {
+	text := func(key string) string {
+		if value, ok := record[key]; ok && value != nil {
+			return fmt.Sprint(value)
+		}
+		return ""
+	}
+	day := func(key string) string {
+		if value := text(key); len(value) >= 10 {
+			return value[:10]
+		}
+		return ""
+	}
+	var parts []string
+	switch {
+	case text("ticker") != "":
+		parts = append(parts, text("ticker"), text("quantity"))
+		if date := day("bought_at"); date != "" {
+			parts = append(parts, "от "+date)
+		}
+	case text("principal") != "":
+		parts = append(parts, text("principal")+" ₽")
+	case text("cash") != "":
+		parts = append(parts, text("cash")+" ₽")
+		if date := day("started_at"); date != "" {
+			parts = append(parts, "на "+date)
+		}
+	case text("amount") != "":
+		parts = append(parts, text("amount")+" ₽")
+		if category := text("category"); category != "" {
+			parts = append(parts, "«"+category+"»")
+		}
+		for _, key := range []string{"spent_at", "received_at"} {
+			if date := day(key); date != "" {
+				parts = append(parts, "за "+date)
+			}
+		}
+	}
+	return strings.TrimSpace(action + " " + strings.Join(parts, " "))
+}
+
 func toolTrace(calls []llm.ToolCall, results []llm.Message) ([]string, [][2]string) {
 	names := make([]string, 0, len(calls))
 	var failures [][2]string
@@ -203,6 +298,17 @@ func systemPrompt(now time.Time, location *time.Location) string {
 func russianWeekday(w time.Weekday) string {
 	return []string{"воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"}[w]
 }
+func writeError(err error) string {
+	if !errors.Is(err, domain.ErrDuplicate) {
+		return toolError(err)
+	}
+	return encoded(map[string]any{
+		"error":     err.Error(),
+		"duplicate": true,
+		"action":    "Ничего не записано. Скажи пользователю, что такая же запись появилась пару минут назад, и спроси, записать ли ещё одну. Только если он подтвердит, повтори вызов с теми же данными и confirm_duplicate=true.",
+	})
+}
+
 func toolError(err error) string {
 	b, _ := json.Marshal(map[string]string{"error": err.Error()})
 	return string(b)
@@ -250,11 +356,12 @@ func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) st
 }
 
 type addArgs struct {
-	Amount   json.RawMessage `json:"amount"`
-	Currency string          `json:"currency"`
-	Category domain.Category `json:"category"`
-	SpentAt  *string         `json:"spent_at"`
-	Comment  string          `json:"comment"`
+	ConfirmDuplicate bool            `json:"confirm_duplicate"`
+	Amount           json.RawMessage `json:"amount"`
+	Currency         string          `json:"currency"`
+	Category         domain.Category `json:"category"`
+	SpentAt          *string         `json:"spent_at"`
+	Comment          string          `json:"comment"`
 }
 
 func parseToolDate(v *string, expenses *service.Expenses) (time.Time, error) {
@@ -276,19 +383,20 @@ func (a *Agent) add(ctx context.Context, userID int64, raw string) string {
 	if err != nil {
 		return toolError(err)
 	}
-	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency})
+	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
-		return toolError(err)
+		return writeError(err)
 	}
 	return encoded(e)
 }
 
 type addIncomeArgs struct {
-	Amount     json.RawMessage       `json:"amount"`
-	Currency   string                `json:"currency"`
-	Category   domain.IncomeCategory `json:"category"`
-	ReceivedAt *string               `json:"received_at"`
-	Comment    string                `json:"comment"`
+	ConfirmDuplicate bool                  `json:"confirm_duplicate"`
+	Amount           json.RawMessage       `json:"amount"`
+	Currency         string                `json:"currency"`
+	Category         domain.IncomeCategory `json:"category"`
+	ReceivedAt       *string               `json:"received_at"`
+	Comment          string                `json:"comment"`
 }
 
 func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string {
@@ -304,9 +412,9 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: in.Currency})
+	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: in.Currency, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
-		return toolError(err)
+		return writeError(err)
 	}
 	return encoded(income)
 }

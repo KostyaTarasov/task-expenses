@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -270,5 +272,45 @@ func TestToolTraceReportsNamesAndErrorsOnly(t *testing.T) {
 	}
 	if len(failures) != 1 || failures[0][0] != "update_holding" || strings.Contains(failures[0][1], "1000") {
 		t.Fatalf("failures = %v", failures)
+	}
+}
+
+type failingAfterToolLLM struct{ calls int }
+
+func (f *failingAfterToolLLM) Chat(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
+	f.calls++
+	if f.calls == 1 {
+		return llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"еда","spent_at":"2026-01-02"}`}}}}, nil
+	}
+	return llm.Message{}, llm.ErrRateLimited
+}
+
+func TestHandleReportsSavedRecordsWhenModelFailsAfterwards(t *testing.T) {
+	repo := &memoryRepo{}
+	a := New(&failingAfterToolLLM{}, service.New(repo, time.UTC), time.UTC)
+	got, err := a.Handle(context.Background(), 7, "кофе 350")
+	if err != nil {
+		t.Fatalf("err = %v; want a summary instead of an error", err)
+	}
+	if !strings.Contains(got, "записан расход 350.00 ₽ «еда» за 2026-01-02") || len(repo.entries) != 1 {
+		t.Fatalf("answer = %q, entries = %v", got, repo.entries)
+	}
+}
+
+func TestHandleReturnsErrorWhenNothingWasSaved(t *testing.T) {
+	fake := &failingAfterToolLLM{calls: 1}
+	a := New(fake, service.New(&memoryRepo{}, time.UTC), time.UTC)
+	if _, err := a.Handle(context.Background(), 7, "сколько потратил"); !errors.Is(err, llm.ErrRateLimited) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDuplicateToolResultAsksUser(t *testing.T) {
+	result := writeError(fmt.Errorf("%w: расход 50.00 ₽", domain.ErrDuplicate))
+	if !strings.Contains(result, `"duplicate":true`) || !strings.Contains(result, "confirm_duplicate=true") {
+		t.Fatalf("result = %s", result)
+	}
+	if names := completedWrites([]llm.ToolCall{{Function: llm.Function{Name: "add_expense"}}}, []llm.Message{{Content: result}}); len(names) != 0 {
+		t.Fatalf("duplicate counted as saved: %v", names)
 	}
 }

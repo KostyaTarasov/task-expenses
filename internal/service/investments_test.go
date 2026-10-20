@@ -17,7 +17,7 @@ type memoryInvestments struct {
 }
 
 func (r *memoryInvestments) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
-	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt}
+	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
 	r.holdings = append(r.holdings, h)
 	return h, nil
 }
@@ -340,5 +340,25 @@ func TestBudgetCountsDepositPayoutsInPeriodButNotFutureOnes(t *testing.T) {
 	}
 	if october.DepositPaidOut != 98630 {
 		t.Fatalf("october = %+v; want only the 5 October payout, not the future 25 October one", october)
+	}
+}
+
+func TestCreateHoldingAsksBeforeRepeatingWithinThreeMinutes(t *testing.T) {
+	s, _, _, now := newTestInvestments()
+	in := domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 208579800, CostCurrency: domain.USD, BoughtAt: time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)}
+	if _, err := s.CreateHolding(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateHolding(context.Background(), in); !errors.Is(err, domain.ErrDuplicate) {
+		t.Fatalf("repeat err = %v", err)
+	}
+	in.AllowDuplicate = true
+	if _, err := s.CreateHolding(context.Background(), in); err != nil {
+		t.Fatalf("confirmed repeat err = %v", err)
+	}
+	in.AllowDuplicate = false
+	*now = now.Add(4 * time.Minute)
+	if _, err := s.CreateHolding(context.Background(), in); err != nil {
+		t.Fatalf("repeat after window err = %v", err)
 	}
 }

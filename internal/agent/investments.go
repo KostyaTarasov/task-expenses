@@ -83,13 +83,14 @@ func investmentTools() []llm.Tool {
 	payouts := []string{string(domain.PayoutMonthly), string(domain.PayoutQuarterly), string(domain.PayoutYearly), string(domain.PayoutAtEnd)}
 	return []llm.Tool{
 		function("add_holding", "Записать покупку криптовалюты или акции", objectSchema(map[string]jsonSchema{
-			"asset_type":    {Type: "string", Enum: assetTypes},
-			"ticker":        {Type: "string", Description: "Тикер латиницей: ETH, BTC, SBER, LKOH"},
-			"cost":          {Type: "number", Description: "Сколько заплачено всего в валюте cost_currency; если неизвестно — не указывай, возьмём текущую рыночную стоимость"},
-			"cost_currency": {Type: "string", Enum: currencies, Description: "Валюта оплаты, по умолчанию RUB; доллары не переводи в рубли сам"},
-			"quantity":      {Type: "number", Description: "Количество монет или акций, если известно"},
-			"bought_at":     {Type: "string", Description: "YYYY-MM-DD"},
-			"comment":       {Type: "string"},
+			"asset_type":        {Type: "string", Enum: assetTypes},
+			"ticker":            {Type: "string", Description: "Тикер латиницей: ETH, BTC, SBER, LKOH"},
+			"cost":              {Type: "number", Description: "Сколько заплачено всего в валюте cost_currency; если неизвестно — не указывай, возьмём текущую рыночную стоимость"},
+			"cost_currency":     {Type: "string", Enum: currencies, Description: "Валюта оплаты, по умолчанию RUB; доллары не переводи в рубли сам"},
+			"quantity":          {Type: "number", Description: "Количество монет или акций, если известно"},
+			"bought_at":         {Type: "string", Description: "YYYY-MM-DD"},
+			"comment":           {Type: "string"},
+			"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 		}, "asset_type", "ticker")),
 		function("get_portfolio", "Портфель текущего пользователя с актуальными ценами, стоимостью и прибылью; lots содержат id покупок", objectSchema(map[string]jsonSchema{})),
 		function("get_net_worth", "Весь капитал текущего пользователя на сегодня: свободные деньги (доходы минус расходы минус вложения), крипта и акции по текущим ценам, вклады с процентами", objectSchema(map[string]jsonSchema{})),
@@ -109,14 +110,15 @@ func investmentTools() []llm.Tool {
 			"id": {Type: "integer"},
 		}, "id")),
 		function("add_deposit", "Открыть вклад", objectSchema(map[string]jsonSchema{
-			"amount":         {Type: "number", Description: "Сумма вклада в рублях"},
-			"rate":           {Type: "number", Description: "Годовая ставка в процентах, например 16.5"},
-			"payout":         {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
-			"capitalization": {Type: "boolean", Description: "Проценты прибавляются к вкладу"},
-			"term_months":    {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
-			"opened_at":      {Type: "string", Description: "YYYY-MM-DD"},
-			"bank":           {Type: "string"},
-			"comment":        {Type: "string"},
+			"amount":            {Type: "number", Description: "Сумма вклада в рублях"},
+			"rate":              {Type: "number", Description: "Годовая ставка в процентах, например 16.5"},
+			"payout":            {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
+			"capitalization":    {Type: "boolean", Description: "Проценты прибавляются к вкладу"},
+			"term_months":       {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
+			"opened_at":         {Type: "string", Description: "YYYY-MM-DD"},
+			"bank":              {Type: "string"},
+			"comment":           {Type: "string"},
+			"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 		}, "amount", "rate")),
 		function("list_deposits", "Вклады текущего пользователя с начисленными процентами", objectSchema(map[string]jsonSchema{})),
 		function("delete_deposit", "Удалить (закрыть) вклад текущего пользователя", objectSchema(map[string]jsonSchema{
@@ -209,13 +211,14 @@ func (a *Agent) executeInvestment(ctx context.Context, userID int64, call llm.To
 }
 
 type addHoldingArgs struct {
-	AssetType    domain.AssetType `json:"asset_type"`
-	Ticker       string           `json:"ticker"`
-	Cost         json.RawMessage  `json:"cost"`
-	CostCurrency domain.Currency  `json:"cost_currency"`
-	Quantity     json.RawMessage  `json:"quantity"`
-	BoughtAt     *string          `json:"bought_at"`
-	Comment      string           `json:"comment"`
+	ConfirmDuplicate bool             `json:"confirm_duplicate"`
+	AssetType        domain.AssetType `json:"asset_type"`
+	Ticker           string           `json:"ticker"`
+	Cost             json.RawMessage  `json:"cost"`
+	CostCurrency     domain.Currency  `json:"cost_currency"`
+	Quantity         json.RawMessage  `json:"quantity"`
+	BoughtAt         *string          `json:"bought_at"`
+	Comment          string           `json:"comment"`
 }
 
 func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string {
@@ -242,9 +245,9 @@ func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string
 	if err != nil {
 		return toolError(err)
 	}
-	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment})
+	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
-		return toolError(err)
+		return writeError(err)
 	}
 	return encoded(holding)
 }
@@ -295,14 +298,15 @@ func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) str
 }
 
 type addDepositArgs struct {
-	Amount         json.RawMessage `json:"amount"`
-	Rate           json.RawMessage `json:"rate"`
-	Payout         domain.Payout   `json:"payout"`
-	Capitalization bool            `json:"capitalization"`
-	TermMonths     *int            `json:"term_months"`
-	OpenedAt       *string         `json:"opened_at"`
-	Bank           string          `json:"bank"`
-	Comment        string          `json:"comment"`
+	ConfirmDuplicate bool            `json:"confirm_duplicate"`
+	Amount           json.RawMessage `json:"amount"`
+	Rate             json.RawMessage `json:"rate"`
+	Payout           domain.Payout   `json:"payout"`
+	Capitalization   bool            `json:"capitalization"`
+	TermMonths       *int            `json:"term_months"`
+	OpenedAt         *string         `json:"opened_at"`
+	Bank             string          `json:"bank"`
+	Comment          string          `json:"comment"`
 }
 
 func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string {
@@ -325,9 +329,9 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	if in.TermMonths != nil && *in.TermMonths == 0 {
 		in.TermMonths = nil
 	}
-	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment})
+	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
-		return toolError(err)
+		return writeError(err)
 	}
 	return encoded(deposit)
 }

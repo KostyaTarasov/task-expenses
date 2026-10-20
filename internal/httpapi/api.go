@@ -138,7 +138,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	if input.Comment != nil {
 		comment = *input.Comment
 	}
-	e, err := a.service.Create(r.Context(), domain.CreateExpense{UserID: input.UserID, Amount: amount, Category: *input.Category, SpentAt: spent, Comment: comment})
+	e, err := a.service.Create(r.Context(), domain.CreateExpense{UserID: input.UserID, Amount: amount, Category: *input.Category, SpentAt: spent, Comment: comment, AllowDuplicate: true})
 	if err != nil {
 		a.error(w, err)
 		return
@@ -306,7 +306,7 @@ func (a *API) createIncome(w http.ResponseWriter, r *http.Request) {
 	if input.Comment != nil {
 		comment = *input.Comment
 	}
-	income, err := a.service.CreateIncome(r.Context(), domain.CreateIncome{UserID: input.UserID, Amount: amount, Category: *input.Category, ReceivedAt: received, Comment: comment})
+	income, err := a.service.CreateIncome(r.Context(), domain.CreateIncome{UserID: input.UserID, Amount: amount, Category: *input.Category, ReceivedAt: received, Comment: comment, AllowDuplicate: true})
 	if err != nil {
 		a.error(w, err)
 		return

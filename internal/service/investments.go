@@ -116,6 +116,18 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 			return domain.Holding{}, fmt.Errorf("%w: не удалось вычислить количество, укажите его явно", domain.ErrValidation)
 		}
 	}
+	if !in.AllowDuplicate {
+		holdings, err := s.repo.ListHoldings(ctx, &in.UserID)
+		if err != nil {
+			return domain.Holding{}, err
+		}
+		for _, h := range holdings {
+			same := h.AssetType == in.AssetType && h.Ticker == in.Ticker && h.BoughtAt.Format("2006-01-02") == in.BoughtAt.Format("2006-01-02") && (h.Quantity == in.Quantity || h.Cost == in.Cost && h.CostCurrency == in.CostCurrency)
+			if same && s.now().Sub(h.CreatedAt) < duplicateWindow {
+				return domain.Holding{}, fmt.Errorf("%w: покупка %s %s за %s", domain.ErrDuplicate, h.Ticker, h.Quantity, h.BoughtAt.Format("2006-01-02"))
+			}
+		}
+	}
 	return s.repo.CreateHolding(ctx, in)
 }
 
@@ -349,6 +361,17 @@ func (s *Investments) CreateDeposit(ctx context.Context, in domain.CreateDeposit
 	}
 	in.OpenedAt = dateOnly(in.OpenedAt, s.location)
 	in.Bank = strings.TrimSpace(in.Bank)
+	if !in.AllowDuplicate {
+		existing, err := s.repo.ListDeposits(ctx, &in.UserID)
+		if err != nil {
+			return domain.DepositView{}, err
+		}
+		for _, d := range existing {
+			if d.Principal == in.Principal && d.RateBP == in.RateBP && d.OpenedAt.Format("2006-01-02") == in.OpenedAt.Format("2006-01-02") && s.now().Sub(d.CreatedAt) < duplicateWindow {
+				return domain.DepositView{}, fmt.Errorf("%w: вклад %s ₽ под %d.%02d%% от %s", domain.ErrDuplicate, d.Principal, d.RateBP/100, d.RateBP%100, d.OpenedAt.Format("2006-01-02"))
+			}
+		}
+	}
 	deposit, err := s.repo.CreateDeposit(ctx, in)
 	if err != nil {
 		return domain.DepositView{}, err

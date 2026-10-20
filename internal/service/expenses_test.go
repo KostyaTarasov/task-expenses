@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/KostyaTarasov/task-expenses/internal/evalrepo"
 	"testing"
 	"time"
 )
@@ -163,5 +164,29 @@ func TestTodayRateIsCachedForAnHour(t *testing.T) {
 	add()
 	if len(rates.dates) != 2 {
 		t.Fatalf("rate requests = %v; today's rate must be refreshed after an hour", rates.dates)
+	}
+}
+
+func TestCreateAsksBeforeRepeatingSameExpense(t *testing.T) {
+	s := New(evalrepo.New(), time.UTC)
+	bus := domain.CreateExpense{UserID: 1, Amount: 5000, Category: domain.Transport, Comment: "автобус"}
+	if _, err := s.Create(context.Background(), bus); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(context.Background(), bus); !errors.Is(err, domain.ErrDuplicate) {
+		t.Fatalf("repeat err = %v", err)
+	}
+	bus.AllowDuplicate = true
+	if _, err := s.Create(context.Background(), bus); err != nil {
+		t.Fatalf("confirmed second bus ride err = %v", err)
+	}
+	other := domain.CreateExpense{UserID: 1, Amount: 6000, Category: domain.Transport}
+	if _, err := s.Create(context.Background(), other); err != nil {
+		t.Fatalf("different amount err = %v", err)
+	}
+	s.now = func() time.Time { return time.Now().Add(4 * time.Minute) }
+	bus.AllowDuplicate = false
+	if _, err := s.Create(context.Background(), bus); err != nil {
+		t.Fatalf("repeat after window err = %v", err)
 	}
 }

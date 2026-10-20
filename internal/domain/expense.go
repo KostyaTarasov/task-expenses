@@ -15,6 +15,7 @@ var (
 	ErrNotFound       = errors.New("расход не найден")
 	ErrIncomeNotFound = errors.New("доход не найден")
 	ErrValidation     = errors.New("ошибка проверки данных")
+	ErrDuplicate      = errors.New("такая же запись только что добавлена")
 )
 
 type Category string
@@ -141,12 +142,13 @@ type Expense struct {
 }
 
 type CreateExpense struct {
-	UserID   int64
-	Amount   Money
-	Category Category
-	SpentAt  time.Time
-	Comment  string
-	Currency string
+	UserID         int64
+	Amount         Money
+	Category       Category
+	SpentAt        time.Time
+	Comment        string
+	Currency       string
+	AllowDuplicate bool
 }
 
 type UpdateExpense struct {
