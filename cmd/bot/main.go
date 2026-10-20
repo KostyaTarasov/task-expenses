@@ -16,6 +16,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/storage"
 	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/telegram"
 	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 )
 
 func main() {
@@ -48,6 +49,9 @@ func main() {
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)
+	}
+	if _, err := b.SetMyCommands(ctx, &bot.SetMyCommandsParams{Commands: []models.BotCommand{{Command: "panel", Description: "Открыть веб-панель"}}}); err != nil {
+		logger.Warn("не удалось обновить меню команд бота", "error", err)
 	}
 	if len(cfg.AllowedIDs) == 0 {
 		logger.Warn("ALLOWED_TELEGRAM_IDS не задан: доступ разрешён всем пользователям в личных чатах")

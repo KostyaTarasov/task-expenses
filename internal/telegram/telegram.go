@@ -35,16 +35,32 @@ func (h *Handler) WithPanel(auth *service.Auth, panelURL string) *Handler {
 	return h
 }
 
-func (h *Handler) panelLink(ctx context.Context, userID int64) string {
+func (h *Handler) panelLink(ctx context.Context, userID int64) (string, string) {
 	if h.auth == nil || h.panel == "" {
-		return "Веб-панель не настроена."
+		return "Веб-панель не настроена.", ""
 	}
 	token, err := h.auth.IssueLogin(ctx, userID)
 	if err != nil {
 		h.logger.Error("не удалось выдать ссылку для входа", "error", err, "user_id", userID)
-		return "Не удалось подготовить ссылку, попробуйте позже."
+		return "Не удалось подготовить ссылку, попробуйте позже.", ""
 	}
-	return "Ссылка для входа в веб-панель, действует 5 минут и только один раз:\n" + h.panel + "/api/auth/login?token=" + token
+	return "Ссылка для входа в веб-панель действует 5 минут и только один раз.", h.panel + "/api/auth/login?token=" + token
+}
+
+func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, link string) {
+	if link == "" {
+		h.send(ctx, b, chatID, text)
+		return
+	}
+	_, err := b.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID:      chatID,
+		Text:        text,
+		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Открыть панель", URL: link}}}},
+	})
+	if err != nil {
+		h.logger.Warn("Telegram не принял кнопку со ссылкой, отправляю текстом", "error", err)
+		h.send(ctx, b, chatID, text+"\n"+link)
+	}
 }
 
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
@@ -74,7 +90,8 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if command := strings.Fields(strings.ToLower(m.Text))[0]; command == "/panel" || strings.HasPrefix(command, "/panel@") {
-		h.send(ctx, b, m.Chat.ID, h.panelLink(requestCtx, m.From.ID))
+		text, link := h.panelLink(requestCtx, m.From.ID)
+		h.sendPanel(ctx, b, m.Chat.ID, text, link)
 		return
 	}
 	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})

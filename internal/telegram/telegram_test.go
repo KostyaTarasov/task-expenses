@@ -120,3 +120,40 @@ func TestRetryText(t *testing.T) {
 		t.Fatalf("plain error = %q", got)
 	}
 }
+
+func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
+	var markups, texts []string
+	reject := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Errorf("parse Telegram request: %v", err)
+		}
+		markups = append(markups, r.FormValue("reply_markup"))
+		texts = append(texts, r.FormValue("text"))
+		w.Header().Set("Content-Type", "application/json")
+		if reject && r.FormValue("reply_markup") != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: wrong HTTP URL"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer server.Close()
+	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	link := "http://34.59.137.125:8080/api/auth/login?token=abc"
+
+	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link)
+	if len(texts) != 2 || !strings.Contains(markups[0], `"url":"`+link+`"`) || !strings.Contains(markups[0], "Открыть панель") || !strings.HasSuffix(texts[1], link) {
+		t.Fatalf("markups = %q, texts = %q; want button first, then text fallback", markups, texts)
+	}
+
+	markups, texts, reject = nil, nil, false
+	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link)
+	if len(texts) != 1 || texts[0] != "Ссылка для входа" || !strings.Contains(markups[0], link) {
+		t.Fatalf("markups = %q, texts = %q; want a single message with the button", markups, texts)
+	}
+}
