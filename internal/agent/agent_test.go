@@ -425,3 +425,24 @@ func TestMentionedBank(t *testing.T) {
 		}
 	}
 }
+
+func TestMentionedCurrency(t *testing.T) {
+	cases := map[string]string{
+		"ещё есть вклад в bank of Georgia на 3000 лари под 8.85 процента": "GEL",
+		"на карте у меня 211,32 лари":                                     "GEL",
+		"потратил 85 долларов на подписку":                                "USD",
+		"купил эфира на 50000 рублей":                                     "RUB",
+		"подписка 20€":                                                    "EUR",
+		"кофе 350":                                                        "",
+		"500 рублей и 10 долларов чаевых":                                 "",
+		"встретил Ларису, кофе 300":                                       "",
+	}
+	for text, want := range cases {
+		if got := mentionedCurrency(text); got != want {
+			t.Fatalf("mentionedCurrency(%q) = %q; want %q", text, got, want)
+		}
+	}
+	if got := mentionedBank("bank of Georgia"); got != "Bank of Georgia" {
+		t.Fatalf("bank normalisation = %q", got)
+	}
+}

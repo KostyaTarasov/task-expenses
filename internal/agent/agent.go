@@ -466,6 +466,9 @@ func (a *Agent) add(ctx context.Context, userID int64, raw string) string {
 	if err != nil {
 		return toolError(err)
 	}
+	if strings.TrimSpace(in.Currency) == "" {
+		in.Currency = mentionedCurrency(userText(ctx))
+	}
 	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
 		return writeError(err)
@@ -494,6 +497,9 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	date, err := parseToolDate(in.ReceivedAt, a.expenses)
 	if err != nil {
 		return toolError(err)
+	}
+	if strings.TrimSpace(in.Currency) == "" {
+		in.Currency = mentionedCurrency(userText(ctx))
 	}
 	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: in.Currency, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {

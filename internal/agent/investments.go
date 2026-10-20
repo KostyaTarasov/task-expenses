@@ -192,6 +192,9 @@ func (a *Agent) executeInvestment(ctx context.Context, userID int64, call llm.To
 		if err != nil {
 			return toolError(err), true
 		}
+		if strings.TrimSpace(in.Currency) == "" {
+			in.Currency = mentionedCurrency(userText(ctx))
+		}
 		opening, err := a.investments.SetOpening(ctx, domain.Opening{UserID: userID, Cash: cash, StartedAt: date, Currency: in.Currency})
 		if err != nil {
 			return toolError(err), true
@@ -303,6 +306,11 @@ func (a *Agent) addHoldingItem(ctx context.Context, userID int64, in addHoldingA
 			return toolError(err)
 		}
 	}
+	if in.CostCurrency == "" {
+		if currency := domain.Currency(mentionedCurrency(userText(ctx))); currency.Valid() {
+			in.CostCurrency = currency
+		}
+	}
 	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, CurrentValue: currentValue, Profit: profit, DateUnknown: in.PurchaseDateUnknown})
 	if err != nil {
 		return writeError(err)
@@ -401,6 +409,11 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	}
 	if strings.TrimSpace(in.Bank) == "" {
 		in.Bank = mentionedBank(userText(ctx))
+	} else if known := mentionedBank(in.Bank); known != "" {
+		in.Bank = known
+	}
+	if strings.TrimSpace(in.Currency) == "" {
+		in.Currency = mentionedCurrency(userText(ctx))
 	}
 	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
 	if err != nil {
@@ -489,6 +502,43 @@ func mentionedBank(text string) string {
 				}
 				found = bank.name
 			}
+		}
+	}
+	return found
+}
+
+var currencyWords = []struct {
+	code     string
+	prefixes []string
+	symbols  []string
+}{
+	{"RUB", []string{"руб"}, []string{"₽"}},
+	{"USD", []string{"доллар", "бакс", "usd"}, []string{"$"}},
+	{"EUR", []string{"евро", "eur"}, []string{"€"}},
+	{"GEL", []string{"лари", "gel"}, []string{"₾"}},
+}
+
+func mentionedCurrency(text string) string {
+	lower := strings.ToLower(text)
+	words := strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) })
+	found := ""
+	for _, currency := range currencyWords {
+		hit := false
+		for _, symbol := range currency.symbols {
+			hit = hit || strings.Contains(lower, symbol)
+		}
+		for _, word := range words {
+			for _, prefix := range currency.prefixes {
+				if word == prefix || len([]rune(prefix)) >= 3 && strings.HasPrefix(word, prefix) && prefix != "лари" {
+					hit = true
+				}
+			}
+		}
+		if hit {
+			if found != "" {
+				return ""
+			}
+			found = currency.code
 		}
 	}
 	return found
