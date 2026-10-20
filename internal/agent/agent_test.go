@@ -314,3 +314,84 @@ func TestDuplicateToolResultAsksUser(t *testing.T) {
 		t.Fatalf("duplicate counted as saved: %v", names)
 	}
 }
+
+type agentInvestRepo struct{ holdings []domain.Holding }
+
+func (r *agentInvestRepo) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
+	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt}
+	r.holdings = append(r.holdings, h)
+	return h, nil
+}
+func (r *agentInvestRepo) ListHoldings(context.Context, *int64) ([]domain.Holding, error) {
+	return r.holdings, nil
+}
+func (r *agentInvestRepo) UpdateHolding(context.Context, int64, *int64, domain.UpdateHolding) (domain.Holding, error) {
+	return domain.Holding{}, domain.ErrHoldingNotFound
+}
+func (r *agentInvestRepo) DeleteHolding(context.Context, int64, *int64) (domain.Holding, error) {
+	return domain.Holding{}, domain.ErrHoldingNotFound
+}
+func (r *agentInvestRepo) StaleAssets(context.Context, time.Time) ([]domain.Asset, error) {
+	return nil, nil
+}
+func (r *agentInvestRepo) ListPrices(context.Context, []domain.Asset) ([]domain.AssetPrice, error) {
+	return nil, nil
+}
+func (r *agentInvestRepo) UpsertPrices(context.Context, []domain.AssetPrice) error { return nil }
+func (r *agentInvestRepo) CreateDeposit(context.Context, domain.CreateDeposit) (domain.Deposit, error) {
+	return domain.Deposit{}, nil
+}
+func (r *agentInvestRepo) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
+	return nil, nil
+}
+func (r *agentInvestRepo) DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error) {
+	return domain.Deposit{}, domain.ErrDepositNotFound
+}
+func (r *agentInvestRepo) ListOpenings(context.Context, *int64) ([]domain.Opening, error) {
+	return []domain.Opening{{UserID: 1, StartedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}, nil
+}
+func (r *agentInvestRepo) SetOpening(_ context.Context, in domain.Opening) (domain.Opening, error) {
+	return in, nil
+}
+
+type usdQuotes struct{}
+
+func (usdQuotes) Fetch(_ context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
+	prices := map[string]domain.Price{"XAUT": 411500000000, "ETH": 238700000000, "SOL": 10421000000}
+	var out []domain.AssetPrice
+	for _, asset := range assets {
+		if prices[asset.Ticker] == 0 {
+			continue
+		}
+		out = append(out, domain.AssetPrice{Asset: asset, Currency: domain.USD, Price: prices[asset.Ticker], UpdatedAt: time.Now()})
+		out = append(out, domain.AssetPrice{Asset: asset, Currency: domain.RUB, Price: prices[asset.Ticker] * 82, UpdatedAt: time.Now()})
+	}
+	return out, nil
+}
+
+func TestAddHoldingRecordsAllItemsInOneCallInUSDByDefault(t *testing.T) {
+	repo := &agentInvestRepo{}
+	investments := service.NewInvestments(repo, usdQuotes{}, time.Hour, time.UTC)
+	a := New(&scriptedLLM{}, service.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(investments)
+	result := a.addHolding(context.Background(), 1, `{"items":[
+		{"asset_type":"crypto","ticker":"XAUT","current_value":959.35,"profit":-138.94,"purchase_date_unknown":true},
+		{"asset_type":"crypto","ticker":"ETH","current_value":575.10,"profit":13.68,"cost_currency":"USD","purchase_date_unknown":true},
+		{"asset_type":"crypto","ticker":"NOPE","current_value":10,"purchase_date_unknown":true},
+		{"asset_type":"crypto","ticker":"SOL","current_value":94.50,"profit":-108.34,"purchase_date_unknown":true}
+	]}`)
+	if len(repo.holdings) != 3 {
+		t.Fatalf("holdings = %+v, result = %s", repo.holdings, result)
+	}
+	xaut := repo.holdings[0]
+	if xaut.CostCurrency != domain.USD || xaut.Cost != 109829 || xaut.Quantity != 23313487 || !xaut.BoughtAt.Equal(time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("XAUT = %+v; want 0.23313487 XAUT bought for $1098.29 before start", xaut)
+	}
+	done := completedWrites([]llm.ToolCall{{Function: llm.Function{Name: "add_holding"}}}, []llm.Message{{Content: result}})
+	if len(done) != 3 || !strings.Contains(done[2], "SOL") {
+		t.Fatalf("done = %v", done)
+	}
+	_, failures := toolTrace([]llm.ToolCall{{Function: llm.Function{Name: "add_holding"}}}, []llm.Message{{Content: result}})
+	if len(failures) != 1 || !strings.Contains(failures[0][1], "NOPE") {
+		t.Fatalf("failures = %v", failures)
+	}
+}

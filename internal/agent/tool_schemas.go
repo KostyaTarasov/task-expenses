@@ -10,6 +10,7 @@ type jsonSchema struct {
 	Description          string                `json:"description,omitempty"`
 	Enum                 []string              `json:"enum,omitempty"`
 	Properties           map[string]jsonSchema `json:"properties,omitempty"`
+	Items                *jsonSchema           `json:"items,omitempty"`
 	Required             []string              `json:"required,omitempty"`
 	AdditionalProperties *bool                 `json:"additionalProperties,omitempty"`
 }

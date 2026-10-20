@@ -75,6 +75,9 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 	}
 	if in.CostCurrency == "" {
 		in.CostCurrency = domain.RUB
+		if in.AssetType == domain.CryptoAsset {
+			in.CostCurrency = domain.USD
+		}
 	}
 	if !in.CostCurrency.Valid() {
 		return domain.Holding{}, fmt.Errorf("%w: валюта покупки должна быть RUB или USD", domain.ErrValidation)

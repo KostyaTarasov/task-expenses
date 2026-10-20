@@ -150,12 +150,23 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 		if decoder.Decode(&result) != nil || result["error"] != nil {
 			continue
 		}
-		for _, key := range []string{"expense", "income", "holding", "deposit"} {
-			if nested, ok := result[key].(map[string]any); ok {
-				result = nested
+		records := []map[string]any{result}
+		if items, ok := result["items"].([]any); ok {
+			records = records[:0]
+			for _, item := range items {
+				if record, ok := item.(map[string]any); ok && record["error"] == nil {
+					records = append(records, record)
+				}
 			}
 		}
-		done = append(done, describeWrite(action, result))
+		for _, record := range records {
+			for _, key := range []string{"expense", "income", "holding", "deposit"} {
+				if nested, ok := record[key].(map[string]any); ok {
+					record = nested
+				}
+			}
+			done = append(done, describeWrite(action, record))
+		}
 	}
 	return done
 }
@@ -208,9 +219,20 @@ func toolTrace(calls []llm.ToolCall, results []llm.Message) ([]string, [][2]stri
 		names = append(names, call.Function.Name)
 		var result struct {
 			Error string `json:"error"`
+			Items []struct {
+				Error string `json:"error"`
+			} `json:"items"`
 		}
-		if json.Unmarshal([]byte(results[i].Content), &result) == nil && result.Error != "" {
+		if json.Unmarshal([]byte(results[i].Content), &result) != nil {
+			continue
+		}
+		if result.Error != "" {
 			failures = append(failures, [2]string{call.Function.Name, result.Error})
+		}
+		for _, item := range result.Items {
+			if item.Error != "" {
+				failures = append(failures, [2]string{call.Function.Name, item.Error})
+			}
 		}
 	}
 	return names, failures
