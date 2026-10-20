@@ -12,7 +12,7 @@ import (
 )
 
 const investmentsPrompt = `
-	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта (если точная дата неизвестна, возьми примерную); такие вклады и активы считаются уже имевшимися. Если дата неполная (названы только год или месяц), уточни день; только если пользователь ответит, что не помнит, возьми первое число и прямо скажи, что дата записана примерно.`
+	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта; если пользователь не помнит дату покупки, не выдумывай её — передай purchase_date_unknown=true. Такие вклады и активы считаются уже имевшимися. Если пользователь называет текущую стоимость актива вместо количества («эфир сейчас на 575 долларов, в плюсе на 13,68»), передай current_value=575, cost_currency=USD и profit=13.68 (убыток со знаком минус); количество и сумма покупки посчитаются сами, ничего не вычисляй сам. Несколько активов записывай отдельными вызовами, по одному на актив. Если дата неполная (названы только год или месяц), уточни день; только если пользователь ответит, что не помнит, возьми первое число и прямо скажи, что дата записана примерно.`
 
 // Инвестиционные инструменты отправляются модели только для сообщений про инвестиции:
 // так обычное «кофе 300» не тратит лишние токены и не путает слабую модель.
@@ -83,14 +83,17 @@ func investmentTools() []llm.Tool {
 	payouts := []string{string(domain.PayoutMonthly), string(domain.PayoutQuarterly), string(domain.PayoutYearly), string(domain.PayoutAtEnd)}
 	return []llm.Tool{
 		function("add_holding", "Записать покупку криптовалюты или акции", objectSchema(map[string]jsonSchema{
-			"asset_type":        {Type: "string", Enum: assetTypes},
-			"ticker":            {Type: "string", Description: "Тикер латиницей: ETH, BTC, SBER, LKOH"},
-			"cost":              {Type: "number", Description: "Сколько заплачено всего в валюте cost_currency; если неизвестно — не указывай, возьмём текущую рыночную стоимость"},
-			"cost_currency":     {Type: "string", Enum: currencies, Description: "Валюта оплаты, по умолчанию RUB; доллары не переводи в рубли сам"},
-			"quantity":          {Type: "number", Description: "Количество монет или акций, если известно"},
-			"bought_at":         {Type: "string", Description: "YYYY-MM-DD"},
-			"comment":           {Type: "string"},
-			"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
+			"asset_type":            {Type: "string", Enum: assetTypes},
+			"ticker":                {Type: "string", Description: "Тикер латиницей: ETH, BTC, SBER, LKOH"},
+			"cost":                  {Type: "number", Description: "Сколько заплачено всего в валюте cost_currency; если неизвестно — не указывай, возьмём текущую рыночную стоимость"},
+			"cost_currency":         {Type: "string", Enum: currencies, Description: "Валюта оплаты, по умолчанию RUB; доллары не переводи в рубли сам"},
+			"quantity":              {Type: "number", Description: "Количество монет или акций, если известно"},
+			"current_value":         {Type: "number", Description: "Сколько актив стоит сейчас в валюте cost_currency, если пользователь назвал текущий баланс вместо количества"},
+			"profit":                {Type: "number", Description: "Прибыль сейчас в валюте cost_currency, убыток со знаком минус; передавай вместе с current_value"},
+			"purchase_date_unknown": {Type: "boolean", Description: "true, если пользователь не помнит дату покупки; тогда bought_at не передавай"},
+			"bought_at":             {Type: "string", Description: "YYYY-MM-DD"},
+			"comment":               {Type: "string"},
+			"confirm_duplicate":     {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 		}, "asset_type", "ticker")),
 		function("get_portfolio", "Портфель текущего пользователя с актуальными ценами, стоимостью и прибылью; lots содержат id покупок", objectSchema(map[string]jsonSchema{})),
 		function("get_net_worth", "Весь капитал текущего пользователя на сегодня: свободные деньги (доходы минус расходы минус вложения), крипта и акции по текущим ценам, вклады с процентами", objectSchema(map[string]jsonSchema{})),
@@ -211,14 +214,17 @@ func (a *Agent) executeInvestment(ctx context.Context, userID int64, call llm.To
 }
 
 type addHoldingArgs struct {
-	ConfirmDuplicate bool             `json:"confirm_duplicate"`
-	AssetType        domain.AssetType `json:"asset_type"`
-	Ticker           string           `json:"ticker"`
-	Cost             json.RawMessage  `json:"cost"`
-	CostCurrency     domain.Currency  `json:"cost_currency"`
-	Quantity         json.RawMessage  `json:"quantity"`
-	BoughtAt         *string          `json:"bought_at"`
-	Comment          string           `json:"comment"`
+	CurrentValue        json.RawMessage  `json:"current_value"`
+	Profit              json.RawMessage  `json:"profit"`
+	PurchaseDateUnknown bool             `json:"purchase_date_unknown"`
+	ConfirmDuplicate    bool             `json:"confirm_duplicate"`
+	AssetType           domain.AssetType `json:"asset_type"`
+	Ticker              string           `json:"ticker"`
+	Cost                json.RawMessage  `json:"cost"`
+	CostCurrency        domain.Currency  `json:"cost_currency"`
+	Quantity            json.RawMessage  `json:"quantity"`
+	BoughtAt            *string          `json:"bought_at"`
+	Comment             string           `json:"comment"`
 }
 
 func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string {
@@ -245,7 +251,18 @@ func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string
 	if err != nil {
 		return toolError(err)
 	}
-	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
+	var currentValue, profit domain.Money
+	if len(in.CurrentValue) > 0 && string(in.CurrentValue) != "null" {
+		if currentValue, err = domain.ParseMoneyJSON(in.CurrentValue); err != nil {
+			return toolError(err)
+		}
+	}
+	if len(in.Profit) > 0 && string(in.Profit) != "null" {
+		if profit, err = domain.ParseSignedMoneyJSON(in.Profit); err != nil {
+			return toolError(err)
+		}
+	}
+	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, CurrentValue: currentValue, Profit: profit, DateUnknown: in.PurchaseDateUnknown})
 	if err != nil {
 		return writeError(err)
 	}

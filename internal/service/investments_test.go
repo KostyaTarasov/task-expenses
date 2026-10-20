@@ -17,7 +17,7 @@ type memoryInvestments struct {
 }
 
 func (r *memoryInvestments) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
-	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
+	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt, Comment: in.Comment, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
 	r.holdings = append(r.holdings, h)
 	return h, nil
 }
@@ -89,10 +89,14 @@ func (r *memoryInvestments) DeleteDeposit(context.Context, int64, *int64) (domai
 type fakeQuotes struct {
 	calls [][]domain.Asset
 	now   func() time.Time
+	fail  bool
 }
 
 func (f *fakeQuotes) Fetch(_ context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
 	f.calls = append(f.calls, assets)
+	if f.fail {
+		return nil, errors.New("HTTP 429")
+	}
 	table := map[string]map[domain.Currency]domain.Price{
 		"ETH":  {domain.USD: 200000000000, domain.RUB: 16000000000000},
 		"SBER": {domain.RUB: 30000000000},
@@ -360,5 +364,40 @@ func TestCreateHoldingAsksBeforeRepeatingWithinThreeMinutes(t *testing.T) {
 	*now = now.Add(4 * time.Minute)
 	if _, err := s.CreateHolding(context.Background(), in); err != nil {
 		t.Fatalf("repeat after window err = %v", err)
+	}
+}
+
+func TestCreateHoldingFromCurrentValueAndProfitWithUnknownDate(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}
+	h, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", CostCurrency: domain.USD, CurrentValue: 57510, Profit: 1368, DateUnknown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Quantity != 28755000 || h.Cost != 56142 || !h.BoughtAt.Equal(time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("holding = %+v; want 0.28755 ETH ($575.10 at $2000), cost $561.42, bought before start", h)
+	}
+	if got := repo.holdings[0].Comment; got != "дата покупки неизвестна, куплено до начала учёта" {
+		t.Fatalf("comment = %q", got)
+	}
+	loss, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", CostCurrency: domain.USD, CurrentValue: 95935, Profit: -13894, DateUnknown: true, AllowDuplicate: true})
+	if err != nil || loss.Cost != 109829 {
+		t.Fatalf("loss holding = %+v, err = %v; want cost $1098.29", loss, err)
+	}
+}
+
+func TestCurrentPriceFallsBackToStoredPriceWhenProviderFails(t *testing.T) {
+	s, repo, quotes, now := newTestInvestments()
+	asset := domain.Asset{Type: domain.CryptoAsset, Ticker: "ETH"}
+	if err := repo.UpsertPrices(context.Background(), []domain.AssetPrice{{Asset: asset, Currency: domain.USD, Price: 190000000000, UpdatedAt: now.Add(-3 * time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	quotes.fail = true
+	price, err := s.currentPrice(context.Background(), asset, domain.USD)
+	if err != nil || price != 190000000000 {
+		t.Fatalf("price = %d, err = %v; want stored price", price, err)
+	}
+	if _, err := s.currentPrice(context.Background(), domain.Asset{Type: domain.CryptoAsset, Ticker: "SOL"}, domain.USD); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown asset without provider err = %v", err)
 	}
 }

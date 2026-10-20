@@ -98,3 +98,12 @@ func TestParseMoneyOrZeroJSON(t *testing.T) {
 		t.Fatal("negative accepted")
 	}
 }
+
+func TestParseSignedMoneyJSON(t *testing.T) {
+	for raw, want := range map[string]Money{`-138.94`: -13894, `13.68`: 1368, `"+12,20"`: 1220, `"−108.34"`: -10834, `0`: 0} {
+		got, err := ParseSignedMoneyJSON([]byte(raw))
+		if err != nil || got != want {
+			t.Fatalf("ParseSignedMoneyJSON(%s) = %v, %v; want %v", raw, got, err, want)
+		}
+	}
+}

@@ -42,6 +42,7 @@ type Investments struct {
 	location *time.Location
 
 	refreshMu   sync.Mutex
+	fetchMu     sync.Mutex
 	lastAttempt time.Time
 	rates       *rateCache
 }
@@ -81,11 +82,23 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 	if in.AssetType == domain.StockAsset && in.CostCurrency != domain.RUB {
 		return domain.Holding{}, fmt.Errorf("%w: акции Мосбиржи покупаются в рублях", domain.ErrValidation)
 	}
-	if in.Cost < 0 || in.Quantity < 0 {
+	if in.Cost < 0 || in.Quantity < 0 || in.CurrentValue < 0 {
 		return domain.Holding{}, fmt.Errorf("%w: сумма и количество должны быть больше нуля", domain.ErrValidation)
 	}
-	if in.Cost == 0 && in.Quantity == 0 {
-		return domain.Holding{}, fmt.Errorf("%w: укажите сумму покупки или количество", domain.ErrValidation)
+	if in.Cost == 0 && in.Quantity == 0 && in.CurrentValue == 0 {
+		return domain.Holding{}, fmt.Errorf("%w: укажите сумму покупки, количество или текущую стоимость", domain.ErrValidation)
+	}
+	if in.DateUnknown {
+		start := s.today()
+		openings, err := s.repo.ListOpenings(ctx, &in.UserID)
+		if err != nil {
+			return domain.Holding{}, err
+		}
+		if len(openings) > 0 && !openings[0].StartedAt.IsZero() {
+			start = openings[0].StartedAt
+		}
+		in.BoughtAt = start.AddDate(0, 0, -1)
+		in.Comment = withNote(in.Comment, "дата покупки неизвестна, куплено до начала учёта")
 	}
 	if in.BoughtAt.IsZero() {
 		in.BoughtAt = s.today()
@@ -100,6 +113,17 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 	price, err := s.currentPrice(ctx, domain.Asset{Type: in.AssetType, Ticker: in.Ticker}, in.CostCurrency)
 	if err != nil {
 		return domain.Holding{}, err
+	}
+	if in.CurrentValue > 0 {
+		if in.Quantity == 0 {
+			in.Quantity = domain.QuantityFor(in.CurrentValue, price)
+		}
+		if in.Cost == 0 {
+			in.Cost = in.CurrentValue - in.Profit
+			if !in.Cost.Valid() {
+				return domain.Holding{}, fmt.Errorf("%w: прибыль не может быть больше текущей стоимости", domain.ErrValidation)
+			}
+		}
 	}
 	if in.Cost == 0 {
 		in.Cost = domain.Value(in.Quantity, price)
@@ -132,18 +156,31 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 }
 
 // currentPrice проверяет, что тикер существует, и заодно кладёт его цену в общий кэш.
-func (s *Investments) currentPrice(ctx context.Context, asset domain.Asset, currency domain.Currency) (domain.Price, error) {
+func (s *Investments) cachedPrice(ctx context.Context, asset domain.Asset, currency domain.Currency) (domain.Price, bool, bool, error) {
 	cached, err := s.repo.ListPrices(ctx, []domain.Asset{asset})
 	if err != nil {
-		return 0, err
+		return 0, false, false, err
 	}
 	for _, price := range cached {
-		if price.Currency == currency && s.now().Sub(price.UpdatedAt) < s.priceTTL {
-			return price.Price, nil
+		if price.Currency == currency {
+			return price.Price, s.now().Sub(price.UpdatedAt) < s.priceTTL, true, nil
 		}
+	}
+	return 0, false, false, nil
+}
+
+func (s *Investments) currentPrice(ctx context.Context, asset domain.Asset, currency domain.Currency) (domain.Price, error) {
+	if price, fresh, _, err := s.cachedPrice(ctx, asset, currency); err != nil || fresh {
+		return price, err
 	}
 	if s.quotes == nil {
 		return 0, fmt.Errorf("%w: котировки недоступны", domain.ErrValidation)
+	}
+	s.fetchMu.Lock()
+	defer s.fetchMu.Unlock()
+	stale, fresh, found, err := s.cachedPrice(ctx, asset, currency)
+	if err != nil || fresh {
+		return stale, err
 	}
 	fetched, fetchErr := s.quotes.Fetch(ctx, []domain.Asset{asset})
 	if len(fetched) > 0 {
@@ -157,6 +194,9 @@ func (s *Investments) currentPrice(ctx context.Context, asset domain.Asset, curr
 		}
 	}
 	if fetchErr != nil {
+		if found {
+			return stale, nil
+		}
 		return 0, fmt.Errorf("%w: не удалось получить котировку %s, попробуйте позже", domain.ErrValidation, asset.Ticker)
 	}
 	where := "на CoinGecko"

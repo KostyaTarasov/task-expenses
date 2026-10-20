@@ -62,6 +62,24 @@ func ParseQuantityJSON(raw json.RawMessage) (Quantity, error) {
 }
 
 // ParseRateJSON переводит годовую ставку в процентах (16.5) в базисные пункты (1650).
+func ParseSignedMoneyJSON(raw json.RawMessage) (Money, error) {
+	s := strings.TrimSpace(strings.Trim(strings.TrimSpace(string(raw)), "\""))
+	sign := Money(1)
+	if strings.HasPrefix(s, "-") || strings.HasPrefix(s, "−") {
+		sign = -1
+		s = strings.TrimLeft(s, "-−")
+	}
+	s = strings.TrimPrefix(s, "+")
+	if strings.Trim(s, "0., ") == "" {
+		return 0, nil
+	}
+	value, err := ParseMoney(s)
+	if err != nil {
+		return 0, err
+	}
+	return sign * value, nil
+}
+
 func ParseRateJSON(raw json.RawMessage) (int, error) {
 	value, err := ParseDecimal(strings.TrimSuffix(strings.Trim(strings.TrimSpace(string(raw)), "\""), "%"))
 	if err != nil || value <= 0 || value/1_000_000 > 100000 {
@@ -173,6 +191,9 @@ type CreateHolding struct {
 	BoughtAt       time.Time
 	Comment        string
 	AllowDuplicate bool
+	CurrentValue   Money
+	Profit         Money
+	DateUnknown    bool
 }
 
 type UpdateHolding struct {
