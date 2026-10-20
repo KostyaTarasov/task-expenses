@@ -13,7 +13,7 @@ import (
 )
 
 const investmentsPrompt = `
-	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта; если пользователь не помнит дату покупки, не выдумывай её — передай purchase_date_unknown=true. Такие вклады и активы считаются уже имевшимися. Если пользователь называет текущую стоимость актива вместо количества («эфир сейчас на 575 долларов, в плюсе на 13,68»), передай current_value=575, cost_currency=USD и profit=13.68 (убыток со знаком минус); количество и сумма покупки посчитаются сами, ничего не вычисляй сам. Если названо количество и прибыль или убыток («0,0031 BTC, в минусе на 11,34 доллара»), передай quantity и profit=-11.34 с cost_currency=USD. Все покупки из одного сообщения передавай одним вызовом add_holding списком items; для крипты указывай cost_currency=USD, если пользователь называет суммы в долларах. Если дата неполная (названы только год или месяц), уточни день; только если пользователь ответит, что не помнит, возьми первое число и прямо скажи, что дата записана примерно.`
+	Инвестиции: крипта (asset_type=crypto, тикеры BTC, ETH, TON, USDT…) и акции Мосбиржи (asset_type=stock, тикеры SBER, LKOH, GAZP, YDEX…). Тикер всегда латиницей. Покупку записывай через add_holding: «купил эфира на 580 долларов» — ticker=ETH, cost=580, cost_currency=USD (валюту сам не конвертируй); если количество не названо и покупка сегодня, не передавай quantity — оно посчитается по текущему курсу. «У меня 2.08 ETH» без цены покупки — передай quantity без cost, стоимость возьмётся по рынку; не требуй цену. Если названа одна общая сумма за несколько активов, не дели её сам — запиши активы без cost. Покупка крипты, акций или открытие вклада никогда не записываются расходом через add_expense, даже если пользователь так просит: это вложение, оно учитывается в капитале. Продажу части оформляй update_holding с новым количеством, полную продажу — delete_holding. Текущие цены, стоимость и прибыль бери только из get_portfolio. Вклады: add_deposit (rate — годовая ставка в процентах, payout — monthly/quarterly/yearly/end), list_deposits показывает накопленные проценты и дату следующей выплаты. Для вклада спроси дату открытия, если её не назвали: от неё зависят проценты и дата окончания; сегодняшнюю дату не подставляй. Вклад, открытый до начала учёта, отмечай before_start=true; если пользователь не помнит дату открытия — opened_date_unknown=true. Банк, дату, ставку или срок существующего вклада меняй через update_deposit (id бери из list_deposits), не удаляя вклад. «Открыл вклад», «положил на вклад», «завёл накопительный счёт» — это всегда add_deposit, а не доход и не расход; если не названа ставка, спроси её. Выплаченные проценты по вкладам учитываются автоматически — не записывай их доходом. Покупка крипты или акций — это add_holding, а не расход. На вопросы «сколько у меня всего», «мой капитал» отвечай через get_net_worth. Вложения в акции, крипту и вклады не являются расходами: в бюджете (get_balance) они показаны отдельно как вложено. Накопления, которые были до начала учёта, не записывай доходом: деньги на картах и наличные — set_opening_balance, а уже открытые вклады и купленные раньше активы — add_deposit и add_holding с их настоящей датой до начала учёта; если пользователь не помнит дату покупки, не выдумывай её — передай purchase_date_unknown=true. Такие вклады и активы считаются уже имевшимися. Если пользователь называет текущую стоимость актива вместо количества («эфир сейчас на 575 долларов, в плюсе на 13,68»), передай current_value=575, cost_currency=USD и profit=13.68 (убыток со знаком минус); количество и сумма покупки посчитаются сами, ничего не вычисляй сам. Если названо количество и прибыль или убыток («0,0031 BTC, в минусе на 11,34 доллара»), передай quantity и profit=-11.34 с cost_currency=USD. Все покупки из одного сообщения передавай одним вызовом add_holding списком items; для крипты указывай cost_currency=USD, если пользователь называет суммы в долларах. Если дата неполная (названы только год или месяц), уточни день; только если пользователь ответит, что не помнит, возьми первое число и прямо скажи, что дата записана примерно.`
 
 // Инвестиционные инструменты отправляются модели только для сообщений про инвестиции:
 // так обычное «кофе 300» не тратит лишние токены и не путает слабую модель.
@@ -23,7 +23,7 @@ var investmentStems = []string{
 	// Бренды вроде Сбера, Яндекса, МТС, Магнита и Лукойла сюда не входят: это частые обычные траты.
 	// «купил 10 акций Сбера» распознаётся по слову «акци», а тикер SBER — по списку ниже.
 	"новатэк", "норникел",
-	"вклад", "депозит", "накопительн", "ставк", "процент", "капитал", "всего денег", "сколько у меня всего", "состояни",
+	"вклад", "депозит", "банк", "накопительн", "ставк", "процент", "капитал", "всего денег", "сколько у меня всего", "состояни",
 	"начальн", "стартов", "накоплен", "накопил", "на руках", "до начала", "актив", "финансов",
 }
 
@@ -118,17 +118,31 @@ func investmentTools() []llm.Tool {
 			"id": {Type: "integer"},
 		}, "id")),
 		function("add_deposit", "Открыть вклад", objectSchema(map[string]jsonSchema{
-			"amount":            {Type: "number", Description: "Сумма вклада в рублях"},
-			"rate":              {Type: "number", Description: "Годовая ставка в процентах, например 16.5"},
-			"payout":            {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
-			"capitalization":    {Type: "boolean", Description: "Проценты прибавляются к вкладу"},
-			"term_months":       {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
-			"opened_at":         {Type: "string", Description: "YYYY-MM-DD"},
-			"bank":              {Type: "string"},
-			"comment":           {Type: "string"},
-			"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
+			"amount":              {Type: "number", Description: "Сумма вклада в рублях"},
+			"rate":                {Type: "number", Description: "Годовая ставка в процентах, например 16.5"},
+			"payout":              {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
+			"capitalization":      {Type: "boolean", Description: "Проценты прибавляются к вкладу"},
+			"term_months":         {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
+			"opened_at":           {Type: "string", Description: "Дата открытия YYYY-MM-DD; не подставляй сегодняшнюю, если пользователь её не назвал"},
+			"bank":                {Type: "string", Description: "Название банка"},
+			"before_start":        {Type: "boolean", Description: "true, если вклад был открыт до начала учёта"},
+			"opened_date_unknown": {Type: "boolean", Description: "true, если пользователь не помнит дату открытия"},
+			"comment":             {Type: "string"},
+			"confirm_duplicate":   {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 		}, "amount", "rate")),
-		function("list_deposits", "Вклады текущего пользователя с начисленными процентами", objectSchema(map[string]jsonSchema{})),
+		function("list_deposits", "Вклады текущего пользователя с начисленными процентами; id нужен для изменения", objectSchema(map[string]jsonSchema{})),
+		function("update_deposit", "Изменить вклад текущего пользователя: банк, сумму, ставку, дату открытия, срок, выплаты, отметку «был до начала учёта»", objectSchema(map[string]jsonSchema{
+			"id":             {Type: "integer"},
+			"bank":           {Type: "string"},
+			"amount":         {Type: "number", Description: "Сумма вклада в рублях"},
+			"rate":           {Type: "number", Description: "Годовая ставка в процентах"},
+			"opened_at":      {Type: "string", Description: "YYYY-MM-DD"},
+			"term_months":    {Type: "integer"},
+			"payout":         {Type: "string", Enum: payouts},
+			"capitalization": {Type: "boolean"},
+			"before_start":   {Type: "boolean", Description: "true, если вклад был открыт до начала учёта"},
+			"comment":        {Type: "string"},
+		}, "id")),
 		function("delete_deposit", "Удалить (закрыть) вклад текущего пользователя", objectSchema(map[string]jsonSchema{
 			"id": {Type: "integer"},
 		}, "id")),
@@ -203,6 +217,8 @@ func (a *Agent) executeInvestment(ctx context.Context, userID int64, call llm.To
 			return toolError(err), true
 		}
 		return encoded(map[string]any{"items": deposits}), true
+	case "update_deposit":
+		return a.updateDeposit(ctx, userID, raw), true
 	case "delete_deposit":
 		var in struct {
 			ID int64 `json:"id"`
@@ -338,15 +354,17 @@ func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) str
 }
 
 type addDepositArgs struct {
-	ConfirmDuplicate bool            `json:"confirm_duplicate"`
-	Amount           json.RawMessage `json:"amount"`
-	Rate             json.RawMessage `json:"rate"`
-	Payout           domain.Payout   `json:"payout"`
-	Capitalization   bool            `json:"capitalization"`
-	TermMonths       *int            `json:"term_months"`
-	OpenedAt         *string         `json:"opened_at"`
-	Bank             string          `json:"bank"`
-	Comment          string          `json:"comment"`
+	BeforeStart       bool            `json:"before_start"`
+	OpenedDateUnknown bool            `json:"opened_date_unknown"`
+	ConfirmDuplicate  bool            `json:"confirm_duplicate"`
+	Amount            json.RawMessage `json:"amount"`
+	Rate              json.RawMessage `json:"rate"`
+	Payout            domain.Payout   `json:"payout"`
+	Capitalization    bool            `json:"capitalization"`
+	TermMonths        *int            `json:"term_months"`
+	OpenedAt          *string         `json:"opened_at"`
+	Bank              string          `json:"bank"`
+	Comment           string          `json:"comment"`
 }
 
 func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string {
@@ -369,9 +387,56 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	if in.TermMonths != nil && *in.TermMonths == 0 {
 		in.TermMonths = nil
 	}
-	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
+	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown})
 	if err != nil {
 		return writeError(err)
+	}
+	return encoded(deposit)
+}
+
+type updateDepositArgs struct {
+	ID             int64           `json:"id"`
+	Bank           *string         `json:"bank"`
+	Amount         json.RawMessage `json:"amount"`
+	Rate           json.RawMessage `json:"rate"`
+	OpenedAt       *string         `json:"opened_at"`
+	TermMonths     *int            `json:"term_months"`
+	Payout         *domain.Payout  `json:"payout"`
+	Capitalization *bool           `json:"capitalization"`
+	BeforeStart    *bool           `json:"before_start"`
+	Comment        *string         `json:"comment"`
+}
+
+func (a *Agent) updateDeposit(ctx context.Context, userID int64, raw string) string {
+	var in updateDepositArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	update := domain.UpdateDeposit{Bank: in.Bank, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, PreStart: in.BeforeStart, Comment: in.Comment}
+	if len(in.Amount) > 0 && string(in.Amount) != "null" {
+		amount, err := domain.ParseMoneyJSON(in.Amount)
+		if err != nil {
+			return toolError(err)
+		}
+		update.Principal = &amount
+	}
+	if len(in.Rate) > 0 && string(in.Rate) != "null" {
+		rate, err := domain.ParseRateJSON(in.Rate)
+		if err != nil {
+			return toolError(err)
+		}
+		update.RateBP = &rate
+	}
+	if in.OpenedAt != nil {
+		date, err := parseToolDate(in.OpenedAt, a.expenses)
+		if err != nil {
+			return toolError(err)
+		}
+		update.OpenedAt = &date
+	}
+	deposit, err := a.investments.UpdateDeposit(ctx, in.ID, &userID, update)
+	if err != nil {
+		return toolError(err)
 	}
 	return encoded(deposit)
 }

@@ -17,7 +17,7 @@ type memoryInvestments struct {
 }
 
 func (r *memoryInvestments) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
-	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt, Comment: in.Comment, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
+	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt, PreStart: in.PreStart, Comment: in.Comment, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
 	r.holdings = append(r.holdings, h)
 	return h, nil
 }
@@ -69,8 +69,8 @@ func (r *memoryInvestments) UpsertPrices(_ context.Context, prices []domain.Asse
 	}
 	return nil
 }
-func (r *memoryInvestments) CreateDeposit(context.Context, domain.CreateDeposit) (domain.Deposit, error) {
-	return domain.Deposit{}, nil
+func (r *memoryInvestments) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
+	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, RateBP: in.RateBP, OpenedAt: in.OpenedAt, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment}, nil
 }
 func (r *memoryInvestments) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
 	return r.deposits, nil
@@ -81,6 +81,23 @@ func (r *memoryInvestments) ListOpenings(context.Context, *int64) ([]domain.Open
 func (r *memoryInvestments) SetOpening(_ context.Context, in domain.Opening) (domain.Opening, error) {
 	r.openings = []domain.Opening{in}
 	return in, nil
+}
+func (r *memoryInvestments) UpdateDeposit(_ context.Context, id int64, _ *int64, in domain.UpdateDeposit) (domain.Deposit, error) {
+	for i := range r.deposits {
+		if r.deposits[i].ID == id {
+			if in.Bank != nil {
+				r.deposits[i].Bank = *in.Bank
+			}
+			if in.PreStart != nil {
+				r.deposits[i].PreStart = *in.PreStart
+			}
+			if in.OpenedAt != nil {
+				r.deposits[i].OpenedAt = *in.OpenedAt
+			}
+			return r.deposits[i], nil
+		}
+	}
+	return domain.Deposit{}, domain.ErrDepositNotFound
 }
 func (r *memoryInvestments) DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error) {
 	return domain.Deposit{}, domain.ErrDepositNotFound
@@ -427,5 +444,49 @@ func TestSetOpeningConvertsCurrencyAndKeepsStartDate(t *testing.T) {
 	}
 	if opening.Cash != 673849 || !opening.StartedAt.Equal(start) {
 		t.Fatalf("opening = %+v; want 211.32 GEL × 31.8876 = 6738.49 ₽ and the old start date", opening)
+	}
+}
+
+func TestPreStartFlagKeepsOldAssetsOutOfInvestments(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	start := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: start}}
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD, BoughtAt: start, PreStart: true}}
+	repo.deposits = []domain.Deposit{
+		{ID: 1, UserID: 1, Principal: 46000000, RateBP: 1400, OpenedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly, PreStart: true},
+		{ID: 2, UserID: 1, Principal: 10000000, RateBP: 1400, OpenedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly},
+	}
+	user := int64(1)
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worth.InvestedInAssets != 0 || worth.InvestedInDeposits != 10000000 {
+		t.Fatalf("worth = %+v; want only the unflagged new deposit counted as invested", worth)
+	}
+	from, to := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+	budget, err := s.Budget(context.Background(), &user, &from, &to, domain.Summary{})
+	if err != nil || budget.InvestedInAssets != 0 || budget.InvestedInDeposits != 10000000 {
+		t.Fatalf("budget = %+v, err = %v", budget, err)
+	}
+}
+
+func TestDepositWithUnknownOpenDateIsPreStartAndCanBeUpdated(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	view, err := s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Principal: 22000000, RateBP: 1400, OpenedUnknown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Comment != "дата открытия неизвестна, проценты считаются с даты записи" {
+		t.Fatalf("deposit = %+v", view.Deposit)
+	}
+	repo.deposits = []domain.Deposit{{ID: 7, UserID: 1, Principal: 22000000, RateBP: 1400, OpenedAt: time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly}}
+	bank, pre := "  Bank of Georgia ", true
+	updated, err := s.UpdateDeposit(context.Background(), 7, nil, domain.UpdateDeposit{Bank: &bank, PreStart: &pre})
+	if err != nil || updated.Bank != "Bank of Georgia" || !updated.PreStart {
+		t.Fatalf("updated = %+v, err = %v", updated.Deposit, err)
+	}
+	if _, err := s.UpdateDeposit(context.Background(), 7, nil, domain.UpdateDeposit{}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("empty update err = %v", err)
 	}
 }

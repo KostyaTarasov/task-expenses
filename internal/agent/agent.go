@@ -134,6 +134,7 @@ var writeTools = map[string]string{
 	"delete_holding":      "удалена покупка",
 	"add_deposit":         "открыт вклад",
 	"delete_deposit":      "удалён вклад",
+	"update_deposit":      "изменён вклад",
 	"set_opening_balance": "записаны стартовые накопления",
 }
 

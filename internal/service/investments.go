@@ -24,6 +24,7 @@ type InvestmentRepository interface {
 	CreateDeposit(context.Context, domain.CreateDeposit) (domain.Deposit, error)
 	ListDeposits(context.Context, *int64) ([]domain.Deposit, error)
 	DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error)
+	UpdateDeposit(context.Context, int64, *int64, domain.UpdateDeposit) (domain.Deposit, error)
 	ListOpenings(context.Context, *int64) ([]domain.Opening, error)
 	SetOpening(context.Context, domain.Opening) (domain.Opening, error)
 }
@@ -101,6 +102,7 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 			start = openings[0].StartedAt
 		}
 		in.BoughtAt = start.AddDate(0, 0, -1)
+		in.PreStart = true
 		in.Comment = withNote(in.Comment, "дата покупки неизвестна, куплено до начала учёта")
 	}
 	if in.BoughtAt.IsZero() {
@@ -396,6 +398,11 @@ func (s *Investments) CreateDeposit(ctx context.Context, in domain.CreateDeposit
 	if in.Payout == domain.PayoutAtEnd && in.TermMonths == nil {
 		return domain.DepositView{}, fmt.Errorf("%w: для выплаты в конце срока укажите срок в месяцах", domain.ErrValidation)
 	}
+	if in.OpenedUnknown {
+		in.OpenedAt = s.today()
+		in.PreStart = true
+		in.Comment = withNote(in.Comment, "дата открытия неизвестна, проценты считаются с даты записи")
+	}
 	if in.OpenedAt.IsZero() {
 		in.OpenedAt = s.today()
 	}
@@ -438,6 +445,43 @@ func (s *Investments) ListDeposits(ctx context.Context, userID *int64) ([]domain
 	return views, nil
 }
 
+func (s *Investments) UpdateDeposit(ctx context.Context, id int64, userID *int64, in domain.UpdateDeposit) (domain.DepositView, error) {
+	if id <= 0 {
+		return domain.DepositView{}, fmt.Errorf("%w: некорректный ID вклада", domain.ErrValidation)
+	}
+	if in == (domain.UpdateDeposit{}) {
+		return domain.DepositView{}, fmt.Errorf("%w: нужно указать хотя бы одно поле для изменения", domain.ErrValidation)
+	}
+	if in.Principal != nil && !in.Principal.Valid() {
+		return domain.DepositView{}, fmt.Errorf("%w: сумма вклада должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.RateBP != nil && (*in.RateBP <= 0 || *in.RateBP > 100000) {
+		return domain.DepositView{}, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", domain.ErrValidation)
+	}
+	if in.Payout != nil && !in.Payout.Valid() {
+		return domain.DepositView{}, fmt.Errorf("%w: период выплат: monthly, quarterly, yearly или end", domain.ErrValidation)
+	}
+	if in.TermMonths != nil && (*in.TermMonths < 1 || *in.TermMonths > 120) {
+		return domain.DepositView{}, fmt.Errorf("%w: срок вклада должен быть от 1 до 120 месяцев", domain.ErrValidation)
+	}
+	if in.OpenedAt != nil {
+		if !validDate(*in.OpenedAt) {
+			return domain.DepositView{}, fmt.Errorf("%w: дата открытия должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+		}
+		date := dateOnly(*in.OpenedAt, s.location)
+		in.OpenedAt = &date
+	}
+	if in.Bank != nil {
+		bank := strings.TrimSpace(*in.Bank)
+		in.Bank = &bank
+	}
+	deposit, err := s.repo.UpdateDeposit(ctx, id, userID, in)
+	if err != nil {
+		return domain.DepositView{}, err
+	}
+	return domain.DepositView{Deposit: deposit, State: deposit.StateAt(s.today())}, nil
+}
+
 func (s *Investments) DeleteDeposit(ctx context.Context, id int64, userID *int64) (domain.Deposit, error) {
 	if id <= 0 {
 		return domain.Deposit{}, fmt.Errorf("%w: некорректный ID вклада", domain.ErrValidation)
@@ -470,7 +514,7 @@ func (s *Investments) NetWorth(ctx context.Context, userID *int64, summary domai
 		}
 		worth.AssetsValue += *position.ValueRUB
 		for _, lot := range position.Lots {
-			if openings[lot.UserID].Before(lot.BoughtAt) {
+			if openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt) {
 				continue
 			}
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
@@ -482,7 +526,7 @@ func (s *Investments) NetWorth(ctx context.Context, userID *int64, summary domai
 	for _, deposit := range deposits {
 		worth.DepositsValue += deposit.State.Balance + deposit.State.AccruedInterest
 		opening := openings[deposit.UserID]
-		if opening.Before(deposit.OpenedAt) {
+		if opening.Owned(deposit.PreStart, deposit.OpenedAt) {
 			// Вклад был до начала учёта: на карту с тех пор пришли только выплаты после старта.
 			worth.DepositPaidOut += deposit.State.PaidInterest - deposit.StateAt(minDate(opening.StartedAt, today)).PaidInterest
 			continue
@@ -620,7 +664,7 @@ func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.
 	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount}
 	for _, position := range portfolio.Positions {
 		for _, lot := range position.Lots {
-			if !inPeriod(lot.BoughtAt) || openings[lot.UserID].Before(lot.BoughtAt) {
+			if !inPeriod(lot.BoughtAt) || openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt) {
 				continue
 			}
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
@@ -636,14 +680,14 @@ func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.
 	}
 	for _, deposit := range deposits {
 		opening := openings[deposit.UserID]
-		if inPeriod(deposit.OpenedAt) && !opening.Before(deposit.OpenedAt) {
+		if inPeriod(deposit.OpenedAt) && !opening.Owned(deposit.PreStart, deposit.OpenedAt) {
 			budget.InvestedInDeposits += deposit.Principal
 		}
 		lower := deposit.OpenedAt.AddDate(0, 0, -1)
 		if from != nil {
 			lower = from.AddDate(0, 0, -1)
 		}
-		if opening.Before(deposit.OpenedAt) && lower.Format("2006-01-02") < opening.StartedAt.Format("2006-01-02") {
+		if opening.Owned(deposit.PreStart, deposit.OpenedAt) && lower.Format("2006-01-02") < opening.StartedAt.Format("2006-01-02") {
 			lower = opening.StartedAt
 		}
 		if lower.Format("2006-01-02") < upper.Format("2006-01-02") {

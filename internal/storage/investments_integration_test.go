@@ -31,9 +31,9 @@ func TestPostgresInvestmentsScopedByUser(t *testing.T) {
 		}
 	}
 	bought := time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)
-	h, err := p.CreateHolding(ctx, domain.CreateHolding{UserID: first, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 208579800, Cost: 400000, CostCurrency: domain.USD, BoughtAt: bought})
-	if err != nil {
-		t.Fatal(err)
+	h, err := p.CreateHolding(ctx, domain.CreateHolding{UserID: first, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 208579800, Cost: 400000, CostCurrency: domain.USD, BoughtAt: bought, PreStart: true})
+	if err != nil || !h.PreStart {
+		t.Fatalf("holding = %+v, err = %v", h, err)
 	}
 	if _, err := p.DeleteHolding(ctx, h.ID, &second); !errors.Is(err, domain.ErrHoldingNotFound) {
 		t.Fatalf("other user deleted holding: %v", err)
@@ -83,6 +83,14 @@ func TestPostgresInvestmentsScopedByUser(t *testing.T) {
 	}
 	if list, err := p.ListDeposits(ctx, &second); err != nil || len(list) != 0 {
 		t.Fatalf("second user deposits = %+v, err = %v", list, err)
+	}
+	bank, pre, rate := "Bank of Georgia", true, 1400
+	if _, err := p.UpdateDeposit(ctx, d.ID, &second, domain.UpdateDeposit{Bank: &bank}); !errors.Is(err, domain.ErrDepositNotFound) {
+		t.Fatalf("other user updated deposit: %v", err)
+	}
+	changed, err := p.UpdateDeposit(ctx, d.ID, &first, domain.UpdateDeposit{Bank: &bank, PreStart: &pre, RateBP: &rate})
+	if err != nil || changed.Bank != bank || !changed.PreStart || changed.RateBP != 1400 || changed.Principal != 30000000 {
+		t.Fatalf("changed = %+v, err = %v", changed, err)
 	}
 
 	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)

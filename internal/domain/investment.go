@@ -176,6 +176,7 @@ type Holding struct {
 	Cost         Money     `json:"cost"`
 	CostCurrency Currency  `json:"cost_currency"`
 	BoughtAt     time.Time `json:"bought_at"`
+	PreStart     bool      `json:"pre_start"`
 	Comment      string    `json:"comment"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
@@ -194,6 +195,7 @@ type CreateHolding struct {
 	CurrentValue   Money
 	Profit         Money
 	DateUnknown    bool
+	PreStart       bool
 }
 
 type UpdateHolding struct {
@@ -307,6 +309,7 @@ type Deposit struct {
 	TermMonths     *int      `json:"term_months"`
 	Payout         Payout    `json:"payout"`
 	Capitalization bool      `json:"capitalization"`
+	PreStart       bool      `json:"pre_start"`
 	Comment        string    `json:"comment"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -323,6 +326,24 @@ type CreateDeposit struct {
 	Capitalization bool
 	Comment        string
 	AllowDuplicate bool
+	PreStart       bool
+	OpenedUnknown  bool
+}
+
+type UpdateDeposit struct {
+	Bank           *string
+	Principal      *Money
+	RateBP         *int
+	OpenedAt       *time.Time
+	TermMonths     *int
+	Payout         *Payout
+	Capitalization *bool
+	PreStart       *bool
+	Comment        *string
+}
+
+func (o Opening) Owned(preStart bool, date time.Time) bool {
+	return preStart || o.Before(date)
 }
 
 // DepositState — расчётное состояние вклада на дату.

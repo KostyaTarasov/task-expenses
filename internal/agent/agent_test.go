@@ -344,6 +344,9 @@ func (r *agentInvestRepo) CreateDeposit(context.Context, domain.CreateDeposit) (
 func (r *agentInvestRepo) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
 	return nil, nil
 }
+func (r *agentInvestRepo) UpdateDeposit(context.Context, int64, *int64, domain.UpdateDeposit) (domain.Deposit, error) {
+	return domain.Deposit{}, domain.ErrDepositNotFound
+}
 func (r *agentInvestRepo) DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error) {
 	return domain.Deposit{}, domain.ErrDepositNotFound
 }
