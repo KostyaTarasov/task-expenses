@@ -41,19 +41,26 @@ func (m *memoryTokens) SaveToken(_ context.Context, hash string, userID int64, k
 }
 
 func (m *memoryTokens) ConsumeToken(ctx context.Context, hash, kind string) (int64, error) {
-	user, err := m.TokenUser(ctx, hash, kind)
+	user, _, err := m.TokenUser(ctx, hash, kind)
 	if err == nil {
 		delete(m.tokens, hash)
 	}
 	return user, err
 }
 
-func (m *memoryTokens) TokenUser(_ context.Context, hash, kind string) (int64, error) {
+func (m *memoryTokens) TokenUser(_ context.Context, hash, kind string) (int64, time.Time, error) {
 	token, ok := m.tokens[hash]
 	if !ok || token.kind != kind || time.Now().After(token.expires) {
-		return 0, domain.ErrUnauthorized
+		return 0, time.Time{}, domain.ErrUnauthorized
 	}
-	return token.user, nil
+	return token.user, token.expires, nil
+}
+
+func (m *memoryTokens) ExtendToken(_ context.Context, hash string, expires time.Time) error {
+	token := m.tokens[hash]
+	token.expires = expires
+	m.tokens[hash] = token
+	return nil
 }
 
 func (m *memoryTokens) DeleteToken(_ context.Context, hash string) error {
@@ -176,6 +183,38 @@ func TestLoginTokenWorksOnce(t *testing.T) {
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/login?token="+url.QueryEscape(token), nil))
 		if got := w.Header().Get("Location"); got != want {
 			t.Fatalf("attempt %d location %q; want %q", i+1, got, want)
+		}
+	}
+}
+
+func TestSessionSlidesForwardOncePerDay(t *testing.T) {
+	tokens := &memoryTokens{}
+	auth := service.NewAuth(tokens, nil)
+	handler := New(service.New(&repo{}, time.UTC), nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth)
+	cookie := loginAs(t, handler, auth, 3)
+	call := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := call(); len(w.Result().Cookies()) != 0 {
+		t.Fatal("fresh session was re-issued on every request")
+	}
+	for hash, token := range tokens.tokens {
+		if token.kind == "session" {
+			token.expires = time.Now().Add(10 * 24 * time.Hour)
+			tokens.tokens[hash] = token
+		}
+	}
+	w := call()
+	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].MaxAge != int((30*24*time.Hour).Seconds()) {
+		t.Fatalf("status %d cookies %v; want the session extended to 30 days", w.Code, w.Result().Cookies())
+	}
+	for _, token := range tokens.tokens {
+		if token.kind == "session" && time.Until(token.expires) < 29*24*time.Hour {
+			t.Fatalf("stored expiry not extended: %v", token.expires)
 		}
 	}
 }

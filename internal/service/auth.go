@@ -14,14 +14,16 @@ import (
 )
 
 const (
-	loginTokenTTL = 5 * time.Minute
-	sessionTTL    = 30 * 24 * time.Hour
+	loginTokenTTL         = 5 * time.Minute
+	sessionTTL            = 30 * 24 * time.Hour
+	sessionExtendInterval = 24 * time.Hour
 )
 
 type AuthRepository interface {
 	SaveToken(context.Context, string, int64, string, time.Time) error
 	ConsumeToken(context.Context, string, string) (int64, error)
-	TokenUser(context.Context, string, string) (int64, error)
+	TokenUser(context.Context, string, string) (int64, time.Time, error)
+	ExtendToken(context.Context, string, time.Time) error
 	DeleteToken(context.Context, string) error
 }
 
@@ -59,15 +61,23 @@ func (a *Auth) Login(ctx context.Context, token string) (string, domain.Viewer, 
 	return session, a.viewer(userID), nil
 }
 
-func (a *Auth) Session(ctx context.Context, token string) (domain.Viewer, error) {
+func (a *Auth) Session(ctx context.Context, token string) (domain.Viewer, bool, error) {
 	if strings.TrimSpace(token) == "" {
-		return domain.Viewer{}, domain.ErrUnauthorized
+		return domain.Viewer{}, false, domain.ErrUnauthorized
 	}
-	userID, err := a.repo.TokenUser(ctx, hashToken(token), "session")
+	hash := hashToken(token)
+	userID, expires, err := a.repo.TokenUser(ctx, hash, "session")
 	if err != nil {
-		return domain.Viewer{}, err
+		return domain.Viewer{}, false, err
 	}
-	return a.viewer(userID), nil
+	extended := false
+	if expires.Sub(a.now()) < sessionTTL-sessionExtendInterval {
+		if err := a.repo.ExtendToken(ctx, hash, a.now().Add(sessionTTL)); err != nil {
+			return domain.Viewer{}, false, err
+		}
+		extended = true
+	}
+	return a.viewer(userID), extended, nil
 }
 
 func (a *Auth) Logout(ctx context.Context, token string) error {

@@ -42,6 +42,11 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
+	a.setSessionCookie(w, r, session)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (a *API) setSessionCookie(w http.ResponseWriter, r *http.Request, session string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    session,
@@ -51,7 +56,6 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 		SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request) {

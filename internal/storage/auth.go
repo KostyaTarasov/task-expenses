@@ -26,13 +26,19 @@ func (p *Postgres) ConsumeToken(ctx context.Context, hash, kind string) (int64, 
 	return userID, err
 }
 
-func (p *Postgres) TokenUser(ctx context.Context, hash, kind string) (int64, error) {
+func (p *Postgres) TokenUser(ctx context.Context, hash, kind string) (int64, time.Time, error) {
 	var userID int64
-	err := p.pool.QueryRow(ctx, `SELECT user_id FROM auth_tokens WHERE token_hash=$1 AND kind=$2 AND expires_at > now()`, hash, kind).Scan(&userID)
+	var expires time.Time
+	err := p.pool.QueryRow(ctx, `SELECT user_id, expires_at FROM auth_tokens WHERE token_hash=$1 AND kind=$2 AND expires_at > now()`, hash, kind).Scan(&userID, &expires)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, domain.ErrUnauthorized
+		return 0, time.Time{}, domain.ErrUnauthorized
 	}
-	return userID, err
+	return userID, expires, err
+}
+
+func (p *Postgres) ExtendToken(ctx context.Context, hash string, expires time.Time) error {
+	_, err := p.pool.Exec(ctx, `UPDATE auth_tokens SET expires_at=$2 WHERE token_hash=$1 AND kind='session'`, hash, expires)
+	return err
 }
 
 func (p *Postgres) DeleteToken(ctx context.Context, hash string) error {

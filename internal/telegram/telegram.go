@@ -59,7 +59,10 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 	})
 	if err != nil {
 		h.logger.Warn("Telegram не принял кнопку со ссылкой, отправляю текстом", "error", err)
-		h.send(ctx, b, chatID, text+"\n"+link)
+		disabled := true
+		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text + "\n" + link, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}}); err != nil {
+			h.logger.Error("не удалось отправить ссылку для входа", "error", err)
+		}
 	}
 }
 

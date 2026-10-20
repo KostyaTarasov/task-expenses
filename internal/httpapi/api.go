@@ -569,7 +569,10 @@ func (a *API) middleware(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		start := time.Now()
 		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/login" {
-			viewer, err := a.auth.Session(r.Context(), sessionToken(r))
+			viewer, extended, err := a.auth.Session(r.Context(), sessionToken(r))
+			if err == nil && extended {
+				a.setSessionCookie(sw, r, sessionToken(r))
+			}
 			if err != nil {
 				a.error(sw, err)
 				a.logger.Info("HTTP-запрос", "method", r.Method, "path", r.URL.Path, "status", sw.status, "request_id", id, "duration", time.Since(start).String())

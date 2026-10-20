@@ -30,7 +30,7 @@ func TestPostgresAuthTokens(t *testing.T) {
 	if err := p.SaveToken(ctx, "login-hash", user, "login", time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.TokenUser(ctx, "login-hash", "session"); !errors.Is(err, domain.ErrUnauthorized) {
+	if _, _, err := p.TokenUser(ctx, "login-hash", "session"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("wrong kind accepted: %v", err)
 	}
 	if got, err := p.ConsumeToken(ctx, "login-hash", "login"); err != nil || got != user {
@@ -42,19 +42,26 @@ func TestPostgresAuthTokens(t *testing.T) {
 	if err := p.SaveToken(ctx, "expired-hash", user, "session", time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.TokenUser(ctx, "expired-hash", "session"); !errors.Is(err, domain.ErrUnauthorized) {
+	if _, _, err := p.TokenUser(ctx, "expired-hash", "session"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expired session accepted: %v", err)
 	}
 	if err := p.SaveToken(ctx, "session-hash", user, "session", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := p.TokenUser(ctx, "session-hash", "session"); err != nil || got != user {
+	if got, _, err := p.TokenUser(ctx, "session-hash", "session"); err != nil || got != user {
 		t.Fatalf("session = %d, %v", got, err)
+	}
+	later := time.Now().Add(60 * 24 * time.Hour).Truncate(time.Second)
+	if err := p.ExtendToken(ctx, "session-hash", later); err != nil {
+		t.Fatal(err)
+	}
+	if _, expires, err := p.TokenUser(ctx, "session-hash", "session"); err != nil || !expires.Equal(later) {
+		t.Fatalf("extended expires = %v, err = %v", expires, err)
 	}
 	if err := p.DeleteToken(ctx, "session-hash"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.TokenUser(ctx, "session-hash", "session"); !errors.Is(err, domain.ErrUnauthorized) {
+	if _, _, err := p.TokenUser(ctx, "session-hash", "session"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("deleted session accepted: %v", err)
 	}
 }

@@ -122,7 +122,7 @@ func TestRetryText(t *testing.T) {
 }
 
 func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
-	var markups, texts []string
+	var markups, texts, previews []string
 	reject := true
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
@@ -130,6 +130,7 @@ func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
 		}
 		markups = append(markups, r.FormValue("reply_markup"))
 		texts = append(texts, r.FormValue("text"))
+		previews = append(previews, r.FormValue("link_preview_options"))
 		w.Header().Set("Content-Type", "application/json")
 		if reject && r.FormValue("reply_markup") != "" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -149,6 +150,9 @@ func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
 	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link)
 	if len(texts) != 2 || !strings.Contains(markups[0], `"url":"`+link+`"`) || !strings.Contains(markups[0], "Открыть панель") || !strings.HasSuffix(texts[1], link) {
 		t.Fatalf("markups = %q, texts = %q; want button first, then text fallback", markups, texts)
+	}
+	if !strings.Contains(previews[1], `"is_disabled":true`) {
+		t.Fatalf("text fallback keeps link preview: %q", previews[1])
 	}
 
 	markups, texts, reject = nil, nil, false
