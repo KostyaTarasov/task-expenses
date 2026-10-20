@@ -46,7 +46,7 @@ func (h *Handler) panelLink(ctx context.Context, userID int64) (string, string) 
 		h.logger.Error("не удалось выдать ссылку для входа", "error", err, "user_id", userID)
 		return "Не удалось подготовить ссылку, попробуйте позже.", ""
 	}
-	return "Ссылка для входа в веб-панель действует 5 минут и только один раз.", h.panel + "/api/auth/login?token=" + token
+	return "🔐 Вход в веб-панель", h.panel + "/api/auth/login?token=" + token
 }
 
 func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, link string) {
@@ -117,14 +117,21 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 }
 
 func (h *Handler) sendWithMenu(ctx context.Context, b *bot.Bot, chatID int64, text string) {
-	if h.investments == nil {
+	h.sendMenuMessage(ctx, b, chatID, text, "")
+}
+
+func (h *Handler) sendMenuMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode) {
+	if h.investments == nil && mode == "" {
 		h.send(ctx, b, chatID, text)
 		return
 	}
 	for len(text) > 0 {
 		part, rest := nextMessageChunk(text)
-		params := &bot.SendMessageParams{ChatID: chatID, Text: part}
-		if rest == "" {
+		if mode != "" {
+			part, rest = text, ""
+		}
+		params := &bot.SendMessageParams{ChatID: chatID, Text: part, ParseMode: mode}
+		if rest == "" && h.investments != nil {
 			params.ReplyMarkup = menuKeyboard()
 		}
 		if _, err := b.SendMessage(ctx, params); err != nil {

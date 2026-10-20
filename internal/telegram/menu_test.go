@@ -116,3 +116,39 @@ func TestMenuButtonIsAnsweredWithoutAI(t *testing.T) {
 		t.Fatalf("texts = %q; want the greeting once", texts)
 	}
 }
+
+func TestFormatPortfolioIsAlignedTable(t *testing.T) {
+	value, profit := domain.Money(12345678), domain.Money(-1234567)
+	sber, sberProfit := domain.Money(3105000), domain.Money(105000)
+	updated := time.Date(2026, 10, 21, 9, 5, 0, 0, time.UTC)
+	text := formatPortfolio(domain.Portfolio{
+		Positions: []domain.Position{
+			{Ticker: "BTC", Cost: 13691245, CostCurrency: "USD", Value: &value, Profit: &profit, PriceUpdatedAt: &updated},
+			{Ticker: "SBER", Cost: 3000000, CostCurrency: "RUB", Value: &sber, Profit: &sberProfit, PriceUpdatedAt: &updated},
+			{Ticker: "HPOS10I", Cost: 1000, CostCurrency: "USD"},
+		},
+		TotalValueRUB: 1234567890,
+		Warning:       "котировки <MOEX> недоступны",
+	}, time.FixedZone("MSK", 3*60*60))
+
+	start, end := strings.Index(text, "<pre>"), strings.Index(text, "</pre>")
+	if start < 0 || end < start {
+		t.Fatalf("no table:\n%s", text)
+	}
+	rows := strings.Split(text[start+len("<pre>"):end], "\n")
+	want := []string{
+		"Актив         Стоимость  Прибыль",
+		"--------------------------------",
+		"BTC      123 456,78 USD    -9,0%",
+		"SBER      31 050,00 RUB    +3,5%",
+		"HPOS10I               —        —",
+	}
+	if strings.Join(rows, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("table:\n%s\nwant:\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
+	}
+	for _, line := range []string{"Итого: <b>12 345 678,90 ₽</b>", "Цены на 21.10 12:05", "⚠️ котировки &lt;MOEX&gt; недоступны"} {
+		if !strings.Contains(text, line) {
+			t.Fatalf("missing %q in:\n%s", line, text)
+		}
+	}
+}

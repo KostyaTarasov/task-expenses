@@ -3,9 +3,11 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"html"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/KostyaTarasov/task-expenses/internal/service"
@@ -105,9 +107,14 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	text, err := h.menuText(ctx, userID, action)
 	if err != nil {
 		h.logger.Error("не удалось подготовить ответ меню", "error", err, "user_id", userID, "action", action)
-		text = "Не удалось получить данные, попробуйте позже."
+		h.sendWithMenu(ctx, b, chatID, "Не удалось получить данные, попробуйте позже.")
+		return
 	}
-	h.sendWithMenu(ctx, b, chatID, text)
+	mode := models.ParseMode("")
+	if action == actionPortfolio {
+		mode = models.ParseModeHTML
+	}
+	h.sendMenuMessage(ctx, b, chatID, text, mode)
 }
 
 func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction) (string, error) {
@@ -146,7 +153,7 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		if err != nil {
 			return "", err
 		}
-		return formatPortfolio(portfolio), nil
+		return formatPortfolio(portfolio, h.service.Today().Location()), nil
 	case actionDeposits:
 		deposits, err := h.investments.ListDeposits(ctx, &userID)
 		if err != nil {
@@ -197,28 +204,58 @@ func formatNetWorth(w domain.NetWorth) string {
 	return strings.Join(lines, "\n")
 }
 
-func formatPortfolio(p domain.Portfolio) string {
+func formatPortfolio(p domain.Portfolio, location *time.Location) string {
 	if len(p.Positions) == 0 {
 		return "📈 Крипты и акций пока нет. Напишите, например: «у меня 0,01 BTC, купил давно»."
 	}
-	lines := []string{"📈 Портфель", ""}
+	rows := [][3]string{{"Актив", "Стоимость", "Прибыль"}}
+	var oldest *time.Time
 	for _, position := range p.Positions {
-		line := position.Ticker + " " + quantity(position.Quantity)
-		if position.Value == nil {
-			line += " — нет котировки"
-		} else {
-			line += " — " + money(*position.Value, string(position.CostCurrency))
-			if position.Profit != nil {
-				line += " (" + signedMoney(*position.Profit, string(position.CostCurrency)) + ", " + percent(*position.Profit, position.Cost) + ")"
-			}
+		value, change := "—", "—"
+		if position.Value != nil {
+			value = amount(*position.Value, "-") + " " + string(position.CostCurrency)
 		}
-		lines = append(lines, line)
+		if position.Profit != nil {
+			change = strings.ReplaceAll(percent(*position.Profit, position.Cost), "−", "-")
+		}
+		rows = append(rows, [3]string{position.Ticker, value, change})
+		if position.PriceUpdatedAt != nil && (oldest == nil || position.PriceUpdatedAt.Before(*oldest)) {
+			oldest = position.PriceUpdatedAt
+		}
 	}
-	lines = append(lines, "", "Итого: "+money(p.TotalValueRUB, "RUB"))
+	widths := [3]int{}
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+		}
+	}
+	var table strings.Builder
+	for i, row := range rows {
+		table.WriteString(pad(row[0], widths[0], false) + "  " + pad(row[1], widths[1], true) + "  " + pad(row[2], widths[2], true) + "\n")
+		if i == 0 {
+			table.WriteString(strings.Repeat("-", widths[0]+widths[1]+widths[2]+4) + "\n")
+		}
+	}
+	lines := []string{
+		"📈 <b>Портфель</b>",
+		"<pre>" + html.EscapeString(strings.TrimRight(table.String(), "\n")) + "</pre>",
+		"Итого: <b>" + html.EscapeString(money(p.TotalValueRUB, "RUB")) + "</b>",
+	}
+	if oldest != nil {
+		lines = append(lines, "Цены на "+oldest.In(location).Format("02.01 15:04"))
+	}
 	if p.Warning != "" {
-		lines = append(lines, "⚠️ "+p.Warning)
+		lines = append(lines, "⚠️ "+html.EscapeString(p.Warning))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func pad(text string, width int, right bool) string {
+	gap := strings.Repeat(" ", max(0, width-utf8.RuneCountInString(text)))
+	if right {
+		return gap + text
+	}
+	return text + gap
 }
 
 func formatDeposits(deposits []domain.DepositView) string {
@@ -260,16 +297,20 @@ func formatDeposits(deposits []domain.DepositView) string {
 var currencySigns = map[string]string{"RUB": "₽", "USD": "$", "EUR": "€", "GEL": "₾"}
 
 func money(m domain.Money, currency string) string {
-	sign := ""
-	value := int64(m)
-	if value < 0 {
-		sign, value = "−", -value
-	}
 	symbol := currencySigns[currency]
 	if symbol == "" {
 		symbol = currency
 	}
-	return fmt.Sprintf("%s%s,%02d %s", sign, groupDigits(value/100), value%100, symbol)
+	return amount(m, "−") + " " + symbol
+}
+
+func amount(m domain.Money, minus string) string {
+	sign := ""
+	value := int64(m)
+	if value < 0 {
+		sign, value = minus, -value
+	}
+	return fmt.Sprintf("%s%s,%02d", sign, groupDigits(value/100), value%100)
 }
 
 func signedMoney(m domain.Money, currency string) string {
