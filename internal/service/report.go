@@ -86,7 +86,7 @@ func (s *Investments) monthFlows(ctx context.Context, userID int64, start, end t
 	opening := openings[userID]
 	for _, position := range portfolio.Positions {
 		for _, lot := range position.Lots {
-			if !inMonth(lot.BoughtAt) || opening.Owned(lot.PreStart, lot.BoughtAt) {
+			if !inMonth(lot.BoughtAt.Time) || opening.Owned(lot.PreStart, lot.BoughtAt.Time) {
 				continue
 			}
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
@@ -98,9 +98,9 @@ func (s *Investments) monthFlows(ctx context.Context, userID int64, start, end t
 	}
 	today := s.today().Format("2006-01-02")
 	for _, deposit := range deposits {
-		owned := opening.Owned(deposit.PreStart, deposit.OpenedAt)
-		if inMonth(deposit.OpenedAt) && !owned {
-			if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt); ok {
+		owned := opening.Owned(deposit.PreStart, deposit.OpenedAt.Time)
+		if inMonth(deposit.OpenedAt.Time) && !owned {
+			if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt.Time); ok {
 				report.Invested[deposit.OpenedAt.Day()] += principal
 			}
 		}

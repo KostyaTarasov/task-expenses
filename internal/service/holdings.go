@@ -46,7 +46,7 @@ func (s *Investments) CreateHolding(ctx context.Context, in domain.CreateHolding
 			return domain.Holding{}, err
 		}
 		if len(openings) > 0 && !openings[0].StartedAt.IsZero() {
-			start = openings[0].StartedAt
+			start = openings[0].StartedAt.Time
 		}
 		in.BoughtAt = start.AddDate(0, 0, -1)
 		in.PreStart = true
@@ -325,7 +325,7 @@ func (s *Investments) refreshPrices(ctx context.Context) error {
 
 func (s *Investments) lotCostRUB(ctx context.Context, position domain.Position, lot domain.Holding) *domain.Money {
 	if lot.CostCurrency != domain.RUB && s.rates != nil {
-		if rate, err := s.rates.Rate(ctx, string(lot.CostCurrency), lot.BoughtAt); err == nil {
+		if rate, err := s.rates.Rate(ctx, string(lot.CostCurrency), lot.BoughtAt.Time); err == nil {
 			converted := domain.ConvertAt(lot.Cost, rate)
 			return &converted
 		}

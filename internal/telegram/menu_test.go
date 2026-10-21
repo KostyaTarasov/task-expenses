@@ -78,7 +78,7 @@ func TestFormatDepositsShowsCurrencyAndRubles(t *testing.T) {
 	value := domain.Money(9719340)
 	text := formatDeposits([]domain.DepositView{{
 		Deposit:  domain.Deposit{Bank: "Bank of Georgia", Principal: 300000, Currency: "GEL", RateBP: 885},
-		State:    domain.DepositState{Balance: 300000, AccruedInterest: 4800, MaturityAt: &maturity},
+		State:    domain.DepositState{Balance: 300000, AccruedInterest: 4800, MaturityAt: &domain.Date{Time: maturity}},
 		ValueRUB: &value,
 	}})
 	for _, part := range []string{"Банк              Сумма  Ставка        До", "Bank of Geo…  3 048 GEL   8,85%  15.11.26", "Всего с процентами: <b>97 193,40 ₽</b>"} {

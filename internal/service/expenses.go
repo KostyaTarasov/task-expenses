@@ -205,9 +205,9 @@ func (s *Expenses) Update(ctx context.Context, id int64, userID *int64, in domai
 		}
 		date := current.SpentAt
 		if in.SpentAt != nil {
-			date = *in.SpentAt
+			date = domain.Date{Time: *in.SpentAt}
 		}
-		amount, comment, err := s.convertUpdate(ctx, *in.Amount, in.Currency, date, current.Comment, in.Comment)
+		amount, comment, err := s.convertUpdate(ctx, *in.Amount, in.Currency, date.Time, current.Comment, in.Comment)
 		if err != nil {
 			return domain.Expense{}, err
 		}
@@ -315,9 +315,9 @@ func (s *Expenses) UpdateIncome(ctx context.Context, id int64, userID *int64, in
 		}
 		date := current.ReceivedAt
 		if in.ReceivedAt != nil {
-			date = *in.ReceivedAt
+			date = domain.Date{Time: *in.ReceivedAt}
 		}
-		amount, comment, err := s.convertUpdate(ctx, *in.Amount, in.Currency, date, current.Comment, in.Comment)
+		amount, comment, err := s.convertUpdate(ctx, *in.Amount, in.Currency, date.Time, current.Comment, in.Comment)
 		if err != nil {
 			return domain.Income{}, err
 		}

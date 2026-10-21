@@ -221,7 +221,7 @@ func TestSessionSlidesForwardOncePerDay(t *testing.T) {
 
 func TestExportDownloadsOnlyOwnMonth(t *testing.T) {
 	store := &scopedRepo{repo: repo{entries: map[int64]domain.Expense{
-		1: {ID: 1, UserID: 1, Amount: 10000, Category: domain.Food, SpentAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)},
+		1: {ID: 1, UserID: 1, Amount: 10000, Category: domain.Food, SpentAt: domain.Date{Time: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}},
 	}}}
 	auth := service.NewAuth(&memoryTokens{}, map[int64]struct{}{1: {}})
 	handler := New(service.New(store, time.UTC), nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth)

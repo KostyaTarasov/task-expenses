@@ -156,7 +156,7 @@ type Expense struct {
 	UserID    int64     `json:"user_id"`
 	Amount    Money     `json:"amount"`
 	Category  Category  `json:"category"`
-	SpentAt   time.Time `json:"spent_at"`
+	SpentAt   Date      `json:"spent_at"`
 	Comment   string    `json:"comment"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

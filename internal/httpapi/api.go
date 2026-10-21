@@ -161,7 +161,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, expenseDTO(e))
+	writeJSON(w, http.StatusCreated, e)
 }
 func (a *API) get(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
@@ -174,7 +174,7 @@ func (a *API) get(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, expenseDTO(e))
+	writeJSON(w, http.StatusOK, e)
 }
 func (a *API) update(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
@@ -211,7 +211,7 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, expenseDTO(e))
+	writeJSON(w, http.StatusOK, e)
 }
 func (a *API) delete(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
@@ -297,7 +297,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, listDTO(result))
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (a *API) createIncome(w http.ResponseWriter, r *http.Request) {
@@ -335,7 +335,7 @@ func (a *API) createIncome(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, incomeDTO(income))
+	writeJSON(w, http.StatusCreated, income)
 }
 
 func (a *API) getIncome(w http.ResponseWriter, r *http.Request) {
@@ -349,7 +349,7 @@ func (a *API) getIncome(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, incomeDTO(income))
+	writeJSON(w, http.StatusOK, income)
 }
 
 func (a *API) updateIncome(w http.ResponseWriter, r *http.Request) {
@@ -387,7 +387,7 @@ func (a *API) updateIncome(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, incomeDTO(income))
+	writeJSON(w, http.StatusOK, income)
 }
 
 func (a *API) deleteIncome(w http.ResponseWriter, r *http.Request) {
@@ -419,7 +419,7 @@ func (a *API) listIncomes(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, incomeListDTO(result))
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (a *API) summary(w http.ResponseWriter, r *http.Request) {
@@ -436,42 +436,6 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-type expenseResponse struct {
-	ID        int64           `json:"id"`
-	UserID    int64           `json:"user_id"`
-	Amount    domain.Money    `json:"amount"`
-	Category  domain.Category `json:"category"`
-	SpentAt   string          `json:"spent_at"`
-	Comment   string          `json:"comment"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
-}
-
-func expenseDTO(e domain.Expense) expenseResponse {
-	return expenseResponse{ID: e.ID, UserID: e.UserID, Amount: e.Amount, Category: e.Category, SpentAt: e.SpentAt.Format("2006-01-02"), Comment: e.Comment, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
-}
-
-type incomeResponse struct {
-	ID         int64                 `json:"id"`
-	UserID     int64                 `json:"user_id"`
-	Amount     domain.Money          `json:"amount"`
-	Category   domain.IncomeCategory `json:"category"`
-	ReceivedAt string                `json:"received_at"`
-	Comment    string                `json:"comment"`
-	CreatedAt  time.Time             `json:"created_at"`
-	UpdatedAt  time.Time             `json:"updated_at"`
-}
-
-func incomeDTO(income domain.Income) incomeResponse {
-	return incomeResponse{ID: income.ID, UserID: income.UserID, Amount: income.Amount, Category: income.Category, ReceivedAt: income.ReceivedAt.Format("2006-01-02"), Comment: income.Comment, CreatedAt: income.CreatedAt, UpdatedAt: income.UpdatedAt}
-}
-
-type expenseListResponse struct {
-	Items       []expenseResponse `json:"items"`
-	TotalCount  int               `json:"total_count"`
-	TotalAmount domain.Money      `json:"total_amount"`
-}
-
 type apiErrorDetail struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -481,27 +445,6 @@ type apiErrorResponse struct {
 	Error apiErrorDetail `json:"error"`
 }
 
-func listDTO(list domain.ExpenseList) expenseListResponse {
-	items := make([]expenseResponse, 0, len(list.Items))
-	for _, e := range list.Items {
-		items = append(items, expenseDTO(e))
-	}
-	return expenseListResponse{Items: items, TotalCount: list.TotalCount, TotalAmount: list.TotalAmount}
-}
-
-type incomeListResponse struct {
-	Items       []incomeResponse `json:"items"`
-	TotalCount  int              `json:"total_count"`
-	TotalAmount domain.Money     `json:"total_amount"`
-}
-
-func incomeListDTO(list domain.IncomeList) incomeListResponse {
-	items := make([]incomeResponse, 0, len(list.Items))
-	for _, income := range list.Items {
-		items = append(items, incomeDTO(income))
-	}
-	return incomeListResponse{Items: items, TotalCount: list.TotalCount, TotalAmount: list.TotalAmount}
-}
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {

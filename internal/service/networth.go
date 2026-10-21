@@ -38,7 +38,7 @@ func (s *Investments) NetWorth(ctx context.Context, userID *int64, summary domai
 			worth.StocksValue += *position.ValueRUB
 		}
 		for _, lot := range position.Lots {
-			if openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt) {
+			if openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt.Time) {
 				continue
 			}
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
@@ -55,10 +55,10 @@ func (s *Investments) NetWorth(ctx context.Context, userID *int64, summary domai
 		worth.DepositsValue += *deposit.ValueRUB
 		opening := openings[deposit.UserID]
 		paid := deposit.State.PaidInterest
-		if opening.Owned(deposit.PreStart, deposit.OpenedAt) {
+		if opening.Owned(deposit.PreStart, deposit.OpenedAt.Time) {
 			// Вклад был до начала учёта: на карту с тех пор пришли только выплаты после старта.
-			paid -= deposit.StateAt(minDate(opening.StartedAt, today)).PaidInterest
-		} else if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt); ok {
+			paid -= deposit.StateAt(minDate(opening.StartedAt.Time, today)).PaidInterest
+		} else if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt.Time); ok {
 			worth.InvestedInDeposits += principal
 		}
 		if paidRUB, ok := s.rubles(ctx, paid, deposit.Currency, today); ok {
@@ -86,7 +86,7 @@ func (s *Investments) SetOpening(ctx context.Context, in domain.Opening) (domain
 		return domain.Opening{}, fmt.Errorf("%w: стартовая сумма не может быть отрицательной", domain.ErrValidation)
 	}
 	if in.StartedAt.IsZero() {
-		in.StartedAt = s.today()
+		in.StartedAt = domain.Date{Time: s.today()}
 		existing, err := s.repo.ListOpenings(ctx, &in.UserID)
 		if err != nil {
 			return domain.Opening{}, err
@@ -95,10 +95,10 @@ func (s *Investments) SetOpening(ctx context.Context, in domain.Opening) (domain
 			in.StartedAt = existing[0].StartedAt
 		}
 	}
-	if !validDate(in.StartedAt) {
+	if !validDate(in.StartedAt.Time) {
 		return domain.Opening{}, fmt.Errorf("%w: дата начала учёта должна быть в формате YYYY-MM-DD", domain.ErrValidation)
 	}
-	in.StartedAt = dateOnly(in.StartedAt, s.location)
+	in.StartedAt = domain.Date{Time: dateOnly(in.StartedAt.Time, s.location)}
 	if in.StartedAt.After(s.today()) {
 		return domain.Opening{}, fmt.Errorf("%w: дата начала учёта не может быть в будущем", domain.ErrValidation)
 	}
@@ -109,7 +109,7 @@ func (s *Investments) SetOpening(ctx context.Context, in domain.Opening) (domain
 		if s.rates == nil {
 			return domain.Opening{}, fmt.Errorf("%w: суммы в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
 		}
-		rate, err := s.rates.Rate(ctx, currency, in.StartedAt)
+		rate, err := s.rates.Rate(ctx, currency, in.StartedAt.Time)
 		if err != nil {
 			return domain.Opening{}, fmt.Errorf("%w: не удалось получить курс %s, укажите сумму в рублях", domain.ErrValidation, currency)
 		}

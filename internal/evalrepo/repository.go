@@ -36,7 +36,7 @@ func (r *Repository) CreateExpense(_ context.Context, in domain.CreateExpense) (
 		UserID:    in.UserID,
 		Amount:    in.Amount,
 		Category:  in.Category,
-		SpentAt:   in.SpentAt,
+		SpentAt:   domain.Date{Time: in.SpentAt},
 		Comment:   in.Comment,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -96,7 +96,7 @@ func (r *Repository) UpdateExpense(
 		expense.Category = *update.Category
 	}
 	if update.SpentAt != nil {
-		expense.SpentAt = *update.SpentAt
+		expense.SpentAt = domain.Date{Time: *update.SpentAt}
 	}
 	if update.Comment != nil {
 		expense.Comment = *update.Comment
@@ -132,7 +132,7 @@ func (r *Repository) CreateIncome(_ context.Context, in domain.CreateIncome) (do
 		UserID:     in.UserID,
 		Amount:     in.Amount,
 		Category:   in.Category,
-		ReceivedAt: in.ReceivedAt,
+		ReceivedAt: domain.Date{Time: in.ReceivedAt},
 		Comment:    in.Comment,
 		CreatedAt:  now,
 		UpdatedAt:  now,
@@ -192,7 +192,7 @@ func (r *Repository) UpdateIncome(
 		income.Category = *update.Category
 	}
 	if update.ReceivedAt != nil {
-		income.ReceivedAt = *update.ReceivedAt
+		income.ReceivedAt = domain.Date{Time: *update.ReceivedAt}
 	}
 	if update.Comment != nil {
 		income.Comment = *update.Comment

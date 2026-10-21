@@ -239,7 +239,7 @@ func (a *Agent) setOpening(ctx context.Context, userID int64, raw string) string
 	if strings.TrimSpace(in.Currency) == "" {
 		in.Currency = mentionedCurrency(userText(ctx))
 	}
-	opening, err := a.investments.SetOpening(ctx, domain.Opening{UserID: userID, Cash: cash, StartedAt: date, Currency: in.Currency})
+	opening, err := a.investments.SetOpening(ctx, domain.Opening{UserID: userID, Cash: cash, StartedAt: domain.Date{Time: date}, Currency: in.Currency})
 	if err != nil {
 		return toolError(err)
 	}

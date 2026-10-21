@@ -40,11 +40,11 @@ func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) 
 	var entries []recentEntry
 	for _, e := range expenses.Items {
 		what, original := entryParts(e.Comment, string(e.Category))
-		entries = append(entries, recentEntry{date: e.SpentAt, added: e.CreatedAt, id: e.ID, amount: -e.Amount, original: original, what: what})
+		entries = append(entries, recentEntry{date: e.SpentAt.Time, added: e.CreatedAt, id: e.ID, amount: -e.Amount, original: original, what: what})
 	}
 	for _, i := range incomes.Items {
 		what, original := entryParts(i.Comment, string(i.Category))
-		entries = append(entries, recentEntry{date: i.ReceivedAt, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, what: what})
+		entries = append(entries, recentEntry{date: i.ReceivedAt.Time, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, what: what})
 	}
 	return formatRecent(entries), nil
 }

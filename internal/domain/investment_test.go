@@ -53,7 +53,7 @@ func TestAddMonthsClampsDay(t *testing.T) {
 func date(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
 
 func TestDepositMonthlyPayout(t *testing.T) {
-	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: date(2026, 1, 15), Payout: PayoutMonthly}
+	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly}
 	state := d.StateAt(date(2026, 3, 20))
 	if state.Balance != 10000000 || state.PaidInterest != 101917+92054 || state.AccruedInterest != 16438 {
 		t.Fatalf("state = %+v", state)
@@ -64,7 +64,7 @@ func TestDepositMonthlyPayout(t *testing.T) {
 }
 
 func TestDepositCapitalization(t *testing.T) {
-	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: date(2026, 1, 15), Payout: PayoutMonthly, Capitalization: true}
+	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly, Capitalization: true}
 	state := d.StateAt(date(2026, 3, 15))
 	if state.Balance != 10000000+101917+92992 || state.PaidInterest != 0 || state.AccruedInterest != 0 {
 		t.Fatalf("state = %+v", state)
@@ -73,7 +73,7 @@ func TestDepositCapitalization(t *testing.T) {
 
 func TestDepositPayoutAtEnd(t *testing.T) {
 	term := 12
-	d := Deposit{Principal: 10000000, RateBP: 1000, OpenedAt: date(2026, 1, 15), Payout: PayoutAtEnd, TermMonths: &term}
+	d := Deposit{Principal: 10000000, RateBP: 1000, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutAtEnd, TermMonths: &term}
 	state := d.StateAt(time.Date(2026, 6, 1, 0, 0, 0, 0, time.FixedZone("MSK", 3*3600)))
 	if state.ExpectedInterest == nil || *state.ExpectedInterest != 1000000 || state.PaidInterest != 0 || state.Matured {
 		t.Fatalf("state = %+v", state)
@@ -109,7 +109,7 @@ func TestParseSignedMoneyJSON(t *testing.T) {
 }
 
 func TestDepositDailyCapitalization(t *testing.T) {
-	d := Deposit{Principal: 4347014, RateBP: 1300, OpenedAt: date(2026, 10, 20), Payout: PayoutDaily, Capitalization: true}
+	d := Deposit{Principal: 4347014, RateBP: 1300, OpenedAt: Date{Time: date(2026, 10, 20)}, Payout: PayoutDaily, Capitalization: true}
 	if s := d.StateAt(date(2026, 10, 20)); s.Balance != 4347014 || !s.NextPayoutAt.Equal(date(2026, 10, 21)) {
 		t.Fatalf("day 0 = %+v", s)
 	}
@@ -119,7 +119,7 @@ func TestDepositDailyCapitalization(t *testing.T) {
 	if s := d.StateAt(date(2026, 10, 22)); s.Balance != 4350110 {
 		t.Fatalf("day 2 = %+v; want 43501.10", s)
 	}
-	paid := Deposit{Principal: 4347014, RateBP: 1300, OpenedAt: date(2026, 10, 20), Payout: PayoutDaily}
+	paid := Deposit{Principal: 4347014, RateBP: 1300, OpenedAt: Date{Time: date(2026, 10, 20)}, Payout: PayoutDaily}
 	if s := paid.StateAt(date(2026, 10, 22)); s.Balance != 4347014 || s.PaidInterest != 3096 {
 		t.Fatalf("daily payout to card = %+v", s)
 	}

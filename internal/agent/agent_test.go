@@ -37,7 +37,7 @@ func (r *memoryRepo) CreateExpense(_ context.Context, e domain.CreateExpense) (d
 	if r.entries == nil {
 		r.entries = map[int64]domain.Expense{}
 	}
-	out := domain.Expense{ID: int64(len(r.entries) + 1), UserID: e.UserID, Amount: e.Amount, Category: e.Category, SpentAt: e.SpentAt, Comment: e.Comment}
+	out := domain.Expense{ID: int64(len(r.entries) + 1), UserID: e.UserID, Amount: e.Amount, Category: e.Category, SpentAt: domain.Date{Time: e.SpentAt}, Comment: e.Comment}
 	r.entries[out.ID] = out
 	return out, nil
 }
@@ -322,7 +322,7 @@ type agentInvestRepo struct {
 }
 
 func (r *agentInvestRepo) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
-	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt}
+	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: domain.Date{Time: in.BoughtAt}}
 	r.holdings = append(r.holdings, h)
 	return h, nil
 }
@@ -355,7 +355,7 @@ func (r *agentInvestRepo) DeleteDeposit(context.Context, int64, *int64) (domain.
 	return domain.Deposit{}, domain.ErrDepositNotFound
 }
 func (r *agentInvestRepo) ListOpenings(context.Context, *int64) ([]domain.Opening, error) {
-	return []domain.Opening{{UserID: 1, StartedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}, nil
+	return []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}}, nil
 }
 func (r *agentInvestRepo) SetOpening(_ context.Context, in domain.Opening) (domain.Opening, error) {
 	r.openings = append(r.openings, in)

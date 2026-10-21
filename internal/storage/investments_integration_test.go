@@ -97,7 +97,7 @@ func TestPostgresInvestmentsScopedByUser(t *testing.T) {
 	}
 
 	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := p.SetOpening(ctx, domain.Opening{UserID: first, Cash: 20000000, StartedAt: started}); err != nil {
+	if _, err := p.SetOpening(ctx, domain.Opening{UserID: first, Cash: 20000000, StartedAt: domain.Date{Time: started}}); err != nil {
 		t.Fatal(err)
 	}
 	openings, err := p.ListOpenings(ctx, &first)

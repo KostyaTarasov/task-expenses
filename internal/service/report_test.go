@@ -32,10 +32,10 @@ func TestMonthReportGroupsOwnEntriesByDay(t *testing.T) {
 	}
 	investments, repo, _, _ := newTestInvestments()
 	repo.holdings = []domain.Holding{
-		{ID: 1, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 100000, CostCurrency: domain.RUB, BoughtAt: day(10, 5)},
-		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 90000, CostCurrency: domain.RUB, BoughtAt: day(9, 1)},
+		{ID: 1, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 100000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: day(10, 5)}},
+		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 90000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: day(9, 1)}},
 	}
-	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, Currency: "RUB", RateBP: 1200, OpenedAt: day(9, 10), Payout: domain.PayoutMonthly}}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, Currency: "RUB", RateBP: 1200, OpenedAt: domain.Date{Time: day(9, 10)}, Payout: domain.PayoutMonthly}}
 
 	report, err := MonthReport(ctx, expenses, investments, 1, "2026-10")
 	if err != nil {

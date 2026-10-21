@@ -32,7 +32,7 @@ func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.
 	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount}
 	for _, position := range portfolio.Positions {
 		for _, lot := range position.Lots {
-			if !inPeriod(lot.BoughtAt) || openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt) {
+			if !inPeriod(lot.BoughtAt.Time) || openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt.Time) {
 				continue
 			}
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
@@ -48,8 +48,8 @@ func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.
 	}
 	for _, deposit := range deposits {
 		opening := openings[deposit.UserID]
-		if inPeriod(deposit.OpenedAt) && !opening.Owned(deposit.PreStart, deposit.OpenedAt) {
-			if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt); ok {
+		if inPeriod(deposit.OpenedAt.Time) && !opening.Owned(deposit.PreStart, deposit.OpenedAt.Time) {
+			if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt.Time); ok {
 				budget.InvestedInDeposits += principal
 			}
 		}
@@ -57,8 +57,8 @@ func (s *Investments) Budget(ctx context.Context, userID *int64, from, to *time.
 		if from != nil {
 			lower = from.AddDate(0, 0, -1)
 		}
-		if opening.Owned(deposit.PreStart, deposit.OpenedAt) && lower.Format("2006-01-02") < opening.StartedAt.Format("2006-01-02") {
-			lower = opening.StartedAt
+		if opening.Owned(deposit.PreStart, deposit.OpenedAt.Time) && lower.Format("2006-01-02") < opening.StartedAt.Format("2006-01-02") {
+			lower = opening.StartedAt.Time
 		}
 		if lower.Format("2006-01-02") < upper.Format("2006-01-02") {
 			if paid, ok := s.rubles(ctx, deposit.StateAt(upper).PaidInterest-deposit.StateAt(lower).PaidInterest, deposit.Currency, upper); ok {

@@ -35,7 +35,7 @@ func (r *repo) CreateExpense(_ context.Context, in domain.CreateExpense) (domain
 	if r.entries == nil {
 		r.entries = map[int64]domain.Expense{}
 	}
-	e := domain.Expense{ID: int64(len(r.entries) + 1), UserID: in.UserID, Amount: in.Amount, Category: in.Category, SpentAt: in.SpentAt, Comment: in.Comment}
+	e := domain.Expense{ID: int64(len(r.entries) + 1), UserID: in.UserID, Amount: in.Amount, Category: in.Category, SpentAt: domain.Date{Time: in.SpentAt}, Comment: in.Comment}
 	r.entries[e.ID] = e
 	return e, nil
 }

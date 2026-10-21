@@ -175,7 +175,7 @@ type Holding struct {
 	Quantity     Quantity  `json:"quantity"`
 	Cost         Money     `json:"cost"`
 	CostCurrency Currency  `json:"cost_currency"`
-	BoughtAt     time.Time `json:"bought_at"`
+	BoughtAt     Date      `json:"bought_at"`
 	PreStart     bool      `json:"pre_start"`
 	Comment      string    `json:"comment"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -245,10 +245,10 @@ type Portfolio struct {
 // Opening — деньги на руках к началу учёта. Вклады и активы с датой раньше StartedAt
 // считаются уже имевшимися: их стоимость входит в капитал, но из свободных денег не вычитается.
 type Opening struct {
-	UserID    int64     `json:"user_id"`
-	Cash      Money     `json:"cash"`
-	StartedAt time.Time `json:"started_at"`
-	Currency  string    `json:"-"`
+	UserID    int64  `json:"user_id"`
+	Cash      Money  `json:"cash"`
+	StartedAt Date   `json:"started_at"`
+	Currency  string `json:"-"`
 }
 
 // Before сообщает, что дата раньше начала учёта.
@@ -309,7 +309,7 @@ type Deposit struct {
 	Principal      Money     `json:"principal"`
 	Currency       string    `json:"currency"`
 	RateBP         int       `json:"rate_bp"`
-	OpenedAt       time.Time `json:"opened_at"`
+	OpenedAt       Date      `json:"opened_at"`
 	TermMonths     *int      `json:"term_months"`
 	Payout         Payout    `json:"payout"`
 	Capitalization bool      `json:"capitalization"`
@@ -355,13 +355,13 @@ func (o Opening) Owned(preStart bool, date time.Time) bool {
 
 // DepositState — расчётное состояние вклада на дату.
 type DepositState struct {
-	Balance          Money      `json:"balance"`
-	PaidInterest     Money      `json:"paid_interest"`
-	AccruedInterest  Money      `json:"accrued_interest"`
-	NextPayoutAt     *time.Time `json:"next_payout_at"`
-	MaturityAt       *time.Time `json:"maturity_at"`
-	ExpectedInterest *Money     `json:"expected_interest"`
-	Matured          bool       `json:"matured"`
+	Balance          Money  `json:"balance"`
+	PaidInterest     Money  `json:"paid_interest"`
+	AccruedInterest  Money  `json:"accrued_interest"`
+	NextPayoutAt     *Date  `json:"next_payout_at"`
+	MaturityAt       *Date  `json:"maturity_at"`
+	ExpectedInterest *Money `json:"expected_interest"`
+	Matured          bool   `json:"matured"`
 }
 
 type DepositView struct {
@@ -389,7 +389,7 @@ func (d Deposit) MaturityAt() *time.Time {
 	if d.TermMonths == nil {
 		return nil
 	}
-	date := AddMonths(d.OpenedAt, *d.TermMonths)
+	date := AddMonths(d.OpenedAt.Time, *d.TermMonths)
 	return &date
 }
 
@@ -402,7 +402,7 @@ func (d Deposit) StateAt(asOf time.Time) DepositState {
 		final := d.walk(*maturity)
 		expected := final.Balance - d.Principal + final.PaidInterest
 		state.ExpectedInterest = &expected
-		state.MaturityAt = maturity
+		state.MaturityAt = &Date{*maturity}
 	}
 	return state
 }
@@ -410,9 +410,9 @@ func (d Deposit) StateAt(asOf time.Time) DepositState {
 func (d Deposit) walk(asOf time.Time) DepositState {
 	state := DepositState{Balance: d.Principal}
 	maturity := d.MaturityAt()
-	start := d.OpenedAt
+	start := d.OpenedAt.Time
 	for k := 1; ; k++ {
-		end := AddMonths(d.OpenedAt, k*d.periodMonths())
+		end := AddMonths(d.OpenedAt.Time, k*d.periodMonths())
 		if d.Payout == PayoutDaily {
 			end = d.OpenedAt.AddDate(0, 0, k)
 		}
@@ -421,7 +421,7 @@ func (d Deposit) walk(asOf time.Time) DepositState {
 		}
 		if end.After(asOf) {
 			state.AccruedInterest = interest(state.Balance, d.RateBP, days(start, asOf))
-			state.NextPayoutAt = &end
+			state.NextPayoutAt = &Date{end}
 			return state
 		}
 		paid := interest(state.Balance, d.RateBP, days(start, end))

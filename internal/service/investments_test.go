@@ -17,7 +17,7 @@ type memoryInvestments struct {
 }
 
 func (r *memoryInvestments) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
-	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: in.BoughtAt, PreStart: in.PreStart, Comment: in.Comment, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
+	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: domain.Date{Time: in.BoughtAt}, PreStart: in.PreStart, Comment: in.Comment, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
 	r.holdings = append(r.holdings, h)
 	return h, nil
 }
@@ -70,7 +70,7 @@ func (r *memoryInvestments) UpsertPrices(_ context.Context, prices []domain.Asse
 	return nil
 }
 func (r *memoryInvestments) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: in.OpenedAt, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment}, nil
+	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment}, nil
 }
 func (r *memoryInvestments) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
 	return r.deposits, nil
@@ -92,7 +92,7 @@ func (r *memoryInvestments) UpdateDeposit(_ context.Context, id int64, _ *int64,
 				r.deposits[i].PreStart = *in.PreStart
 			}
 			if in.OpenedAt != nil {
-				r.deposits[i].OpenedAt = *in.OpenedAt
+				r.deposits[i].OpenedAt = domain.Date{Time: *in.OpenedAt}
 			}
 			return r.deposits[i], nil
 		}
@@ -199,7 +199,7 @@ func TestPortfolioRefreshesAllUsersInOneBatch(t *testing.T) {
 func TestNetWorthSubtractsInvestmentsFromFreeCash(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD}}
-	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly}}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly}}
 	user := int64(1)
 	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 30000000, ExpenseAmount: 5000000})
 	if err != nil {
@@ -223,8 +223,8 @@ func TestBudgetAndNetWorthForMonth(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	october := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
 	repo.holdings = []domain.Holding{
-		{ID: 1, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 40 * 100000000, Cost: 1000000, CostCurrency: domain.RUB, BoughtAt: october},
-		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 25000, CostCurrency: domain.RUB, BoughtAt: october.AddDate(0, -1, 0)},
+		{ID: 1, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 40 * 100000000, Cost: 1000000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: october}},
+		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 25000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: october.AddDate(0, -1, 0)}},
 	}
 	user := int64(1)
 	if _, err := s.Portfolio(context.Background(), &user); err != nil {
@@ -255,14 +255,14 @@ func TestNetWorthTreatsPreStartAssetsAsAlreadyOwned(t *testing.T) {
 	// В октябре: доход 100 000, расходы 50 000, куплено SBER на 10 000.
 	s, repo, _, _ := newTestInvestments()
 	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := s.SetOpening(context.Background(), domain.Opening{UserID: 1, Cash: 20000000, StartedAt: start}); err != nil {
+	if _, err := s.SetOpening(context.Background(), domain.Opening{UserID: 1, Cash: 20000000, StartedAt: domain.Date{Time: start}}); err != nil {
 		t.Fatal(err)
 	}
 	repo.holdings = []domain.Holding{
-		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 50000, CostCurrency: domain.USD, BoughtAt: time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)},
-		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 40 * 100000000, Cost: 1000000, CostCurrency: domain.RUB, BoughtAt: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)},
+		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 50000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)}},
+		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 40 * 100000000, Cost: 1000000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)}},
 	}
-	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 50000000, RateBP: 1200, OpenedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly, Capitalization: true}}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 50000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, Capitalization: true}}
 	user := int64(1)
 	summary := domain.Summary{IncomeAmount: 10000000, ExpenseAmount: 5000000}
 	worth, err := s.NetWorth(context.Background(), &user, summary)
@@ -320,7 +320,7 @@ func TestNetWorthConvertsUSDCostAtPurchaseDateRate(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	rates := &fixedRates{}
 	s.WithRates(rates)
-	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD, BoughtAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}}
 	user := int64(1)
 	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{})
 	if err != nil {
@@ -337,8 +337,8 @@ func TestNetWorthConvertsUSDCostAtPurchaseDateRate(t *testing.T) {
 func TestBudgetCountsDepositPayoutsInPeriodButNotFutureOnes(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	repo.deposits = []domain.Deposit{
-		{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly},
-		{ID: 2, UserID: 1, Principal: 5000000, RateBP: 1200, OpenedAt: time.Date(2026, 9, 25, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly},
+		{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 8, 5, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly},
+		{ID: 2, UserID: 1, Principal: 5000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 9, 25, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly},
 	}
 	user := int64(1)
 	month := func(m time.Month) (*time.Time, *time.Time) {
@@ -386,7 +386,7 @@ func TestCreateHoldingAsksBeforeRepeatingWithinThreeMinutes(t *testing.T) {
 
 func TestCreateHoldingFromCurrentValueAndProfitWithUnknownDate(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
-	repo.openings = []domain.Opening{{UserID: 1, StartedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}}
 	h, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", CostCurrency: domain.USD, CurrentValue: 57510, Profit: 1368, DateUnknown: true})
 	if err != nil {
 		t.Fatal(err)
@@ -437,7 +437,7 @@ func TestSetOpeningConvertsCurrencyAndKeepsStartDate(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	s.WithRates(gelRates{})
 	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	repo.openings = []domain.Opening{{UserID: 1, StartedAt: start}}
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: start}}}
 	opening, err := s.SetOpening(context.Background(), domain.Opening{UserID: 1, Cash: 21132, Currency: "gel"})
 	if err != nil {
 		t.Fatal(err)
@@ -450,11 +450,11 @@ func TestSetOpeningConvertsCurrencyAndKeepsStartDate(t *testing.T) {
 func TestPreStartFlagKeepsOldAssetsOutOfInvestments(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	start := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
-	repo.openings = []domain.Opening{{UserID: 1, StartedAt: start}}
-	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD, BoughtAt: start, PreStart: true}}
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: start}}}
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: start}, PreStart: true}}
 	repo.deposits = []domain.Deposit{
-		{ID: 1, UserID: 1, Principal: 46000000, RateBP: 1400, OpenedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly, PreStart: true},
-		{ID: 2, UserID: 1, Principal: 10000000, RateBP: 1400, OpenedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly},
+		{ID: 1, UserID: 1, Principal: 46000000, RateBP: 1400, OpenedAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, PreStart: true},
+		{ID: 2, UserID: 1, Principal: 10000000, RateBP: 1400, OpenedAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly},
 	}
 	user := int64(1)
 	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{})
@@ -480,7 +480,7 @@ func TestDepositWithUnknownOpenDateIsPreStartAndCanBeUpdated(t *testing.T) {
 	if view.Comment != "дата открытия неизвестна, проценты считаются с даты записи" {
 		t.Fatalf("deposit = %+v", view.Deposit)
 	}
-	repo.deposits = []domain.Deposit{{ID: 7, UserID: 1, Principal: 22000000, RateBP: 1400, OpenedAt: time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly}}
+	repo.deposits = []domain.Deposit{{ID: 7, UserID: 1, Principal: 22000000, RateBP: 1400, OpenedAt: domain.Date{Time: time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly}}
 	bank, pre := "  Bank of Georgia ", true
 	updated, err := s.UpdateDeposit(context.Background(), 7, nil, domain.UpdateDeposit{Bank: &bank, PreStart: &pre})
 	if err != nil || updated.Bank != "Bank of Georgia" || !updated.PreStart {

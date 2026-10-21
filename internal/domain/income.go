@@ -32,7 +32,7 @@ type Income struct {
 	UserID     int64          `json:"user_id"`
 	Amount     Money          `json:"amount"`
 	Category   IncomeCategory `json:"category"`
-	ReceivedAt time.Time      `json:"received_at"`
+	ReceivedAt Date           `json:"received_at"`
 	Comment    string         `json:"comment"`
 	CreatedAt  time.Time      `json:"created_at"`
 	UpdatedAt  time.Time      `json:"updated_at"`

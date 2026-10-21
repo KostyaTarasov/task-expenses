@@ -122,7 +122,7 @@ func TestCreateConvertsForeignCurrencyByDateRate(t *testing.T) {
 }
 
 func TestUpdateConvertsCurrencyAndReplacesRateNote(t *testing.T) {
-	r := &fakeRepo{existing: domain.Expense{ID: 1, UserID: 1, Amount: 877801, SpentAt: time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC), Comment: "подписка (85.00 USD по курсу ЦБ 103.2707)"}}
+	r := &fakeRepo{existing: domain.Expense{ID: 1, UserID: 1, Amount: 877801, SpentAt: domain.Date{Time: time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)}, Comment: "подписка (85.00 USD по курсу ЦБ 103.2707)"}}
 	s := New(r, time.UTC).WithRates(&fixedRates{})
 	amount := domain.Money(9000)
 	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Amount: &amount, Currency: "USD"}); err != nil {

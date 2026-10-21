@@ -1,4 +1,4 @@
-.PHONY: test vet fmt build up down eval
+.PHONY: test vet fmt build up down eval types
 
 test:
 	go test ./...
@@ -20,3 +20,6 @@ down:
 
 eval:
 	go run ./cmd/eval
+
+types:
+	go run ./cmd/tsgen

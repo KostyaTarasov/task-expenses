@@ -70,7 +70,7 @@ func (p *Postgres) GetExpense(ctx context.Context, id int64, userID *int64) (dom
 
 func (p *Postgres) ListExpenses(ctx context.Context, f domain.ExpenseFilter) (domain.ExpenseList, error) {
 	where, args := buildWhere(f)
-	var total domain.ExpenseList
+	total := domain.ExpenseList{Items: []domain.Expense{}}
 	if err := p.pool.QueryRow(ctx, `SELECT count(*), coalesce(sum(amount),0) FROM expenses`+where, args...).Scan(&total.TotalCount, &total.TotalAmount); err != nil {
 		return total, err
 	}
@@ -200,7 +200,7 @@ func (p *Postgres) GetIncome(ctx context.Context, id int64, userID *int64) (doma
 
 func (p *Postgres) ListIncomes(ctx context.Context, f domain.IncomeFilter) (domain.IncomeList, error) {
 	where, args := buildIncomeWhere(f)
-	var total domain.IncomeList
+	total := domain.IncomeList{Items: []domain.Income{}}
 	if err := p.pool.QueryRow(ctx, `SELECT count(*), coalesce(sum(amount),0) FROM incomes`+where, args...).Scan(&total.TotalCount, &total.TotalAmount); err != nil {
 		return total, err
 	}
