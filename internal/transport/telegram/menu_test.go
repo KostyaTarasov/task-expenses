@@ -218,30 +218,62 @@ func TestFormatNetWorthSplitsCryptoAndStocks(t *testing.T) {
 	}
 }
 
-func TestFormatRecentMergesNewestFirst(t *testing.T) {
+func TestFormatRecentGroupsByDay(t *testing.T) {
 	day := func(d, h int) time.Time { return time.Date(2026, 10, d, h, 0, 0, 0, time.UTC) }
 	entry := func(date, added time.Time, id int64, amount domain.Money, comment, category string) recentEntry {
 		what, original := entryParts(comment, category)
 		return recentEntry{date: date, added: added, id: id, amount: amount, original: original, what: what}
 	}
-	text := formatRecent([]recentEntry{
-		entry(day(20, 0), day(21, 9), 1, -99420, "такси", "транспорт"),
-		entry(day(21, 0), day(21, 10), 2, -35000, "", "еда"),
-		entry(day(21, 0), day(21, 8), 3, 15000000, "зарплата за октябрь и премия", "зарплата"),
-		entry(day(19, 0), day(21, 10), 1, 120000, "<возврат>", "возврат"),
-	})
-	want := "🕒 <b>Последние 10 записей</b>\n<pre>" +
-		"Дата    Сумма ₽  Что\n" +
-		"-------------------------------------\n" +
-		"21.10      -350  еда\n" +
-		"19.10     +1200  &lt;возврат&gt;\n" +
-		"20.10   -994,20  такси\n" +
-		"21.10  +150 000  зарплата за октябрь…</pre>"
+	entries := pickRecent([]recentEntry{
+		entry(day(21, 0), day(22, 9), 1, -99420, "такси", "транспорт"),
+		entry(day(22, 0), day(22, 10), 2, -35000, "", "еда"),
+		entry(day(22, 0), day(22, 8), 3, 15000000, "зарплата за октябрь и премия", "зарплата"),
+		entry(day(19, 0), day(22, 10), 1, 120000, "<возврат>", "возврат"),
+	}, day(22, 0))
+	text := formatRecent(entries, day(22, 0), domain.Summary{ExpenseAmount: 125050, IncomeAmount: 15000000}, 3)
+	want := "🕒 <b>Сегодня потрачено: 1 250,50 ₽</b>\n" +
+		"Получено: 150 000 ₽\n<pre>" +
+		"Сегодня\n" +
+		"    -350  еда\n" +
+		"+150 000  зарплата за октябрь и премия 🟢\n" +
+		"\n" +
+		"Вчера\n" +
+		" -994,20  такси\n" +
+		"\n" +
+		"Пн, 19 октября\n" +
+		"   +1200  &lt;возврат&gt; 🟢</pre>\n" +
+		"…и ещё 3 записи за 19 октября\n"
 	if !strings.HasPrefix(text, want) {
 		t.Fatalf("text:\n%s\nwant prefix:\n%s", text, want)
 	}
-	if formatRecent(nil) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
+	if formatRecent(nil, day(22, 0), domain.Summary{}, 0) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
 		t.Fatal("empty recent")
+	}
+	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0); !strings.HasPrefix(text, "🕒 <b>Сегодня трат нет</b>\n<pre>Вчера") {
+		t.Fatalf("no spending text = %q", text)
+	}
+}
+
+func TestPickRecentKeepsWholeToday(t *testing.T) {
+	today := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
+	fill := func(todayCount, yesterdayCount int) []recentEntry {
+		var entries []recentEntry
+		for i := range todayCount {
+			entries = append(entries, recentEntry{date: today, id: int64(i)})
+		}
+		for i := range yesterdayCount {
+			entries = append(entries, recentEntry{date: today.AddDate(0, 0, -1), id: int64(100 + i)})
+		}
+		return entries
+	}
+	if got := pickRecent(fill(14, 5), today); len(got) != 14 {
+		t.Fatalf("today 14: got %d", len(got))
+	}
+	if got := pickRecent(fill(3, 12), today); len(got) != 10 {
+		t.Fatalf("today 3: got %d", len(got))
+	}
+	if got := pickRecent(fill(70, 0), today); len(got) != recentMax {
+		t.Fatalf("today 70: got %d", len(got))
 	}
 }
 
@@ -257,15 +289,33 @@ func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
 		what, original := entryParts(c[0], c[1])
 		entries = append(entries, recentEntry{date: day, added: day.Add(-time.Duration(i) * time.Minute), id: int64(i), amount: -77168, original: original, what: what})
 	}
-	want := "<pre>" +
-		"Дата   Сумма ₽     В валюте  Что\n" +
-		"---------------------------------------\n" +
-		"20.10  -771,68    24,20 GEL  азиатская…\n" +
-		"20.10  -771,68        1 GEL  транспорт\n" +
-		"20.10  -771,68               кофе\n" +
-		"20.10  -771,68  1234,50 USD  ноутбук</pre>"
-	if text := formatRecent(entries); !strings.Contains(text, want) {
+	want := "<pre>Сегодня\n" +
+		"-771,68    24,20 GEL  азиатская волод…\n" +
+		"-771,68        1 GEL  транспорт\n" +
+		"-771,68               кофе\n" +
+		"-771,68  1234,50 USD  ноутбук</pre>"
+	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0); !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
+	}
+}
+
+func TestRecentButtonCountsHiddenEntries(t *testing.T) {
+	expenses := budget.New(memory.New(), time.UTC)
+	ctx := context.Background()
+	today := expenses.Today()
+	for i := range 15 {
+		date := today
+		if i >= 3 {
+			date = today.AddDate(0, 0, -1)
+		}
+		if _, err := expenses.Create(ctx, domain.CreateExpense{UserID: 1, Amount: domain.Money(10000 + i*100), Category: domain.Food, SpentAt: date, Comment: "хлеб"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := New(nil, expenses, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	text, err := handler.menuText(ctx, 1, actionRecent)
+	if err != nil || !strings.Contains(text, "Сегодня потрачено: 303 ₽") || !strings.Contains(text, "…и ещё 5 записей за вчера") {
+		t.Fatalf("text = %q err = %v", text, err)
 	}
 }
 

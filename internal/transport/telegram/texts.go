@@ -110,21 +110,28 @@ const (
 	textDepositUnnamed = "Вклад"
 	textDepositClosed  = "закрыт"
 
-	textRecentTitle    = "🕒 <b>Последние %d записей</b>"
-	textRecentEmpty    = "🕒 Записей пока нет. Напишите, например: «кофе 350»."
-	textRecentHint     = "Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400»."
-	textRecentDate     = "Дата"
-	textRecentAmount   = "Сумма ₽"
-	textRecentOriginal = "В валюте"
-	textRecentWhat     = "Что"
+	textRecentEmpty      = "🕒 Записей пока нет. Напишите, например: «кофе 350»."
+	textRecentHint       = "Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400»."
+	textRecentSpent      = "🕒 <b>Сегодня потрачено: %s</b>"
+	textRecentNoSpending = "🕒 <b>Сегодня трат нет</b>"
+	textRecentReceived   = "Получено: "
+	textRecentToday      = "Сегодня"
+	textRecentYesterday  = "Вчера"
+	textRecentMore       = "…и ещё %s за %s"
+	textRecentIncomeMark = " 🟢"
 )
 
 var months = []string{"январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"}
+
+var monthsGenitive = []string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
+
+var weekdays = []string{"Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"}
 
 var (
 	textSecondForms = [3]string{"секунду", "секунды", "секунд"}
 	textMinuteForms = [3]string{"минуту", "минуты", "минут"}
 	textHourForms   = [3]string{"час", "часа", "часов"}
+	textEntryForms  = [3]string{"запись", "записи", "записей"}
 )
 
 func retryText(err error) string {

@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"html"
 	"slices"
 	"sort"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 const (
 	recentLimit    = 10
+	recentMax      = 50
 	recentWidth    = 38
 	recentMinLabel = 10
 )
@@ -29,11 +31,16 @@ type recentEntry struct {
 }
 
 func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) {
-	expenses, err := h.service.List(ctx, domain.ExpenseFilter{UserID: &userID, Order: "by_added", Limit: recentLimit})
+	today := h.service.Today()
+	summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &today, To: &today})
 	if err != nil {
 		return "", err
 	}
-	incomes, err := h.service.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID, Order: "by_added", Limit: recentLimit})
+	expenses, err := h.service.List(ctx, domain.ExpenseFilter{UserID: &userID, Order: "by_date", Limit: recentMax})
+	if err != nil {
+		return "", err
+	}
+	incomes, err := h.service.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID, Order: "by_date", Limit: recentMax})
 	if err != nil {
 		return "", err
 	}
@@ -46,7 +53,28 @@ func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) 
 		what, original := entryParts(i.Comment, string(i.Category))
 		entries = append(entries, recentEntry{date: i.ReceivedAt.Time, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, what: what})
 	}
-	return formatRecent(entries), nil
+	entries = pickRecent(entries, today)
+	more := 0
+	if len(entries) > 0 {
+		last := entries[len(entries)-1].date
+		day := budget.DateOnly(last, today.Location())
+		dayExpenses, err := h.service.List(ctx, domain.ExpenseFilter{UserID: &userID, From: &day, To: &day, Limit: 1})
+		if err != nil {
+			return "", err
+		}
+		dayIncomes, err := h.service.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID, From: &day, To: &day, Limit: 1})
+		if err != nil {
+			return "", err
+		}
+		shown := 0
+		for _, e := range entries {
+			if dayKey(e.date) == dayKey(last) {
+				shown++
+			}
+		}
+		more = max(0, dayExpenses.TotalCount+dayIncomes.TotalCount-shown)
+	}
+	return formatRecent(entries, today, summary, more), nil
 }
 
 func entryParts(comment, category string) (string, string) {
@@ -60,51 +88,110 @@ func entryParts(comment, category string) (string, string) {
 	return text, strings.TrimPrefix(recentMoney(amount), "+") + " " + currency
 }
 
-func formatRecent(entries []recentEntry) string {
-	if len(entries) == 0 {
-		return textRecentEmpty
-	}
+func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
 	sort.SliceStable(entries, func(i, j int) bool {
+		if a, b := dayKey(entries[i].date), dayKey(entries[j].date); a != b {
+			return a > b
+		}
 		if !entries[i].added.Equal(entries[j].added) {
 			return entries[i].added.After(entries[j].added)
 		}
 		return entries[i].id > entries[j].id
 	})
-	if len(entries) > recentLimit {
-		entries = entries[:recentLimit]
+	count := recentLimit
+	for i, entry := range entries {
+		if dayKey(entry.date) >= dayKey(today) {
+			count = max(count, i+1)
+		}
+	}
+	return entries[:min(len(entries), count, recentMax)]
+}
+
+func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary, more int) string {
+	if len(entries) == 0 {
+		return textRecentEmpty
+	}
+	lines := []string{textRecentNoSpending}
+	if summary.ExpenseAmount > 0 {
+		lines[0] = fmt.Sprintf(textRecentSpent, rubles(summary.ExpenseAmount))
+	}
+	if summary.IncomeAmount > 0 {
+		lines = append(lines, textRecentReceived+rubles(summary.IncomeAmount))
 	}
 	withCurrency := slices.ContainsFunc(entries, func(e recentEntry) bool { return e.original != "" })
-	header := []string{textRecentDate, textRecentAmount, textRecentWhat}
-	if withCurrency {
-		header = []string{textRecentDate, textRecentAmount, textRecentOriginal, textRecentWhat}
-	}
-	rows := [][]string{header}
-	for _, entry := range entries {
-		row := []string{entry.date.Format("02.01"), recentMoney(entry.amount)}
+	rows := make([][]string, len(entries))
+	for i, entry := range entries {
+		rows[i] = []string{recentMoney(entry.amount)}
 		if withCurrency {
-			row = append(row, entry.original)
+			rows[i] = append(rows[i], entry.original)
 		}
-		rows = append(rows, append(row, entry.what))
+		rows[i] = append(rows[i], entry.what)
 	}
+	columns := len(rows[0]) - 1
+	widths := make([]int, columns)
 	used := 0
-	for column := range len(header) - 1 {
-		width := 0
+	for column := range columns {
 		for _, row := range rows {
-			width = max(width, utf8.RuneCountInString(row[column]))
+			widths[column] = max(widths[column], utf8.RuneCountInString(row[column]))
 		}
-		used += width + 2
+		used += widths[column] + 2
 	}
 	limit := max(recentMinLabel, recentWidth-used)
-	for _, row := range rows[1:] {
-		if label := []rune(row[len(row)-1]); len(label) > limit {
-			row[len(row)-1] = strings.TrimRight(string(label[:limit-1]), " ") + "…"
+	var table []string
+	for i, row := range rows {
+		if i == 0 || dayKey(entries[i].date) != dayKey(entries[i-1].date) {
+			if i > 0 {
+				table = append(table, "")
+			}
+			title, _ := dayName(entries[i].date, today)
+			table = append(table, title)
 		}
+		label := []rune(row[columns])
+		if len(label) > limit {
+			label = []rune(strings.TrimRight(string(label[:limit-1]), " ") + "…")
+		}
+		cells := make([]string, 0, len(row))
+		for column := range columns {
+			cells = append(cells, pad(row[column], widths[column], true))
+		}
+		line := strings.Join(append(cells, string(label)), "  ")
+		if entries[i].amount > 0 {
+			line += textRecentIncomeMark
+		}
+		table = append(table, strings.TrimRight(line, " "))
 	}
-	return strings.Join([]string{
-		fmt.Sprintf(textRecentTitle, recentLimit),
-		table(rows, false, len(header)-1),
-		textRecentHint,
-	}, "\n")
+	lines = append(lines, "<pre>"+html.EscapeString(strings.Join(table, "\n"))+"</pre>")
+	if more > 0 {
+		_, day := dayName(entries[len(entries)-1].date, today)
+		lines = append(lines, fmt.Sprintf(textRecentMore, plural(more, textEntryForms), day))
+	}
+	return strings.Join(append(lines, textRecentHint), "\n")
+}
+
+func dayKey(t time.Time) string {
+	return t.Format("2006-01-02")
+}
+
+func dayName(date, today time.Time) (string, string) {
+	switch dayKey(date) {
+	case dayKey(today):
+		return textRecentToday, strings.ToLower(textRecentToday)
+	case dayKey(today.AddDate(0, 0, -1)):
+		return textRecentYesterday, strings.ToLower(textRecentYesterday)
+	}
+	day := fmt.Sprintf("%d %s", date.Day(), monthsGenitive[date.Month()-1])
+	if date.Year() != today.Year() {
+		day += fmt.Sprintf(" %d", date.Year())
+	}
+	return weekdays[date.Weekday()] + ", " + day, day
+}
+
+func rubles(m domain.Money) string {
+	value := int64(m)
+	if value%100 == 0 {
+		return groupDigits(value/100) + " ₽"
+	}
+	return fmt.Sprintf("%s,%02d ₽", groupDigits(value/100), value%100)
 }
 
 func recentMoney(m domain.Money) string {
