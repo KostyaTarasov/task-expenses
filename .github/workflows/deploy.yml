@@ -11,6 +11,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 20
     steps:
       - name: Prepare SSH access
@@ -28,18 +29,10 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "$DEPLOY_PATH" <<'REMOTE'
-          set -euo pipefail
-          cd "$1"
-          git fetch --prune origin main
-          git reset --hard origin/main
-          docker compose up -d --build --remove-orphans
-          docker compose ps
-          REMOTE
+            "$DEPLOY_USER@$DEPLOY_HOST"
       - name: Remove key material
         if: always()
         run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
