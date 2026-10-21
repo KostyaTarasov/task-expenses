@@ -253,14 +253,23 @@ func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) 
 }
 
 func entryLabel(comment, category string) string {
-	label := []rune(strings.TrimSpace(comment))
+	text, original, currency := service.SplitRateNote(strings.TrimSpace(comment))
+	label := []rune(text)
 	if len(label) == 0 {
 		label = []rune(category)
 	}
-	if len(label) > 16 {
-		label = append(label[:15], '…')
+	suffix := ""
+	if currency != "" {
+		sign := currencySigns[currency]
+		if sign == "" {
+			sign = currency
+		}
+		suffix = " · " + strings.TrimPrefix(recentMoney(original), "+") + " " + sign
 	}
-	return string(label)
+	if limit := max(6, 20-utf8.RuneCountInString(suffix)); len(label) > limit {
+		label = append(label[:limit-1], '…')
+	}
+	return string(label) + suffix
 }
 
 func formatRecent(entries []recentEntry) string {
@@ -276,12 +285,12 @@ func formatRecent(entries []recentEntry) string {
 	if len(entries) > recentLimit {
 		entries = entries[:recentLimit]
 	}
-	rows := [][]string{{"Дата", "Сумма", "Что"}}
+	rows := [][]string{{"Дата", "Сумма, ₽", "Что"}}
 	for _, entry := range entries {
 		rows = append(rows, []string{entry.date.Format("02.01"), recentMoney(entry.amount), entry.what})
 	}
 	return strings.Join([]string{
-		"🧾 <b>Последние записи, ₽</b>",
+		"🧾 <b>Последние записи</b>",
 		table(rows, false, 2),
 		"Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400».",
 	}, "\n")

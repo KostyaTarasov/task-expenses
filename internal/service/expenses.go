@@ -44,7 +44,19 @@ func (s *Expenses) WithRates(rates Rates) *Expenses {
 
 var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
 
-var rateNotePattern = regexp.MustCompile(`\s*\(?[0-9]+\.[0-9]{2} [A-Z]{3} по курсу ЦБ [0-9.]+\)?$`)
+var rateNotePattern = regexp.MustCompile(`\s*\(?([0-9]+\.[0-9]{2}) ([A-Z]{3}) по курсу ЦБ [0-9.]+\)?$`)
+
+func SplitRateNote(comment string) (string, domain.Money, string) {
+	match := rateNotePattern.FindStringSubmatch(comment)
+	if match == nil {
+		return comment, 0, ""
+	}
+	amount, err := domain.ParseMoney(match[1])
+	if err != nil {
+		return comment, 0, ""
+	}
+	return strings.TrimSpace(strings.TrimSuffix(comment, match[0])), amount, match[2]
+}
 
 func (s *Expenses) toRubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, string, error) {
 	currency = strings.ToUpper(strings.TrimSpace(currency))

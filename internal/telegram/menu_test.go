@@ -224,13 +224,13 @@ func TestFormatRecentMergesNewestFirst(t *testing.T) {
 		{date: day(21, 0), added: day(21, 8), id: 3, amount: 15000000, what: entryLabel("зарплата за октябрь и премия", "зарплата")},
 		{date: day(19, 0), added: day(21, 10), id: 1, amount: 120000, what: entryLabel("<возврат>", "возврат")},
 	})
-	want := "🧾 <b>Последние записи, ₽</b>\n<pre>" +
-		"Дата      Сумма  Что\n" +
-		"---------------------------------\n" +
+	want := "🧾 <b>Последние записи</b>\n<pre>" +
+		"Дата   Сумма, ₽  Что\n" +
+		"-------------------------------------\n" +
 		"21.10      -350  еда\n" +
 		"19.10     +1200  &lt;возврат&gt;\n" +
 		"20.10   -994,20  такси\n" +
-		"21.10  +150 000  зарплата за окт…</pre>"
+		"21.10  +150 000  зарплата за октябрь…</pre>"
 	if !strings.HasPrefix(text, want) {
 		t.Fatalf("text:\n%s\nwant prefix:\n%s", text, want)
 	}
@@ -254,5 +254,21 @@ func TestRecentButtonReadsOwnEntries(t *testing.T) {
 	text, err := handler.menuText(ctx, 1, actionRecent)
 	if err != nil || !strings.Contains(text, "-350  кофе") || strings.Contains(text, "чужое") {
 		t.Fatalf("text = %q err = %v", text, err)
+	}
+}
+
+func TestEntryLabelHidesRateNote(t *testing.T) {
+	cases := [][3]string{
+		{"ламаджо (26.00 GEL по курсу ЦБ 31.8869)", "еда", "ламаджо · 26 ₾"},
+		{"1.00 GEL по курсу ЦБ 31.89", "транспорт", "транспорт · 1 ₾"},
+		{"азиатская володарского и вок (24.20 GEL по курсу ЦБ 31.8869)", "еда", "азиатская… · 24,20 ₾"},
+		{"такси (12.00 USD по курсу ЦБ 82.85)", "транспорт", "такси · 12 $"},
+		{"зарплата за октябрь и премия", "зарплата", "зарплата за октябрь…"},
+		{"", "еда", "еда"},
+	}
+	for _, c := range cases {
+		if got := entryLabel(c[0], c[1]); got != c[2] {
+			t.Fatalf("entryLabel(%q) = %q; want %q", c[0], got, c[2])
+		}
 	}
 }
