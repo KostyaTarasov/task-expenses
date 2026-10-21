@@ -223,14 +223,19 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 
 var months = []string{"январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"}
 
-const recentLimit = 10
+const (
+	recentLimit    = 10
+	recentWidth    = 38
+	recentMinLabel = 10
+)
 
 type recentEntry struct {
-	date   time.Time
-	added  time.Time
-	id     int64
-	amount domain.Money
-	what   string
+	date     time.Time
+	added    time.Time
+	id       int64
+	amount   domain.Money
+	original string
+	what     string
 }
 
 func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) {
@@ -244,32 +249,25 @@ func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) 
 	}
 	var entries []recentEntry
 	for _, e := range expenses.Items {
-		entries = append(entries, recentEntry{date: e.SpentAt, added: e.CreatedAt, id: e.ID, amount: -e.Amount, what: entryLabel(e.Comment, string(e.Category))})
+		what, original := entryParts(e.Comment, string(e.Category))
+		entries = append(entries, recentEntry{date: e.SpentAt, added: e.CreatedAt, id: e.ID, amount: -e.Amount, original: original, what: what})
 	}
 	for _, i := range incomes.Items {
-		entries = append(entries, recentEntry{date: i.ReceivedAt, added: i.CreatedAt, id: i.ID, amount: i.Amount, what: entryLabel(i.Comment, string(i.Category))})
+		what, original := entryParts(i.Comment, string(i.Category))
+		entries = append(entries, recentEntry{date: i.ReceivedAt, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, what: what})
 	}
 	return formatRecent(entries), nil
 }
 
-func entryLabel(comment, category string) string {
-	text, original, currency := service.SplitRateNote(strings.TrimSpace(comment))
-	label := []rune(text)
-	if len(label) == 0 {
-		label = []rune(category)
+func entryParts(comment, category string) (string, string) {
+	text, amount, currency := service.SplitRateNote(strings.TrimSpace(comment))
+	if text == "" {
+		text = category
 	}
-	suffix := ""
-	if currency != "" {
-		sign := currencySigns[currency]
-		if sign == "" {
-			sign = currency
-		}
-		suffix = " · " + strings.TrimPrefix(recentMoney(original), "+") + " " + sign
+	if currency == "" {
+		return text, ""
 	}
-	if limit := max(6, 20-utf8.RuneCountInString(suffix)); len(label) > limit {
-		label = append(label[:limit-1], '…')
-	}
-	return string(label) + suffix
+	return text, strings.TrimPrefix(recentMoney(amount), "+") + " " + currency
 }
 
 func formatRecent(entries []recentEntry) string {
@@ -285,13 +283,36 @@ func formatRecent(entries []recentEntry) string {
 	if len(entries) > recentLimit {
 		entries = entries[:recentLimit]
 	}
-	rows := [][]string{{"Дата", "Сумма, ₽", "Что"}}
+	withCurrency := slices.ContainsFunc(entries, func(e recentEntry) bool { return e.original != "" })
+	header := []string{"Дата", "Сумма, ₽", "Что"}
+	if withCurrency {
+		header = []string{"Дата", "Сумма, ₽", "Валюта", "Что"}
+	}
+	rows := [][]string{header}
 	for _, entry := range entries {
-		rows = append(rows, []string{entry.date.Format("02.01"), recentMoney(entry.amount), entry.what})
+		row := []string{entry.date.Format("02.01"), recentMoney(entry.amount)}
+		if withCurrency {
+			row = append(row, entry.original)
+		}
+		rows = append(rows, append(row, entry.what))
+	}
+	used := 0
+	for column := range len(header) - 1 {
+		width := 0
+		for _, row := range rows {
+			width = max(width, utf8.RuneCountInString(row[column]))
+		}
+		used += width + 2
+	}
+	limit := max(recentMinLabel, recentWidth-used)
+	for _, row := range rows[1:] {
+		if label := []rune(row[len(row)-1]); len(label) > limit {
+			row[len(row)-1] = strings.TrimRight(string(label[:limit-1]), " ") + "…"
+		}
 	}
 	return strings.Join([]string{
 		"🕒 <b>Последние записи</b>",
-		table(rows, false, 2),
+		table(rows, false, len(header)-1),
 		"Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400».",
 	}, "\n")
 }

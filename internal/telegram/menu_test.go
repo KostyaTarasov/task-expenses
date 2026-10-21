@@ -218,11 +218,15 @@ func TestFormatNetWorthSplitsCryptoAndStocks(t *testing.T) {
 
 func TestFormatRecentMergesNewestFirst(t *testing.T) {
 	day := func(d, h int) time.Time { return time.Date(2026, 10, d, h, 0, 0, 0, time.UTC) }
+	entry := func(date, added time.Time, id int64, amount domain.Money, comment, category string) recentEntry {
+		what, original := entryParts(comment, category)
+		return recentEntry{date: date, added: added, id: id, amount: amount, original: original, what: what}
+	}
 	text := formatRecent([]recentEntry{
-		{date: day(20, 0), added: day(21, 9), id: 1, amount: -99420, what: entryLabel("такси", "транспорт")},
-		{date: day(21, 0), added: day(21, 10), id: 2, amount: -35000, what: entryLabel("", "еда")},
-		{date: day(21, 0), added: day(21, 8), id: 3, amount: 15000000, what: entryLabel("зарплата за октябрь и премия", "зарплата")},
-		{date: day(19, 0), added: day(21, 10), id: 1, amount: 120000, what: entryLabel("<возврат>", "возврат")},
+		entry(day(20, 0), day(21, 9), 1, -99420, "такси", "транспорт"),
+		entry(day(21, 0), day(21, 10), 2, -35000, "", "еда"),
+		entry(day(21, 0), day(21, 8), 3, 15000000, "зарплата за октябрь и премия", "зарплата"),
+		entry(day(19, 0), day(21, 10), 1, 120000, "<возврат>", "возврат"),
 	})
 	want := "🕒 <b>Последние записи</b>\n<pre>" +
 		"Дата   Сумма, ₽  Что\n" +
@@ -236,6 +240,30 @@ func TestFormatRecentMergesNewestFirst(t *testing.T) {
 	}
 	if formatRecent(nil) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
 		t.Fatal("empty recent")
+	}
+}
+
+func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
+	day := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	var entries []recentEntry
+	for i, c := range [][2]string{
+		{"азиатская володарского и вок (24.20 GEL по курсу ЦБ 31.8869)", "еда"},
+		{"1.00 GEL по курсу ЦБ 31.89", "транспорт"},
+		{"кофе", "еда"},
+		{"ноутбук (1234.50 USD по курсу ЦБ 82.85)", "покупки"},
+	} {
+		what, original := entryParts(c[0], c[1])
+		entries = append(entries, recentEntry{date: day, added: day.Add(-time.Duration(i) * time.Minute), id: int64(i), amount: -77168, original: original, what: what})
+	}
+	want := "<pre>" +
+		"Дата   Сумма, ₽       Валюта  Что\n" +
+		"----------------------------------------\n" +
+		"20.10   -771,68    24,20 GEL  азиатская…\n" +
+		"20.10   -771,68        1 GEL  транспорт\n" +
+		"20.10   -771,68               кофе\n" +
+		"20.10   -771,68  1234,50 USD  ноутбук</pre>"
+	if text := formatRecent(entries); !strings.Contains(text, want) {
+		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
 }
 
@@ -257,18 +285,17 @@ func TestRecentButtonReadsOwnEntries(t *testing.T) {
 	}
 }
 
-func TestEntryLabelHidesRateNote(t *testing.T) {
-	cases := [][3]string{
-		{"ламаджо (26.00 GEL по курсу ЦБ 31.8869)", "еда", "ламаджо · 26 ₾"},
-		{"1.00 GEL по курсу ЦБ 31.89", "транспорт", "транспорт · 1 ₾"},
-		{"азиатская володарского и вок (24.20 GEL по курсу ЦБ 31.8869)", "еда", "азиатская… · 24,20 ₾"},
-		{"такси (12.00 USD по курсу ЦБ 82.85)", "транспорт", "такси · 12 $"},
-		{"зарплата за октябрь и премия", "зарплата", "зарплата за октябрь…"},
-		{"", "еда", "еда"},
+func TestEntryPartsSplitsRateNote(t *testing.T) {
+	cases := [][4]string{
+		{"ламаджо (26.00 GEL по курсу ЦБ 31.8869)", "еда", "ламаджо", "26 GEL"},
+		{"1.00 GEL по курсу ЦБ 31.89", "транспорт", "транспорт", "1 GEL"},
+		{"такси (12.50 USD по курсу ЦБ 82.85)", "транспорт", "такси", "12,50 USD"},
+		{"кофе", "еда", "кофе", ""},
+		{"", "еда", "еда", ""},
 	}
 	for _, c := range cases {
-		if got := entryLabel(c[0], c[1]); got != c[2] {
-			t.Fatalf("entryLabel(%q) = %q; want %q", c[0], got, c[2])
+		if what, original := entryParts(c[0], c[1]); what != c[2] || original != c[3] {
+			t.Fatalf("entryParts(%q) = %q, %q; want %q, %q", c[0], what, original, c[2], c[3])
 		}
 	}
 }
