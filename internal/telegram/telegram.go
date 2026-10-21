@@ -3,8 +3,8 @@ package telegram
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -39,14 +39,14 @@ func (h *Handler) WithPanel(auth *service.Auth, panelURL string) *Handler {
 
 func (h *Handler) panelLink(ctx context.Context, userID int64) (string, string) {
 	if h.auth == nil || h.panel == "" {
-		return "Веб-панель не настроена.", ""
+		return textPanelNotConfigured, ""
 	}
 	token, err := h.auth.IssueLogin(ctx, userID)
 	if err != nil {
 		h.logger.Error("не удалось выдать ссылку для входа", "error", err, "user_id", userID)
-		return "Не удалось подготовить ссылку, попробуйте позже.", ""
+		return textPanelLinkFailed, ""
 	}
-	return "🌐 Вход в веб-панель", h.panel + "/api/auth/login?token=" + token
+	return textPanelTitle, h.panel + "/api/auth/login?token=" + token
 }
 
 func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, link string) {
@@ -57,7 +57,7 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{
 		ChatID:      chatID,
 		Text:        text,
-		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Открыть панель", URL: link}}}},
+		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: textPanelButton, URL: link}}}},
 	})
 	if err != nil {
 		h.logger.Warn("Telegram не принял кнопку со ссылкой, отправляю текстом", "error", err)
@@ -78,12 +78,12 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	if len(h.allowed) > 0 {
 		if _, ok := h.allowed[m.From.ID]; !ok {
-			h.send(ctx, b, m.Chat.ID, "Нет доступа")
+			h.send(ctx, b, m.Chat.ID, textNoAccess)
 			return
 		}
 	}
 	if strings.TrimSpace(m.Text) == "" {
-		h.send(ctx, b, m.Chat.ID, "Понимаю только текст")
+		h.send(ctx, b, m.Chat.ID, textOnlyText)
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
@@ -91,7 +91,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	name := strings.TrimSpace(strings.TrimSpace(m.From.FirstName) + " " + strings.TrimSpace(m.From.LastName))
 	if err := h.service.UpsertUser(requestCtx, m.From.ID, name); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
-		h.send(ctx, b, m.Chat.ID, "Сервис сейчас недоступен, попробуйте позже")
+		h.send(ctx, b, m.Chat.ID, textUnavailable)
 		return
 	}
 	if action := actionFor(m.Text); action != actionNone {
@@ -103,14 +103,14 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if err != nil {
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
 		if errors.Is(err, llm.ErrDailyLimit) {
-			h.send(ctx, b, m.Chat.ID, "На сегодня исчерпан суточный лимит бесплатных запросов к ИИ. Он обновится в 00:00 UTC, данные не потеряны.")
+			h.send(ctx, b, m.Chat.ID, textDailyLimit)
 			return
 		}
 		if errors.Is(err, llm.ErrRateLimited) {
-			h.send(ctx, b, m.Chat.ID, "Все модели ИИ сейчас перегружены. Попробуйте "+retryText(err)+".")
+			h.send(ctx, b, m.Chat.ID, fmt.Sprintf(textOverloaded, retryText(err)))
 			return
 		}
-		h.send(ctx, b, m.Chat.ID, "Сервис сейчас недоступен, попробуйте позже")
+		h.send(ctx, b, m.Chat.ID, textUnavailable)
 		return
 	}
 	h.sendWithMenu(ctx, b, m.Chat.ID, answer)
@@ -175,32 +175,4 @@ func nextMessageChunk(text string) (string, string) {
 		end = lastNewline
 	}
 	return text[:end], text[end:]
-}
-
-func retryText(err error) string {
-	var limited *llm.RateLimitError
-	if !errors.As(err, &limited) || limited.RetryAfter <= 0 {
-		return "через минуту"
-	}
-	seconds := int((limited.RetryAfter + time.Second - 1) / time.Second)
-	if seconds < 60 {
-		return "через " + plural(seconds, "секунду", "секунды", "секунд")
-	}
-	minutes := (seconds + 59) / 60
-	if minutes < 60 {
-		return "через " + plural(minutes, "минуту", "минуты", "минут")
-	}
-	hours := (minutes + 59) / 60
-	return "через " + plural(hours, "час", "часа", "часов")
-}
-
-func plural(n int, one, few, many string) string {
-	word := many
-	switch {
-	case n%10 == 1 && n%100 != 11:
-		word = one
-	case n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14):
-		word = few
-	}
-	return strconv.Itoa(n) + " " + word
 }

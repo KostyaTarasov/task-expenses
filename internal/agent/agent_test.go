@@ -227,8 +227,8 @@ func TestInvestmentToolsStayWhenEarlierMessageMentionedCrypto(t *testing.T) {
 }
 
 func TestSystemPromptForbidsToolNames(t *testing.T) {
-	prompt := systemPrompt(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), time.UTC)
-	if !strings.Contains(prompt, "Никогда не называй пользователю названия инструментов") {
+	prompt, err := systemPrompt(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), time.UTC)
+	if err != nil || !strings.Contains(prompt, "Никогда не называй пользователю названия инструментов") || strings.Contains(prompt, "{{") {
 		t.Fatal("system prompt allows exposing tool names")
 	}
 }

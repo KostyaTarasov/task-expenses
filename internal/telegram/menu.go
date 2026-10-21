@@ -17,16 +17,6 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
-const (
-	buttonBudget   = "📊 Бюджет"
-	buttonCapital  = "💰 Всего"
-	buttonDeposits = "🏦 Вклады"
-	buttonStocks   = "📈 Акции"
-	buttonCrypto   = "💎 Крипта"
-	buttonRecent   = "🕒 История"
-	buttonPanel    = "🌐 Веб-панель"
-)
-
 type menuAction string
 
 const (
@@ -41,17 +31,6 @@ const (
 	actionDeposits  menuAction = "deposits"
 	actionPanel     menuAction = "panel"
 )
-
-var BotCommands = []models.BotCommand{
-	{Command: "recent", Description: "История операций"},
-	{Command: "budget", Description: "Бюджет за текущий месяц"},
-	{Command: "capital", Description: "Сколько всего денег на сегодня"},
-	{Command: "deposits", Description: "Вклады и начисленные проценты"},
-	{Command: "stocks", Description: "Акции по текущим ценам"},
-	{Command: "crypto", Description: "Крипта по текущим ценам"},
-	{Command: "panel", Description: "Открыть веб-панель"},
-	{Command: "help", Description: "Шпаргалка: что и как писать"},
-}
 
 func (h *Handler) WithMenu(investments *service.Investments) *Handler {
 	h.investments = investments
@@ -74,20 +53,21 @@ func actionFor(text string) menuAction {
 	switch strings.TrimSpace(text) {
 	case buttonBudget:
 		return actionBudget
-	case buttonCapital, "💰 Всего денег", "💰 Капитал":
+	case buttonCapital:
 		return actionCapital
-	case "📈 Крипта и акции", "📈 Портфель":
-		return actionPortfolio
 	case buttonDeposits:
 		return actionDeposits
 	case buttonStocks:
 		return actionStocks
-	case buttonCrypto, "₿ Крипта", "🪙 Крипта":
+	case buttonCrypto:
 		return actionCrypto
-	case buttonRecent, "🕒 Последние", "🧾 Последние":
+	case buttonRecent:
 		return actionRecent
-	case buttonPanel, "🔐 Веб-панель":
+	case buttonPanel:
 		return actionPanel
+	}
+	if action, ok := legacyButtons[strings.TrimSpace(text)]; ok {
+		return action
 	}
 	fields := strings.Fields(strings.ToLower(text))
 	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
@@ -117,41 +97,6 @@ func actionFor(text string) menuAction {
 	return actionNone
 }
 
-const greeting = `👋 Я веду семейный бюджет. Пишите обычным текстом, своими словами: ниже только примеры, повторять их дословно не нужно. Если чего-то не хватит, я переспрошу.
-
-<b>С чего начать</b>
-• стартовые накопления: 250к на картах и наличными
-С этой суммы начнёт считаться «Всего денег».
-
-<b>Расходы и доходы</b>
-• кофе 350
-• вчера такси 12$
-• зарплата 150к
-Валюту перевожу в рубли по курсу ЦБ на дату записи.
-
-<b>Крипта и акции</b>
-• купил 0,05 ETH за 580$
-• у меня 0,01 BTC, купил давно
-• 10 акций SBER по 300 ₽
-
-<b>Вклады</b>
-• сегодня открыл вклад в Сбере 300к под 16% на полгода, проценты ежемесячно
-
-<b>Исправить или спросить</b>
-• удали последнюю трату
-• сколько потратил на еду в этом месяце?
-
-<b>Кнопки внизу</b>
-🕒 История — последние записи
-📊 Бюджет — доходы и расходы за месяц
-💰 Всего — все деньги по текущим курсам
-🏦 Вклады — суммы, ставки и сроки
-📈 Акции и 💎 Крипта — стоимость и прибыль
-🌐 Веб-панель — таблицы и правка записей
-
-Каждый член семьи пишет со своего аккаунта, записи у всех свои.
-Шпаргалка снова: /help`
-
 func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, action menuAction) {
 	if action == actionPanel {
 		text, link := h.panelLink(ctx, userID)
@@ -161,7 +106,7 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	text, err := h.menuText(ctx, userID, action)
 	if err != nil {
 		h.logger.Error("не удалось подготовить ответ меню", "error", err, "user_id", userID, "action", action)
-		h.sendWithMenu(ctx, b, chatID, "Не удалось получить данные, попробуйте позже.")
+		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
 	}
 	mode := models.ParseMode("")
@@ -179,7 +124,7 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		return h.recentText(ctx, userID)
 	}
 	if h.investments == nil {
-		return "Раздел пока недоступен.", nil
+		return textSectionUnavailable, nil
 	}
 	switch action {
 	case actionBudget:
@@ -220,8 +165,6 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 	}
 	return greeting, nil
 }
-
-var months = []string{"январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"}
 
 const (
 	recentLimit    = 10
@@ -272,7 +215,7 @@ func entryParts(comment, category string) (string, string) {
 
 func formatRecent(entries []recentEntry) string {
 	if len(entries) == 0 {
-		return "🕒 Записей пока нет. Напишите, например: «кофе 350»."
+		return textRecentEmpty
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if !entries[i].added.Equal(entries[j].added) {
@@ -284,9 +227,9 @@ func formatRecent(entries []recentEntry) string {
 		entries = entries[:recentLimit]
 	}
 	withCurrency := slices.ContainsFunc(entries, func(e recentEntry) bool { return e.original != "" })
-	header := []string{"Дата", "Сумма ₽", "Что"}
+	header := []string{textRecentDate, textRecentAmount, textRecentWhat}
 	if withCurrency {
-		header = []string{"Дата", "Сумма ₽", "В валюте", "Что"}
+		header = []string{textRecentDate, textRecentAmount, textRecentOriginal, textRecentWhat}
 	}
 	rows := [][]string{header}
 	for _, entry := range entries {
@@ -311,9 +254,9 @@ func formatRecent(entries []recentEntry) string {
 		}
 	}
 	return strings.Join([]string{
-		"🕒 <b>Последние " + strconv.Itoa(recentLimit) + " записей</b>",
+		fmt.Sprintf(textRecentTitle, recentLimit),
 		table(rows, false, len(header)-1),
-		"Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400».",
+		textRecentHint,
 	}, "\n")
 }
 
@@ -331,57 +274,57 @@ func recentMoney(m domain.Money) string {
 
 func formatBudget(month time.Time, b domain.Budget) string {
 	lines := []string{
-		fmt.Sprintf("📊 Бюджет за %s %d", months[month.Month()-1], month.Year()),
+		fmt.Sprintf(textBudgetTitle, months[month.Month()-1], month.Year()),
 		"",
-		"Заработано: " + money(b.IncomeAmount, "RUB"),
-		"Потрачено: " + money(b.ExpenseAmount, "RUB"),
-		"Отложено: " + money(b.Saved, "RUB"),
+		textBudgetEarned + money(b.IncomeAmount, "RUB"),
+		textBudgetSpent + money(b.ExpenseAmount, "RUB"),
+		textBudgetSaved + money(b.Saved, "RUB"),
 	}
 	if b.InvestedInAssets != 0 {
-		lines = append(lines, "  — в акции и крипту: "+money(b.InvestedInAssets, "RUB"))
+		lines = append(lines, textBudgetToAssets+money(b.InvestedInAssets, "RUB"))
 	}
 	if b.InvestedInDeposits != 0 {
-		lines = append(lines, "  — во вклады: "+money(b.InvestedInDeposits, "RUB"))
+		lines = append(lines, textBudgetToDeposits+money(b.InvestedInDeposits, "RUB"))
 	}
 	if b.DepositPaidOut != 0 {
-		lines = append(lines, "Проценты по вкладам: +"+money(b.DepositPaidOut, "RUB"))
+		lines = append(lines, textBudgetInterest+money(b.DepositPaidOut, "RUB"))
 	}
-	lines = append(lines, "Осталось: "+money(b.FreeCash, "RUB"))
+	lines = append(lines, textBudgetLeft+money(b.FreeCash, "RUB"))
 	if b.Warning != "" {
-		lines = append(lines, "", "⚠️ "+b.Warning)
+		lines = append(lines, "", textWarning+b.Warning)
 	}
 	return strings.Join(lines, "\n")
 }
 
 func formatNetWorth(w domain.NetWorth) string {
 	lines := []string{
-		"💰 Всего денег на сегодня: " + money(w.Total, "RUB"),
+		textWorthTitle + money(w.Total, "RUB"),
 		"",
-		"Деньги на руках: " + money(w.FreeCash, "RUB"),
+		textWorthCash + money(w.FreeCash, "RUB"),
 	}
 	if w.CryptoValue != 0 {
-		lines = append(lines, "Крипта: "+money(w.CryptoValue, "RUB"))
+		lines = append(lines, textWorthCrypto+money(w.CryptoValue, "RUB"))
 	}
 	if w.StocksValue != 0 {
-		lines = append(lines, "Акции: "+money(w.StocksValue, "RUB"))
+		lines = append(lines, textWorthStocks+money(w.StocksValue, "RUB"))
 	}
-	lines = append(lines, "Вклады: "+money(w.DepositsValue, "RUB"))
+	lines = append(lines, textWorthDeposits+money(w.DepositsValue, "RUB"))
 	if w.Warning != "" {
-		lines = append(lines, "", "⚠️ "+w.Warning)
+		lines = append(lines, "", textWarning+w.Warning)
 	}
 	return strings.Join(lines, "\n")
 }
 
 func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Location) string {
 	types := []domain.AssetType{domain.CryptoAsset, domain.StockAsset}
-	title, empty := "📈 <b>Крипта и акции</b>", "📈 Крипты и акций пока нет. Напишите, например: «у меня 0,01 BTC, купил давно»."
+	title, empty := textAssetsTitle, textAssetsEmpty
 	switch action {
 	case actionCrypto:
 		types = types[:1]
-		title, empty = "💎 <b>Крипта</b>", "💎 Крипты пока нет. Напишите, например: «у меня 0,01 BTC, купил давно»."
+		title, empty = textCryptoTitle, textCryptoEmpty
 	case actionStocks:
 		types = types[1:]
-		title, empty = "📈 <b>Акции</b>", "📈 Акций пока нет. Напишите, например: «купил 10 акций Сбера по 300 ₽»."
+		title, empty = textStocksTitle, textStocksEmpty
 	}
 	type group struct {
 		assetType domain.AssetType
@@ -420,15 +363,15 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 	}
 	lines := []string{title}
 	for _, g := range groups {
-		title, first := "Крипта", "Монета"
+		title, first := textCryptoGroup, textCryptoColumn
 		if g.assetType == domain.StockAsset {
-			title, first = "Акции", "Акция"
+			title, first = textStocksGroup, textStocksColumn
 		}
 		sign := currencySigns[string(g.currency)]
 		if sign == "" {
 			sign = string(g.currency)
 		}
-		rows := [][]string{{first, "Кол-во", "Сумма", "Прибыль", "%"}}
+		rows := [][]string{{first, textAssetQuantity, textAssetValue, textAssetProfit, textAssetPercent}}
 		var value, profit, cost domain.Money
 		for _, position := range g.positions {
 			row := []string{position.Ticker, shortQuantity(position.Quantity), "—", "—", "—"}
@@ -445,7 +388,7 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 			rows = append(rows, row)
 		}
 		if len(g.positions) > 1 {
-			rows = append(rows, []string{"Итого", "", tableMoney(value, false), tableMoney(profit, true), tablePercent(profit, cost)})
+			rows = append(rows, []string{textTotal, "", tableMoney(value, false), tableMoney(profit, true), tablePercent(profit, cost)})
 		}
 		if len(groups) == 1 {
 			lines[0] = strings.TrimSuffix(lines[0], "</b>") + ", " + html.EscapeString(sign) + "</b>"
@@ -456,13 +399,13 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 	}
 	lines = append(lines, "")
 	if len(groups) > 1 || groups[0].currency != domain.RUB {
-		lines = append(lines, "Всего в рублях: <b>"+html.EscapeString(money(totalRUB, "RUB"))+"</b>")
+		lines = append(lines, textTotalRUB+"<b>"+html.EscapeString(money(totalRUB, "RUB"))+"</b>")
 	}
 	if oldest != nil {
-		lines = append(lines, "Цены на "+oldest.In(location).Format("02.01 15:04"))
+		lines = append(lines, textPricesAt+oldest.In(location).Format("02.01 15:04"))
 	}
 	if p.Warning != "" {
-		lines = append(lines, "⚠️ "+html.EscapeString(p.Warning))
+		lines = append(lines, textWarning+html.EscapeString(p.Warning))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -559,21 +502,21 @@ func pad(text string, width int, right bool) string {
 
 func formatDeposits(deposits []domain.DepositView) string {
 	if len(deposits) == 0 {
-		return "🏦 Вкладов пока нет. Напишите, например: «открыл вклад в Сбере 300к под 16% на полгода»."
+		return textDepositsEmpty
 	}
-	rows := [][]string{{"Банк", "Сумма", "Ставка", "До"}}
+	rows := [][]string{{textDepositBank, textDepositAmount, textDepositRate, textDepositUntil}}
 	var total domain.Money
 	for _, d := range deposits {
 		bank := []rune(d.Bank)
 		if len(bank) == 0 {
-			bank = []rune("Вклад")
+			bank = []rune(textDepositUnnamed)
 		}
 		if len(bank) > 12 {
 			bank = append(bank[:11], '…')
 		}
 		until := "—"
 		if d.State.Matured {
-			until = "закрыт"
+			until = textDepositClosed
 		} else if d.State.MaturityAt != nil {
 			until = d.State.MaturityAt.Format("02.01.06")
 		}
@@ -582,7 +525,7 @@ func formatDeposits(deposits []domain.DepositView) string {
 			total += *d.ValueRUB
 		}
 	}
-	return strings.Join([]string{"🏦 <b>Вклады</b>", table(rows, false), "Всего с процентами: <b>" + html.EscapeString(money(total, "RUB")) + "</b>"}, "\n")
+	return strings.Join([]string{textDepositsTitle, table(rows, false), textDepositsTotal + "<b>" + html.EscapeString(money(total, "RUB")) + "</b>"}, "\n")
 }
 
 var currencySigns = map[string]string{"RUB": "₽", "USD": "$", "EUR": "€", "GEL": "₾"}
