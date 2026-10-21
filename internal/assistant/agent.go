@@ -10,6 +10,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 )
 
@@ -30,6 +31,7 @@ type Agent struct {
 	client      llm.Client
 	expenses    *budget.Service
 	investments *invest.Service
+	debts       *debt.Service
 	location    *time.Location
 	now         func() time.Time
 	mu          sync.Mutex
@@ -50,6 +52,11 @@ func (a *Agent) WithLogger(logger *slog.Logger) *Agent {
 // WithInvestments включает инструменты для крипты, акций и вкладов.
 func (a *Agent) WithInvestments(investments *invest.Service) *Agent {
 	a.investments = investments
+	return a
+}
+
+func (a *Agent) WithDebts(debts *debt.Service) *Agent {
+	a.debts = debts
 	return a
 }
 
@@ -82,12 +89,16 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 	if investing {
 		prompt += "\n" + investmentsPrompt
 	}
+	debting := a.debts != nil && aboutDebts(text, old.messages)
+	if debting {
+		prompt += "\n" + debtsPrompt
+	}
 	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})
 	var steps, done []string
 	succeeded, failed, nudged := 0, 0, false
 	for iteration := 0; iteration < maxIterations; iteration++ {
-		response, err := a.client.Chat(ctx, messages, a.tools(investing))
+		response, err := a.client.Chat(ctx, messages, a.tools(investing, debting))
 		if err != nil {
 			if len(done) == 0 {
 				return "", err

@@ -145,7 +145,7 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 			}
 		}
 		for _, record := range records {
-			for _, key := range []string{"expense", "income", "holding", "deposit"} {
+			for _, key := range []string{"expense", "income", "holding", "deposit", "payment", "debt"} {
 				if nested, ok := record[key].(map[string]any); ok {
 					record = nested
 				}
@@ -178,6 +178,8 @@ func describeWrite(action string, record map[string]any) string {
 		}
 	case text("principal") != "":
 		parts = append(parts, text("principal")+" ₽")
+	case text("counterparty") != "":
+		parts = append(parts, text("amount")+" ₽", "«"+text("counterparty")+"»")
 	case text("cash") != "":
 		parts = append(parts, text("cash")+" ₽")
 		if date := day("started_at"); date != "" {

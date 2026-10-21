@@ -9,17 +9,23 @@ import (
 )
 
 type Repository struct {
-	mu           sync.Mutex
-	nextID       int64
-	nextIncomeID int64
-	expenses     map[int64]domain.Expense
-	incomes      map[int64]domain.Income
+	mu            sync.Mutex
+	nextID        int64
+	nextIncomeID  int64
+	nextDebtID    int64
+	nextPaymentID int64
+	expenses      map[int64]domain.Expense
+	incomes       map[int64]domain.Income
+	debts         map[int64]domain.Debt
+	payments      map[int64]domain.DebtPayment
 }
 
 func New() *Repository {
 	return &Repository{
 		expenses: make(map[int64]domain.Expense),
 		incomes:  make(map[int64]domain.Income),
+		debts:    make(map[int64]domain.Debt),
+		payments: make(map[int64]domain.DebtPayment),
 	}
 }
 

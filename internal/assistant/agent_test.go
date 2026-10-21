@@ -147,7 +147,7 @@ func TestTrimHistoryKeepsNewestTurnEvenWhenItExceedsLimit(t *testing.T) {
 }
 
 func TestToolSchemasDoNotExposeUserID(t *testing.T) {
-	for _, tool := range append(budgetTools(), investmentTools()...) {
+	for _, tool := range append(append(budgetTools(), investmentTools()...), debtTools()...) {
 		raw, err := json.Marshal(tool.spec.Function.Parameters)
 		if err != nil {
 			t.Fatal(err)

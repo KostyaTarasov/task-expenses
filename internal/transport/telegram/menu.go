@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
@@ -24,10 +25,16 @@ const (
 	actionRecent    menuAction = "recent"
 	actionDeposits  menuAction = "deposits"
 	actionPanel     menuAction = "panel"
+	actionDebts     menuAction = "debts"
 )
 
 func (h *Handler) WithMenu(investments *invest.Service) *Handler {
 	h.investments = investments
+	return h
+}
+
+func (h *Handler) WithDebts(debts *debt.Service) *Handler {
+	h.debts = debts
 	return h
 }
 
@@ -36,7 +43,7 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonRecent}, {Text: buttonBudget}, {Text: buttonCapital}},
 			{{Text: buttonDeposits}, {Text: buttonStocks}, {Text: buttonCrypto}},
-			{{Text: buttonPanel}},
+			{{Text: buttonDebts}, {Text: buttonPanel}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -59,6 +66,8 @@ func actionFor(text string) menuAction {
 		return actionRecent
 	case buttonPanel:
 		return actionPanel
+	case buttonDebts:
+		return actionDebts
 	}
 	if action, ok := legacyButtons[strings.TrimSpace(text)]; ok {
 		return action
@@ -87,6 +96,8 @@ func actionFor(text string) menuAction {
 		return actionDeposits
 	case "panel":
 		return actionPanel
+	case "debts":
+		return actionDebts
 	}
 	return actionNone
 }
@@ -116,6 +127,16 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 	}
 	if action == actionRecent {
 		return h.recentText(ctx, userID)
+	}
+	if action == actionDebts {
+		if h.debts == nil {
+			return textSectionUnavailable, nil
+		}
+		list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
+		if err != nil {
+			return "", err
+		}
+		return formatDebts(list, h.service.Today()), nil
 	}
 	if h.investments == nil {
 		return textSectionUnavailable, nil

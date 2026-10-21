@@ -1,0 +1,222 @@
+package assistant
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+var debtDirections = names([]domain.DebtDirection{domain.OwedToMe, domain.IOwe})
+
+var addDebtTool = tool{
+	spec: function("add_debt", "Записать долг: пользователь дал в долг или сам взял в долг", objectSchema(map[string]jsonSchema{
+		"direction":         {Type: "string", Enum: debtDirections, Description: "owed_to_me — пользователь дал в долг, ему должны; i_owe — пользователь взял в долг, должен он"},
+		"counterparty":      {Type: "string", Description: "С кем долг, в именительном падеже: «Васе», «у Васи» — Вася; «маме» — Мама"},
+		"amount":            {Type: "number", Description: "Сумма долга в рублях"},
+		"lent_at":           {Type: "string", Description: "Когда дали или взяли в долг, YYYY-MM-DD"},
+		"due_at":            {Type: "string", Description: "До какого числа обещали вернуть, YYYY-MM-DD; только если пользователь назвал срок"},
+		"comment":           {Type: "string", Description: "За что или на что долг, если сказано"},
+		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
+	}, "direction", "counterparty", "amount")),
+	run: (*Agent).addDebt,
+}
+
+var listDebtsTool = tool{
+	spec: function("list_debts", "Долги текущего пользователя: кто кому сколько должен, остаток и возвраты; id долга и id возвратов нужны для изменений", objectSchema(map[string]jsonSchema{
+		"include_closed": {Type: "boolean", Description: "true, чтобы показать и уже возвращённые долги"},
+	})),
+	run: (*Agent).listDebts,
+}
+
+var repayDebtTool = tool{
+	spec: function("repay_debt", "Отметить возврат долга целиком или частично; id бери из list_debts", objectSchema(map[string]jsonSchema{
+		"id":      {Type: "integer"},
+		"amount":  {Type: "number", Description: "Сколько вернули в рублях; не передавай, если вернули весь остаток"},
+		"paid_at": {Type: "string", Description: "Когда вернули, YYYY-MM-DD"},
+		"comment": {Type: "string"},
+	}, "id")),
+	run: (*Agent).repayDebt,
+}
+
+var updateDebtTool = tool{
+	spec: function("update_debt", "Изменить долг текущего пользователя: с кем, сумму, дату, срок возврата, комментарий", objectSchema(map[string]jsonSchema{
+		"id":           {Type: "integer"},
+		"counterparty": {Type: "string", Description: "Имя в именительном падеже"},
+		"amount":       {Type: "number", Description: "Полная сумма долга в рублях"},
+		"lent_at":      {Type: "string", Description: "YYYY-MM-DD"},
+		"due_at":       {Type: "string", Description: "YYYY-MM-DD"},
+		"comment":      {Type: "string"},
+	}, "id")),
+	run: (*Agent).updateDebt,
+}
+
+var deleteDebtTool = tool{
+	spec: function("delete_debt", "Удалить долг текущего пользователя вместе с его возвратами", objectSchema(map[string]jsonSchema{
+		"id": {Type: "integer"},
+	}, "id")),
+	run: (*Agent).deleteDebt,
+}
+
+var deleteDebtPaymentTool = tool{
+	spec: function("delete_debt_payment", "Удалить ошибочно записанный возврат долга; id возврата бери из payments в list_debts", objectSchema(map[string]jsonSchema{
+		"id": {Type: "integer"},
+	}, "id")),
+	run: (*Agent).deleteDebtPayment,
+}
+
+type addDebtArgs struct {
+	ConfirmDuplicate bool                 `json:"confirm_duplicate"`
+	Direction        domain.DebtDirection `json:"direction"`
+	Counterparty     string               `json:"counterparty"`
+	Amount           json.RawMessage      `json:"amount"`
+	LentAt           *string              `json:"lent_at"`
+	DueAt            *string              `json:"due_at"`
+	Comment          string               `json:"comment"`
+}
+
+func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
+	var in addDebtArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	amount, err := domain.ParseMoneyJSON(in.Amount)
+	if err != nil {
+		return toolError(err)
+	}
+	lent, err := parseToolDate(in.LentAt, a.expenses)
+	if err != nil {
+		return toolError(err)
+	}
+	due, err := a.optionalDate(in.DueAt)
+	if err != nil {
+		return toolError(err)
+	}
+	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: mentionedCurrency(userText(ctx)), LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
+	if err != nil {
+		return writeError(err)
+	}
+	return encoded(d)
+}
+
+func (a *Agent) listDebts(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		IncludeClosed bool `json:"include_closed"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	list, err := a.debts.List(ctx, domain.DebtFilter{UserID: userID, IncludeClosed: in.IncludeClosed})
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(list)
+}
+
+type repayDebtArgs struct {
+	ID      int64           `json:"id"`
+	Amount  json.RawMessage `json:"amount"`
+	PaidAt  *string         `json:"paid_at"`
+	Comment string          `json:"comment"`
+}
+
+func (a *Agent) repayDebt(ctx context.Context, userID int64, raw string) string {
+	var in repayDebtArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	var amount domain.Money
+	if len(in.Amount) > 0 && string(in.Amount) != "null" {
+		value, err := domain.ParseMoneyOrZeroJSON(in.Amount)
+		if err != nil {
+			return toolError(err)
+		}
+		amount = value
+	}
+	paid, err := parseToolDate(in.PaidAt, a.expenses)
+	if err != nil {
+		return toolError(err)
+	}
+	payment, d, err := a.debts.Repay(ctx, domain.CreateDebtPayment{UserID: userID, DebtID: in.ID, Amount: amount, Currency: mentionedCurrency(userText(ctx)), PaidAt: paid, Comment: in.Comment})
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"debt": d, "payment": payment})
+}
+
+type updateDebtArgs struct {
+	ID           int64           `json:"id"`
+	Counterparty *string         `json:"counterparty"`
+	Amount       json.RawMessage `json:"amount"`
+	LentAt       *string         `json:"lent_at"`
+	DueAt        *string         `json:"due_at"`
+	Comment      *string         `json:"comment"`
+}
+
+func (a *Agent) updateDebt(ctx context.Context, userID int64, raw string) string {
+	var in updateDebtArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	update := domain.UpdateDebt{Counterparty: in.Counterparty, Comment: in.Comment}
+	if len(in.Amount) > 0 && string(in.Amount) != "null" {
+		amount, err := domain.ParseMoneyJSON(in.Amount)
+		if err != nil {
+			return toolError(err)
+		}
+		update.Amount = &amount
+	}
+	var err error
+	if update.LentAt, err = a.optionalDate(in.LentAt); err != nil {
+		return toolError(err)
+	}
+	if update.DueAt, err = a.optionalDate(in.DueAt); err != nil {
+		return toolError(err)
+	}
+	d, err := a.debts.Update(ctx, in.ID, userID, update)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(d)
+}
+
+func (a *Agent) deleteDebt(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	d, err := a.debts.Delete(ctx, in.ID, userID)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"deleted": true, "debt": d})
+}
+
+func (a *Agent) deleteDebtPayment(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	payment, d, err := a.debts.DeletePayment(ctx, in.ID, userID)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"deleted": true, "debt": d, "payment": payment})
+}
+
+func (a *Agent) optionalDate(value *string) (*time.Time, error) {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return nil, nil
+	}
+	date, err := a.expenses.ParseDate(strings.TrimSpace(*value))
+	if err != nil {
+		return nil, err
+	}
+	return &date, nil
+}

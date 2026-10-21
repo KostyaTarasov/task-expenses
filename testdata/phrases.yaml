@@ -39,3 +39,9 @@ phrases:
     calls: ["list_expenses"]
   - text: "покажи последние расходы"
     calls: ["list_expenses"]
+  - text: "дал Васе в долг 5000"
+    calls: ["add_debt"]
+  - text: "занял у мамы 3000 до 1 декабря"
+    calls: ["add_debt"]
+  - text: "кто мне должен?"
+    calls: ["list_debts"]

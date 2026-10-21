@@ -1,0 +1,84 @@
+package assistant
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestDebtToolsAreSentOnlyForDebtMessages(t *testing.T) {
+	fake := &toolRecordingLLM{}
+	a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debt.New(memory.New(), time.UTC))
+	for _, text := range []string{"кофе 300", "дал Васе в долг 5000", "Вася вернул 2000", "занял у мамы 3000", "кто мне должен?"} {
+		if _, err := a.Handle(context.Background(), 1, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := len(budgetTools()) + len(debtTools())
+	want := []int{len(budgetTools()), all, all, all, all}
+	for i, count := range want {
+		if len(fake.tools[i]) != count {
+			t.Fatalf("message %d got %d tools; want %d", i, len(fake.tools[i]), count)
+		}
+	}
+}
+
+func TestMentionsDebts(t *testing.T) {
+	for _, text := range []string{"кофе 300", "такси 500", "занятия йогой 2000", "зарплата 150к"} {
+		if mentionsDebts(text) {
+			t.Fatalf("%q got debt tools", text)
+		}
+	}
+	for _, text := range []string{"одолжил Пете 1000", "взял взаймы у брата 10к", "Петя отдаст долг 15-го", "мама вернёт в пятницу", "я должна Свете 500"} {
+		if !mentionsDebts(text) {
+			t.Fatalf("%q lost debt tools", text)
+		}
+	}
+}
+
+func TestDebtToolsRecordAndRepayForCurrentUser(t *testing.T) {
+	debts := debt.New(memory.New(), time.UTC)
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Вася","amount":5000,"due_at":"2026-11-15"}`}}}},
+		{Role: "assistant", Content: "Записал долг Васи."},
+	}}
+	a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	if _, err := a.Handle(context.Background(), 7, "дал Васе в долг 5000 до 15 ноября"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := debts.List(context.Background(), domain.DebtFilter{UserID: 7})
+	if err != nil || len(list.Items) != 1 || list.OwedToMe != 500000 || list.Items[0].DueAt == nil || list.Items[0].DueAt.Format("2006-01-02") != "2026-11-15" {
+		t.Fatalf("list = %+v, err = %v", list, err)
+	}
+	id := list.Items[0].ID
+	if result := a.repayDebt(context.Background(), 8, `{"id":1,"amount":100}`); !strings.Contains(result, "error") {
+		t.Fatalf("other user repaid: %s", result)
+	}
+	result := a.repayDebt(context.Background(), 7, `{"id":1,"amount":2000}`)
+	calls := []llm.ToolCall{{Function: llm.Function{Name: "repay_debt"}}}
+	if done := completedWrites(calls, []llm.Message{{Content: result}}); len(done) != 1 || done[0] != "записан возврат долга 2000.00 ₽" {
+		t.Fatalf("done = %v, result = %s", done, result)
+	}
+	if result := a.repayDebt(context.Background(), 7, `{"id":1}`); strings.Contains(result, "error") {
+		t.Fatalf("repaying the rest failed: %s", result)
+	}
+	closed, err := debts.Get(context.Background(), id, 7)
+	if err != nil || closed.Remaining != 0 {
+		t.Fatalf("closed = %+v, err = %v", closed, err)
+	}
+}
+
+func TestDebtWriteIsDescribedWithCounterparty(t *testing.T) {
+	calls := []llm.ToolCall{{Function: llm.Function{Name: "add_debt"}}}
+	results := []llm.Message{{Content: `{"id":1,"direction":"i_owe","counterparty":"Мама","amount":3000.00,"remaining":3000.00}`}}
+	if done := completedWrites(calls, results); len(done) != 1 || done[0] != "записан долг 3000.00 ₽ «Мама»" {
+		t.Fatalf("done = %v", done)
+	}
+}

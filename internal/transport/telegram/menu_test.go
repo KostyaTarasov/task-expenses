@@ -41,6 +41,8 @@ func TestActionFor(t *testing.T) {
 		"/start":             actionStart,
 		"/budget@family_bot": actionBudget,
 		"/panel":             actionPanel,
+		"🤝 Долги":            actionDebts,
+		"/debts":             actionDebts,
 		"кофе 350":           actionNone,
 		"покажи бюджет":      actionNone,
 		"/unknown":           actionNone,

@@ -20,6 +20,7 @@ const (
 	buttonCrypto   = "💎 Крипта"
 	buttonRecent   = "🕒 История"
 	buttonPanel    = "🌐 Веб-панель"
+	buttonDebts    = "🤝 Долги"
 )
 
 var legacyButtons = map[string]menuAction{
@@ -41,6 +42,7 @@ var BotCommands = []models.BotCommand{
 	{Command: "deposits", Description: "Вклады и начисленные проценты"},
 	{Command: "stocks", Description: "Акции по текущим ценам"},
 	{Command: "crypto", Description: "Крипта по текущим ценам"},
+	{Command: "debts", Description: "Кто кому сколько должен"},
 	{Command: "panel", Description: "Открыть веб-панель"},
 	{Command: "help", Description: "Шпаргалка: что и как писать"},
 }
@@ -119,6 +121,15 @@ const (
 	textRecentYesterday  = "Вчера"
 	textRecentMore       = "…и ещё %s за %s"
 	textRecentIncomeMark = " 🟢"
+
+	textDebtsTitle    = "🤝 <b>Долги</b>"
+	textDebtsEmpty    = "🤝 Долгов нет. Напишите, например: «дал Васе в долг 5000 до 15 ноября» или «занял у мамы 3000»."
+	textDebtsOwedToMe = "Мне должны: "
+	textDebtsIOwe     = "Мои долги: "
+	textDebtsOf       = " из %s"
+	textDebtsDue      = ", до %s"
+	textDebtsOverdue  = " ⚠️ срок прошёл"
+	textDebtsHint     = "Отметить возврат: «Вася вернул 2000» или «отдал маме долг»."
 )
 
 var months = []string{"январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"}

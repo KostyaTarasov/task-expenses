@@ -12,6 +12,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/go-telegram/bot"
@@ -28,6 +29,7 @@ type Handler struct {
 	panel   string
 
 	investments *invest.Service
+	debts       *debt.Service
 }
 
 func New(a *assistant.Agent, s *budget.Service, allowed map[int64]struct{}, logger *slog.Logger) *Handler {

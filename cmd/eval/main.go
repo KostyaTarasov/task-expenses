@@ -13,6 +13,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 )
@@ -64,7 +65,8 @@ func main() {
 	}
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	client := &recordingClient{inner: llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)}
-	runner := assistant.New(client, budget.New(memory.New(), cfg.Location), cfg.Location)
+	store := memory.New()
+	runner := assistant.New(client, budget.New(store, cfg.Location), cfg.Location).WithDebts(debt.New(store, cfg.Location))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(set.Phrases))*cfg.LLMTimeout*6)
 	defer cancel()
 	failed := false

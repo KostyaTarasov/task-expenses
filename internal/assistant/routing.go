@@ -27,21 +27,41 @@ var investmentTickers = map[string]bool{
 }
 
 func aboutInvestments(text string, history []llm.Message) bool {
-	if mentionsInvestments(text) {
+	return about(text, history, mentionsInvestments, investmentTools())
+}
+
+func aboutDebts(text string, history []llm.Message) bool {
+	return about(text, history, mentionsDebts, debtTools())
+}
+
+func about(text string, history []llm.Message, mentions func(string) bool, tools []tool) bool {
+	if mentions(text) {
 		return true
 	}
 	names := map[string]bool{}
-	for _, tool := range investmentTools() {
+	for _, tool := range tools {
 		names[tool.spec.Function.Name] = true
 	}
 	for _, message := range history {
-		if message.Role == "user" && mentionsInvestments(message.Content) {
+		if message.Role == "user" && mentions(message.Content) {
 			return true
 		}
 		for _, call := range message.ToolCalls {
 			if names[call.Function.Name] {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+var debtStems = []string{"долг", "долж", "взаймы", "в займы", "займ", "заём", "заем", "одолж", "занял", "заняла", "заняли", "занять", "верну", "вернёт", "вернет", "возвра"}
+
+func mentionsDebts(text string) bool {
+	lower := strings.ToLower(text)
+	for _, stem := range debtStems {
+		if strings.Contains(lower, stem) {
+			return true
 		}
 	}
 	return false

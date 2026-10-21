@@ -57,16 +57,23 @@ func investmentTools() []tool {
 	return []tool{addHoldingTool, getPortfolioTool, getNetWorthTool, setOpeningTool, updateHoldingTool, deleteHoldingTool, addDepositTool, listDepositsTool, updateDepositTool, deleteDepositTool}
 }
 
-func (a *Agent) toolset(investing bool) []tool {
+func debtTools() []tool {
+	return []tool{addDebtTool, listDebtsTool, repayDebtTool, updateDebtTool, deleteDebtTool, deleteDebtPaymentTool}
+}
+
+func (a *Agent) toolset(investing, debting bool) []tool {
 	set := budgetTools()
 	if investing && a.investments != nil {
 		set = append(set, investmentTools()...)
 	}
+	if debting && a.debts != nil {
+		set = append(set, debtTools()...)
+	}
 	return set
 }
 
-func (a *Agent) tools(investing bool) []llm.Tool {
-	set := a.toolset(investing)
+func (a *Agent) tools(investing, debting bool) []llm.Tool {
+	set := a.toolset(investing, debting)
 	specs := make([]llm.Tool, 0, len(set))
 	for _, t := range set {
 		specs = append(specs, t.spec)
@@ -75,7 +82,7 @@ func (a *Agent) tools(investing bool) []llm.Tool {
 }
 
 func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) string {
-	for _, t := range a.toolset(true) {
+	for _, t := range a.toolset(true, true) {
 		if t.spec.Function.Name == call.Function.Name {
 			return t.run(a, ctx, userID, call.Function.Arguments)
 		}
