@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
-	"github.com/KostyaTarasov/task-expenses/internal/httpapi"
+	"github.com/KostyaTarasov/task-expenses/internal/transport/httpapi"
 )
 
 const Header = "// Сгенерировано командой make types из Go-моделей. Не редактировать вручную.\n"

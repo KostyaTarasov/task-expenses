@@ -1,0 +1,224 @@
+package assistant
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+)
+
+var (
+	writeClaim   = regexp.MustCompile(`(^|[^а-яё])(не\s+)?(записал|записан|сохранил|сохран[её]н|добавил|добавлен|зафиксировал|зафиксирован|удалил|удал[её]н|изменил|измен[её]н|обновил|обновл[её]н)`)
+	writePromise = regexp.MustCompile(`(^|[^а-яё])(не\s+)?(запишу|сохраню|добавлю|зафиксирую|внесу)`)
+)
+
+func claimsWrite(text string) bool {
+	lower := strings.ToLower(text)
+	patterns := []*regexp.Regexp{writeClaim}
+	if !strings.Contains(lower, "?") {
+		patterns = append(patterns, writePromise)
+	}
+	for _, pattern := range patterns {
+		for _, match := range pattern.FindAllStringSubmatch(lower, -1) {
+			if match[2] == "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var gluedSentence = regexp.MustCompile(`[.!?…][А-ЯЁA-Z]`)
+
+func withoutRepeats(text string) string {
+	var parts []string
+	start := 0
+	for _, match := range gluedSentence.FindAllStringIndex(text, -1) {
+		_, size := utf8.DecodeLastRuneInString(text[:match[1]])
+		parts = append(parts, text[start:match[1]-size])
+		start = match[1] - size
+	}
+	if len(parts) == 0 {
+		return text
+	}
+	parts = append(parts, text[start:])
+	kept := parts[:1]
+	for _, part := range parts[1:] {
+		if !similarSentence(kept[len(kept)-1], part) {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+func similarSentence(a, b string) bool {
+	stems := func(text string) map[string]bool {
+		out := map[string]bool{}
+		for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+			runes := []rune(word)
+			out[string(runes[:min(4, len(runes))])] = true
+		}
+		return out
+	}
+	first, second := stems(a), stems(b)
+	common := 0
+	for stem := range first {
+		if second[stem] {
+			common++
+		}
+	}
+	return common*10 >= 6*min(len(first), len(second)) && common > 0
+}
+
+var reasoningRun = regexp.MustCompile(`[A-Za-z][a-z']+(?:\s+[A-Za-z]?[a-z']+){3,}`)
+
+func withoutReasoning(reply string) (string, bool) {
+	runs := reasoningRun.FindAllStringIndex(reply, -1)
+	if len(runs) == 0 {
+		return reply, false
+	}
+	trim := func(text string) string {
+		return strings.Trim(text, " \t\n\"'.,:;«»")
+	}
+	hasCyrillic := func(text string) bool {
+		return strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) })
+	}
+	if tail := trim(reply[runs[len(runs)-1][1]:]); hasCyrillic(tail) {
+		return tail, true
+	}
+	if head := trim(reply[:runs[0][0]]); hasCyrillic(head) {
+		return head, true
+	}
+	return "", true
+}
+
+func looksBroken(reply string) bool {
+	lower := strings.ToLower(reply)
+	for _, marker := range []string{"извин", "ошибк", "не удалось", "не получилось", "возник", "...?", "…?", "??"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+var internalNamePattern = func() *regexp.Regexp {
+	names := make([]string, 0, len(internalNames))
+	for name := range internalNames {
+		names = append(names, regexp.QuoteMeta(name))
+	}
+	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
+	return regexp.MustCompile("`?\\b(" + strings.Join(names, "|") + ")\\b`?")
+}()
+
+func humanize(text string) string {
+	return internalNamePattern.ReplaceAllStringFunc(text, func(match string) string {
+		return internalNames[strings.Trim(match, "`")]
+	})
+}
+
+func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
+	var done []string
+	for i, call := range calls {
+		action, ok := writeTools[call.Function.Name]
+		if !ok {
+			continue
+		}
+		var result map[string]any
+		decoder := json.NewDecoder(strings.NewReader(results[i].Content))
+		decoder.UseNumber()
+		if decoder.Decode(&result) != nil || result["error"] != nil {
+			continue
+		}
+		records := []map[string]any{result}
+		if items, ok := result["items"].([]any); ok {
+			records = records[:0]
+			for _, item := range items {
+				if record, ok := item.(map[string]any); ok && record["error"] == nil {
+					records = append(records, record)
+				}
+			}
+		}
+		for _, record := range records {
+			for _, key := range []string{"expense", "income", "holding", "deposit"} {
+				if nested, ok := record[key].(map[string]any); ok {
+					record = nested
+				}
+			}
+			done = append(done, describeWrite(action, record))
+		}
+	}
+	return done
+}
+
+func describeWrite(action string, record map[string]any) string {
+	text := func(key string) string {
+		if value, ok := record[key]; ok && value != nil {
+			return fmt.Sprint(value)
+		}
+		return ""
+	}
+	day := func(key string) string {
+		if value := text(key); len(value) >= 10 {
+			return value[:10]
+		}
+		return ""
+	}
+	var parts []string
+	switch {
+	case text("ticker") != "":
+		parts = append(parts, text("ticker"), text("quantity"))
+		if date := day("bought_at"); date != "" {
+			parts = append(parts, "от "+date)
+		}
+	case text("principal") != "":
+		parts = append(parts, text("principal")+" ₽")
+	case text("cash") != "":
+		parts = append(parts, text("cash")+" ₽")
+		if date := day("started_at"); date != "" {
+			parts = append(parts, "на "+date)
+		}
+	case text("amount") != "":
+		parts = append(parts, text("amount")+" ₽")
+		if category := text("category"); category != "" {
+			parts = append(parts, "«"+category+"»")
+		}
+		for _, key := range []string{"spent_at", "received_at"} {
+			if date := day(key); date != "" {
+				parts = append(parts, "за "+date)
+			}
+		}
+	}
+	return strings.TrimSpace(action + " " + strings.Join(parts, " "))
+}
+
+func toolTrace(calls []llm.ToolCall, results []llm.Message) ([]string, [][2]string) {
+	names := make([]string, 0, len(calls))
+	var failures [][2]string
+	for i, call := range calls {
+		names = append(names, call.Function.Name)
+		var result struct {
+			Error string `json:"error"`
+			Items []struct {
+				Error string `json:"error"`
+			} `json:"items"`
+		}
+		if json.Unmarshal([]byte(results[i].Content), &result) != nil {
+			continue
+		}
+		if result.Error != "" {
+			failures = append(failures, [2]string{call.Function.Name, result.Error})
+		}
+		for _, item := range result.Items {
+			if item.Error != "" {
+				failures = append(failures, [2]string{call.Function.Name, item.Error})
+			}
+		}
+	}
+	return names, failures
+}

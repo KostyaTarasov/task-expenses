@@ -1,0 +1,126 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestPostgresInvestmentsScopedByUser(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	stamp := time.Now().UnixNano()
+	first, second := stamp, stamp+1
+	for _, id := range []int64{first, second} {
+		if err := p.UpsertUser(ctx, id, "investor"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bought := time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)
+	h, err := p.CreateHolding(ctx, domain.CreateHolding{UserID: first, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 208579800, Cost: 400000, CostCurrency: domain.USD, BoughtAt: bought, PreStart: true})
+	if err != nil || !h.PreStart {
+		t.Fatalf("holding = %+v, err = %v", h, err)
+	}
+	if _, err := p.DeleteHolding(ctx, h.ID, &second); !errors.Is(err, domain.ErrHoldingNotFound) {
+		t.Fatalf("other user deleted holding: %v", err)
+	}
+	rub := domain.RUB
+	cost := domain.Money(30000000)
+	updated, err := p.UpdateHolding(ctx, h.ID, &first, domain.UpdateHolding{Cost: &cost, CostCurrency: &rub})
+	if err != nil || updated.CostCurrency != domain.RUB || updated.Cost != cost || !updated.BoughtAt.Equal(bought) {
+		t.Fatalf("updated = %+v, err = %v", updated, err)
+	}
+	if list, err := p.ListHoldings(ctx, &second); err != nil || len(list) != 0 {
+		t.Fatalf("second user holdings = %+v, err = %v", list, err)
+	}
+
+	asset := domain.Asset{Type: domain.CryptoAsset, Ticker: "ETH"}
+	stale, err := p.StaleAssets(ctx, time.Now().Add(time.Hour))
+	if err != nil || !containsAsset(stale, asset) {
+		t.Fatalf("stale = %+v, err = %v", stale, err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	if err := p.UpsertPrices(ctx, []domain.AssetPrice{
+		{Asset: asset, Currency: domain.RUB, Price: 16000000000000, UpdatedAt: now},
+		{Asset: asset, Currency: domain.USD, Price: 200000000000, UpdatedAt: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.UpsertPrices(ctx, []domain.AssetPrice{{Asset: asset, Currency: domain.RUB, Price: 17000000000000, UpdatedAt: now}}); err != nil {
+		t.Fatal(err)
+	}
+	prices, err := p.ListPrices(ctx, []domain.Asset{asset})
+	if err != nil || len(prices) != 2 {
+		t.Fatalf("prices = %+v, err = %v", prices, err)
+	}
+	for _, price := range prices {
+		if price.Currency == domain.RUB && price.Price != 17000000000000 {
+			t.Fatalf("upsert did not overwrite RUB price: %+v", price)
+		}
+	}
+	if stale, err := p.StaleAssets(ctx, now.Add(-time.Minute)); err != nil || containsAsset(stale, asset) {
+		t.Fatalf("fresh asset reported stale: %+v, err = %v", stale, err)
+	}
+
+	term := 6
+	d, err := p.CreateDeposit(ctx, domain.CreateDeposit{UserID: first, Bank: "Банк", Principal: 30000000, RateBP: 1800, OpenedAt: bought, TermMonths: &term, Payout: domain.PayoutMonthly})
+	if err != nil || d.TermMonths == nil || *d.TermMonths != 6 {
+		t.Fatalf("deposit = %+v, err = %v", d, err)
+	}
+	if list, err := p.ListDeposits(ctx, &second); err != nil || len(list) != 0 {
+		t.Fatalf("second user deposits = %+v, err = %v", list, err)
+	}
+	if d.Currency != "RUB" {
+		t.Fatalf("default currency = %q", d.Currency)
+	}
+	bank, pre, rate := "Bank of Georgia", true, 1400
+	if _, err := p.UpdateDeposit(ctx, d.ID, &second, domain.UpdateDeposit{Bank: &bank}); !errors.Is(err, domain.ErrDepositNotFound) {
+		t.Fatalf("other user updated deposit: %v", err)
+	}
+	changed, err := p.UpdateDeposit(ctx, d.ID, &first, domain.UpdateDeposit{Bank: &bank, PreStart: &pre, RateBP: &rate, Currency: "GEL"})
+	if err != nil || changed.Bank != bank || !changed.PreStart || changed.RateBP != 1400 || changed.Principal != 30000000 || changed.Currency != "GEL" {
+		t.Fatalf("changed = %+v, err = %v", changed, err)
+	}
+
+	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := p.SetOpening(ctx, domain.Opening{UserID: first, Cash: 20000000, StartedAt: domain.Date{Time: started}}); err != nil {
+		t.Fatal(err)
+	}
+	openings, err := p.ListOpenings(ctx, &first)
+	if err != nil || len(openings) != 1 || openings[0].Cash != 20000000 || !openings[0].StartedAt.Equal(started) {
+		t.Fatalf("openings = %+v, err = %v", openings, err)
+	}
+	if defaults, err := p.ListOpenings(ctx, &second); err != nil || len(defaults) != 1 || defaults[0].StartedAt.IsZero() {
+		t.Fatalf("default opening = %+v, err = %v", defaults, err)
+	}
+
+	if _, err := p.DeleteDeposit(ctx, d.ID, &first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DeleteHolding(ctx, h.ID, &first); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func containsAsset(assets []domain.Asset, want domain.Asset) bool {
+	for _, asset := range assets {
+		if asset == want {
+			return true
+		}
+	}
+	return false
+}

@@ -9,11 +9,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/postgres"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/quotes"
+	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
-	"github.com/KostyaTarasov/task-expenses/internal/httpapi"
-	"github.com/KostyaTarasov/task-expenses/internal/quotes"
-	"github.com/KostyaTarasov/task-expenses/internal/service"
-	"github.com/KostyaTarasov/task-expenses/internal/storage"
+	"github.com/KostyaTarasov/task-expenses/internal/transport/httpapi"
 )
 
 func main() {
@@ -28,7 +30,7 @@ func main() {
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx := context.Background()
-	repo, err := storage.Open(ctx, cfg.DatabaseURL)
+	repo, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		logger.Error("не удалось открыть базу данных", "error", err)
 		os.Exit(1)
@@ -41,9 +43,9 @@ func main() {
 		}
 	}
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
-	investments := service.NewInvestments(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
-	expenses := service.New(repo, cfg.Location).WithRates(quoteClient)
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, logger, service.NewAuth(repo, cfg.AdminIDs)), ReadHeaderTimeout: 5 * time.Second}
+	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
+	expenses := budget.New(repo, cfg.Location).WithRates(quoteClient)
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, logger, auth.New(repo, cfg.AdminIDs)), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		logger.Info("API запущен", "addr", cfg.HTTPAddr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

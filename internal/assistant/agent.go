@@ -1,0 +1,171 @@
+package assistant
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+)
+
+const maxIterations = 5
+
+const maxHistoryMessages = 10
+
+const maxHistoryChars = 6000
+
+const maxStoredToolResultChars = 600
+
+type history struct {
+	messages []llm.Message
+	touched  time.Time
+}
+
+type Agent struct {
+	client      llm.Client
+	expenses    *budget.Service
+	investments *invest.Service
+	location    *time.Location
+	now         func() time.Time
+	mu          sync.Mutex
+	histories   map[int64]history
+	locks       map[int64]*sync.Mutex
+	logger      *slog.Logger
+}
+
+func New(client llm.Client, expenses *budget.Service, location *time.Location) *Agent {
+	return &Agent{client: client, expenses: expenses, location: location, now: time.Now, histories: map[int64]history{}, locks: map[int64]*sync.Mutex{}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+func (a *Agent) WithLogger(logger *slog.Logger) *Agent {
+	a.logger = logger
+	return a
+}
+
+// WithInvestments включает инструменты для крипты, акций и вкладов.
+func (a *Agent) WithInvestments(investments *invest.Service) *Agent {
+	a.investments = investments
+	return a
+}
+
+func (a *Agent) userLock(id int64) *sync.Mutex {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.locks[id] == nil {
+		a.locks[id] = &sync.Mutex{}
+	}
+	return a.locks[id]
+}
+
+func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, error) {
+	lock := a.userLock(userID)
+	lock.Lock()
+	defer lock.Unlock()
+	ctx = withUserText(ctx, text)
+	now := a.now().In(a.location)
+	a.mu.Lock()
+	old := a.histories[userID]
+	if now.Sub(old.touched) > 30*time.Minute {
+		old = history{}
+	}
+	a.mu.Unlock()
+	investing := a.investments != nil && aboutInvestments(text, old.messages)
+	prompt, err := systemPrompt(now, a.location)
+	if err != nil {
+		return "", err
+	}
+	if investing {
+		prompt += "\n" + investmentsPrompt
+	}
+	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
+	messages = append(messages, llm.Message{Role: "user", Content: text})
+	var steps, done []string
+	succeeded, failed, nudged := 0, 0, false
+	for iteration := 0; iteration < maxIterations; iteration++ {
+		response, err := a.client.Chat(ctx, messages, a.tools(investing))
+		if err != nil {
+			if len(done) == 0 {
+				return "", err
+			}
+			a.logger.Error("модель не ответила после сохранения", "user_id", userID, "error", err)
+			return a.finishWithSummary(userID, messages, done, now), nil
+		}
+		if len(response.ToolCalls) == 0 && len(done) == 0 && succeeded == 0 && claimsWrite(response.Content) {
+			if nudged {
+				a.logger.Warn("модель снова сообщила о сохранении без вызова инструментов", "user_id", userID)
+				a.save(userID, forHistory(messages), now)
+				return replyNotSaved, nil
+			}
+			a.logger.Warn("модель сообщила о сохранении без вызова инструментов", "user_id", userID)
+			nudged = true
+			messages = append(messages, llm.Message{Role: "user", Content: falseClaimNudge})
+			continue
+		}
+		if len(response.ToolCalls) == 0 {
+			reply := humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(response.Content)))
+			cleaned, leaked := withoutReasoning(reply)
+			if leaked {
+				a.logger.Warn("в ответ модели попали её рассуждения", "user_id", userID)
+			}
+			if len(done) > 0 && (leaked || failed == 0 && looksBroken(reply)) {
+				a.logger.Warn("модель ответила сбоем после успешного сохранения", "user_id", userID)
+				reply = replyDone + "\n✅ " + strings.Join(done, "\n✅ ")
+			} else if leaked {
+				reply = cleaned
+			}
+			response.Content = reply
+			messages = append(messages, response)
+			a.save(userID, forHistory(messages), now)
+			if strings.TrimSpace(reply) == "" {
+				return replyEmpty, nil
+			}
+			return reply, nil
+		}
+		messages = append(messages, response)
+		results := make([]llm.Message, len(response.ToolCalls))
+		var wg sync.WaitGroup
+		for i, call := range response.ToolCalls {
+			wg.Add(1)
+			go func(i int, call llm.ToolCall) {
+				defer wg.Done()
+				result := a.execute(ctx, userID, call)
+				results[i] = llm.Message{Role: "tool", ToolCallID: call.ID, Content: result}
+			}(i, call)
+		}
+		wg.Wait()
+		messages = append(messages, results...)
+		done = append(done, completedWrites(response.ToolCalls, results)...)
+		names, failures := toolTrace(response.ToolCalls, results)
+		succeeded += len(names) - len(failures)
+		failed += len(failures)
+		steps = append(steps, strings.Join(names, ","))
+		a.logger.Info("шаг агента", "user_id", userID, "step", iteration+1, "tools", names)
+		for _, failure := range failures {
+			a.logger.Warn("инструмент вернул ошибку", "user_id", userID, "step", iteration+1, "tool", failure[0], "error", failure[1])
+		}
+	}
+	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
+	if len(done) > 0 {
+		return a.finishWithSummary(userID, messages, done, now), nil
+	}
+	return replyTooComplex, nil
+}
+
+func (a *Agent) finishWithSummary(userID int64, messages []llm.Message, done []string, now time.Time) string {
+	answer := replyOverloaded + "\n✅ " + strings.Join(done, "\n✅ ")
+	messages = append(messages, llm.Message{Role: "assistant", Content: answer})
+	a.save(userID, forHistory(messages), now)
+	return answer
+}
+
+func (a *Agent) save(userID int64, messages []llm.Message, now time.Time) {
+	messages = compactHistory(trimHistory(messages, maxHistoryMessages), maxStoredToolResultChars, maxHistoryChars)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.histories[userID] = history{messages: messages, touched: now}
+}

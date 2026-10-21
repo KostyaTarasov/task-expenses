@@ -8,13 +8,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/KostyaTarasov/task-expenses/internal/agent"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/postgres"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/quotes"
+	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
-	"github.com/KostyaTarasov/task-expenses/internal/llm"
-	"github.com/KostyaTarasov/task-expenses/internal/quotes"
-	"github.com/KostyaTarasov/task-expenses/internal/service"
-	"github.com/KostyaTarasov/task-expenses/internal/storage"
-	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/telegram"
+	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/transport/telegram"
 	"github.com/go-telegram/bot"
 )
 
@@ -31,19 +33,19 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	repo, err := storage.Open(ctx, cfg.DatabaseURL)
+	repo, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		logger.Error("не удалось открыть базу данных", "error", err)
 		os.Exit(1)
 	}
 	defer repo.Close()
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
-	expenses := service.New(repo, cfg.Location).WithRates(quoteClient)
+	expenses := budget.New(repo, cfg.Location).WithRates(quoteClient)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
-	investments := service.NewInvestments(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
-	runner := agent.New(chat, expenses, cfg.Location).WithInvestments(investments).WithLogger(logger)
-	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger).WithPanel(service.NewAuth(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments)
+	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
+	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithLogger(logger)
+	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)

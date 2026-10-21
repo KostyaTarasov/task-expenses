@@ -10,11 +10,11 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/KostyaTarasov/task-expenses/internal/agent"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
-	"github.com/KostyaTarasov/task-expenses/internal/evalrepo"
-	"github.com/KostyaTarasov/task-expenses/internal/llm"
-	"github.com/KostyaTarasov/task-expenses/internal/service"
 )
 
 type phraseFile struct {
@@ -64,7 +64,7 @@ func main() {
 	}
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	client := &recordingClient{inner: llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)}
-	runner := agent.New(client, service.New(evalrepo.New(), cfg.Location), cfg.Location)
+	runner := assistant.New(client, budget.New(memory.New(), cfg.Location), cfg.Location)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(set.Phrases))*cfg.LLMTimeout*6)
 	defer cancel()
 	failed := false
