@@ -531,3 +531,18 @@ func TestOpeningBalanceIsNotSavedAsIncome(t *testing.T) {
 		t.Fatalf("openings = %+v", repo.openings)
 	}
 }
+
+func TestWithoutRepeatsDropsGluedDuplicate(t *testing.T) {
+	cases := map[string]string{
+		"Трату удалил.Трату удалена.":                "Трату удалил.",
+		"Записал кофе 350 ₽.Записал такси 1200 ₽.":   "Записал кофе 350 ₽. Записал такси 1200 ₽.",
+		"Готово!Записал кофе.":                       "Готово! Записал кофе.",
+		"Ставка 16.5%, курс 31.89 ₽. Вклад записан.": "Ставка 16.5%, курс 31.89 ₽. Вклад записан.",
+		"Вклад записан. Вклад записан.":              "Вклад записан. Вклад записан.",
+	}
+	for in, want := range cases {
+		if got := withoutRepeats(in); got != want {
+			t.Fatalf("withoutRepeats(%q) = %q; want %q", in, got, want)
+		}
+	}
+}

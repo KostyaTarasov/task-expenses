@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/KostyaTarasov/task-expenses/internal/llm"
@@ -102,7 +104,7 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 			if strings.TrimSpace(response.Content) == "" {
 				return "Не удалось подготовить ответ. Попробуйте ещё раз.", nil
 			}
-			return humanize(response.Content), nil
+			return humanize(withoutRepeats(response.Content)), nil
 		}
 		results := make([]llm.Message, len(response.ToolCalls))
 		var wg sync.WaitGroup
@@ -181,6 +183,48 @@ var internalNamePattern = func() *regexp.Regexp {
 	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
 	return regexp.MustCompile("`?\\b(" + strings.Join(names, "|") + ")\\b`?")
 }()
+
+var gluedSentence = regexp.MustCompile(`[.!?…][А-ЯЁA-Z]`)
+
+func withoutRepeats(text string) string {
+	var parts []string
+	start := 0
+	for _, match := range gluedSentence.FindAllStringIndex(text, -1) {
+		_, size := utf8.DecodeLastRuneInString(text[:match[1]])
+		parts = append(parts, text[start:match[1]-size])
+		start = match[1] - size
+	}
+	if len(parts) == 0 {
+		return text
+	}
+	parts = append(parts, text[start:])
+	kept := parts[:1]
+	for _, part := range parts[1:] {
+		if !similarSentence(kept[len(kept)-1], part) {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+func similarSentence(a, b string) bool {
+	stems := func(text string) map[string]bool {
+		out := map[string]bool{}
+		for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+			runes := []rune(word)
+			out[string(runes[:min(4, len(runes))])] = true
+		}
+		return out
+	}
+	first, second := stems(a), stems(b)
+	common := 0
+	for stem := range first {
+		if second[stem] {
+			common++
+		}
+	}
+	return common*10 >= 6*min(len(first), len(second)) && common > 0
+}
 
 func humanize(text string) string {
 	return internalNamePattern.ReplaceAllStringFunc(text, func(match string) string {
