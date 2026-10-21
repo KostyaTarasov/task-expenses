@@ -218,3 +218,36 @@ func TestSessionSlidesForwardOncePerDay(t *testing.T) {
 		}
 	}
 }
+
+func TestExportDownloadsOnlyOwnMonth(t *testing.T) {
+	store := &scopedRepo{repo: repo{entries: map[int64]domain.Expense{
+		1: {ID: 1, UserID: 1, Amount: 10000, Category: domain.Food, SpentAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)},
+	}}}
+	auth := service.NewAuth(&memoryTokens{}, map[int64]struct{}{1: {}})
+	handler := New(service.New(store, time.UTC), nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth)
+	get := func(path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := get("/api/export?month=2026-01", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous export: %d", w.Code)
+	}
+	for _, user := range []int64{2, 1} {
+		cookie := loginAs(t, handler, auth, user)
+		w := get("/api/export?month=2026-01", cookie)
+		if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "spreadsheetml") || !strings.Contains(w.Header().Get("Content-Disposition"), "budget-2026-01.xlsx") || w.Body.Len() == 0 {
+			t.Fatalf("user %d export: %d %v", user, w.Code, w.Header())
+		}
+		if store.lastFilter.UserID == nil || *store.lastFilter.UserID != user {
+			t.Fatalf("user %d exported %v", user, store.lastFilter.UserID)
+		}
+		if w := get("/api/export?month=2026-1", cookie); w.Code != http.StatusBadRequest {
+			t.Fatalf("bad month: %d", w.Code)
+		}
+	}
+}

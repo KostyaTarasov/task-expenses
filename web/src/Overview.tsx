@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api } from './api'
+import { api, downloadMonth } from './api'
 import { formatMoney } from './Entries'
 import type { Budget, NetWorth, Opening, User } from './types'
 
@@ -55,6 +55,16 @@ export function Overview({ users, today }: Props) {
         </label>
         <div className="actions push">
           <button className="text" onClick={load} disabled={loading}>Обновить</button>
+          <button
+            className="text"
+            title="Таблица за выбранный месяц только с вашими записями"
+            onClick={() => {
+              setError('')
+              downloadMonth(month).catch((cause: Error) => setError(cause.message))
+            }}
+          >
+            Скачать Excel
+          </button>
         </div>
       </section>
 

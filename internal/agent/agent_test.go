@@ -91,7 +91,7 @@ func (r *memoryRepo) ListUsers(context.Context) ([]domain.User, error) { return 
 
 func TestToolCycleCreatesExpense(t *testing.T) {
 	repo := &memoryRepo{}
-	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"еда","comment":"кофе"}`}}}}, {Role: "assistant", Content: "Записал кофе."}}}
+	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"продукты","comment":"кофе"}`}}}}, {Role: "assistant", Content: "Записал кофе."}}}
 	a := New(fake, service.New(repo, time.UTC), time.UTC)
 	a.now = func() time.Time { return time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC) }
 	got, err := a.Handle(context.Background(), 7, "кофе 350")
@@ -159,7 +159,7 @@ func TestToolSchemasDoNotExposeUserID(t *testing.T) {
 
 func TestValidationErrorReturnsToModel(t *testing.T) {
 	repo := &memoryRepo{}
-	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":0,"category":"еда"}`}}}}, {Role: "assistant", Content: "Укажите сумму больше нуля."}}}
+	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":0,"category":"продукты"}`}}}}, {Role: "assistant", Content: "Укажите сумму больше нуля."}}}
 	a := New(fake, service.New(repo, time.UTC), time.UTC)
 	_, err := a.Handle(context.Background(), 1, "кофе 0")
 	if err != nil {
@@ -280,7 +280,7 @@ type failingAfterToolLLM struct{ calls int }
 func (f *failingAfterToolLLM) Chat(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
 	f.calls++
 	if f.calls == 1 {
-		return llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"еда","spent_at":"2026-01-02"}`}}}}, nil
+		return llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"продукты","spent_at":"2026-01-02"}`}}}}, nil
 	}
 	return llm.Message{}, llm.ErrRateLimited
 }
@@ -292,7 +292,7 @@ func TestHandleReportsSavedRecordsWhenModelFailsAfterwards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v; want a summary instead of an error", err)
 	}
-	if !strings.Contains(got, "записан расход 350.00 ₽ «еда» за 2026-01-02") || len(repo.entries) != 1 {
+	if !strings.Contains(got, "записан расход 350.00 ₽ «продукты» за 2026-01-02") || len(repo.entries) != 1 {
 		t.Fatalf("answer = %q, entries = %v", got, repo.entries)
 	}
 }
@@ -455,7 +455,7 @@ func TestFalseWriteClaimIsRetried(t *testing.T) {
 	repo := &memoryRepo{}
 	fake := &scriptedLLM{messages: []llm.Message{
 		{Role: "assistant", Content: "Записал кофе 350 ₽."},
-		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"еда","comment":"кофе"}`}}}},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"продукты","comment":"кофе"}`}}}},
 		{Role: "assistant", Content: "Записал кофе."},
 	}}
 	a := New(fake, service.New(repo, time.UTC), time.UTC)
@@ -510,7 +510,7 @@ func TestClaimsWrite(t *testing.T) {
 func TestOpeningBalanceIsNotSavedAsIncome(t *testing.T) {
 	repo := &agentInvestRepo{}
 	fake := &scriptedLLM{messages: []llm.Message{
-		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_income", Arguments: `{"amount":250000,"category":"другое","comment":"начало учёта"}`}}}},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_income", Arguments: `{"amount":250000,"category":"прочее","comment":"начало учёта"}`}}}},
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "2", Function: llm.Function{Name: "set_opening_balance", Arguments: `{"amount":250000}`}}}},
 		{Role: "assistant", Content: "Записал стартовые накопления."},
 	}}
@@ -544,5 +544,33 @@ func TestWithoutRepeatsDropsGluedDuplicate(t *testing.T) {
 		if got := withoutRepeats(in); got != want {
 			t.Fatalf("withoutRepeats(%q) = %q; want %q", in, got, want)
 		}
+	}
+}
+
+func TestBrokenReplyAfterSuccessfulSaveIsReplaced(t *testing.T) {
+	repo := &memoryRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"продукты","comment":"кофе"}`}}}},
+		{Role: "assistant", Content: "Записал расход ** **...? Извините, возникла ошибка"},
+	}}
+	a := New(fake, service.New(repo, time.UTC), time.UTC)
+	got, err := a.Handle(context.Background(), 7, "кофе 350")
+	if err != nil || len(repo.entries) != 1 || !strings.HasPrefix(got, "Готово.\n✅ записан расход 350.00 ₽") || strings.Contains(got, "*") {
+		t.Fatalf("got=%q err=%v entries=%v", got, err, repo.entries)
+	}
+	if history := a.histories[7].messages; history[len(history)-1].Content != got {
+		t.Fatalf("history keeps broken reply: %q", history[len(history)-1].Content)
+	}
+}
+
+func TestReplyMarkdownIsStripped(t *testing.T) {
+	repo := &memoryRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"продукты","comment":"кофе"}`}}}},
+		{Role: "assistant", Content: "Записал **кофе** — 350 ₽."},
+	}}
+	a := New(fake, service.New(repo, time.UTC), time.UTC)
+	if got, err := a.Handle(context.Background(), 7, "кофе 350"); err != nil || got != "Записал кофе — 350 ₽." {
+		t.Fatalf("got=%q err=%v", got, err)
 	}
 }

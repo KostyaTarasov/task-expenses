@@ -23,16 +23,35 @@ var (
 type Category string
 
 const (
-	Food          Category = "еда"
+	Food          Category = "продукты"
 	Transport     Category = "транспорт"
-	Housing       Category = "жильё"
+	FastFood      Category = "фастфуд и перекусы"
+	Cafes         Category = "кафе и рестораны"
+	Health        Category = "здоровье и аптека"
+	Personal      Category = "личное"
 	Entertainment Category = "развлечения"
-	Health        Category = "здоровье"
-	Shopping      Category = "покупки"
-	Other         Category = "другое"
+	Cigarettes    Category = "сигареты"
+	Beauty        Category = "красота и уход"
+	Telecom       Category = "связь и интернет"
+	Gifts         Category = "подарки"
+	Clothes       Category = "одежда и обувь"
+	Other         Category = "прочее и непредвиденное"
+	Housing       Category = "жильё и ЖКХ"
+	Shopping      Category = "покупки и хотелки"
+	Taxes         Category = "налоги"
+	Electronics   Category = "техника"
+	Travel        Category = "путешествия"
+	Car           Category = "автомобиль"
+	BusinessGoods Category = "бизнес: закупка"
+	BusinessAds   Category = "бизнес: реклама и услуги"
 )
 
-var Categories = []Category{Food, Transport, Housing, Entertainment, Health, Shopping, Other}
+var Categories = []Category{
+	Food, Transport, FastFood, Cafes, Health, Personal, Entertainment, Cigarettes, Beauty, Telecom, Gifts, Clothes,
+	Other, Housing, Shopping, Taxes, Electronics, Travel, Car, BusinessGoods, BusinessAds,
+}
+
+func (c Category) Business() bool { return c == BusinessGoods || c == BusinessAds }
 
 func (c Category) Valid() bool {
 	for _, allowed := range Categories {

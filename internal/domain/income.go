@@ -5,18 +5,18 @@ import "time"
 type IncomeCategory string
 
 const (
-	Salary      IncomeCategory = "зарплата"
-	Freelance   IncomeCategory = "фриланс"
-	Bonus       IncomeCategory = "премия"
-	Investment  IncomeCategory = "инвестиции"
-	Gift        IncomeCategory = "подарок"
-	Refund      IncomeCategory = "возврат"
-	Crypto      IncomeCategory = "крипта"
-	Deposits    IncomeCategory = "вклады"
-	OtherIncome IncomeCategory = "другое"
+	Salary         IncomeCategory = "зарплата и премии"
+	Freelance      IncomeCategory = "подработка"
+	BusinessIncome IncomeCategory = "доход от бизнеса"
+	Sales          IncomeCategory = "продажа вещей"
+	Gift           IncomeCategory = "подарки и помощь"
+	Refund         IncomeCategory = "кэшбэк и возвраты"
+	Investment     IncomeCategory = "доход от инвестиций"
+	Deposits       IncomeCategory = "проценты по вкладам"
+	OtherIncome    IncomeCategory = "прочее"
 )
 
-var IncomeCategories = []IncomeCategory{Salary, Freelance, Bonus, Investment, Gift, Refund, Crypto, Deposits, OtherIncome}
+var IncomeCategories = []IncomeCategory{Salary, Freelance, BusinessIncome, Sales, Gift, Refund, Investment, Deposits, OtherIncome}
 
 func (c IncomeCategory) Valid() bool {
 	for _, allowed := range IncomeCategories {

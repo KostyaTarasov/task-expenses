@@ -98,7 +98,7 @@ func testAPI() http.Handler {
 
 func TestCreateAndGetExpense(t *testing.T) {
 	a := testAPI()
-	body := []byte(`{"user_id":1,"amount":"350.50","category":"еда","spent_at":"2026-01-02","comment":"кофе"}`)
+	body := []byte(`{"user_id":1,"amount":"350.50","category":"продукты","spent_at":"2026-01-02","comment":"кофе"}`)
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/expenses", bytes.NewReader(body)))
 	if w.Code != http.StatusCreated {
@@ -120,7 +120,7 @@ func TestCreateAndGetExpense(t *testing.T) {
 func TestValidationAndNotFoundFormat(t *testing.T) {
 	a := testAPI()
 	w := httptest.NewRecorder()
-	a.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/expenses", bytes.NewBufferString(`{"user_id":1,"amount":0,"category":"еда"}`)))
+	a.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/expenses", bytes.NewBufferString(`{"user_id":1,"amount":0,"category":"продукты"}`)))
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d", w.Code)
 	}
@@ -171,7 +171,7 @@ func TestCreateExpensePreservesDateInWestOfUTCLocation(t *testing.T) {
 	request := httptest.NewRequest(
 		http.MethodPost,
 		"/api/expenses",
-		bytes.NewBufferString(`{"user_id":1,"amount":100,"category":"еда","spent_at":"2026-01-02"}`),
+		bytes.NewBufferString(`{"user_id":1,"amount":100,"category":"продукты","spent_at":"2026-01-02"}`),
 	)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, request)

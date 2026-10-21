@@ -48,6 +48,7 @@ func New(s *service.Expenses, investments *service.Investments, logger *slog.Log
 	mux.HandleFunc("GET /api/incomes/{id}", a.getIncome)
 	mux.HandleFunc("PATCH /api/incomes/{id}", a.updateIncome)
 	mux.HandleFunc("DELETE /api/incomes/{id}", a.deleteIncome)
+	mux.HandleFunc("GET /api/export", a.export)
 	if investments != nil {
 		mux.HandleFunc("GET /api/portfolio", a.portfolio)
 		mux.HandleFunc("GET /api/net-worth", a.netWorth)

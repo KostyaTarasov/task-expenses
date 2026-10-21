@@ -18,7 +18,7 @@ func TestCategory(t *testing.T) {
 }
 
 func TestIncomeCategories(t *testing.T) {
-	for _, category := range []IncomeCategory{Crypto, Deposits} {
+	for _, category := range []IncomeCategory{Investment, Deposits} {
 		if !category.Valid() {
 			t.Errorf("income category %q should be valid", category)
 		}

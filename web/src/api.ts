@@ -26,6 +26,20 @@ export class HttpError extends Error {
   }
 }
 
+export async function downloadMonth(month: string) {
+  const response = await fetch(`/api/export?month=${encodeURIComponent(month)}`)
+  if (!response.ok) {
+    const body: ApiError = await response.json().catch(() => ({}))
+    throw new HttpError(body.error?.message ?? `Ошибка ${response.status}`, response.status)
+  }
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `budget-${month}.xlsx`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
