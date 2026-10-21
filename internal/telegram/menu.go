@@ -23,7 +23,7 @@ const (
 	buttonDeposits = "🏦 Вклады"
 	buttonStocks   = "📈 Акции"
 	buttonCrypto   = "💎 Крипта"
-	buttonRecent   = "🧾 Последние"
+	buttonRecent   = "🕒 Последние"
 	buttonPanel    = "🌐 Веб-панель"
 )
 
@@ -43,12 +43,12 @@ const (
 )
 
 var BotCommands = []models.BotCommand{
-	{Command: "deposits", Description: "Вклады и начисленные проценты"},
-	{Command: "stocks", Description: "Акции по текущим ценам"},
-	{Command: "crypto", Description: "Крипта по текущим ценам"},
 	{Command: "recent", Description: "Последние записи"},
 	{Command: "budget", Description: "Бюджет за текущий месяц"},
 	{Command: "capital", Description: "Сколько всего денег на сегодня"},
+	{Command: "deposits", Description: "Вклады и начисленные проценты"},
+	{Command: "stocks", Description: "Акции по текущим ценам"},
+	{Command: "crypto", Description: "Крипта по текущим ценам"},
 	{Command: "panel", Description: "Открыть веб-панель"},
 	{Command: "help", Description: "Шпаргалка: что и как писать"},
 }
@@ -61,8 +61,8 @@ func (h *Handler) WithMenu(investments *service.Investments) *Handler {
 func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonDeposits}, {Text: buttonStocks}, {Text: buttonCrypto}},
 			{{Text: buttonRecent}, {Text: buttonBudget}, {Text: buttonCapital}},
+			{{Text: buttonDeposits}, {Text: buttonStocks}, {Text: buttonCrypto}},
 			{{Text: buttonPanel}},
 		},
 		ResizeKeyboard: true,
@@ -84,7 +84,7 @@ func actionFor(text string) menuAction {
 		return actionStocks
 	case buttonCrypto, "₿ Крипта", "🪙 Крипта":
 		return actionCrypto
-	case buttonRecent:
+	case buttonRecent, "🧾 Последние":
 		return actionRecent
 	case buttonPanel, "🔐 Веб-панель":
 		return actionPanel
@@ -142,11 +142,11 @@ const greeting = `👋 Я веду семейный бюджет. Пишите �
 • сколько потратил на еду в этом месяце?
 
 <b>Кнопки внизу</b>
-🏦 Вклады — суммы, ставки и сроки
-📈 Акции и 💎 Крипта — стоимость и прибыль
-🧾 Последние — что недавно записано
+🕒 Последние — что недавно записано
 📊 Бюджет — доходы и расходы за месяц
 💰 Всего — все деньги по текущим курсам
+🏦 Вклады — суммы, ставки и сроки
+📈 Акции и 💎 Крипта — стоимость и прибыль
 🌐 Веб-панель — таблицы и правка записей
 
 Каждый член семьи пишет со своего аккаунта, записи у всех свои.
@@ -274,7 +274,7 @@ func entryLabel(comment, category string) string {
 
 func formatRecent(entries []recentEntry) string {
 	if len(entries) == 0 {
-		return "🧾 Записей пока нет. Напишите, например: «кофе 350»."
+		return "🕒 Записей пока нет. Напишите, например: «кофе 350»."
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if !entries[i].added.Equal(entries[j].added) {
@@ -290,7 +290,7 @@ func formatRecent(entries []recentEntry) string {
 		rows = append(rows, []string{entry.date.Format("02.01"), recentMoney(entry.amount), entry.what})
 	}
 	return strings.Join([]string{
-		"🧾 <b>Последние записи</b>",
+		"🕒 <b>Последние записи</b>",
 		table(rows, false, 2),
 		"Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400».",
 	}, "\n")

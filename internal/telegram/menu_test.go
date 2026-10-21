@@ -25,7 +25,7 @@ func TestActionFor(t *testing.T) {
 		"📈 Крипта и акции":   actionPortfolio,
 		"📈 Акции":            actionStocks,
 		"💎 Крипта":           actionCrypto,
-		"🧾 Последние":        actionRecent,
+		"🕒 Последние":        actionRecent,
 		"💰 Всего":            actionCapital,
 		"/recent":            actionRecent,
 		"₿ Крипта":           actionCrypto,
@@ -224,7 +224,7 @@ func TestFormatRecentMergesNewestFirst(t *testing.T) {
 		{date: day(21, 0), added: day(21, 8), id: 3, amount: 15000000, what: entryLabel("зарплата за октябрь и премия", "зарплата")},
 		{date: day(19, 0), added: day(21, 10), id: 1, amount: 120000, what: entryLabel("<возврат>", "возврат")},
 	})
-	want := "🧾 <b>Последние записи</b>\n<pre>" +
+	want := "🕒 <b>Последние записи</b>\n<pre>" +
 		"Дата   Сумма, ₽  Что\n" +
 		"-------------------------------------\n" +
 		"21.10      -350  еда\n" +
@@ -234,7 +234,7 @@ func TestFormatRecentMergesNewestFirst(t *testing.T) {
 	if !strings.HasPrefix(text, want) {
 		t.Fatalf("text:\n%s\nwant prefix:\n%s", text, want)
 	}
-	if formatRecent(nil) != "🧾 Записей пока нет. Напишите, например: «кофе 350»." {
+	if formatRecent(nil) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
 		t.Fatal("empty recent")
 	}
 }
