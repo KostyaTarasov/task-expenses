@@ -311,7 +311,7 @@ func formatRecent(entries []recentEntry) string {
 		}
 	}
 	return strings.Join([]string{
-		"🕒 <b>История операций</b>",
+		"🕒 <b>Последние " + strconv.Itoa(recentLimit) + " записей</b>",
 		table(rows, false, len(header)-1),
 		"Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400».",
 	}, "\n")
