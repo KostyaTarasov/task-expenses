@@ -574,3 +574,34 @@ func TestReplyMarkdownIsStripped(t *testing.T) {
 		t.Fatalf("got=%q err=%v", got, err)
 	}
 }
+
+func TestLeakedReasoningAfterSaveIsReplaced(t *testing.T) {
+	repo := &memoryRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":2500,"category":"кафе и рестораны","comment":"тест"}`}}}},
+		{Role: "assistant", Content: "Записал — ужин в ресторане 250 ₽??\n\nThe assistant's final answer is garbled: \"Записал — ужин в ресторане 250 ₽??\" It should be \"Записал расход: ужин в ресторане — 2500 ₽\". Also need correct amount: 2500. Probably respond with corrected statement."},
+	}}
+	a := New(fake, service.New(repo, time.UTC), time.UTC)
+	got, err := a.Handle(context.Background(), 7, "ужин в ресторане 2500 тест")
+	if err != nil || !strings.HasPrefix(got, "Готово.\n✅ записан расход 2500.00 ₽ «кафе и рестораны»") {
+		t.Fatalf("got=%q err=%v", got, err)
+	}
+}
+
+func TestWithoutReasoning(t *testing.T) {
+	cases := []struct {
+		in, want string
+		leaked   bool
+	}{
+		{"Записал запись .....\n\nThe assistant's final answer is nonsense. Need to respond correctly: \"В октябре на продукты 350 ₽.\"", "В октябре на продукты 350 ₽", true},
+		{"В октябре на продукты 350 ₽. The user asked about food, so answer briefly", "В октябре на продукты 350 ₽", true},
+		{"Портфель: BTC, ETH, SOL и XLM растут", "Портфель: BTC, ETH, SOL и XLM растут", false},
+		{"Вклад в Bank of Georgia открыт", "Вклад в Bank of Georgia открыт", false},
+		{"The assistant should answer in Russian", "", true},
+	}
+	for _, c := range cases {
+		if got, leaked := withoutReasoning(c.in); got != c.want || leaked != c.leaked {
+			t.Fatalf("withoutReasoning(%q) = %q, %v; want %q, %v", c.in, got, leaked, c.want, c.leaked)
+		}
+	}
+}

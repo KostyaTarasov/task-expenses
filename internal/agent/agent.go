@@ -100,9 +100,15 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 		}
 		if len(response.ToolCalls) == 0 {
 			reply := humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(response.Content)))
-			if len(done) > 0 && failed == 0 && looksBroken(reply) {
+			cleaned, leaked := withoutReasoning(reply)
+			if leaked {
+				a.logger.Warn("в ответ модели попали её рассуждения", "user_id", userID)
+			}
+			if len(done) > 0 && (leaked || failed == 0 && looksBroken(reply)) {
 				a.logger.Warn("модель ответила сбоем после успешного сохранения", "user_id", userID)
 				reply = "Готово.\n✅ " + strings.Join(done, "\n✅ ")
+			} else if leaked {
+				reply = cleaned
 			}
 			response.Content = reply
 			messages = append(messages, response)
@@ -215,9 +221,31 @@ func withoutRepeats(text string) string {
 	return strings.Join(kept, " ")
 }
 
+var reasoningRun = regexp.MustCompile(`[A-Za-z][a-z']+(?:\s+[A-Za-z]?[a-z']+){3,}`)
+
+func withoutReasoning(reply string) (string, bool) {
+	runs := reasoningRun.FindAllStringIndex(reply, -1)
+	if len(runs) == 0 {
+		return reply, false
+	}
+	trim := func(text string) string {
+		return strings.Trim(text, " \t\n\"'.,:;«»")
+	}
+	hasCyrillic := func(text string) bool {
+		return strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) })
+	}
+	if tail := trim(reply[runs[len(runs)-1][1]:]); hasCyrillic(tail) {
+		return tail, true
+	}
+	if head := trim(reply[:runs[0][0]]); hasCyrillic(head) {
+		return head, true
+	}
+	return "", true
+}
+
 func looksBroken(reply string) bool {
 	lower := strings.ToLower(reply)
-	for _, marker := range []string{"извин", "ошибк", "не удалось", "не получилось", "возник", "...?", "…?"} {
+	for _, marker := range []string{"извин", "ошибк", "не удалось", "не получилось", "возник", "...?", "…?", "??"} {
 		if strings.Contains(lower, marker) {
 			return true
 		}
