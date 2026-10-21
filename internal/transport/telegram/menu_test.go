@@ -234,14 +234,14 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 	want := "🕒 <b>Сегодня потрачено: 1 250,50 ₽</b>\n" +
 		"Получено: 150 000 ₽\n<pre>" +
 		"Сегодня\n" +
-		"    -350  еда\n" +
-		"+150 000  зарплата за октябрь и премия 🟢\n" +
+		"    -350     еда\n" +
+		"+150 000     зарплата за октябрь и пр… 🟢\n" +
 		"\n" +
 		"Вчера\n" +
-		" -994,20  такси\n" +
+		"    -994,20  такси\n" +
 		"\n" +
 		"Пн, 19 октября\n" +
-		"   +1200  &lt;возврат&gt; 🟢</pre>\n" +
+		"   +1200     &lt;возврат&gt; 🟢</pre>\n" +
 		"…и ещё 3 записи за 19 октября\n"
 	if !strings.HasPrefix(text, want) {
 		t.Fatalf("text:\n%s\nwant prefix:\n%s", text, want)
@@ -291,7 +291,7 @@ func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
 	}
 	want := "<pre>Сегодня\n" +
 		"-771,68    24,20 GEL  азиатская волод…\n" +
-		"-771,68        1 GEL  транспорт\n" +
+		"-771,68     1    GEL  транспорт\n" +
 		"-771,68               кофе\n" +
 		"-771,68  1234,50 USD  ноутбук</pre>"
 	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0); !strings.Contains(text, want) {

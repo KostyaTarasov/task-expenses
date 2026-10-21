@@ -128,6 +128,9 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 		rows[i] = append(rows[i], entry.what)
 	}
 	columns := len(rows[0]) - 1
+	for column := range columns {
+		alignDecimals(rows, column, column > 0)
+	}
 	widths := make([]int, columns)
 	used := 0
 	for column := range columns {
@@ -166,6 +169,24 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 		lines = append(lines, fmt.Sprintf(textRecentMore, plural(more, textEntryForms), day))
 	}
 	return strings.Join(append(lines, textRecentHint), "\n")
+}
+
+func alignDecimals(rows [][]string, column int, withCurrency bool) {
+	if !slices.ContainsFunc(rows, func(row []string) bool { return strings.Contains(row[column], ",") }) {
+		return
+	}
+	for _, row := range rows {
+		cell := row[column]
+		if cell == "" || strings.Contains(cell, ",") {
+			continue
+		}
+		if !withCurrency {
+			row[column] = cell + "   "
+			continue
+		}
+		cut := strings.LastIndex(cell, " ")
+		row[column] = cell[:cut] + "   " + cell[cut:]
+	}
 }
 
 func dayKey(t time.Time) string {
