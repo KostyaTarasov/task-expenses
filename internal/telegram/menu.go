@@ -23,7 +23,7 @@ const (
 	buttonDeposits = "🏦 Вклады"
 	buttonStocks   = "📈 Акции"
 	buttonCrypto   = "💎 Крипта"
-	buttonRecent   = "🕒 Последние"
+	buttonRecent   = "🕒 История"
 	buttonPanel    = "🌐 Веб-панель"
 )
 
@@ -43,7 +43,7 @@ const (
 )
 
 var BotCommands = []models.BotCommand{
-	{Command: "recent", Description: "Последние записи"},
+	{Command: "recent", Description: "История операций"},
 	{Command: "budget", Description: "Бюджет за текущий месяц"},
 	{Command: "capital", Description: "Сколько всего денег на сегодня"},
 	{Command: "deposits", Description: "Вклады и начисленные проценты"},
@@ -84,7 +84,7 @@ func actionFor(text string) menuAction {
 		return actionStocks
 	case buttonCrypto, "₿ Крипта", "🪙 Крипта":
 		return actionCrypto
-	case buttonRecent, "🧾 Последние":
+	case buttonRecent, "🕒 Последние", "🧾 Последние":
 		return actionRecent
 	case buttonPanel, "🔐 Веб-панель":
 		return actionPanel
@@ -142,7 +142,7 @@ const greeting = `👋 Я веду семейный бюджет. Пишите �
 • сколько потратил на еду в этом месяце?
 
 <b>Кнопки внизу</b>
-🕒 Последние — что недавно записано
+🕒 История — последние записи
 📊 Бюджет — доходы и расходы за месяц
 💰 Всего — все деньги по текущим курсам
 🏦 Вклады — суммы, ставки и сроки
@@ -284,9 +284,9 @@ func formatRecent(entries []recentEntry) string {
 		entries = entries[:recentLimit]
 	}
 	withCurrency := slices.ContainsFunc(entries, func(e recentEntry) bool { return e.original != "" })
-	header := []string{"Дата", "Сумма, ₽", "Что"}
+	header := []string{"Дата", "Сумма ₽", "Что"}
 	if withCurrency {
-		header = []string{"Дата", "Сумма, ₽", "Валюта", "Что"}
+		header = []string{"Дата", "Сумма ₽", "В валюте", "Что"}
 	}
 	rows := [][]string{header}
 	for _, entry := range entries {
@@ -311,7 +311,7 @@ func formatRecent(entries []recentEntry) string {
 		}
 	}
 	return strings.Join([]string{
-		"🕒 <b>Последние записи</b>",
+		"🕒 <b>История операций</b>",
 		table(rows, false, len(header)-1),
 		"Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400».",
 	}, "\n")

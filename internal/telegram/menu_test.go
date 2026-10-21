@@ -25,6 +25,7 @@ func TestActionFor(t *testing.T) {
 		"📈 Крипта и акции":   actionPortfolio,
 		"📈 Акции":            actionStocks,
 		"💎 Крипта":           actionCrypto,
+		"🕒 История":          actionRecent,
 		"🕒 Последние":        actionRecent,
 		"💰 Всего":            actionCapital,
 		"/recent":            actionRecent,
@@ -228,8 +229,8 @@ func TestFormatRecentMergesNewestFirst(t *testing.T) {
 		entry(day(21, 0), day(21, 8), 3, 15000000, "зарплата за октябрь и премия", "зарплата"),
 		entry(day(19, 0), day(21, 10), 1, 120000, "<возврат>", "возврат"),
 	})
-	want := "🕒 <b>Последние записи</b>\n<pre>" +
-		"Дата   Сумма, ₽  Что\n" +
+	want := "🕒 <b>История операций</b>\n<pre>" +
+		"Дата    Сумма ₽  Что\n" +
 		"-------------------------------------\n" +
 		"21.10      -350  еда\n" +
 		"19.10     +1200  &lt;возврат&gt;\n" +
@@ -256,12 +257,12 @@ func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
 		entries = append(entries, recentEntry{date: day, added: day.Add(-time.Duration(i) * time.Minute), id: int64(i), amount: -77168, original: original, what: what})
 	}
 	want := "<pre>" +
-		"Дата   Сумма, ₽       Валюта  Что\n" +
-		"----------------------------------------\n" +
-		"20.10   -771,68    24,20 GEL  азиатская…\n" +
-		"20.10   -771,68        1 GEL  транспорт\n" +
-		"20.10   -771,68               кофе\n" +
-		"20.10   -771,68  1234,50 USD  ноутбук</pre>"
+		"Дата   Сумма ₽     В валюте  Что\n" +
+		"---------------------------------------\n" +
+		"20.10  -771,68    24,20 GEL  азиатская…\n" +
+		"20.10  -771,68        1 GEL  транспорт\n" +
+		"20.10  -771,68               кофе\n" +
+		"20.10  -771,68  1234,50 USD  ноутбук</pre>"
 	if text := formatRecent(entries); !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
