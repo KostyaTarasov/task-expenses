@@ -4,6 +4,9 @@ import (
 	"embed"
 	"strings"
 	"text/template"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
 //go:embed prompts/*.tmpl
@@ -30,4 +33,28 @@ func mustRender(name string) string {
 		panic(err)
 	}
 	return text
+}
+
+func systemPrompt(now time.Time, location *time.Location) (string, error) {
+	return render("system.tmpl", struct {
+		Date, Weekday, Location, Categories, IncomeCategories string
+	}{
+		Date:             now.Format("2006-01-02"),
+		Weekday:          russianWeekday(now.Weekday()),
+		Location:         location.String(),
+		Categories:       joinCategories(domain.Categories),
+		IncomeCategories: joinCategories(domain.IncomeCategories),
+	})
+}
+
+func joinCategories[T ~string](categories []T) string {
+	names := make([]string, 0, len(categories))
+	for _, category := range categories {
+		names = append(names, string(category))
+	}
+	return strings.Join(names, ", ")
+}
+
+func russianWeekday(w time.Weekday) string {
+	return []string{"воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"}[w]
 }

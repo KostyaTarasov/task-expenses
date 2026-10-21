@@ -1,0 +1,115 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/KostyaTarasov/task-expenses/internal/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/service"
+)
+
+type jsonSchema struct {
+	Type                 string                `json:"type"`
+	Description          string                `json:"description,omitempty"`
+	Enum                 []string              `json:"enum,omitempty"`
+	Properties           map[string]jsonSchema `json:"properties,omitempty"`
+	Items                *jsonSchema           `json:"items,omitempty"`
+	Required             []string              `json:"required,omitempty"`
+	AdditionalProperties *bool                 `json:"additionalProperties,omitempty"`
+}
+
+func objectSchema(properties map[string]jsonSchema, required ...string) jsonSchema {
+	disallowAdditionalProperties := false
+	return jsonSchema{
+		Type:                 "object",
+		Properties:           properties,
+		Required:             required,
+		AdditionalProperties: &disallowAdditionalProperties,
+	}
+}
+
+type tool struct {
+	spec llm.Tool
+	run  func(a *Agent, ctx context.Context, userID int64, raw string) string
+}
+
+func function(name, description string, parameters jsonSchema) llm.Tool {
+	return llm.Tool{Type: "function", Function: llm.ToolFunction{Name: name, Description: description, Parameters: parameters}}
+}
+
+func names[T ~string](values []T) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		out = append(out, string(value))
+	}
+	return out
+}
+
+func budgetTools() []tool {
+	return []tool{addExpenseTool, addIncomeTool, listExpensesTool, listIncomesTool, updateExpenseTool, updateIncomeTool, deleteExpenseTool, deleteIncomeTool, getBalanceTool}
+}
+
+func investmentTools() []tool {
+	return []tool{addHoldingTool, getPortfolioTool, getNetWorthTool, setOpeningTool, updateHoldingTool, deleteHoldingTool, addDepositTool, listDepositsTool, updateDepositTool, deleteDepositTool}
+}
+
+func (a *Agent) toolset(investing bool) []tool {
+	set := budgetTools()
+	if investing && a.investments != nil {
+		set = append(set, investmentTools()...)
+	}
+	return set
+}
+
+func (a *Agent) tools(investing bool) []llm.Tool {
+	set := a.toolset(investing)
+	specs := make([]llm.Tool, 0, len(set))
+	for _, t := range set {
+		specs = append(specs, t.spec)
+	}
+	return specs
+}
+
+func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) string {
+	for _, t := range a.toolset(true) {
+		if t.spec.Function.Name == call.Function.Name {
+			return t.run(a, ctx, userID, call.Function.Arguments)
+		}
+	}
+	return toolError(fmt.Errorf("неизвестный инструмент"))
+}
+
+func parseToolDate(v *string, expenses *service.Expenses) (time.Time, error) {
+	if v == nil {
+		return time.Time{}, nil
+	}
+	return expenses.ParseDate(*v)
+}
+
+func writeError(err error) string {
+	if !errors.Is(err, domain.ErrDuplicate) {
+		return toolError(err)
+	}
+	return encoded(map[string]any{
+		"error":     err.Error(),
+		"duplicate": true,
+		"action":    duplicateInstruction,
+	})
+}
+
+func toolError(err error) string {
+	b, _ := json.Marshal(map[string]string{"error": err.Error()})
+	return string(b)
+}
+
+func encoded(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return toolError(err)
+	}
+	return string(b)
+}

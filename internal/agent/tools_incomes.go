@@ -1,0 +1,179 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+var incomeCategories = names(domain.IncomeCategories)
+
+var addIncomeTool = tool{
+	spec: function("add_income", "Создать доход", objectSchema(map[string]jsonSchema{
+		"amount":            {Type: "number", Description: "Сумма в валюте currency"},
+		"currency":          {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), USD, EUR…"},
+		"category":          {Type: "string", Enum: incomeCategories},
+		"received_at":       {Type: "string", Description: "YYYY-MM-DD"},
+		"comment":           {Type: "string"},
+		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
+	}, "amount", "category")),
+	run: (*Agent).addIncome,
+}
+
+var listIncomesTool = tool{
+	spec: function("list_incomes", "Найти доходы текущего пользователя и посчитать итог", objectSchema(map[string]jsonSchema{
+		"date_from": {Type: "string"},
+		"date_to":   {Type: "string"},
+		"category":  {Type: "string", Enum: incomeCategories},
+		"query":     {Type: "string"},
+		"order":     {Type: "string", Enum: []string{"by_date", "by_added"}},
+		"limit":     {Type: "integer"},
+	})),
+	run: (*Agent).listIncomes,
+}
+
+var updateIncomeTool = tool{
+	spec: function("update_income", "Изменить доход текущего пользователя", objectSchema(map[string]jsonSchema{
+		"id":          {Type: "integer"},
+		"amount":      {Type: "number", Description: "Сумма в валюте currency"},
+		"currency":    {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), USD, EUR…"},
+		"category":    {Type: "string", Enum: incomeCategories},
+		"received_at": {Type: "string"},
+		"comment":     {Type: "string"},
+	}, "id")),
+	run: (*Agent).updateIncome,
+}
+
+var deleteIncomeTool = tool{
+	spec: function("delete_income", "Удалить доход текущего пользователя", objectSchema(map[string]jsonSchema{
+		"id": {Type: "integer"},
+	}, "id")),
+	run: (*Agent).deleteIncome,
+}
+
+type addIncomeArgs struct {
+	ConfirmDuplicate bool                  `json:"confirm_duplicate"`
+	Amount           json.RawMessage       `json:"amount"`
+	Currency         string                `json:"currency"`
+	Category         domain.IncomeCategory `json:"category"`
+	ReceivedAt       *string               `json:"received_at"`
+	Comment          string                `json:"comment"`
+}
+
+func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string {
+	if a.investments != nil && mentionsOpening(userText(ctx)) {
+		return toolError(fmt.Errorf("доход не записан: это стартовые накопления, их нужно записать через set_opening_balance"))
+	}
+	var in addIncomeArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	amount, err := domain.ParseMoneyJSON(in.Amount)
+	if err != nil {
+		return toolError(err)
+	}
+	date, err := parseToolDate(in.ReceivedAt, a.expenses)
+	if err != nil {
+		return toolError(err)
+	}
+	if strings.TrimSpace(in.Currency) == "" {
+		in.Currency = mentionedCurrency(userText(ctx))
+	}
+	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: in.Currency, AllowDuplicate: in.ConfirmDuplicate})
+	if err != nil {
+		return writeError(err)
+	}
+	return encoded(income)
+}
+
+type listIncomeArgs struct {
+	DateFrom *string                `json:"date_from"`
+	DateTo   *string                `json:"date_to"`
+	Category *domain.IncomeCategory `json:"category"`
+	Query    string                 `json:"query"`
+	Order    string                 `json:"order"`
+	Limit    int                    `json:"limit"`
+}
+
+func (a *Agent) listIncomes(ctx context.Context, userID int64, raw string) string {
+	var in listIncomeArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	from, err := parseToolDate(in.DateFrom, a.expenses)
+	if err != nil {
+		return toolError(err)
+	}
+	to, err := parseToolDate(in.DateTo, a.expenses)
+	if err != nil {
+		return toolError(err)
+	}
+	f := domain.IncomeFilter{UserID: &userID, Category: in.Category, Query: in.Query, Order: in.Order, Limit: in.Limit}
+	if in.DateFrom != nil {
+		f.From = &from
+	}
+	if in.DateTo != nil {
+		f.To = &to
+	}
+	list, err := a.expenses.ListIncomes(ctx, f)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(list)
+}
+
+type updateIncomeArgs struct {
+	ID         int64                  `json:"id"`
+	Amount     json.RawMessage        `json:"amount"`
+	Currency   string                 `json:"currency"`
+	Category   *domain.IncomeCategory `json:"category"`
+	ReceivedAt *string                `json:"received_at"`
+	Comment    *string                `json:"comment"`
+}
+
+func (a *Agent) updateIncome(ctx context.Context, userID int64, raw string) string {
+	var in updateIncomeArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	var update domain.UpdateIncome
+	if in.Amount != nil {
+		value, err := domain.ParseMoneyJSON(in.Amount)
+		if err != nil {
+			return toolError(err)
+		}
+		update.Amount = &value
+	}
+	update.Currency = in.Currency
+	update.Category = in.Category
+	update.Comment = in.Comment
+	if in.ReceivedAt != nil {
+		value, err := parseToolDate(in.ReceivedAt, a.expenses)
+		if err != nil {
+			return toolError(err)
+		}
+		update.ReceivedAt = &value
+	}
+	income, err := a.expenses.UpdateIncome(ctx, in.ID, &userID, update)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(income)
+}
+
+func (a *Agent) deleteIncome(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	income, err := a.expenses.DeleteIncome(ctx, in.ID, &userID)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"deleted": true, "income": income})
+}

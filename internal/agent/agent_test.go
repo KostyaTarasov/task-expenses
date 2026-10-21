@@ -146,13 +146,13 @@ func TestTrimHistoryKeepsNewestTurnEvenWhenItExceedsLimit(t *testing.T) {
 }
 
 func TestToolSchemasDoNotExposeUserID(t *testing.T) {
-	for _, tool := range append(tools(), investmentTools()...) {
-		raw, err := json.Marshal(tool.Function.Parameters)
+	for _, tool := range append(budgetTools(), investmentTools()...) {
+		raw, err := json.Marshal(tool.spec.Function.Parameters)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(string(raw), `"user_id"`) {
-			t.Fatalf("%s exposes user_id", tool.Function.Name)
+			t.Fatalf("%s exposes user_id", tool.spec.Function.Name)
 		}
 	}
 }
@@ -193,7 +193,8 @@ func TestInvestmentToolsAreSentOnlyForInvestmentMessages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []int{len(tools()), len(tools()) + len(investmentTools()), len(tools()) + len(investmentTools()), len(tools()) + len(investmentTools())}
+	all := len(budgetTools()) + len(investmentTools())
+	want := []int{len(budgetTools()), all, all, all}
 	for i, count := range want {
 		if len(fake.tools[i]) != count {
 			t.Fatalf("message %d got %d tools; want %d", i, len(fake.tools[i]), count)

@@ -1,0 +1,176 @@
+package telegram
+
+import (
+	"fmt"
+	"html"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func formatBudget(month time.Time, b domain.Budget) string {
+	lines := []string{
+		fmt.Sprintf(textBudgetTitle, months[month.Month()-1], month.Year()),
+		"",
+		textBudgetEarned + money(b.IncomeAmount, "RUB"),
+		textBudgetSpent + money(b.ExpenseAmount, "RUB"),
+		textBudgetSaved + money(b.Saved, "RUB"),
+	}
+	if b.InvestedInAssets != 0 {
+		lines = append(lines, textBudgetToAssets+money(b.InvestedInAssets, "RUB"))
+	}
+	if b.InvestedInDeposits != 0 {
+		lines = append(lines, textBudgetToDeposits+money(b.InvestedInDeposits, "RUB"))
+	}
+	if b.DepositPaidOut != 0 {
+		lines = append(lines, textBudgetInterest+money(b.DepositPaidOut, "RUB"))
+	}
+	lines = append(lines, textBudgetLeft+money(b.FreeCash, "RUB"))
+	if b.Warning != "" {
+		lines = append(lines, "", textWarning+b.Warning)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func formatNetWorth(w domain.NetWorth) string {
+	lines := []string{
+		textWorthTitle + money(w.Total, "RUB"),
+		"",
+		textWorthCash + money(w.FreeCash, "RUB"),
+	}
+	if w.CryptoValue != 0 {
+		lines = append(lines, textWorthCrypto+money(w.CryptoValue, "RUB"))
+	}
+	if w.StocksValue != 0 {
+		lines = append(lines, textWorthStocks+money(w.StocksValue, "RUB"))
+	}
+	lines = append(lines, textWorthDeposits+money(w.DepositsValue, "RUB"))
+	if w.Warning != "" {
+		lines = append(lines, "", textWarning+w.Warning)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Location) string {
+	types := []domain.AssetType{domain.CryptoAsset, domain.StockAsset}
+	title, empty := textAssetsTitle, textAssetsEmpty
+	switch action {
+	case actionCrypto:
+		types = types[:1]
+		title, empty = textCryptoTitle, textCryptoEmpty
+	case actionStocks:
+		types = types[1:]
+		title, empty = textStocksTitle, textStocksEmpty
+	}
+	type group struct {
+		assetType domain.AssetType
+		currency  domain.Currency
+		positions []domain.Position
+	}
+	var groups []*group
+	var oldest *time.Time
+	var totalRUB domain.Money
+	for _, assetType := range types {
+		for _, position := range p.Positions {
+			if position.AssetType != assetType {
+				continue
+			}
+			var current *group
+			for _, g := range groups {
+				if g.assetType == assetType && g.currency == position.CostCurrency {
+					current = g
+				}
+			}
+			if current == nil {
+				current = &group{assetType: assetType, currency: position.CostCurrency}
+				groups = append(groups, current)
+			}
+			current.positions = append(current.positions, position)
+			if position.ValueRUB != nil {
+				totalRUB += *position.ValueRUB
+			}
+			if position.PriceUpdatedAt != nil && (oldest == nil || position.PriceUpdatedAt.Before(*oldest)) {
+				oldest = position.PriceUpdatedAt
+			}
+		}
+	}
+	if len(groups) == 0 {
+		return empty
+	}
+	lines := []string{title}
+	for _, g := range groups {
+		title, first := textCryptoGroup, textCryptoColumn
+		if g.assetType == domain.StockAsset {
+			title, first = textStocksGroup, textStocksColumn
+		}
+		sign := currencySigns[string(g.currency)]
+		if sign == "" {
+			sign = string(g.currency)
+		}
+		rows := [][]string{{first, textAssetQuantity, textAssetValue, textAssetProfit, textAssetPercent}}
+		var value, profit, cost domain.Money
+		for _, position := range g.positions {
+			row := []string{position.Ticker, shortQuantity(position.Quantity), "—", "—", "—"}
+			if position.Value != nil {
+				row[2] = tableMoney(*position.Value, false)
+				value += *position.Value
+			}
+			if position.Profit != nil {
+				row[3] = tableMoney(*position.Profit, true)
+				row[4] = tablePercent(*position.Profit, position.Cost)
+				profit += *position.Profit
+				cost += position.Cost
+			}
+			rows = append(rows, row)
+		}
+		if len(g.positions) > 1 {
+			rows = append(rows, []string{textTotal, "", tableMoney(value, false), tableMoney(profit, true), tablePercent(profit, cost)})
+		}
+		if len(groups) == 1 {
+			lines[0] = strings.TrimSuffix(lines[0], "</b>") + ", " + html.EscapeString(sign) + "</b>"
+			lines = append(lines, table(rows, len(g.positions) > 1))
+			continue
+		}
+		lines = append(lines, "", "<b>"+title+", "+html.EscapeString(sign)+"</b>", table(rows, len(g.positions) > 1))
+	}
+	lines = append(lines, "")
+	if len(groups) > 1 || groups[0].currency != domain.RUB {
+		lines = append(lines, textTotalRUB+"<b>"+html.EscapeString(money(totalRUB, "RUB"))+"</b>")
+	}
+	if oldest != nil {
+		lines = append(lines, textPricesAt+oldest.In(location).Format("02.01 15:04"))
+	}
+	if p.Warning != "" {
+		lines = append(lines, textWarning+html.EscapeString(p.Warning))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func formatDeposits(deposits []domain.DepositView) string {
+	if len(deposits) == 0 {
+		return textDepositsEmpty
+	}
+	rows := [][]string{{textDepositBank, textDepositAmount, textDepositRate, textDepositUntil}}
+	var total domain.Money
+	for _, d := range deposits {
+		bank := []rune(d.Bank)
+		if len(bank) == 0 {
+			bank = []rune(textDepositUnnamed)
+		}
+		if len(bank) > 12 {
+			bank = append(bank[:11], '…')
+		}
+		until := "—"
+		if d.State.Matured {
+			until = textDepositClosed
+		} else if d.State.MaturityAt != nil {
+			until = d.State.MaturityAt.Format("02.01.06")
+		}
+		rows = append(rows, []string{string(bank), groupDigits(int64(d.State.Balance+d.State.AccruedInterest)/100) + " " + d.Currency, rate(d.RateBP), until})
+		if d.ValueRUB != nil {
+			total += *d.ValueRUB
+		}
+	}
+	return strings.Join([]string{textDepositsTitle, table(rows, false), textDepositsTotal + "<b>" + html.EscapeString(money(total, "RUB")) + "</b>"}, "\n")
+}
