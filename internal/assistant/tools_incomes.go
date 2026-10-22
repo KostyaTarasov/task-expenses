@@ -14,7 +14,7 @@ var incomeCategories = names(domain.IncomeCategories)
 var addIncomeTool = tool{
 	spec: function("add_income", "Создать доход", objectSchema(map[string]jsonSchema{
 		"amount":            {Type: "number", Description: "Сумма в валюте currency"},
-		"currency":          {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), USD, EUR…"},
+		"currency":          {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), GEL для лари, USD, EUR…"},
 		"category":          {Type: "string", Enum: incomeCategories},
 		"received_at":       {Type: "string", Description: "YYYY-MM-DD"},
 		"comment":           {Type: "string"},
@@ -40,7 +40,7 @@ var updateIncomeTool = tool{
 	spec: function("update_income", "Изменить доход текущего пользователя", objectSchema(map[string]jsonSchema{
 		"id":          {Type: "integer"},
 		"amount":      {Type: "number", Description: "Сумма в валюте currency"},
-		"currency":    {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), USD, EUR…"},
+		"currency":    {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), GEL для лари, USD, EUR…"},
 		"category":    {Type: "string", Enum: incomeCategories},
 		"received_at": {Type: "string"},
 		"comment":     {Type: "string"},

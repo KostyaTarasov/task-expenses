@@ -234,8 +234,9 @@ func TestSystemPromptForbidsToolNames(t *testing.T) {
 		t.Fatal("system prompt allows exposing tool names")
 	}
 	if !strings.Contains(prompt, "покупка воды, если явно не сказано, что это коммунальный платёж, — продукты") ||
-		!strings.Contains(prompt, "оплата счёта за водоснабжение — жильё и ЖКХ") {
-		t.Fatal("system prompt does not distinguish purchased water from a utility bill")
+		!strings.Contains(prompt, "оплата счёта за водоснабжение — жильё и ЖКХ") ||
+		!strings.Contains(prompt, "Если пользователь назвал лари или знак ₾, это валюта GEL") {
+		t.Fatal("system prompt does not explain water categorization and lari currency")
 	}
 }
 
@@ -440,12 +441,13 @@ func TestMentionedCurrency(t *testing.T) {
 	cases := map[string]string{
 		"ещё есть вклад в bank of Georgia на 3000 лари под 8.85 процента": "GEL",
 		"на карте у меня 211,32 лари":                                     "GEL",
-		"потратил 85 долларов на подписку":                                "USD",
-		"купил эфира на 50000 рублей":                                     "RUB",
-		"подписка 20€":                                                    "EUR",
-		"кофе 350":                                                        "",
-		"500 рублей и 10 долларов чаевых":                                 "",
-		"встретил Ларису, кофе 300":                                       "",
+		"1 лари за воду":                   "GEL",
+		"потратил 85 долларов на подписку": "USD",
+		"купил эфира на 50000 рублей":      "RUB",
+		"подписка 20€":                     "EUR",
+		"кофе 350":                         "",
+		"500 рублей и 10 долларов чаевых":  "",
+		"встретил Ларису, кофе 300":        "",
 	}
 	for text, want := range cases {
 		if got := mentionedCurrency(text); got != want {
