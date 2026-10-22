@@ -1,0 +1,127 @@
+package debt
+
+import (
+	"context"
+	"fmt"
+	"sort"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64) (domain.DebtSettlementRequest, error) {
+	if anchorID <= 0 || userID <= 0 {
+		return domain.DebtSettlementRequest{}, fmt.Errorf("%w: некорректный долг или пользователь", domain.ErrValidation)
+	}
+	anchor, err := s.Get(ctx, anchorID, userID)
+	if err != nil {
+		return domain.DebtSettlementRequest{}, err
+	}
+	otherID := anchor.Other(userID)
+	if anchor.Status != domain.DebtConfirmed || anchor.Remaining <= 0 || otherID <= 0 {
+		return domain.DebtSettlementRequest{}, fmt.Errorf("%w: взаимозачёт доступен только по подтверждённым долгам между пользователями", domain.ErrValidation)
+	}
+	debts, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		return domain.DebtSettlementRequest{}, err
+	}
+	invites, err := s.repo.ListDebtInvites(ctx, userID)
+	if err != nil {
+		return domain.DebtSettlementRequest{}, err
+	}
+	for _, invite := range invites {
+		if invite.CreatedBy == otherID && invite.Status == domain.DebtPending {
+			return domain.DebtSettlementRequest{}, fmt.Errorf("%w: сначала подтвердите или отклоните приглашение в долг от этого человека", domain.ErrValidation)
+		}
+	}
+	var owed, owe []domain.Debt
+	for _, raw := range debts {
+		d := s.view(ctx, raw, userID)
+		related := d.Other(userID) == otherID ||
+			d.Status == domain.DebtPending && d.CreatedBy == userID && d.InviteeID != nil && *d.InviteeID == otherID
+		if !related || d.Remaining <= 0 {
+			continue
+		}
+		if d.Status != domain.DebtConfirmed || d.Unconfirmed != 0 {
+			return domain.DebtSettlementRequest{}, fmt.Errorf("%w: сначала дождитесь подтверждения всех долгов и возвратов с этим человеком", domain.ErrValidation)
+		}
+		if d.RemainingRUB == nil {
+			return domain.DebtSettlementRequest{}, fmt.Errorf("%w: для взаимозачёта не хватает курса %s", domain.ErrValidation, d.Currency)
+		}
+		if d.Direction == domain.OwedToMe {
+			owed = append(owed, d)
+		} else {
+			owe = append(owe, d)
+		}
+	}
+	if len(owed) == 0 || len(owe) == 0 {
+		return domain.DebtSettlementRequest{}, fmt.Errorf("%w: нет подтверждённых встречных долгов для взаимозачёта", domain.ErrValidation)
+	}
+	items := make([]domain.DebtSettlementItem, 0, len(owed)+len(owe))
+	sameCurrency := true
+	var settlementCurrency string
+	var netNative domain.Money
+	for _, d := range append(append([]domain.Debt(nil), owed...), owe...) {
+		items = append(items, domain.DebtSettlementItem{
+			DebtID: d.ID, RemainingSnapshot: d.Remaining, OffsetAmount: d.Remaining,
+		})
+		if settlementCurrency == "" {
+			settlementCurrency = d.Currency
+		} else if settlementCurrency != d.Currency {
+			sameCurrency = false
+		}
+		if d.Direction == domain.OwedToMe {
+			netNative += d.Remaining
+		} else {
+			netNative -= d.Remaining
+		}
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].DebtID < items[j].DebtID })
+	netRUB := sumDebtRubles(owed) - sumDebtRubles(owe)
+	residualAmount, residualCurrency, residualDirection := absDebtMoney(netRUB), "RUB", domain.OwedToMe
+	residualSigned := netRUB
+	if sameCurrency {
+		residualAmount, residualCurrency, residualSigned = absDebtMoney(netNative), settlementCurrency, netNative
+	}
+	if residualSigned < 0 {
+		residualDirection = domain.IOwe
+	}
+	creatorView := anchor.ViewedBy(userID)
+	otherView := anchor.ViewedBy(otherID)
+	request, err := s.repo.CreateDebtSettlement(ctx, domain.DebtSettlementRequest{
+		CreatorID: userID, CounterpartyID: otherID, CreatorName: otherView.Counterparty,
+		CounterpartyName: creatorView.Counterparty, NetRUB: netRUB,
+		ResidualAmount: residualAmount, ResidualCurrency: residualCurrency, ResidualDirection: residualDirection,
+		DebtCount: len(items), RateDate: domain.Date{Time: s.today()}, Items: items,
+	})
+	if err != nil {
+		return domain.DebtSettlementRequest{}, err
+	}
+	request = request.ViewedBy(userID)
+	s.notifySettlement(ctx, request.ViewedBy(otherID), otherID, domain.SettlementProposed)
+	return request, nil
+}
+
+func (s *Service) RespondSettlement(ctx context.Context, id, userID int64, accept bool) (domain.DebtSettlementRequest, error) {
+	if id <= 0 || userID <= 0 {
+		return domain.DebtSettlementRequest{}, domain.ErrSettlementNotFound
+	}
+	request, err := s.repo.RespondDebtSettlement(ctx, id, userID, accept)
+	if err != nil {
+		return domain.DebtSettlementRequest{}, err
+	}
+	kind := domain.SettlementRejected
+	if accept {
+		kind = domain.SettlementAccepted
+	}
+	viewer := request.ViewedBy(userID)
+	recipient := request.CreatorID
+	s.notifySettlement(ctx, request.ViewedBy(recipient), recipient, kind)
+	return viewer, nil
+}
+
+func (s *Service) notifySettlement(ctx context.Context, request domain.DebtSettlementRequest, recipient int64, kind domain.DebtEventKind) {
+	if s.notifier == nil || recipient <= 0 {
+		return
+	}
+	_ = s.notifier.NotifyDebt(ctx, recipient, domain.DebtEvent{Kind: kind, Settlement: &request})
+}

@@ -12,10 +12,22 @@ type DebtResponse struct {
 }
 
 type DebtListResponse struct {
-	Items    []DebtResponse `json:"items"`
-	OwedToMe domain.Money   `json:"owed_to_me_rub"`
-	IOwe     domain.Money   `json:"i_owe_rub"`
-	Warning  string         `json:"warning,omitempty"`
+	Items              []DebtResponse                  `json:"items"`
+	Settlements        []DebtSettlementResponse        `json:"settlements"`
+	SettlementRequests []DebtSettlementRequestResponse `json:"settlement_requests"`
+	OwedToMe           domain.Money                    `json:"owed_to_me_rub"`
+	IOwe               domain.Money                    `json:"i_owe_rub"`
+	Warning            string                          `json:"warning,omitempty"`
+}
+
+type DebtSettlementResponse struct {
+	UserID int64 `json:"user_id"`
+	domain.DebtSettlement
+}
+
+type DebtSettlementRequestResponse struct {
+	UserID int64 `json:"user_id"`
+	domain.DebtSettlementRequest
 }
 
 func (a *API) listDebts(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +49,10 @@ func (a *API) listDebts(w http.ResponseWriter, r *http.Request) {
 			owners = append(owners, user.TelegramID)
 		}
 	}
-	result := DebtListResponse{Items: []DebtResponse{}}
+	result := DebtListResponse{
+		Items: []DebtResponse{}, Settlements: []DebtSettlementResponse{},
+		SettlementRequests: []DebtSettlementRequestResponse{},
+	}
 	closed := r.URL.Query().Get("closed") == "true"
 	for _, owner := range owners {
 		list, err := a.debts.List(r.Context(), domain.DebtFilter{UserID: owner, IncludeClosed: closed})
@@ -47,6 +62,12 @@ func (a *API) listDebts(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, d := range list.Items {
 			result.Items = append(result.Items, DebtResponse{UserID: owner, Debt: d})
+		}
+		for _, settlement := range list.Settlements {
+			result.Settlements = append(result.Settlements, DebtSettlementResponse{UserID: owner, DebtSettlement: settlement})
+		}
+		for _, request := range list.SettlementRequests {
+			result.SettlementRequests = append(result.SettlementRequests, DebtSettlementRequestResponse{UserID: owner, DebtSettlementRequest: request})
 		}
 		result.OwedToMe += list.OwedToMe
 		result.IOwe += list.IOwe

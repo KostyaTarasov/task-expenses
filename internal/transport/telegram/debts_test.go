@@ -35,6 +35,12 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 		},
 		OwedToMe: 650050,
 		IOwe:     300000,
+		Settlements: []domain.DebtSettlement{{
+			Counterparty: "Вася <Петров>",
+			OwedToMeRUB:  500000,
+			IOweRUB:      300000,
+			NetRUB:       200000,
+		}},
 	}, 1, today)
 	for _, want := range []string{
 		"<b>Мне должны: 6 500,50 ₽</b>",
@@ -42,6 +48,10 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 		"• Петя — 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты",
 		"<b>Мои долги: 3 000 ₽</b>",
 		"• Мама — 3 000 ₽, до 10.01.27",
+		"🧮 <b>Можно свести взаиморасчёты по курсу ЦБ:</b>",
+		"• Вася &lt;Петров&gt; — одним переводом вам 2 000 ₽",
+		textDebtsNetManual,
+		textDebtsNetPending,
 		textDebtsHint,
 	} {
 		if !strings.Contains(text, want) {
@@ -107,6 +117,60 @@ func TestDebtsKeyboardOffersOnlyAllowedActions(t *testing.T) {
 	want := []string{"debt_accept:7:list", "debt_reject:7:list", "pay_accept:30:list", "pay_reject:30:list", "debt_link:1:list"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("buttons = %v; want %v", got, want)
+	}
+}
+
+func TestDebtsKeyboardIncludesSettlementActions(t *testing.T) {
+	list := domain.DebtList{
+		Settlements: []domain.DebtSettlement{{CanPropose: true, AnchorDebtID: 17}},
+		SettlementRequests: []domain.DebtSettlementRequest{{
+			ID: 21, Incoming: true,
+		}},
+	}
+	var got []string
+	for _, row := range debtsKeyboard(list, 1) {
+		for _, button := range row {
+			got = append(got, button.CallbackData)
+		}
+	}
+	want := []string{
+		"settle_accept:21:list", "settle_reject:21:list", "settle_propose:17:list",
+	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("settlement buttons = %v; want %v", got, want)
+	}
+}
+
+func TestIncreaseRequestNotificationHasApprovalButtons(t *testing.T) {
+	request := domain.DebtSettlementRequest{
+		ID: 17, Kind: "increase", Counterparty: "Константин", Incoming: true,
+		AdditionalAmount: 300000, Currency: "RUB",
+	}
+	text, markup := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &request})
+	if !strings.Contains(text, "Константин предлагает добавить 3 000 ₽ к существующему долгу") {
+		t.Fatalf("increase proposal text = %q", text)
+	}
+	keyboard, ok := markup.(models.InlineKeyboardMarkup)
+	if !ok || len(keyboard.InlineKeyboard) != 1 || len(keyboard.InlineKeyboard[0]) != 2 {
+		t.Fatalf("proposal keyboard = %#v", markup)
+	}
+	if keyboard.InlineKeyboard[0][0].CallbackData != "settle_accept:17" || keyboard.InlineKeyboard[0][1].CallbackData != "settle_reject:17" {
+		t.Fatalf("proposal buttons = %+v", keyboard.InlineKeyboard[0])
+	}
+}
+
+func TestBalanceRequestNotificationShowsConvertedResidual(t *testing.T) {
+	request := domain.DebtSettlementRequest{
+		ID: 18, Kind: "balance", Counterparty: "Константин", Incoming: true,
+		ResidualAmount: 300, ResidualCurrency: "GEL", ResidualDirection: domain.OwedToMe,
+	}
+	text, markup := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &request})
+	if !strings.Contains(text, "после зачёта вам должны 3 ₾") {
+		t.Fatalf("balance proposal text = %q", text)
+	}
+	keyboard, ok := markup.(models.InlineKeyboardMarkup)
+	if !ok || len(keyboard.InlineKeyboard) != 1 || len(keyboard.InlineKeyboard[0]) != 2 {
+		t.Fatalf("proposal keyboard = %#v", markup)
 	}
 }
 

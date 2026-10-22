@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"time"
 
@@ -269,6 +270,226 @@ func (r *Repository) RejectDebtInvite(_ context.Context, id, inviteeID int64) (d
 	d.UpdatedAt = time.Now()
 	r.debts[id] = d
 	return r.full(d), nil
+}
+
+func (r *Repository) CreateDebtSettlement(_ context.Context, request domain.DebtSettlementRequest) (domain.DebtSettlementRequest, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if request.CreatorID <= 0 || request.CounterpartyID <= 0 || request.CreatorID == request.CounterpartyID ||
+		len(request.Items) == 0 || request.Kind != "" && request.Kind != "net" && request.Kind != "balance" ||
+		request.Kind == "balance" && (request.AdditionalAmount <= 0 || request.Currency == "" ||
+			request.AdditionalDirection != domain.OwedToMe && request.AdditionalDirection != domain.IOwe ||
+			request.ResidualCurrency == "" || request.ResidualDirection != domain.OwedToMe && request.ResidualDirection != domain.IOwe) {
+		return domain.DebtSettlementRequest{}, domain.ErrValidation
+	}
+	for _, existing := range r.settlements {
+		if existing.Status == "pending" &&
+			(existing.CreatorID == request.CreatorID && existing.CounterpartyID == request.CounterpartyID ||
+				existing.CreatorID == request.CounterpartyID && existing.CounterpartyID == request.CreatorID) {
+			return domain.DebtSettlementRequest{}, domain.ErrSettlementPending
+		}
+	}
+	items := make(map[int64]domain.DebtSettlementItem, len(request.Items))
+	for _, item := range request.Items {
+		d, ok := r.debts[item.DebtID]
+		if !ok || !sameDebtPair(d, request.CreatorID, request.CounterpartyID) || d.Status != domain.DebtConfirmed {
+			return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
+		}
+		if item.OffsetAmount != item.RemainingSnapshot || memoryDebtRemaining(r.full(d)) != item.RemainingSnapshot || memoryDebtUnconfirmed(r.full(d)) != 0 {
+			return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
+		}
+		items[item.DebtID] = item
+	}
+	for id, d := range r.debts {
+		if d.Status == domain.DebtPending && d.InviteeID != nil &&
+			(d.CreatedBy == request.CreatorID && *d.InviteeID == request.CounterpartyID ||
+				d.CreatedBy == request.CounterpartyID && *d.InviteeID == request.CreatorID) {
+			return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
+		}
+		if sameDebtPair(d, request.CreatorID, request.CounterpartyID) && d.Status == domain.DebtConfirmed && memoryDebtRemaining(r.full(d)) > 0 {
+			if _, ok := items[id]; !ok {
+				return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
+			}
+		}
+	}
+	r.nextSettlementID++
+	request.ID = r.nextSettlementID
+	request.Status = "pending"
+	if request.Kind == "" {
+		request.Kind = "net"
+	}
+	request.CreatedAt = time.Now()
+	request.Items = append([]domain.DebtSettlementItem(nil), request.Items...)
+	r.settlements[request.ID] = request
+	return request, nil
+}
+
+func (r *Repository) CreateDebtIncreaseRequest(_ context.Context, request domain.DebtSettlementRequest) (domain.DebtSettlementRequest, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if request.CreatorID <= 0 || request.CounterpartyID <= 0 || request.CreatorID == request.CounterpartyID ||
+		request.TargetDebtID <= 0 || request.AdditionalAmount <= 0 || request.Currency == "" {
+		return domain.DebtSettlementRequest{}, domain.ErrValidation
+	}
+	for _, existing := range r.settlements {
+		if existing.Status == "pending" &&
+			(existing.CreatorID == request.CreatorID && existing.CounterpartyID == request.CounterpartyID ||
+				existing.CreatorID == request.CounterpartyID && existing.CounterpartyID == request.CreatorID) {
+			return domain.DebtSettlementRequest{}, domain.ErrSettlementPending
+		}
+	}
+	debt, ok := r.debts[request.TargetDebtID]
+	if !ok || !sameDebtPair(debt, request.CreatorID, request.CounterpartyID) {
+		return domain.DebtSettlementRequest{}, domain.ErrDebtNotFound
+	}
+	if debt.Status != domain.DebtConfirmed || debt.Amount != request.DebtAmountSnapshot || debt.Currency != request.Currency {
+		return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
+	}
+	request.ID = r.nextSettlementID + 1
+	r.nextSettlementID = request.ID
+	request.Kind, request.Status, request.CreatedAt, request.DebtCount = "increase", "pending", time.Now(), 1
+	r.settlements[request.ID] = request
+	return request, nil
+}
+
+func (r *Repository) ListDebtSettlements(_ context.Context, userID int64) ([]domain.DebtSettlementRequest, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	requests := make([]domain.DebtSettlementRequest, 0)
+	for _, request := range r.settlements {
+		if request.Status != "pending" || request.CreatorID != userID && request.CounterpartyID != userID {
+			continue
+		}
+		if request.Kind == "increase" {
+			request.DebtCount = 1
+		}
+		if request.Kind == "" {
+			request.Kind = "net"
+		}
+		request.Items = append([]domain.DebtSettlementItem(nil), request.Items...)
+		requests = append(requests, request)
+	}
+	sort.Slice(requests, func(i, j int) bool { return requests[i].CreatedAt.Before(requests[j].CreatedAt) })
+	return requests, nil
+}
+
+func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, accept bool) (domain.DebtSettlementRequest, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	request, ok := r.settlements[id]
+	if !ok || request.Status != "pending" || request.CounterpartyID != userID {
+		return domain.DebtSettlementRequest{}, domain.ErrSettlementNotFound
+	}
+	if !accept {
+		request.Status = "rejected"
+		r.settlements[id] = request
+		return request, nil
+	}
+	if request.Kind == "increase" {
+		d, exists := r.debts[request.TargetDebtID]
+		if !exists || d.Status != domain.DebtConfirmed || !sameDebtPair(d, request.CreatorID, request.CounterpartyID) ||
+			d.Amount != request.DebtAmountSnapshot || d.Currency != request.Currency {
+			request.Status = "stale"
+			r.settlements[id] = request
+			return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
+		}
+		d.Amount += request.AdditionalAmount
+		d.UpdatedAt = time.Now()
+		r.debts[d.ID] = d
+		request.Status = "accepted"
+		r.settlements[id] = request
+		return request, nil
+	}
+	items := make(map[int64]domain.DebtSettlementItem, len(request.Items))
+	for _, item := range request.Items {
+		items[item.DebtID] = item
+	}
+	for debtID, d := range r.debts {
+		if !sameDebtPair(d, request.CreatorID, request.CounterpartyID) &&
+			!(d.Status == domain.DebtPending && d.InviteeID != nil &&
+				(d.CreatedBy == request.CreatorID && *d.InviteeID == request.CounterpartyID ||
+					d.CreatedBy == request.CounterpartyID && *d.InviteeID == request.CreatorID)) {
+			continue
+		}
+		if d.Status != domain.DebtConfirmed {
+			if d.Status == domain.DebtPending {
+				request.Status = "stale"
+				r.settlements[id] = request
+				return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
+			}
+			continue
+		}
+		view := r.full(d).ViewedBy(request.CreatorID)
+		item, included := items[debtID]
+		if memoryDebtUnconfirmed(r.full(d)) != 0 || (view.Remaining > 0) != included || included && item.RemainingSnapshot != view.Remaining {
+			request.Status = "stale"
+			r.settlements[id] = request
+			return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
+		}
+	}
+	for _, item := range request.Items {
+		if item.OffsetAmount <= 0 {
+			continue
+		}
+		r.nextPaymentID++
+		r.payments[r.nextPaymentID] = domain.DebtPayment{
+			ID: r.nextPaymentID, DebtID: item.DebtID, CreatedBy: userID, Amount: item.OffsetAmount,
+			Confirmed: true, PaidAt: domain.Date{Time: request.RateDate.Time}, Comment: fmt.Sprintf("Взаимозачёт #%d", id),
+			CreatedAt: time.Now(), SettlementID: &request.ID,
+		}
+	}
+	createResidual := request.Kind == "balance" && request.ResidualAmount != 0 ||
+		request.Kind == "net" && (request.ResidualCurrency != "" && request.ResidualAmount != 0 ||
+			request.ResidualCurrency == "" && request.NetRUB != 0)
+	if createResidual {
+		r.nextDebtID++
+		creditor, debtor := request.CreatorID, request.CounterpartyID
+		amount, currency := request.NetRUB, "RUB"
+		if request.Kind == "balance" {
+			amount, currency = request.ResidualAmount, request.ResidualCurrency
+			if request.ResidualDirection == domain.IOwe {
+				creditor, debtor = debtor, creditor
+			}
+		} else if request.ResidualCurrency != "" {
+			amount, currency = request.ResidualAmount, request.ResidualCurrency
+			if request.ResidualDirection == domain.IOwe {
+				creditor, debtor = debtor, creditor
+			}
+		} else if request.NetRUB < 0 {
+			creditor, debtor = debtor, creditor
+			amount = -amount
+		}
+		creator, partner := request.CreatorID, request.CounterpartyID
+		d := domain.Debt{
+			ID: r.nextDebtID, CreatedBy: creator, CreatorName: r.names[creator], PartnerName: r.names[partner],
+			CreditorID: &creditor, DebtorID: &debtor, Status: domain.DebtConfirmed,
+			Counterparty: request.CounterpartyName, PartnerLabel: request.CreatorName,
+			SettlementID: &request.ID,
+			Currency:     currency, Amount: amount, LentAt: request.RateDate,
+			Comment:   fmt.Sprintf("Остаток взаимозачёта #%d; переводите одним платежом", id),
+			CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		}
+		r.debts[d.ID] = d
+	}
+	request.Status = "accepted"
+	r.settlements[id] = request
+	return request, nil
+}
+
+func sameDebtPair(d domain.Debt, first, second int64) bool {
+	return d.CreditorID != nil && d.DebtorID != nil &&
+		(*d.CreditorID == first && *d.DebtorID == second || *d.CreditorID == second && *d.DebtorID == first)
+}
+
+func memoryDebtRemaining(d domain.Debt) domain.Money { return d.ViewedBy(d.CreatedBy).Remaining }
+
+func memoryDebtUnconfirmed(d domain.Debt) domain.Money { return d.ViewedBy(d.CreatedBy).Unconfirmed }
+
+func absMoney(value domain.Money) domain.Money {
+	if value < 0 {
+		return -value
+	}
+	return value
 }
 
 func (r *Repository) pendingFor(id, inviteeID int64) (domain.Debt, error) {

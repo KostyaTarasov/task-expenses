@@ -159,9 +159,53 @@ export type DebtPayment = {
   comment: string
   created_at: string
 }
+export type DebtSettlement = {
+  user_id: number
+  counterparty: string
+  owed_to_me_rub: number
+  i_owe_rub: number
+  net_rub: number
+  can_propose: boolean
+}
+export type DebtSettlementRequest = {
+  id: number
+  kind: string
+  counterparty: string
+  net_rub: number
+  additional_amount?: number
+  additional_direction?: DebtDirection
+  currency?: string
+  residual_amount?: number
+  residual_currency?: string
+  residual_direction?: DebtDirection
+  debt_count: number
+  incoming: boolean
+  status: string
+  rate_date: string
+  created_at: string
+}
+export type DebtSettlementRequestResponse = {
+  user_id: number
+  id: number
+  kind: string
+  counterparty: string
+  net_rub: number
+  additional_amount?: number
+  additional_direction?: DebtDirection
+  currency?: string
+  residual_amount?: number
+  residual_currency?: string
+  residual_direction?: DebtDirection
+  debt_count: number
+  incoming: boolean
+  status: string
+  rate_date: string
+  created_at: string
+}
 export type Debt = {
   user_id: number
   id: number
+  settlement_request?: DebtSettlementRequest | null
   status: DebtStatus
   direction: DebtDirection
   counterparty: string
@@ -181,6 +225,8 @@ export type Debt = {
 }
 export type DebtList = {
   items: Debt[]
+  settlements: DebtSettlement[]
+  settlement_requests: DebtSettlementRequestResponse[]
   owed_to_me_rub: number
   i_owe_rub: number
   warning?: string

@@ -18,18 +18,21 @@ import (
 )
 
 const (
-	invitePrefix    = "debt_"
-	maxDebtButtons  = 20
-	callbackList    = "list"
-	cbDebtLink      = "debt_link"
-	cbDebtAccept    = "debt_accept"
-	cbDebtReject    = "debt_reject"
-	cbPaymentAccept = "pay_accept"
-	cbPaymentReject = "pay_reject"
-	cbDebtCancel    = "debt_cancel"
-	cbDebtDrop      = "debt_drop"
-	cbDebtKeep      = "debt_keep"
-	maxScreenRunes  = 4000
+	invitePrefix        = "debt_"
+	maxDebtButtons      = 20
+	callbackList        = "list"
+	cbDebtLink          = "debt_link"
+	cbDebtAccept        = "debt_accept"
+	cbDebtReject        = "debt_reject"
+	cbPaymentAccept     = "pay_accept"
+	cbPaymentReject     = "pay_reject"
+	cbSettlementPropose = "settle_propose"
+	cbSettlementAccept  = "settle_accept"
+	cbSettlementReject  = "settle_reject"
+	cbDebtCancel        = "debt_cancel"
+	cbDebtDrop          = "debt_drop"
+	cbDebtKeep          = "debt_keep"
+	maxScreenRunes      = 4000
 )
 
 func (h *Handler) WithBotUsername(username string) *Handler {
@@ -220,6 +223,28 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	var card, note string
 	var err error
 	switch action {
+	case cbSettlementPropose:
+		var request domain.DebtSettlementRequest
+		request, err = h.debts.RequestSettlement(requestCtx, id, userID)
+		if err == nil {
+			card = fmt.Sprintf(textSettlementOutgoing, html.EscapeString(request.Counterparty))
+			note = "Предложение взаимозачёта отправлено."
+		}
+	case cbSettlementAccept, cbSettlementReject:
+		accept := action == cbSettlementAccept
+		var request domain.DebtSettlementRequest
+		request, err = h.debts.RespondSettlement(requestCtx, id, userID, accept)
+		if err == nil {
+			if request.Kind == "increase" && accept {
+				card, note = "✅ Добавление к существующему долгу подтверждено.", "Изменение долга подтверждено."
+			} else if request.Kind == "increase" {
+				card, note = fmt.Sprintf(textSettlementIncreaseRejected, html.EscapeString(request.Counterparty), html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), "Предложение отклонено."
+			} else if accept {
+				card, note = "✅ Взаимозачёт подтверждён. Встречные части долгов зачтены.", "Взаимозачёт подтверждён."
+			} else {
+				card, note = "✖️ Предложение взаимозачёта отклонено. Долги не изменены.", "Предложение отклонено."
+			}
+		}
 	case cbDebtAccept:
 		var d domain.Debt
 		d, err = h.debts.Accept(requestCtx, id, userID)
@@ -250,7 +275,12 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	}
 	if err != nil {
 		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
-		if message != nil && !fromList && (errors.Is(err, domain.ErrInviteNotFound) || errors.Is(err, domain.ErrPaymentNotFound)) {
+		if message != nil && fromList && (errors.Is(err, domain.ErrSettlementStale) || errors.Is(err, domain.ErrSettlementNotFound)) {
+			h.refreshDebts(requestCtx, b, message, userID)
+		} else if message != nil && !fromList && (errors.Is(err, domain.ErrInviteNotFound) || errors.Is(err, domain.ErrPaymentNotFound) || errors.Is(err, domain.ErrSettlementNotFound) || errors.Is(err, domain.ErrSettlementStale)) {
+			if errors.Is(err, domain.ErrSettlementStale) {
+				h.editCard(requestCtx, b, message, textSettlementStale)
+			}
 			h.dropButtons(requestCtx, b, message)
 		}
 		return
@@ -332,6 +362,12 @@ func (h *Handler) userError(err error, userID int64) string {
 		return textInviteGone
 	case errors.Is(err, domain.ErrPaymentNotFound):
 		return textPaymentGone
+	case errors.Is(err, domain.ErrSettlementNotFound):
+		return "Запрос на взаимозачёт уже обработан или не найден."
+	case errors.Is(err, domain.ErrSettlementStale):
+		return textSettlementStale
+	case errors.Is(err, domain.ErrSettlementPending):
+		return "По этим долгам уже ожидает ответа предложение взаимозачёта."
 	case errors.Is(err, domain.ErrDebtNotFound), errors.Is(err, domain.ErrDebtOverpaid):
 		return err.Error()
 	case errors.Is(err, domain.ErrValidation):
@@ -347,7 +383,8 @@ func parseCallback(data string) (string, int64, bool) {
 		return "", 0, false
 	}
 	switch parts[0] {
-	case cbDebtLink, cbDebtAccept, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtDrop, cbDebtKeep:
+	case cbDebtLink, cbDebtAccept, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtDrop, cbDebtKeep,
+		cbSettlementPropose, cbSettlementAccept, cbSettlementReject:
 	default:
 		return "", 0, false
 	}
@@ -380,8 +417,30 @@ func paymentButtons(id int64) models.InlineKeyboardMarkup {
 	}}}
 }
 
+func settlementButtons(id int64) models.InlineKeyboardMarkup {
+	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
+		{Text: buttonSettlementAccept, CallbackData: callback(cbSettlementAccept, id, false)},
+		{Text: buttonSettlementReject, CallbackData: callback(cbSettlementReject, id, false)},
+	}}}
+}
+
 func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboardButton {
 	var rows [][]models.InlineKeyboardButton
+	for _, request := range list.SettlementRequests {
+		if request.Incoming {
+			rows = append(rows, []models.InlineKeyboardButton{
+				{Text: buttonSettlementAccept, CallbackData: callback(cbSettlementAccept, request.ID, true)},
+				{Text: buttonSettlementReject, CallbackData: callback(cbSettlementReject, request.ID, true)},
+			})
+		}
+	}
+	for _, settlement := range list.Settlements {
+		if settlement.CanPropose {
+			rows = append(rows, []models.InlineKeyboardButton{{
+				Text: buttonSettlementPropose, CallbackData: callback(cbSettlementPropose, settlement.AnchorDebtID, true),
+			}})
+		}
+	}
 	for _, d := range list.Invites {
 		rows = append(rows, []models.InlineKeyboardButton{
 			{Text: fmt.Sprintf(buttonDebtAccept, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtAccept, d.ID, true)},
@@ -415,7 +474,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 }
 
 func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
-	if len(list.Items) == 0 && len(list.Invites) == 0 {
+	if len(list.Items) == 0 && len(list.Invites) == 0 && len(list.SettlementRequests) == 0 {
 		return textDebtsEmpty
 	}
 	lines := []string{textDebtsTitle}
@@ -460,6 +519,51 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 	if list.Warning != "" {
 		lines = append(lines, "", textWarning+html.EscapeString(list.Warning))
 	}
+	if len(list.Settlements) > 0 {
+		lines = append(lines, "", textDebtsNetting)
+		canPropose := false
+		for _, settlement := range list.Settlements {
+			canPropose = canPropose || settlement.CanPropose
+			amount := settlement.NetRUB
+			if amount > 0 {
+				lines = append(lines, fmt.Sprintf(textDebtsNetToMe, html.EscapeString(settlement.Counterparty), rubles(amount)))
+			} else if amount < 0 {
+				lines = append(lines, fmt.Sprintf(textDebtsNetFromMe, html.EscapeString(settlement.Counterparty), rubles(-amount)))
+			} else {
+				lines = append(lines, fmt.Sprintf(textDebtsNetEven, html.EscapeString(settlement.Counterparty)))
+			}
+		}
+		if canPropose {
+			lines = append(lines, textDebtsNetNote)
+		} else {
+			lines = append(lines, textDebtsNetManual)
+		}
+		lines = append(lines, textDebtsNetPending)
+	}
+	if len(list.SettlementRequests) > 0 {
+		lines = append(lines, "", textSettlementRequests)
+		for _, request := range list.SettlementRequests {
+			name := html.EscapeString(request.Counterparty)
+			if request.Kind == "increase" {
+				amount := html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))
+				if request.Incoming {
+					lines = append(lines, fmt.Sprintf("• %s предлагает добавить %s к существующему долгу", name, amount))
+				} else {
+					lines = append(lines, fmt.Sprintf("• Ваш запрос добавить %s к существующему долгу для %s ожидает подтверждения.", amount, name))
+				}
+			} else if request.Kind == "balance" {
+				if request.Incoming {
+					lines = append(lines, fmt.Sprintf(textSettlementIncoming, name, settlementOutcome(request)))
+				} else {
+					lines = append(lines, fmt.Sprintf("• Ваше предложение свести долги с %s ожидает подтверждения. %s", name, settlementOutcome(request)))
+				}
+			} else if request.Incoming {
+				lines = append(lines, fmt.Sprintf(textSettlementIncoming, name, settlementOutcome(request)))
+			} else {
+				lines = append(lines, fmt.Sprintf("• Ваше предложение для %s ожидает подтверждения. %s", name, settlementOutcome(request)))
+			}
+		}
+	}
 	lines = append(lines, "", textDebtsHint)
 	if marked {
 		lines = append(lines, "", textDebtsLegend)
@@ -468,6 +572,26 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 		lines = append(lines, textDebtsLinkHint)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func settlementOutcome(request domain.DebtSettlementRequest) string {
+	if request.Kind == "balance" || request.ResidualCurrency != "" {
+		if request.ResidualAmount == 0 {
+			return "взаимозачёт без остатка"
+		}
+		amount := html.EscapeString(debtAmount(request.ResidualAmount, request.ResidualCurrency))
+		if request.ResidualDirection == domain.OwedToMe {
+			return "после зачёта вам должны " + amount
+		}
+		return "после зачёта вы должны " + amount
+	}
+	if request.NetRUB > 0 {
+		return "вам переведут " + rubles(request.NetRUB)
+	}
+	if request.NetRUB < 0 {
+		return "вы переведёте " + rubles(-request.NetRUB)
+	}
+	return "взаимозачёт без перевода"
 }
 
 func who(d domain.Debt, format string) string {
@@ -550,6 +674,30 @@ func paymentCard(d domain.Debt, payment domain.DebtPayment) string {
 }
 
 func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
+	if event.Settlement != nil {
+		request := event.Settlement
+		name := html.EscapeString(request.Counterparty)
+		switch event.Kind {
+		case domain.SettlementProposed:
+			if request.Kind == "increase" {
+				return fmt.Sprintf(textSettlementIncreaseProposed, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), settlementButtons(request.ID)
+			}
+			if request.Kind == "balance" {
+				return fmt.Sprintf(textSettlementProposed, name, settlementOutcome(*request)), settlementButtons(request.ID)
+			}
+			return fmt.Sprintf(textSettlementProposed, name, settlementOutcome(*request)), settlementButtons(request.ID)
+		case domain.SettlementAccepted:
+			if request.Kind == "increase" {
+				return fmt.Sprintf(textSettlementIncreaseAccepted, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), nil
+			}
+			return fmt.Sprintf(textSettlementAccepted, name), nil
+		case domain.SettlementRejected:
+			if request.Kind == "increase" {
+				return fmt.Sprintf(textSettlementIncreaseRejected, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), nil
+			}
+			return fmt.Sprintf(textSettlementRejected, name), nil
+		}
+	}
 	d := event.Debt
 	name, sum := who(d, textEventAccount), html.EscapeString(debtSum(d))
 	paid := ""

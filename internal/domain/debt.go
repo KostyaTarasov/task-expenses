@@ -6,11 +6,14 @@ import (
 )
 
 var (
-	ErrDebtNotFound    = errors.New("долг не найден")
-	ErrPaymentNotFound = errors.New("возврат долга не найден")
-	ErrInviteNotFound  = errors.New("приглашение не найдено или уже неактуально")
-	ErrDebtOverpaid    = errors.New("возврат больше остатка долга")
-	ErrUnreachable     = errors.New("пользователь недоступен в Telegram")
+	ErrDebtNotFound       = errors.New("долг не найден")
+	ErrPaymentNotFound    = errors.New("возврат долга не найден")
+	ErrInviteNotFound     = errors.New("приглашение не найдено или уже неактуально")
+	ErrDebtOverpaid       = errors.New("возврат больше остатка долга")
+	ErrUnreachable        = errors.New("пользователь недоступен в Telegram")
+	ErrSettlementNotFound = errors.New("запрос на взаимозачёт не найден или уже обработан")
+	ErrSettlementPending  = errors.New("по этим долгам уже ожидает ответа запрос на взаимозачёт")
+	ErrSettlementStale    = errors.New("долги изменились после отправки запроса; пересчитайте взаимозачёт")
 )
 
 type DebtDirection string
@@ -39,32 +42,34 @@ func DebtParties(userID int64, direction DebtDirection) (creditor, debtor *int64
 }
 
 type Debt struct {
-	ID           int64         `json:"id"`
-	CreatedBy    int64         `json:"-"`
-	CreatorName  string        `json:"-"`
-	PartnerName  string        `json:"-"`
-	PartnerLabel string        `json:"-"`
-	InviteeName  string        `json:"-"`
-	CreditorID   *int64        `json:"-"`
-	DebtorID     *int64        `json:"-"`
-	InviteeID    *int64        `json:"-"`
-	InviteUntil  *time.Time    `json:"-"`
-	Status       DebtStatus    `json:"status"`
-	Direction    DebtDirection `json:"direction"`
-	Counterparty string        `json:"counterparty"`
-	Account      string        `json:"account,omitempty"`
-	Currency     string        `json:"currency"`
-	Amount       Money         `json:"amount"`
-	Repaid       Money         `json:"repaid"`
-	Unconfirmed  Money         `json:"awaiting_confirmation"`
-	Remaining    Money         `json:"remaining"`
-	RemainingRUB *Money        `json:"remaining_rub,omitempty"`
-	LentAt       Date          `json:"lent_at"`
-	DueAt        *Date         `json:"due_at"`
-	Comment      string        `json:"comment"`
-	Payments     []DebtPayment `json:"payments"`
-	CreatedAt    time.Time     `json:"created_at"`
-	UpdatedAt    time.Time     `json:"updated_at"`
+	ID                int64                  `json:"id"`
+	CreatedBy         int64                  `json:"-"`
+	CreatorName       string                 `json:"-"`
+	PartnerName       string                 `json:"-"`
+	PartnerLabel      string                 `json:"-"`
+	SettlementID      *int64                 `json:"-"`
+	SettlementRequest *DebtSettlementRequest `json:"settlement_request,omitempty"`
+	InviteeName       string                 `json:"-"`
+	CreditorID        *int64                 `json:"-"`
+	DebtorID          *int64                 `json:"-"`
+	InviteeID         *int64                 `json:"-"`
+	InviteUntil       *time.Time             `json:"-"`
+	Status            DebtStatus             `json:"status"`
+	Direction         DebtDirection          `json:"direction"`
+	Counterparty      string                 `json:"counterparty"`
+	Account           string                 `json:"account,omitempty"`
+	Currency          string                 `json:"currency"`
+	Amount            Money                  `json:"amount"`
+	Repaid            Money                  `json:"repaid"`
+	Unconfirmed       Money                  `json:"awaiting_confirmation"`
+	Remaining         Money                  `json:"remaining"`
+	RemainingRUB      *Money                 `json:"remaining_rub,omitempty"`
+	LentAt            Date                   `json:"lent_at"`
+	DueAt             *Date                  `json:"due_at"`
+	Comment           string                 `json:"comment"`
+	Payments          []DebtPayment          `json:"payments"`
+	CreatedAt         time.Time              `json:"created_at"`
+	UpdatedAt         time.Time              `json:"updated_at"`
 }
 
 func (d Debt) ViewedBy(userID int64) Debt {
@@ -115,15 +120,16 @@ func (d Debt) Other(userID int64) int64 {
 }
 
 type DebtPayment struct {
-	ID        int64     `json:"id"`
-	DebtID    int64     `json:"debt_id"`
-	CreatedBy int64     `json:"-"`
-	Amount    Money     `json:"amount"`
-	Currency  string    `json:"currency"`
-	Confirmed bool      `json:"confirmed"`
-	PaidAt    Date      `json:"paid_at"`
-	Comment   string    `json:"comment"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           int64     `json:"id"`
+	DebtID       int64     `json:"debt_id"`
+	SettlementID *int64    `json:"-"`
+	CreatedBy    int64     `json:"-"`
+	Amount       Money     `json:"amount"`
+	Currency     string    `json:"currency"`
+	Confirmed    bool      `json:"confirmed"`
+	PaidAt       Date      `json:"paid_at"`
+	Comment      string    `json:"comment"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type CreateDebt struct {
@@ -185,11 +191,74 @@ type DebtFilter struct {
 }
 
 type DebtList struct {
-	Items    []Debt `json:"items"`
-	Invites  []Debt `json:"invites"`
-	OwedToMe Money  `json:"owed_to_me_rub"`
-	IOwe     Money  `json:"i_owe_rub"`
-	Warning  string `json:"warning,omitempty"`
+	Items              []Debt                  `json:"items"`
+	Invites            []Debt                  `json:"invites"`
+	Settlements        []DebtSettlement        `json:"settlements"`
+	SettlementRequests []DebtSettlementRequest `json:"settlement_requests"`
+	OwedToMe           Money                   `json:"owed_to_me_rub"`
+	IOwe               Money                   `json:"i_owe_rub"`
+	Warning            string                  `json:"warning,omitempty"`
+}
+
+type DebtSettlement struct {
+	Counterparty string `json:"counterparty"`
+	OwedToMeRUB  Money  `json:"owed_to_me_rub"`
+	IOweRUB      Money  `json:"i_owe_rub"`
+	NetRUB       Money  `json:"net_rub"`
+	CanPropose   bool   `json:"can_propose"`
+	AnchorDebtID int64  `json:"-"`
+	OtherUserID  int64  `json:"-"`
+}
+
+type DebtSettlementItem struct {
+	DebtID            int64 `json:"-"`
+	RemainingSnapshot Money `json:"-"`
+	OffsetAmount      Money `json:"-"`
+}
+
+type DebtSettlementRequest struct {
+	ID                  int64                `json:"id"`
+	Kind                string               `json:"kind"`
+	Counterparty        string               `json:"counterparty"`
+	NetRUB              Money                `json:"net_rub"`
+	AdditionalAmount    Money                `json:"additional_amount,omitempty"`
+	AdditionalDirection DebtDirection        `json:"additional_direction,omitempty"`
+	Currency            string               `json:"currency,omitempty"`
+	ResidualAmount      Money                `json:"residual_amount,omitempty"`
+	ResidualCurrency    string               `json:"residual_currency,omitempty"`
+	ResidualDirection   DebtDirection        `json:"residual_direction,omitempty"`
+	DebtCount           int                  `json:"debt_count"`
+	Incoming            bool                 `json:"incoming"`
+	Status              string               `json:"status"`
+	RateDate            Date                 `json:"rate_date"`
+	CreatedAt           time.Time            `json:"created_at"`
+	CreatorID           int64                `json:"-"`
+	CounterpartyID      int64                `json:"-"`
+	CreatorName         string               `json:"-"`
+	CounterpartyName    string               `json:"-"`
+	TargetDebtID        int64                `json:"-"`
+	DebtAmountSnapshot  Money                `json:"-"`
+	Items               []DebtSettlementItem `json:"-"`
+}
+
+func (r DebtSettlementRequest) ViewedBy(userID int64) DebtSettlementRequest {
+	r.Incoming = userID == r.CounterpartyID
+	if r.Incoming {
+		r.Counterparty, r.NetRUB = r.CreatorName, -r.NetRUB
+		if r.AdditionalDirection == OwedToMe {
+			r.AdditionalDirection = IOwe
+		} else if r.AdditionalDirection == IOwe {
+			r.AdditionalDirection = OwedToMe
+		}
+		if r.ResidualDirection == OwedToMe {
+			r.ResidualDirection = IOwe
+		} else if r.ResidualDirection == IOwe {
+			r.ResidualDirection = OwedToMe
+		}
+	} else {
+		r.Counterparty = r.CounterpartyName
+	}
+	return r
 }
 
 type DebtBalance struct {
@@ -202,22 +271,26 @@ type DebtBalance struct {
 type DebtEventKind string
 
 const (
-	DebtInvited      DebtEventKind = "invited"
-	DebtAccepted     DebtEventKind = "accepted"
-	DebtRejected     DebtEventKind = "rejected"
-	DebtChanged      DebtEventKind = "changed"
-	DebtForgiven     DebtEventKind = "forgiven"
-	PaymentAdded     DebtEventKind = "payment_added"
-	PaymentProposed  DebtEventKind = "payment_proposed"
-	PaymentConfirmed DebtEventKind = "payment_confirmed"
-	PaymentRejected  DebtEventKind = "payment_rejected"
-	PaymentRemoved   DebtEventKind = "payment_removed"
-	DebtDue          DebtEventKind = "due"
-	DebtOverdue      DebtEventKind = "overdue"
+	DebtInvited        DebtEventKind = "invited"
+	DebtAccepted       DebtEventKind = "accepted"
+	DebtRejected       DebtEventKind = "rejected"
+	DebtChanged        DebtEventKind = "changed"
+	DebtForgiven       DebtEventKind = "forgiven"
+	PaymentAdded       DebtEventKind = "payment_added"
+	PaymentProposed    DebtEventKind = "payment_proposed"
+	PaymentConfirmed   DebtEventKind = "payment_confirmed"
+	PaymentRejected    DebtEventKind = "payment_rejected"
+	PaymentRemoved     DebtEventKind = "payment_removed"
+	DebtDue            DebtEventKind = "due"
+	DebtOverdue        DebtEventKind = "overdue"
+	SettlementProposed DebtEventKind = "settlement_proposed"
+	SettlementAccepted DebtEventKind = "settlement_accepted"
+	SettlementRejected DebtEventKind = "settlement_rejected"
 )
 
 type DebtEvent struct {
-	Kind    DebtEventKind
-	Debt    Debt
-	Payment *DebtPayment
+	Kind       DebtEventKind
+	Debt       Debt
+	Payment    *DebtPayment
+	Settlement *DebtSettlementRequest
 }

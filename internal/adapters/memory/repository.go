@@ -9,19 +9,21 @@ import (
 )
 
 type Repository struct {
-	mu            sync.Mutex
-	nextID        int64
-	nextIncomeID  int64
-	nextDebtID    int64
-	nextPaymentID int64
-	expenses      map[int64]domain.Expense
-	incomes       map[int64]domain.Income
-	debts         map[int64]domain.Debt
-	payments      map[int64]domain.DebtPayment
-	inviteHashes  map[int64]string
-	names         map[int64]string
-	inviteEvents  []inviteEvent
-	reminded      map[string]map[int64]bool
+	mu               sync.Mutex
+	nextID           int64
+	nextIncomeID     int64
+	nextDebtID       int64
+	nextPaymentID    int64
+	nextSettlementID int64
+	expenses         map[int64]domain.Expense
+	incomes          map[int64]domain.Income
+	debts            map[int64]domain.Debt
+	payments         map[int64]domain.DebtPayment
+	settlements      map[int64]domain.DebtSettlementRequest
+	inviteHashes     map[int64]string
+	names            map[int64]string
+	inviteEvents     []inviteEvent
+	reminded         map[string]map[int64]bool
 }
 
 type inviteEvent struct {
@@ -36,6 +38,7 @@ func New() *Repository {
 		incomes:      make(map[int64]domain.Income),
 		debts:        make(map[int64]domain.Debt),
 		payments:     make(map[int64]domain.DebtPayment),
+		settlements:  make(map[int64]domain.DebtSettlementRequest),
 		inviteHashes: make(map[int64]string),
 		names:        make(map[int64]string),
 		reminded:     make(map[string]map[int64]bool),
