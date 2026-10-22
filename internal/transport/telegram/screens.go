@@ -131,8 +131,7 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 		}
 		rows := [][]string{{first, textAssetQuantity, textAssetValue, textAssetProfit, textAssetPercent}}
 		if g.assetType == domain.CryptoAsset {
-			rows[0][2] = sign
-			rows[0][3] = textCryptoProfit + " " + sign
+			rows[0] = []string{first, textCryptoQuantity, sign, textCryptoProfit, textAssetPercent}
 		}
 		var value, profit, cost domain.Money
 		for _, position := range g.positions {
@@ -152,12 +151,16 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 		if len(g.positions) > 1 {
 			rows = append(rows, []string{textTotal, "", tableMoney(value, false), tableMoney(profit, true), tablePercent(profit, cost)})
 		}
+		renderedTable := table(rows, len(g.positions) > 1)
+		if g.assetType == domain.CryptoAsset {
+			renderedTable = tableWithSeparator(rows, len(g.positions) > 1, " ")
+		}
 		if len(groups) == 1 {
 			lines[0] = strings.TrimSuffix(lines[0], "</b>") + ", " + html.EscapeString(sign) + "</b>"
-			lines = append(lines, table(rows, len(g.positions) > 1))
+			lines = append(lines, renderedTable)
 			continue
 		}
-		lines = append(lines, "", "<b>"+title+", "+html.EscapeString(sign)+"</b>", table(rows, len(g.positions) > 1))
+		lines = append(lines, "", "<b>"+title+", "+html.EscapeString(sign)+"</b>", renderedTable)
 	}
 	lines = append(lines, "")
 	if len(groups) > 1 || groups[0].currency != domain.RUB {

@@ -127,13 +127,17 @@ func shortQuantity(q domain.Quantity) string {
 }
 
 func table(rows [][]string, footer bool, leftColumns ...int) string {
+	return tableWithSeparator(rows, footer, "  ", leftColumns...)
+}
+
+func tableWithSeparator(rows [][]string, footer bool, separator string, leftColumns ...int) string {
 	widths := make([]int, len(rows[0]))
 	for _, row := range rows {
 		for i, cell := range row {
 			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
 		}
 	}
-	width := 2 * (len(widths) - 1)
+	width := utf8.RuneCountInString(separator) * (len(widths) - 1)
 	for _, w := range widths {
 		width += w
 	}
@@ -146,7 +150,7 @@ func table(rows [][]string, footer bool, leftColumns ...int) string {
 		if footer && i == len(rows)-1 {
 			out.WriteString(strings.Repeat("-", width) + "\n")
 		}
-		out.WriteString(strings.TrimRight(strings.Join(cells, "  "), " ") + "\n")
+		out.WriteString(strings.TrimRight(strings.Join(cells, separator), " ") + "\n")
 		if i == 0 {
 			out.WriteString(strings.Repeat("-", width) + "\n")
 		}

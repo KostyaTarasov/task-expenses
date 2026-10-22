@@ -182,14 +182,14 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 	text := formatPortfolio(testPortfolio(), actionPortfolio, time.FixedZone("MSK", 3*60*60))
 	want := []string{
 		"<b>Крипта, $</b>\n<pre>" +
-			"Монета    Кол-во     $  Приб. $      %\n" +
-			"--------------------------------------\n" +
-			"BTC      0,00312   210    -9,12   -4,1\n" +
-			"XAUT       0,233   959     -139  -12,6\n" +
-			"XLM          1,5  0,45    -0,05  -10,0\n" +
-			"HPOS10I   12 346     —        —      —\n" +
-			"--------------------------------------\n" +
-			"Итого             1170     -148  -11,2</pre>",
+			"Монета      Кол    $ Приб$     %\n" +
+			"--------------------------------\n" +
+			"BTC     0,00312  210 -9,12  -4,1\n" +
+			"XAUT      0,233  959  -139 -12,6\n" +
+			"XLM         1,5 0,45 -0,05 -10,0\n" +
+			"HPOS10I  12 346    —     —     —\n" +
+			"--------------------------------\n" +
+			"Итого           1170  -148 -11,2</pre>",
 		"<b>Акции, ₽</b>\n<pre>" +
 			"Акция  Кол-во   Сумма  Прибыль     %\n" +
 			"------------------------------------\n" +
@@ -201,6 +201,14 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 	for _, part := range want {
 		if !strings.Contains(text, part) {
 			t.Fatalf("missing:\n%s\nin:\n%s", part, text)
+		}
+	}
+	const cryptoTableMarker = "<b>Крипта, $</b>\n<pre>"
+	start := strings.Index(text, cryptoTableMarker) + len(cryptoTableMarker)
+	end := strings.Index(text[start:], "</pre>") + start
+	for _, line := range strings.Split(text[start:end], "\n") {
+		if width := len([]rune(line)); width > 32 {
+			t.Fatalf("crypto table line is too wide (%d): %q", width, line)
 		}
 	}
 	if strings.Index(text, "Крипта, $") > strings.Index(text, "Акции, ₽") {
