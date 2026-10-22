@@ -130,6 +130,10 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 			sign = string(g.currency)
 		}
 		rows := [][]string{{first, textAssetQuantity, textAssetValue, textAssetProfit, textAssetPercent}}
+		if g.assetType == domain.CryptoAsset {
+			rows[0][2] = sign
+			rows[0][3] = textCryptoProfit + " " + sign
+		}
 		var value, profit, cost domain.Money
 		for _, position := range g.positions {
 			row := []string{position.Ticker, shortQuantity(position.Quantity), "—", "—", "—"}

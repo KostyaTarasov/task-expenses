@@ -94,6 +94,7 @@ const (
 	textAssetQuantity = "Кол-во"
 	textAssetValue    = "Сумма"
 	textAssetProfit   = "Прибыль"
+	textCryptoProfit  = "Приб."
 	textAssetPercent  = "%"
 	textTotal         = "Итого"
 	textTotalRUB      = "Всего в рублях: "
