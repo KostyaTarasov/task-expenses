@@ -3,6 +3,7 @@ package telegram
 import (
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,11 +34,25 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	return strings.Join(lines, "\n")
 }
 
-func formatNetWorth(w domain.NetWorth) string {
+// formatNetWorth — капитал; если кроме основного есть другие счета, деньги на руках расписаны по ним.
+func formatNetWorth(w domain.NetWorth, accounts []domain.AccountBalance) string {
 	lines := []string{
 		textWorthTitle + money(w.Total, "RUB"),
 		"",
 		textWorthCash + money(w.FreeCash, "RUB"),
+	}
+	shown := slices.DeleteFunc(slices.Clone(accounts), func(a domain.AccountBalance) bool { return a.Archived && a.Balance == 0 })
+	if len(shown) > 1 {
+		for _, account := range shown {
+			line := textWorthAccount + account.Name + ": " + money(account.Balance, account.Currency)
+			if account.Currency != "RUB" && account.ValueRUB != nil {
+				line += " ≈ " + money(*account.ValueRUB, "RUB")
+			}
+			lines = append(lines, line)
+		}
+	}
+	if w.Revaluation != 0 {
+		lines = append(lines, textWorthRevalued+signedMoney(w.Revaluation, "RUB"))
 	}
 	if w.CryptoValue != 0 {
 		lines = append(lines, textWorthCrypto+money(w.CryptoValue, "RUB"))

@@ -112,6 +112,7 @@ export function Overview({ users, today }: Props) {
             <div className="card">
               <span>Свободные деньги</span>
               <strong className={worth.free_cash < 0 ? 'loss' : ''}>{formatMoney(worth.free_cash)}</strong>
+              <small>на всех счетах, по счетам — во вкладке «Счета»</small>
             </div>
             <div className="card">
               <span>Крипта и акции сейчас</span>
@@ -127,7 +128,7 @@ export function Overview({ users, today }: Props) {
           <div className="table-wrap breakdown">
             <table>
               <tbody>
-                <tr><td>Стартовые деньги на руках</td><td>{formatMoney(worth.opening_cash)}</td></tr>
+                <tr><td>Стартовые деньги на руках (с новыми деньгами на других счетах)</td><td>{formatMoney(worth.opening_cash)}</td></tr>
                 <tr><td>Доходы за всё время</td><td>{formatMoney(worth.income_amount)}</td></tr>
                 <tr><td>Расходы за всё время</td><td>− {formatMoney(worth.expense_amount)}</td></tr>
                 <tr><td>Вложено в крипту и акции (в рублях на день покупки)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
@@ -137,6 +138,12 @@ export function Overview({ users, today }: Props) {
                   <tr>
                     <td>Отдано и получено в долг с начала учёта</td>
                     <td>{worth.debts_cash_shift > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.debts_cash_shift))}</td>
+                  </tr>
+                )}
+                {worth.revaluation !== 0 && (
+                  <tr>
+                    <td>Переоценка валютных счетов к курсу ЦБ на сегодня</td>
+                    <td>{worth.revaluation > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.revaluation))}</td>
                   </tr>
                 )}
                 <tr className="sum"><td>Свободные деньги</td><td>{formatMoney(worth.free_cash)}</td></tr>
@@ -195,7 +202,9 @@ function OpeningEditor({ userID, users, today, onSaved, onError }: EditorProps) 
     <section className="opening">
       <h2>Стартовые накопления</h2>
       <p className="hint">
-        Деньги на картах и наличные, которые были к началу учёта, — они не считаются доходом месяца. Вклады и
+        Деньги на картах и наличные, которые были к началу учёта, — они не считаются доходом месяца. Если часть из них
+        лежит на отдельном счёте (например, в лари), заведите его во вкладке «Счета»: остаток перенесётся с основного
+        счёта и не задвоится. Вклады и
         крипту, которые уже были, добавьте как обычно, но с их настоящей датой до начала учёта: тогда они войдут в
         капитал, но не будут вычитаться из денег на руках и не попадут во «вложено» за месяц.
       </p>

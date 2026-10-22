@@ -65,6 +65,7 @@ func (r *Repository) CreateExpense(_ context.Context, in domain.CreateExpense) (
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+	expense.AccountID, expense.AccountAmount = placement(in.AccountID, in.AccountAmount)
 	r.expenses[expense.ID] = expense
 	return expense, nil
 }
@@ -125,6 +126,7 @@ func (r *Repository) UpdateExpense(
 	if update.Comment != nil {
 		expense.Comment = *update.Comment
 	}
+	expense.AccountID, expense.AccountAmount = moved(expense.AccountID, expense.AccountAmount, update.AccountID, update.AccountAmount)
 	r.expenses[id] = expense
 	return expense, nil
 }
@@ -161,6 +163,7 @@ func (r *Repository) CreateIncome(_ context.Context, in domain.CreateIncome) (do
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
+	income.AccountID, income.AccountAmount = placement(in.AccountID, in.AccountAmount)
 	r.incomes[income.ID] = income
 	return income, nil
 }
@@ -221,6 +224,7 @@ func (r *Repository) UpdateIncome(
 	if update.Comment != nil {
 		income.Comment = *update.Comment
 	}
+	income.AccountID, income.AccountAmount = moved(income.AccountID, income.AccountAmount, update.AccountID, update.AccountAmount)
 	r.incomes[id] = income
 	return income, nil
 }
@@ -268,6 +272,29 @@ func (r *Repository) Summary(_ context.Context, filter domain.SummaryFilter) (do
 	}
 	summary.Balance = summary.IncomeAmount - summary.ExpenseAmount
 	return summary, nil
+}
+
+// placement — счёт операции и сумма в его валюте; основной счёт хранится как nil.
+func placement(accountID *int64, amount domain.Money) (*int64, *domain.Money) {
+	if accountID == nil || *accountID == 0 {
+		return nil, nil
+	}
+	id := *accountID
+	return &id, &amount
+}
+
+func moved(currentID *int64, currentAmount *domain.Money, accountID *int64, amount *domain.Money) (*int64, *domain.Money) {
+	switch {
+	case accountID != nil && *accountID == 0:
+		return nil, nil
+	case accountID != nil:
+		id, value := *accountID, *amount
+		return &id, &value
+	case amount != nil:
+		value := *amount
+		return currentID, &value
+	}
+	return currentID, currentAmount
 }
 
 func (r *Repository) getExpense(id int64, userID *int64) (domain.Expense, error) {

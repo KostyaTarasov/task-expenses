@@ -607,3 +607,20 @@ func TestWithoutReasoning(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountToolsOnlyForTransfersAndAccounts(t *testing.T) {
+	for _, text := range []string{"перевёл 100к на TBC", "поменял 1000 долларов на лари", "сколько на счетах?", "комиссия 500", "с карты TBC"} {
+		if !aboutAccounts(text, nil) {
+			t.Fatalf("aboutAccounts(%q) = false", text)
+		}
+	}
+	for _, text := range []string{"кофе 350", "картошка 200", "потратил 20 лари", "зарплата 150к"} {
+		if aboutAccounts(text, nil) {
+			t.Fatalf("aboutAccounts(%q) = true", text)
+		}
+	}
+	history := []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{Function: llm.Function{Name: "add_transfer"}}}}}
+	if !aboutAccounts("да, 3200", history) {
+		t.Fatal("follow-up after a transfer must keep account tools")
+	}
+}

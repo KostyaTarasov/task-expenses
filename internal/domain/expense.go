@@ -44,11 +44,12 @@ const (
 	Car           Category = "автомобиль"
 	BusinessGoods Category = "бизнес: закупка"
 	BusinessAds   Category = "бизнес: реклама и услуги"
+	TransferFees  Category = "комиссии переводов"
 )
 
 var Categories = []Category{
 	Food, Transport, FastFood, Cafes, Health, Personal, Entertainment, Cigarettes, Beauty, Telecom, Gifts, Clothes,
-	Other, Housing, Shopping, Taxes, Electronics, Travel, Car, BusinessGoods, BusinessAds,
+	Other, Housing, Shopping, Taxes, Electronics, Travel, Car, BusinessGoods, BusinessAds, TransferFees,
 }
 
 func (c Category) Business() bool { return c == BusinessGoods || c == BusinessAds }
@@ -151,17 +152,24 @@ type User struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// Expense — расход. Amount всегда в рублях; AccountID и AccountAmount заданы, если трата прошла
+// не по основному счёту: AccountAmount — сумма в валюте счёта. TransferID — расход на курсовую разницу перевода.
 type Expense struct {
-	ID        int64     `json:"id"`
-	UserID    int64     `json:"user_id"`
-	Amount    Money     `json:"amount"`
-	Category  Category  `json:"category"`
-	SpentAt   Date      `json:"spent_at"`
-	Comment   string    `json:"comment"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID            int64     `json:"id"`
+	UserID        int64     `json:"user_id"`
+	Amount        Money     `json:"amount"`
+	Category      Category  `json:"category"`
+	SpentAt       Date      `json:"spent_at"`
+	Comment       string    `json:"comment"`
+	AccountID     *int64    `json:"account_id"`
+	AccountAmount *Money    `json:"account_amount"`
+	TransferID    *int64    `json:"transfer_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
+// CreateExpense: AccountID nil — счёт выбирается сам (единственный счёт в валюте суммы, иначе основной),
+// 0 — основной счёт. AccountAmount заполняет сервис.
 type CreateExpense struct {
 	UserID         int64
 	Amount         Money
@@ -169,15 +177,20 @@ type CreateExpense struct {
 	SpentAt        time.Time
 	Comment        string
 	Currency       string
+	AccountID      *int64
+	AccountAmount  Money
 	AllowDuplicate bool
 }
 
+// UpdateExpense: AccountID 0 — перенести на основной счёт. AccountAmount заполняет сервис.
 type UpdateExpense struct {
-	Amount   *Money
-	Currency string
-	Category *Category
-	SpentAt  *time.Time
-	Comment  *string
+	Amount        *Money
+	Currency      string
+	Category      *Category
+	SpentAt       *time.Time
+	Comment       *string
+	AccountID     *int64
+	AccountAmount *Money
 }
 
 type ExpenseFilter struct {

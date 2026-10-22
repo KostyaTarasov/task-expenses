@@ -27,15 +27,19 @@ func (c IncomeCategory) Valid() bool {
 	return false
 }
 
+// Income — доход; счёт и сумма в его валюте устроены так же, как у Expense.
 type Income struct {
-	ID         int64          `json:"id"`
-	UserID     int64          `json:"user_id"`
-	Amount     Money          `json:"amount"`
-	Category   IncomeCategory `json:"category"`
-	ReceivedAt Date           `json:"received_at"`
-	Comment    string         `json:"comment"`
-	CreatedAt  time.Time      `json:"created_at"`
-	UpdatedAt  time.Time      `json:"updated_at"`
+	ID            int64          `json:"id"`
+	UserID        int64          `json:"user_id"`
+	Amount        Money          `json:"amount"`
+	Category      IncomeCategory `json:"category"`
+	ReceivedAt    Date           `json:"received_at"`
+	Comment       string         `json:"comment"`
+	AccountID     *int64         `json:"account_id"`
+	AccountAmount *Money         `json:"account_amount"`
+	TransferID    *int64         `json:"transfer_id"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 type CreateIncome struct {
@@ -45,15 +49,19 @@ type CreateIncome struct {
 	ReceivedAt     time.Time
 	Comment        string
 	Currency       string
+	AccountID      *int64
+	AccountAmount  Money
 	AllowDuplicate bool
 }
 
 type UpdateIncome struct {
-	Amount     *Money
-	Currency   string
-	Category   *IncomeCategory
-	ReceivedAt *time.Time
-	Comment    *string
+	Amount        *Money
+	Currency      string
+	Category      *IncomeCategory
+	ReceivedAt    *time.Time
+	Comment       *string
+	AccountID     *int64
+	AccountAmount *Money
 }
 
 type IncomeFilter struct {

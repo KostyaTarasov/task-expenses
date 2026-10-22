@@ -172,11 +172,19 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		if err != nil {
 			return "", err
 		}
-		worth, err := h.investments.NetWorth(ctx, &userID, summary)
+		extras, err := h.service.AccountBalances(ctx, &userID)
 		if err != nil {
 			return "", err
 		}
-		return formatNetWorth(worth), nil
+		worth, err := h.investments.NetWorth(ctx, &userID, summary, extras.Items)
+		if err != nil {
+			return "", err
+		}
+		accounts, err := h.investments.Accounts(ctx, userID, summary, extras)
+		if err != nil {
+			return "", err
+		}
+		return formatNetWorth(worth, accounts.Items), nil
 	case actionPortfolio, actionStocks, actionCrypto:
 		portfolio, err := h.investments.Portfolio(ctx, &userID)
 		if err != nil {

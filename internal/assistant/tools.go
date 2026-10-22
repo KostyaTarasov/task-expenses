@@ -61,19 +61,29 @@ func debtTools() []tool {
 	return []tool{addDebtTool, listDebtsTool, repayDebtTool, updateDebtTool, deleteDebtTool, deleteDebtPaymentTool}
 }
 
-func (a *Agent) toolset(investing, debting bool) []tool {
+func accountTools() []tool {
+	return []tool{listAccountsTool, addAccountTool, updateAccountTool, addTransferTool, deleteTransferTool}
+}
+
+// topics — какие группы инструментов, кроме бюджета, нужны для сообщения.
+type topics struct{ investing, debts, accounts bool }
+
+func (a *Agent) toolset(t topics) []tool {
 	set := budgetTools()
-	if investing && a.investments != nil {
+	if t.investing && a.investments != nil {
 		set = append(set, investmentTools()...)
 	}
-	if debting && a.debts != nil {
+	if t.debts && a.debts != nil {
 		set = append(set, debtTools()...)
+	}
+	if t.accounts {
+		set = append(set, accountTools()...)
 	}
 	return set
 }
 
-func (a *Agent) tools(investing, debting bool) []llm.Tool {
-	set := a.toolset(investing, debting)
+func (a *Agent) tools(t topics) []llm.Tool {
+	set := a.toolset(t)
 	specs := make([]llm.Tool, 0, len(set))
 	for _, t := range set {
 		specs = append(specs, t.spec)
@@ -82,7 +92,7 @@ func (a *Agent) tools(investing, debting bool) []llm.Tool {
 }
 
 func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) string {
-	for _, t := range a.toolset(true, true) {
+	for _, t := range a.toolset(topics{investing: true, debts: true, accounts: true}) {
 		if t.spec.Function.Name == call.Function.Name {
 			return t.run(a, ctx, userID, call.Function.Arguments)
 		}

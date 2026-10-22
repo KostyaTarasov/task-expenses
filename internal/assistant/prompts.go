@@ -16,6 +16,7 @@ var (
 	prompts              = template.Must(template.ParseFS(promptFiles, "prompts/*.tmpl"))
 	investmentsPrompt    = mustRender("investments.tmpl")
 	debtsPrompt          = mustRender("debts.tmpl")
+	accountsPrompt       = mustRender("accounts.tmpl")
 	falseClaimNudge      = mustRender("false_claim.tmpl")
 	duplicateInstruction = mustRender("duplicate.tmpl")
 )

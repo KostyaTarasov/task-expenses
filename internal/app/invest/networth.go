@@ -9,12 +9,17 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-// NetWorth считает капитал: summary — доходы и расходы за всё время для того же пользователя.
-func (s *Service) NetWorth(ctx context.Context, userID *int64, summary domain.Summary) (domain.NetWorth, error) {
+// NetWorth считает капитал: summary — доходы и расходы за всё время для того же пользователя,
+// accounts — его дополнительные счета (без основного).
+func (s *Service) NetWorth(ctx context.Context, userID *int64, summary domain.Summary, accounts []domain.AccountBalance) (domain.NetWorth, error) {
 	portfolio, err := s.Portfolio(ctx, userID)
 	if err != nil {
 		return domain.NetWorth{}, err
 	}
+	return s.netWorth(ctx, userID, summary, accounts, portfolio)
+}
+
+func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Summary, accounts []domain.AccountBalance, portfolio domain.Portfolio) (domain.NetWorth, error) {
 	deposits, err := s.ListDeposits(ctx, userID)
 	if err != nil {
 		return domain.NetWorth{}, err
@@ -80,9 +85,53 @@ func (s *Service) NetWorth(ctx context.Context, userID *int64, summary domain.Su
 			}
 		}
 	}
-	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositPaidOut + worth.DebtsCashShift
+	// Деньги на дополнительных счетах уже входят в свободные деньги по курсу на дни операций:
+	// стартовый остаток — если это новые деньги, остальное — через доходы, расходы и курсовую разницу
+	// переводов. Сверху добавляется только переоценка валютных счетов к сегодняшнему курсу.
+	for _, account := range accounts {
+		if account.OpeningUntracked {
+			worth.OpeningCash += account.OpeningRUB
+		}
+		if account.ValueRUB == nil {
+			worth.Warning = "Для части валютных счетов нет курса ЦБ на сегодня, они учтены по курсу на дни операций"
+			continue
+		}
+		worth.Revaluation += *account.ValueRUB - account.BookedRUB
+	}
+	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositPaidOut + worth.DebtsCashShift + worth.Revaluation
 	worth.Total = worth.FreeCash + worth.AssetsValue + worth.DepositsValue + worth.DebtsOwedToMe - worth.DebtsIOwe
 	return worth, nil
+}
+
+// Accounts дополняет счета пользователя основным рублёвым. Его остаток — свободные деньги без переоценки
+// минус остальные счета по курсу на дни операций: на нём оказывается всё, что не привязано к другим
+// счетам, — операции без счёта, вложения, выплаты по вкладам и стартовые накопления. Поэтому сумма
+// всех счетов всегда равна свободным деньгам из «Всего денег».
+func (s *Service) Accounts(ctx context.Context, userID int64, summary domain.Summary, extras domain.AccountList) (domain.AccountList, error) {
+	portfolio, err := s.portfolio(ctx, &userID, false)
+	if err != nil {
+		return domain.AccountList{}, err
+	}
+	worth, err := s.netWorth(ctx, &userID, summary, extras.Items, portfolio)
+	if err != nil {
+		return domain.AccountList{}, err
+	}
+	openings, err := s.openings(ctx, &userID)
+	if err != nil {
+		return domain.AccountList{}, err
+	}
+	main := domain.MainAccount(userID)
+	main.OpeningBalance, main.OpenedAt = openings[userID].Cash, openings[userID].StartedAt
+	balance := worth.FreeCash - worth.Revaluation
+	for _, account := range extras.Items {
+		balance -= account.BookedRUB
+	}
+	list := domain.AccountList{
+		Items:    append([]domain.AccountBalance{{Account: main, Balance: balance, BookedRUB: balance, ValueRUB: &balance}}, extras.Items...),
+		TotalRUB: worth.FreeCash,
+		Warning:  extras.Warning,
+	}
+	return list, nil
 }
 
 func (s *Service) Openings(ctx context.Context, userID *int64) ([]domain.Opening, error) {

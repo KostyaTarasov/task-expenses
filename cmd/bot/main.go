@@ -41,7 +41,7 @@ func main() {
 	}
 	defer repo.Close()
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
-	expenses := budget.New(repo, cfg.Location).WithRates(quoteClient)
+	expenses := budget.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(repo)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)

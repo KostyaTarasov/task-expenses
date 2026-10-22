@@ -81,24 +81,30 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 		old = history{}
 	}
 	a.mu.Unlock()
-	investing := a.investments != nil && aboutInvestments(text, old.messages)
+	topic := topics{
+		investing: a.investments != nil && aboutInvestments(text, old.messages),
+		debts:     a.debts != nil && aboutDebts(text, old.messages),
+		accounts:  aboutAccounts(text, old.messages),
+	}
 	prompt, err := systemPrompt(now, a.location)
 	if err != nil {
 		return "", err
 	}
-	if investing {
+	if topic.investing {
 		prompt += "\n" + investmentsPrompt
 	}
-	debting := a.debts != nil && aboutDebts(text, old.messages)
-	if debting {
+	if topic.debts {
 		prompt += "\n" + debtsPrompt
+	}
+	if topic.accounts {
+		prompt += "\n" + accountsPrompt
 	}
 	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})
 	var steps, done []string
 	succeeded, failed, nudged := 0, 0, false
 	for iteration := 0; iteration < maxIterations; iteration++ {
-		response, err := a.client.Chat(ctx, messages, a.tools(investing, debting))
+		response, err := a.client.Chat(ctx, messages, a.tools(topic))
 		if err != nil {
 			if len(done) == 0 {
 				return "", err

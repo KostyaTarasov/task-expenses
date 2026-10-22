@@ -1,0 +1,463 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { api } from './api'
+import { accountLabel, formatMoney } from './Entries'
+import type { AccountBalance, AccountList, Transfer, User } from './types'
+
+type Props = { users: User[]; today: string }
+
+const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
+
+export function Accounts({ users, today }: Props) {
+  const [userID, setUserID] = useState('')
+  const [accounts, setAccounts] = useState<AccountList>()
+  const [transfers, setTransfers] = useState<Transfer[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [modal, setModal] = useState<'account' | 'transfer' | null>(null)
+  const [editing, setEditing] = useState<AccountBalance | null>(null)
+
+  const names = useMemo(
+    () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
+    [users],
+  )
+
+  const load = () => {
+    setLoading(true)
+    setError('')
+    Promise.all([api.accounts(userID), api.transfers(userID)])
+      .then(([accountResponse, transferResponse]) => {
+        setAccounts(accountResponse)
+        setTransfers(transferResponse.items)
+      })
+      .catch((cause: Error) => setError(cause.message))
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(load, [userID])
+
+  const family = users.length > 1 && !userID
+  const items = accounts?.items ?? []
+  const active = items.filter(account => !account.archived || account.balance !== 0)
+  const archived = items.filter(account => account.archived && account.balance === 0)
+
+  const archive = (account: AccountBalance, value: boolean) => {
+    api.updateAccount(account.id, { archived: value }).then(load).catch((cause: Error) => setError(cause.message))
+  }
+
+  const remove = (account: AccountBalance) => {
+    if (!window.confirm(`Удалить счёт «${account.name}»? Удалить можно только счёт без операций.`)) return
+    api.removeAccount(account.id).then(load).catch((cause: Error) => setError(cause.message))
+  }
+
+  const removeTransfer = (transfer: Transfer) => {
+    const hint = transfer.loss ? ' Курсовая разница по нему тоже удалится.' : ''
+    if (!window.confirm(`Удалить перевод ${transfer.from_name} → ${transfer.to_name} от ${transfer.made_at}?${hint}`)) return
+    api.removeTransfer(transfer.id).then(load).catch((cause: Error) => setError(cause.message))
+  }
+
+  return (
+    <>
+      <section className="filters">
+        {users.length > 1 && (
+          <label>
+            Член семьи
+            <select value={userID} onChange={event => setUserID(event.target.value)}>
+              <option value="">Вся семья</option>
+              {users.map(user => (
+                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="actions push">
+          <button className="text" onClick={load} disabled={loading}>Обновить</button>
+          <button
+            className="text"
+            disabled={!users.length}
+            onClick={() => {
+              setEditing(null)
+              setModal('account')
+            }}
+          >
+            + Счёт
+          </button>
+          <button disabled={!users.length} onClick={() => setModal('transfer')}>Перевод / обмен</button>
+        </div>
+      </section>
+
+      {error && <p className="error">{error}</p>}
+      {accounts?.warning && <p className="error">{accounts.warning}</p>}
+      {notice && <p className="notice-ok">{notice}</p>}
+      {loading && !accounts ? <p>Загрузка…</p> : (
+        <>
+          <section className="total-card">
+            <span>На всех счетах по курсу ЦБ на сегодня</span>
+            <strong>{formatMoney(accounts?.total_rub ?? 0)}</strong>
+          </section>
+
+          <section className="cards">
+            {active.map(account => (
+              <div className="card account" key={`${account.user_id}-${account.id}`}>
+                <span>
+                  {family && `${names.get(account.user_id) ?? account.user_id} · `}
+                  {account.name}
+                  {account.archived && <> <span className="tag">в архиве</span></>}
+                </span>
+                <strong className={account.balance < 0 ? 'loss' : ''}>{formatMoney(account.balance, account.currency)}</strong>
+                {account.currency !== 'RUB' && (
+                  <small>
+                    ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} по курсу ЦБ
+                    {account.value_rub !== null && account.value_rub !== account.booked_rub && (
+                      <> · переоценка <Delta value={account.value_rub - account.booked_rub} /></>
+                    )}
+                  </small>
+                )}
+                {account.id === 0 ? (
+                  <small>Всё, что не привязано к другим счетам: операции без счёта, вложения, проценты по вкладам</small>
+                ) : (
+                  <div className="card-actions">
+                    <button
+                      className="text"
+                      onClick={() => {
+                        setEditing(account)
+                        setModal('account')
+                      }}
+                    >
+                      Изменить
+                    </button>
+                    {account.archived
+                      ? <button className="text" onClick={() => archive(account, false)}>Вернуть</button>
+                      : <button className="text" onClick={() => archive(account, true)}>В архив</button>}
+                    <button className="text danger" onClick={() => remove(account)}>Удалить</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </section>
+          {active.length <= users.length && (
+            <p className="hint">
+              Добавьте счёт в другой валюте или ещё одну карту кнопкой «+ Счёт». Траты и доходы в валюте счёта бот
+              сам запишет на него («потратил 20 лари»), а переводы между счетами — «перевёл 100 000 ₽ на TBC, пришло
+              3 200 лари» или «по курсу 31,2, комиссия 500».
+            </p>
+          )}
+          {!!archived.length && (
+            <p className="hint">
+              В архиве: {archived.map((account, index) => (
+                <span key={account.id}>
+                  {index > 0 && ', '}
+                  {account.name} <button className="text" onClick={() => archive(account, false)}>вернуть</button>
+                </span>
+              ))}
+            </p>
+          )}
+
+          <h2 className="section-title">Переводы и обмен</h2>
+          {!transfers.length ? (
+            <p className="empty">Переводов пока нет.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Дата</th>
+                    {family && <th>Член семьи</th>}
+                    <th>Откуда → куда</th>
+                    <th>Списано</th>
+                    <th>Пришло</th>
+                    <th>Курс</th>
+                    <th>Разница с ЦБ</th>
+                    <th>Комментарий</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {transfers.map(transfer => (
+                    <tr key={transfer.id}>
+                      <td>{transfer.made_at}</td>
+                      {family && <td>{names.get(transfer.user_id) ?? transfer.user_id}</td>}
+                      <td>{transfer.from_name} → {transfer.to_name}</td>
+                      <td>
+                        {formatMoney(transfer.amount + transfer.fee, transfer.from_currency)}
+                        {transfer.fee > 0 && <small className="sub">в т.ч. комиссия {formatMoney(transfer.fee, transfer.from_currency)}</small>}
+                      </td>
+                      <td>{formatMoney(transfer.received, transfer.to_currency)}</td>
+                      <td>{transfer.rate === null ? '—' : transfer.rate.toLocaleString('ru-RU', { maximumFractionDigits: 6 })}</td>
+                      <td className={transfer.loss > 0 ? 'loss' : transfer.loss < 0 ? 'profit' : ''}>
+                        {transfer.loss === 0 ? '—' : `${transfer.loss > 0 ? '−' : '+'}${formatMoney(Math.abs(transfer.loss))}`}
+                      </td>
+                      <td>{transfer.comment || '—'}</td>
+                      <td><button className="text danger" onClick={() => removeTransfer(transfer)}>Удалить</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="hint">
+            Разница между списанным и полученным по курсу ЦБ на день перевода (вместе с комиссией) записывается расходом
+            «комиссии переводов», а если обмен вышел выгоднее ЦБ — доходом «прочее». Перевод — не трата: в бюджет
+            попадает только эта разница. Чтобы исправить перевод, удалите его и запишите заново.
+          </p>
+        </>
+      )}
+
+      {modal === 'account' && (
+        <AccountModal
+          users={users}
+          userID={userID}
+          account={editing}
+          today={today}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setModal(null)
+            load()
+          }}
+          onError={setError}
+        />
+      )}
+      {modal === 'transfer' && (
+        <TransferModal
+          users={users}
+          userID={userID}
+          accounts={items.filter(account => !account.archived)}
+          today={today}
+          onClose={() => setModal(null)}
+          onSaved={message => {
+            setModal(null)
+            setNotice(message)
+            load()
+          }}
+          onError={setError}
+        />
+      )}
+    </>
+  )
+}
+
+function Delta({ value }: { value: number }) {
+  return <span className={value > 0 ? 'profit' : 'loss'}>{value > 0 ? '+' : '−'}{formatMoney(Math.abs(value))}</span>
+}
+
+type AccountModalProps = {
+  users: User[]
+  userID: string
+  account: AccountBalance | null
+  today: string
+  onClose: () => void
+  onSaved: () => void
+  onError: (message: string) => void
+}
+
+function AccountModal({ users, userID, account, today, onClose, onSaved, onError }: AccountModalProps) {
+  const [form, setForm] = useState(() => ({
+    user_id: account ? String(account.user_id) : userID || (users[0] ? String(users[0].telegram_id) : ''),
+    name: account?.name ?? '',
+    currency: account?.currency ?? 'GEL',
+    opening_balance: account?.opening_balance ? String(account.opening_balance) : '',
+    opened_at: account?.opened_at ?? today,
+    opening_untracked: account?.opening_untracked ?? false,
+  }))
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const fields = {
+      name: form.name,
+      opening_balance: form.opening_balance.trim() || '0',
+      opened_at: form.opened_at,
+      opening_untracked: form.opening_untracked,
+    }
+    const request = account
+      ? api.updateAccount(account.id, fields)
+      : api.createAccount({ ...fields, user_id: Number(form.user_id), currency: form.currency.trim().toUpperCase() })
+    request.then(onSaved).catch((cause: Error) => onError(cause.message))
+  }
+
+  return (
+    <div className="overlay">
+      <form className="modal" onSubmit={submit}>
+        <h2>{account ? `Счёт «${account.name}»` : 'Новый счёт'}</h2>
+        {!account && !userID && users.length > 1 && (
+          <label>
+            Член семьи
+            <select required value={form.user_id} onChange={event => setForm({ ...form, user_id: event.target.value })}>
+              {users.map(user => (
+                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          Название
+          <input required maxLength={40} placeholder="TBC лари" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} />
+        </label>
+        <label>
+          Валюта
+          <input
+            required
+            list="currencies"
+            disabled={!!account}
+            pattern="[A-Za-z]{3}"
+            title="Три латинские буквы, например GEL"
+            value={form.currency}
+            onChange={event => setForm({ ...form, currency: event.target.value })}
+          />
+          <datalist id="currencies">
+            {currencies.map(code => <option key={code} value={code} />)}
+          </datalist>
+        </label>
+        <label>
+          Остаток на счёте на дату
+          <input inputMode="decimal" placeholder="0" value={form.opening_balance} onChange={event => setForm({ ...form, opening_balance: event.target.value })} />
+        </label>
+        <label>
+          Дата остатка
+          <input type="date" required max={today} value={form.opened_at} onChange={event => setForm({ ...form, opened_at: event.target.value })} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={form.opening_untracked} onChange={event => setForm({ ...form, opening_untracked: event.target.checked })} />
+          Это новые деньги: их не было в стартовых накоплениях и доходах
+        </label>
+        <p className="hint">
+          Обычно остаток уже учтён — в стартовых накоплениях или доходах, — и он просто переносится с основного счёта:
+          «Всего денег» не изменится. Отметьте галочку, только если эти деньги раньше нигде не записывались, — тогда они
+          добавятся к стартовым накоплениям. Операции после даты остатка записывайте на этот счёт.
+        </p>
+        <div className="actions">
+          <button className="text" type="button" onClick={onClose}>Отмена</button>
+          <button type="submit">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+type TransferModalProps = {
+  users: User[]
+  userID: string
+  accounts: AccountBalance[]
+  today: string
+  onClose: () => void
+  onSaved: (message: string) => void
+  onError: (message: string) => void
+}
+
+function TransferModal({ users, userID, accounts, today, onClose, onSaved, onError }: TransferModalProps) {
+  const [owner, setOwner] = useState(() => {
+    const withAccounts = accounts.find(account => account.id !== 0)
+    return userID || String(withAccounts?.user_id ?? users[0]?.telegram_id ?? '')
+  })
+  const own = accounts.filter(account => String(account.user_id) === owner)
+  const [form, setForm] = useState({ from: '0', to: '', amount: '', mode: 'received', received: '', rate: '', fee: '', made_at: today, comment: '' })
+  const from = own.find(account => String(account.id) === form.from)
+  const to = own.find(account => String(account.id) === form.to)
+  const exchange = !!from && !!to && from.currency !== to.currency
+
+  useEffect(() => {
+    const first = own.find(account => account.id !== 0)
+    setForm(current => ({ ...current, from: '0', to: first ? String(first.id) : '' }))
+  }, [owner])
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    api.createTransfer({
+      user_id: Number(owner),
+      from_account_id: Number(form.from),
+      to_account_id: Number(form.to),
+      amount: form.amount,
+      received: exchange && form.mode === 'received' ? form.received : undefined,
+      rate: exchange && form.mode === 'rate' ? form.rate : undefined,
+      fee: form.fee.trim() || undefined,
+      made_at: form.made_at,
+      comment: form.comment,
+    })
+      .then(result => {
+        const { transfer } = result
+        let message = `Записано: ${formatMoney(transfer.amount + transfer.fee, transfer.from_currency)} → ${formatMoney(transfer.received, transfer.to_currency)}.`
+        if (result.expense) message += ` Разница с курсом ЦБ ${formatMoney(result.expense.amount)} добавлена в расходы «комиссии переводов».`
+        if (result.income) message += ` Обмен вышел выгоднее ЦБ на ${formatMoney(result.income.amount)} — записано доходом.`
+        onSaved(message)
+      })
+      .catch((cause: Error) => onError(cause.message))
+  }
+
+  return (
+    <div className="overlay">
+      <form className="modal" onSubmit={submit}>
+        <h2>Перевод или обмен</h2>
+        {!userID && users.length > 1 && (
+          <label>
+            Член семьи
+            <select value={owner} onChange={event => setOwner(event.target.value)}>
+              {users.map(user => (
+                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          Со счёта
+          <select value={form.from} onChange={event => setForm({ ...form, from: event.target.value })}>
+            {own.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+          </select>
+        </label>
+        <label>
+          На счёт
+          <select required value={form.to} onChange={event => setForm({ ...form, to: event.target.value })}>
+            <option value="" disabled>Выберите</option>
+            {own.filter(account => String(account.id) !== form.from).map(account => (
+              <option key={account.id} value={account.id}>{accountLabel(account)}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Отправлено{from && `, ${from.currency}`} (без комиссии)
+          <input required inputMode="decimal" placeholder="100000" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} />
+        </label>
+        {exchange && (
+          <>
+            <div className="segmented">
+              <label className="check">
+                <input type="radio" checked={form.mode === 'received'} onChange={() => setForm({ ...form, mode: 'received' })} />
+                Знаю, сколько пришло
+              </label>
+              <label className="check">
+                <input type="radio" checked={form.mode === 'rate'} onChange={() => setForm({ ...form, mode: 'rate' })} />
+                Знаю курс обмена
+              </label>
+            </div>
+            {form.mode === 'received' ? (
+              <label>
+                Пришло, {to?.currency}
+                <input required inputMode="decimal" placeholder="3200" value={form.received} onChange={event => setForm({ ...form, received: event.target.value })} />
+              </label>
+            ) : (
+              <label>
+                Курс обмена (можно в любую сторону: {from?.currency} за 1 {to?.currency} или наоборот)
+                <input required inputMode="decimal" placeholder="31.25" value={form.rate} onChange={event => setForm({ ...form, rate: event.target.value })} />
+              </label>
+            )}
+          </>
+        )}
+        <label>
+          Комиссия{from && `, ${from.currency}`} (списана сверху)
+          <input inputMode="decimal" placeholder="0" value={form.fee} onChange={event => setForm({ ...form, fee: event.target.value })} />
+        </label>
+        <label>
+          Дата
+          <input type="date" required max={today} value={form.made_at} onChange={event => setForm({ ...form, made_at: event.target.value })} />
+        </label>
+        <label>
+          Комментарий
+          <input value={form.comment} onChange={event => setForm({ ...form, comment: event.target.value })} />
+        </label>
+        <p className="hint">Разницу с курсом ЦБ вместе с комиссией сервис посчитает сам и запишет расходом «комиссии переводов».</p>
+        <div className="actions">
+          <button className="text" type="button" onClick={onClose}>Отмена</button>
+          <button type="submit" disabled={!form.to}>Записать</button>
+        </div>
+      </form>
+    </div>
+  )
+}

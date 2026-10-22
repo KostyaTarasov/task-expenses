@@ -201,7 +201,7 @@ func TestNetWorthSubtractsInvestmentsFromFreeCash(t *testing.T) {
 	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD}}
 	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly}}
 	user := int64(1)
-	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 30000000, ExpenseAmount: 5000000})
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 30000000, ExpenseAmount: 5000000}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestBudgetAndNetWorthForMonth(t *testing.T) {
 	// Сентябрьская покупка в октябрьский бюджет не попала. Для капитала оставляем только октябрьскую:
 	// акции подорожали до 300 ₽, 40 × 300 = 12 000 ₽, капитал = 40 000 + 12 000 = 52 000 ₽.
 	repo.holdings = repo.holdings[:1]
-	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 10000000, ExpenseAmount: 5000000})
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 10000000, ExpenseAmount: 5000000}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestNetWorthTreatsPreStartAssetsAsAlreadyOwned(t *testing.T) {
 	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 50000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, Capitalization: true}}
 	user := int64(1)
 	summary := domain.Summary{IncomeAmount: 10000000, ExpenseAmount: 5000000}
-	worth, err := s.NetWorth(context.Background(), &user, summary)
+	worth, err := s.NetWorth(context.Background(), &user, summary, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestNetWorthConvertsUSDCostAtPurchaseDateRate(t *testing.T) {
 	s.WithRates(rates)
 	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}}
 	user := int64(1)
-	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{})
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +457,7 @@ func TestPreStartFlagKeepsOldAssetsOutOfInvestments(t *testing.T) {
 		{ID: 2, UserID: 1, Principal: 10000000, RateBP: 1400, OpenedAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly},
 	}
 	user := int64(1)
-	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{})
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestDepositInForeignCurrencyIsStoredAsIsAndValuedAtCurrentRate(t *testing.T
 	}
 	repo.deposits = []domain.Deposit{view.Deposit}
 	user := int64(1)
-	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{})
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,7 +568,7 @@ func TestNetWorthCountsDebts(t *testing.T) {
 	debts := &stubDebts{starts: map[int64]time.Time{}, balance: domain.DebtBalance{OwedToMe: 300000, IOwe: 200000, CashShift: -100000}}
 	s.WithDebts(debts)
 	user := int64(1)
-	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 500000})
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 500000}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

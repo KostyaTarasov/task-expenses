@@ -217,9 +217,33 @@ func TestShortQuantity(t *testing.T) {
 }
 
 func TestFormatNetWorthSplitsCryptoAndStocks(t *testing.T) {
-	text := formatNetWorth(domain.NetWorth{Total: 1000000, FreeCash: 500000, AssetsValue: 300000, CryptoValue: 300000, DepositsValue: 200000})
+	text := formatNetWorth(domain.NetWorth{Total: 1000000, FreeCash: 500000, AssetsValue: 300000, CryptoValue: 300000, DepositsValue: 200000}, nil)
 	if !strings.Contains(text, "Крипта: 3 000,00 ₽") || strings.Contains(text, "Акции:") || !strings.Contains(text, "Вклады: 2 000,00 ₽") {
 		t.Fatalf("text = %q", text)
+	}
+}
+
+func TestFormatNetWorthListsAccounts(t *testing.T) {
+	value := domain.Money(4290000)
+	main := domain.Money(20150000)
+	accounts := []domain.AccountBalance{
+		{Account: domain.MainAccount(1), Balance: 20150000, ValueRUB: &main},
+		{Account: domain.Account{ID: 5, Name: "TBC", Currency: "GEL"}, Balance: 130000, ValueRUB: &value},
+		{Account: domain.Account{ID: 6, Name: "Старый", Currency: "USD", Archived: true}},
+	}
+	text := formatNetWorth(domain.NetWorth{Total: 24440000, FreeCash: 24440000, Revaluation: 390000}, accounts)
+	for _, want := range []string{
+		"Деньги на руках: 244 400,00 ₽\n  • Основной: 201 500,00 ₽\n  • TBC: 1 300,00 ₾ ≈ 42 900,00 ₽\n  в т.ч. переоценка валютных счетов: +3 900,00 ₽",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+	if strings.Contains(text, "Старый") {
+		t.Fatalf("text = %q; archived empty account must be hidden", text)
+	}
+	if only := formatNetWorth(domain.NetWorth{FreeCash: 20150000}, accounts[:1]); strings.Contains(only, "Основной") {
+		t.Fatalf("text = %q; without other accounts the screen must stay as before", only)
 	}
 }
 
