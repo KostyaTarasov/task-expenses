@@ -3,7 +3,7 @@
 - Never open, search, print, copy, or edit `.env`, `.env.*`, private-key files, credential stores, or their contents. Use `.env.example` for configuration shape. If a task genuinely needs a secret, ask the user to supply it through the appropriate secret-management mechanism rather than reading a workspace file.
 - Keep money as `domain.Money` (integer kopecks); do not introduce floating-point arithmetic.
 - All bot expense reads and mutations must be scoped by `user_id`; tool schemas never accept it.
-- Debts have two parties: scope every debt and repayment query by `creditor_id` or `debtor_id` matching the user, and never expose those IDs to the agent.
+- Debts have two parties: scope every debt and repayment query by `creditor_id` or `debtor_id` matching the user, and never expose those IDs to the agent. Pending invitations are reachable only by `invitee_id` or the invite token hash; confirming debts and repayments happens through Telegram buttons, never through agent tools.
 - Keep the app layer (`internal/app`) as the single place for validation and dates.
 - Respect the layers checked by `internal/layers_test.go`: `domain` imports nothing internal, `app` only `domain`, `adapters` only `domain`; `transport` and `assistant` sit on top.
 - After changing API models, run `make types` to regenerate `web/src/api-types.ts`.

@@ -1,0 +1,180 @@
+package debt
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+const (
+	inviteTTL        = 7 * 24 * time.Hour
+	inviteCooldown   = 24 * time.Hour
+	maxInvitesPerDay = 10
+)
+
+func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, domain.Debt, error) {
+	current, err := s.inviting(ctx, id, userID)
+	if err != nil {
+		return "", domain.Debt{}, err
+	}
+	token, updated, err := s.issueInvite(ctx, current, userID, current.InviteeID)
+	if err != nil {
+		return "", domain.Debt{}, err
+	}
+	return token, s.view(ctx, updated, userID), nil
+}
+
+func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (string, domain.Debt, bool, error) {
+	if inviteeID <= 0 {
+		return "", domain.Debt{}, false, fmt.Errorf("%w: некорректный пользователь Telegram", domain.ErrValidation)
+	}
+	if inviteeID == userID {
+		return "", domain.Debt{}, false, fmt.Errorf("%w: нельзя отправить долг самому себе", domain.ErrValidation)
+	}
+	current, err := s.inviting(ctx, id, userID)
+	if err != nil {
+		return "", domain.Debt{}, false, err
+	}
+	if err := s.checkInviteLimits(ctx, userID, inviteeID); err != nil {
+		return "", domain.Debt{}, false, err
+	}
+	token, updated, err := s.issueInvite(ctx, current, userID, &inviteeID)
+	if err != nil {
+		return "", domain.Debt{}, false, err
+	}
+	delivered := false
+	if s.notifier != nil {
+		event := domain.DebtEvent{Kind: domain.DebtInvited, Debt: s.view(ctx, updated, inviteeID)}
+		delivered = s.notifier.NotifyDebt(ctx, inviteeID, event) == nil
+	}
+	if delivered {
+		if err := s.repo.AddDebtInviteEvent(ctx, userID, inviteeID, domain.InviteSent); err != nil {
+			return "", domain.Debt{}, false, err
+		}
+	}
+	return token, s.view(ctx, updated, userID), delivered, nil
+}
+
+func (s *Service) checkInviteLimits(ctx context.Context, userID, inviteeID int64) error {
+	since := s.now().Add(-inviteCooldown)
+	rejected, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, InviteeID: &inviteeID, Event: domain.InviteRejected, Since: since})
+	if err != nil {
+		return err
+	}
+	if rejected > 0 {
+		return fmt.Errorf("%w: этот человек недавно отклонил ваш долг — повторный запрос можно отправить через сутки, а если вы договорились, перешлите ссылку", domain.ErrValidation)
+	}
+	sent, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, Event: domain.InviteSent, Since: since})
+	if err != nil {
+		return err
+	}
+	if sent >= maxInvitesPerDay {
+		return fmt.Errorf("%w: за сутки можно отправить не больше %d запросов — попробуйте позже или перешлите ссылку", domain.ErrValidation, maxInvitesPerDay)
+	}
+	return nil
+}
+
+func (s *Service) Claim(ctx context.Context, token string, userID int64) (domain.Debt, error) {
+	token = strings.TrimSpace(token)
+	if token == "" || userID <= 0 {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	hash := hashToken(token)
+	found, err := s.repo.FindDebtInvite(ctx, hash)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	if found.Status == domain.DebtConfirmed || found.InviteUntil == nil || !s.now().Before(*found.InviteUntil) {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	if found.CreatedBy == userID {
+		return domain.Debt{}, fmt.Errorf("%w: это ваша запись — перешлите ссылку человеку, с которым долг", domain.ErrValidation)
+	}
+	if found.InviteeID != nil && *found.InviteeID != userID {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	updated, err := s.repo.SetDebtInvite(ctx, found.ID, found.CreatedBy, domain.DebtInvite{InviteeID: &userID, Hash: hash, ExpiresAt: *found.InviteUntil})
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	return s.view(ctx, updated, userID), nil
+}
+
+func (s *Service) Accept(ctx context.Context, id, userID int64) (domain.Debt, error) {
+	if id <= 0 || userID <= 0 {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	accepted, err := s.repo.AcceptDebtInvite(ctx, id, userID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	s.notify(ctx, accepted, userID, domain.DebtAccepted, nil)
+	return s.view(ctx, accepted, userID), nil
+}
+
+func (s *Service) Reject(ctx context.Context, id, userID int64) (domain.Debt, error) {
+	if id <= 0 || userID <= 0 {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	account := ""
+	invites, err := s.repo.ListDebtInvites(ctx, userID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	for _, invite := range invites {
+		if invite.ID == id {
+			account = invite.InviteeName
+		}
+	}
+	rejected, err := s.repo.RejectDebtInvite(ctx, id, userID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	rejected.InviteeName = account
+	if err := s.repo.AddDebtInviteEvent(ctx, rejected.CreatedBy, userID, domain.InviteRejected); err != nil {
+		return domain.Debt{}, err
+	}
+	if s.notifier != nil {
+		_ = s.notifier.NotifyDebt(ctx, rejected.CreatedBy, domain.DebtEvent{Kind: domain.DebtRejected, Debt: s.view(ctx, rejected, rejected.CreatedBy)})
+	}
+	return s.view(ctx, rejected, userID), nil
+}
+
+func (s *Service) inviting(ctx context.Context, id, userID int64) (domain.Debt, error) {
+	current, err := s.Get(ctx, id, userID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	if current.CreatedBy != userID {
+		return domain.Debt{}, fmt.Errorf("%w: отправить долг может только тот, кто его записал", domain.ErrValidation)
+	}
+	if current.Status == domain.DebtConfirmed {
+		return domain.Debt{}, fmt.Errorf("%w: долг уже подтверждён второй стороной", domain.ErrValidation)
+	}
+	return current, nil
+}
+
+func (s *Service) issueInvite(ctx context.Context, current domain.Debt, userID int64, inviteeID *int64) (string, domain.Debt, error) {
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return "", domain.Debt{}, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	updated, err := s.repo.SetDebtInvite(ctx, current.ID, userID, domain.DebtInvite{InviteeID: inviteeID, Hash: hashToken(token), ExpiresAt: s.now().Add(inviteTTL)})
+	if err != nil {
+		return "", domain.Debt{}, err
+	}
+	return token, updated, nil
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}

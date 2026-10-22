@@ -45,19 +45,22 @@ func main() {
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
-	debts := debt.New(repo, cfg.Location)
+	debts := debt.New(repo, cfg.Location).WithRates(quoteClient)
 	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithLogger(logger)
-	handler := telegramadapter.New(runner, expenses, cfg.AllowedIDs, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts)
+	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)
 	}
+	debts.WithNotifier(telegramadapter.NewNotifier(b, logger))
+	if me, err := b.GetMe(ctx); err != nil {
+		logger.Warn("не удалось узнать имя бота, ссылки-приглашения для долгов недоступны", "error", err)
+	} else {
+		handler.WithBotUsername(me.Username)
+	}
 	if _, err := b.SetMyCommands(ctx, &bot.SetMyCommandsParams{Commands: telegramadapter.BotCommands}); err != nil {
 		logger.Warn("не удалось обновить меню команд бота", "error", err)
-	}
-	if len(cfg.AllowedIDs) == 0 {
-		logger.Warn("ALLOWED_TELEGRAM_IDS не задан: доступ разрешён всем пользователям в личных чатах")
 	}
 	logger.Info("Бот запущен")
 	b.Start(ctx)

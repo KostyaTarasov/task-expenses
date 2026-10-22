@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,39 +17,6 @@ import (
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
-
-func TestHandleRepliesToUnauthorizedPrivateUser(t *testing.T) {
-	var sentChatID int64
-	var sentText string
-	requestCount := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requestCount++
-		if err := r.ParseMultipartForm(1 << 20); err != nil {
-			t.Errorf("parse Telegram request: %v", err)
-		} else {
-			sentChatID, _ = strconv.ParseInt(r.FormValue("chat_id"), 10, 64)
-			sentText = r.FormValue("text")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
-	}))
-	defer server.Close()
-
-	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := New(nil, nil, map[int64]struct{}{7: {}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
-		From: &models.User{ID: 42},
-		Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
-		Text: "запиши трату",
-	}})
-
-	if requestCount != 1 || sentChatID != 42 || sentText != "Нет доступа" {
-		t.Fatalf("requests = %d, chat_id = %d, text = %q; want one access-denied reply", requestCount, sentChatID, sentText)
-	}
-}
 
 func TestHandleIgnoresGroupMessages(t *testing.T) {
 	requestCount := 0
@@ -63,7 +29,7 @@ func TestHandleIgnoresGroupMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
 		From: &models.User{ID: 42},
 		Chat: models.Chat{ID: -100, Type: models.ChatTypeGroup},
@@ -144,7 +110,7 @@ func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	link := "http://34.59.137.125:8080/api/auth/login?token=abc"
 
 	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link)

@@ -2,9 +2,13 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +16,8 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 )
 
 func TestFormatDebtsSplitsDirections(t *testing.T) {
@@ -27,7 +33,7 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 		},
 		OwedToMe: 650050,
 		IOwe:     300000,
-	}, today)
+	}, 1, today)
 	for _, want := range []string{
 		"<b>Мне должны: 6 500,50 ₽</b>",
 		"• Вася &lt;Петров&gt; — 5 000 ₽ из 8 000 ₽, до 15.11",
@@ -43,11 +49,80 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 	if strings.Index(text, "Мне должны") > strings.Index(text, "Мои долги") {
 		t.Fatalf("directions out of order: %q", text)
 	}
-	if got := formatDebts(domain.DebtList{Items: []domain.Debt{{Direction: domain.IOwe, Counterparty: "Мама", Remaining: 100}}, IOwe: 100}, today); strings.Contains(got, textDebtsOwedToMe) {
+	if got := formatDebts(domain.DebtList{Items: []domain.Debt{{Direction: domain.IOwe, Counterparty: "Мама", Remaining: 100}}, IOwe: 100}, 1, today); strings.Contains(got, textDebtsOwedToMe) {
 		t.Fatalf("empty direction shown: %q", got)
 	}
-	if formatDebts(domain.DebtList{}, today) != textDebtsEmpty {
+	if formatDebts(domain.DebtList{}, 1, today) != textDebtsEmpty {
 		t.Fatal("empty list has no hint")
+	}
+}
+
+func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
+	today := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
+	rub := domain.Money(1035000)
+	text := formatDebts(domain.DebtList{
+		Items: []domain.Debt{
+			{CreatedBy: 1, Status: domain.DebtConfirmed, Direction: domain.OwedToMe, Counterparty: "Гиорги", Currency: "GEL", Amount: 50000, Repaid: 20000, Remaining: 30000, RemainingRUB: &rub, Unconfirmed: 10000},
+			{CreatedBy: 1, Status: domain.DebtPending, Direction: domain.IOwe, Counterparty: "Мама", Currency: "RUB", Amount: 300000, Remaining: 300000},
+		},
+		Invites:  []domain.Debt{{Direction: domain.IOwe, Counterparty: "Константин", Currency: "RUB", Amount: 500000, Remaining: 500000}},
+		OwedToMe: rub,
+		IOwe:     300000,
+		Warning:  "нет курса",
+	}, 1, today)
+	for _, want := range []string{
+		"<b>Ждут вашего подтверждения</b>\n• Константин: вы должны 5 000 ₽",
+		"<b>Мне должны: ≈ 10 350 ₽</b>",
+		"• Гиорги — 300 ₾ из 500 ₾ (10 350 ₽) ✅ · ⏳ возврат 100 ₾ ждёт подтверждения",
+		"<b>Мои долги: 3 000 ₽</b>\n• Мама — 3 000 ₽ ⏳",
+		"⚠️ нет курса",
+		textDebtsLegend,
+		textDebtsLinkHint,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+}
+
+func TestDebtsKeyboardOffersOnlyAllowedActions(t *testing.T) {
+	list := domain.DebtList{
+		Invites: []domain.Debt{{ID: 7, Direction: domain.IOwe, Counterparty: "Константин", Remaining: 500000}},
+		Items: []domain.Debt{
+			{ID: 1, CreatedBy: 5, Status: domain.DebtPersonal, Direction: domain.OwedToMe, Counterparty: "Вася"},
+			{ID: 2, CreatedBy: 9, Status: domain.DebtConfirmed, Direction: domain.OwedToMe, Counterparty: "Петя", Payments: []domain.DebtPayment{{ID: 30, Amount: 20000}, {ID: 31, Amount: 100, Confirmed: true}}},
+			{ID: 3, CreatedBy: 9, Status: domain.DebtConfirmed, Direction: domain.IOwe, Counterparty: "Мама", Payments: []domain.DebtPayment{{ID: 40, Amount: 100}}},
+			{ID: 4, CreatedBy: 5, Status: domain.DebtConfirmed, Direction: domain.OwedToMe, Counterparty: "Света"},
+		},
+	}
+	var got []string
+	for _, row := range debtsKeyboard(list, 5) {
+		for _, button := range row {
+			got = append(got, button.CallbackData)
+		}
+	}
+	want := []string{"debt_accept:7:list", "debt_reject:7:list", "pay_accept:30:list", "pay_reject:30:list", "debt_link:1:list"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("buttons = %v; want %v", got, want)
+	}
+}
+
+func TestParseCallbackAndInviteToken(t *testing.T) {
+	if action, id, list := parseCallback("debt_accept:12:list"); action != cbDebtAccept || id != 12 || !list {
+		t.Fatalf("parsed = %q %d %v", action, id, list)
+	}
+	for _, bad := range []string{"", "debt_accept", "debt_accept:-1", "debt_accept:x", "rm:1", "pay_accept:1:list:extra"} {
+		if action, _, _ := parseCallback(bad); action != "" {
+			t.Fatalf("%q parsed as %q", bad, action)
+		}
+	}
+	if token, ok := inviteToken("/start debt_abc-_9"); !ok || token != "abc-_9" {
+		t.Fatalf("token = %q, ok = %v", token, ok)
+	}
+	for _, text := range []string{"/start", "/start hello", "debt_abc", "/help debt_abc"} {
+		if _, ok := inviteToken(text); ok {
+			t.Fatalf("%q treated as invite", text)
+		}
 	}
 }
 
@@ -70,13 +145,323 @@ func TestDebtsButtonReadsOwnOpenDebts(t *testing.T) {
 			}
 		}
 	}
-	handler := New(nil, budget.New(store, time.UTC), nil, slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(debts)
+	handler := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(debts)
 	text, err := handler.menuText(ctx, 1, actionDebts)
 	if err != nil || !strings.Contains(text, "• Вася — 5 000 ₽") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, textDebtsIOwe) {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
-	without := New(nil, budget.New(store, time.UTC), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	without := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if text, err := without.menuText(ctx, 1, actionDebts); err != nil || text != textSectionUnavailable {
 		t.Fatalf("text = %q err = %v", text, err)
+	}
+}
+
+type telegramCall struct {
+	method string
+	form   map[string]string
+}
+
+type fakeTelegram struct {
+	mu        sync.Mutex
+	calls     []telegramCall
+	forbidden map[string]bool
+}
+
+func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	form := map[string]string{}
+	if err := r.ParseMultipartForm(1 << 20); err == nil {
+		for key, values := range r.MultipartForm.Value {
+			form[key] = values[0]
+		}
+	}
+	f.mu.Lock()
+	f.calls = append(f.calls, telegramCall{method: method, form: form})
+	blocked := method == "sendMessage" && f.forbidden[form["chat_id"]]
+	f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case blocked:
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"ok":false,"error_code":403,"description":"Forbidden: bot can't initiate conversation with a user"}`))
+	case method == "answerCallbackQuery":
+		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	default:
+		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+	}
+}
+
+func (f *fakeTelegram) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = nil
+}
+
+func (f *fakeTelegram) find(t *testing.T, method, chatID, contains string) telegramCall {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, call := range f.calls {
+		if call.method == method && (chatID == "" || call.form["chat_id"] == chatID) && strings.Contains(call.form["text"]+call.form["reply_markup"], contains) {
+			return call
+		}
+	}
+	t.Fatalf("no %s to %s containing %q; calls = %+v", method, chatID, contains, f.calls)
+	return telegramCall{}
+}
+
+func (f *fakeTelegram) sentTo(chatID string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	count := 0
+	for _, call := range f.calls {
+		if call.method == "sendMessage" && call.form["chat_id"] == chatID {
+			count++
+		}
+	}
+	return count
+}
+
+type debtBot struct {
+	fake    *fakeTelegram
+	client  *bot.Bot
+	handler *Handler
+	debts   *debt.Service
+	store   *memory.Repository
+}
+
+func newDebtBot(t *testing.T) *debtBot {
+	t.Helper()
+	fake := &fakeTelegram{forbidden: map[string]bool{}}
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := memory.New()
+	debts := debt.New(store, time.UTC).WithNotifier(NewNotifier(client, logger))
+	handler := New(nil, budget.New(store, time.UTC), logger).WithDebts(debts).WithBotUsername("@family_bot")
+	if err := store.UpsertUser(context.Background(), 1, "Константин"); err != nil {
+		t.Fatal(err)
+	}
+	return &debtBot{fake: fake, client: client, handler: handler, debts: debts, store: store}
+}
+
+var debtBotNames = map[int64]string{1: "Константин", 2: "Вася", 3: "Петя"}
+
+func (d *debtBot) message(from int64, text string, shared *models.UsersShared) {
+	d.handler.Handle(context.Background(), d.client, &models.Update{Message: &models.Message{
+		From:        &models.User{ID: from, FirstName: debtBotNames[from]},
+		Chat:        models.Chat{ID: from, Type: models.ChatTypePrivate},
+		Text:        text,
+		UsersShared: shared,
+	}})
+}
+
+func (d *debtBot) press(from int64, data string) {
+	d.handler.Handle(context.Background(), d.client, &models.Update{CallbackQuery: &models.CallbackQuery{
+		ID:      "q",
+		From:    models.User{ID: from, FirstName: debtBotNames[from]},
+		Data:    data,
+		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: 77, Chat: models.Chat{ID: from, Type: models.ChatTypePrivate}}},
+	}})
+}
+
+func TestPickedContactGetsCardAndConfirms(t *testing.T) {
+	d := newDebtBot(t)
+	created, err := d.debts.Create(context.Background(), domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.ID
+	d.press(1, callback(cbDebtLink, id, true))
+	d.fake.find(t, "sendMessage", "1", "https://t.me/family_bot?start=debt_")
+	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
+
+	d.fake.reset()
+	d.message(1, "", &models.UsersShared{RequestID: int(id), Users: []models.SharedUser{{UserID: 2, FirstName: "Вася"}}})
+	d.fake.find(t, "sendMessage", "2", "Константин просит подтвердить долг")
+	d.fake.find(t, "sendMessage", "2", callback(cbDebtAccept, id, false))
+	d.fake.find(t, "sendMessage", "1", "Запрос отправлен: Вася")
+
+	d.fake.reset()
+	d.press(2, callback(cbDebtAccept, id, false))
+	d.fake.find(t, "answerCallbackQuery", "", "")
+	d.fake.find(t, "editMessageText", "2", textCardAccepted)
+	d.fake.find(t, "sendMessage", "1", "Долг подтверждён второй стороной: Вася")
+	mine, err := d.debts.List(context.Background(), domain.DebtFilter{UserID: 2})
+	if err != nil || len(mine.Items) != 1 || mine.Items[0].Direction != domain.IOwe || mine.Items[0].Counterparty != "Константин" {
+		t.Fatalf("borrower list = %+v, err = %v", mine, err)
+	}
+
+	d.fake.reset()
+	d.press(2, callback(cbDebtAccept, id, false))
+	d.fake.find(t, "answerCallbackQuery", "", "")
+	d.fake.find(t, "editMessageReplyMarkup", "2", "")
+}
+
+func TestUnreachableContactGetsLinkAndNotOtherMessages(t *testing.T) {
+	d := newDebtBot(t)
+	d.fake.forbidden["2"] = true
+	created, err := d.debts.Create(context.Background(), domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Вася", Amount: 300000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.message(1, "", &models.UsersShared{RequestID: int(created.ID), Users: []models.SharedUser{{UserID: 2}}})
+	d.fake.find(t, "sendMessage", "1", "Вася пока не пользуется ботом")
+	d.fake.find(t, "sendMessage", "1", "https://t.me/family_bot?start=debt_")
+	if d.fake.sentTo("3") != 0 {
+		t.Fatal("message sent to an unrelated user")
+	}
+}
+
+func TestInviteLinkShowsCardAndRejectNotifiesCreator(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := d.debts.CreateInvite(ctx, created.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.message(2, "/start debt_"+token, nil)
+	d.fake.find(t, "sendMessage", "2", "Константин просит подтвердить долг")
+	d.fake.find(t, "sendMessage", "2", "Вы должны: 5 000 ₽")
+
+	d.fake.reset()
+	d.message(2, "/start debt_wrong", nil)
+	d.fake.find(t, "sendMessage", "2", textInviteGone)
+
+	d.fake.reset()
+	d.press(2, callback(cbDebtReject, created.ID, false))
+	d.fake.find(t, "editMessageText", "2", textCardRejected)
+	d.fake.find(t, "sendMessage", "1", "Долг не подтверждён: Вася")
+}
+
+func TestPaymentCardFromDebtor(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := d.debts.InviteUser(ctx, created.ID, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.store.UpsertUser(ctx, 2, "Вася Петров"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.debts.Accept(ctx, created.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	payment, _, err := d.debts.Repay(ctx, domain.CreateDebtPayment{UserID: 2, DebtID: created.ID, Amount: 200000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.fake.find(t, "sendMessage", "1", "Возврат ждёт подтверждения")
+	d.fake.find(t, "sendMessage", "1", callback(cbPaymentAccept, payment.ID, false))
+
+	d.fake.reset()
+	d.press(2, callback(cbPaymentAccept, payment.ID, false))
+	d.fake.find(t, "answerCallbackQuery", "", "")
+	if d.fake.sentTo("1") != 0 {
+		t.Fatal("debtor confirmed own payment")
+	}
+
+	d.fake.reset()
+	d.press(1, callback(cbPaymentAccept, payment.ID, true))
+	d.fake.find(t, "editMessageText", "1", "Мне должны: 3 000 ₽")
+	d.fake.find(t, "sendMessage", "2", "Возврат подтверждён: Константин — 2 000 ₽. Осталось: 3 000 ₽ из 5 000 ₽.")
+}
+
+func TestNotifierReportsBlockedRecipient(t *testing.T) {
+	d := newDebtBot(t)
+	d.fake.forbidden["9"] = true
+	err := NewNotifier(d.client, slog.New(slog.NewTextHandler(io.Discard, nil))).NotifyDebt(context.Background(), 9, domain.DebtEvent{Kind: domain.DebtForgiven, Debt: domain.Debt{Counterparty: "Константин", Remaining: 100}})
+	if !errors.Is(err, bot.ErrorForbidden) {
+		t.Fatalf("err = %v", err)
+	}
+}
+func TestOpenBotTreatsInvitedPeopleAsRegularUsers(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	if _, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Петя", Amount: 70000}); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := d.debts.CreateInvite(ctx, shared.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.message(2, "/start debt_"+token, nil)
+	d.fake.find(t, "sendMessage", "2", "Константин просит подтвердить долг")
+	d.press(2, callback(cbDebtAccept, shared.ID, false))
+	d.fake.find(t, "editMessageText", "2", textCardAccepted)
+
+	d.fake.reset()
+	d.message(2, "/debts", nil)
+	screen := d.fake.find(t, "sendMessage", "2", "<b>Мои долги: 5 000 ₽</b>")
+	if strings.Contains(screen.form["text"], "Петя") {
+		t.Fatalf("newcomer sees someone else's debt: %q", screen.form["text"])
+	}
+
+	own, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 2, Direction: domain.OwedToMe, Counterparty: "Гоша", Amount: 100000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.press(2, callback(cbDebtLink, own.ID, true))
+	d.fake.find(t, "sendMessage", "2", "https://t.me/family_bot?start=debt_")
+	next, _, err := d.debts.CreateInvite(ctx, own.ID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.message(3, "/start debt_"+next, nil)
+	d.press(3, callback(cbDebtAccept, own.ID, false))
+	d.fake.reset()
+	d.message(3, "/debts", nil)
+	d.fake.find(t, "sendMessage", "3", "<b>Мои долги: 1 000 ₽</b>")
+}
+
+func TestStrangerWhoTookTheLinkIsVisibleToCreator(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000, Comment: "за билеты"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.press(1, callback(cbDebtLink, created.ID, true))
+	d.fake.find(t, "sendMessage", "1", "Комментарии к долгу и возвратам увидит и второй человек")
+	token, _, err := d.debts.CreateInvite(ctx, created.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.message(3, "/start debt_"+token, nil)
+	d.fake.reset()
+	d.press(3, callback(cbDebtAccept, created.ID, false))
+	d.fake.find(t, "sendMessage", "1", "Долг подтверждён второй стороной: Вася (в Telegram: Петя) — 5 000 ₽")
+	d.fake.reset()
+	d.message(1, "/debts", nil)
+	d.fake.find(t, "sendMessage", "1", "• Вася (Петя) — 5 000 ₽")
+}
+
+func TestNoCommentWarningWithoutComments(t *testing.T) {
+	d := newDebtBot(t)
+	created, err := d.debts.Create(context.Background(), domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.press(1, callback(cbDebtLink, created.ID, true))
+	link := d.fake.find(t, "sendMessage", "1", "Отправить долг")
+	if strings.Contains(link.form["text"], "Комментарии") {
+		t.Fatalf("warning without comments: %q", link.form["text"])
 	}
 }

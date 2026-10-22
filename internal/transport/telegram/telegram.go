@@ -22,7 +22,6 @@ import (
 type Handler struct {
 	agent   *assistant.Agent
 	service *budget.Service
-	allowed map[int64]struct{}
 	logger  *slog.Logger
 	timeout time.Duration
 	auth    *auth.Service
@@ -30,10 +29,11 @@ type Handler struct {
 
 	investments *invest.Service
 	debts       *debt.Service
+	botUsername string
 }
 
-func New(a *assistant.Agent, s *budget.Service, allowed map[int64]struct{}, logger *slog.Logger) *Handler {
-	return &Handler{agent: a, service: s, allowed: allowed, logger: logger, timeout: 90 * time.Second}
+func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {
+	return &Handler{agent: a, service: s, logger: logger, timeout: 90 * time.Second}
 }
 
 func (h *Handler) WithPanel(auth *auth.Service, panelURL string) *Handler {
@@ -73,6 +73,10 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 }
 
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
+	if update.CallbackQuery != nil {
+		h.handleCallback(ctx, b, update.CallbackQuery)
+		return
+	}
 	if update.Message == nil || update.Message.From == nil {
 		return
 	}
@@ -80,11 +84,17 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if m.Chat.Type != models.ChatTypePrivate {
 		return
 	}
-	if len(h.allowed) > 0 {
-		if _, ok := h.allowed[m.From.ID]; !ok {
-			h.send(ctx, b, m.Chat.ID, textNoAccess)
-			return
-		}
+	if token, ok := inviteToken(m.Text); ok {
+		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+		defer cancel()
+		h.claimInvite(requestCtx, b, m, token)
+		return
+	}
+	if m.UsersShared != nil {
+		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+		defer cancel()
+		h.inviteShared(requestCtx, b, m)
+		return
 	}
 	if strings.TrimSpace(m.Text) == "" {
 		h.send(ctx, b, m.Chat.ID, textOnlyText)
@@ -92,8 +102,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
-	name := strings.TrimSpace(strings.TrimSpace(m.From.FirstName) + " " + strings.TrimSpace(m.From.LastName))
-	if err := h.service.UpsertUser(requestCtx, m.From.ID, name); err != nil {
+	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
 		h.send(ctx, b, m.Chat.ID, textUnavailable)
 		return

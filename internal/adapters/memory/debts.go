@@ -20,18 +20,23 @@ func (r *Repository) CreateDebt(_ context.Context, in domain.CreateDebt) (domain
 		CreatedBy:    in.UserID,
 		CreditorID:   creditor,
 		DebtorID:     debtor,
+		Status:       domain.DebtPersonal,
 		Counterparty: in.Counterparty,
+		Currency:     in.Currency,
 		Amount:       in.Amount,
 		LentAt:       domain.Date{Time: in.LentAt},
 		Comment:      in.Comment,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
+	if d.Currency == "" {
+		d.Currency = "RUB"
+	}
 	if in.DueAt != nil {
 		d.DueAt = &domain.Date{Time: *in.DueAt}
 	}
 	r.debts[d.ID] = d
-	return r.withPayments(d), nil
+	return r.full(d), nil
 }
 
 func (r *Repository) GetDebt(_ context.Context, id, userID int64) (domain.Debt, error) {
@@ -41,7 +46,7 @@ func (r *Repository) GetDebt(_ context.Context, id, userID int64) (domain.Debt, 
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	return r.withPayments(d), nil
+	return r.full(d), nil
 }
 
 func (r *Repository) ListDebts(_ context.Context, f domain.DebtFilter) ([]domain.Debt, error) {
@@ -53,8 +58,8 @@ func (r *Repository) ListDebts(_ context.Context, f domain.DebtFilter) ([]domain
 		if !party(d, f.UserID) {
 			continue
 		}
-		d = r.withPayments(d)
-		if !f.IncludeClosed && d.Repaid >= d.Amount {
+		d = r.full(d)
+		if !f.IncludeClosed && d.ViewedBy(f.UserID).Remaining <= 0 {
 			continue
 		}
 		debts = append(debts, d)
@@ -82,6 +87,9 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 	if in.Amount != nil {
 		d.Amount = *in.Amount
 	}
+	if in.Currency != "" {
+		d.Currency = in.Currency
+	}
 	if in.LentAt != nil {
 		d.LentAt = domain.Date{Time: *in.LentAt}
 	}
@@ -93,7 +101,7 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 	}
 	d.UpdatedAt = time.Now()
 	r.debts[id] = d
-	return r.withPayments(d), nil
+	return r.full(d), nil
 }
 
 func (r *Repository) DeleteDebt(_ context.Context, id, userID int64) (domain.Debt, error) {
@@ -104,11 +112,12 @@ func (r *Repository) DeleteDebt(_ context.Context, id, userID int64) (domain.Deb
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	d = r.withPayments(d)
+	d = r.full(d)
 	for _, payment := range d.Payments {
 		delete(r.payments, payment.ID)
 	}
 	delete(r.debts, id)
+	delete(r.inviteHashes, id)
 	return d, nil
 }
 
@@ -116,8 +125,16 @@ func (r *Repository) AddDebtPayment(_ context.Context, in domain.CreateDebtPayme
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if _, err := r.getDebt(in.DebtID, in.UserID); err != nil {
+	d, err := r.getDebt(in.DebtID, in.UserID)
+	if err != nil {
 		return domain.DebtPayment{}, err
+	}
+	paid := domain.Money(0)
+	for _, payment := range r.full(d).Payments {
+		paid += payment.Amount
+	}
+	if paid+in.Amount > d.Amount {
+		return domain.DebtPayment{}, domain.ErrDebtOverpaid
 	}
 	r.nextPaymentID++
 	payment := domain.DebtPayment{
@@ -125,6 +142,7 @@ func (r *Repository) AddDebtPayment(_ context.Context, in domain.CreateDebtPayme
 		DebtID:    in.DebtID,
 		CreatedBy: in.UserID,
 		Amount:    in.Amount,
+		Confirmed: in.Confirmed,
 		PaidAt:    domain.Date{Time: in.PaidAt},
 		Comment:   in.Comment,
 		CreatedAt: time.Now(),
@@ -133,19 +151,129 @@ func (r *Repository) AddDebtPayment(_ context.Context, in domain.CreateDebtPayme
 	return payment, nil
 }
 
+func (r *Repository) GetDebtPayment(_ context.Context, id, userID int64) (domain.DebtPayment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.getPayment(id, userID)
+}
+
+func (r *Repository) ConfirmDebtPayment(_ context.Context, id, userID int64) (domain.DebtPayment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	payment, err := r.getPayment(id, userID)
+	if err != nil {
+		return domain.DebtPayment{}, err
+	}
+	payment.Confirmed = true
+	r.payments[id] = payment
+	return payment, nil
+}
+
 func (r *Repository) DeleteDebtPayment(_ context.Context, id, userID int64) (domain.DebtPayment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	payment, ok := r.payments[id]
-	if !ok {
-		return domain.DebtPayment{}, domain.ErrPaymentNotFound
-	}
-	if _, err := r.getDebt(payment.DebtID, userID); err != nil {
-		return domain.DebtPayment{}, domain.ErrPaymentNotFound
+	payment, err := r.getPayment(id, userID)
+	if err != nil {
+		return domain.DebtPayment{}, err
 	}
 	delete(r.payments, id)
 	return payment, nil
+}
+
+func (r *Repository) SetDebtInvite(_ context.Context, id, creatorID int64, invite domain.DebtInvite) (domain.Debt, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	d, ok := r.debts[id]
+	if !ok || d.CreatedBy != creatorID || d.Status == domain.DebtConfirmed {
+		return domain.Debt{}, domain.ErrDebtNotFound
+	}
+	d.InviteeID, d.Status = invite.InviteeID, domain.DebtPersonal
+	if invite.InviteeID != nil {
+		d.Status = domain.DebtPending
+	}
+	d.InviteUntil = nil
+	delete(r.inviteHashes, id)
+	if invite.Hash != "" {
+		until := invite.ExpiresAt
+		d.InviteUntil = &until
+		r.inviteHashes[id] = invite.Hash
+	}
+	d.UpdatedAt = time.Now()
+	r.debts[id] = d
+	return r.full(d), nil
+}
+
+func (r *Repository) FindDebtInvite(_ context.Context, hash string) (domain.Debt, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for id, stored := range r.inviteHashes {
+		if stored == hash {
+			return r.full(r.debts[id]), nil
+		}
+	}
+	return domain.Debt{}, domain.ErrInviteNotFound
+}
+
+func (r *Repository) ListDebtInvites(_ context.Context, inviteeID int64) ([]domain.Debt, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	debts := []domain.Debt{}
+	for _, d := range r.debts {
+		if d.Status == domain.DebtPending && d.InviteeID != nil && *d.InviteeID == inviteeID {
+			debts = append(debts, r.full(d))
+		}
+	}
+	sort.Slice(debts, func(i, j int) bool { return debts[i].ID < debts[j].ID })
+	return debts, nil
+}
+
+func (r *Repository) AcceptDebtInvite(_ context.Context, id, inviteeID int64) (domain.Debt, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	d, err := r.pendingFor(id, inviteeID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	invitee := inviteeID
+	if d.CreditorID == nil {
+		d.CreditorID = &invitee
+	} else {
+		d.DebtorID = &invitee
+	}
+	d.Status, d.InviteeID, d.InviteUntil = domain.DebtConfirmed, nil, nil
+	delete(r.inviteHashes, id)
+	d.UpdatedAt = time.Now()
+	r.debts[id] = d
+	return r.full(d), nil
+}
+
+func (r *Repository) RejectDebtInvite(_ context.Context, id, inviteeID int64) (domain.Debt, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	d, err := r.pendingFor(id, inviteeID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	d.Status, d.InviteeID, d.InviteUntil = domain.DebtPersonal, nil, nil
+	delete(r.inviteHashes, id)
+	d.UpdatedAt = time.Now()
+	r.debts[id] = d
+	return r.full(d), nil
+}
+
+func (r *Repository) pendingFor(id, inviteeID int64) (domain.Debt, error) {
+	d, ok := r.debts[id]
+	if !ok || d.Status != domain.DebtPending || d.InviteeID == nil || *d.InviteeID != inviteeID {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	return d, nil
 }
 
 func (r *Repository) getDebt(id, userID int64) (domain.Debt, error) {
@@ -156,12 +284,34 @@ func (r *Repository) getDebt(id, userID int64) (domain.Debt, error) {
 	return d, nil
 }
 
-func (r *Repository) withPayments(d domain.Debt) domain.Debt {
-	d.Repaid, d.Payments = 0, []domain.DebtPayment{}
+func (r *Repository) getPayment(id, userID int64) (domain.DebtPayment, error) {
+	payment, ok := r.payments[id]
+	if !ok {
+		return domain.DebtPayment{}, domain.ErrPaymentNotFound
+	}
+	if _, err := r.getDebt(payment.DebtID, userID); err != nil {
+		return domain.DebtPayment{}, domain.ErrPaymentNotFound
+	}
+	return payment, nil
+}
+
+func (r *Repository) full(d domain.Debt) domain.Debt {
+	d.CreatorName = r.names[d.CreatedBy]
+	d.PartnerName, d.InviteeName = "", ""
+	if d.CreditorID != nil && d.DebtorID != nil {
+		partner := *d.CreditorID
+		if partner == d.CreatedBy {
+			partner = *d.DebtorID
+		}
+		d.PartnerName = r.names[partner]
+	}
+	if d.InviteeID != nil {
+		d.InviteeName = r.names[*d.InviteeID]
+	}
+	d.Payments = []domain.DebtPayment{}
 	for _, payment := range r.payments {
 		if payment.DebtID == d.ID {
 			d.Payments = append(d.Payments, payment)
-			d.Repaid += payment.Amount
 		}
 	}
 	sort.Slice(d.Payments, func(i, j int) bool { return d.Payments[i].ID < d.Payments[j].ID })
@@ -170,4 +320,23 @@ func (r *Repository) withPayments(d domain.Debt) domain.Debt {
 
 func party(d domain.Debt, userID int64) bool {
 	return d.CreditorID != nil && *d.CreditorID == userID || d.DebtorID != nil && *d.DebtorID == userID
+}
+
+func (r *Repository) AddDebtInviteEvent(_ context.Context, creatorID, inviteeID int64, event domain.InviteEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inviteEvents = append(r.inviteEvents, inviteEvent{creator: creatorID, invitee: inviteeID, event: event, at: time.Now()})
+	return nil
+}
+
+func (r *Repository) CountDebtInviteEvents(_ context.Context, f domain.InviteEventFilter) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, e := range r.inviteEvents {
+		if e.creator == f.CreatorID && e.event == f.Event && !e.at.Before(f.Since) && (f.InviteeID == nil || e.invitee == *f.InviteeID) {
+			count++
+		}
+	}
+	return count, nil
 }

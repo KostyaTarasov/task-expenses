@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -80,5 +81,25 @@ func TestDebtWriteIsDescribedWithCounterparty(t *testing.T) {
 	results := []llm.Message{{Content: `{"id":1,"direction":"i_owe","counterparty":"Мама","amount":3000.00,"remaining":3000.00}`}}
 	if done := completedWrites(calls, results); len(done) != 1 || done[0] != "записан долг 3000.00 ₽ «Мама»" {
 		t.Fatalf("done = %v", done)
+	}
+}
+
+func TestRepeatedRepaymentAsksBeforeSaving(t *testing.T) {
+	debts := debt.New(memory.New(), time.UTC)
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	created, err := debts.Create(context.Background(), domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := fmt.Sprintf(`{"id":%d,"amount":2000}`, created.ID)
+	if result := a.repayDebt(context.Background(), 7, args); strings.Contains(result, "error") {
+		t.Fatalf("first repayment: %s", result)
+	}
+	if result := a.repayDebt(context.Background(), 7, args); !strings.Contains(result, `"duplicate":true`) {
+		t.Fatalf("second repayment was not flagged: %s", result)
+	}
+	confirmed := fmt.Sprintf(`{"id":%d,"amount":2000,"confirm_duplicate":true}`, created.ID)
+	if result := a.repayDebt(context.Background(), 7, confirmed); strings.Contains(result, "error") {
+		t.Fatalf("confirmed repayment: %s", result)
 	}
 }

@@ -1,19 +1,354 @@
 package telegram
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"html"
+	"log/slog"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 )
 
-func formatDebts(list domain.DebtList, today time.Time) string {
-	if len(list.Items) == 0 {
+const (
+	invitePrefix    = "debt_"
+	maxDebtButtons  = 20
+	callbackList    = "list"
+	cbDebtLink      = "debt_link"
+	cbDebtAccept    = "debt_accept"
+	cbDebtReject    = "debt_reject"
+	cbPaymentAccept = "pay_accept"
+	cbPaymentReject = "pay_reject"
+)
+
+func (h *Handler) WithBotUsername(username string) *Handler {
+	h.botUsername = strings.TrimPrefix(strings.TrimSpace(username), "@")
+	return h
+}
+
+func (h *Handler) inviteLink(token string) string {
+	if h.botUsername == "" || token == "" {
+		return ""
+	}
+	return "https://t.me/" + h.botUsername + "?start=" + invitePrefix + token
+}
+
+func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]models.InlineKeyboardButton, error) {
+	if h.debts == nil {
+		return textSectionUnavailable, nil, nil
+	}
+	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		return "", nil, err
+	}
+	return formatDebts(list, userID, h.service.Today()), debtsKeyboard(list, userID), nil
+}
+
+func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int64) {
+	text, rows, err := h.debtsScreen(ctx, userID)
+	if err != nil {
+		h.logger.Error("не удалось подготовить ответ меню", "error", err, "user_id", userID, "action", actionDebts)
+		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		return
+	}
+	if len(rows) == 0 {
+		h.sendMenuMessage(ctx, b, chatID, text, models.ParseModeHTML)
+		return
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
+	}
+}
+
+func inviteToken(text string) (string, bool) {
+	fields := strings.Fields(text)
+	if len(fields) != 2 || strings.SplitN(strings.ToLower(fields[0]), "@", 2)[0] != "/start" || !strings.HasPrefix(fields[1], invitePrefix) {
+		return "", false
+	}
+	return strings.TrimPrefix(fields[1], invitePrefix), true
+}
+
+func (h *Handler) claimInvite(ctx context.Context, b *bot.Bot, m *models.Message, token string) {
+	if h.debts == nil {
+		h.send(ctx, b, m.Chat.ID, textSectionUnavailable)
+		return
+	}
+	if err := h.service.UpsertUser(ctx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
+		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
+		h.send(ctx, b, m.Chat.ID, textUnavailable)
+		return
+	}
+	d, err := h.debts.Claim(ctx, token, m.From.ID)
+	if err != nil {
+		h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		return
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: inviteCard(d), ParseMode: models.ParseModeHTML, ReplyMarkup: inviteButtons(d.ID)}); err != nil {
+		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
+	}
+}
+
+func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, debtID int64) {
+	token, d, err := h.debts.CreateInvite(ctx, debtID, userID)
+	if err != nil {
+		h.sendWithMenu(ctx, b, chatID, h.userError(err, userID))
+		return
+	}
+	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
+	pick := debtID <= math.MaxInt32
+	text := fmt.Sprintf(textInviteHowNoPick, name, sum)
+	if pick {
+		text = fmt.Sprintf(textInviteHow, name, sum)
+	}
+	link := h.inviteLink(token)
+	if link != "" {
+		text += fmt.Sprintf(textInviteLink, html.EscapeString(link))
+	}
+	if hasComments(d) {
+		text += textInviteComments
+	}
+	if !pick && link == "" {
+		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		return
+	}
+	disabled := true
+	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}}
+	if pick {
+		params.ReplyMarkup = models.ReplyKeyboardMarkup{
+			Keyboard: [][]models.KeyboardButton{
+				{{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: int32(debtID), MaxQuantity: 1, RequestName: true}}},
+				{{Text: buttonBack}},
+			},
+			ResizeKeyboard:  true,
+			OneTimeKeyboard: true,
+		}
+	}
+	if _, err := b.SendMessage(ctx, params); err != nil {
+		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
+	}
+}
+
+func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Message) {
+	shared := m.UsersShared
+	if h.debts == nil || len(shared.Users) == 0 {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textBack)
+		return
+	}
+	token, d, delivered, err := h.debts.InviteUser(ctx, int64(shared.RequestID), m.From.ID, shared.Users[0].UserID)
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		return
+	}
+	name := html.EscapeString(d.Counterparty)
+	if delivered {
+		h.sendMenuMessage(ctx, b, m.Chat.ID, fmt.Sprintf(textInviteSent, name), models.ParseModeHTML)
+		return
+	}
+	text := fmt.Sprintf(textInviteNotSent, name)
+	if link := h.inviteLink(token); link != "" {
+		text += fmt.Sprintf(textInviteForward, html.EscapeString(link))
+	} else {
+		text += textInviteNoLink
+	}
+	h.sendMenuMessage(ctx, b, m.Chat.ID, text, models.ParseModeHTML)
+}
+
+func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {
+	action, id, fromList := parseCallback(q.Data)
+	if h.debts == nil || action == "" {
+		h.answer(ctx, b, q.ID, "", false)
+		return
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	userID := q.From.ID
+	if err := h.service.UpsertUser(requestCtx, userID, fullName(q.From.FirstName, q.From.LastName)); err != nil {
+		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
+		h.answer(ctx, b, q.ID, textUnavailable, true)
+		return
+	}
+	message := q.Message.Message
+	if action == cbDebtLink {
+		h.answer(ctx, b, q.ID, "", false)
+		if message != nil {
+			h.offerInvite(requestCtx, b, message.Chat.ID, userID, id)
+		}
+		return
+	}
+	var card, note string
+	var err error
+	switch action {
+	case cbDebtAccept:
+		var d domain.Debt
+		d, err = h.debts.Accept(requestCtx, id, userID)
+		card, note = inviteCard(d)+"\n\n"+textCardAccepted, textCardAccepted
+	case cbDebtReject:
+		var d domain.Debt
+		d, err = h.debts.Reject(requestCtx, id, userID)
+		card, note = inviteCard(d)+"\n\n"+textCardRejected, textCardRejected
+	case cbPaymentAccept:
+		var d domain.Debt
+		var payment domain.DebtPayment
+		payment, d, err = h.debts.ConfirmPayment(requestCtx, id, userID)
+		card, note = paymentCard(d, payment)+"\n\n"+textCardPayAccepted, textCardPayAccepted
+	case cbPaymentReject:
+		var d domain.Debt
+		var payment domain.DebtPayment
+		payment, d, err = h.debts.RejectPayment(requestCtx, id, userID)
+		card, note = paymentCard(d, payment)+"\n\n"+textCardPayRejected, textCardPayRejected
+	}
+	if err != nil {
+		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
+		if message != nil && !fromList && (errors.Is(err, domain.ErrInviteNotFound) || errors.Is(err, domain.ErrPaymentNotFound)) {
+			h.dropButtons(requestCtx, b, message)
+		}
+		return
+	}
+	h.answer(ctx, b, q.ID, note, false)
+	if message == nil {
+		return
+	}
+	if fromList {
+		h.refreshDebts(requestCtx, b, message, userID)
+		return
+	}
+	if _, err := b.EditMessageText(requestCtx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: card, ParseMode: models.ParseModeHTML}); err != nil {
+		h.logger.Warn("не удалось обновить карточку долга", "error", err)
+	}
+}
+
+func (h *Handler) refreshDebts(ctx context.Context, b *bot.Bot, message *models.Message, userID int64) {
+	text, rows, err := h.debtsScreen(ctx, userID)
+	if err != nil {
+		h.logger.Error("не удалось обновить раздел долгов", "error", err, "user_id", userID)
+		return
+	}
+	params := &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: models.ParseModeHTML}
+	if len(rows) > 0 {
+		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: rows}
+	}
+	if _, err := b.EditMessageText(ctx, params); err != nil {
+		h.logger.Warn("не удалось обновить раздел долгов", "error", err)
+	}
+}
+
+func (h *Handler) dropButtons(ctx context.Context, b *bot.Bot, message *models.Message) {
+	if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: message.Chat.ID, MessageID: message.ID}); err != nil {
+		h.logger.Warn("не удалось убрать кнопки", "error", err)
+	}
+}
+
+func (h *Handler) answer(ctx context.Context, b *bot.Bot, id, text string, alert bool) {
+	if _, err := b.AnswerCallbackQuery(ctx, &bot.AnswerCallbackQueryParams{CallbackQueryID: id, Text: text, ShowAlert: alert}); err != nil {
+		h.logger.Warn("не удалось ответить на нажатие кнопки", "error", err)
+	}
+}
+
+func (h *Handler) userError(err error, userID int64) string {
+	switch {
+	case errors.Is(err, domain.ErrInviteNotFound):
+		return textInviteGone
+	case errors.Is(err, domain.ErrPaymentNotFound):
+		return textPaymentGone
+	case errors.Is(err, domain.ErrDebtNotFound), errors.Is(err, domain.ErrDebtOverpaid):
+		return err.Error()
+	case errors.Is(err, domain.ErrValidation):
+		return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
+	}
+	h.logger.Error("не удалось выполнить действие с долгом", "error", err, "user_id", userID)
+	return textUnavailable
+}
+
+func parseCallback(data string) (string, int64, bool) {
+	parts := strings.Split(data, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return "", 0, false
+	}
+	switch parts[0] {
+	case cbDebtLink, cbDebtAccept, cbDebtReject, cbPaymentAccept, cbPaymentReject:
+	default:
+		return "", 0, false
+	}
+	id, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || id <= 0 {
+		return "", 0, false
+	}
+	return parts[0], id, len(parts) == 3 && parts[2] == callbackList
+}
+
+func callback(action string, id int64, fromList bool) string {
+	data := action + ":" + strconv.FormatInt(id, 10)
+	if fromList {
+		data += ":" + callbackList
+	}
+	return data
+}
+
+func inviteButtons(id int64) models.InlineKeyboardMarkup {
+	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
+		{Text: buttonCardAccept, CallbackData: callback(cbDebtAccept, id, false)},
+		{Text: buttonCardReject, CallbackData: callback(cbDebtReject, id, false)},
+	}}}
+}
+
+func paymentButtons(id int64) models.InlineKeyboardMarkup {
+	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
+		{Text: buttonCardPayAccept, CallbackData: callback(cbPaymentAccept, id, false)},
+		{Text: buttonCardPayReject, CallbackData: callback(cbPaymentReject, id, false)},
+	}}}
+}
+
+func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboardButton {
+	var rows [][]models.InlineKeyboardButton
+	for _, d := range list.Invites {
+		rows = append(rows, []models.InlineKeyboardButton{
+			{Text: fmt.Sprintf(buttonDebtAccept, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtAccept, d.ID, true)},
+			{Text: buttonDebtReject, CallbackData: callback(cbDebtReject, d.ID, true)},
+		})
+	}
+	for _, d := range list.Items {
+		if d.Status != domain.DebtConfirmed || d.Direction != domain.OwedToMe {
+			continue
+		}
+		for _, payment := range d.Payments {
+			if !payment.Confirmed {
+				rows = append(rows, []models.InlineKeyboardButton{
+					{Text: fmt.Sprintf(buttonPaymentAccept, d.Counterparty, debtAmount(payment.Amount, d.Currency)), CallbackData: callback(cbPaymentAccept, payment.ID, true)},
+					{Text: buttonPaymentReject, CallbackData: callback(cbPaymentReject, payment.ID, true)},
+				})
+			}
+		}
+	}
+	for _, d := range list.Items {
+		if d.CreatedBy == userID && d.Status != domain.DebtConfirmed {
+			rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtLink, d.Counterparty), CallbackData: callback(cbDebtLink, d.ID, true)}})
+		}
+	}
+	return rows[:min(len(rows), maxDebtButtons)]
+}
+
+func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
+	if len(list.Items) == 0 && len(list.Invites) == 0 {
 		return textDebtsEmpty
 	}
 	lines := []string{textDebtsTitle}
+	if len(list.Invites) > 0 {
+		lines = append(lines, "", "<b>"+textDebtsInvites+"</b>")
+		for _, d := range list.Invites {
+			owed := textDebtsInviteOwe
+			if d.Direction == domain.OwedToMe {
+				owed = textDebtsInviteOwed
+			}
+			lines = append(lines, "• "+html.EscapeString(d.Counterparty)+owed+html.EscapeString(debtSum(d)))
+		}
+	}
+	marked, linkable := false, false
 	for _, group := range []struct {
 		direction domain.DebtDirection
 		title     string
@@ -23,25 +358,48 @@ func formatDebts(list domain.DebtList, today time.Time) string {
 		{domain.IOwe, textDebtsIOwe, list.IOwe},
 	} {
 		var rows []string
+		approx := ""
 		for _, d := range list.Items {
-			if d.Direction == group.direction {
-				rows = append(rows, debtLine(d, today))
+			if d.Direction != group.direction {
+				continue
+			}
+			rows = append(rows, debtLine(d, today))
+			marked = marked || d.Status != domain.DebtPersonal || d.Unconfirmed > 0
+			linkable = linkable || d.CreatedBy == userID && d.Status != domain.DebtConfirmed
+			if foreign(d.Currency) {
+				approx = textDebtsApprox
 			}
 		}
 		if len(rows) == 0 {
 			continue
 		}
-		lines = append(lines, "", "<b>"+group.title+rubles(group.total)+"</b>")
+		lines = append(lines, "", "<b>"+group.title+approx+rubles(group.total)+"</b>")
 		lines = append(lines, rows...)
 	}
-	return strings.Join(append(lines, "", textDebtsHint), "\n")
+	if list.Warning != "" {
+		lines = append(lines, "", textWarning+html.EscapeString(list.Warning))
+	}
+	lines = append(lines, "", textDebtsHint)
+	if marked {
+		lines = append(lines, textDebtsLegend)
+	}
+	if linkable {
+		lines = append(lines, textDebtsLinkHint)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func who(d domain.Debt, format string) string {
+	name := html.EscapeString(d.Counterparty)
+	account := strings.TrimSpace(d.Account)
+	if account != "" && !strings.EqualFold(account, strings.TrimSpace(d.Counterparty)) {
+		name += fmt.Sprintf(format, html.EscapeString(account))
+	}
+	return name
 }
 
 func debtLine(d domain.Debt, today time.Time) string {
-	line := "• " + html.EscapeString(d.Counterparty) + " — " + rubles(d.Remaining)
-	if d.Repaid > 0 {
-		line += fmt.Sprintf(textDebtsOf, rubles(d.Amount))
-	}
+	line := "• " + who(d, textDebtsAccount) + " — " + html.EscapeString(debtSum(d))
 	if d.DueAt != nil {
 		layout := "02.01"
 		if d.DueAt.Year() != today.Year() {
@@ -52,8 +410,143 @@ func debtLine(d domain.Debt, today time.Time) string {
 			line += textDebtsOverdue
 		}
 	}
+	switch d.Status {
+	case domain.DebtConfirmed:
+		line += textDebtsConfirmed
+	case domain.DebtPending:
+		line += textDebtsPending
+	}
+	if d.Unconfirmed > 0 {
+		line += fmt.Sprintf(textDebtsUnconfirmed, debtAmount(d.Unconfirmed, d.Currency))
+	}
 	if d.Comment != "" {
 		line += " · " + html.EscapeString(d.Comment)
 	}
 	return line
+}
+
+func foreign(currency string) bool { return currency != "" && currency != "RUB" }
+
+func debtAmount(m domain.Money, currency string) string {
+	if !foreign(currency) {
+		return rubles(m)
+	}
+	sign := currencySigns[currency]
+	if sign == "" {
+		sign = currency
+	}
+	return strings.TrimSuffix(rubles(m), " ₽") + " " + sign
+}
+
+func debtSum(d domain.Debt) string {
+	text := debtAmount(d.Remaining, d.Currency)
+	if d.Repaid > 0 {
+		text += fmt.Sprintf(textDebtsOf, debtAmount(d.Amount, d.Currency))
+	}
+	if foreign(d.Currency) && d.RemainingRUB != nil {
+		text += " (" + rubles(*d.RemainingRUB) + ")"
+	}
+	return text
+}
+
+func inviteCard(d domain.Debt) string {
+	owed := textInviteCardOwe
+	if d.Direction == domain.OwedToMe {
+		owed = textInviteCardOwed
+	}
+	lines := []string{fmt.Sprintf(textInviteCard, html.EscapeString(d.Counterparty)), owed + html.EscapeString(debtSum(d))}
+	if d.DueAt != nil {
+		lines = append(lines, fmt.Sprintf(textInviteCardDue, d.DueAt.Format("02.01.2006")))
+	}
+	if d.Comment != "" {
+		lines = append(lines, fmt.Sprintf(textInviteCardNote, html.EscapeString(d.Comment)))
+	}
+	return strings.Join(append(lines, "", textInviteCardHint), "\n")
+}
+
+func paymentCard(d domain.Debt, payment domain.DebtPayment) string {
+	return fmt.Sprintf(textPaymentCard, who(d, textEventAccount), html.EscapeString(debtAmount(payment.Amount, d.Currency)), html.EscapeString(debtAmount(d.Amount, d.Currency)))
+}
+
+func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
+	d := event.Debt
+	name, sum := who(d, textEventAccount), html.EscapeString(debtSum(d))
+	paid := ""
+	if event.Payment != nil {
+		paid = html.EscapeString(debtAmount(event.Payment.Amount, d.Currency))
+	}
+	rest := textEventClosed
+	if d.Remaining > 0 {
+		rest = fmt.Sprintf(textEventLeft, sum)
+	}
+	switch event.Kind {
+	case domain.DebtInvited:
+		return inviteCard(d), inviteButtons(d.ID)
+	case domain.PaymentProposed:
+		if event.Payment != nil {
+			return paymentCard(d, *event.Payment), paymentButtons(event.Payment.ID)
+		}
+	case domain.DebtAccepted:
+		return fmt.Sprintf(textEventAccepted, name, sum), nil
+	case domain.DebtRejected:
+		return fmt.Sprintf(textEventRejected, name, sum), nil
+	case domain.DebtChanged:
+		text := fmt.Sprintf(textEventChanged, name, sum)
+		if d.DueAt != nil {
+			text += fmt.Sprintf(textDebtsDue, d.DueAt.Format("02.01.2006"))
+		}
+		return text, nil
+	case domain.DebtForgiven:
+		return fmt.Sprintf(textEventForgiven, name, sum), nil
+	case domain.PaymentAdded:
+		return fmt.Sprintf(textEventPayment, name, paid, rest), nil
+	case domain.PaymentConfirmed:
+		return fmt.Sprintf(textEventPayOK, name, paid, rest), nil
+	case domain.PaymentRejected:
+		return fmt.Sprintf(textEventPayNo, name, paid), nil
+	case domain.PaymentRemoved:
+		return fmt.Sprintf(textEventPayRemoved, name, paid, rest), nil
+	}
+	return "", nil
+}
+
+func hasComments(d domain.Debt) bool {
+	if d.Comment != "" {
+		return true
+	}
+	for _, payment := range d.Payments {
+		if payment.Comment != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func fullName(first, last string) string {
+	return strings.TrimSpace(strings.TrimSpace(first) + " " + strings.TrimSpace(last))
+}
+
+type Notifier struct {
+	bot    *bot.Bot
+	logger *slog.Logger
+}
+
+func NewNotifier(b *bot.Bot, logger *slog.Logger) *Notifier {
+	return &Notifier{bot: b, logger: logger}
+}
+
+func (n *Notifier) NotifyDebt(ctx context.Context, recipientID int64, event domain.DebtEvent) error {
+	text, markup := debtEvent(event)
+	if text == "" {
+		return nil
+	}
+	params := &bot.SendMessageParams{ChatID: recipientID, Text: text, ParseMode: models.ParseModeHTML}
+	if markup != nil {
+		params.ReplyMarkup = markup
+	}
+	if _, err := n.bot.SendMessage(ctx, params); err != nil {
+		n.logger.Warn("не удалось отправить уведомление о долге", "error", err, "user_id", recipientID, "event", event.Kind)
+		return err
+	}
+	return nil
 }

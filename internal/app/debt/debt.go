@@ -18,19 +18,44 @@ type Repository interface {
 	UpdateDebt(context.Context, int64, int64, domain.UpdateDebt) (domain.Debt, error)
 	DeleteDebt(context.Context, int64, int64) (domain.Debt, error)
 	AddDebtPayment(context.Context, domain.CreateDebtPayment) (domain.DebtPayment, error)
+	GetDebtPayment(context.Context, int64, int64) (domain.DebtPayment, error)
+	ConfirmDebtPayment(context.Context, int64, int64) (domain.DebtPayment, error)
 	DeleteDebtPayment(context.Context, int64, int64) (domain.DebtPayment, error)
+	SetDebtInvite(context.Context, int64, int64, domain.DebtInvite) (domain.Debt, error)
+	FindDebtInvite(context.Context, string) (domain.Debt, error)
+	ListDebtInvites(context.Context, int64) ([]domain.Debt, error)
+	AcceptDebtInvite(context.Context, int64, int64) (domain.Debt, error)
+	RejectDebtInvite(context.Context, int64, int64) (domain.Debt, error)
+	AddDebtInviteEvent(context.Context, int64, int64, domain.InviteEvent) error
+	CountDebtInviteEvents(context.Context, domain.InviteEventFilter) (int, error)
+}
+
+type Notifier interface {
+	NotifyDebt(context.Context, int64, domain.DebtEvent) error
 }
 
 type Service struct {
 	repo     Repository
 	now      func() time.Time
 	location *time.Location
+	rates    *budget.RateCache
+	notifier Notifier
 }
 
 const maxCounterparty = 64
 
 func New(repo Repository, location *time.Location) *Service {
 	return &Service{repo: repo, location: location, now: time.Now}
+}
+
+func (s *Service) WithRates(rates budget.Rates) *Service {
+	s.rates = budget.NewRateCache(rates, func() time.Time { return s.now() }, s.today)
+	return s
+}
+
+func (s *Service) WithNotifier(notifier Notifier) *Service {
+	s.notifier = notifier
+	return s
 }
 
 func (s *Service) today() time.Time { return budget.DateOnly(s.now().In(s.location), s.location) }
@@ -50,7 +75,7 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 	if !in.Amount.Valid() {
 		return domain.Debt{}, fmt.Errorf("%w: сумма долга должна быть больше нуля", domain.ErrValidation)
 	}
-	if err := rublesOnly(in.Currency); err != nil {
+	if in.Currency, err = s.currency(ctx, in.Currency); err != nil {
 		return domain.Debt{}, err
 	}
 	if in.LentAt.IsZero() {
@@ -77,8 +102,8 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 		}
 		for _, d := range existing {
 			d = d.ViewedBy(in.UserID)
-			if d.Direction == in.Direction && d.Amount == in.Amount && strings.EqualFold(d.Counterparty, in.Counterparty) && s.now().Sub(d.CreatedAt) < budget.DuplicateWindow {
-				return domain.Debt{}, fmt.Errorf("%w: долг %s ₽ «%s»", domain.ErrDuplicate, d.Amount, d.Counterparty)
+			if d.Direction == in.Direction && d.Amount == in.Amount && d.Currency == in.Currency && strings.EqualFold(d.Counterparty, in.Counterparty) && s.now().Sub(d.CreatedAt) < budget.DuplicateWindow {
+				return domain.Debt{}, fmt.Errorf("%w: долг %s %s «%s»", domain.ErrDuplicate, d.Amount, d.Currency, d.Counterparty)
 			}
 		}
 	}
@@ -86,7 +111,7 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	return created.ViewedBy(in.UserID), nil
+	return s.view(ctx, created, in.UserID), nil
 }
 
 func (s *Service) Get(ctx context.Context, id, userID int64) (domain.Debt, error) {
@@ -100,7 +125,7 @@ func (s *Service) Get(ctx context.Context, id, userID int64) (domain.Debt, error
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	return d.ViewedBy(userID), nil
+	return s.view(ctx, d, userID), nil
 }
 
 func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtList, error) {
@@ -111,15 +136,26 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 	if err != nil {
 		return domain.DebtList{}, err
 	}
-	list := domain.DebtList{Items: make([]domain.Debt, 0, len(debts))}
+	invites, err := s.repo.ListDebtInvites(ctx, f.UserID)
+	if err != nil {
+		return domain.DebtList{}, err
+	}
+	list := domain.DebtList{Items: make([]domain.Debt, 0, len(debts)), Invites: make([]domain.Debt, 0, len(invites))}
 	for _, d := range debts {
-		d = d.ViewedBy(f.UserID)
+		d = s.view(ctx, d, f.UserID)
 		list.Items = append(list.Items, d)
-		if d.Direction == domain.OwedToMe {
-			list.OwedToMe += d.Remaining
-		} else {
-			list.IOwe += d.Remaining
+		if d.RemainingRUB == nil {
+			list.Warning = "Для части долгов нет курса, они не учтены в итоге в рублях"
+			continue
 		}
+		if d.Direction == domain.OwedToMe {
+			list.OwedToMe += *d.RemainingRUB
+		} else {
+			list.IOwe += *d.RemainingRUB
+		}
+	}
+	for _, d := range invites {
+		list.Invites = append(list.Invites, s.view(ctx, d, f.UserID))
 	}
 	return list, nil
 }
@@ -143,54 +179,112 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 		if !in.Amount.Valid() {
 			return domain.Debt{}, fmt.Errorf("%w: сумма долга должна быть больше нуля", domain.ErrValidation)
 		}
-		if *in.Amount < current.Repaid {
-			return domain.Debt{}, fmt.Errorf("%w: уже вернули %s ₽, сумма долга не может быть меньше", domain.ErrValidation, current.Repaid)
+		if *in.Amount < current.Repaid+current.Unconfirmed {
+			return domain.Debt{}, fmt.Errorf("%w: уже вернули %s %s, сумма долга не может быть меньше", domain.ErrValidation, current.Repaid+current.Unconfirmed, current.Currency)
+		}
+		if *in.Amount == current.Amount {
+			in.Amount = nil
 		}
 	}
-	lent := current.LentAt.Time
-	if in.LentAt != nil {
-		if lent, err = s.date(*in.LentAt, "дата долга"); err != nil {
+	if strings.TrimSpace(in.Currency) != "" {
+		if in.Currency, err = s.currency(ctx, in.Currency); err != nil {
 			return domain.Debt{}, err
 		}
-		in.LentAt = &lent
+		if in.Currency == current.Currency {
+			in.Currency = ""
+		}
 	}
-	var due *time.Time
+	lent := budget.DateOnly(current.LentAt.Time, s.location)
+	if in.LentAt != nil {
+		value, err := s.date(*in.LentAt, "дата долга")
+		if err != nil {
+			return domain.Debt{}, err
+		}
+		in.LentAt = nil
+		if !value.Equal(lent) {
+			in.LentAt, lent = &value, value
+		}
+	}
+	var currentDue, due *time.Time
 	if current.DueAt != nil {
-		due = &current.DueAt.Time
+		value := budget.DateOnly(current.DueAt.Time, s.location)
+		currentDue, due = &value, &value
 	}
 	if in.DueAt != nil {
 		value, err := s.date(*in.DueAt, "срок возврата")
 		if err != nil {
 			return domain.Debt{}, err
 		}
-		in.DueAt, due = &value, &value
+		in.DueAt = nil
+		if currentDue == nil || !value.Equal(*currentDue) {
+			in.DueAt, due = &value, &value
+		}
 	}
-	if due != nil && budget.DateOnly(*due, s.location).Before(budget.DateOnly(lent, s.location)) {
+	if due != nil && due.Before(lent) {
 		return domain.Debt{}, fmt.Errorf("%w: срок возврата не может быть раньше даты долга", domain.ErrValidation)
 	}
 	if in.Comment != nil {
 		comment := strings.TrimSpace(*in.Comment)
 		in.Comment = &comment
 	}
+	material := in.Amount != nil || in.Currency != "" || in.LentAt != nil || in.DueAt != nil
+	if current.Status == domain.DebtConfirmed {
+		if err := checkConfirmedUpdate(current, currentDue, userID, in); err != nil {
+			return domain.Debt{}, err
+		}
+	}
 	updated, err := s.repo.UpdateDebt(ctx, id, userID, in)
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	return updated.ViewedBy(userID), nil
+	if current.Status == domain.DebtPending && material {
+		if updated, err = s.repo.SetDebtInvite(ctx, id, userID, domain.DebtInvite{}); err != nil {
+			return domain.Debt{}, err
+		}
+	}
+	if current.Status == domain.DebtConfirmed && material {
+		s.notify(ctx, updated, userID, domain.DebtChanged, nil)
+	}
+	return s.view(ctx, updated, userID), nil
+}
+
+func checkConfirmedUpdate(current domain.Debt, currentDue *time.Time, userID int64, in domain.UpdateDebt) error {
+	if in.Counterparty != nil && userID != current.CreatedBy {
+		return fmt.Errorf("%w: имя в долге меняет только тот, кто его записал", domain.ErrValidation)
+	}
+	if in.Currency != "" || in.LentAt != nil {
+		return fmt.Errorf("%w: после подтверждения второй стороной валюту и дату долга не меняют", domain.ErrValidation)
+	}
+	creditor := current.Creditor(userID)
+	if in.Amount != nil && (*in.Amount < current.Amount) != creditor {
+		return againstOther(current)
+	}
+	if in.DueAt != nil {
+		later := currentDue != nil && in.DueAt.After(*currentDue)
+		earlier := currentDue == nil || in.DueAt.Before(*currentDue)
+		if later && !creditor || earlier && creditor {
+			return againstOther(current)
+		}
+	}
+	return nil
 }
 
 func (s *Service) Delete(ctx context.Context, id, userID int64) (domain.Debt, error) {
-	if id <= 0 {
-		return domain.Debt{}, fmt.Errorf("%w: некорректный ID долга", domain.ErrValidation)
+	current, err := s.Get(ctx, id, userID)
+	if err != nil {
+		return domain.Debt{}, err
 	}
-	if userID <= 0 {
-		return domain.Debt{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	if current.Status == domain.DebtConfirmed && !current.Creditor(userID) {
+		return domain.Debt{}, fmt.Errorf("%w: подтверждённый долг удаляет только тот, кому должны; отметьте возврат или попросите %s списать долг", domain.ErrValidation, current.Counterparty)
 	}
 	deleted, err := s.repo.DeleteDebt(ctx, id, userID)
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	return deleted.ViewedBy(userID), nil
+	if current.Status == domain.DebtConfirmed {
+		s.notify(ctx, deleted, userID, domain.DebtForgiven, nil)
+	}
+	return s.view(ctx, deleted, userID), nil
 }
 
 func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domain.DebtPayment, domain.Debt, error) {
@@ -198,19 +292,26 @@ func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domai
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	if current.Remaining <= 0 {
+	available := current.Remaining - current.Unconfirmed
+	if available <= 0 {
+		if current.Unconfirmed > 0 {
+			return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: остаток долга «%s» уже отмечен возвратом, который ждёт подтверждения", domain.ErrValidation, current.Counterparty)
+		}
 		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: долг «%s» уже полностью возвращён", domain.ErrValidation, current.Counterparty)
 	}
 	if in.Amount == 0 {
-		in.Amount = current.Remaining
+		in.Amount = available
 	}
 	if !in.Amount.Valid() {
 		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: сумма возврата должна быть больше нуля", domain.ErrValidation)
 	}
-	if in.Amount > current.Remaining {
-		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: возврат %s ₽ больше остатка долга «%s» %s ₽", domain.ErrValidation, in.Amount, current.Counterparty, current.Remaining)
+	if code := strings.ToUpper(strings.TrimSpace(in.Currency)); code != "" && code != current.Currency {
+		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: возврат указывается в валюте долга %s; уточните сумму в %s", domain.ErrValidation, current.Currency, current.Currency)
 	}
-	if err := rublesOnly(in.Currency); err != nil {
+	if in.Amount > available {
+		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: возврат %s %s больше остатка долга «%s» %s %s", domain.ErrValidation, in.Amount, current.Currency, current.Counterparty, available, current.Currency)
+	}
+	if err := s.checkDuplicatePayment(current, in); err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
 	if in.PaidAt.IsZero() {
@@ -220,33 +321,173 @@ func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domai
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
 	in.Comment = strings.TrimSpace(in.Comment)
+	in.Confirmed = current.Status != domain.DebtConfirmed || current.Creditor(in.UserID)
 	payment, err := s.repo.AddDebtPayment(ctx, in)
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	updated, err := s.Get(ctx, in.DebtID, in.UserID)
+	payment.Currency = current.Currency
+	updated, err := s.repo.GetDebt(ctx, in.DebtID, in.UserID)
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	return payment, updated, nil
+	if current.Status == domain.DebtConfirmed {
+		kind := domain.PaymentProposed
+		if payment.Confirmed {
+			kind = domain.PaymentAdded
+		}
+		s.notify(ctx, updated, in.UserID, kind, &payment)
+	}
+	return payment, s.view(ctx, updated, in.UserID), nil
+}
+
+func (s *Service) checkDuplicatePayment(current domain.Debt, in domain.CreateDebtPayment) error {
+	for _, payment := range current.Payments {
+		if payment.Amount != in.Amount {
+			continue
+		}
+		if !payment.Confirmed && payment.CreatedBy != in.UserID && current.Creditor(in.UserID) {
+			return fmt.Errorf("%w: возврат %s %s уже отмечен второй стороной и ждёт вашего подтверждения — подтвердите его кнопкой в разделе «🤝 Долги»", domain.ErrValidation, payment.Amount, current.Currency)
+		}
+		if !in.AllowDuplicate && s.now().Sub(payment.CreatedAt) < budget.DuplicateWindow {
+			return fmt.Errorf("%w: возврат %s %s по долгу «%s»", domain.ErrDuplicate, payment.Amount, current.Currency, current.Counterparty)
+		}
+	}
+	return nil
+}
+
+func (s *Service) ConfirmPayment(ctx context.Context, id, userID int64) (domain.DebtPayment, domain.Debt, error) {
+	payment, current, err := s.payment(ctx, id, userID)
+	if err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, err
+	}
+	if payment.Confirmed {
+		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: возврат уже подтверждён", domain.ErrValidation)
+	}
+	if !current.Creditor(userID) {
+		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: подтвердить возврат может только тот, кому должны", domain.ErrValidation)
+	}
+	if payment, err = s.repo.ConfirmDebtPayment(ctx, id, userID); err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, err
+	}
+	payment.Currency = current.Currency
+	updated, err := s.repo.GetDebt(ctx, payment.DebtID, userID)
+	if err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, err
+	}
+	s.notify(ctx, updated, userID, domain.PaymentConfirmed, &payment)
+	return payment, s.view(ctx, updated, userID), nil
+}
+
+func (s *Service) RejectPayment(ctx context.Context, id, userID int64) (domain.DebtPayment, domain.Debt, error) {
+	payment, current, err := s.payment(ctx, id, userID)
+	if err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, err
+	}
+	if payment.Confirmed || !current.Creditor(userID) {
+		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: отклонить можно только возврат, который ждёт вашего подтверждения", domain.ErrValidation)
+	}
+	return s.removePayment(ctx, payment, current, userID, domain.PaymentRejected)
 }
 
 func (s *Service) DeletePayment(ctx context.Context, id, userID int64) (domain.DebtPayment, domain.Debt, error) {
+	payment, current, err := s.payment(ctx, id, userID)
+	if err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, err
+	}
+	kind := domain.PaymentRemoved
+	if current.Status == domain.DebtConfirmed {
+		switch {
+		case !payment.Confirmed && current.Creditor(userID):
+			kind = domain.PaymentRejected
+		case !payment.Confirmed && payment.CreatedBy == userID:
+		case payment.Confirmed && current.Debtor(userID):
+		default:
+			return domain.DebtPayment{}, domain.Debt{}, againstOther(current)
+		}
+	}
+	return s.removePayment(ctx, payment, current, userID, kind)
+}
+
+func (s *Service) removePayment(ctx context.Context, payment domain.DebtPayment, current domain.Debt, userID int64, kind domain.DebtEventKind) (domain.DebtPayment, domain.Debt, error) {
+	removed, err := s.repo.DeleteDebtPayment(ctx, payment.ID, userID)
+	if err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, err
+	}
+	removed.Currency = current.Currency
+	updated, err := s.repo.GetDebt(ctx, removed.DebtID, userID)
+	if err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, err
+	}
+	if current.Status == domain.DebtConfirmed {
+		s.notify(ctx, updated, userID, kind, &removed)
+	}
+	return removed, s.view(ctx, updated, userID), nil
+}
+
+func (s *Service) payment(ctx context.Context, id, userID int64) (domain.DebtPayment, domain.Debt, error) {
 	if id <= 0 {
 		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: некорректный ID возврата", domain.ErrValidation)
 	}
 	if userID <= 0 {
 		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
-	payment, err := s.repo.DeleteDebtPayment(ctx, id, userID)
+	payment, err := s.repo.GetDebtPayment(ctx, id, userID)
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	updated, err := s.Get(ctx, payment.DebtID, userID)
+	current, err := s.Get(ctx, payment.DebtID, userID)
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	return payment, updated, nil
+	return payment, current, nil
+}
+
+func (s *Service) notify(ctx context.Context, d domain.Debt, actorID int64, kind domain.DebtEventKind, payment *domain.DebtPayment) {
+	recipient := d.Other(actorID)
+	if s.notifier == nil || recipient == 0 {
+		return
+	}
+	_ = s.notifier.NotifyDebt(ctx, recipient, domain.DebtEvent{Kind: kind, Debt: s.view(ctx, d, recipient), Payment: payment})
+}
+
+func (s *Service) view(ctx context.Context, d domain.Debt, userID int64) domain.Debt {
+	d = d.ViewedBy(userID)
+	if value, ok := s.rubles(ctx, d.Remaining, d.Currency); ok {
+		d.RemainingRUB = &value
+	}
+	return d
+}
+
+func (s *Service) rubles(ctx context.Context, amount domain.Money, currency string) (domain.Money, bool) {
+	if currency == "" || currency == "RUB" {
+		return amount, true
+	}
+	if s.rates == nil {
+		return 0, false
+	}
+	rate, err := s.rates.Rate(ctx, currency, s.today())
+	if err != nil {
+		return 0, false
+	}
+	return domain.ConvertAt(amount, rate), true
+}
+
+func (s *Service) currency(ctx context.Context, currency string) (string, error) {
+	currency = strings.ToUpper(strings.TrimSpace(currency))
+	if currency == "" || currency == "RUB" {
+		return "RUB", nil
+	}
+	if !budget.ValidCurrency(currency) {
+		return "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
+	}
+	if s.rates == nil {
+		return "", fmt.Errorf("%w: долги в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+	}
+	if _, err := s.rates.Rate(ctx, currency, s.today()); err != nil {
+		return "", fmt.Errorf("%w: не удалось получить курс %s", domain.ErrValidation, currency)
+	}
+	return currency, nil
 }
 
 func (s *Service) date(value time.Time, what string) (time.Time, error) {
@@ -254,6 +495,10 @@ func (s *Service) date(value time.Time, what string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("%w: %s должна быть в формате YYYY-MM-DD", domain.ErrValidation, what)
 	}
 	return budget.DateOnly(value, s.location), nil
+}
+
+func againstOther(d domain.Debt) error {
+	return fmt.Errorf("%w: это изменение не в пользу второй стороны долга, внести его может только %s", domain.ErrValidation, d.Counterparty)
 }
 
 func counterparty(name string) (string, error) {
@@ -265,12 +510,4 @@ func counterparty(name string) (string, error) {
 		return "", fmt.Errorf("%w: имя должно быть не длиннее %d символов", domain.ErrValidation, maxCounterparty)
 	}
 	return name, nil
-}
-
-func rublesOnly(currency string) error {
-	currency = strings.ToUpper(strings.TrimSpace(currency))
-	if currency != "" && currency != "RUB" {
-		return fmt.Errorf("%w: долги пока ведутся только в рублях, укажите сумму в рублях", domain.ErrValidation)
-	}
-	return nil
 }

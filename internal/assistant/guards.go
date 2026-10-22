@@ -169,6 +169,10 @@ func describeWrite(action string, record map[string]any) string {
 		}
 		return ""
 	}
+	unit := "₽"
+	if currency := text("currency"); currency != "" && currency != "RUB" {
+		unit = currency
+	}
 	var parts []string
 	switch {
 	case text("ticker") != "":
@@ -179,14 +183,14 @@ func describeWrite(action string, record map[string]any) string {
 	case text("principal") != "":
 		parts = append(parts, text("principal")+" ₽")
 	case text("counterparty") != "":
-		parts = append(parts, text("amount")+" ₽", "«"+text("counterparty")+"»")
+		parts = append(parts, text("amount")+" "+unit, "«"+text("counterparty")+"»")
 	case text("cash") != "":
 		parts = append(parts, text("cash")+" ₽")
 		if date := day("started_at"); date != "" {
 			parts = append(parts, "на "+date)
 		}
 	case text("amount") != "":
-		parts = append(parts, text("amount")+" ₽")
+		parts = append(parts, text("amount")+" "+unit)
 		if category := text("category"); category != "" {
 			parts = append(parts, "«"+category+"»")
 		}

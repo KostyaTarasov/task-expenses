@@ -26,6 +26,7 @@ const (
 	actionDeposits  menuAction = "deposits"
 	actionPanel     menuAction = "panel"
 	actionDebts     menuAction = "debts"
+	actionBack      menuAction = "back"
 )
 
 func (h *Handler) WithMenu(investments *invest.Service) *Handler {
@@ -68,6 +69,8 @@ func actionFor(text string) menuAction {
 		return actionPanel
 	case buttonDebts:
 		return actionDebts
+	case buttonBack:
+		return actionBack
 	}
 	if action, ok := legacyButtons[strings.TrimSpace(text)]; ok {
 		return action
@@ -108,6 +111,14 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		h.sendPanel(ctx, b, chatID, text, link)
 		return
 	}
+	if action == actionDebts {
+		h.sendDebts(ctx, b, chatID, userID)
+		return
+	}
+	if action == actionBack {
+		h.sendWithMenu(ctx, b, chatID, textBack)
+		return
+	}
 	text, err := h.menuText(ctx, userID, action)
 	if err != nil {
 		h.logger.Error("не удалось подготовить ответ меню", "error", err, "user_id", userID, "action", action)
@@ -129,14 +140,8 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		return h.recentText(ctx, userID)
 	}
 	if action == actionDebts {
-		if h.debts == nil {
-			return textSectionUnavailable, nil
-		}
-		list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
-		if err != nil {
-			return "", err
-		}
-		return formatDebts(list, h.service.Today()), nil
+		text, _, err := h.debtsScreen(ctx, userID)
+		return text, err
 	}
 	if h.investments == nil {
 		return textSectionUnavailable, nil

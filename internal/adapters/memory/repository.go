@@ -18,18 +18,34 @@ type Repository struct {
 	incomes       map[int64]domain.Income
 	debts         map[int64]domain.Debt
 	payments      map[int64]domain.DebtPayment
+	inviteHashes  map[int64]string
+	names         map[int64]string
+	inviteEvents  []inviteEvent
+}
+
+type inviteEvent struct {
+	creator, invitee int64
+	event            domain.InviteEvent
+	at               time.Time
 }
 
 func New() *Repository {
 	return &Repository{
-		expenses: make(map[int64]domain.Expense),
-		incomes:  make(map[int64]domain.Income),
-		debts:    make(map[int64]domain.Debt),
-		payments: make(map[int64]domain.DebtPayment),
+		expenses:     make(map[int64]domain.Expense),
+		incomes:      make(map[int64]domain.Income),
+		debts:        make(map[int64]domain.Debt),
+		payments:     make(map[int64]domain.DebtPayment),
+		inviteHashes: make(map[int64]string),
+		names:        make(map[int64]string),
 	}
 }
 
-func (r *Repository) UpsertUser(context.Context, int64, string) error { return nil }
+func (r *Repository) UpsertUser(_ context.Context, id int64, name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.names[id] = name
+	return nil
+}
 
 func (r *Repository) CreateExpense(_ context.Context, in domain.CreateExpense) (domain.Expense, error) {
 	r.mu.Lock()

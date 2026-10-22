@@ -113,7 +113,7 @@ func TestMenuButtonIsAnsweredWithoutAI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(nil, budget.New(memory.New(), time.UTC), nil, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(nil, nil, time.Hour, time.UTC))
+	handler := New(nil, budget.New(memory.New(), time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(nil, nil, time.Hour, time.UTC))
 	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
 		From: &models.User{ID: 42, FirstName: "Тест"},
 		Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
@@ -314,7 +314,7 @@ func TestRecentButtonCountsHiddenEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	handler := New(nil, expenses, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	text, err := handler.menuText(ctx, 1, actionRecent)
 	if err != nil || !strings.Contains(text, "Сегодня потрачено: 303 ₽") || !strings.Contains(text, "…и ещё 5 записей за вчера") {
 		t.Fatalf("text = %q err = %v", text, err)
@@ -332,7 +332,7 @@ func TestRecentButtonReadsOwnEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	handler := New(nil, expenses, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	text, err := handler.menuText(ctx, 1, actionRecent)
 	if err != nil || !strings.Contains(text, "-350  кофе") || strings.Contains(text, "чужое") {
 		t.Fatalf("text = %q err = %v", text, err)

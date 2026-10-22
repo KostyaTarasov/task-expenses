@@ -11,16 +11,22 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const debtSelect = `SELECT d.id, d.created_by, d.creditor_id, d.debtor_id, d.counterparty, d.amount, COALESCE(p.repaid, 0)::bigint,
-	d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at
-	FROM debts d LEFT JOIN LATERAL (SELECT sum(amount) AS repaid FROM debt_payments WHERE debt_id = d.id) p ON true`
+const debtSelect = `SELECT d.id, d.created_by, COALESCE(u.name, ''), COALESCE(pu.name, ''), COALESCE(iu.name, ''),
+	d.creditor_id, d.debtor_id, d.invitee_id, d.invite_expires_at,
+	d.status, d.counterparty, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at
+	FROM debts d LEFT JOIN users u ON u.telegram_id = d.created_by
+	LEFT JOIN users pu ON pu.telegram_id = CASE WHEN d.creditor_id = d.created_by THEN d.debtor_id ELSE d.creditor_id END
+	LEFT JOIN users iu ON iu.telegram_id = d.invitee_id`
 
-const debtPaymentColumns = `id, debt_id, created_by, amount, paid_at, comment, created_at`
+const debtParty = `(d.creditor_id=$2 OR d.debtor_id=$2)`
+
+const debtPaymentColumns = `dp.id, dp.debt_id, dp.created_by, dp.amount, dp.confirmed, dp.paid_at, dp.comment, dp.created_at`
 
 func scanDebt(row pgx.Row) (domain.Debt, error) {
 	var d domain.Debt
 	var due *time.Time
-	if err := row.Scan(&d.ID, &d.CreatedBy, &d.CreditorID, &d.DebtorID, &d.Counterparty, &d.Amount, &d.Repaid, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt); err != nil {
+	if err := row.Scan(&d.ID, &d.CreatedBy, &d.CreatorName, &d.PartnerName, &d.InviteeName, &d.CreditorID, &d.DebtorID, &d.InviteeID, &d.InviteUntil,
+		&d.Status, &d.Counterparty, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt); err != nil {
 		return domain.Debt{}, err
 	}
 	if due != nil {
@@ -31,15 +37,15 @@ func scanDebt(row pgx.Row) (domain.Debt, error) {
 
 func scanDebtPayment(row pgx.Row) (domain.DebtPayment, error) {
 	var payment domain.DebtPayment
-	err := row.Scan(&payment.ID, &payment.DebtID, &payment.CreatedBy, &payment.Amount, &payment.PaidAt, &payment.Comment, &payment.CreatedAt)
+	err := row.Scan(&payment.ID, &payment.DebtID, &payment.CreatedBy, &payment.Amount, &payment.Confirmed, &payment.PaidAt, &payment.Comment, &payment.CreatedAt)
 	return payment, err
 }
 
 func (p *Store) CreateDebt(ctx context.Context, in domain.CreateDebt) (domain.Debt, error) {
 	creditor, debtor := domain.DebtParties(in.UserID, in.Direction)
 	var id int64
-	err := p.pool.QueryRow(ctx, `INSERT INTO debts (created_by,creditor_id,debtor_id,counterparty,amount,lent_at,due_at,comment)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, in.UserID, creditor, debtor, in.Counterparty, in.Amount, in.LentAt, in.DueAt, in.Comment).Scan(&id)
+	err := p.pool.QueryRow(ctx, `INSERT INTO debts (created_by,creditor_id,debtor_id,counterparty,currency,amount,lent_at,due_at,comment)
+		VALUES ($1,$2,$3,$4,COALESCE(NULLIF($5,''),'RUB'),$6,$7,$8,$9) RETURNING id`, in.UserID, creditor, debtor, in.Counterparty, in.Currency, in.Amount, in.LentAt, in.DueAt, in.Comment).Scan(&id)
 	if err != nil {
 		return domain.Debt{}, err
 	}
@@ -47,9 +53,21 @@ func (p *Store) CreateDebt(ctx context.Context, in domain.CreateDebt) (domain.De
 }
 
 func (p *Store) GetDebt(ctx context.Context, id, userID int64) (domain.Debt, error) {
-	d, err := scanDebt(p.pool.QueryRow(ctx, debtSelect+` WHERE d.id=$1 AND (d.creditor_id=$2 OR d.debtor_id=$2)`, id, userID))
+	return p.oneDebt(ctx, domain.ErrDebtNotFound, debtSelect+` WHERE d.id=$1 AND `+debtParty, id, userID)
+}
+
+func (p *Store) ListDebts(ctx context.Context, f domain.DebtFilter) ([]domain.Debt, error) {
+	query := debtSelect + ` WHERE (d.creditor_id=$1 OR d.debtor_id=$1)`
+	if !f.IncludeClosed {
+		query += ` AND d.amount > COALESCE((SELECT sum(amount) FROM debt_payments WHERE debt_id = d.id AND confirmed), 0)`
+	}
+	return p.debts(ctx, query+` ORDER BY d.lent_at, d.id`, f.UserID)
+}
+
+func (p *Store) oneDebt(ctx context.Context, missing error, query string, args ...any) (domain.Debt, error) {
+	d, err := scanDebt(p.pool.QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Debt{}, domain.ErrDebtNotFound
+		return domain.Debt{}, missing
 	}
 	if err != nil {
 		return domain.Debt{}, err
@@ -61,12 +79,8 @@ func (p *Store) GetDebt(ctx context.Context, id, userID int64) (domain.Debt, err
 	return debts[0], nil
 }
 
-func (p *Store) ListDebts(ctx context.Context, f domain.DebtFilter) ([]domain.Debt, error) {
-	query := debtSelect + ` WHERE (d.creditor_id=$1 OR d.debtor_id=$1)`
-	if !f.IncludeClosed {
-		query += ` AND d.amount > COALESCE(p.repaid, 0)`
-	}
-	rows, err := p.pool.Query(ctx, query+` ORDER BY d.lent_at, d.id`, f.UserID)
+func (p *Store) debts(ctx context.Context, query string, args ...any) ([]domain.Debt, error) {
+	rows, err := p.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +113,7 @@ func (p *Store) attachPayments(ctx context.Context, debts []domain.Debt) error {
 		index[d.ID] = i
 		debts[i].Payments = []domain.DebtPayment{}
 	}
-	rows, err := p.pool.Query(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments WHERE debt_id = ANY($1) ORDER BY paid_at, id`, ids)
+	rows, err := p.pool.Query(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments dp WHERE dp.debt_id = ANY($1) ORDER BY dp.paid_at, dp.id`, ids)
 	if err != nil {
 		return err
 	}
@@ -126,6 +140,9 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	}
 	if in.Amount != nil {
 		add("amount", *in.Amount)
+	}
+	if in.Currency != "" {
+		add("currency", in.Currency)
 	}
 	if in.LentAt != nil {
 		add("lent_at", *in.LentAt)
@@ -166,21 +183,126 @@ func (p *Store) DeleteDebt(ctx context.Context, id, userID int64) (domain.Debt, 
 }
 
 func (p *Store) AddDebtPayment(ctx context.Context, in domain.CreateDebtPayment) (domain.DebtPayment, error) {
-	payment, err := scanDebtPayment(p.pool.QueryRow(ctx, `INSERT INTO debt_payments (debt_id,created_by,amount,paid_at,comment)
-		SELECT id, $2, $3, $4, $5 FROM debts WHERE id=$1 AND (creditor_id=$2 OR debtor_id=$2)
-		RETURNING `+debtPaymentColumns, in.DebtID, in.UserID, in.Amount, in.PaidAt, in.Comment))
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.DebtPayment{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var amount, paid domain.Money
+	err = tx.QueryRow(ctx, `SELECT d.amount FROM debts d WHERE d.id=$1 AND `+debtParty+` FOR UPDATE`, in.DebtID, in.UserID).Scan(&amount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DebtPayment{}, domain.ErrDebtNotFound
+	}
+	if err != nil {
+		return domain.DebtPayment{}, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0)::bigint FROM debt_payments WHERE debt_id=$1`, in.DebtID).Scan(&paid); err != nil {
+		return domain.DebtPayment{}, err
+	}
+	if paid+in.Amount > amount {
+		return domain.DebtPayment{}, domain.ErrDebtOverpaid
+	}
+	payment, err := scanDebtPayment(tx.QueryRow(ctx, `INSERT INTO debt_payments AS dp (debt_id,created_by,amount,confirmed,paid_at,comment)
+		VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+debtPaymentColumns, in.DebtID, in.UserID, in.Amount, in.Confirmed, in.PaidAt, in.Comment))
+	if err != nil {
+		return domain.DebtPayment{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.DebtPayment{}, err
+	}
+	return payment, nil
+}
+
+func (p *Store) GetDebtPayment(ctx context.Context, id, userID int64) (domain.DebtPayment, error) {
+	payment, err := scanDebtPayment(p.pool.QueryRow(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments dp
+		JOIN debts d ON d.id=dp.debt_id WHERE dp.id=$1 AND `+debtParty, id, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.DebtPayment{}, domain.ErrPaymentNotFound
+	}
+	return payment, err
+}
+
+func (p *Store) ConfirmDebtPayment(ctx context.Context, id, userID int64) (domain.DebtPayment, error) {
+	payment, err := scanDebtPayment(p.pool.QueryRow(ctx, `UPDATE debt_payments dp SET confirmed=true FROM debts d
+		WHERE dp.id=$1 AND d.id=dp.debt_id AND `+debtParty+` RETURNING `+debtPaymentColumns, id, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.DebtPayment{}, domain.ErrPaymentNotFound
 	}
 	return payment, err
 }
 
 func (p *Store) DeleteDebtPayment(ctx context.Context, id, userID int64) (domain.DebtPayment, error) {
 	payment, err := scanDebtPayment(p.pool.QueryRow(ctx, `DELETE FROM debt_payments dp USING debts d
-		WHERE dp.id=$1 AND d.id=dp.debt_id AND (d.creditor_id=$2 OR d.debtor_id=$2)
-		RETURNING dp.id, dp.debt_id, dp.created_by, dp.amount, dp.paid_at, dp.comment, dp.created_at`, id, userID))
+		WHERE dp.id=$1 AND d.id=dp.debt_id AND `+debtParty+` RETURNING `+debtPaymentColumns, id, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DebtPayment{}, domain.ErrPaymentNotFound
 	}
 	return payment, err
+}
+
+func (p *Store) SetDebtInvite(ctx context.Context, id, creatorID int64, invite domain.DebtInvite) (domain.Debt, error) {
+	var expires *time.Time
+	if invite.Hash != "" {
+		expires = &invite.ExpiresAt
+	}
+	var updated int64
+	err := p.pool.QueryRow(ctx, `UPDATE debts SET invitee_id=$3,
+		status=CASE WHEN $3::bigint IS NULL THEN 'personal' ELSE 'pending' END,
+		invite_hash=NULLIF($4, ''), invite_expires_at=$5, updated_at=now()
+		WHERE id=$1 AND created_by=$2 AND status <> 'confirmed' RETURNING id`, id, creatorID, invite.InviteeID, invite.Hash, expires).Scan(&updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Debt{}, domain.ErrDebtNotFound
+	}
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	return p.GetDebt(ctx, updated, creatorID)
+}
+
+func (p *Store) FindDebtInvite(ctx context.Context, hash string) (domain.Debt, error) {
+	return p.oneDebt(ctx, domain.ErrInviteNotFound, debtSelect+` WHERE d.invite_hash=$1`, hash)
+}
+
+func (p *Store) ListDebtInvites(ctx context.Context, inviteeID int64) ([]domain.Debt, error) {
+	return p.debts(ctx, debtSelect+` WHERE d.invitee_id=$1 AND d.status='pending' ORDER BY d.created_at, d.id`, inviteeID)
+}
+
+func (p *Store) AcceptDebtInvite(ctx context.Context, id, inviteeID int64) (domain.Debt, error) {
+	var accepted int64
+	err := p.pool.QueryRow(ctx, `UPDATE debts SET creditor_id=COALESCE(creditor_id, $2), debtor_id=COALESCE(debtor_id, $2),
+		status='confirmed', invitee_id=NULL, invite_hash=NULL, invite_expires_at=NULL, updated_at=now()
+		WHERE id=$1 AND invitee_id=$2 AND status='pending' RETURNING id`, id, inviteeID).Scan(&accepted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	return p.GetDebt(ctx, accepted, inviteeID)
+}
+
+func (p *Store) RejectDebtInvite(ctx context.Context, id, inviteeID int64) (domain.Debt, error) {
+	var creator int64
+	err := p.pool.QueryRow(ctx, `UPDATE debts SET status='personal', invitee_id=NULL, invite_hash=NULL, invite_expires_at=NULL, updated_at=now()
+		WHERE id=$1 AND invitee_id=$2 AND status='pending' RETURNING created_by`, id, inviteeID).Scan(&creator)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	return p.GetDebt(ctx, id, creator)
+}
+
+func (p *Store) AddDebtInviteEvent(ctx context.Context, creatorID, inviteeID int64, event domain.InviteEvent) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO debt_invite_events (creator_id, invitee_id, event) VALUES ($1,$2,$3)`, creatorID, inviteeID, event)
+	return err
+}
+
+func (p *Store) CountDebtInviteEvents(ctx context.Context, f domain.InviteEventFilter) (int, error) {
+	var count int
+	err := p.pool.QueryRow(ctx, `SELECT count(*) FROM debt_invite_events
+		WHERE creator_id=$1 AND event=$2 AND created_at >= $3 AND ($4::bigint IS NULL OR invitee_id=$4)`,
+		f.CreatorID, f.Event, f.Since, f.InviteeID).Scan(&count)
+	return count, err
 }

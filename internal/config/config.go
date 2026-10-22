@@ -10,7 +10,6 @@ import (
 
 type Config struct {
 	TelegramToken      string
-	AllowedIDs         map[int64]struct{}
 	AdminIDs           map[int64]struct{}
 	PanelURL           string
 	LLMBaseURL         string
@@ -42,10 +41,6 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("не удалось загрузить часовой пояс TZ: %w", err)
 	}
-	allowed, err := parseIDs(os.Getenv("ALLOWED_TELEGRAM_IDS"))
-	if err != nil {
-		return Config{}, err
-	}
 	admins, err := parseIDs(os.Getenv("ADMIN_TELEGRAM_IDS"))
 	if err != nil {
 		return Config{}, fmt.Errorf("ADMIN_TELEGRAM_IDS: %w", err)
@@ -59,7 +54,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("PRICE_TTL должен быть положительной длительностью")
 	}
 	return Config{
-		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), AllowedIDs: allowed, AdminIDs: admins,
+		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), AdminIDs: admins,
 		PanelURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("PANEL_URL")), "/"),
 		LLMBaseURL: strings.TrimRight(value("LLM_BASE_URL", "https://api.openai.com/v1"), "/"),
 		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
@@ -110,7 +105,7 @@ func parseIDs(raw string) (map[int64]struct{}, error) {
 	for _, part := range strings.Split(raw, ",") {
 		id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
 		if err != nil || id <= 0 {
-			return nil, fmt.Errorf("ALLOWED_TELEGRAM_IDS содержит некорректный ID %q", part)
+			return nil, fmt.Errorf("некорректный ID %q", part)
 		}
 		ids[id] = struct{}{}
 	}
