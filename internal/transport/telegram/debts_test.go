@@ -80,6 +80,7 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 		"⚠️ нет курса",
 		textDebtsLegend,
 		textDebtsLinkHint,
+		textDebtsHint + "\n\n" + textDebtsLegend,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)

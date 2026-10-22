@@ -462,7 +462,7 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 	}
 	lines = append(lines, "", textDebtsHint)
 	if marked {
-		lines = append(lines, textDebtsLegend)
+		lines = append(lines, "", textDebtsLegend)
 	}
 	if linkable {
 		lines = append(lines, textDebtsLinkHint)
