@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
-	"github.com/go-telegram/bot/models"
 )
 
 const (
@@ -21,6 +20,7 @@ const (
 	buttonRecent   = "🕒 История"
 	buttonPanel    = "🌐 Веб-панель"
 	buttonDebts    = "🤝 Долги"
+	buttonHelp     = "❔ Помощь"
 )
 
 var legacyButtons = map[string]menuAction{
@@ -33,18 +33,6 @@ var legacyButtons = map[string]menuAction{
 	"🕒 Последние":      actionRecent,
 	"🧾 Последние":      actionRecent,
 	"🔐 Веб-панель":     actionPanel,
-}
-
-var BotCommands = []models.BotCommand{
-	{Command: "recent", Description: "История операций"},
-	{Command: "budget", Description: "Бюджет за текущий месяц"},
-	{Command: "capital", Description: "Сколько всего денег на сегодня"},
-	{Command: "deposits", Description: "Вклады и начисленные проценты"},
-	{Command: "stocks", Description: "Акции по текущим ценам"},
-	{Command: "crypto", Description: "Крипта по текущим ценам"},
-	{Command: "debts", Description: "Кто кому сколько должен"},
-	{Command: "panel", Description: "Открыть веб-панель"},
-	{Command: "help", Description: "Шпаргалка: что и как писать"},
 }
 
 //go:embed greeting.html

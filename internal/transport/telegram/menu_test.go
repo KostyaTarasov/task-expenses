@@ -39,6 +39,7 @@ func TestActionFor(t *testing.T) {
 		"🏦 Вклады":           actionDeposits,
 		"🔐 Веб-панель":       actionPanel,
 		"/start":             actionStart,
+		buttonHelp:           actionStart,
 		"/budget@family_bot": actionBudget,
 		"/panel":             actionPanel,
 		"🤝 Долги":            actionDebts,
@@ -123,7 +124,7 @@ func TestMenuButtonIsAnsweredWithoutAI(t *testing.T) {
 	for i, text := range texts {
 		if text == greeting {
 			sent++
-			if !strings.Contains(markups[i], buttonBudget) || !strings.Contains(markups[i], `"is_persistent":true`) {
+			if !strings.Contains(markups[i], buttonBudget) || !strings.Contains(markups[i], buttonHelp) || !strings.Contains(markups[i], `"is_persistent":true`) {
 				t.Fatalf("greeting without menu keyboard: %q", markups[i])
 			}
 		}

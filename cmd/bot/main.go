@@ -60,8 +60,10 @@ func main() {
 	} else {
 		handler.WithBotUsername(me.Username)
 	}
-	if _, err := b.SetMyCommands(ctx, &bot.SetMyCommandsParams{Commands: telegramadapter.BotCommands}); err != nil {
-		logger.Warn("не удалось обновить меню команд бота", "error", err)
+	if deleted, err := b.DeleteMyCommands(ctx, &bot.DeleteMyCommandsParams{}); err != nil {
+		logger.Warn("не удалось убрать список команд бота", "error", err)
+	} else if !deleted {
+		logger.Warn("Telegram не подтвердил удаление списка команд бота")
 	}
 	go remindDebts(ctx, debts, logger)
 	logger.Info("Бот запущен")

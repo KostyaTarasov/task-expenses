@@ -478,7 +478,7 @@ func (a *API) error(w http.ResponseWriter, err error) {
 	} else if errors.Is(err, domain.ErrUnauthorized) {
 		status = http.StatusUnauthorized
 		code = "unauthorized"
-		message = "Войдите через бота: отправьте ему /panel"
+		message = "Войдите через бота: нажмите «🌐 Веб-панель»."
 	} else if errors.Is(err, domain.ErrForbidden) {
 		status = http.StatusForbidden
 		code = "forbidden"
