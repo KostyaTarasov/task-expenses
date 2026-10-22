@@ -46,6 +46,7 @@ func main() {
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient)
 	debts := debt.New(repo, cfg.Location).WithRates(quoteClient)
+	investments.WithDebts(debts)
 	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithLogger(logger)
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
@@ -62,6 +63,32 @@ func main() {
 	if _, err := b.SetMyCommands(ctx, &bot.SetMyCommandsParams{Commands: telegramadapter.BotCommands}); err != nil {
 		logger.Warn("не удалось обновить меню команд бота", "error", err)
 	}
+	go remindDebts(ctx, debts, logger)
 	logger.Info("Бот запущен")
 	b.Start(ctx)
+}
+
+func remindDebts(ctx context.Context, debts *debt.Service, logger *slog.Logger) {
+	const firstRetry, maxRetry = 10 * time.Minute, time.Hour
+	retry := firstRetry
+	for {
+		sent, err := debts.SendReminders(ctx)
+		wait := time.Until(debts.NextReminder())
+		if err != nil {
+			logger.Error("не удалось разослать напоминания о долгах, повторю позже", "error", err, "retry_in", retry.String())
+			wait, retry = retry, min(retry*2, maxRetry)
+		} else {
+			retry = firstRetry
+			if sent > 0 {
+				logger.Info("разосланы напоминания о долгах", "users", sent)
+			}
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
 }

@@ -550,3 +550,32 @@ func (f *fixedRates) Rate(_ context.Context, currency string, date time.Time) (d
 	f.dates = append(f.dates, currency+" "+date.Format("2006-01-02"))
 	return 10327070000, nil
 }
+
+type stubDebts struct {
+	starts  map[int64]time.Time
+	balance domain.DebtBalance
+}
+
+func (d *stubDebts) Balance(_ context.Context, userID int64, start time.Time) (domain.DebtBalance, error) {
+	d.starts[userID] = start
+	return d.balance, nil
+}
+
+func TestNetWorthCountsDebts(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 1000000, StartedAt: domain.Date{Time: start}}}
+	debts := &stubDebts{starts: map[int64]time.Time{}, balance: domain.DebtBalance{OwedToMe: 300000, IOwe: 200000, CashShift: -100000}}
+	s.WithDebts(debts)
+	user := int64(1)
+	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{IncomeAmount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !debts.starts[1].Equal(start) {
+		t.Fatalf("balance asked from %v", debts.starts[1])
+	}
+	if worth.FreeCash != 1000000+500000-100000 || worth.DebtsOwedToMe != 300000 || worth.DebtsIOwe != 200000 || worth.Total != worth.FreeCash+300000-200000 {
+		t.Fatalf("worth = %+v", worth)
+	}
+}

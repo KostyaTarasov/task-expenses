@@ -21,6 +21,7 @@ type Repository struct {
 	inviteHashes  map[int64]string
 	names         map[int64]string
 	inviteEvents  []inviteEvent
+	reminded      map[string]map[int64]bool
 }
 
 type inviteEvent struct {
@@ -37,6 +38,7 @@ func New() *Repository {
 		payments:     make(map[int64]domain.DebtPayment),
 		inviteHashes: make(map[int64]string),
 		names:        make(map[int64]string),
+		reminded:     make(map[string]map[int64]bool),
 	}
 }
 

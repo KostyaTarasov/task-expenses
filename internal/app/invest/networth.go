@@ -66,8 +66,22 @@ func (s *Service) NetWorth(ctx context.Context, userID *int64, summary domain.Su
 			worth.DepositPaidOut += paidRUB
 		}
 	}
-	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositPaidOut
-	worth.Total = worth.FreeCash + worth.AssetsValue + worth.DepositsValue
+	if s.debts != nil {
+		for _, opening := range openings {
+			balance, err := s.debts.Balance(ctx, opening.UserID, opening.StartedAt.Time)
+			if err != nil {
+				return domain.NetWorth{}, err
+			}
+			worth.DebtsCashShift += balance.CashShift
+			worth.DebtsOwedToMe += balance.OwedToMe
+			worth.DebtsIOwe += balance.IOwe
+			if balance.Warning != "" {
+				worth.Warning = balance.Warning
+			}
+		}
+	}
+	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositPaidOut + worth.DebtsCashShift
+	worth.Total = worth.FreeCash + worth.AssetsValue + worth.DepositsValue + worth.DebtsOwedToMe - worth.DebtsIOwe
 	return worth, nil
 }
 

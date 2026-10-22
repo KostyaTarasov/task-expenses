@@ -133,9 +133,17 @@ export function Overview({ users, today }: Props) {
                 <tr><td>Вложено в крипту и акции (в рублях на день покупки)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
                 <tr><td>Вложено во вклады</td><td>− {formatMoney(worth.invested_in_deposits)}</td></tr>
                 <tr><td>Выплачено процентов по вкладам</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>
+                {worth.debts_cash_shift !== 0 && (
+                  <tr>
+                    <td>Отдано и получено в долг с начала учёта</td>
+                    <td>{worth.debts_cash_shift > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.debts_cash_shift))}</td>
+                  </tr>
+                )}
                 <tr className="sum"><td>Свободные деньги</td><td>{formatMoney(worth.free_cash)}</td></tr>
                 <tr><td>Крипта и акции по текущим ценам</td><td>+ {formatMoney(worth.assets_value)}</td></tr>
                 <tr><td>Вклады вместе с начисленными процентами</td><td>+ {formatMoney(worth.deposits_value)}</td></tr>
+                {worth.debts_owed_to_me !== 0 && <tr><td>Мне должны</td><td>+ {formatMoney(worth.debts_owed_to_me)}</td></tr>}
+                {worth.debts_i_owe !== 0 && <tr><td>Мои долги</td><td>− {formatMoney(worth.debts_i_owe)}</td></tr>}
                 <tr className="sum"><td>Всего денег</td><td>{formatMoney(worth.total)}</td></tr>
               </tbody>
             </table>

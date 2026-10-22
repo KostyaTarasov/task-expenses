@@ -13,7 +13,7 @@ import (
 
 const debtSelect = `SELECT d.id, d.created_by, COALESCE(u.name, ''), COALESCE(pu.name, ''), COALESCE(iu.name, ''),
 	d.creditor_id, d.debtor_id, d.invitee_id, d.invite_expires_at,
-	d.status, d.counterparty, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at
+	d.status, d.counterparty, d.partner_label, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at
 	FROM debts d LEFT JOIN users u ON u.telegram_id = d.created_by
 	LEFT JOIN users pu ON pu.telegram_id = CASE WHEN d.creditor_id = d.created_by THEN d.debtor_id ELSE d.creditor_id END
 	LEFT JOIN users iu ON iu.telegram_id = d.invitee_id`
@@ -26,7 +26,7 @@ func scanDebt(row pgx.Row) (domain.Debt, error) {
 	var d domain.Debt
 	var due *time.Time
 	if err := row.Scan(&d.ID, &d.CreatedBy, &d.CreatorName, &d.PartnerName, &d.InviteeName, &d.CreditorID, &d.DebtorID, &d.InviteeID, &d.InviteUntil,
-		&d.Status, &d.Counterparty, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		&d.Status, &d.Counterparty, &d.PartnerLabel, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt); err != nil {
 		return domain.Debt{}, err
 	}
 	if due != nil {
@@ -137,6 +137,9 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	}
 	if in.Counterparty != nil {
 		add("counterparty", *in.Counterparty)
+	}
+	if in.PartnerLabel != nil {
+		add("partner_label", *in.PartnerLabel)
 	}
 	if in.Amount != nil {
 		add("amount", *in.Amount)
@@ -305,4 +308,32 @@ func (p *Store) CountDebtInviteEvents(ctx context.Context, f domain.InviteEventF
 		WHERE creator_id=$1 AND event=$2 AND created_at >= $3 AND ($4::bigint IS NULL OR invitee_id=$4)`,
 		f.CreatorID, f.Event, f.Since, f.InviteeID).Scan(&count)
 	return count, err
+}
+
+func (p *Store) DueDebts(ctx context.Context, today time.Time) ([]domain.Debt, error) {
+	return p.debts(ctx, debtSelect+` WHERE d.due_at <= $1
+		AND d.amount > COALESCE((SELECT sum(amount) FROM debt_payments WHERE debt_id = d.id AND confirmed), 0)
+		ORDER BY d.due_at, d.id`, today)
+}
+
+func (p *Store) RemindedUsers(ctx context.Context, day time.Time) ([]int64, error) {
+	rows, err := p.pool.Query(ctx, `SELECT user_id FROM debt_reminders WHERE day=$1`, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := []int64{}
+	for rows.Next() {
+		var user int64
+		if err := rows.Scan(&user); err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+	return users, rows.Err()
+}
+
+func (p *Store) MarkUserReminded(ctx context.Context, userID int64, day time.Time) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO debt_reminders (user_id, day) VALUES ($1,$2) ON CONFLICT DO NOTHING`, userID, day)
+	return err
 }

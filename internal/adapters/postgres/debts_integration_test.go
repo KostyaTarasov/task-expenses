@@ -175,6 +175,11 @@ func TestPostgresDebtInviteAndPaymentConfirmation(t *testing.T) {
 	if _, err := p.SetDebtInvite(ctx, d.ID, lender, domain.DebtInvite{}); !errors.Is(err, domain.ErrDebtNotFound) {
 		t.Fatalf("confirmed debt reset: %v", err)
 	}
+	label := "Костя"
+	labelled, err := p.UpdateDebt(ctx, d.ID, borrower, domain.UpdateDebt{PartnerLabel: &label})
+	if err != nil || labelled.PartnerLabel != "Костя" || labelled.Counterparty != "Вася" || labelled.ViewedBy(borrower).Counterparty != "Костя" {
+		t.Fatalf("labelled = %+v, err = %v", labelled, err)
+	}
 	proposed, err := p.AddDebtPayment(ctx, domain.CreateDebtPayment{UserID: borrower, DebtID: d.ID, Amount: 20000, PaidAt: lent})
 	if err != nil || proposed.Confirmed {
 		t.Fatalf("proposed = %+v, err = %v", proposed, err)
@@ -293,5 +298,83 @@ func TestPostgresDebtInviteEvents(t *testing.T) {
 	}
 	if n := count(domain.InviteEventFilter{CreatorID: creator, Event: domain.InviteSent, Since: time.Now().Add(time.Minute)}); n != 0 {
 		t.Fatalf("future window = %d", n)
+	}
+}
+
+func TestPostgresDueDebts(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, user, "reminder"); err != nil {
+		t.Fatal(err)
+	}
+	today := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
+	yesterday, tomorrow := today.AddDate(0, 0, -1), today.AddDate(0, 0, 1)
+	create := func(due time.Time) int64 {
+		t.Helper()
+		d, err := p.CreateDebt(ctx, domain.CreateDebt{UserID: user, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 1000, LentAt: today.AddDate(0, -1, 0), DueAt: &due})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.ID
+	}
+	late, soon, repaid := create(yesterday), create(tomorrow), create(yesterday)
+	if _, err := p.AddDebtPayment(ctx, domain.CreateDebtPayment{UserID: user, DebtID: repaid, Amount: 1000, PaidAt: today, Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	mine := func(day time.Time) []int64 {
+		t.Helper()
+		due, err := p.DueDebts(ctx, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, d := range due {
+			if d.CreatedBy == user {
+				ids = append(ids, d.ID)
+			}
+		}
+		return ids
+	}
+	if got := mine(today); len(got) != 1 || got[0] != late {
+		t.Fatalf("due today = %v, want [%d]", got, late)
+	}
+	if got := mine(tomorrow); len(got) != 2 || got[0] != late || got[1] != soon {
+		t.Fatalf("due tomorrow = %v, want [%d %d]", got, late, soon)
+	}
+	reminded := func() bool {
+		t.Helper()
+		users, err := p.RemindedUsers(ctx, today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range users {
+			if id == user {
+				return true
+			}
+		}
+		return false
+	}
+	if reminded() {
+		t.Fatal("reminded before marking")
+	}
+	for range 2 {
+		if err := p.MarkUserReminded(ctx, user, today); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reminded() {
+		t.Fatal("mark was not stored")
+	}
+	if users, err := p.RemindedUsers(ctx, tomorrow); err != nil || len(users) != 0 {
+		t.Fatalf("tomorrow reminded = %v, err = %v", users, err)
 	}
 }

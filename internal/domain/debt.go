@@ -10,6 +10,7 @@ var (
 	ErrPaymentNotFound = errors.New("возврат долга не найден")
 	ErrInviteNotFound  = errors.New("приглашение не найдено или уже неактуально")
 	ErrDebtOverpaid    = errors.New("возврат больше остатка долга")
+	ErrUnreachable     = errors.New("пользователь недоступен в Telegram")
 )
 
 type DebtDirection string
@@ -41,6 +42,7 @@ type Debt struct {
 	CreatedBy    int64         `json:"-"`
 	CreatorName  string        `json:"-"`
 	PartnerName  string        `json:"-"`
+	PartnerLabel string        `json:"-"`
 	InviteeName  string        `json:"-"`
 	CreditorID   *int64        `json:"-"`
 	DebtorID     *int64        `json:"-"`
@@ -76,6 +78,8 @@ func (d Debt) ViewedBy(userID int64) Debt {
 		if d.Status == DebtConfirmed {
 			d.Account = d.PartnerName
 		}
+	} else if d.PartnerLabel != "" {
+		d.Counterparty, d.Account = d.PartnerLabel, d.CreatorName
 	} else if d.CreatorName != "" {
 		d.Counterparty = d.CreatorName
 	}
@@ -135,6 +139,7 @@ type CreateDebt struct {
 
 type UpdateDebt struct {
 	Counterparty *string
+	PartnerLabel *string
 	Amount       *Money
 	Currency     string
 	LentAt       *time.Time
@@ -186,6 +191,13 @@ type DebtList struct {
 	Warning  string `json:"warning,omitempty"`
 }
 
+type DebtBalance struct {
+	OwedToMe  Money
+	IOwe      Money
+	CashShift Money
+	Warning   string
+}
+
 type DebtEventKind string
 
 const (
@@ -199,6 +211,8 @@ const (
 	PaymentConfirmed DebtEventKind = "payment_confirmed"
 	PaymentRejected  DebtEventKind = "payment_rejected"
 	PaymentRemoved   DebtEventKind = "payment_removed"
+	DebtDue          DebtEventKind = "due"
+	DebtOverdue      DebtEventKind = "overdue"
 )
 
 type DebtEvent struct {

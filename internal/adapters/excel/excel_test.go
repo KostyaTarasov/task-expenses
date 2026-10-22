@@ -118,3 +118,33 @@ func itoa(n int) string {
 	name, _ := excelize.CoordinatesToCellName(1, n)
 	return name[1:]
 }
+
+func TestMonthWorkbookAddsDebtsSheet(t *testing.T) {
+	due := domain.Date{Time: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}
+	rub := domain.Money(1035000)
+	file, err := MonthWorkbook(domain.MonthReport{
+		Month: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+		Days:  31,
+		Debts: []domain.Debt{
+			{Direction: domain.OwedToMe, Status: domain.DebtConfirmed, Counterparty: "Вася", Account: "Петя", Currency: "GEL", Amount: 50000, Repaid: 20000, Remaining: 30000, RemainingRUB: &rub, LentAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}, DueAt: &due},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if sheets := f.GetSheetList(); len(sheets) != 2 || sheets[1] != "Долги" {
+		t.Fatalf("sheets = %v", sheets)
+	}
+	raw := excelize.Options{RawCellValue: true}
+	for ref, want := range map[string]string{"A1": "С кем", "A2": "Вася (Петя)", "B2": "мне должны", "C2": "GEL", "D2": "500.00", "E2": "200.00", "F2": "300.00", "G2": "10350.00", "H2": "2026-10-01", "I2": "2026-11-15", "J2": "подтверждён"} {
+		got, err := f.GetCellValue("Долги", ref, raw)
+		if err != nil || got != want {
+			t.Fatalf("%s = %q, want %q (err %v)", ref, got, want, err)
+		}
+	}
+}

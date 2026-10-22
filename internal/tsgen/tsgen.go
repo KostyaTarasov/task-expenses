@@ -39,6 +39,8 @@ var unions = []union{
 	{"AssetType", typeOf[domain.AssetType](), values([]domain.AssetType{domain.CryptoAsset, domain.StockAsset})},
 	{"AssetCurrency", typeOf[domain.Currency](), values([]domain.Currency{domain.RUB, domain.USD})},
 	{"Payout", typeOf[domain.Payout](), values([]domain.Payout{domain.PayoutDaily, domain.PayoutMonthly, domain.PayoutQuarterly, domain.PayoutYearly, domain.PayoutAtEnd})},
+	{"DebtDirection", typeOf[domain.DebtDirection](), values([]domain.DebtDirection{domain.OwedToMe, domain.IOwe})},
+	{"DebtStatus", typeOf[domain.DebtStatus](), values([]domain.DebtStatus{domain.DebtPersonal, domain.DebtPending, domain.DebtConfirmed})},
 }
 
 var objects = []object{
@@ -56,6 +58,9 @@ var objects = []object{
 	{"Opening", typeOf[domain.Opening]()},
 	{"Budget", typeOf[domain.Budget]()},
 	{"NetWorth", typeOf[domain.NetWorth]()},
+	{"DebtPayment", typeOf[domain.DebtPayment]()},
+	{"Debt", typeOf[httpapi.DebtResponse]()},
+	{"DebtList", typeOf[httpapi.DebtListResponse]()},
 }
 
 func Generate() (string, error) {

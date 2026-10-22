@@ -46,6 +46,12 @@ func formatNetWorth(w domain.NetWorth) string {
 		lines = append(lines, textWorthStocks+money(w.StocksValue, "RUB"))
 	}
 	lines = append(lines, textWorthDeposits+money(w.DepositsValue, "RUB"))
+	if w.DebtsOwedToMe != 0 {
+		lines = append(lines, textWorthOwedToMe+money(w.DebtsOwedToMe, "RUB"))
+	}
+	if w.DebtsIOwe != 0 {
+		lines = append(lines, textWorthIOwe+money(-w.DebtsIOwe, "RUB"))
+	}
 	if w.Warning != "" {
 		lines = append(lines, "", textWarning+w.Warning)
 	}

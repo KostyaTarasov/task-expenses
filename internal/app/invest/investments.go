@@ -43,6 +43,11 @@ type Service struct {
 	fetchMu     sync.Mutex
 	lastAttempt time.Time
 	rates       *budget.RateCache
+	debts       Debts
+}
+
+type Debts interface {
+	Balance(context.Context, int64, time.Time) (domain.DebtBalance, error)
 }
 
 const minRefreshInterval = time.Minute
@@ -55,6 +60,11 @@ func New(repo Repository, quotes Quotes, priceTTL time.Duration, location *time.
 
 func (s *Service) WithRates(rates budget.Rates) *Service {
 	s.rates = budget.NewRateCache(rates, func() time.Time { return s.now() }, s.today)
+	return s
+}
+
+func (s *Service) WithDebts(debts Debts) *Service {
+	s.debts = debts
 	return s
 }
 

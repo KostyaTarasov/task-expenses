@@ -28,10 +28,14 @@ type Repository interface {
 	RejectDebtInvite(context.Context, int64, int64) (domain.Debt, error)
 	AddDebtInviteEvent(context.Context, int64, int64, domain.InviteEvent) error
 	CountDebtInviteEvents(context.Context, domain.InviteEventFilter) (int, error)
+	DueDebts(context.Context, time.Time) ([]domain.Debt, error)
+	RemindedUsers(context.Context, time.Time) ([]int64, error)
+	MarkUserReminded(context.Context, int64, time.Time) error
 }
 
 type Notifier interface {
 	NotifyDebt(context.Context, int64, domain.DebtEvent) error
+	NotifyReminders(context.Context, int64, []domain.DebtEvent) error
 }
 
 type Service struct {
@@ -174,6 +178,9 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 			return domain.Debt{}, err
 		}
 		in.Counterparty = &name
+		if userID != current.CreatedBy {
+			in.Counterparty, in.PartnerLabel = nil, &name
+		}
 	}
 	if in.Amount != nil {
 		if !in.Amount.Valid() {
@@ -192,6 +199,9 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 		}
 		if in.Currency == current.Currency {
 			in.Currency = ""
+		}
+		if in.Currency != "" && len(current.Payments) > 0 {
+			return domain.Debt{}, fmt.Errorf("%w: по долгу уже есть возвраты в %s — валюту поменять нельзя; удалите возвраты или запишите долг заново", domain.ErrValidation, current.Currency)
 		}
 	}
 	lent := budget.DateOnly(current.LentAt.Time, s.location)
@@ -249,9 +259,6 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 }
 
 func checkConfirmedUpdate(current domain.Debt, currentDue *time.Time, userID int64, in domain.UpdateDebt) error {
-	if in.Counterparty != nil && userID != current.CreatedBy {
-		return fmt.Errorf("%w: имя в долге меняет только тот, кто его записал", domain.ErrValidation)
-	}
 	if in.Currency != "" || in.LentAt != nil {
 		return fmt.Errorf("%w: после подтверждения второй стороной валюту и дату долга не меняют", domain.ErrValidation)
 	}
@@ -327,6 +334,11 @@ func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domai
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
 	payment.Currency = current.Currency
+	if current.Status == domain.DebtPending {
+		if _, err := s.repo.SetDebtInvite(ctx, in.DebtID, in.UserID, domain.DebtInvite{}); err != nil {
+			return domain.DebtPayment{}, domain.Debt{}, err
+		}
+	}
 	updated, err := s.repo.GetDebt(ctx, in.DebtID, in.UserID)
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
@@ -415,6 +427,11 @@ func (s *Service) removePayment(ctx context.Context, payment domain.DebtPayment,
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
 	removed.Currency = current.Currency
+	if current.Status == domain.DebtPending {
+		if _, err := s.repo.SetDebtInvite(ctx, removed.DebtID, userID, domain.DebtInvite{}); err != nil {
+			return domain.DebtPayment{}, domain.Debt{}, err
+		}
+	}
 	updated, err := s.repo.GetDebt(ctx, removed.DebtID, userID)
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
@@ -510,4 +527,38 @@ func counterparty(name string) (string, error) {
 		return "", fmt.Errorf("%w: имя должно быть не длиннее %d символов", domain.ErrValidation, maxCounterparty)
 	}
 	return name, nil
+}
+
+func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (domain.DebtBalance, error) {
+	debts, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: userID, IncludeClosed: true})
+	if err != nil {
+		return domain.DebtBalance{}, err
+	}
+	since := start.Format(domain.DateLayout)
+	var balance domain.DebtBalance
+	for _, raw := range debts {
+		d := s.view(ctx, raw, userID)
+		var flow domain.Money
+		if d.LentAt.Format(domain.DateLayout) >= since {
+			flow = d.Amount
+		}
+		for _, payment := range d.Payments {
+			if payment.Confirmed && payment.PaidAt.Format(domain.DateLayout) >= since {
+				flow -= payment.Amount
+			}
+		}
+		flowRUB, ok := s.rubles(ctx, flow, d.Currency)
+		if !ok || d.RemainingRUB == nil {
+			balance.Warning = "Для части долгов нет курса, они не учтены в итоге"
+			continue
+		}
+		if d.Direction == domain.OwedToMe {
+			balance.OwedToMe += *d.RemainingRUB
+			balance.CashShift -= flowRUB
+		} else {
+			balance.IOwe += *d.RemainingRUB
+			balance.CashShift += flowRUB
+		}
+	}
+	return balance, nil
 }

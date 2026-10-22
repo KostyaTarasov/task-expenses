@@ -84,6 +84,9 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 	if in.Counterparty != nil {
 		d.Counterparty = *in.Counterparty
 	}
+	if in.PartnerLabel != nil {
+		d.PartnerLabel = *in.PartnerLabel
+	}
 	if in.Amount != nil {
 		d.Amount = *in.Amount
 	}
@@ -339,4 +342,50 @@ func (r *Repository) CountDebtInviteEvents(_ context.Context, f domain.InviteEve
 		}
 	}
 	return count, nil
+}
+
+func (r *Repository) DueDebts(_ context.Context, today time.Time) ([]domain.Debt, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	day := today.Format(domain.DateLayout)
+	debts := []domain.Debt{}
+	for _, d := range r.debts {
+		if d.DueAt == nil || d.DueAt.Format(domain.DateLayout) > day {
+			continue
+		}
+		d = r.full(d)
+		repaid := domain.Money(0)
+		for _, payment := range d.Payments {
+			if payment.Confirmed {
+				repaid += payment.Amount
+			}
+		}
+		if repaid < d.Amount {
+			debts = append(debts, d)
+		}
+	}
+	sort.Slice(debts, func(i, j int) bool { return debts[i].ID < debts[j].ID })
+	return debts, nil
+}
+
+func (r *Repository) RemindedUsers(_ context.Context, day time.Time) ([]int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	users := []int64{}
+	for user := range r.reminded[day.Format(domain.DateLayout)] {
+		users = append(users, user)
+	}
+	return users, nil
+}
+
+func (r *Repository) MarkUserReminded(_ context.Context, userID int64, day time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := day.Format(domain.DateLayout)
+	if r.reminded[key] == nil {
+		r.reminded[key] = map[int64]bool{}
+	}
+	r.reminded[key][userID] = true
+	return nil
 }

@@ -4,6 +4,8 @@ export type IncomeCategory = 'зарплата и премии' | 'подраб�
 export type AssetType = 'crypto' | 'stock'
 export type AssetCurrency = 'RUB' | 'USD'
 export type Payout = 'daily' | 'monthly' | 'quarterly' | 'yearly' | 'end'
+export type DebtDirection = 'owed_to_me' | 'i_owe'
+export type DebtStatus = 'personal' | 'pending' | 'confirmed'
 export type User = {
   telegram_id: number
   name: string
@@ -131,6 +133,45 @@ export type NetWorth = {
   crypto_value: number
   stocks_value: number
   deposits_value: number
+  debts_cash_shift: number
+  debts_owed_to_me: number
+  debts_i_owe: number
   total: number
+  warning?: string
+}
+export type DebtPayment = {
+  id: number
+  debt_id: number
+  amount: number
+  currency: string
+  confirmed: boolean
+  paid_at: string
+  comment: string
+  created_at: string
+}
+export type Debt = {
+  user_id: number
+  id: number
+  status: DebtStatus
+  direction: DebtDirection
+  counterparty: string
+  account?: string
+  currency: string
+  amount: number
+  repaid: number
+  awaiting_confirmation: number
+  remaining: number
+  remaining_rub?: number | null
+  lent_at: string
+  due_at: string | null
+  comment: string
+  payments: DebtPayment[]
+  created_at: string
+  updated_at: string
+}
+export type DebtList = {
+  items: Debt[]
+  owed_to_me_rub: number
+  i_owe_rub: number
   warning?: string
 }

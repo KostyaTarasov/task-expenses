@@ -2,6 +2,7 @@ import type {
   Viewer,
   Budget,
   Category,
+  DebtList,
   Deposit,
   Expense,
   ExpenseList,
@@ -113,4 +114,10 @@ export const api = {
   removeHolding: (id: number) => request<void>(`/holdings/${id}`, { method: 'DELETE' }),
   deposits: (userID: string) => request<{ items: Deposit[] }>(`/deposits${userID ? `?user_id=${userID}` : ''}`),
   removeDeposit: (id: number) => request<void>(`/deposits/${id}`, { method: 'DELETE' }),
+  debts: (userID: string, closed: boolean) => {
+    const params = new URLSearchParams()
+    if (userID) params.set('user_id', userID)
+    if (closed) params.set('closed', 'true')
+    return request<DebtList>(`/debts?${params.toString()}`)
+  },
 }

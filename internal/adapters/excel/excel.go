@@ -127,6 +127,9 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 	if err := f.SetPanes(sheet, &excelize.Panes{Freeze: true, XSplit: 1, YSplit: 1, TopLeftCell: "B2", ActivePane: "bottomRight"}); err != nil {
 		return nil, err
 	}
+	if err := debtsSheet(f, r.Debts); err != nil {
+		return nil, err
+	}
 	buffer, err := f.WriteToBuffer()
 	if err != nil {
 		return nil, err

@@ -107,6 +107,39 @@ func (s *Service) Claim(ctx context.Context, token string, userID int64) (domain
 	return s.view(ctx, updated, userID), nil
 }
 
+func (s *Service) CancelInvite(ctx context.Context, id, userID int64) (domain.Debt, error) {
+	if _, err := s.inviting(ctx, id, userID); err != nil {
+		return domain.Debt{}, err
+	}
+	cancelled, err := s.repo.SetDebtInvite(ctx, id, userID, domain.DebtInvite{})
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	return s.view(ctx, cancelled, userID), nil
+}
+
+func (s *Service) Duplicates(ctx context.Context, id, userID int64) ([]domain.Debt, error) {
+	shared, err := s.Get(ctx, id, userID)
+	if err != nil {
+		return nil, err
+	}
+	own, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		return nil, err
+	}
+	var similar []domain.Debt
+	for _, d := range own {
+		d = s.view(ctx, d, userID)
+		if d.ID == shared.ID || d.CreatedBy != userID || d.Status != domain.DebtPersonal {
+			continue
+		}
+		if d.Direction == shared.Direction && d.Currency == shared.Currency && (d.Amount == shared.Amount || d.Remaining == shared.Remaining) {
+			similar = append(similar, d)
+		}
+	}
+	return similar, nil
+}
+
 func (s *Service) Accept(ctx context.Context, id, userID int64) (domain.Debt, error) {
 	if id <= 0 || userID <= 0 {
 		return domain.Debt{}, domain.ErrInviteNotFound

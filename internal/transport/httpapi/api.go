@@ -15,6 +15,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -22,14 +23,15 @@ import (
 type API struct {
 	service     *budget.Service
 	investments *invest.Service
+	debts       *debt.Service
 	auth        *auth.Service
 	logger      *slog.Logger
 	requestID   atomic.Uint64
 }
 
 // New собирает HTTP API; investments может быть nil, тогда маршруты инвестиций не регистрируются.
-func New(s *budget.Service, investments *invest.Service, logger *slog.Logger, auth *auth.Service) http.Handler {
-	a := &API{service: s, investments: investments, logger: logger, auth: auth}
+func New(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service) http.Handler {
+	a := &API{service: s, investments: investments, debts: debts, logger: logger, auth: auth}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /api/meta", a.meta)
@@ -60,6 +62,9 @@ func New(s *budget.Service, investments *invest.Service, logger *slog.Logger, au
 		mux.HandleFunc("DELETE /api/holdings/{id}", a.deleteHolding)
 		mux.HandleFunc("GET /api/deposits", a.deposits)
 		mux.HandleFunc("DELETE /api/deposits/{id}", a.deleteDeposit)
+	}
+	if debts != nil {
+		mux.HandleFunc("GET /api/debts", a.listDebts)
 	}
 	return a.middleware(mux)
 }

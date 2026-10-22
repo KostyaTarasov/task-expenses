@@ -9,5 +9,6 @@ type MonthReport struct {
 	Incomes         map[IncomeCategory]map[int]Money
 	Invested        map[int]Money
 	DepositInterest map[int]Money
+	Debts           []Debt
 	Warning         string
 }

@@ -20,6 +20,14 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
+	if a.debts != nil {
+		debts, err := a.debts.List(r.Context(), domain.DebtFilter{UserID: viewer.UserID})
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		data.Debts = debts.Items
+	}
 	file, err := excel.MonthWorkbook(data)
 	if err != nil {
 		a.error(w, err)

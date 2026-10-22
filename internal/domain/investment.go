@@ -284,6 +284,9 @@ type NetWorth struct {
 	CryptoValue        Money  `json:"crypto_value"`
 	StocksValue        Money  `json:"stocks_value"`
 	DepositsValue      Money  `json:"deposits_value"`
+	DebtsCashShift     Money  `json:"debts_cash_shift"`
+	DebtsOwedToMe      Money  `json:"debts_owed_to_me"`
+	DebtsIOwe          Money  `json:"debts_i_owe"`
 	Total              Money  `json:"total"`
 	Warning            string `json:"warning,omitempty"`
 }

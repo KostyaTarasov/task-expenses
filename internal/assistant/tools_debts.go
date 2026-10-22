@@ -46,9 +46,9 @@ var repayDebtTool = tool{
 var updateDebtTool = tool{
 	spec: function("update_debt", "Изменить долг текущего пользователя: с кем, сумму, дату, срок возврата, комментарий", objectSchema(map[string]jsonSchema{
 		"id":           {Type: "integer"},
-		"counterparty": {Type: "string", Description: "Имя в именительном падеже"},
+		"counterparty": {Type: "string", Description: "Как пользователь называет второго человека, в именительном падеже; меняет только его собственное название"},
 		"amount":       {Type: "number", Description: "Полная сумма долга в валюте долга или в currency"},
-		"currency":     {Type: "string", Description: "Новый код валюты долга, если пользователь её поменял"},
+		"currency":     {Type: "string", Description: "Исправить ошибочно указанную валюту: суммы не пересчитываются; нельзя, если уже были возвраты"},
 		"lent_at":      {Type: "string", Description: "YYYY-MM-DD"},
 		"due_at":       {Type: "string", Description: "YYYY-MM-DD"},
 		"comment":      {Type: "string"},

@@ -1,0 +1,58 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type DebtResponse struct {
+	UserID int64 `json:"user_id"`
+	domain.Debt
+}
+
+type DebtListResponse struct {
+	Items    []DebtResponse `json:"items"`
+	OwedToMe domain.Money   `json:"owed_to_me_rub"`
+	IOwe     domain.Money   `json:"i_owe_rub"`
+	Warning  string         `json:"warning,omitempty"`
+}
+
+func (a *API) listDebts(w http.ResponseWriter, r *http.Request) {
+	input, err := a.parseListParameters(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	var owners []int64
+	if input.UserID != nil {
+		owners = []int64{*input.UserID}
+	} else {
+		users, err := a.service.Users(r.Context())
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		for _, user := range users {
+			owners = append(owners, user.TelegramID)
+		}
+	}
+	result := DebtListResponse{Items: []DebtResponse{}}
+	closed := r.URL.Query().Get("closed") == "true"
+	for _, owner := range owners {
+		list, err := a.debts.List(r.Context(), domain.DebtFilter{UserID: owner, IncludeClosed: closed})
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		for _, d := range list.Items {
+			result.Items = append(result.Items, DebtResponse{UserID: owner, Debt: d})
+		}
+		result.OwedToMe += list.OwedToMe
+		result.IOwe += list.IOwe
+		if list.Warning != "" {
+			result.Warning = list.Warning
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
+}

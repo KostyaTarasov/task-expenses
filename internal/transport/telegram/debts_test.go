@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
@@ -165,6 +167,7 @@ type fakeTelegram struct {
 	mu        sync.Mutex
 	calls     []telegramCall
 	forbidden map[string]bool
+	broken    map[string]bool
 }
 
 func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -178,12 +181,16 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, telegramCall{method: method, form: form})
 	blocked := method == "sendMessage" && f.forbidden[form["chat_id"]]
+	down := method == "sendMessage" && f.broken[form["chat_id"]]
 	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case blocked:
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":403,"description":"Forbidden: bot can't initiate conversation with a user"}`))
+	case down:
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"ok":false,"error_code":500,"description":"Internal Server Error"}`))
 	case method == "answerCallbackQuery":
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 	default:
@@ -232,7 +239,7 @@ type debtBot struct {
 
 func newDebtBot(t *testing.T) *debtBot {
 	t.Helper()
-	fake := &fakeTelegram{forbidden: map[string]bool{}}
+	fake := &fakeTelegram{forbidden: map[string]bool{}, broken: map[string]bool{}}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
@@ -464,4 +471,125 @@ func TestNoCommentWarningWithoutComments(t *testing.T) {
 	if strings.Contains(link.form["text"], "Комментарии") {
 		t.Fatalf("warning without comments: %q", link.form["text"])
 	}
+}
+
+func TestAcceptOffersToDropOwnDuplicate(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	if err := d.store.UpsertUser(ctx, 2, "Вася"); err != nil {
+		t.Fatal(err)
+	}
+	own, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 2, Direction: domain.IOwe, Counterparty: "Костя", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := d.debts.InviteUser(ctx, shared.ID, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.press(2, callback(cbDebtAccept, shared.ID, false))
+	d.fake.find(t, "sendMessage", "2", "Похоже, этот долг у вас уже был записан отдельно: «Костя — 5 000 ₽»")
+	d.fake.find(t, "sendMessage", "2", callback(cbDebtDrop, own.ID, false))
+
+	d.fake.reset()
+	d.press(2, callback(cbDebtDrop, own.ID, false))
+	d.fake.find(t, "editMessageText", "2", textDuplicateDropped)
+	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 2})
+	if err != nil || len(list.Items) != 1 || list.Items[0].ID != shared.ID {
+		t.Fatalf("list = %+v, err = %v", list, err)
+	}
+}
+
+func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := d.debts.InviteUser(ctx, created.ID, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.message(1, "/debts", nil)
+	d.fake.find(t, "sendMessage", "1", callback(cbDebtCancel, created.ID, true))
+	d.press(1, callback(cbDebtCancel, created.ID, true))
+	d.fake.find(t, "editMessageText", "1", "• Вася — 5 000 ₽")
+	got, err := d.debts.Get(ctx, created.ID, 1)
+	if err != nil || got.Status != domain.DebtPersonal {
+		t.Fatalf("debt = %+v, err = %v", got, err)
+	}
+}
+
+func TestLongDebtsScreenIsSplit(t *testing.T) {
+	var lines []string
+	for i := range 300 {
+		lines = append(lines, fmt.Sprintf("• Человек номер %d — 1 000 ₽, до 01.01 · комментарий подлиннее", i))
+	}
+	text := strings.Join(lines, "\n")
+	parts := screenParts(text)
+	if len(parts) < 2 || strings.Join(parts, "\n") != text {
+		t.Fatalf("parts = %d", len(parts))
+	}
+	for _, part := range parts {
+		if utf8.RuneCountInString(part) > maxScreenRunes {
+			t.Fatalf("part too long: %d", utf8.RuneCountInString(part))
+		}
+	}
+	if parts := screenParts("коротко"); len(parts) != 1 || parts[0] != "коротко" {
+		t.Fatalf("short parts = %q", parts)
+	}
+}
+
+func TestDeletedDebtNoticeIsNeutral(t *testing.T) {
+	text, _ := debtEvent(domain.DebtEvent{Kind: domain.DebtForgiven, Debt: domain.Debt{Counterparty: "Константин", Remaining: 300000, Currency: "RUB"}})
+	if text != "🗑 Долг удалён второй стороной: Константин — 3 000 ₽. Возвращать больше не нужно." {
+		t.Fatalf("text = %q", text)
+	}
+}
+
+func TestFormatNetWorthShowsDebts(t *testing.T) {
+	text := formatNetWorth(domain.NetWorth{Total: 1100000, FreeCash: 1000000, DebtsOwedToMe: 300000, DebtsIOwe: 200000})
+	for _, want := range []string{"Мне должны: 3 000,00 ₽", "Мои долги: −2 000,00 ₽"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+	if strings.Contains(formatNetWorth(domain.NetWorth{Total: 100}), "должны") {
+		t.Fatal("debt lines shown without debts")
+	}
+}
+
+func TestReminderDigest(t *testing.T) {
+	due := domain.Date{Time: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}
+	text := reminderDigest([]domain.DebtEvent{
+		{Kind: domain.DebtDue, Debt: domain.Debt{Direction: domain.OwedToMe, Counterparty: "Вася", Remaining: 500000, Currency: "RUB", DueAt: &due}},
+		{Kind: domain.DebtOverdue, Debt: domain.Debt{Direction: domain.IOwe, Counterparty: "Константин", Remaining: 300000, Currency: "RUB", DueAt: &due}},
+	})
+	want := "⏰ <b>Напоминание о долгах</b>\n• Сегодня срок возврата. Вам должны: Вася — 5 000 ₽.\n• Срок возврата прошёл 15.11.2026. Вы должны: Константин — 3 000 ₽."
+	if text != want {
+		t.Fatalf("text = %q", text)
+	}
+}
+
+func TestNotifierTellsBlockedFromTemporaryFailures(t *testing.T) {
+	d := newDebtBot(t)
+	d.fake.forbidden["7"] = true
+	d.fake.broken["8"] = true
+	notifier := NewNotifier(d.client, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	digest := []domain.DebtEvent{{Kind: domain.DebtDue, Debt: domain.Debt{Counterparty: "Вася", Remaining: 100, Currency: "RUB"}}}
+	if err := notifier.NotifyReminders(context.Background(), 7, digest); !errors.Is(err, domain.ErrUnreachable) {
+		t.Fatalf("blocked err = %v", err)
+	}
+	if err := notifier.NotifyReminders(context.Background(), 8, digest); err == nil || errors.Is(err, domain.ErrUnreachable) {
+		t.Fatalf("temporary err = %v", err)
+	}
+	if err := notifier.NotifyReminders(context.Background(), 9, digest); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.find(t, "sendMessage", "9", "Напоминание о долгах")
 }
