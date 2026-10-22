@@ -3,11 +3,27 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
 const sessionCookie = "budget_session"
+
+func (a *API) telegramBot(w http.ResponseWriter, r *http.Request) {
+	if a.botUsername == "" {
+		a.logger.Warn("не задан TELEGRAM_BOT_USERNAME; невозможно открыть бота из панели")
+		http.Redirect(w, r, "/?login=telegram-unavailable", http.StatusSeeOther)
+		return
+	}
+	link := url.URL{
+		Scheme:   "https",
+		Host:     "t.me",
+		Path:     a.botUsername,
+		RawQuery: url.Values{"start": {"panel"}}.Encode(),
+	}
+	http.Redirect(w, r, link.String(), http.StatusSeeOther)
+}
 
 type viewerKey struct{}
 

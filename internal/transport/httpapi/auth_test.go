@@ -117,7 +117,7 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 		2: {ID: 2, UserID: 2, Amount: 200, Category: domain.Food},
 	}}}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
-	handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth)
+	handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/expenses", nil))
@@ -174,7 +174,7 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 
 func TestLoginTokenWorksOnce(t *testing.T) {
 	auth := auth.New(&memoryTokens{}, nil)
-	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth)
+	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 	token, err := auth.IssueLogin(context.Background(), 5)
 	if err != nil {
 		t.Fatal(err)
@@ -188,10 +188,42 @@ func TestLoginTokenWorksOnce(t *testing.T) {
 	}
 }
 
+func TestTelegramBotLinkStartsPanelLogin(t *testing.T) {
+	handler := New(
+		budget.New(&repo{}, time.UTC),
+		nil,
+		nil,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		auth.New(&memoryTokens{}, nil),
+		"family_expense_diary_bot",
+	)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/telegram", nil))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://t.me/family_expense_diary_bot?start=panel" {
+		t.Fatalf("status %d location %q", w.Code, w.Header().Get("Location"))
+	}
+}
+
+func TestTelegramBotLinkWithoutUsernameReturnsToConfigurationHint(t *testing.T) {
+	handler := New(
+		budget.New(&repo{}, time.UTC),
+		nil,
+		nil,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		auth.New(&memoryTokens{}, nil),
+		"",
+	)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/telegram", nil))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/?login=telegram-unavailable" {
+		t.Fatalf("status %d location %q", w.Code, w.Header().Get("Location"))
+	}
+}
+
 func TestSessionSlidesForwardOncePerDay(t *testing.T) {
 	tokens := &memoryTokens{}
 	auth := auth.New(tokens, nil)
-	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth)
+	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 	cookie := loginAs(t, handler, auth, 3)
 	call := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
@@ -225,7 +257,7 @@ func TestExportDownloadsOnlyOwnMonth(t *testing.T) {
 		1: {ID: 1, UserID: 1, Amount: 10000, Category: domain.Food, SpentAt: domain.Date{Time: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}},
 	}}}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
-	handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth)
+	handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 	get := func(path string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		if cookie != nil {

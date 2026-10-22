@@ -26,16 +26,18 @@ type API struct {
 	debts       *debt.Service
 	auth        *auth.Service
 	logger      *slog.Logger
+	botUsername string
 	requestID   atomic.Uint64
 }
 
 // New собирает HTTP API; investments может быть nil, тогда маршруты инвестиций не регистрируются.
-func New(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service) http.Handler {
-	a := &API{service: s, investments: investments, debts: debts, logger: logger, auth: auth}
+func New(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service, botUsername string) http.Handler {
+	a := &API{service: s, investments: investments, debts: debts, logger: logger, auth: auth, botUsername: botUsername}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /api/meta", a.meta)
 	mux.HandleFunc("GET /api/auth/login", a.login)
+	mux.HandleFunc("GET /api/auth/telegram", a.telegramBot)
 	mux.HandleFunc("GET /api/auth/me", a.me)
 	mux.HandleFunc("POST /api/auth/logout", a.logout)
 	mux.HandleFunc("GET /api/categories", a.categories)
@@ -519,7 +521,7 @@ func (a *API) middleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-ID", id)
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		start := time.Now()
-		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/login" {
+		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/login" && r.URL.Path != "/api/auth/telegram" {
 			viewer, extended, err := a.auth.Session(r.Context(), sessionToken(r))
 			if err == nil && extended {
 				a.setSessionCookie(sw, r, sessionToken(r))

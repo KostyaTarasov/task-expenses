@@ -9,23 +9,24 @@ import (
 )
 
 type Config struct {
-	TelegramToken      string
-	AdminIDs           map[int64]struct{}
-	PanelURL           string
-	LLMBaseURL         string
-	LLMAPIKey          string
-	LLMModel           string
-	LLMFallbackBaseURL string
-	LLMFallbackAPIKey  string
-	LLMFallbackModels  string
-	LLMTimeout         time.Duration
-	Temperature        float64
-	DatabaseURL        string
-	HTTPAddr           string
-	Location           *time.Location
-	Currency           string
-	SeedDemo           bool
-	PriceTTL           time.Duration
+	TelegramToken       string
+	TelegramBotUsername string
+	AdminIDs            map[int64]struct{}
+	PanelURL            string
+	LLMBaseURL          string
+	LLMAPIKey           string
+	LLMModel            string
+	LLMFallbackBaseURL  string
+	LLMFallbackAPIKey   string
+	LLMFallbackModels   string
+	LLMTimeout          time.Duration
+	Temperature         float64
+	DatabaseURL         string
+	HTTPAddr            string
+	Location            *time.Location
+	Currency            string
+	SeedDemo            bool
+	PriceTTL            time.Duration
 }
 
 func Load() (Config, error) {
@@ -45,6 +46,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("ADMIN_TELEGRAM_IDS: %w", err)
 	}
+	botUsername := strings.TrimPrefix(strings.TrimSpace(os.Getenv("TELEGRAM_BOT_USERNAME")), "@")
+	if botUsername != "" && !validTelegramBotUsername(botUsername) {
+		return Config{}, fmt.Errorf("TELEGRAM_BOT_USERNAME должен быть username бота без @")
+	}
 	seed, err := strconv.ParseBool(value("SEED_DEMO", "false"))
 	if err != nil {
 		return Config{}, fmt.Errorf("не удалось разобрать SEED_DEMO: %w", err)
@@ -54,7 +59,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("PRICE_TTL должен быть положительной длительностью")
 	}
 	return Config{
-		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), AdminIDs: admins,
+		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), TelegramBotUsername: botUsername, AdminIDs: admins,
 		PanelURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("PANEL_URL")), "/"),
 		LLMBaseURL: strings.TrimRight(value("LLM_BASE_URL", "https://api.openai.com/v1"), "/"),
 		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
@@ -64,6 +69,18 @@ func Load() (Config, error) {
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
 		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, PriceTTL: priceTTL,
 	}, nil
+}
+
+func validTelegramBotUsername(username string) bool {
+	if len(username) < 5 || len(username) > 32 {
+		return false
+	}
+	for _, char := range username {
+		if char != '_' && (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Config) FallbackEndpoint() (string, string) {

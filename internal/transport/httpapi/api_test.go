@@ -16,7 +16,7 @@ import (
 )
 
 func TestHealth(t *testing.T) {
-	a := New(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	a := New(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "")
 	r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, r)
@@ -93,7 +93,7 @@ func (r *repo) Summary(context.Context, domain.SummaryFilter) (domain.Summary, e
 }
 func (r *repo) ListUsers(context.Context) ([]domain.User, error) { return []domain.User{}, nil }
 func testAPI() http.Handler {
-	return New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	return New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "")
 }
 
 func TestCreateAndGetExpense(t *testing.T) {
@@ -167,7 +167,7 @@ func TestCreateExpensePreservesDateInWestOfUTCLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository := &repo{}
-	handler := New(budget.New(repository, location), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	handler := New(budget.New(repository, location), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "")
 	request := httptest.NewRequest(
 		http.MethodPost,
 		"/api/expenses",

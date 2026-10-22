@@ -54,7 +54,14 @@ function App() {
         <section className="login">
           <h1>Семейный бюджет</h1>
           {expired && <p className="error">Ссылка для входа устарела или уже использована.</p>}
-          <p>Чтобы войти, отправьте боту в Telegram команду <strong>/panel</strong> и откройте ссылку из ответа.</p>
+          {new URLSearchParams(window.location.search).get('login') === 'telegram-unavailable' ? (
+            <p className="error">Не удалось открыть Telegram-бота. Попробуйте позже.</p>
+          ) : (
+            <>
+              <p>Сессия завершилась. Откройте бота — он пришлёт новую ссылку для входа в панель.</p>
+              <a className="login-button" href="/api/auth/telegram">🌐 Открыть бота и получить ссылку</a>
+            </>
+          )}
         </section>
       </main>
     )

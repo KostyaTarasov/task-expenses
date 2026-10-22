@@ -30,7 +30,7 @@ func TestDebtsEndpointIsScopedToViewer(t *testing.T) {
 		}
 	}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
-	handler := New(budget.New(store, time.UTC), nil, debts, slog.New(slog.NewTextHandler(io.Discard, nil)), auth)
+	handler := New(budget.New(store, time.UTC), nil, debts, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 	type listed struct {
 		Items []struct {
 			UserID       int64  `json:"user_id"`

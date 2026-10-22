@@ -83,7 +83,12 @@ func actionFor(text string) menuAction {
 	}
 	command := strings.TrimPrefix(strings.SplitN(fields[0], "@", 2)[0], "/")
 	switch command {
-	case "start", "help", "menu":
+	case "start":
+		if len(fields) > 1 && fields[1] == "panel" {
+			return actionPanel
+		}
+		return actionStart
+	case "help", "menu":
 		return actionStart
 	case "budget":
 		return actionBudget
