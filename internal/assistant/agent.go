@@ -70,6 +70,11 @@ func (a *Agent) userLock(id int64) *sync.Mutex {
 }
 
 func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, error) {
+	answer, _, err := a.HandleWithEffects(ctx, userID, text)
+	return answer, err
+}
+
+func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string) (string, []int64, error) {
 	lock := a.userLock(userID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -88,7 +93,7 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 	}
 	prompt, err := systemPrompt(now, a.location)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if topic.investing {
 		prompt += "\n" + investmentsPrompt
@@ -102,21 +107,22 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})
 	var steps, done []string
+	var createdDebts []int64
 	succeeded, failed, nudged := 0, 0, false
 	for iteration := 0; iteration < maxIterations; iteration++ {
 		response, err := a.client.Chat(ctx, messages, a.tools(topic))
 		if err != nil {
 			if len(done) == 0 {
-				return "", err
+				return "", nil, err
 			}
 			a.logger.Error("модель не ответила после сохранения", "user_id", userID, "error", err)
-			return a.finishWithSummary(userID, messages, done, now), nil
+			return a.finishWithSummary(userID, messages, done, now), createdDebts, nil
 		}
 		if len(response.ToolCalls) == 0 && len(done) == 0 && succeeded == 0 && claimsWrite(response.Content) {
 			if nudged {
 				a.logger.Warn("модель снова сообщила о сохранении без вызова инструментов", "user_id", userID)
 				a.save(userID, forHistory(messages), now)
-				return replyNotSaved, nil
+				return replyNotSaved, createdDebts, nil
 			}
 			a.logger.Warn("модель сообщила о сохранении без вызова инструментов", "user_id", userID)
 			nudged = true
@@ -139,9 +145,9 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 			messages = append(messages, response)
 			a.save(userID, forHistory(messages), now)
 			if strings.TrimSpace(reply) == "" {
-				return replyEmpty, nil
+				return replyEmpty, createdDebts, nil
 			}
-			return reply, nil
+			return reply, createdDebts, nil
 		}
 		messages = append(messages, response)
 		results := make([]llm.Message, len(response.ToolCalls))
@@ -156,6 +162,7 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 		}
 		wg.Wait()
 		messages = append(messages, results...)
+		createdDebts = append(createdDebts, successfulDebtIDs(response.ToolCalls, results)...)
 		done = append(done, completedWrites(response.ToolCalls, results)...)
 		names, failures := toolTrace(response.ToolCalls, results)
 		succeeded += len(names) - len(failures)
@@ -168,9 +175,9 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 	}
 	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
 	if len(done) > 0 {
-		return a.finishWithSummary(userID, messages, done, now), nil
+		return a.finishWithSummary(userID, messages, done, now), createdDebts, nil
 	}
-	return replyTooComplex, nil
+	return replyTooComplex, createdDebts, nil
 }
 
 func (a *Agent) finishWithSummary(userID int64, messages []llm.Message, done []string, now time.Time) string {

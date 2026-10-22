@@ -51,12 +51,16 @@ func TestDebtToolsRecordAndRepayForCurrentUser(t *testing.T) {
 		{Role: "assistant", Content: "Записал долг Васи."},
 	}}
 	a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
-	if _, err := a.Handle(context.Background(), 7, "дал Васе в долг 5000 до 15 ноября"); err != nil {
+	_, createdIDs, err := a.HandleWithEffects(context.Background(), 7, "дал Васе в долг 5000 до 15 ноября")
+	if err != nil {
 		t.Fatal(err)
 	}
 	list, err := debts.List(context.Background(), domain.DebtFilter{UserID: 7})
 	if err != nil || len(list.Items) != 1 || list.OwedToMe != 500000 || list.Items[0].DueAt == nil || list.Items[0].DueAt.Format("2006-01-02") != "2026-11-15" {
 		t.Fatalf("list = %+v, err = %v", list, err)
+	}
+	if len(createdIDs) != 1 || createdIDs[0] != list.Items[0].ID {
+		t.Fatalf("created debt IDs = %v, want [%d]", createdIDs, list.Items[0].ID)
 	}
 	id := list.Items[0].ID
 	if result := a.repayDebt(context.Background(), 8, `{"id":1,"amount":100}`); !strings.Contains(result, "error") {
@@ -81,6 +85,22 @@ func TestDebtWriteIsDescribedWithCounterparty(t *testing.T) {
 	results := []llm.Message{{Content: `{"id":1,"direction":"i_owe","counterparty":"Мама","amount":3000.00,"remaining":3000.00}`}}
 	if done := completedWrites(calls, results); len(done) != 1 || done[0] != "записан долг 3000.00 ₽ «Мама»" {
 		t.Fatalf("done = %v", done)
+	}
+}
+
+func TestSuccessfulDebtIDsExcludeSettlementRequests(t *testing.T) {
+	calls := []llm.ToolCall{
+		{Function: llm.Function{Name: "add_debt"}},
+		{Function: llm.Function{Name: "add_debt"}},
+		{Function: llm.Function{Name: "add_expense"}},
+	}
+	results := []llm.Message{
+		{Content: `{"id":1,"settlement_request":null}`},
+		{Content: `{"id":2,"settlement_request":{"id":3}}`},
+		{Content: `{"id":4}`},
+	}
+	if got := successfulDebtIDs(calls, results); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("successful debt IDs = %v, want [1]", got)
 	}
 }
 

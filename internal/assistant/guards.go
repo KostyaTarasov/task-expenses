@@ -156,6 +156,26 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 	return done
 }
 
+func successfulDebtIDs(calls []llm.ToolCall, results []llm.Message) []int64 {
+	var ids []int64
+	for i, call := range calls {
+		if call.Function.Name != "add_debt" || i >= len(results) {
+			continue
+		}
+		var result struct {
+			ID                int64           `json:"id"`
+			Error             string          `json:"error"`
+			SettlementRequest json.RawMessage `json:"settlement_request"`
+		}
+		if err := json.Unmarshal([]byte(results[i].Content), &result); err != nil ||
+			result.Error != "" || result.ID <= 0 || len(result.SettlementRequest) > 0 && string(result.SettlementRequest) != "null" {
+			continue
+		}
+		ids = append(ids, result.ID)
+	}
+	return ids
+}
+
 func describeWrite(action string, record map[string]any) string {
 	text := func(key string) string {
 		if value, ok := record[key]; ok && value != nil {

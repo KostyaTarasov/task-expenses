@@ -112,7 +112,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})
-	answer, err := h.agent.Handle(requestCtx, m.From.ID, m.Text)
+	answer, createdDebts, err := h.agent.HandleWithEffects(requestCtx, m.From.ID, m.Text)
 	if err != nil {
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
 		if errors.Is(err, llm.ErrDailyLimit) {
@@ -127,6 +127,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	h.sendWithMenu(ctx, b, m.Chat.ID, answer)
+	for _, debtID := range createdDebts {
+		h.offerInvite(requestCtx, b, m.Chat.ID, m.From.ID, debtID)
+	}
 }
 
 func (h *Handler) sendWithMenu(ctx context.Context, b *bot.Bot, chatID int64, text string) {

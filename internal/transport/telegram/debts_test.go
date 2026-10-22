@@ -14,9 +14,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -302,6 +304,20 @@ type debtBot struct {
 	store   *memory.Repository
 }
 
+type createDebtLLM struct {
+	calls int
+}
+
+func (c *createDebtLLM) Chat(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
+	c.calls++
+	if c.calls == 1 {
+		return llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{
+			ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Костя","amount":80}`},
+		}}}, nil
+	}
+	return llm.Message{Role: "assistant", Content: "Записал долг."}, nil
+}
+
 func newDebtBot(t *testing.T) *debtBot {
 	t.Helper()
 	fake := &fakeTelegram{forbidden: map[string]bool{}, broken: map[string]bool{}}
@@ -319,6 +335,24 @@ func newDebtBot(t *testing.T) *debtBot {
 		t.Fatal(err)
 	}
 	return &debtBot{fake: fake, client: client, handler: handler, debts: debts, store: store}
+}
+
+func TestNewDebtImmediatelyShowsContactPicker(t *testing.T) {
+	d := newDebtBot(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	client := &createDebtLLM{}
+	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC).WithDebts(d.debts)
+	d.handler = New(runner, budget.New(d.store, time.UTC), logger).WithDebts(d.debts).WithBotUsername("@family_bot")
+
+	d.message(1, "Костя должен 80 рублей", nil)
+
+	if client.calls != 2 {
+		t.Fatalf("LLM calls = %d; expected tool call and response", client.calls)
+	}
+	d.fake.find(t, "sendMessage", "1", "Записал долг.")
+	d.fake.find(t, "sendMessage", "1", "https://t.me/family_bot?start=debt_")
+	d.fake.find(t, "sendMessage", "1", `"text":"👤 Выбрать в контактах"`)
+	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
 }
 
 var debtBotNames = map[int64]string{1: "Константин", 2: "Вася", 3: "Петя"}
