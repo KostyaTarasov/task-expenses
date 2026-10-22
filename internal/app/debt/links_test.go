@@ -462,8 +462,8 @@ func TestInviteLimitsStopSpam(t *testing.T) {
 	if _, err := s.Reject(ctx, d.ID, borrower); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, borrower); !errors.Is(err, domain.ErrValidation) {
-		t.Fatalf("re-invite after rejection: %v", err)
+	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, borrower); err != nil {
+		t.Fatalf("re-invite after one rejection: %v", err)
 	}
 	token, _, err := s.CreateInvite(ctx, d.ID, lender)
 	if err != nil {
@@ -476,7 +476,7 @@ func TestInviteLimitsStopSpam(t *testing.T) {
 		t.Fatal(err)
 	}
 	cards := len(notifier.sent)
-	for invitee := int64(100); invitee < 100+maxInvitesPerDay-1; invitee++ {
+	for invitee := int64(100); invitee < 100+maxInvitesPerDay-2; invitee++ {
 		if _, _, delivered, err := s.InviteUser(ctx, d.ID, lender, invitee); err != nil || !delivered {
 			t.Fatalf("invite %d: delivered = %v, err = %v", invitee, delivered, err)
 		}
@@ -484,7 +484,7 @@ func TestInviteLimitsStopSpam(t *testing.T) {
 	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, 500); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("invite over daily limit: %v", err)
 	}
-	if got := len(notifier.sent) - cards; got != maxInvitesPerDay-1 {
+	if got := len(notifier.sent) - cards; got != maxInvitesPerDay-2 {
 		t.Fatalf("cards sent = %d", got)
 	}
 	notifier.fail[700] = true
@@ -494,6 +494,32 @@ func TestInviteLimitsStopSpam(t *testing.T) {
 	}
 	if _, _, _, err := s.InviteUser(ctx, other.ID, borrower, 700); err != nil {
 		t.Fatalf("limits leak between creators: %v", err)
+	}
+}
+
+func TestInviteCooldownStartsAfterFiveRecentRejections(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkedService(t)
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxRejectionsBeforeCooldown; i++ {
+		if _, _, _, err := s.InviteUser(ctx, d.ID, lender, borrower); err != nil {
+			t.Fatalf("invite before rejection threshold: %v", err)
+		}
+		if _, err := s.Reject(ctx, d.ID, borrower); err != nil {
+			t.Fatalf("reject invite: %v", err)
+		}
+	}
+	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, borrower); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("invite after rejection threshold: %v", err)
+	}
+
+	now := time.Now().Add(inviteCooldown + time.Hour)
+	s.now = func() time.Time { return now }
+	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, borrower); err != nil {
+		t.Fatalf("invite after cooldown: %v", err)
 	}
 }
 

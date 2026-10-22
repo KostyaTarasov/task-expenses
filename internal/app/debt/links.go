@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	inviteTTL        = 7 * 24 * time.Hour
-	inviteCooldown   = 24 * time.Hour
-	maxInvitesPerDay = 10
+	inviteTTL                   = 7 * 24 * time.Hour
+	inviteCooldown              = 5 * time.Hour
+	inviteRejectionWindow       = 24 * time.Hour
+	maxRejectionsBeforeCooldown = 5
+	maxInvitesPerDay            = 15
 )
 
 func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, domain.Debt, error) {
@@ -63,15 +65,21 @@ func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (
 }
 
 func (s *Service) checkInviteLimits(ctx context.Context, userID, inviteeID int64) error {
-	since := s.now().Add(-inviteCooldown)
-	rejected, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, InviteeID: &inviteeID, Event: domain.InviteRejected, Since: since})
+	now := s.now()
+	rejected, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, InviteeID: &inviteeID, Event: domain.InviteRejected, Since: now.Add(-inviteRejectionWindow)})
 	if err != nil {
 		return err
 	}
-	if rejected > 0 {
-		return fmt.Errorf("%w: этот человек недавно отклонил ваш долг — повторный запрос можно отправить через сутки, а если вы договорились, перешлите ссылку", domain.ErrValidation)
+	if rejected >= maxRejectionsBeforeCooldown {
+		recentRejections, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, InviteeID: &inviteeID, Event: domain.InviteRejected, Since: now.Add(-inviteCooldown)})
+		if err != nil {
+			return err
+		}
+		if recentRejections > 0 {
+			return fmt.Errorf("%w: этот человек отклонил не менее %d приглашений за сутки — повторная отправка ограничена на 5 часов после последнего отказа; если вы договорились, перешлите ссылку", domain.ErrValidation, maxRejectionsBeforeCooldown)
+		}
 	}
-	sent, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, Event: domain.InviteSent, Since: since})
+	sent, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, Event: domain.InviteSent, Since: now.Add(-24 * time.Hour)})
 	if err != nil {
 		return err
 	}
