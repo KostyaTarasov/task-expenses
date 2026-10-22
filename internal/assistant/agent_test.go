@@ -233,6 +233,10 @@ func TestSystemPromptForbidsToolNames(t *testing.T) {
 	if err != nil || !strings.Contains(prompt, "Никогда не называй пользователю названия инструментов") || strings.Contains(prompt, "{{") {
 		t.Fatal("system prompt allows exposing tool names")
 	}
+	if !strings.Contains(prompt, "покупка воды, если явно не сказано, что это коммунальный платёж, — продукты") ||
+		!strings.Contains(prompt, "оплата счёта за водоснабжение — жильё и ЖКХ") {
+		t.Fatal("system prompt does not distinguish purchased water from a utility bill")
+	}
 }
 
 func TestCompactHistoryTruncatesToolResultsAndDropsOldTurns(t *testing.T) {
