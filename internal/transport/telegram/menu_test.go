@@ -284,7 +284,8 @@ func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
 	var entries []recentEntry
 	for i, c := range [][2]string{
 		{"азиатская володарского и вок (24.20 GEL по курсу ЦБ 31.8869)", "еда"},
-		{"1.00 GEL по курсу ЦБ 31.89", "транспорт"},
+		{"79.00 GEL по курсу ЦБ 31.89", "транспорт"},
+		{"1.63 GEL по курсу ЦБ 31.89", "еда"},
 		{"кофе", "еда"},
 		{"ноутбук (1234.50 USD по курсу ЦБ 82.85)", "покупки"},
 	} {
@@ -292,10 +293,11 @@ func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
 		entries = append(entries, recentEntry{date: day, added: day.Add(-time.Duration(i) * time.Minute), id: int64(i), amount: -77168, original: original, what: what})
 	}
 	want := "<pre>Сегодня\n" +
-		"-771,68    24,20 GEL  азиатская волод…\n" +
-		"-771,68     1    GEL  транспорт\n" +
-		"-771,68               кофе\n" +
-		"-771,68  1234,50 USD  ноутбук</pre>"
+		"-771,68    24,20 ₾  азиатская володар…\n" +
+		"-771,68    79,00 ₾  транспорт\n" +
+		"-771,68     1,63 ₾  еда\n" +
+		"-771,68             кофе\n" +
+		"-771,68  1234,50 $  ноутбук</pre>"
 	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0); !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
@@ -341,9 +343,9 @@ func TestRecentButtonReadsOwnEntries(t *testing.T) {
 
 func TestEntryPartsSplitsRateNote(t *testing.T) {
 	cases := [][4]string{
-		{"ламаджо (26.00 GEL по курсу ЦБ 31.8869)", "еда", "ламаджо", "26 GEL"},
-		{"1.00 GEL по курсу ЦБ 31.89", "транспорт", "транспорт", "1 GEL"},
-		{"такси (12.50 USD по курсу ЦБ 82.85)", "транспорт", "такси", "12,50 USD"},
+		{"ламаджо (26.00 GEL по курсу ЦБ 31.8869)", "еда", "ламаджо", "26,00 ₾"},
+		{"1.00 GEL по курсу ЦБ 31.89", "транспорт", "транспорт", "1,00 ₾"},
+		{"такси (12.50 USD по курсу ЦБ 82.85)", "транспорт", "такси", "12,50 $"},
 		{"кофе", "еда", "кофе", ""},
 		{"", "еда", "еда", ""},
 	}

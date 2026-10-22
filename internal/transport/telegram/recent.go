@@ -85,7 +85,15 @@ func entryParts(comment, category string) (string, string) {
 	if currency == "" {
 		return text, ""
 	}
-	return text, strings.TrimPrefix(recentMoney(amount), "+") + " " + currency
+	displayCurrency := currencySigns[currency]
+	if displayCurrency == "" {
+		displayCurrency = currency
+	}
+	displayAmount := strings.TrimPrefix(recentMoney(amount), "+")
+	if !strings.Contains(displayAmount, ",") {
+		displayAmount += ",00"
+	}
+	return text, displayAmount + " " + displayCurrency
 }
 
 func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
@@ -155,7 +163,7 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 		}
 		cells := make([]string, 0, len(row))
 		for column := range columns {
-			cells = append(cells, pad(row[column], widths[column], true))
+			cells = append(cells, pad(row[column], widths[column], column == 0))
 		}
 		line := strings.Join(append(cells, string(label)), "  ")
 		if entries[i].amount > 0 {
@@ -175,17 +183,41 @@ func alignDecimals(rows [][]string, column int, withCurrency bool) {
 	if !slices.ContainsFunc(rows, func(row []string) bool { return strings.Contains(row[column], ",") }) {
 		return
 	}
+	if withCurrency {
+		integerWidth := 0
+		for _, row := range rows {
+			cell := row[column]
+			if cell == "" {
+				continue
+			}
+			cut := strings.LastIndex(cell, " ")
+			number := cell[:cut]
+			if comma := strings.IndexByte(number, ','); comma >= 0 {
+				number = number[:comma]
+			}
+			integerWidth = max(integerWidth, utf8.RuneCountInString(number))
+		}
+		for _, row := range rows {
+			cell := row[column]
+			if cell == "" {
+				continue
+			}
+			cut := strings.LastIndex(cell, " ")
+			number := cell[:cut]
+			if comma := strings.IndexByte(number, ','); comma >= 0 {
+				number = number[:comma]
+			}
+			padding := strings.Repeat(" ", integerWidth-utf8.RuneCountInString(number))
+			row[column] = padding + cell
+		}
+		return
+	}
 	for _, row := range rows {
 		cell := row[column]
 		if cell == "" || strings.Contains(cell, ",") {
 			continue
 		}
-		if !withCurrency {
-			row[column] = cell + "   "
-			continue
-		}
-		cut := strings.LastIndex(cell, " ")
-		row[column] = cell[:cut] + "   " + cell[cut:]
+		row[column] = cell + "   "
 	}
 }
 

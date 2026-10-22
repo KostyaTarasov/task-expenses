@@ -1,4 +1,8 @@
 .env
+.idea/
+.vscode/
+.vs/
+.cursor/
 bin/
 coverage.out
 web/node_modules/
