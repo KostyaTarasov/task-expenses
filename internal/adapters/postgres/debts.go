@@ -57,7 +57,7 @@ func (p *Store) GetDebt(ctx context.Context, id, userID int64) (domain.Debt, err
 }
 
 func (p *Store) ListDebts(ctx context.Context, f domain.DebtFilter) ([]domain.Debt, error) {
-	query := debtSelect + ` WHERE (d.creditor_id=$1 OR d.debtor_id=$1)`
+	query := debtSelect + ` WHERE (d.creditor_id=$1 OR d.debtor_id=$1) AND d.status <> 'rejected'`
 	if !f.IncludeClosed {
 		query += ` AND d.amount > COALESCE((SELECT sum(amount) FROM debt_payments WHERE debt_id = d.id AND confirmed), 0)`
 	}
@@ -286,7 +286,7 @@ func (p *Store) AcceptDebtInvite(ctx context.Context, id, inviteeID int64) (doma
 
 func (p *Store) RejectDebtInvite(ctx context.Context, id, inviteeID int64) (domain.Debt, error) {
 	var creator int64
-	err := p.pool.QueryRow(ctx, `UPDATE debts SET status='personal', invitee_id=NULL, invite_hash=NULL, invite_expires_at=NULL, updated_at=now()
+	err := p.pool.QueryRow(ctx, `UPDATE debts SET status='rejected', invitee_id=NULL, invite_hash=NULL, invite_expires_at=NULL, updated_at=now()
 		WHERE id=$1 AND invitee_id=$2 AND status='pending' RETURNING created_by`, id, inviteeID).Scan(&creator)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Debt{}, domain.ErrInviteNotFound
@@ -312,6 +312,7 @@ func (p *Store) CountDebtInviteEvents(ctx context.Context, f domain.InviteEventF
 
 func (p *Store) DueDebts(ctx context.Context, today time.Time) ([]domain.Debt, error) {
 	return p.debts(ctx, debtSelect+` WHERE d.due_at <= $1
+		AND d.status <> 'rejected'
 		AND d.amount > COALESCE((SELECT sum(amount) FROM debt_payments WHERE debt_id = d.id AND confirmed), 0)
 		ORDER BY d.due_at, d.id`, today)
 }

@@ -28,6 +28,7 @@ const (
 	DebtPersonal  DebtStatus = "personal"
 	DebtPending   DebtStatus = "pending"
 	DebtConfirmed DebtStatus = "confirmed"
+	DebtDeclined  DebtStatus = "rejected"
 )
 
 func DebtParties(userID int64, direction DebtDirection) (creditor, debtor *int64) {

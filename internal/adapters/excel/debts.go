@@ -13,6 +13,7 @@ var debtStatuses = map[domain.DebtStatus]string{
 	domain.DebtPersonal:  "только у вас",
 	domain.DebtPending:   "ждёт подтверждения",
 	domain.DebtConfirmed: "подтверждён",
+	domain.DebtDeclined:  "отклонён",
 }
 
 func debtsSheet(f *excelize.File, debts []domain.Debt) error {

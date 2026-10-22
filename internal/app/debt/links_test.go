@@ -242,8 +242,12 @@ func TestInviteUserSendsCardOrReportsLink(t *testing.T) {
 		t.Fatalf("replaced invitee still sees invite: %+v, err = %v", invites, err)
 	}
 	rejected, err := s.Reject(ctx, d.ID, borrower)
-	if err != nil || rejected.Status != domain.DebtPersonal {
+	if err != nil || rejected.Status != domain.DebtDeclined {
 		t.Fatalf("rejected = %+v, err = %v", rejected, err)
+	}
+	active, err := s.List(ctx, domain.DebtFilter{UserID: lender, IncludeClosed: true})
+	if err != nil || len(active.Items) != 0 || active.OwedToMe != 0 || active.IOwe != 0 {
+		t.Fatalf("rejected debt remains active: %+v, err = %v", active, err)
 	}
 	if event := notifier.last(t, lender, domain.DebtRejected); event.Debt.Counterparty != "Вася" {
 		t.Fatalf("event = %+v", event)

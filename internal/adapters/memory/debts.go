@@ -55,7 +55,7 @@ func (r *Repository) ListDebts(_ context.Context, f domain.DebtFilter) ([]domain
 
 	debts := []domain.Debt{}
 	for _, d := range r.debts {
-		if !party(d, f.UserID) {
+		if !party(d, f.UserID) || d.Status == domain.DebtDeclined {
 			continue
 		}
 		d = r.full(d)
@@ -264,7 +264,7 @@ func (r *Repository) RejectDebtInvite(_ context.Context, id, inviteeID int64) (d
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	d.Status, d.InviteeID, d.InviteUntil = domain.DebtPersonal, nil, nil
+	d.Status, d.InviteeID, d.InviteUntil = domain.DebtDeclined, nil, nil
 	delete(r.inviteHashes, id)
 	d.UpdatedAt = time.Now()
 	r.debts[id] = d
@@ -351,7 +351,7 @@ func (r *Repository) DueDebts(_ context.Context, today time.Time) ([]domain.Debt
 	day := today.Format(domain.DateLayout)
 	debts := []domain.Debt{}
 	for _, d := range r.debts {
-		if d.DueAt == nil || d.DueAt.Format(domain.DateLayout) > day {
+		if d.Status == domain.DebtDeclined || d.DueAt == nil || d.DueAt.Format(domain.DateLayout) > day {
 			continue
 		}
 		d = r.full(d)

@@ -9,6 +9,7 @@ const statusLabels: Record<DebtStatus, string> = {
   personal: 'только у вас',
   pending: 'ждёт подтверждения',
   confirmed: 'подтверждён',
+  rejected: 'отклонён',
 }
 
 export function Debts({ users, today }: Props) {

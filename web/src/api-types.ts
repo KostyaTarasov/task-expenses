@@ -5,7 +5,7 @@ export type AssetType = 'crypto' | 'stock'
 export type AssetCurrency = 'RUB' | 'USD'
 export type Payout = 'daily' | 'monthly' | 'quarterly' | 'yearly' | 'end'
 export type DebtDirection = 'owed_to_me' | 'i_owe'
-export type DebtStatus = 'personal' | 'pending' | 'confirmed'
+export type DebtStatus = 'personal' | 'pending' | 'confirmed' | 'rejected'
 export type User = {
   telegram_id: number
   name: string

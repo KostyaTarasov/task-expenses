@@ -40,7 +40,7 @@ var unions = []union{
 	{"AssetCurrency", typeOf[domain.Currency](), values([]domain.Currency{domain.RUB, domain.USD})},
 	{"Payout", typeOf[domain.Payout](), values([]domain.Payout{domain.PayoutDaily, domain.PayoutMonthly, domain.PayoutQuarterly, domain.PayoutYearly, domain.PayoutAtEnd})},
 	{"DebtDirection", typeOf[domain.DebtDirection](), values([]domain.DebtDirection{domain.OwedToMe, domain.IOwe})},
-	{"DebtStatus", typeOf[domain.DebtStatus](), values([]domain.DebtStatus{domain.DebtPersonal, domain.DebtPending, domain.DebtConfirmed})},
+	{"DebtStatus", typeOf[domain.DebtStatus](), values([]domain.DebtStatus{domain.DebtPersonal, domain.DebtPending, domain.DebtConfirmed, domain.DebtDeclined})},
 }
 
 var objects = []object{

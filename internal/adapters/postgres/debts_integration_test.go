@@ -156,8 +156,14 @@ func TestPostgresDebtInviteAndPaymentConfirmation(t *testing.T) {
 		t.Fatalf("stranger accepted: %v", err)
 	}
 	rejected, err := p.RejectDebtInvite(ctx, d.ID, borrower)
-	if err != nil || rejected.Status != domain.DebtPersonal || rejected.InviteeID != nil || rejected.InviteUntil != nil {
+	if err != nil || rejected.Status != domain.DebtDeclined || rejected.InviteeID != nil || rejected.InviteUntil != nil {
 		t.Fatalf("rejected = %+v, err = %v", rejected, err)
+	}
+	for _, includeClosed := range []bool{false, true} {
+		listed, err := p.ListDebts(ctx, domain.DebtFilter{UserID: lender, IncludeClosed: includeClosed})
+		if err != nil || len(listed) != 0 {
+			t.Fatalf("rejected debt listed (include closed %v): %+v, err = %v", includeClosed, listed, err)
+		}
 	}
 	if _, err := p.SetDebtInvite(ctx, d.ID, lender, domain.DebtInvite{InviteeID: &borrower, Hash: hash, ExpiresAt: until}); err != nil {
 		t.Fatal(err)
