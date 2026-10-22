@@ -104,7 +104,7 @@ export function Overview({ users, today }: Props) {
 
           <h2 className="section-title">Всего денег</h2>
           <section className="total-card">
-            <span>Всего денег на сегодня</span>
+            <span>Всего денег</span>
             <strong>{formatMoney(worth.total)}</strong>
           </section>
 

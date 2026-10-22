@@ -71,7 +71,7 @@ const (
 	textBudgetInterest   = "Проценты по вкладам: +"
 	textBudgetLeft       = "Осталось: "
 
-	textWorthTitle    = "💰 Всего денег на сегодня: "
+	textWorthTitle    = "💰 Всего денег: "
 	textWorthCash     = "Деньги на руках: "
 	textWorthCrypto   = "Крипта: "
 	textWorthStocks   = "Акции: "
