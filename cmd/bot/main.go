@@ -19,6 +19,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/transport/telegram"
 	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 )
 
 func main() {
@@ -60,10 +61,22 @@ func main() {
 	} else {
 		handler.WithBotUsername(me.Username)
 	}
-	if deleted, err := b.DeleteMyCommands(ctx, &bot.DeleteMyCommandsParams{}); err != nil {
-		logger.Warn("не удалось убрать список команд бота", "error", err)
-	} else if !deleted {
-		logger.Warn("Telegram не подтвердил удаление списка команд бота")
+	for _, commandScope := range []struct {
+		name  string
+		scope models.BotCommandScope
+	}{
+		{name: "по умолчанию", scope: &models.BotCommandScopeDefault{}},
+		{name: "личные чаты", scope: &models.BotCommandScopeAllPrivateChats{}},
+	} {
+		updated, err := b.SetMyCommands(ctx, &bot.SetMyCommandsParams{
+			Commands: telegramadapter.BotCommands,
+			Scope:    commandScope.scope,
+		})
+		if err != nil {
+			logger.Warn("не удалось обновить меню команд бота", "scope", commandScope.name, "error", err)
+		} else if !updated {
+			logger.Warn("Telegram не подтвердил обновление меню команд бота", "scope", commandScope.name)
+		}
 	}
 	go remindDebts(ctx, debts, logger)
 	logger.Info("Бот запущен")

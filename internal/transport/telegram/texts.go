@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/go-telegram/bot/models"
 )
 
 const (
@@ -22,6 +23,10 @@ const (
 	buttonDebts    = "🤝 Долги"
 	buttonHelp     = "❔ Помощь"
 )
+
+var BotCommands = []models.BotCommand{
+	{Command: "menu", Description: "Показать кнопки"},
+}
 
 var legacyButtons = map[string]menuAction{
 	"💰 Всего денег":    actionCapital,
@@ -48,6 +53,7 @@ const (
 	textRetrySoon          = "через минуту"
 	textRetryIn            = "через %s"
 	textMenuFailed         = "Не удалось получить данные, попробуйте позже."
+	textMenuRestored       = "Выберите нужный раздел на клавиатуре ниже 👇"
 	textSectionUnavailable = "Раздел пока недоступен."
 	textWarning            = "⚠️ "
 

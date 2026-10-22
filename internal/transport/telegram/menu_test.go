@@ -41,6 +41,7 @@ func TestActionFor(t *testing.T) {
 		"/start":                  actionStart,
 		"/start panel":            actionPanel,
 		"/start@family_bot panel": actionPanel,
+		"/menu":                   actionMenu,
 		buttonHelp:                actionStart,
 		"/budget@family_bot":      actionBudget,
 		"/panel":                  actionPanel,
@@ -133,6 +134,31 @@ func TestMenuButtonIsAnsweredWithoutAI(t *testing.T) {
 	}
 	if sent != 1 {
 		t.Fatalf("texts = %q; want the greeting once", texts)
+	}
+}
+
+func TestMenuCommandRestoresPersistentKeyboard(t *testing.T) {
+	var replyMarkup string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err == nil {
+			replyMarkup = r.FormValue("reply_markup")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer server.Close()
+	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(nil, budget.New(memory.New(), time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(nil, nil, time.Hour, time.UTC))
+	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
+		From: &models.User{ID: 42, FirstName: "Тест"},
+		Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+		Text: "/menu",
+	}})
+	if !strings.Contains(replyMarkup, buttonBudget) || !strings.Contains(replyMarkup, `"is_persistent":true`) {
+		t.Fatalf("/menu did not restore the persistent keyboard: %q", replyMarkup)
 	}
 }
 

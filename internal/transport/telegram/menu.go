@@ -26,6 +26,7 @@ const (
 	actionDeposits  menuAction = "deposits"
 	actionPanel     menuAction = "panel"
 	actionDebts     menuAction = "debts"
+	actionMenu      menuAction = "menu"
 	actionBack      menuAction = "back"
 )
 
@@ -88,8 +89,10 @@ func actionFor(text string) menuAction {
 			return actionPanel
 		}
 		return actionStart
-	case "help", "menu":
+	case "help":
 		return actionStart
+	case "menu":
+		return actionMenu
 	case "budget":
 		return actionBudget
 	case "capital":
@@ -124,6 +127,10 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	}
 	if action == actionBack {
 		h.sendWithMenu(ctx, b, chatID, textBack)
+		return
+	}
+	if action == actionMenu {
+		h.sendWithMenu(ctx, b, chatID, textMenuRestored)
 		return
 	}
 	text, err := h.menuText(ctx, userID, action)
