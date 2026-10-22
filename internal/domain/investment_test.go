@@ -63,6 +63,20 @@ func TestDepositMonthlyPayout(t *testing.T) {
 	}
 }
 
+func TestClosedDepositStateDoesNotAccrueAfterClosure(t *testing.T) {
+	closedAt := Date{Time: date(2026, 3, 20)}
+	d := Deposit{
+		Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)},
+		Payout: PayoutMonthly, ClosedAt: &closedAt,
+	}
+	onClose := d.StateAt(date(2026, 3, 20))
+	later := d.StateAt(date(2026, 6, 20))
+	if onClose.Balance != later.Balance || onClose.PaidInterest != later.PaidInterest || onClose.AccruedInterest != later.AccruedInterest ||
+		onClose.NextPayoutAt == nil || later.NextPayoutAt == nil || !onClose.NextPayoutAt.Equal(later.NextPayoutAt.Time) {
+		t.Fatalf("closed deposit accrued after closure: on close %+v, later %+v", onClose, later)
+	}
+}
+
 func TestDepositCapitalization(t *testing.T) {
 	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly, Capitalization: true}
 	state := d.StateAt(date(2026, 3, 15))

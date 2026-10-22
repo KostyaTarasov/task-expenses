@@ -95,6 +95,18 @@ func TestPostgresInvestmentsScopedByUser(t *testing.T) {
 	if err != nil || changed.Bank != bank || !changed.PreStart || changed.RateBP != 1400 || changed.Principal != 30000000 || changed.Currency != "GEL" {
 		t.Fatalf("changed = %+v, err = %v", changed, err)
 	}
+	closedAt := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	if _, err := p.CloseDeposit(ctx, d.ID, &second, closedAt); !errors.Is(err, domain.ErrDepositNotFound) {
+		t.Fatalf("other user closed deposit: %v", err)
+	}
+	closed, err := p.CloseDeposit(ctx, d.ID, &first, closedAt)
+	if err != nil || closed.ClosedAt == nil || !closed.ClosedAt.Equal(closedAt) {
+		t.Fatalf("closed deposit = %+v, err = %v", closed, err)
+	}
+	list, err := p.ListDeposits(ctx, &first)
+	if err != nil || len(list) != 1 || list[0].ClosedAt == nil {
+		t.Fatalf("closed deposit history = %+v, err = %v", list, err)
+	}
 
 	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	if _, err := p.SetOpening(ctx, domain.Opening{UserID: first, Cash: 20000000, StartedAt: domain.Date{Time: started}}); err != nil {

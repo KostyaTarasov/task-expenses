@@ -352,7 +352,7 @@ func (r *agentInvestRepo) ListDeposits(context.Context, *int64) ([]domain.Deposi
 func (r *agentInvestRepo) UpdateDeposit(context.Context, int64, *int64, domain.UpdateDeposit) (domain.Deposit, error) {
 	return domain.Deposit{}, domain.ErrDepositNotFound
 }
-func (r *agentInvestRepo) DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error) {
+func (r *agentInvestRepo) CloseDeposit(context.Context, int64, *int64, time.Time) (domain.Deposit, error) {
 	return domain.Deposit{}, domain.ErrDepositNotFound
 }
 func (r *agentInvestRepo) ListOpenings(context.Context, *int64) ([]domain.Opening, error) {

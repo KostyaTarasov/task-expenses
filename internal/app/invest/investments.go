@@ -20,7 +20,7 @@ type Repository interface {
 	UpsertPrices(context.Context, []domain.AssetPrice) error
 	CreateDeposit(context.Context, domain.CreateDeposit) (domain.Deposit, error)
 	ListDeposits(context.Context, *int64) ([]domain.Deposit, error)
-	DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error)
+	CloseDeposit(context.Context, int64, *int64, time.Time) (domain.Deposit, error)
 	UpdateDeposit(context.Context, int64, *int64, domain.UpdateDeposit) (domain.Deposit, error)
 	ListOpenings(context.Context, *int64) ([]domain.Opening, error)
 	SetOpening(context.Context, domain.Opening) (domain.Opening, error)

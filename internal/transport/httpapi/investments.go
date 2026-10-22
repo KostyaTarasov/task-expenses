@@ -20,6 +20,7 @@ type DepositResponse struct {
 	TermMonths       *int          `json:"term_months"`
 	Payout           domain.Payout `json:"payout"`
 	Capitalization   bool          `json:"capitalization"`
+	ClosedAt         *domain.Date  `json:"closed_at"`
 	Comment          string        `json:"comment"`
 	Balance          domain.Money  `json:"balance"`
 	PaidInterest     domain.Money  `json:"paid_interest"`
@@ -34,7 +35,7 @@ func depositDTO(d domain.DepositView) DepositResponse {
 	return DepositResponse{
 		ID: d.ID, UserID: d.UserID, Bank: d.Bank, Principal: d.Principal, Currency: d.Currency, ValueRUB: d.ValueRUB, RateBP: d.RateBP,
 		OpenedAt: d.OpenedAt, TermMonths: d.TermMonths, Payout: d.Payout,
-		Capitalization: d.Capitalization, Comment: d.Comment, Balance: d.State.Balance,
+		Capitalization: d.Capitalization, ClosedAt: d.ClosedAt, Comment: d.Comment, Balance: d.State.Balance,
 		PaidInterest: d.State.PaidInterest, AccruedInterest: d.State.AccruedInterest,
 		NextPayoutAt: d.State.NextPayoutAt, MaturityAt: d.State.MaturityAt,
 		ExpectedInterest: d.State.ExpectedInterest, Matured: d.State.Matured,
@@ -86,13 +87,13 @@ func (a *API) deposits(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, itemsResponse[[]DepositResponse]{Items: items})
 }
 
-func (a *API) deleteDeposit(w http.ResponseWriter, r *http.Request) {
+func (a *API) closeDeposit(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		a.error(w, err)
 		return
 	}
-	if _, err = a.investments.DeleteDeposit(r.Context(), id, a.scope(r)); err != nil {
+	if _, err = a.investments.CloseDeposit(r.Context(), id, a.scope(r)); err != nil {
 		a.error(w, err)
 		return
 	}

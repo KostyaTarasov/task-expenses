@@ -115,10 +115,10 @@ var updateDepositTool = tool{
 }
 
 var deleteDepositTool = tool{
-	spec: function("delete_deposit", "Удалить (закрыть) вклад текущего пользователя", objectSchema(map[string]jsonSchema{
+	spec: function("delete_deposit", "Закрыть вклад текущего пользователя, сохранив историю и вернув сумму в свободные деньги", objectSchema(map[string]jsonSchema{
 		"id": {Type: "integer"},
 	}, "id")),
-	run: (*Agent).deleteDeposit,
+	run: (*Agent).closeDeposit,
 }
 
 type addHoldingArgs struct {
@@ -272,18 +272,18 @@ func (a *Agent) listDeposits(ctx context.Context, userID int64, _ string) string
 	return encoded(map[string]any{"items": deposits})
 }
 
-func (a *Agent) deleteDeposit(ctx context.Context, userID int64, raw string) string {
+func (a *Agent) closeDeposit(ctx context.Context, userID int64, raw string) string {
 	var in struct {
 		ID int64 `json:"id"`
 	}
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
 	}
-	deposit, err := a.investments.DeleteDeposit(ctx, in.ID, &userID)
+	deposit, err := a.investments.CloseDeposit(ctx, in.ID, &userID)
 	if err != nil {
 		return toolError(err)
 	}
-	return encoded(map[string]any{"deleted": true, "deposit": deposit})
+	return encoded(map[string]any{"closed": true, "deposit": deposit})
 }
 
 type updateHoldingArgs struct {

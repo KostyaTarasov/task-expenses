@@ -157,11 +157,11 @@ func (p *Store) UpsertPrices(ctx context.Context, prices []domain.AssetPrice) er
 	return err
 }
 
-const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, comment, created_at, updated_at`
+const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, closed_at, comment, created_at, updated_at`
 
 func scanDeposit(row pgx.Row) (domain.Deposit, error) {
 	var d domain.Deposit
-	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.Comment, &d.CreatedAt, &d.UpdatedAt)
+	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.ClosedAt, &d.Comment, &d.CreatedAt, &d.UpdatedAt)
 	return d, err
 }
 
@@ -236,7 +236,7 @@ func (p *Store) UpdateDeposit(ctx context.Context, id int64, userID *int64, in d
 		args = append(args, *userID)
 		where += fmt.Sprintf(" AND user_id=$%d", len(args))
 	}
-	d, err := scanDeposit(p.pool.QueryRow(ctx, `UPDATE deposits SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING `+depositColumns, args...))
+	d, err := scanDeposit(p.pool.QueryRow(ctx, `UPDATE deposits SET `+strings.Join(sets, ", ")+` WHERE `+where+` AND closed_at IS NULL RETURNING `+depositColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Deposit{}, domain.ErrDepositNotFound
 	}
@@ -248,6 +248,19 @@ func (p *Store) DeleteDeposit(ctx context.Context, id int64, userID *int64) (dom
 	if userID != nil {
 		query += ` AND user_id=$2`
 		args = append(args, *userID)
+	}
+	d, err := scanDeposit(p.pool.QueryRow(ctx, query+` RETURNING `+depositColumns, args...))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Deposit{}, domain.ErrDepositNotFound
+	}
+	return d, err
+}
+
+func (p *Store) CloseDeposit(ctx context.Context, id int64, userID *int64, closedAt time.Time) (domain.Deposit, error) {
+	query, args := `UPDATE deposits SET closed_at=$2, updated_at=now() WHERE id=$1 AND closed_at IS NULL`, []any{id, closedAt}
+	if userID != nil {
+		args = append(args, *userID)
+		query += fmt.Sprintf(` AND user_id=$%d`, len(args))
 	}
 	d, err := scanDeposit(p.pool.QueryRow(ctx, query+` RETURNING `+depositColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {

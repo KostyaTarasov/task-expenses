@@ -54,6 +54,34 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 	}
 	today := s.today()
 	for _, deposit := range deposits {
+		if deposit.ClosedAt != nil {
+			opening := openings[deposit.UserID]
+			state := deposit.StateAt(deposit.ClosedAt.Time)
+			interest := state.Balance - deposit.Principal + state.PaidInterest + state.AccruedInterest
+			if opening.Owned(deposit.PreStart, deposit.OpenedAt.Time) {
+				if !deposit.ClosedAt.Before(opening.StartedAt.Time) {
+					principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.ClosedAt.Time)
+					if ok {
+						worth.DepositReturned += principal
+					} else {
+						worth.Warning = "Для части закрытых валютных вкладов нет курса на дату закрытия"
+					}
+				}
+				baseline := opening.StartedAt.Time
+				if deposit.ClosedAt.Before(baseline) {
+					baseline = deposit.ClosedAt.Time
+				}
+				beforeStart := deposit.StateAt(baseline)
+				interest -= beforeStart.Balance - deposit.Principal + beforeStart.PaidInterest + beforeStart.AccruedInterest
+			}
+			paidRUB, ok := s.rubles(ctx, interest, deposit.Currency, deposit.ClosedAt.Time)
+			if ok {
+				worth.DepositPaidOut += paidRUB
+			} else if interest != 0 {
+				worth.Warning = "Для части закрытых валютных вкладов нет курса на дату закрытия"
+			}
+			continue
+		}
 		if deposit.ValueRUB == nil {
 			worth.Warning = "Для части вкладов нет курса валюты, они не учтены в итоге"
 			continue
@@ -98,7 +126,7 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 		}
 		worth.Revaluation += *account.ValueRUB - account.BookedRUB
 	}
-	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositPaidOut + worth.DebtsCashShift + worth.Revaluation
+	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositReturned + worth.DepositPaidOut + worth.DebtsCashShift + worth.Revaluation
 	worth.Total = worth.FreeCash + worth.AssetsValue + worth.DepositsValue + worth.DebtsOwedToMe - worth.DebtsIOwe
 	return worth, nil
 }

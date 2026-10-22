@@ -99,6 +99,7 @@ export function Overview({ users, today }: Props) {
               <span>Осталось</span>
               <strong className={budget.free_cash < 0 ? 'loss' : ''}>{formatMoney(budget.free_cash)}</strong>
               {budget.deposit_paid_out > 0 && <small>включая проценты по вкладам {formatMoney(budget.deposit_paid_out)}</small>}
+              {budget.deposit_returned > 0 && <small>включая возврат тела вкладов {formatMoney(budget.deposit_returned)}</small>}
             </div>
           </section>
 
@@ -133,7 +134,8 @@ export function Overview({ users, today }: Props) {
                 <tr><td>Расходы за всё время</td><td>− {formatMoney(worth.expense_amount)}</td></tr>
                 <tr><td>Вложено в крипту и акции (в рублях на день покупки)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
                 <tr><td>Вложено во вклады</td><td>− {formatMoney(worth.invested_in_deposits)}</td></tr>
-                <tr><td>Выплачено процентов по вкладам</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>
+                {worth.deposit_returned > 0 && <tr><td>Возвращено тело вкладов, бывших до начала учёта</td><td>+ {formatMoney(worth.deposit_returned)}</td></tr>}
+                <tr><td>Выплачено процентов и получено при закрытии вкладов</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>
                 {worth.debts_cash_shift !== 0 && (
                   <tr>
                     <td>Отдано и получено в долг с начала учёта</td>

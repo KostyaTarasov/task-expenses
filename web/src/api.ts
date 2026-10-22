@@ -119,7 +119,7 @@ export const api = {
   portfolio: (userID: string) => request<Portfolio>(`/portfolio${userID ? `?user_id=${userID}` : ''}`),
   removeHolding: (id: number) => request<void>(`/holdings/${id}`, { method: 'DELETE' }),
   deposits: (userID: string) => request<{ items: Deposit[] }>(`/deposits${userID ? `?user_id=${userID}` : ''}`),
-  removeDeposit: (id: number) => request<void>(`/deposits/${id}`, { method: 'DELETE' }),
+  closeDeposit: (id: number) => request<void>(`/deposits/${id}/close`, { method: 'POST' }),
   debts: (userID: string, closed: boolean) => {
     const params = new URLSearchParams()
     if (userID) params.set('user_id', userID)

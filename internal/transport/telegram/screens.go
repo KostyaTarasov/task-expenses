@@ -27,6 +27,9 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	if b.DepositPaidOut != 0 {
 		lines = append(lines, textBudgetInterest+money(b.DepositPaidOut, "RUB"))
 	}
+	if b.DepositReturned != 0 {
+		lines = append(lines, textBudgetReturned+money(b.DepositReturned, "RUB"))
+	}
 	lines = append(lines, textBudgetLeft+money(b.FreeCash, "RUB"))
 	if b.Warning != "" {
 		lines = append(lines, "", textWarning+b.Warning)

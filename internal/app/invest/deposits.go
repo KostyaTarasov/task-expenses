@@ -72,6 +72,9 @@ func (s *Service) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (d
 			return domain.DepositView{}, err
 		}
 		for _, d := range existing {
+			if d.ClosedAt != nil {
+				continue
+			}
 			if d.Principal == in.Principal && d.RateBP == in.RateBP && d.OpenedAt.Format("2006-01-02") == in.OpenedAt.Format("2006-01-02") && s.now().Sub(d.CreatedAt) < budget.DuplicateWindow {
 				return domain.DepositView{}, fmt.Errorf("%w: вклад %s ₽ под %d.%02d%% от %s", domain.ErrDuplicate, d.Principal, d.RateBP/100, d.RateBP%100, d.OpenedAt.Format("2006-01-02"))
 			}
@@ -143,11 +146,11 @@ func (s *Service) UpdateDeposit(ctx context.Context, id int64, userID *int64, in
 	return domain.DepositView{Deposit: deposit, State: deposit.StateAt(s.today())}, nil
 }
 
-func (s *Service) DeleteDeposit(ctx context.Context, id int64, userID *int64) (domain.Deposit, error) {
+func (s *Service) CloseDeposit(ctx context.Context, id int64, userID *int64) (domain.Deposit, error) {
 	if id <= 0 {
 		return domain.Deposit{}, fmt.Errorf("%w: некорректный ID вклада", domain.ErrValidation)
 	}
-	return s.repo.DeleteDeposit(ctx, id, userID)
+	return s.repo.CloseDeposit(ctx, id, userID, s.today())
 }
 
 func (s *Service) depositCurrency(ctx context.Context, currency string) (string, error) {
@@ -168,9 +171,15 @@ func (s *Service) depositCurrency(ctx context.Context, currency string) (string,
 }
 
 func (s *Service) depositView(ctx context.Context, deposit domain.Deposit) domain.DepositView {
-	view := domain.DepositView{Deposit: deposit, State: deposit.StateAt(s.today())}
-	if value, ok := s.rubles(ctx, view.State.Balance+view.State.AccruedInterest, deposit.Currency, s.today()); ok {
-		view.ValueRUB = &value
+	asOf := s.today()
+	if deposit.ClosedAt != nil {
+		asOf = deposit.ClosedAt.Time
+	}
+	view := domain.DepositView{Deposit: deposit, State: deposit.StateAt(asOf)}
+	if deposit.ClosedAt == nil {
+		if value, ok := s.rubles(ctx, view.State.Balance+view.State.AccruedInterest, deposit.Currency, asOf); ok {
+			view.ValueRUB = &value
+		}
 	}
 	return view
 }

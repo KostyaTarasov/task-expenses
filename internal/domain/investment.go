@@ -264,6 +264,7 @@ type Budget struct {
 	Saved              Money  `json:"saved"`
 	InvestedInAssets   Money  `json:"invested_in_assets"`
 	InvestedInDeposits Money  `json:"invested_in_deposits"`
+	DepositReturned    Money  `json:"deposit_returned"`
 	DepositPaidOut     Money  `json:"deposit_paid_out"`
 	FreeCash           Money  `json:"free_cash"`
 	Warning            string `json:"warning,omitempty"`
@@ -279,6 +280,7 @@ type NetWorth struct {
 	ExpenseAmount      Money  `json:"expense_amount"`
 	InvestedInAssets   Money  `json:"invested_in_assets"`
 	InvestedInDeposits Money  `json:"invested_in_deposits"`
+	DepositReturned    Money  `json:"deposit_returned"`
 	DepositPaidOut     Money  `json:"deposit_paid_out"`
 	Revaluation        Money  `json:"revaluation"`
 	FreeCash           Money  `json:"free_cash"`
@@ -319,6 +321,7 @@ type Deposit struct {
 	Payout         Payout    `json:"payout"`
 	Capitalization bool      `json:"capitalization"`
 	PreStart       bool      `json:"pre_start"`
+	ClosedAt       *Date     `json:"closed_at,omitempty"`
 	Comment        string    `json:"comment"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -401,6 +404,9 @@ func (d Deposit) MaturityAt() *time.Time {
 // StateAt считает проценты по дням (база 365) с выплатой в конце каждого периода; при капитализации
 // выплата прибавляется к телу вклада. Даты периодов отсчитываются от даты открытия.
 func (d Deposit) StateAt(asOf time.Time) DepositState {
+	if d.ClosedAt != nil && asOf.After(d.ClosedAt.Time) {
+		asOf = d.ClosedAt.Time
+	}
 	asOf = time.Date(asOf.Year(), asOf.Month(), asOf.Day(), 0, 0, 0, 0, d.OpenedAt.Location())
 	state := d.walk(asOf)
 	if maturity := d.MaturityAt(); maturity != nil {

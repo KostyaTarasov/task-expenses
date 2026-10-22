@@ -66,8 +66,36 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 				budget.DepositPaidOut += paid
 			}
 		}
+		if deposit.ClosedAt == nil || !inPeriod(deposit.ClosedAt.Time) {
+			continue
+		}
+		returned, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.ClosedAt.Time)
+		if ok {
+			budget.DepositReturned += returned
+		} else {
+			budget.Warning = "Для части закрытых валютных вкладов нет курса на дату закрытия"
+		}
+		settled := deposit.StateAt(deposit.ClosedAt.Time)
+		realizedInterest := settled.AccruedInterest
+		if deposit.Capitalization {
+			realizedInterest = settled.Balance - deposit.Principal + settled.PaidInterest + settled.AccruedInterest
+			if opening.Owned(deposit.PreStart, deposit.OpenedAt.Time) {
+				baseline := opening.StartedAt.Time
+				if deposit.ClosedAt.Before(baseline) {
+					baseline = deposit.ClosedAt.Time
+				}
+				beforeStart := deposit.StateAt(baseline)
+				realizedInterest -= beforeStart.Balance - deposit.Principal + beforeStart.PaidInterest + beforeStart.AccruedInterest
+			}
+		}
+		paid, ok := s.rubles(ctx, realizedInterest, deposit.Currency, deposit.ClosedAt.Time)
+		if ok {
+			budget.DepositPaidOut += paid
+		} else if realizedInterest != 0 {
+			budget.Warning = "Для части закрытых валютных вкладов нет курса на дату закрытия"
+		}
 	}
 	budget.Saved = budget.IncomeAmount - budget.ExpenseAmount
-	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositPaidOut
+	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositReturned + budget.DepositPaidOut
 	return budget, nil
 }

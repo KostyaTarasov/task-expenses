@@ -99,7 +99,14 @@ func (r *memoryInvestments) UpdateDeposit(_ context.Context, id int64, _ *int64,
 	}
 	return domain.Deposit{}, domain.ErrDepositNotFound
 }
-func (r *memoryInvestments) DeleteDeposit(context.Context, int64, *int64) (domain.Deposit, error) {
+func (r *memoryInvestments) CloseDeposit(_ context.Context, id int64, _ *int64, closedAt time.Time) (domain.Deposit, error) {
+	for i := range r.deposits {
+		if r.deposits[i].ID == id && r.deposits[i].ClosedAt == nil {
+			date := domain.Date{Time: closedAt}
+			r.deposits[i].ClosedAt = &date
+			return r.deposits[i], nil
+		}
+	}
 	return domain.Deposit{}, domain.ErrDepositNotFound
 }
 
@@ -258,10 +265,12 @@ func TestNetWorthTreatsPreStartAssetsAsAlreadyOwned(t *testing.T) {
 	if _, err := s.SetOpening(context.Background(), domain.Opening{UserID: 1, Cash: 20000000, StartedAt: domain.Date{Time: start}}); err != nil {
 		t.Fatal(err)
 	}
+
 	repo.holdings = []domain.Holding{
 		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 50000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)}},
 		{ID: 2, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 40 * 100000000, Cost: 1000000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)}},
 	}
+
 	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 50000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, Capitalization: true}}
 	user := int64(1)
 	summary := domain.Summary{IncomeAmount: 10000000, ExpenseAmount: 5000000}
@@ -577,5 +586,61 @@ func TestNetWorthCountsDebts(t *testing.T) {
 	}
 	if worth.FreeCash != 1000000+500000-100000 || worth.DebtsOwedToMe != 300000 || worth.DebtsIOwe != 200000 || worth.Total != worth.FreeCash+300000-200000 {
 		t.Fatalf("worth = %+v", worth)
+	}
+}
+
+func TestClosingPreStartDepositReturnsPrincipalToFreeCash(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	opened := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	closed := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
+	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 20000000, StartedAt: domain.Date{Time: started}}}
+	repo.deposits = []domain.Deposit{{
+		ID: 1, UserID: 1, Principal: 50000000, RateBP: 1200, OpenedAt: domain.Date{Time: opened},
+		Payout: domain.PayoutMonthly, PreStart: true,
+	}}
+	userID := int64(1)
+	closedDeposit, err := s.CloseDeposit(context.Background(), 1, &userID)
+	if err != nil || closedDeposit.ClosedAt == nil || !closedDeposit.ClosedAt.Equal(closed) {
+		t.Fatalf("closed deposit = %+v, err = %v", closedDeposit, err)
+	}
+	if _, err := s.CloseDeposit(context.Background(), 1, &userID); !errors.Is(err, domain.ErrDepositNotFound) {
+		t.Fatalf("second close err = %v; want already-closed deposit to be rejected", err)
+	}
+	worth, err := s.NetWorth(context.Background(), &userID, domain.Summary{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worth.FreeCash <= 20000000 || worth.DepositsValue != 0 || worth.InvestedInDeposits != 0 || worth.DepositReturned != 50000000 {
+		t.Fatalf("closed pre-start deposit disappeared instead of returning to cash: %+v", worth)
+	}
+}
+
+func TestClosingTrackedDepositReturnsPrincipalExactlyOnce(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	opened := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	closed := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
+	repo.deposits = []domain.Deposit{{
+		ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: opened},
+		Payout: domain.PayoutMonthly,
+	}}
+	userID := int64(1)
+	if _, err := s.CloseDeposit(context.Background(), 1, &userID); err != nil {
+		t.Fatal(err)
+	}
+	worth, err := s.NetWorth(context.Background(), &userID, domain.Summary{IncomeAmount: 30000000}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worth.FreeCash <= 30000000 || worth.InvestedInDeposits != 0 || worth.DepositsValue != 0 {
+		t.Fatalf("closed tracked deposit was not returned to free cash: %+v", worth)
+	}
+	from, to := opened, closed
+	monthly, err := s.Budget(context.Background(), &userID, &from, &to, domain.Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if monthly.DepositReturned != 10000000 || monthly.FreeCash <= 0 {
+		t.Fatalf("budget did not reflect returned deposit principal: %+v", monthly)
 	}
 }

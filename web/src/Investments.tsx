@@ -46,9 +46,9 @@ export function Investments({ users }: Props) {
     api.removeHolding(lot.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
-  const removeDeposit = (deposit: Deposit) => {
-    if (!window.confirm(`Удалить вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}»?`)) return
-    api.removeDeposit(deposit.id).then(load).catch((cause: Error) => setError(cause.message))
+  const closeDeposit = (deposit: Deposit) => {
+    if (!window.confirm(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}» и вернуть его в свободные деньги?`)) return
+    api.closeDeposit(deposit.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
   const depositTotal = deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)
@@ -164,11 +164,13 @@ export function Investments({ users }: Props) {
                       <td>{deposit.maturity_at ?? 'бессрочно'}</td>
                       <td>{formatMoney(deposit.paid_interest, deposit.currency)}</td>
                       <td>{formatMoney(deposit.accrued_interest, deposit.currency)}</td>
-                      <td>{deposit.matured ? 'закрыт' : deposit.next_payout_at ?? '—'}</td>
+                      <td>{deposit.closed_at ?? (deposit.matured ? 'срок истёк' : deposit.next_payout_at ?? '—')}</td>
                       <td>{deposit.expected_interest === null ? '—' : formatMoney(deposit.expected_interest, deposit.currency)}</td>
                       <td>{deposit.value_rub === null ? '—' : formatMoney(deposit.value_rub, 'RUB')}</td>
                       <td>
-                        <button className="text danger" onClick={() => removeDeposit(deposit)}>Удалить</button>
+                        {deposit.closed_at
+                          ? <span className="tag">закрыт</span>
+                          : <button className="text danger" onClick={() => closeDeposit(deposit)}>Закрыть</button>}
                       </td>
                     </tr>
                   ))}

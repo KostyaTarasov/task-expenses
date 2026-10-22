@@ -69,6 +69,7 @@ const (
 	textBudgetToAssets   = "  — в акции и крипту: "
 	textBudgetToDeposits = "  — во вклады: "
 	textBudgetInterest   = "Проценты по вкладам: +"
+	textBudgetReturned   = "Возвращено с закрытых вкладов: +"
 	textBudgetLeft       = "Осталось: "
 
 	textWorthTitle    = "💰 Всего денег: "
