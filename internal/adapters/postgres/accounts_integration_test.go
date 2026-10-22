@@ -1,0 +1,116 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestAccountsAndTransfers(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user, other := time.Now().UnixNano(), time.Now().UnixNano()+1
+	for _, id := range []int64{user, other} {
+		if err := p.UpsertUser(ctx, id, "accounts"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	gel, err := p.CreateAccount(ctx, domain.CreateAccount{UserID: user, Name: "TBC", Currency: "GEL", OpeningBalance: 100000, OpeningRUB: 3000000, OpenedAt: day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.CreateAccount(ctx, domain.CreateAccount{UserID: user, Name: "tbc", Currency: "USD", OpenedAt: day}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("duplicate name err = %v", err)
+	}
+	if _, err := p.GetAccount(ctx, gel.ID, &other); !errors.Is(err, domain.ErrAccountNotFound) {
+		t.Fatalf("other user reads account: %v", err)
+	}
+	expense, err := p.CreateExpense(ctx, domain.CreateExpense{UserID: user, Amount: 60000, Category: domain.Food, SpentAt: day, AccountID: &gel.ID, AccountAmount: 2000})
+	if err != nil || expense.AccountID == nil || *expense.AccountID != gel.ID || *expense.AccountAmount != 2000 {
+		t.Fatalf("expense = %+v, err = %v", expense, err)
+	}
+	main := int64(0)
+	moved, err := p.UpdateExpense(ctx, expense.ID, &user, domain.UpdateExpense{AccountID: &main})
+	if err != nil || moved.AccountID != nil || moved.AccountAmount != nil {
+		t.Fatalf("moved = %+v, err = %v", moved, err)
+	}
+	amount := domain.Money(2000)
+	if _, err := p.UpdateExpense(ctx, expense.ID, &user, domain.UpdateExpense{AccountID: &gel.ID, AccountAmount: &amount}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := p.CreateTransfer(ctx, domain.NewTransfer{
+		CreateTransfer: domain.CreateTransfer{UserID: user, ToAccountID: gel.ID, Amount: 10000000, Fee: 50000, Received: 320000, Rate: 3125000000, MadeAt: day},
+		FromRUB:        10050000, ToRUB: 9600000,
+		Expense: &domain.CreateExpense{UserID: user, Amount: 450000, Category: domain.TransferFees, SpentAt: day, Comment: "потеря"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := result.Transfer
+	if tr.FromAccountID != nil || tr.FromName != domain.MainAccountName || tr.FromCurrency != "RUB" || tr.ToName != "TBC" || tr.ToCurrency != "GEL" || tr.Rate == nil || *tr.Rate != 3125000000 || tr.Loss != 450000 {
+		t.Fatalf("transfer = %+v", tr)
+	}
+	if result.Expense == nil || result.Expense.TransferID == nil || *result.Expense.TransferID != tr.ID || result.Expense.AccountID != nil {
+		t.Fatalf("loss expense = %+v", result.Expense)
+	}
+	back, err := p.CreateTransfer(ctx, domain.NewTransfer{
+		CreateTransfer: domain.CreateTransfer{UserID: user, FromAccountID: gel.ID, Amount: 10000, Received: 300000, MadeAt: day},
+		FromRUB:        300000, ToRUB: 300000,
+	})
+	if err != nil || back.Transfer.Rate != nil || back.Transfer.ToName != domain.MainAccountName {
+		t.Fatalf("back = %+v, err = %v", back, err)
+	}
+	totals, err := p.ListAccounts(ctx, &user)
+	if err != nil || len(totals) != 1 {
+		t.Fatalf("totals = %+v, err = %v", totals, err)
+	}
+	// 1 000 ₾ − 20 ₾ трата + 3 200 ₾ перевод − 100 ₾ обратно = 4 080 ₾.
+	if got := totals[0]; got.Balance() != 408000 || got.BookedRUB() != 3000000-60000+9600000-300000 {
+		t.Fatalf("totals = %+v, balance = %v, booked = %v", got, got.Balance(), got.BookedRUB())
+	}
+	list, err := p.ListTransfers(ctx, domain.TransferFilter{UserID: &user})
+	if err != nil || list.TotalCount != 2 || len(list.Items) != 2 {
+		t.Fatalf("transfers = %+v, err = %v", list, err)
+	}
+	if _, err := p.DeleteAccount(ctx, gel.ID, &user); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("delete used account err = %v", err)
+	}
+	if _, err := p.DeleteTransfer(ctx, tr.ID, &other); !errors.Is(err, domain.ErrTransferNotFound) {
+		t.Fatalf("other user deletes transfer: %v", err)
+	}
+	if _, err := p.DeleteTransfer(ctx, tr.ID, &user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.GetExpense(ctx, result.Expense.ID, &user); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("loss expense survived transfer deletion: %v", err)
+	}
+	archived := true
+	if updated, err := p.UpdateAccount(ctx, gel.ID, &user, domain.UpdateAccount{Archived: &archived}); err != nil || !updated.Archived {
+		t.Fatalf("archive = %+v, err = %v", updated, err)
+	}
+	if _, err := p.CreateAccount(ctx, domain.CreateAccount{UserID: user, Name: "TBC", Currency: "GEL", OpenedAt: day}); err != nil {
+		t.Fatalf("archived name must be free: %v", err)
+	}
+	empty, err := p.CreateAccount(ctx, domain.CreateAccount{UserID: user, Name: "Пустой", Currency: "RUB", OpenedAt: day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DeleteAccount(ctx, empty.ID, &user); err != nil {
+		t.Fatalf("delete empty account: %v", err)
+	}
+}

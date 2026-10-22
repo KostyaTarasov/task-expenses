@@ -554,13 +554,13 @@ func TestDeletedDebtNoticeIsNeutral(t *testing.T) {
 }
 
 func TestFormatNetWorthShowsDebts(t *testing.T) {
-	text := formatNetWorth(domain.NetWorth{Total: 1100000, FreeCash: 1000000, DebtsOwedToMe: 300000, DebtsIOwe: 200000})
+	text := formatNetWorth(domain.NetWorth{Total: 1100000, FreeCash: 1000000, DebtsOwedToMe: 300000, DebtsIOwe: 200000}, nil)
 	for _, want := range []string{"Мне должны: 3 000,00 ₽", "Мои долги: −2 000,00 ₽"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
 	}
-	if strings.Contains(formatNetWorth(domain.NetWorth{Total: 100}), "должны") {
+	if strings.Contains(formatNetWorth(domain.NetWorth{Total: 100}, nil), "должны") {
 		t.Fatal("debt lines shown without debts")
 	}
 }

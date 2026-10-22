@@ -18,6 +18,7 @@ var addIncomeTool = tool{
 		"category":          {Type: "string", Enum: incomeCategories},
 		"received_at":       {Type: "string", Description: "YYYY-MM-DD"},
 		"comment":           {Type: "string"},
+		"account":           accountParameter,
 		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 	}, "amount", "category")),
 	run: (*Agent).addIncome,
@@ -43,6 +44,7 @@ var updateIncomeTool = tool{
 		"category":    {Type: "string", Enum: incomeCategories},
 		"received_at": {Type: "string"},
 		"comment":     {Type: "string"},
+		"account":     {Type: "string", Description: "Перенести на счёт с этим названием; «Основной» — на основной"},
 	}, "id")),
 	run: (*Agent).updateIncome,
 }
@@ -61,6 +63,7 @@ type addIncomeArgs struct {
 	Category         domain.IncomeCategory `json:"category"`
 	ReceivedAt       *string               `json:"received_at"`
 	Comment          string                `json:"comment"`
+	Account          string                `json:"account"`
 }
 
 func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string {
@@ -82,7 +85,11 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	if strings.TrimSpace(in.Currency) == "" {
 		in.Currency = mentionedCurrency(userText(ctx))
 	}
-	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: in.Currency, AllowDuplicate: in.ConfirmDuplicate})
+	account, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: in.Currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
 		return writeError(err)
 	}
@@ -132,6 +139,7 @@ type updateIncomeArgs struct {
 	Category   *domain.IncomeCategory `json:"category"`
 	ReceivedAt *string                `json:"received_at"`
 	Comment    *string                `json:"comment"`
+	Account    string                 `json:"account"`
 }
 
 func (a *Agent) updateIncome(ctx context.Context, userID int64, raw string) string {
@@ -150,6 +158,11 @@ func (a *Agent) updateIncome(ctx context.Context, userID int64, raw string) stri
 	update.Currency = in.Currency
 	update.Category = in.Category
 	update.Comment = in.Comment
+	account, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	update.AccountID = account
 	if in.ReceivedAt != nil {
 		value, err := parseToolDate(in.ReceivedAt, a.expenses)
 		if err != nil {

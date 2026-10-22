@@ -1,0 +1,249 @@
+package assistant
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+var accountParameter = jsonSchema{Type: "string", Description: "Название счёта или карты, только если пользователь его назвал («с TBC», «на основную»); иначе не передавай — счёт выберется по валюте суммы"}
+
+var listAccountsTool = tool{
+	spec: function("list_accounts", "Счета текущего пользователя с остатками (основной рублёвый и дополнительные в любой валюте) и последние переводы между ними с id", objectSchema(map[string]jsonSchema{})),
+	run:  (*Agent).listAccounts,
+}
+
+var addAccountTool = tool{
+	spec: function("add_account", "Завести новый счёт или карту, например в лари или долларах", objectSchema(map[string]jsonSchema{
+		"name":         {Type: "string", Description: "Название: банк или назначение, например «TBC» или «Доллары наличными»"},
+		"currency":     {Type: "string", Description: "Код валюты счёта: GEL для лари, USD, EUR, RUB…"},
+		"balance":      {Type: "number", Description: "Сколько сейчас на счёте в его валюте"},
+		"balance_date": {Type: "string", Description: "YYYY-MM-DD, на какую дату названный остаток; не передавай, если это остаток на сегодня"},
+		"new_money":    {Type: "boolean", Description: "true только если пользователь прямо сказал, что эти деньги раньше нигде не учитывались; по умолчанию остаток переносится с основного счёта"},
+	}, "name", "currency")),
+	run: (*Agent).addAccount,
+}
+
+var updateAccountTool = tool{
+	spec: function("update_account", "Переименовать счёт, исправить его стартовый остаток или убрать в архив", objectSchema(map[string]jsonSchema{
+		"account":      {Type: "string", Description: "Текущее название счёта"},
+		"new_name":     {Type: "string"},
+		"balance":      {Type: "number", Description: "Новый стартовый остаток в валюте счёта"},
+		"balance_date": {Type: "string", Description: "YYYY-MM-DD"},
+		"archived":     {Type: "boolean", Description: "true — убрать счёт в архив, false — вернуть"},
+	}, "account")),
+	run: (*Agent).updateAccount,
+}
+
+var addTransferTool = tool{
+	spec: function("add_transfer", "Перевод между своими счетами или обмен валюты; не расход и не доход. Разницу с курсом ЦБ и комиссию сервис сам запишет расходом", objectSchema(map[string]jsonSchema{
+		"from_account": {Type: "string", Description: "Откуда: название счёта; «Основной» — рублёвый счёт по умолчанию"},
+		"to_account":   {Type: "string", Description: "Куда: название счёта; «Основной» — рублёвый счёт по умолчанию"},
+		"amount":       {Type: "number", Description: "Сколько отправлено в валюте счёта-источника, без комиссии"},
+		"received":     {Type: "number", Description: "Сколько пришло в валюте счёта-получателя, если пользователь назвал"},
+		"rate":         {Type: "number", Description: "Курс обмена, как назвал пользователь; сам не пересчитывай и не переворачивай"},
+		"fee":          {Type: "number", Description: "Комиссия в валюте счёта-источника, списанная сверху"},
+		"made_at":      {Type: "string", Description: "YYYY-MM-DD"},
+		"comment":      {Type: "string"},
+	}, "from_account", "to_account", "amount")),
+	run: (*Agent).addTransfer,
+}
+
+var deleteTransferTool = tool{
+	spec: function("delete_transfer", "Удалить перевод вместе с его курсовой разницей; id бери из list_accounts", objectSchema(map[string]jsonSchema{
+		"id": {Type: "integer"},
+	}, "id")),
+	run: (*Agent).deleteTransfer,
+}
+
+var errMainAccount = errors.New("основной счёт менять не нужно: его остаток считается сам, а стартовая сумма — это стартовые накопления")
+
+// present сообщает, что модель передала значение, а не пропустила поле или прислала null.
+func present(raw json.RawMessage) bool {
+	return raw != nil && strings.TrimSpace(string(raw)) != "null"
+}
+
+// accountID ищет счёт по названию из аргументов инструмента; nil — счёт не назван.
+func (a *Agent) accountID(ctx context.Context, userID int64, name string) (*int64, error) {
+	if strings.TrimSpace(name) == "" {
+		return nil, nil
+	}
+	account, err := a.expenses.FindAccount(ctx, userID, name)
+	if err != nil {
+		return nil, err
+	}
+	return &account.ID, nil
+}
+
+func (a *Agent) listAccounts(ctx context.Context, userID int64, _ string) string {
+	accounts, err := a.expenses.AccountBalances(ctx, &userID)
+	if err != nil {
+		return toolError(err)
+	}
+	if a.investments != nil {
+		summary, err := a.expenses.Summary(ctx, domain.SummaryFilter{UserID: &userID})
+		if err != nil {
+			return toolError(err)
+		}
+		if accounts, err = a.investments.Accounts(ctx, userID, summary, accounts); err != nil {
+			return toolError(err)
+		}
+	}
+	transfers, err := a.expenses.ListTransfers(ctx, domain.TransferFilter{UserID: &userID, Limit: 10})
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"accounts": accounts, "recent_transfers": transfers.Items})
+}
+
+type addAccountArgs struct {
+	Name        string          `json:"name"`
+	Currency    string          `json:"currency"`
+	Balance     json.RawMessage `json:"balance"`
+	BalanceDate *string         `json:"balance_date"`
+	NewMoney    bool            `json:"new_money"`
+}
+
+func (a *Agent) addAccount(ctx context.Context, userID int64, raw string) string {
+	var in addAccountArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	balance := domain.Money(0)
+	if present(in.Balance) {
+		value, err := domain.ParseMoneyOrZeroJSON(in.Balance)
+		if err != nil {
+			return toolError(err)
+		}
+		balance = value
+	}
+	date, err := parseToolDate(in.BalanceDate, a.expenses)
+	if err != nil {
+		return toolError(err)
+	}
+	account, err := a.expenses.CreateAccount(ctx, domain.CreateAccount{UserID: userID, Name: in.Name, Currency: in.Currency, OpeningBalance: balance, OpenedAt: date, OpeningUntracked: in.NewMoney})
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(account)
+}
+
+type updateAccountArgs struct {
+	Account     string          `json:"account"`
+	NewName     *string         `json:"new_name"`
+	Balance     json.RawMessage `json:"balance"`
+	BalanceDate *string         `json:"balance_date"`
+	Archived    *bool           `json:"archived"`
+}
+
+func (a *Agent) updateAccount(ctx context.Context, userID int64, raw string) string {
+	var in updateAccountArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	id, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	if id == nil || *id == 0 {
+		return toolError(errMainAccount)
+	}
+	update := domain.UpdateAccount{Name: in.NewName, Archived: in.Archived}
+	if present(in.Balance) {
+		value, err := domain.ParseMoneyOrZeroJSON(in.Balance)
+		if err != nil {
+			return toolError(err)
+		}
+		update.OpeningBalance = &value
+	}
+	if in.BalanceDate != nil {
+		date, err := parseToolDate(in.BalanceDate, a.expenses)
+		if err != nil {
+			return toolError(err)
+		}
+		update.OpenedAt = &date
+	}
+	account, err := a.expenses.UpdateAccount(ctx, *id, &userID, update)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(account)
+}
+
+type addTransferArgs struct {
+	FromAccount string          `json:"from_account"`
+	ToAccount   string          `json:"to_account"`
+	Amount      json.RawMessage `json:"amount"`
+	Received    json.RawMessage `json:"received"`
+	Rate        json.RawMessage `json:"rate"`
+	Fee         json.RawMessage `json:"fee"`
+	MadeAt      *string         `json:"made_at"`
+	Comment     string          `json:"comment"`
+}
+
+func (a *Agent) addTransfer(ctx context.Context, userID int64, raw string) string {
+	var in addTransferArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	transfer := domain.CreateTransfer{UserID: userID, Comment: in.Comment}
+	for _, side := range []struct {
+		name   string
+		target *int64
+	}{{in.FromAccount, &transfer.FromAccountID}, {in.ToAccount, &transfer.ToAccountID}} {
+		id, err := a.accountID(ctx, userID, side.name)
+		if err != nil {
+			return toolError(err)
+		}
+		if id != nil {
+			*side.target = *id
+		}
+	}
+	var err error
+	if transfer.Amount, err = domain.ParseMoneyJSON(in.Amount); err != nil {
+		return toolError(err)
+	}
+	for _, field := range []struct {
+		raw    json.RawMessage
+		target *domain.Money
+	}{{in.Received, &transfer.Received}, {in.Fee, &transfer.Fee}} {
+		if !present(field.raw) {
+			continue
+		}
+		if *field.target, err = domain.ParseMoneyOrZeroJSON(field.raw); err != nil {
+			return toolError(err)
+		}
+	}
+	if present(in.Rate) {
+		rate, err := domain.ParseDecimal(strings.Trim(strings.TrimSpace(string(in.Rate)), "\""))
+		if err != nil {
+			return toolError(err)
+		}
+		transfer.Rate = domain.Price(rate)
+	}
+	if transfer.MadeAt, err = parseToolDate(in.MadeAt, a.expenses); err != nil {
+		return toolError(err)
+	}
+	result, err := a.expenses.CreateTransfer(ctx, transfer)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(result)
+}
+
+func (a *Agent) deleteTransfer(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	transfer, err := a.expenses.DeleteTransfer(ctx, in.ID, &userID)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"deleted": true, "transfer": transfer})
+}

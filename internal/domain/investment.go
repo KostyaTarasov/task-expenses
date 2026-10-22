@@ -271,7 +271,8 @@ type Budget struct {
 
 // NetWorth — капитал на сегодня. Вложения во вклады и активы после начала учёта считаются взятыми
 // из стартовых денег и баланса доходов и расходов, поэтому вычитаются из свободных денег,
-// а выплаченные на карту после начала учёта проценты прибавляются.
+// а выплаченные на карту после начала учёта проценты прибавляются. OpeningCash включает стартовые
+// остатки дополнительных счетов, Revaluation — переоценку валютных счетов к курсу ЦБ на сегодня.
 type NetWorth struct {
 	OpeningCash        Money  `json:"opening_cash"`
 	IncomeAmount       Money  `json:"income_amount"`
@@ -279,6 +280,7 @@ type NetWorth struct {
 	InvestedInAssets   Money  `json:"invested_in_assets"`
 	InvestedInDeposits Money  `json:"invested_in_deposits"`
 	DepositPaidOut     Money  `json:"deposit_paid_out"`
+	Revaluation        Money  `json:"revaluation"`
 	FreeCash           Money  `json:"free_cash"`
 	AssetsValue        Money  `json:"assets_value"`
 	CryptoValue        Money  `json:"crypto_value"`

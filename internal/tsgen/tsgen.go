@@ -61,6 +61,12 @@ var objects = []object{
 	{"DebtPayment", typeOf[domain.DebtPayment]()},
 	{"Debt", typeOf[httpapi.DebtResponse]()},
 	{"DebtList", typeOf[httpapi.DebtListResponse]()},
+	{"Account", typeOf[domain.Account]()},
+	{"AccountBalance", typeOf[domain.AccountBalance]()},
+	{"AccountList", typeOf[domain.AccountList]()},
+	{"Transfer", typeOf[domain.Transfer]()},
+	{"TransferList", typeOf[domain.TransferList]()},
+	{"TransferResult", typeOf[domain.TransferResult]()},
 }
 
 func Generate() (string, error) {

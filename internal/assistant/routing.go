@@ -85,6 +85,42 @@ func mentionsInvestments(text string) bool {
 	return false
 }
 
+// Инструменты счетов нужны для переводов, обмена валют и вопросов об остатках. Траты и доходы в валюте
+// счёта сюда не относятся: их счёт выбирается сам или по параметру account у add_expense и add_income.
+var accountStems = []string{"счёт", "счет", "перев", "обмен", "поменял", "конверт", "комисси", "остат", "карта", "карты", "карту", "картой", "карте", "картах", "карточк"}
+
+func aboutAccounts(text string, history []llm.Message) bool {
+	if mentionsAccounts(text) {
+		return true
+	}
+	names := map[string]bool{}
+	for _, tool := range accountTools() {
+		names[tool.spec.Function.Name] = true
+	}
+	for _, message := range history {
+		if message.Role == "user" && mentionsAccounts(message.Content) {
+			return true
+		}
+		for _, call := range message.ToolCalls {
+			if names[call.Function.Name] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func mentionsAccounts(text string) bool {
+	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		for _, stem := range accountStems {
+			if strings.HasPrefix(word, stem) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 var openingPhrases = []string{
 	"стартов", "начальный остаток", "начальная сумма", "начальное сальдо", "начальные накопления", "начальный капитал",
 	"начало учёта", "начало учета", "начала учёта", "начала учета",

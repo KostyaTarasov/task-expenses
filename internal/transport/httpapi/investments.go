@@ -110,7 +110,12 @@ func (a *API) netWorth(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	result, err := a.investments.NetWorth(r.Context(), input.UserID, summary)
+	accounts, err := a.service.AccountBalances(r.Context(), input.UserID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	result, err := a.investments.NetWorth(r.Context(), input.UserID, summary, accounts.Items)
 	if err != nil {
 		a.error(w, err)
 		return

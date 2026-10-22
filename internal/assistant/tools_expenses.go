@@ -17,6 +17,7 @@ var addExpenseTool = tool{
 		"category":          {Type: "string", Enum: expenseCategories},
 		"spent_at":          {Type: "string", Description: "YYYY-MM-DD"},
 		"comment":           {Type: "string"},
+		"account":           accountParameter,
 		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 	}, "amount", "category")),
 	run: (*Agent).add,
@@ -42,6 +43,7 @@ var updateExpenseTool = tool{
 		"category": {Type: "string", Enum: expenseCategories},
 		"spent_at": {Type: "string"},
 		"comment":  {Type: "string"},
+		"account":  {Type: "string", Description: "Перенести на счёт с этим названием; «Основной» — на основной"},
 	}, "id")),
 	run: (*Agent).update,
 }
@@ -68,6 +70,7 @@ type addArgs struct {
 	Category         domain.Category `json:"category"`
 	SpentAt          *string         `json:"spent_at"`
 	Comment          string          `json:"comment"`
+	Account          string          `json:"account"`
 }
 
 func (a *Agent) add(ctx context.Context, userID int64, raw string) string {
@@ -86,7 +89,11 @@ func (a *Agent) add(ctx context.Context, userID int64, raw string) string {
 	if strings.TrimSpace(in.Currency) == "" {
 		in.Currency = mentionedCurrency(userText(ctx))
 	}
-	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AllowDuplicate: in.ConfirmDuplicate})
+	account, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
 		return writeError(err)
 	}
@@ -136,6 +143,7 @@ type updateArgs struct {
 	Category *domain.Category `json:"category"`
 	SpentAt  *string          `json:"spent_at"`
 	Comment  *string          `json:"comment"`
+	Account  string           `json:"account"`
 }
 
 func (a *Agent) update(ctx context.Context, userID int64, raw string) string {
@@ -154,6 +162,11 @@ func (a *Agent) update(ctx context.Context, userID int64, raw string) string {
 	u.Currency = in.Currency
 	u.Category = in.Category
 	u.Comment = in.Comment
+	account, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	u.AccountID = account
 	if in.SpentAt != nil {
 		v, err := parseToolDate(in.SpentAt, a.expenses)
 		if err != nil {

@@ -35,23 +35,46 @@ func (p *Store) UpsertUser(ctx context.Context, id int64, name string) error {
 
 func scanExpense(row pgx.Row) (domain.Expense, error) {
 	var e domain.Expense
-	err := row.Scan(&e.ID, &e.UserID, &e.Amount, &e.Category, &e.SpentAt, &e.Comment, &e.CreatedAt, &e.UpdatedAt)
+	err := row.Scan(&e.ID, &e.UserID, &e.Amount, &e.Category, &e.SpentAt, &e.Comment, &e.AccountID, &e.AccountAmount, &e.TransferID, &e.CreatedAt, &e.UpdatedAt)
 	return e, err
 }
 
-const expenseColumns = `id, user_id, amount, category, spent_at, comment, created_at, updated_at`
+const expenseColumns = `id, user_id, amount, category, spent_at, comment, account_id, account_amount, transfer_id, created_at, updated_at`
 
 func scanIncome(row pgx.Row) (domain.Income, error) {
 	var income domain.Income
-	err := row.Scan(&income.ID, &income.UserID, &income.Amount, &income.Category, &income.ReceivedAt, &income.Comment, &income.CreatedAt, &income.UpdatedAt)
+	err := row.Scan(&income.ID, &income.UserID, &income.Amount, &income.Category, &income.ReceivedAt, &income.Comment, &income.AccountID, &income.AccountAmount, &income.TransferID, &income.CreatedAt, &income.UpdatedAt)
 	return income, err
 }
 
-const incomeColumns = `id, user_id, amount, category, received_at, comment, created_at, updated_at`
+const incomeColumns = `id, user_id, amount, category, received_at, comment, account_id, account_amount, transfer_id, created_at, updated_at`
+
+// placement — счёт операции и сумма в его валюте для INSERT; основной счёт хранится как NULL.
+func placement(accountID *int64, amount domain.Money) (*int64, *domain.Money) {
+	if accountID == nil || *accountID == 0 {
+		return nil, nil
+	}
+	return accountID, &amount
+}
+
+// addPlacement добавляет в UPDATE перенос операции на другой счёт или новую сумму в валюте счёта.
+func addPlacement(add func(string, any), accountID *int64, amount *domain.Money) {
+	switch {
+	case accountID != nil && *accountID == 0:
+		add("account_id", nil)
+		add("account_amount", nil)
+	case accountID != nil:
+		add("account_id", *accountID)
+		add("account_amount", amount)
+	case amount != nil:
+		add("account_amount", *amount)
+	}
+}
 
 func (p *Store) CreateExpense(ctx context.Context, in domain.CreateExpense) (domain.Expense, error) {
-	row := p.pool.QueryRow(ctx, `INSERT INTO expenses (user_id,amount,category,spent_at,comment)
-		VALUES ($1,$2,$3,$4,$5) RETURNING `+expenseColumns, in.UserID, in.Amount, in.Category, in.SpentAt, in.Comment)
+	accountID, accountAmount := placement(in.AccountID, in.AccountAmount)
+	row := p.pool.QueryRow(ctx, `INSERT INTO expenses (user_id,amount,category,spent_at,comment,account_id,account_amount)
+		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+expenseColumns, in.UserID, in.Amount, in.Category, in.SpentAt, in.Comment, accountID, accountAmount)
 	return scanExpense(row)
 }
 
@@ -152,6 +175,7 @@ func (p *Store) UpdateExpense(ctx context.Context, id int64, userID *int64, in d
 	if in.Comment != nil {
 		add("comment", *in.Comment)
 	}
+	addPlacement(add, in.AccountID, in.AccountAmount)
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id)
 	where := fmt.Sprintf("id=$%d", len(args))
@@ -180,8 +204,9 @@ func (p *Store) DeleteExpense(ctx context.Context, id int64, userID *int64) (dom
 }
 
 func (p *Store) CreateIncome(ctx context.Context, in domain.CreateIncome) (domain.Income, error) {
-	row := p.pool.QueryRow(ctx, `INSERT INTO incomes (user_id,amount,category,received_at,comment)
-		VALUES ($1,$2,$3,$4,$5) RETURNING `+incomeColumns, in.UserID, in.Amount, in.Category, in.ReceivedAt, in.Comment)
+	accountID, accountAmount := placement(in.AccountID, in.AccountAmount)
+	row := p.pool.QueryRow(ctx, `INSERT INTO incomes (user_id,amount,category,received_at,comment,account_id,account_amount)
+		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+incomeColumns, in.UserID, in.Amount, in.Category, in.ReceivedAt, in.Comment, accountID, accountAmount)
 	return scanIncome(row)
 }
 
@@ -282,6 +307,7 @@ func (p *Store) UpdateIncome(ctx context.Context, id int64, userID *int64, in do
 	if in.Comment != nil {
 		add("comment", *in.Comment)
 	}
+	addPlacement(add, in.AccountID, in.AccountAmount)
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id)
 	where := fmt.Sprintf("id=$%d", len(args))

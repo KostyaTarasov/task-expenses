@@ -64,6 +64,13 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 		mux.HandleFunc("DELETE /api/holdings/{id}", a.deleteHolding)
 		mux.HandleFunc("GET /api/deposits", a.deposits)
 		mux.HandleFunc("DELETE /api/deposits/{id}", a.deleteDeposit)
+		mux.HandleFunc("GET /api/accounts", a.listAccounts)
+		mux.HandleFunc("POST /api/accounts", a.createAccount)
+		mux.HandleFunc("PATCH /api/accounts/{id}", a.updateAccount)
+		mux.HandleFunc("DELETE /api/accounts/{id}", a.deleteAccount)
+		mux.HandleFunc("GET /api/transfers", a.listTransfers)
+		mux.HandleFunc("POST /api/transfers", a.createTransfer)
+		mux.HandleFunc("DELETE /api/transfers/{id}", a.deleteTransfer)
 	}
 	if debts != nil {
 		mux.HandleFunc("GET /api/debts", a.listDebts)
@@ -108,20 +115,34 @@ func (a *API) users(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, itemsResponse[[]domain.User]{Items: users})
 }
 
+// account_id: 0 или null — основной счёт; currency — валюта суммы (по умолчанию рубли).
 type expenseInput struct {
-	UserID   int64            `json:"user_id"`
-	Amount   json.RawMessage  `json:"amount"`
-	Category *domain.Category `json:"category"`
-	SpentAt  *string          `json:"spent_at"`
-	Comment  *string          `json:"comment"`
+	UserID    int64            `json:"user_id"`
+	Amount    json.RawMessage  `json:"amount"`
+	Currency  string           `json:"currency"`
+	Category  *domain.Category `json:"category"`
+	SpentAt   *string          `json:"spent_at"`
+	Comment   *string          `json:"comment"`
+	AccountID *int64           `json:"account_id"`
 }
 
 type incomeInput struct {
 	UserID     int64                  `json:"user_id"`
 	Amount     json.RawMessage        `json:"amount"`
+	Currency   string                 `json:"currency"`
 	Category   *domain.IncomeCategory `json:"category"`
 	ReceivedAt *string                `json:"received_at"`
 	Comment    *string                `json:"comment"`
+	AccountID  *int64                 `json:"account_id"`
+}
+
+// explicitAccount: в панели счёт выбирают явно, поэтому без account_id запись идёт на основной счёт.
+func explicitAccount(id *int64) *int64 {
+	if id == nil {
+		main := int64(0)
+		return &main
+	}
+	return id
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
@@ -165,7 +186,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	if self := a.scope(r); self != nil {
 		input.UserID = *self
 	}
-	e, err := a.service.Create(r.Context(), domain.CreateExpense{UserID: input.UserID, Amount: amount, Category: *input.Category, SpentAt: spent, Comment: comment, AllowDuplicate: true})
+	e, err := a.service.Create(r.Context(), domain.CreateExpense{UserID: input.UserID, Amount: amount, Category: *input.Category, SpentAt: spent, Comment: comment, Currency: input.Currency, AccountID: explicitAccount(input.AccountID), AllowDuplicate: true})
 	if err != nil {
 		a.error(w, err)
 		return
@@ -207,6 +228,8 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 	}
 	update.Category = input.Category
 	update.Comment = input.Comment
+	update.AccountID = input.AccountID
+	update.Currency = input.Currency
 	if input.SpentAt != nil {
 		v, err := a.service.ParseDate(*input.SpentAt)
 		if err != nil {
@@ -339,7 +362,7 @@ func (a *API) createIncome(w http.ResponseWriter, r *http.Request) {
 	if self := a.scope(r); self != nil {
 		input.UserID = *self
 	}
-	income, err := a.service.CreateIncome(r.Context(), domain.CreateIncome{UserID: input.UserID, Amount: amount, Category: *input.Category, ReceivedAt: received, Comment: comment, AllowDuplicate: true})
+	income, err := a.service.CreateIncome(r.Context(), domain.CreateIncome{UserID: input.UserID, Amount: amount, Category: *input.Category, ReceivedAt: received, Comment: comment, Currency: input.Currency, AccountID: explicitAccount(input.AccountID), AllowDuplicate: true})
 	if err != nil {
 		a.error(w, err)
 		return
@@ -383,6 +406,8 @@ func (a *API) updateIncome(w http.ResponseWriter, r *http.Request) {
 	}
 	update.Category = input.Category
 	update.Comment = input.Comment
+	update.AccountID = input.AccountID
+	update.Currency = input.Currency
 	if input.ReceivedAt != nil {
 		value, err := a.service.ParseDate(*input.ReceivedAt)
 		if err != nil {
@@ -493,6 +518,14 @@ func (a *API) error(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "not_found"
 		message = "Вклад не найден"
+	} else if errors.Is(err, domain.ErrAccountNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Счёт не найден"
+	} else if errors.Is(err, domain.ErrTransferNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Перевод не найден"
 	}
 	a.logger.Error("ошибка обработки запроса", "error", err, "status", status)
 	writeJSON(w, status, apiErrorResponse{Error: apiErrorDetail{Code: code, Message: message}})

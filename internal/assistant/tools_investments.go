@@ -212,7 +212,11 @@ func (a *Agent) netWorth(ctx context.Context, userID int64, _ string) string {
 	if err != nil {
 		return toolError(err)
 	}
-	worth, err := a.investments.NetWorth(ctx, &userID, summary)
+	accounts, err := a.expenses.AccountBalances(ctx, &userID)
+	if err != nil {
+		return toolError(err)
+	}
+	worth, err := a.investments.NetWorth(ctx, &userID, summary, accounts.Items)
 	if err != nil {
 		return toolError(err)
 	}

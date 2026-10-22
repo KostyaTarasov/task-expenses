@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
-import type { Entry, EntryKind, EntryList, Filters, User } from './types'
+import type { AccountBalance, Entry, EntryKind, EntryList, Filters, User } from './types'
 
 const perPage = 10
 
@@ -57,6 +57,7 @@ export function Entries({ kind, users, today }: Props) {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Entry | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
+  const [accounts, setAccounts] = useState<AccountBalance[]>([])
 
   const names = useMemo(
     () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
@@ -77,6 +78,12 @@ export function Entries({ kind, users, today }: Props) {
   }, [kind])
 
   useEffect(load, [filters, kind])
+
+  useEffect(() => {
+    api.accounts(filters.user_id ?? '').then(response => setAccounts(response.items)).catch(() => setAccounts([]))
+  }, [filters.user_id])
+
+  const accountByID = useMemo(() => new Map(accounts.filter(account => account.id).map(account => [account.id, account])), [accounts])
 
   const changeFilter = (key: keyof Filters, value: string) => {
     setFilters(current => ({ ...current, [key]: value, offset: '0' }))
@@ -158,19 +165,28 @@ export function Entries({ kind, users, today }: Props) {
                     <td>{entryDate(entry)}</td>
                     <td>{names.get(entry.user_id) ?? entry.user_id}</td>
                     <td><span className="tag">{entry.category}</span></td>
-                    <td>{formatMoney(entry.amount)}</td>
+                    <td>
+                      {formatMoney(entry.amount)}
+                      <EntryAccount entry={entry} account={entry.account_id ? accountByID.get(entry.account_id) : undefined} />
+                    </td>
                     <td>{entry.comment || '—'}</td>
                     <td>
-                      <button
-                        className="text"
-                        onClick={() => {
-                          setEditing(entry)
-                          setModalOpen(true)
-                        }}
-                      >
-                        Изменить
-                      </button>
-                      <button className="text danger" onClick={() => remove(entry)}>Удалить</button>
+                      {entry.transfer_id ? (
+                        <span className="tag" title="Курсовая разница меняется вместе с переводом во вкладке «Счета»">из перевода</span>
+                      ) : (
+                        <>
+                          <button
+                            className="text"
+                            onClick={() => {
+                              setEditing(entry)
+                              setModalOpen(true)
+                            }}
+                          >
+                            Изменить
+                          </button>
+                          <button className="text danger" onClick={() => remove(entry)}>Удалить</button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -230,16 +246,50 @@ type ModalProps = {
   onError: (message: string) => void
 }
 
+function EntryAccount({ entry, account }: { entry: Entry; account?: AccountBalance }) {
+  if (!entry.account_id || entry.account_amount === null) return null
+  const currency = account?.currency ?? 'RUB'
+  return (
+    <small className="entry-account">
+      {currency !== 'RUB' && `${formatMoney(entry.account_amount, currency)} · `}
+      {account?.name ?? 'другой счёт'}
+    </small>
+  )
+}
+
+// entryAmount — сумма записи в валюте выбранного счёта: в рублях для основного, в валюте счёта для её счёта.
+function entryAmount(entry: Entry | null, accountID: number) {
+  if (!entry) return ''
+  if (accountID === (entry.account_id ?? 0) && entry.account_amount !== null) return String(entry.account_amount)
+  return String(entry.amount)
+}
+
 function EntryModal({ config, users, categories, entry, today, onClose, onSaved, onError }: ModalProps) {
   const [form, setForm] = useState(() => (
     entry
-      ? { user_id: String(entry.user_id), amount: String(entry.amount), category: entry.category as string, date: entryDate(entry), comment: entry.comment }
-      : { user_id: users[0] ? String(users[0].telegram_id) : '', amount: '', category: config.defaultCategory, date: today, comment: '' }
+      ? { user_id: String(entry.user_id), amount: entryAmount(entry, entry.account_id ?? 0), category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
+      : { user_id: users[0] ? String(users[0].telegram_id) : '', amount: '', category: config.defaultCategory, date: today, comment: '', account_id: 0 }
   ))
+  const [accounts, setAccounts] = useState<AccountBalance[]>([])
+
+  useEffect(() => {
+    if (!form.user_id) return
+    api.accounts(form.user_id).then(response => setAccounts(response.items)).catch(() => setAccounts([]))
+  }, [form.user_id])
+
+  const options = accounts.filter(account => !account.archived || account.id === (entry?.account_id ?? 0))
+  const currency = accounts.find(account => account.id === form.account_id)?.currency ?? 'RUB'
+
+  const changeAccount = (value: string) => {
+    const accountID = Number(value)
+    const next = accounts.find(account => account.id === accountID)?.currency ?? 'RUB'
+    setForm({ ...form, account_id: accountID, amount: entry && next !== currency ? entryAmount(entry, accountID) : form.amount })
+  }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const fields = { amount: form.amount, category: form.category, [config.dateKey]: form.date, comment: form.comment }
+    const fields: Record<string, unknown> = { amount: form.amount, currency, category: form.category, [config.dateKey]: form.date, comment: form.comment }
+    if (!entry || form.account_id !== (entry.account_id ?? 0)) fields.account_id = form.account_id
     const request = entry
       ? config.update(entry.id, fields)
       : config.create({ ...fields, user_id: Number(form.user_id) })
@@ -256,7 +306,7 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
             required
             disabled={!!entry}
             value={form.user_id}
-            onChange={event => setForm({ ...form, user_id: event.target.value })}
+            onChange={event => setForm({ ...form, user_id: event.target.value, account_id: 0 })}
           >
             <option value="" disabled>Выберите</option>
             {users.map(user => (
@@ -264,8 +314,16 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
             ))}
           </select>
         </label>
+        {options.length > 1 && (
+          <label>
+            Счёт
+            <select value={form.account_id} onChange={event => changeAccount(event.target.value)}>
+              {options.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+            </select>
+          </label>
+        )}
         <label>
-          Сумма
+          Сумма{currency !== 'RUB' && `, ${currency}`}
           <input
             required
             inputMode="decimal"
@@ -296,6 +354,8 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
     </div>
   )
 }
+
+export const accountLabel = (account: Pick<AccountBalance, 'name' | 'currency'>) => `${account.name} · ${account.currency}`
 
 export function formatMoney(value: number, currency = 'RUB') {
   return new Intl.NumberFormat('ru-RU', { style: 'currency', currency }).format(value)

@@ -25,3 +25,10 @@
 .filters label.check { display: flex; align-items: center; gap: 8px; align-self: end; }
 .filters label.check input { min-width: 0; }
 .login-button { display: inline-block; width: fit-content; background: #157347; color: white; border-radius: 7px; padding: 10px 15px; text-decoration: none; }
+.notice-ok { background: #e8f4ed; color: #17663f; padding: 12px; border-radius: 8px; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -7px -7px; }
+label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+label.check input { min-width: 0; width: auto; }
+.modal label.check input { width: auto; }
+.segmented { display: flex; flex-wrap: wrap; gap: 16px; }
+td small.sub, .entry-account { display: block; color: #69766f; font-size: 12px; }

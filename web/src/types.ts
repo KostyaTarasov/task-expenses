@@ -7,15 +7,38 @@ export type EntryKind = 'expenses' | 'incomes'
 export type ExpensePayload = {
   user_id: number
   amount: string | number
+  currency?: string
   category: Category
   spent_at: string
   comment: string
+  account_id?: number
 }
 export type IncomePayload = {
   user_id: number
   amount: string | number
+  currency?: string
   category: IncomeCategory
   received_at: string
+  comment: string
+  account_id?: number
+}
+export type AccountPayload = {
+  user_id: number
+  name: string
+  currency: string
+  opening_balance: string
+  opened_at: string
+  opening_untracked: boolean
+}
+export type TransferPayload = {
+  user_id: number
+  from_account_id: number
+  to_account_id: number
+  amount: string
+  received?: string
+  rate?: string
+  fee?: string
+  made_at: string
   comment: string
 }
 export type EntryList = { items: Entry[]; total_count: number; total_amount: number }

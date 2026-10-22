@@ -1,5 +1,5 @@
 // Сгенерировано командой make types из Go-моделей. Не редактировать вручную.
-export type Category = 'продукты' | 'транспорт' | 'фастфуд и перекусы' | 'кафе и рестораны' | 'здоровье и аптека' | 'личное' | 'развлечения' | 'сигареты' | 'красота и уход' | 'связь и интернет' | 'подарки' | 'одежда и обувь' | 'прочее и непредвиденное' | 'жильё и ЖКХ' | 'покупки и хотелки' | 'налоги' | 'техника' | 'путешествия' | 'автомобиль' | 'бизнес: закупка' | 'бизнес: реклама и услуги'
+export type Category = 'продукты' | 'транспорт' | 'фастфуд и перекусы' | 'кафе и рестораны' | 'здоровье и аптека' | 'личное' | 'развлечения' | 'сигареты' | 'красота и уход' | 'связь и интернет' | 'подарки' | 'одежда и обувь' | 'прочее и непредвиденное' | 'жильё и ЖКХ' | 'покупки и хотелки' | 'налоги' | 'техника' | 'путешествия' | 'автомобиль' | 'бизнес: закупка' | 'бизнес: реклама и услуги' | 'комиссии переводов'
 export type IncomeCategory = 'зарплата и премии' | 'подработка' | 'доход от бизнеса' | 'продажа вещей' | 'подарки и помощь' | 'кэшбэк и возвраты' | 'доход от инвестиций' | 'проценты по вкладам' | 'прочее'
 export type AssetType = 'crypto' | 'stock'
 export type AssetCurrency = 'RUB' | 'USD'
@@ -22,6 +22,9 @@ export type Expense = {
   category: Category
   spent_at: string
   comment: string
+  account_id: number | null
+  account_amount: number | null
+  transfer_id: number | null
   created_at: string
   updated_at: string
 }
@@ -32,6 +35,9 @@ export type Income = {
   category: IncomeCategory
   received_at: string
   comment: string
+  account_id: number | null
+  account_amount: number | null
+  transfer_id: number | null
   created_at: string
   updated_at: string
 }
@@ -128,6 +134,7 @@ export type NetWorth = {
   invested_in_assets: number
   invested_in_deposits: number
   deposit_paid_out: number
+  revaluation: number
   free_cash: number
   assets_value: number
   crypto_value: number
@@ -174,4 +181,63 @@ export type DebtList = {
   owed_to_me_rub: number
   i_owe_rub: number
   warning?: string
+}
+export type Account = {
+  id: number
+  user_id: number
+  name: string
+  currency: string
+  opening_balance: number
+  opening_untracked: boolean
+  opened_at: string
+  archived: boolean
+  created_at: string
+}
+export type AccountBalance = {
+  id: number
+  user_id: number
+  name: string
+  currency: string
+  opening_balance: number
+  opening_untracked: boolean
+  opened_at: string
+  archived: boolean
+  created_at: string
+  balance: number
+  booked_rub: number
+  value_rub: number | null
+}
+export type AccountList = {
+  items: AccountBalance[]
+  total_rub: number
+  warning?: string
+}
+export type Transfer = {
+  id: number
+  user_id: number
+  from_account_id: number | null
+  from_name: string
+  from_currency: string
+  to_account_id: number | null
+  to_name: string
+  to_currency: string
+  amount: number
+  fee: number
+  received: number
+  rate: number | null
+  from_rub: number
+  to_rub: number
+  loss: number
+  made_at: string
+  comment: string
+  created_at: string
+}
+export type TransferList = {
+  items: Transfer[]
+  total_count: number
+}
+export type TransferResult = {
+  transfer: Transfer
+  expense: Expense | null
+  income: Income | null
 }

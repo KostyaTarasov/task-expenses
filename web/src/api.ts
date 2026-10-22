@@ -1,5 +1,8 @@
 import type {
   Viewer,
+  Account,
+  AccountList,
+  AccountPayload,
   Budget,
   Category,
   DebtList,
@@ -16,6 +19,9 @@ import type {
   Opening,
   Portfolio,
   Summary,
+  TransferList,
+  TransferPayload,
+  TransferResult,
   User,
 } from './types'
 
@@ -120,4 +126,20 @@ export const api = {
     if (closed) params.set('closed', 'true')
     return request<DebtList>(`/debts?${params.toString()}`)
   },
+  accounts: (userID: string) => request<AccountList>(`/accounts${userID ? `?user_id=${userID}` : ''}`),
+  createAccount: (data: AccountPayload) => request<Account>('/accounts', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  }),
+  updateAccount: (id: number, data: Partial<Omit<AccountPayload, 'user_id' | 'currency'>> & { archived?: boolean }) => request<Account>(`/accounts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  }),
+  removeAccount: (id: number) => request<void>(`/accounts/${id}`, { method: 'DELETE' }),
+  transfers: (userID: string) => request<TransferList>(`/transfers?limit=100${userID ? `&user_id=${userID}` : ''}`),
+  createTransfer: (data: TransferPayload) => request<TransferResult>('/transfers', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  }),
+  removeTransfer: (id: number) => request<void>(`/transfers/${id}`, { method: 'DELETE' }),
 }
