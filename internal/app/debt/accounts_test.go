@@ -69,3 +69,50 @@ func TestDebtMoneyGoesThroughEachSideAccount(t *testing.T) {
 		t.Fatalf("err = %v; account must change on its own", err)
 	}
 }
+
+func TestUnconfirmedDebtDoesNotAffectAccountBalanceUntilAccepted(t *testing.T) {
+	s, _ := linkedService(t)
+	s.WithAccounts(gelAccounts{lender: 10, borrower: 20})
+	ctx := context.Background()
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	d, err := s.Create(ctx, domain.CreateDebt{
+		UserID: borrower, Direction: domain.IOwe, Counterparty: "Константин",
+		Amount: 1000, Currency: "GEL", LentAt: start, AllowDuplicate: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertNoCashFlow := func(userID int64) {
+		t.Helper()
+		balance, err := s.Balance(ctx, userID, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if balance.CashShift != 0 || len(balance.Flows) != 0 {
+			t.Fatalf("unconfirmed debt affected user %d cash balance: %+v", userID, balance)
+		}
+	}
+	assertNoCashFlow(borrower)
+
+	token, _, err := s.CreateInvite(ctx, d.ID, borrower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Claim(ctx, token, lender); err != nil {
+		t.Fatal(err)
+	}
+	assertNoCashFlow(borrower)
+
+	if _, err := s.Accept(ctx, d.ID, lender); err != nil {
+		t.Fatal(err)
+	}
+	balance, err := s.Balance(ctx, borrower, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balance.CashShift != 34500 || len(balance.Flows) != 1 ||
+		*balance.Flows[0].AccountID != 20 || balance.Flows[0].Amount != 1000 {
+		t.Fatalf("confirmed debt flow = %+v", balance)
+	}
+}

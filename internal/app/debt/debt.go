@@ -900,6 +900,19 @@ func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (d
 	var balance domain.DebtBalance
 	for _, raw := range debts {
 		d := s.view(ctx, raw, userID)
+		if d.RemainingRUB == nil {
+			balance.Warning = "Для части долгов нет курса, они не учтены в итоге"
+			continue
+		}
+		if d.Direction == domain.OwedToMe {
+			balance.OwedToMe += *d.RemainingRUB
+		} else {
+			balance.IOwe += *d.RemainingRUB
+		}
+		if d.Status != domain.DebtConfirmed {
+			continue
+		}
+
 		var flow domain.Money
 		if d.SettlementID == nil && d.LentAt.Format(domain.DateLayout) >= since {
 			flow = d.Amount
@@ -910,16 +923,14 @@ func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (d
 			}
 		}
 		flowRUB, ok := s.rubles(ctx, flow, d.Currency)
-		if !ok || d.RemainingRUB == nil {
+		if !ok {
 			balance.Warning = "Для части долгов нет курса, они не учтены в итоге"
 			continue
 		}
 		if d.Direction == domain.OwedToMe {
-			balance.OwedToMe += *d.RemainingRUB
 			balance.CashShift -= flowRUB
 			flow, flowRUB = -flow, -flowRUB
 		} else {
-			balance.IOwe += *d.RemainingRUB
 			balance.CashShift += flowRUB
 		}
 		if flow != 0 {

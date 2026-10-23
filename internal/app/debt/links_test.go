@@ -685,7 +685,7 @@ func TestBalanceMovesCashOnlyForLoansAfterStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOwed := domain.Money(300000 + 60000 + 345000 + 500000)
-	wantShift := domain.Money(-300000 + 40000 + 300000 - 345000 - 500000)
+	wantShift := domain.Money(-500000)
 	if balance.OwedToMe != wantOwed || balance.IOwe != 300000 || balance.CashShift != wantShift || balance.Warning != "" {
 		t.Fatalf("balance = %+v; want owed %d, owe 300000, shift %d", balance, wantOwed, wantShift)
 	}
