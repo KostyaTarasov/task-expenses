@@ -339,3 +339,53 @@ func (a *API) moveDebt(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, DebtResponse{UserID: input.UserID, Debt: debt})
 }
+
+// reconcileInput: account_id 0 — основной счёт; balance — фактический остаток в валюте счёта, может быть
+// отрицательным; fix_opening — разница была ошибкой стартового остатка.
+type reconcileInput struct {
+	UserID     int64           `json:"user_id"`
+	AccountID  int64           `json:"account_id"`
+	Balance    json.RawMessage `json:"balance"`
+	FixOpening bool            `json:"fix_opening"`
+}
+
+func (a *API) reconcileAccount(w http.ResponseWriter, r *http.Request) {
+	var input reconcileInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if self := a.scope(r); self != nil {
+		input.UserID = *self
+	}
+	if input.UserID <= 0 {
+		a.error(w, fmt.Errorf("%w: укажите user_id", domain.ErrValidation))
+		return
+	}
+	actual, err := domain.ParseSignedMoneyJSON(input.Balance)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	summary, err := a.service.Summary(r.Context(), domain.SummaryFilter{UserID: &input.UserID})
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	extras, err := a.service.AccountBalances(r.Context(), &input.UserID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	account, err := a.investments.Account(r.Context(), input.UserID, input.AccountID, summary, extras)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	result, err := a.service.Reconcile(r.Context(), domain.ReconcileAccount{UserID: input.UserID, Account: account, Actual: actual, FixOpening: input.FixOpening})
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}

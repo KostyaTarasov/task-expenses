@@ -546,3 +546,48 @@ func (s *Service) DeleteTransfer(ctx context.Context, id int64, userID *int64) (
 	}
 	return s.accounts.DeleteTransfer(ctx, id, userID)
 }
+
+// Reconcile сверяет остаток счёта с фактическим. Расчётный остаток не хранится, а складывается из операций,
+// поэтому разница не «переписывается», а записывается: по умолчанию расходом или доходом «корректировка
+// остатка» на этот счёт (деньги действительно ушли или пришли и попадают в бюджет месяца), а с FixOpening —
+// исправлением стартового остатка без влияния на бюджет.
+func (s *Service) Reconcile(ctx context.Context, in domain.ReconcileAccount) (domain.Reconciliation, error) {
+	if in.UserID <= 0 || in.Account.UserID != in.UserID {
+		return domain.Reconciliation{}, fmt.Errorf("%w: счёт не найден", domain.ErrValidation)
+	}
+	account := in.Account
+	result := domain.Reconciliation{AccountID: account.ID, Name: account.Name, Currency: account.Currency, Before: account.Balance, After: in.Actual, Difference: in.Actual - account.Balance}
+	if result.Difference == 0 {
+		return result, nil
+	}
+	if in.FixOpening {
+		if account.Main() {
+			return domain.Reconciliation{}, fmt.Errorf("%w: стартовые деньги основного счёта — это стартовые накопления, исправьте их там", domain.ErrValidation)
+		}
+		opening := account.OpeningBalance + result.Difference
+		if opening < 0 {
+			return domain.Reconciliation{}, fmt.Errorf("%w: стартовый остаток получился бы отрицательным — запишите разницу как корректировку", domain.ErrValidation)
+		}
+		if _, err := s.UpdateAccount(ctx, account.ID, &in.UserID, domain.UpdateAccount{OpeningBalance: &opening}); err != nil {
+			return domain.Reconciliation{}, err
+		}
+		result.OpeningFixed = true
+		return result, nil
+	}
+	accountID := account.ID
+	comment := fmt.Sprintf("Сверка остатка «%s»: было %s, стало %s %s", account.Name, account.Balance, in.Actual, account.Currency)
+	if result.Difference < 0 {
+		expense, err := s.Create(ctx, domain.CreateExpense{UserID: in.UserID, Amount: -result.Difference, Currency: account.Currency, Category: domain.BalanceCorrection, Comment: comment, AccountID: &accountID, AllowDuplicate: true})
+		if err != nil {
+			return domain.Reconciliation{}, err
+		}
+		result.Expense = &expense
+		return result, nil
+	}
+	income, err := s.CreateIncome(ctx, domain.CreateIncome{UserID: in.UserID, Amount: result.Difference, Currency: account.Currency, Category: domain.IncomeCorrection, Comment: comment, AccountID: &accountID, AllowDuplicate: true})
+	if err != nil {
+		return domain.Reconciliation{}, err
+	}
+	result.Income = &income
+	return result, nil
+}

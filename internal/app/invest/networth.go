@@ -243,3 +243,17 @@ func (s *Service) openings(ctx context.Context, userID *int64) (map[int64]domain
 	}
 	return openings, nil
 }
+
+// Account возвращает один счёт пользователя с остатком; 0 — основной.
+func (s *Service) Account(ctx context.Context, userID, accountID int64, summary domain.Summary, extras domain.AccountList) (domain.AccountBalance, error) {
+	list, err := s.Accounts(ctx, userID, summary, extras)
+	if err != nil {
+		return domain.AccountBalance{}, err
+	}
+	for _, account := range list.Items {
+		if account.ID == accountID {
+			return account, nil
+		}
+	}
+	return domain.AccountBalance{}, fmt.Errorf("%w: счёт не найден", domain.ErrValidation)
+}

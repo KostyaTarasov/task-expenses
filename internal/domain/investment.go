@@ -211,6 +211,15 @@ type UpdateHolding struct {
 	AccountID    *int64
 }
 
+// HoldingReconciliation — итог сверки количества актива: сколько было и сколько стало по всем покупкам.
+type HoldingReconciliation struct {
+	AssetType AssetType `json:"asset_type"`
+	Ticker    string    `json:"ticker"`
+	Before    Quantity  `json:"before"`
+	After     Quantity  `json:"after"`
+	Lots      int       `json:"lots"`
+}
+
 type Asset struct {
 	Type   AssetType
 	Ticker string

@@ -54,7 +54,7 @@ func budgetTools() []tool {
 }
 
 func investmentTools() []tool {
-	return []tool{addHoldingTool, getPortfolioTool, getNetWorthTool, setOpeningTool, updateHoldingTool, deleteHoldingTool, addDepositTool, listDepositsTool, updateDepositTool, deleteDepositTool}
+	return []tool{addHoldingTool, getPortfolioTool, getNetWorthTool, setOpeningTool, updateHoldingTool, setHoldingQuantityTool, deleteHoldingTool, addDepositTool, listDepositsTool, updateDepositTool, deleteDepositTool}
 }
 
 func debtTools() []tool {
@@ -66,7 +66,7 @@ func creditTools() []tool {
 }
 
 func accountTools() []tool {
-	return []tool{listAccountsTool, addAccountTool, updateAccountTool, addTransferTool, deleteTransferTool}
+	return []tool{listAccountsTool, setAccountBalanceTool, addAccountTool, updateAccountTool, addTransferTool, deleteTransferTool}
 }
 
 // topics — какие группы инструментов, кроме бюджета, нужны для сообщения.

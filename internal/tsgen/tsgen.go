@@ -73,6 +73,7 @@ var objects = []object{
 	{"Transfer", typeOf[domain.Transfer]()},
 	{"TransferList", typeOf[domain.TransferList]()},
 	{"TransferResult", typeOf[domain.TransferResult]()},
+	{"Reconciliation", typeOf[domain.Reconciliation]()},
 	{"Credit", typeOf[domain.Credit]()},
 	{"CreditPayment", typeOf[domain.CreditPayment]()},
 	{"CreditResponse", typeOf[httpapi.CreditResponse]()},

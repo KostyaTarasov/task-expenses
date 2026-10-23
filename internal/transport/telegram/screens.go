@@ -54,7 +54,8 @@ func formatNetWorth(w domain.NetWorth, accounts []domain.AccountBalance) string 
 			lines = append(lines, line)
 		}
 	}
-	if w.Revaluation != 0 {
+	// Переоценку меньше рубля не показываем: это копейки округления при пересчёте по курсу.
+	if w.Revaluation >= 100 || w.Revaluation <= -100 {
 		lines = append(lines, textWorthRevalued+signedMoney(w.Revaluation, "RUB"))
 	}
 	if w.CryptoValue != 0 {

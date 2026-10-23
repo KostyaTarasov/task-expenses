@@ -653,3 +653,27 @@ func TestAccountToolsOnlyForTransfersAndAccounts(t *testing.T) {
 		t.Fatal("follow-up after a transfer must keep account tools")
 	}
 }
+
+func TestBalanceMessagesGetAccountTools(t *testing.T) {
+	for _, text := range []string{"На bog 648.05 баланс у меня", "я хочу изменить просто баланс", "на карте осталось 12000"} {
+		if !aboutAccounts(text, nil) {
+			t.Fatalf("aboutAccounts(%q) = false", text)
+		}
+	}
+}
+
+func TestSetAccountBalanceReconcilesMainAccount(t *testing.T) {
+	repo := &memoryRepo{}
+	investments := invest.New(&agentInvestRepo{}, usdQuotes{}, time.Hour, time.UTC)
+	a := New(&scriptedLLM{}, budget.New(repo, time.UTC), time.UTC).WithInvestments(investments)
+	result := a.setAccountBalance(context.Background(), 1, `{"balance": -500}`)
+	if !strings.Contains(result, `"difference":-500.00`) || len(repo.entries) != 1 {
+		t.Fatalf("result = %s, entries = %+v", result, repo.entries)
+	}
+	if e := repo.entries[1]; e.Category != domain.BalanceCorrection || e.Amount != 50000 {
+		t.Fatalf("expense = %+v; want 500 ₽ balance correction", e)
+	}
+	if result := a.setAccountBalance(context.Background(), 1, `{"account": "BOG", "balance": 10}`); !strings.Contains(result, "error") {
+		t.Fatalf("result = %s; unknown account must fail", result)
+	}
+}

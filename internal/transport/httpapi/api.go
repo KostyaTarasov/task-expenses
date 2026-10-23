@@ -74,6 +74,7 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 		mux.HandleFunc("DELETE /api/deposits/{id}", a.closeDeposit)
 		mux.HandleFunc("GET /api/accounts", a.listAccounts)
 		mux.HandleFunc("POST /api/accounts", a.createAccount)
+		mux.HandleFunc("POST /api/accounts/reconcile", a.reconcileAccount)
 		mux.HandleFunc("PATCH /api/accounts/{id}", a.updateAccount)
 		mux.HandleFunc("DELETE /api/accounts/{id}", a.deleteAccount)
 		mux.HandleFunc("GET /api/transfers", a.listTransfers)

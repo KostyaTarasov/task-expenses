@@ -70,6 +70,17 @@ var updateHoldingTool = tool{
 	run: (*Agent).updateHolding,
 }
 
+var setHoldingQuantityTool = tool{
+	spec: function("set_holding_quantity", "Сверить количество актива, который уже есть в портфеле, с фактическим: «у меня сейчас 0,25 ETH», «на бирже осталось 0,003 BTC», «эфира у меня на 575 $». Сумма покупок не меняется, разница уходит в прибыль или убыток", objectSchema(map[string]jsonSchema{
+		"ticker":        {Type: "string", Description: "Тикер латиницей"},
+		"asset_type":    {Type: "string", Enum: assetTypes},
+		"quantity":      {Type: "number", Description: "Сколько актива сейчас всего"},
+		"current_value": {Type: "number", Description: "Сколько актив стоит сейчас в валюте cost_currency, если пользователь назвал стоимость вместо количества"},
+		"cost_currency": {Type: "string", Enum: holdingCurrencies, Description: "Валюта current_value"},
+	}, "ticker")),
+	run: (*Agent).setHoldingQuantity,
+}
+
 var deleteHoldingTool = tool{
 	spec: function("delete_holding", "Удалить покупку актива текущего пользователя", objectSchema(map[string]jsonSchema{
 		"id": {Type: "integer"},
@@ -462,4 +473,43 @@ func (a *Agent) updateDeposit(ctx context.Context, userID int64, raw string) str
 		return toolError(err)
 	}
 	return encoded(deposit)
+}
+
+type setHoldingQuantityArgs struct {
+	Ticker       string           `json:"ticker"`
+	AssetType    domain.AssetType `json:"asset_type"`
+	Quantity     json.RawMessage  `json:"quantity"`
+	CurrentValue json.RawMessage  `json:"current_value"`
+	CostCurrency domain.Currency  `json:"cost_currency"`
+}
+
+func (a *Agent) setHoldingQuantity(ctx context.Context, userID int64, raw string) string {
+	var in setHoldingQuantityArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	var quantity domain.Quantity
+	if present(in.Quantity) {
+		value, err := domain.ParseQuantityJSON(in.Quantity)
+		if err != nil {
+			return toolError(err)
+		}
+		quantity = value
+	}
+	var currentValue domain.Money
+	if present(in.CurrentValue) {
+		value, err := domain.ParseMoneyJSON(in.CurrentValue)
+		if err != nil {
+			return toolError(err)
+		}
+		currentValue = value
+	}
+	if quantity == 0 && currentValue == 0 {
+		return toolError(fmt.Errorf("укажи quantity или current_value"))
+	}
+	result, err := a.investments.SetQuantity(ctx, userID, in.AssetType, in.Ticker, quantity, currentValue, in.CostCurrency)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(result)
 }

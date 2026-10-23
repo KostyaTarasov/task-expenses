@@ -14,7 +14,7 @@ export function Accounts({ users, today }: Props) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [modal, setModal] = useState<'account' | 'transfer' | null>(null)
+  const [modal, setModal] = useState<'account' | 'edit' | 'transfer' | null>(null)
   const [editing, setEditing] = useState<AccountBalance | null>(null)
 
   const names = useMemo(
@@ -108,20 +108,33 @@ export function Accounts({ users, today }: Props) {
                 {account.currency !== 'RUB' && (
                   <small>
                     ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} по курсу ЦБ
-                    {account.value_rub !== null && account.value_rub !== account.booked_rub && (
+                    {account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
                       <> · переоценка <Delta value={account.value_rub - account.booked_rub} /></>
                     )}
                   </small>
                 )}
                 {account.id === 0 ? (
-                  <small>Всё, что не привязано к другим счетам: траты, доходы, покупки, вклады и долги без другого счёта</small>
+                  <>
+                    <small>Всё, что не привязано к другим счетам: траты, доходы, покупки, вклады и долги без другого счёта</small>
+                    <div className="card-actions">
+                      <button
+                        className="text"
+                        onClick={() => {
+                          setEditing(account)
+                          setModal('edit')
+                        }}
+                      >
+                        Изменить
+                      </button>
+                    </div>
+                  </>
                 ) : (
                   <div className="card-actions">
                     <button
                       className="text"
                       onClick={() => {
                         setEditing(account)
-                        setModal('account')
+                        setModal('edit')
                       }}
                     >
                       Изменить
@@ -207,11 +220,22 @@ export function Accounts({ users, today }: Props) {
         <AccountModal
           users={users}
           userID={userID}
-          account={editing}
           today={today}
           onClose={() => setModal(null)}
           onSaved={() => {
             setModal(null)
+            load()
+          }}
+          onError={setError}
+        />
+      )}
+      {modal === 'edit' && editing && (
+        <EditAccountModal
+          account={editing}
+          onClose={() => setModal(null)}
+          onSaved={message => {
+            setModal(null)
+            setNotice(message)
             load()
           }}
           onError={setError}
@@ -243,21 +267,21 @@ function Delta({ value }: { value: number }) {
 type AccountModalProps = {
   users: User[]
   userID: string
-  account: AccountBalance | null
   today: string
   onClose: () => void
   onSaved: () => void
   onError: (message: string) => void
 }
 
-function AccountModal({ users, userID, account, today, onClose, onSaved, onError }: AccountModalProps) {
+// AccountModal заводит новый счёт; остаток существующего меняется в EditAccountModal.
+function AccountModal({ users, userID, today, onClose, onSaved, onError }: AccountModalProps) {
   const [form, setForm] = useState(() => ({
-    user_id: account ? String(account.user_id) : userID || (users[0] ? String(users[0].telegram_id) : ''),
-    name: account?.name ?? '',
-    currency: account?.currency ?? 'GEL',
-    opening_balance: account?.opening_balance ? String(account.opening_balance) : '',
-    opened_at: account?.opened_at ?? today,
-    opening_untracked: account?.opening_untracked ?? false,
+    user_id: userID || (users[0] ? String(users[0].telegram_id) : ''),
+    name: '',
+    currency: 'GEL',
+    opening_balance: '',
+    opened_at: today,
+    opening_untracked: false,
   }))
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -268,17 +292,16 @@ function AccountModal({ users, userID, account, today, onClose, onSaved, onError
       opened_at: form.opened_at,
       opening_untracked: form.opening_untracked,
     }
-    const request = account
-      ? api.updateAccount(account.id, fields)
-      : api.createAccount({ ...fields, user_id: Number(form.user_id), currency: form.currency.trim().toUpperCase() })
-    request.then(onSaved).catch((cause: Error) => onError(cause.message))
+    api.createAccount({ ...fields, user_id: Number(form.user_id), currency: form.currency.trim().toUpperCase() })
+      .then(onSaved)
+      .catch((cause: Error) => onError(cause.message))
   }
 
   return (
     <div className="overlay">
       <form className="modal" onSubmit={submit}>
-        <h2>{account ? `Счёт «${account.name}»` : 'Новый счёт'}</h2>
-        {!account && !userID && users.length > 1 && (
+        <h2>Новый счёт</h2>
+        {!userID && users.length > 1 && (
           <label>
             Член семьи
             <select required value={form.user_id} onChange={event => setForm({ ...form, user_id: event.target.value })}>
@@ -297,7 +320,6 @@ function AccountModal({ users, userID, account, today, onClose, onSaved, onError
           <input
             required
             list="currencies"
-            disabled={!!account}
             pattern="[A-Za-z]{3}"
             title="Три латинские буквы, например GEL"
             value={form.currency}
@@ -478,5 +500,91 @@ export function AccountSelect({ accounts, userID, value, onChange }: AccountSele
       {value === -1 && <option value={-1} disabled>разные</option>}
       {own.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
     </select>
+  )
+}
+
+type EditAccountModalProps = {
+  account: AccountBalance
+  onClose: () => void
+  onSaved: (message: string) => void
+  onError: (message: string) => void
+}
+
+// EditAccountModal меняет название и остаток счёта. Остаток не хранится, а складывается из операций,
+// поэтому новое число не переписывается, а разница записывается: корректировкой (неучтённые траты или
+// доходы) или исправлением стартового остатка. Пока число не тронуто, ничего не записывается.
+function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountModalProps) {
+  const main = account.id === 0
+  const [name, setName] = useState(account.name)
+  const [balance, setBalance] = useState(account.balance.toFixed(2))
+  const [fixOpening, setFixOpening] = useState(false)
+  const parsed = Number(balance.replace(/\s/g, '').replace(',', '.'))
+  const difference = balance.trim() && Number.isFinite(parsed) ? Math.round((parsed - account.balance) * 100) / 100 : 0
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    try {
+      const messages: string[] = []
+      if (!main && name.trim() !== account.name) {
+        await api.updateAccount(account.id, { name })
+        messages.push(`Счёт переименован в «${name.trim()}».`)
+      }
+      if (difference !== 0) {
+        const result = await api.reconcile({ user_id: account.user_id, account_id: account.id, balance, fix_opening: fixOpening })
+        messages.push(`Остаток «${result.name}»: ${formatMoney(result.after, result.currency)}.`)
+        if (result.opening_fixed) messages.push(`Стартовый остаток исправлен на ${formatMoney(result.difference, result.currency)}, бюджет не изменился.`)
+        else if (result.expense) messages.push(`Разница ${formatMoney(-result.difference, result.currency)} записана расходом «корректировка остатка».`)
+        else if (result.income) messages.push(`Разница ${formatMoney(result.difference, result.currency)} записана доходом «корректировка остатка».`)
+      }
+      onSaved(messages.join(' '))
+    } catch (cause) {
+      onError((cause as Error).message)
+    }
+  }
+
+  return (
+    <div className="overlay">
+      <form className="modal" onSubmit={submit}>
+        <h2>Счёт «{account.name}»</h2>
+        {!main && (
+          <label>
+            Название
+            <input required maxLength={40} value={name} onChange={event => setName(event.target.value)} />
+          </label>
+        )}
+        <label>
+          Сейчас на счёте, {account.currency}
+          <input required inputMode="decimal" value={balance} onChange={event => setBalance(event.target.value)} />
+        </label>
+        {difference !== 0 && (
+          <>
+            <p className={difference < 0 ? 'loss' : 'profit'}>
+              Было {formatMoney(account.balance, account.currency)}, разница {difference > 0 ? '+' : '−'}{formatMoney(Math.abs(difference), account.currency)}
+            </p>
+            {main ? (
+              <p className="hint">
+                Разница запишется расходом или доходом «корректировка остатка» и попадёт в бюджет месяца. Если ошиблись в
+                стартовых деньгах, исправьте «Стартовые накопления» на вкладке «Обзор».
+              </p>
+            ) : (
+              <div className="segmented">
+                <label className="check">
+                  <input type="radio" checked={!fixOpening} onChange={() => setFixOpening(false)} />
+                  Были неучтённые траты или доходы — запишется корректировка в бюджет месяца
+                </label>
+                <label className="check">
+                  <input type="radio" checked={fixOpening} onChange={() => setFixOpening(true)} />
+                  Я ошибся в стартовом остатке — бюджет не изменится
+                </label>
+              </div>
+            )}
+          </>
+        )}
+        <div className="actions">
+          <button className="text" type="button" onClick={onClose}>Отмена</button>
+          <button type="submit">Сохранить</button>
+        </div>
+      </form>
+    </div>
   )
 }

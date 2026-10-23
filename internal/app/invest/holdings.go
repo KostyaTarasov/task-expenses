@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"math/big"
 	"sort"
 	"strings"
 
@@ -395,4 +396,71 @@ func costRUB(position domain.Position, cost domain.Money) *domain.Money {
 	}
 	converted := domain.Convert(cost, *position.Price, *position.PriceRUB)
 	return &converted
+}
+
+// SetQuantity приводит количество актива к фактическому («у меня сейчас 0,25 ETH»). Сколько за него
+// заплачено, не меняется: разница — комиссии сети, стейкинг, ошибка при записи — уходит в прибыль или
+// убыток и не трогает деньги на счетах. Количество делится между покупками пропорционально, поэтому даты
+// и суммы покупок сохраняются. Количество можно назвать и текущей стоимостью в currency.
+func (s *Service) SetQuantity(ctx context.Context, userID int64, assetType domain.AssetType, ticker string, quantity domain.Quantity, currentValue domain.Money, currency domain.Currency) (domain.HoldingReconciliation, error) {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	holdings, err := s.repo.ListHoldings(ctx, &userID)
+	if err != nil {
+		return domain.HoldingReconciliation{}, err
+	}
+	var lots []domain.Holding
+	var total domain.Quantity
+	for _, h := range holdings {
+		if h.Ticker == ticker && (assetType == "" || h.AssetType == assetType) {
+			lots = append(lots, h)
+			total += h.Quantity
+		}
+	}
+	if len(lots) == 0 {
+		return domain.HoldingReconciliation{}, fmt.Errorf("%w: актива %s ещё нет в портфеле — если это новая покупка или актив, который уже был, запиши его как покупку", domain.ErrValidation, ticker)
+	}
+	sort.SliceStable(lots, func(i, j int) bool {
+		if !lots[i].BoughtAt.Equal(lots[j].BoughtAt.Time) {
+			return lots[i].BoughtAt.Before(lots[j].BoughtAt.Time)
+		}
+		return lots[i].ID < lots[j].ID
+	})
+	result := domain.HoldingReconciliation{AssetType: lots[0].AssetType, Ticker: ticker, Before: total, Lots: len(lots)}
+	if quantity <= 0 && currentValue > 0 {
+		if currency == "" {
+			currency = lots[0].CostCurrency
+		}
+		price, err := s.currentPrice(ctx, domain.Asset{Type: lots[0].AssetType, Ticker: ticker}, currency)
+		if err != nil {
+			return domain.HoldingReconciliation{}, err
+		}
+		quantity = domain.QuantityFor(currentValue, price)
+	}
+	if quantity <= 0 {
+		return domain.HoldingReconciliation{}, fmt.Errorf("%w: количество должно быть больше нуля; если актив продан целиком, удали его покупки", domain.ErrValidation)
+	}
+	result.After = quantity
+	if quantity == total {
+		return result, nil
+	}
+	shares := make([]domain.Quantity, len(lots))
+	rest := quantity
+	for i, lot := range lots[:len(lots)-1] {
+		share := new(big.Int).Mul(big.NewInt(int64(lot.Quantity)), big.NewInt(int64(quantity)))
+		shares[i] = domain.Quantity(share.Quo(share, big.NewInt(int64(total))).Int64())
+		rest -= shares[i]
+	}
+	shares[len(lots)-1] = rest
+	for i, lot := range lots {
+		if shares[i] <= 0 {
+			return domain.HoldingReconciliation{}, fmt.Errorf("%w: количество слишком мало, чтобы разделить его между %d покупками; удали лишние покупки", domain.ErrValidation, len(lots))
+		}
+		if shares[i] == lot.Quantity {
+			continue
+		}
+		if _, err := s.repo.UpdateHolding(ctx, lot.ID, &userID, domain.UpdateHolding{Quantity: &shares[i]}); err != nil {
+			return domain.HoldingReconciliation{}, err
+		}
+	}
+	return result, nil
 }

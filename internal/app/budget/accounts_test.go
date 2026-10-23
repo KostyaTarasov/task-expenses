@@ -66,7 +66,19 @@ func (f *fakeAccounts) ListAccounts(ctx context.Context, userID *int64) ([]domai
 	}
 	return out, nil
 }
-func (f *fakeAccounts) UpdateAccount(context.Context, int64, *int64, domain.UpdateAccount) (domain.Account, error) {
+func (f *fakeAccounts) UpdateAccount(_ context.Context, id int64, userID *int64, in domain.UpdateAccount) (domain.Account, error) {
+	for i, a := range f.accounts {
+		if a.ID != id || userID != nil && a.UserID != *userID {
+			continue
+		}
+		if in.OpeningBalance != nil {
+			f.accounts[i].OpeningBalance = *in.OpeningBalance
+		}
+		if in.OpeningRUB != nil {
+			f.accounts[i].OpeningRUB = *in.OpeningRUB
+		}
+		return f.accounts[i], nil
+	}
 	return domain.Account{}, domain.ErrAccountNotFound
 }
 func (f *fakeAccounts) DeleteAccount(context.Context, int64, *int64) (domain.Account, error) {
@@ -329,5 +341,53 @@ func TestFindAccountByNameOrCurrency(t *testing.T) {
 	}
 	if _, err := s.FindAccount(ctx, 1, "сбер"); !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), "TBC лари (GEL)") {
 		t.Fatalf("err = %v; want a list of accounts", err)
+	}
+}
+
+func TestReconcileRecordsDifferenceOnTheAccount(t *testing.T) {
+	s, accounts := newAccountsService(t)
+	ctx := context.Background()
+	bog := addAccount(t, s, "BOG", "GEL", 100000)
+	current := domain.AccountBalance{Account: bog, Balance: 66810}
+
+	spent, err := s.Reconcile(ctx, domain.ReconcileAccount{UserID: 1, Account: current, Actual: 64805})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 668,10 → 648,05 ₾: 20,05 ₾ ушли незаписанными, по сегодняшним 33 ₽ это 661,65 ₽.
+	e := spent.Expense
+	if spent.Difference != -2005 || e == nil || e.Category != domain.BalanceCorrection || *e.AccountID != bog.ID || *e.AccountAmount != 2005 || e.Amount != 66165 || spent.Income != nil {
+		t.Fatalf("result = %+v, expense = %+v", spent, e)
+	}
+	if !strings.Contains(e.Comment, "было 668.10, стало 648.05 GEL") {
+		t.Fatalf("comment = %q", e.Comment)
+	}
+
+	found, err := s.Reconcile(ctx, domain.ReconcileAccount{UserID: 1, Account: current, Actual: 70000})
+	if err != nil || found.Income == nil || found.Income.Category != domain.IncomeCorrection || *found.Income.AccountAmount != 3190 {
+		t.Fatalf("result = %+v, err = %v; want 31,90 ₾ income", found, err)
+	}
+	same, err := s.Reconcile(ctx, domain.ReconcileAccount{UserID: 1, Account: current, Actual: 66810})
+	if err != nil || same.Expense != nil || same.Income != nil || same.Difference != 0 {
+		t.Fatalf("result = %+v, err = %v; equal balance must record nothing", same, err)
+	}
+
+	fixed, err := s.Reconcile(ctx, domain.ReconcileAccount{UserID: 1, Account: current, Actual: 64805, FixOpening: true})
+	if err != nil || !fixed.OpeningFixed || fixed.Expense != nil || accounts.accounts[0].OpeningBalance != 97995 || accounts.accounts[0].OpeningRUB != 2939850 {
+		t.Fatalf("result = %+v, account = %+v, err = %v; want the opening 979,95 ₾", fixed, accounts.accounts[0], err)
+	}
+	if _, err := s.Reconcile(ctx, domain.ReconcileAccount{UserID: 1, Account: current, Actual: -200000, FixOpening: true}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v; opening must not become negative", err)
+	}
+	main := domain.AccountBalance{Account: domain.MainAccount(1), Balance: 796796}
+	if _, err := s.Reconcile(ctx, domain.ReconcileAccount{UserID: 1, Account: main, Actual: 800000, FixOpening: true}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v; the main account opening is the starting savings", err)
+	}
+	onMain, err := s.Reconcile(ctx, domain.ReconcileAccount{UserID: 1, Account: main, Actual: 790000})
+	if err != nil || onMain.Expense == nil || onMain.Expense.AccountID != nil || onMain.Expense.Amount != 6796 {
+		t.Fatalf("result = %+v, err = %v; want 67,96 ₽ expense on the main account", onMain, err)
+	}
+	if _, err := s.Reconcile(ctx, domain.ReconcileAccount{UserID: 2, Account: current, Actual: 1}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v; another user's account must be rejected", err)
 	}
 }

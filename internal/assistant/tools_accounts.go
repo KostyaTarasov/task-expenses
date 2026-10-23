@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -14,6 +15,15 @@ var accountParameter = jsonSchema{Type: "string", Description: "Название
 var listAccountsTool = tool{
 	spec: function("list_accounts", "Счета текущего пользователя с остатками (основной рублёвый и дополнительные в любой валюте) и последние переводы между ними с id", objectSchema(map[string]jsonSchema{})),
 	run:  (*Agent).listAccounts,
+}
+
+var setAccountBalanceTool = tool{
+	spec: function("set_account_balance", "Сверить остаток счёта или карты с фактическим, когда пользователь называет, сколько на нём сейчас; разницу сервис сам запишет корректировкой", objectSchema(map[string]jsonSchema{
+		"account":     {Type: "string", Description: "Название счёта или карты; «Основной» — рублёвый счёт по умолчанию; не передавай, если пользователь не назвал"},
+		"balance":     {Type: "number", Description: "Сколько сейчас на счёте фактически, в валюте счёта; минус — если счёт в минусе"},
+		"fix_opening": {Type: "boolean", Description: "true только если пользователь сказал, что ошибся в стартовом остатке при заведении счёта; тогда бюджет месяца не меняется"},
+	}, "balance")),
+	run: (*Agent).setAccountBalance,
 }
 
 var addAccountTool = tool{
@@ -246,4 +256,59 @@ func (a *Agent) deleteTransfer(ctx context.Context, userID int64, raw string) st
 		return toolError(err)
 	}
 	return encoded(map[string]any{"deleted": true, "transfer": transfer})
+}
+
+type setAccountBalanceArgs struct {
+	Account    string          `json:"account"`
+	Balance    json.RawMessage `json:"balance"`
+	FixOpening bool            `json:"fix_opening"`
+}
+
+func (a *Agent) setAccountBalance(ctx context.Context, userID int64, raw string) string {
+	var in setAccountBalanceArgs
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	if a.investments == nil {
+		return toolError(errors.New("сверка остатков недоступна"))
+	}
+	actual, err := domain.ParseSignedMoneyJSON(in.Balance)
+	if err != nil {
+		return toolError(err)
+	}
+	extras, err := a.expenses.AccountBalances(ctx, &userID)
+	if err != nil {
+		return toolError(err)
+	}
+	accountID := int64(0)
+	if strings.TrimSpace(in.Account) != "" {
+		account, err := a.expenses.FindAccount(ctx, userID, in.Account)
+		if err != nil {
+			return toolError(err)
+		}
+		accountID = account.ID
+	} else {
+		names := []string{domain.MainAccountName}
+		for _, account := range extras.Items {
+			if !account.Archived {
+				names = append(names, fmt.Sprintf("%s (%s)", account.Name, account.Currency))
+			}
+		}
+		if len(names) > 1 {
+			return toolError(fmt.Errorf("спроси, на каком счёте этот остаток: %s", strings.Join(names, ", ")))
+		}
+	}
+	summary, err := a.expenses.Summary(ctx, domain.SummaryFilter{UserID: &userID})
+	if err != nil {
+		return toolError(err)
+	}
+	account, err := a.investments.Account(ctx, userID, accountID, summary, extras)
+	if err != nil {
+		return toolError(err)
+	}
+	result, err := a.expenses.Reconcile(ctx, domain.ReconcileAccount{UserID: userID, Account: account, Actual: actual, FixOpening: in.FixOpening})
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(result)
 }

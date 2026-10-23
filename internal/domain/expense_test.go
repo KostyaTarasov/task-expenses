@@ -18,12 +18,12 @@ func TestCategory(t *testing.T) {
 }
 
 func TestIncomeCategories(t *testing.T) {
-	for _, category := range []IncomeCategory{Investment, Deposits} {
+	for _, category := range []IncomeCategory{Investment, Deposits, IncomeCorrection} {
 		if !category.Valid() {
 			t.Errorf("income category %q should be valid", category)
 		}
 	}
-	if len(IncomeCategories) != 9 {
-		t.Fatalf("income category count = %d, want 9", len(IncomeCategories))
+	if len(IncomeCategories) != 10 {
+		t.Fatalf("income category count = %d, want 10", len(IncomeCategories))
 	}
 }

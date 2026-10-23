@@ -20,6 +20,7 @@ import type {
   Opening,
   Portfolio,
   Summary,
+  Reconciliation,
   TransferList,
   TransferPayload,
   TransferResult,
@@ -152,6 +153,10 @@ export const api = {
     body: JSON.stringify(data),
   }),
   removeTransfer: (id: number) => request<void>(`/transfers/${id}`, { method: 'DELETE' }),
+  reconcile: (data: { user_id: number; account_id: number; balance: string; fix_opening: boolean }) => request<Reconciliation>('/accounts/reconcile', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  }),
   moveHolding: (id: number, accountID: number) => request<unknown>(`/holdings/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ account_id: accountID }),

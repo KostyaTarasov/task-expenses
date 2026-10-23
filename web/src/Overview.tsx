@@ -142,7 +142,7 @@ export function Overview({ users, today }: Props) {
                     <td>{worth.debts_cash_shift > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.debts_cash_shift))}</td>
                   </tr>
                 )}
-                {worth.revaluation !== 0 && (
+                {Math.abs(worth.revaluation) >= 1 && (
                   <tr>
                     <td>Переоценка валютных счетов к курсу ЦБ на сегодня</td>
                     <td>{worth.revaluation > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.revaluation))}</td>

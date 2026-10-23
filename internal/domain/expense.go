@@ -46,12 +46,14 @@ const (
 	BusinessAds    Category = "бизнес: реклама и услуги"
 	TransferFees   Category = "комиссии переводов"
 	CreditCategory Category = "кредиты"
+	// BalanceCorrection — разница при сверке остатка счёта: деньги ушли, но трата не записана.
+	BalanceCorrection Category = "корректировка остатка"
 )
 
 var Categories = []Category{
 	Food, Transport, FastFood, Cafes, Health, Personal, Entertainment, Cigarettes, Beauty, Telecom, Gifts, Clothes,
 	Other, Housing, Shopping, Taxes, Electronics, Travel, Car, BusinessGoods, BusinessAds, TransferFees,
-	CreditCategory,
+	CreditCategory, BalanceCorrection,
 }
 
 func (c Category) Business() bool { return c == BusinessGoods || c == BusinessAds }

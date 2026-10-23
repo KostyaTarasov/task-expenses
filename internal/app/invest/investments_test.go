@@ -30,7 +30,16 @@ func (r *memoryInvestments) ListHoldings(_ context.Context, userID *int64) ([]do
 	}
 	return out, nil
 }
-func (r *memoryInvestments) UpdateHolding(context.Context, int64, *int64, domain.UpdateHolding) (domain.Holding, error) {
+func (r *memoryInvestments) UpdateHolding(_ context.Context, id int64, _ *int64, in domain.UpdateHolding) (domain.Holding, error) {
+	for i := range r.holdings {
+		if r.holdings[i].ID != id {
+			continue
+		}
+		if in.Quantity != nil {
+			r.holdings[i].Quantity = *in.Quantity
+		}
+		return r.holdings[i], nil
+	}
 	return domain.Holding{}, domain.ErrHoldingNotFound
 }
 func (r *memoryInvestments) DeleteHolding(context.Context, int64, *int64) (domain.Holding, error) {

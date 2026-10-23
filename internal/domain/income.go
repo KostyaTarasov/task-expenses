@@ -14,9 +14,11 @@ const (
 	Investment     IncomeCategory = "доход от инвестиций"
 	Deposits       IncomeCategory = "проценты по вкладам"
 	OtherIncome    IncomeCategory = "прочее"
+	// IncomeCorrection — разница при сверке остатка счёта: деньги пришли, но доход не записан.
+	IncomeCorrection IncomeCategory = "корректировка остатка"
 )
 
-var IncomeCategories = []IncomeCategory{Salary, Freelance, BusinessIncome, Sales, Gift, Refund, Investment, Deposits, OtherIncome}
+var IncomeCategories = []IncomeCategory{Salary, Freelance, BusinessIncome, Sales, Gift, Refund, Investment, Deposits, OtherIncome, IncomeCorrection}
 
 func (c IncomeCategory) Valid() bool {
 	for _, allowed := range IncomeCategories {

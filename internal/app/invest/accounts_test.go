@@ -2,6 +2,7 @@ package invest
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -144,5 +145,35 @@ func TestNewPurchaseAndDepositPickAccountByCurrency(t *testing.T) {
 	deposit, err := s.CreateDeposit(ctx, domain.CreateDeposit{UserID: 1, Principal: 100000, Currency: "USD", RateBP: 500})
 	if err != nil || deposit.AccountID == nil || *deposit.AccountID != 7 {
 		t.Fatalf("deposit = %+v, err = %v; want the dollar account", deposit, err)
+	}
+}
+
+func TestSetQuantityKeepsWhatWasPaid(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	day := func(d int) domain.Date { return domain.Date{Time: time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC)} }
+	repo.holdings = []domain.Holding{
+		{ID: 2, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 10000000, Cost: 30000, CostCurrency: domain.USD, BoughtAt: day(12)},
+		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 20000000, Cost: 40000, CostCurrency: domain.USD, BoughtAt: day(5)},
+		{ID: 3, UserID: 2, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 90000, CostCurrency: domain.USD, BoughtAt: day(5)},
+	}
+	// Было 0,3 ETH в двух покупках, на бирже 0,27: делится как 0,18 и 0,09, заплаченное не меняется.
+	result, err := s.SetQuantity(ctx, 1, "", " eth ", 27000000, 0, "")
+	if err != nil || result.Before != 30000000 || result.After != 27000000 || result.Lots != 2 {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	if repo.holdings[1].Quantity != 18000000 || repo.holdings[0].Quantity != 9000000 || repo.holdings[0].Cost != 30000 || repo.holdings[1].Cost != 40000 {
+		t.Fatalf("lots = %+v", repo.holdings[:2])
+	}
+	if repo.holdings[2].Quantity != 50000000 {
+		t.Fatalf("another user's lot changed: %+v", repo.holdings[2])
+	}
+	// Эфир по 2 000 $: «эфира у меня на 500 $» — это 0,25 ETH.
+	byValue, err := s.SetQuantity(ctx, 1, domain.CryptoAsset, "ETH", 0, 50000, domain.USD)
+	if err != nil || byValue.After != 25000000 || repo.holdings[1].Quantity+repo.holdings[0].Quantity != 25000000 {
+		t.Fatalf("result = %+v, err = %v, lots = %+v", byValue, err, repo.holdings[:2])
+	}
+	if _, err := s.SetQuantity(ctx, 1, "", "BTC", 100, 0, ""); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v; an asset without purchases must be added as a purchase", err)
 	}
 }

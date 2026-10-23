@@ -192,3 +192,26 @@ func Closer(a, b, target Money) bool {
 	bNum, bDen := ratio(b)
 	return new(big.Int).Mul(aNum, bDen).Cmp(new(big.Int).Mul(bNum, aDen)) < 0
 }
+
+// ReconcileAccount — сверка остатка: Account — счёт с расчётным остатком, Actual — фактический остаток
+// в валюте счёта. FixOpening — разница была ошибкой стартового остатка, а не неучтёнными тратами или доходами.
+type ReconcileAccount struct {
+	UserID     int64
+	Account    AccountBalance
+	Actual     Money
+	FixOpening bool
+}
+
+// Reconciliation — итог сверки: разница записана расходом или доходом «корректировка остатка»
+// либо исправлен стартовый остаток счёта.
+type Reconciliation struct {
+	AccountID    int64    `json:"account_id"`
+	Name         string   `json:"name"`
+	Currency     string   `json:"currency"`
+	Before       Money    `json:"before"`
+	After        Money    `json:"after"`
+	Difference   Money    `json:"difference"`
+	Expense      *Expense `json:"expense"`
+	Income       *Income  `json:"income"`
+	OpeningFixed bool     `json:"opening_fixed"`
+}
