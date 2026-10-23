@@ -52,7 +52,9 @@ func main() {
 	investments.WithDebts(debts)
 	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger)
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits)
-	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
+	// Без WithWorkers библиотека разбирает обновления по одному: кнопка ждала, пока ответит ИИ или обновятся
+	// котировки у любого пользователя. Сообщения одного человека к ИИ по-прежнему идут по очереди в агенте.
+	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithWorkers(8))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)
