@@ -317,7 +317,19 @@ func (p *Store) SetDebtInvite(ctx context.Context, id, creatorID int64, invite d
 	err := p.pool.QueryRow(ctx, `UPDATE debts SET invitee_id=$3,
 		status=CASE WHEN $3::bigint IS NULL THEN 'personal' ELSE 'pending' END,
 		invite_hash=NULLIF($4, ''), invite_expires_at=$5, updated_at=now()
-		WHERE id=$1 AND created_by=$2 AND status <> 'confirmed' RETURNING id`, id, creatorID, invite.InviteeID, invite.Hash, expires).Scan(&updated)
+		WHERE id=$1 AND created_by=$2 AND status <> 'confirmed'
+		AND (NOT $6 OR status <> 'pending' OR invitee_id IS DISTINCT FROM $3::bigint) RETURNING id`,
+		id, creatorID, invite.InviteeID, invite.Hash, expires, invite.Fresh).Scan(&updated)
+	if errors.Is(err, pgx.ErrNoRows) && invite.Fresh {
+		var invited bool
+		if err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM debts WHERE id=$1 AND created_by=$2 AND status='pending' AND invitee_id=$3::bigint)`,
+			id, creatorID, invite.InviteeID).Scan(&invited); err != nil {
+			return domain.Debt{}, err
+		}
+		if invited {
+			return domain.Debt{}, domain.ErrAlreadyInvited
+		}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Debt{}, domain.ErrDebtNotFound
 	}
@@ -402,4 +414,33 @@ func (p *Store) RemindedUsers(ctx context.Context, day time.Time) ([]int64, erro
 func (p *Store) MarkUserReminded(ctx context.Context, userID int64, day time.Time) error {
 	_, err := p.pool.Exec(ctx, `INSERT INTO debt_reminders (user_id, day) VALUES ($1,$2) ON CONFLICT DO NOTHING`, userID, day)
 	return err
+}
+
+func (p *Store) ListDebtPartners(ctx context.Context, userID int64) ([]domain.DebtPartner, error) {
+	rows, err := p.pool.Query(ctx, `SELECT x.other_id, COALESCE(u.name, ''), max(x.at),
+		COALESCE((array_agg(x.label ORDER BY x.at DESC, x.id DESC) FILTER (WHERE x.label <> ''))[1], '')
+		FROM (
+			SELECT d.id,
+				GREATEST(d.updated_at, COALESCE((SELECT max(dp.created_at) FROM debt_payments dp WHERE dp.debt_id = d.id), d.updated_at)) AS at,
+				CASE WHEN d.creditor_id = $1 THEN d.debtor_id ELSE d.creditor_id END AS other_id,
+				CASE WHEN d.created_by = $1 THEN d.counterparty ELSE d.partner_label END AS label
+			FROM debts d
+			WHERE (d.creditor_id = $1 OR d.debtor_id = $1) AND d.status = 'confirmed'
+		) x
+		JOIN users u ON u.telegram_id = x.other_id
+		WHERE x.other_id <> $1
+		GROUP BY x.other_id, u.name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	partners := []domain.DebtPartner{}
+	for rows.Next() {
+		var partner domain.DebtPartner
+		if err := rows.Scan(&partner.UserID, &partner.Name, &partner.LastAt, &partner.LastLabel); err != nil {
+			return nil, err
+		}
+		partners = append(partners, partner)
+	}
+	return partners, rows.Err()
 }

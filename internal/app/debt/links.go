@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ const (
 	inviteRejectionWindow       = 24 * time.Hour
 	maxRejectionsBeforeCooldown = 5
 	maxInvitesPerDay            = 15
+	quickPartners               = 5
 )
 
 func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, domain.Debt, error) {
@@ -26,7 +28,7 @@ func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, d
 	if err != nil {
 		return "", domain.Debt{}, err
 	}
-	token, updated, err := s.issueInvite(ctx, current, userID, current.InviteeID)
+	token, updated, err := s.issueInvite(ctx, current, userID, current.InviteeID, false)
 	if err != nil {
 		return "", domain.Debt{}, err
 	}
@@ -34,6 +36,57 @@ func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, d
 }
 
 func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (string, domain.Debt, bool, error) {
+	return s.invite(ctx, id, userID, inviteeID, false)
+}
+
+func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain.DebtPartner, error) {
+	current, err := s.inviting(ctx, id, userID)
+	if err != nil {
+		return nil, err
+	}
+	partners, err := s.repo.ListDebtPartners(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(partners, func(i, j int) bool {
+		if !partners[i].LastAt.Equal(partners[j].LastAt) {
+			return partners[i].LastAt.After(partners[j].LastAt)
+		}
+		return partners[i].UserID < partners[j].UserID
+	})
+	quick := make([]domain.DebtPartner, 0, quickPartners)
+	for _, partner := range partners {
+		if len(quick) == quickPartners {
+			break
+		}
+		if partner.UserID == userID || current.Status == domain.DebtPending && current.InviteeID != nil && *current.InviteeID == partner.UserID {
+			continue
+		}
+		blocked, err := s.rejectionCooldown(ctx, userID, partner.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !blocked {
+			quick = append(quick, partner)
+		}
+	}
+	return quick, nil
+}
+
+func (s *Service) SendToPartner(ctx context.Context, id, userID, partnerID int64) (string, domain.Debt, bool, error) {
+	partners, err := s.repo.ListDebtPartners(ctx, userID)
+	if err != nil {
+		return "", domain.Debt{}, false, err
+	}
+	for _, partner := range partners {
+		if partner.UserID == partnerID && partnerID != userID {
+			return s.invite(ctx, id, userID, partnerID, true)
+		}
+	}
+	return "", domain.Debt{}, false, fmt.Errorf("%w: этого человека нет среди тех, с кем у вас были общие долги — выберите его в контактах", domain.ErrValidation)
+}
+
+func (s *Service) invite(ctx context.Context, id, userID, inviteeID int64, fresh bool) (string, domain.Debt, bool, error) {
 	if inviteeID <= 0 {
 		return "", domain.Debt{}, false, fmt.Errorf("%w: некорректный пользователь Telegram", domain.ErrValidation)
 	}
@@ -47,7 +100,7 @@ func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (
 	if err := s.checkInviteLimits(ctx, userID, inviteeID); err != nil {
 		return "", domain.Debt{}, false, err
 	}
-	token, updated, err := s.issueInvite(ctx, current, userID, &inviteeID)
+	token, updated, err := s.issueInvite(ctx, current, userID, &inviteeID, fresh)
 	if err != nil {
 		return "", domain.Debt{}, false, err
 	}
@@ -64,22 +117,25 @@ func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (
 	return token, s.view(ctx, updated, userID), delivered, nil
 }
 
-func (s *Service) checkInviteLimits(ctx context.Context, userID, inviteeID int64) error {
+func (s *Service) rejectionCooldown(ctx context.Context, userID, inviteeID int64) (bool, error) {
 	now := s.now()
 	rejected, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, InviteeID: &inviteeID, Event: domain.InviteRejected, Since: now.Add(-inviteRejectionWindow)})
+	if err != nil || rejected < maxRejectionsBeforeCooldown {
+		return false, err
+	}
+	recentRejections, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, InviteeID: &inviteeID, Event: domain.InviteRejected, Since: now.Add(-inviteCooldown)})
+	return recentRejections > 0, err
+}
+
+func (s *Service) checkInviteLimits(ctx context.Context, userID, inviteeID int64) error {
+	blocked, err := s.rejectionCooldown(ctx, userID, inviteeID)
 	if err != nil {
 		return err
 	}
-	if rejected >= maxRejectionsBeforeCooldown {
-		recentRejections, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, InviteeID: &inviteeID, Event: domain.InviteRejected, Since: now.Add(-inviteCooldown)})
-		if err != nil {
-			return err
-		}
-		if recentRejections > 0 {
-			return fmt.Errorf("%w: этот человек отклонил не менее %d приглашений за сутки — повторная отправка ограничена на 5 часов после последнего отказа; если вы договорились, перешлите ссылку", domain.ErrValidation, maxRejectionsBeforeCooldown)
-		}
+	if blocked {
+		return fmt.Errorf("%w: этот человек отклонил не менее %d приглашений за сутки — повторная отправка ограничена на 5 часов после последнего отказа; если вы договорились, перешлите ссылку", domain.ErrValidation, maxRejectionsBeforeCooldown)
 	}
-	sent, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, Event: domain.InviteSent, Since: now.Add(-24 * time.Hour)})
+	sent, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, Event: domain.InviteSent, Since: s.now().Add(-24 * time.Hour)})
 	if err != nil {
 		return err
 	}
@@ -221,13 +277,13 @@ func (s *Service) inviting(ctx context.Context, id, userID int64) (domain.Debt, 
 	return current, nil
 }
 
-func (s *Service) issueInvite(ctx context.Context, current domain.Debt, userID int64, inviteeID *int64) (string, domain.Debt, error) {
+func (s *Service) issueInvite(ctx context.Context, current domain.Debt, userID int64, inviteeID *int64, fresh bool) (string, domain.Debt, error) {
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
 		return "", domain.Debt{}, err
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	updated, err := s.repo.SetDebtInvite(ctx, current.ID, userID, domain.DebtInvite{InviteeID: inviteeID, Hash: hashToken(token), ExpiresAt: s.now().Add(inviteTTL)})
+	updated, err := s.repo.SetDebtInvite(ctx, current.ID, userID, domain.DebtInvite{InviteeID: inviteeID, Hash: hashToken(token), ExpiresAt: s.now().Add(inviteTTL), Fresh: fresh})
 	if err != nil {
 		return "", domain.Debt{}, err
 	}

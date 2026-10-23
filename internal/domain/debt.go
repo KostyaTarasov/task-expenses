@@ -12,6 +12,7 @@ var (
 	ErrInviteNotFound     = errors.New("приглашение не найдено или уже неактуально")
 	ErrDebtOverpaid       = errors.New("возврат больше остатка долга")
 	ErrDebtBelowRepaid    = errors.New("сумма долга меньше уже возвращённого")
+	ErrAlreadyInvited     = errors.New("запрос этому человеку уже отправлен и ждёт ответа")
 	ErrUnreachable        = errors.New("пользователь недоступен в Telegram")
 	ErrSettlementNotFound = errors.New("запрос на взаимозачёт не найден или уже обработан")
 	ErrSettlementPending  = errors.New("по этим долгам уже ожидает ответа запрос на взаимозачёт")
@@ -204,6 +205,14 @@ type DebtInvite struct {
 	InviteeID *int64
 	Hash      string
 	ExpiresAt time.Time
+	Fresh     bool
+}
+
+type DebtPartner struct {
+	UserID    int64
+	Name      string
+	LastLabel string
+	LastAt    time.Time
 }
 
 type InviteEvent string

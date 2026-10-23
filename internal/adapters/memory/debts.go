@@ -216,6 +216,9 @@ func (r *Repository) SetDebtInvite(_ context.Context, id, creatorID int64, invit
 	if !ok || d.CreatedBy != creatorID || d.Status == domain.DebtConfirmed {
 		return domain.Debt{}, domain.ErrDebtNotFound
 	}
+	if invite.Fresh && d.Status == domain.DebtPending && d.InviteeID != nil && invite.InviteeID != nil && *d.InviteeID == *invite.InviteeID {
+		return domain.Debt{}, domain.ErrAlreadyInvited
+	}
 	d.InviteeID, d.Status = invite.InviteeID, domain.DebtPersonal
 	if invite.InviteeID != nil {
 		d.Status = domain.DebtPending
@@ -631,4 +634,47 @@ func (r *Repository) MarkUserReminded(_ context.Context, userID int64, day time.
 	}
 	r.reminded[key][userID] = true
 	return nil
+}
+
+func (r *Repository) ListDebtPartners(_ context.Context, userID int64) ([]domain.DebtPartner, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	byUser := map[int64]*domain.DebtPartner{}
+	lastLabelAt := map[int64]time.Time{}
+	for _, d := range r.debts {
+		if d.Status != domain.DebtConfirmed || !party(d, userID) {
+			continue
+		}
+		other := d.Other(userID)
+		if other == 0 || other == userID {
+			continue
+		}
+		partner := byUser[other]
+		if partner == nil {
+			partner = &domain.DebtPartner{UserID: other, Name: r.names[other]}
+			byUser[other] = partner
+		}
+		at := d.UpdatedAt
+		for _, payment := range r.payments {
+			if payment.DebtID == d.ID && payment.CreatedAt.After(at) {
+				at = payment.CreatedAt
+			}
+		}
+		if at.After(partner.LastAt) {
+			partner.LastAt = at
+		}
+		label := d.PartnerLabel
+		if d.CreatedBy == userID {
+			label = d.Counterparty
+		}
+		if label != "" && (partner.LastLabel == "" || at.After(lastLabelAt[other])) {
+			partner.LastLabel, lastLabelAt[other] = label, at
+		}
+	}
+	partners := make([]domain.DebtPartner, 0, len(byUser))
+	for _, partner := range byUser {
+		partners = append(partners, *partner)
+	}
+	return partners, nil
 }

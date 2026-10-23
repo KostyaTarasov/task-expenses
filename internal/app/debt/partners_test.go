@@ -1,0 +1,142 @@
+package debt
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func shareWith(t *testing.T, s *Service, partner int64, name string) domain.Debt {
+	t.Helper()
+	ctx := context.Background()
+	if err := s.repo.(*memory.Repository).UpsertUser(ctx, partner, name); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: name, Amount: 1000, AllowDuplicate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, partner); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = s.Accept(ctx, d.ID, partner); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	return d
+}
+
+func quickIDs(t *testing.T, s *Service, debtID int64) []int64 {
+	t.Helper()
+	partners, err := s.QuickPartners(context.Background(), debtID, lender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]int64, 0, len(partners))
+	for _, partner := range partners {
+		ids = append(ids, partner.UserID)
+	}
+	return ids
+}
+
+func TestQuickPartnersAreTheFiveMostRecent(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkedService(t)
+	first := shareWith(t, s, 10, "Аня")
+	for id := int64(11); id <= 16; id++ {
+		shareWith(t, s, id, fmt.Sprintf("Друг %d", id))
+	}
+	if _, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: lender, DebtID: first.ID, Amount: 100}); err != nil {
+		t.Fatal(err)
+	}
+	own, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "Новый", Amount: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := quickIDs(t, s, own.ID)
+	want := []int64{10, 16, 15, 14, 13}
+	if len(got) != len(want) {
+		t.Fatalf("quick = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("quick = %v, want %v", got, want)
+		}
+	}
+	partners, err := s.QuickPartners(ctx, own.ID, lender)
+	if err != nil || partners[0].Name != "Аня" || partners[0].LastLabel != "Аня" {
+		t.Fatalf("first partner = %+v, err = %v", partners, err)
+	}
+}
+
+func TestQuickPartnersSkipPendingInviteeAndBlocked(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkedService(t)
+	for id := int64(10); id <= 12; id++ {
+		shareWith(t, s, id, fmt.Sprintf("Друг %d", id))
+	}
+	pending, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Новый", Amount: 700})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.InviteUser(ctx, pending.ID, lender, 12); err != nil {
+		t.Fatal(err)
+	}
+	for range maxRejectionsBeforeCooldown {
+		if err := s.repo.AddDebtInviteEvent(ctx, lender, 11, domain.InviteRejected); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := quickIDs(t, s, pending.ID); len(got) != 1 || got[0] != 10 {
+		t.Fatalf("quick = %v, want [10]", got)
+	}
+	if partners, err := s.QuickPartners(ctx, pending.ID, borrower); !errors.Is(err, domain.ErrDebtNotFound) || partners != nil {
+		t.Fatalf("someone else's debt: %v, err = %v", partners, err)
+	}
+}
+
+func TestSendToPartnerOnlyToKnownPeopleAndOnce(t *testing.T) {
+	ctx := context.Background()
+	s, notifier := linkedService(t)
+	shareWith(t, s, 10, "Аня")
+	own, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "Аня", Amount: 500, SamePerson: samePerson(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.SendToPartner(ctx, own.ID, lender, stranger); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown partner: %v", err)
+	}
+	if _, _, _, err := s.SendToPartner(ctx, own.ID, lender, lender); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("self: %v", err)
+	}
+	notifier.sent = nil
+	_, sent, delivered, err := s.SendToPartner(ctx, own.ID, lender, 10)
+	if err != nil || !delivered || sent.Status != domain.DebtPending || sent.Account != "Аня" {
+		t.Fatalf("sent = %+v, delivered = %v, err = %v", sent, delivered, err)
+	}
+	notifier.last(t, 10, domain.DebtInvited)
+	if _, _, _, err := s.SendToPartner(ctx, own.ID, lender, 10); !errors.Is(err, domain.ErrAlreadyInvited) {
+		t.Fatalf("second tap: %v", err)
+	}
+	if len(notifier.sent) != 1 {
+		t.Fatalf("cards sent = %d, want 1", len(notifier.sent))
+	}
+	if _, _, _, err := s.InviteUser(ctx, own.ID, lender, 10); err != nil {
+		t.Fatalf("resend from contacts still allowed: %v", err)
+	}
+	others, err := s.Create(ctx, domain.CreateDebt{UserID: borrower, Direction: domain.IOwe, Counterparty: "Кто-то", Amount: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.SendToPartner(ctx, others.ID, borrower, 10); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("partner of someone else used: %v", err)
+	}
+	if _, _, _, err := s.SendToPartner(ctx, own.ID, borrower, 10); !errors.Is(err, domain.ErrValidation) && !errors.Is(err, domain.ErrDebtNotFound) {
+		t.Fatalf("someone else's debt sent: %v", err)
+	}
+}

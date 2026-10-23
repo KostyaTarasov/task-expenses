@@ -23,6 +23,7 @@ type Repository interface {
 	ConfirmDebtPayment(context.Context, int64, int64) (domain.DebtPayment, error)
 	DeleteDebtPayment(context.Context, int64, int64) (domain.DebtPayment, error)
 	SetDebtInvite(context.Context, int64, int64, domain.DebtInvite) (domain.Debt, error)
+	ListDebtPartners(context.Context, int64) ([]domain.DebtPartner, error)
 	FindDebtInvite(context.Context, string) (domain.Debt, error)
 	ListDebtInvites(context.Context, int64) ([]domain.Debt, error)
 	AcceptDebtInvite(context.Context, int64, int64) (domain.Debt, error)
@@ -243,11 +244,12 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 }
 
 func sameCounterpartyName(d domain.Debt, name string) bool {
-	normalize := func(value string) string {
-		return strings.ToLower(strings.Join(strings.Fields(value), " "))
-	}
-	wanted := normalize(name)
-	return wanted != "" && (normalize(d.Counterparty) == wanted || normalize(d.Account) == wanted)
+	wanted := normalizeName(name)
+	return wanted != "" && (normalizeName(d.Counterparty) == wanted || normalizeName(d.Account) == wanted)
+}
+
+func normalizeName(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(value), " "))
 }
 
 func (s *Service) createDebtBalanceRequest(ctx context.Context, in domain.CreateDebt, debts []domain.Debt) (domain.Debt, error) {

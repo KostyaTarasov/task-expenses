@@ -32,6 +32,7 @@ const (
 	cbDebtCancel        = "debt_cancel"
 	cbDebtDrop          = "debt_drop"
 	cbDebtKeep          = "debt_keep"
+	cbDebtSend          = "debt_send"
 	maxScreenRunes      = 4000
 )
 
@@ -132,21 +133,44 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		h.sendWithMenu(ctx, b, chatID, h.userError(err, userID))
 		return
 	}
+	partners, err := h.debts.QuickPartners(ctx, debtID, userID)
+	if err != nil {
+		h.logger.Warn("не удалось подобрать частых собеседников", "error", err, "user_id", userID)
+		partners = nil
+	}
 	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
 	pick := debtID <= math.MaxInt32
+	link := h.inviteLink(token)
+	if !pick && link == "" && len(partners) == 0 {
+		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		return
+	}
 	text := fmt.Sprintf(textInviteHowNoPick, name, sum)
 	if pick {
 		text = fmt.Sprintf(textInviteHow, name, sum)
 	}
-	link := h.inviteLink(token)
+	if len(partners) > 0 {
+		rows := make([][]models.InlineKeyboardButton, 0, len(partners))
+		for _, partner := range partners {
+			rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonQuickSend, partnerTitle(partner)), CallbackData: sendCallback(debtID, partner.UserID)}})
+		}
+		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: fmt.Sprintf(textInviteQuick, name, sum), ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
+			return
+		}
+		text = ""
+		if pick {
+			text = textInviteOther
+		}
+	}
 	if link != "" {
 		text += fmt.Sprintf(textInviteLink, html.EscapeString(link))
 	}
 	if hasComments(d) {
 		text += textInviteComments
 	}
-	if !pick && link == "" {
-		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+	text = strings.TrimLeft(text, "\n")
+	if text == "" {
 		return
 	}
 	disabled := true
@@ -177,9 +201,13 @@ func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Messag
 		h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
 		return
 	}
-	name := html.EscapeString(d.Counterparty)
+	h.reportInvite(ctx, b, m.Chat.ID, token, d, delivered)
+}
+
+func (h *Handler) reportInvite(ctx context.Context, b *bot.Bot, chatID int64, token string, d domain.Debt, delivered bool) {
+	name := who(d, textEventAccount)
 	if delivered {
-		h.sendMenuMessage(ctx, b, m.Chat.ID, fmt.Sprintf(textInviteSent, name), models.ParseModeHTML)
+		h.sendMenuMessage(ctx, b, chatID, fmt.Sprintf(textInviteSent, name), models.ParseModeHTML)
 		return
 	}
 	text := fmt.Sprintf(textInviteNotSent, name)
@@ -188,12 +216,74 @@ func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Messag
 	} else {
 		text += textInviteNoLink
 	}
-	h.sendMenuMessage(ctx, b, m.Chat.ID, text, models.ParseModeHTML)
+	h.sendMenuMessage(ctx, b, chatID, text, models.ParseModeHTML)
+}
+
+func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, message *models.Message, debtID, partnerID int64) {
+	userID := q.From.ID
+	token, d, delivered, err := h.debts.SendToPartner(ctx, debtID, userID, partnerID)
+	if err != nil {
+		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
+		return
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	chatID := userID
+	if message != nil {
+		chatID = message.Chat.ID
+		account := d.Account
+		if account == "" {
+			account = d.Counterparty
+		}
+		h.editCard(ctx, b, message, fmt.Sprintf(textInviteQuickDone, html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d)), html.EscapeString(account)))
+	}
+	h.reportInvite(ctx, b, chatID, token, d, delivered)
+}
+
+func partnerTitle(partner domain.DebtPartner) string {
+	name := strings.TrimSpace(partner.Name)
+	label := strings.TrimSpace(partner.LastLabel)
+	switch {
+	case label == "" && name == "":
+		return strconv.FormatInt(partner.UserID, 10)
+	case label == "" || normalizeTitle(label) == normalizeTitle(name):
+		if name == "" {
+			return label
+		}
+		return name
+	case name == "":
+		return label
+	}
+	return label + " (" + name + ")"
+}
+
+func normalizeTitle(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(value), " "))
+}
+
+func sendCallback(debtID, partnerID int64) string {
+	return cbDebtSend + ":" + strconv.FormatInt(debtID, 10) + ":" + strconv.FormatInt(partnerID, 10)
+}
+
+func parseSendCallback(data string) (int64, int64, bool) {
+	parts := strings.Split(data, ":")
+	if len(parts) != 3 || parts[0] != cbDebtSend {
+		return 0, 0, false
+	}
+	debtID, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || debtID <= 0 {
+		return 0, 0, false
+	}
+	partnerID, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || partnerID <= 0 {
+		return 0, 0, false
+	}
+	return debtID, partnerID, true
 }
 
 func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {
 	action, id, fromList := parseCallback(q.Data)
-	if h.debts == nil || action == "" {
+	debtID, partnerID, quick := parseSendCallback(q.Data)
+	if h.debts == nil || action == "" && !quick {
 		h.answer(ctx, b, q.ID, "", false)
 		return
 	}
@@ -206,6 +296,10 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		return
 	}
 	message := q.Message.Message
+	if quick {
+		h.quickSend(requestCtx, b, q, message, debtID, partnerID)
+		return
+	}
 	if action == cbDebtLink {
 		h.answer(ctx, b, q.ID, "", false)
 		if message != nil {
@@ -368,7 +462,7 @@ func (h *Handler) userError(err error, userID int64) string {
 		return textSettlementStale
 	case errors.Is(err, domain.ErrSettlementPending):
 		return "По этим долгам уже ожидает ответа предложение взаимозачёта."
-	case errors.Is(err, domain.ErrDebtNotFound), errors.Is(err, domain.ErrDebtOverpaid), errors.Is(err, domain.ErrDebtBelowRepaid):
+	case errors.Is(err, domain.ErrDebtNotFound), errors.Is(err, domain.ErrDebtOverpaid), errors.Is(err, domain.ErrDebtBelowRepaid), errors.Is(err, domain.ErrAlreadyInvited):
 		return err.Error()
 	case errors.Is(err, domain.ErrValidation):
 		return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
