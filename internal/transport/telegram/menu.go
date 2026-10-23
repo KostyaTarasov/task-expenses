@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"html"
 	"strings"
 	"time"
 
@@ -51,7 +52,7 @@ func (h *Handler) WithCredits(credits *credit.Service) *Handler {
 func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonRecent}, {Text: buttonBudget}, {Text: buttonWealth}},
+			{{Text: buttonBudget}, {Text: buttonWealth}},
 			{{Text: buttonCredits}, {Text: buttonDebts}, {Text: buttonHelp}},
 			{{Text: buttonPanel}},
 		},
@@ -177,7 +178,7 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		return
 	}
 	mode := models.ParseMode("")
-	if action != actionBudget && action != actionCapital {
+	if action != actionCapital {
 		mode = models.ParseModeHTML
 	}
 	if h.investments != nil && inWealth(action) {
@@ -229,7 +230,12 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		if err != nil {
 			return "", err
 		}
-		return formatBudget(from, budget), nil
+		// Бюджет месяца и последние записи — один экран: итоги сверху, под ними что записано.
+		recent, err := h.recentText(ctx, userID)
+		if err != nil {
+			return "", err
+		}
+		return html.EscapeString(formatBudget(from, budget)) + "\n\n" + recent, nil
 	case actionCapital:
 		summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID})
 		if err != nil {

@@ -184,7 +184,7 @@ func TestMenuKeyboardLayout(t *testing.T) {
 		got = append(got, texts)
 	}
 	want := [][]string{
-		{buttonRecent, buttonBudget, buttonWealth},
+		{buttonBudget, buttonWealth},
 		{buttonCredits, buttonDebts, buttonHelp},
 		{buttonPanel},
 	}
@@ -550,5 +550,21 @@ func TestEntryPartsSplitsRateNote(t *testing.T) {
 		if what, original := entryParts(c[0], c[1]); what != c[2] || original != c[3] {
 			t.Fatalf("entryParts(%q) = %q, %q; want %q, %q", c[0], what, original, c[2], c[3])
 		}
+	}
+}
+
+func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
+	expenses := budget.New(memory.New(), time.UTC)
+	if _, err := expenses.Create(context.Background(), domain.CreateExpense{UserID: 42, Amount: 35000, Category: domain.Food, Comment: "кофе <латте>"}); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
+	text, err := handler.menuText(context.Background(), 42, actionBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budgetAt, recentAt := strings.Index(text, "📊 Бюджет за"), strings.Index(text, "Сегодня потрачено")
+	if budgetAt < 0 || recentAt < budgetAt || !strings.Contains(text, "Потрачено: 350,00 ₽") || !strings.Contains(text, "&lt;латте&gt;") {
+		t.Fatalf("text = %q; want the month budget followed by the recent entries", text)
 	}
 }
