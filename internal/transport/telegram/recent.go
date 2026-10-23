@@ -176,7 +176,7 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 		_, day := dayName(entries[len(entries)-1].date, today)
 		lines = append(lines, fmt.Sprintf(textRecentMore, plural(more, textEntryForms), day))
 	}
-	return strings.Join(append(lines, textRecentHint), "\n")
+	return strings.Join(lines, "\n")
 }
 
 func alignDecimals(rows [][]string, column int, withCurrency bool) {
