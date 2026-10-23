@@ -41,6 +41,9 @@ var unions = []union{
 	{"Payout", typeOf[domain.Payout](), values([]domain.Payout{domain.PayoutDaily, domain.PayoutMonthly, domain.PayoutQuarterly, domain.PayoutYearly, domain.PayoutAtEnd})},
 	{"DebtDirection", typeOf[domain.DebtDirection](), values([]domain.DebtDirection{domain.OwedToMe, domain.IOwe})},
 	{"DebtStatus", typeOf[domain.DebtStatus](), values([]domain.DebtStatus{domain.DebtPersonal, domain.DebtPending, domain.DebtConfirmed, domain.DebtDeclined})},
+	{"CreditPaymentStatus", typeOf[domain.CreditPaymentStatus](), values([]domain.CreditPaymentStatus{
+		domain.CreditPaymentPending, domain.CreditPaymentSending, domain.CreditPaymentSent, domain.CreditPaymentPaid, domain.CreditPaymentFailed,
+	})},
 }
 
 var objects = []object{
@@ -70,6 +73,9 @@ var objects = []object{
 	{"Transfer", typeOf[domain.Transfer]()},
 	{"TransferList", typeOf[domain.TransferList]()},
 	{"TransferResult", typeOf[domain.TransferResult]()},
+	{"Credit", typeOf[domain.Credit]()},
+	{"CreditPayment", typeOf[domain.CreditPayment]()},
+	{"CreditResponse", typeOf[httpapi.CreditResponse]()},
 }
 
 func Generate() (string, error) {

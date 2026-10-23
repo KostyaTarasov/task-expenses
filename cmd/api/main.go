@@ -13,6 +13,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/quotes"
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
@@ -46,8 +47,9 @@ func main() {
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
 	expenses := budget.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(repo)
 	debts := debt.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(expenses)
+	credits := credit.New(repo, cfg.Location)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient).WithDebts(debts).WithAccounts(expenses)
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs), cfg.TelegramBotUsername), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs), cfg.TelegramBotUsername, credits), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		logger.Info("API запущен", "addr", cfg.HTTPAddr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -24,6 +25,7 @@ type API struct {
 	service     *budget.Service
 	investments *invest.Service
 	debts       *debt.Service
+	credits     *credit.Service
 	auth        *auth.Service
 	logger      *slog.Logger
 	botUsername string
@@ -31,8 +33,11 @@ type API struct {
 }
 
 // New собирает HTTP API; investments может быть nil, тогда маршруты инвестиций не регистрируются.
-func New(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service, botUsername string) http.Handler {
+func New(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service, botUsername string, creditServices ...*credit.Service) http.Handler {
 	a := &API{service: s, investments: investments, debts: debts, logger: logger, auth: auth, botUsername: botUsername}
+	if len(creditServices) > 0 {
+		a.credits = creditServices[0]
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /api/meta", a.meta)
@@ -78,6 +83,11 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 	if debts != nil {
 		mux.HandleFunc("GET /api/debts", a.listDebts)
 		mux.HandleFunc("PATCH /api/debts/{id}", a.moveDebt)
+	}
+	if a.credits != nil {
+		mux.HandleFunc("GET /api/credits", a.listCredits)
+		mux.HandleFunc("POST /api/credits", a.createCredit)
+		mux.HandleFunc("PATCH /api/credits/{id}", a.updateCredit)
 	}
 	return a.middleware(mux)
 }
@@ -530,6 +540,10 @@ func (a *API) error(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "not_found"
 		message = "Перевод не найден"
+	} else if errors.Is(err, domain.ErrCreditNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Кредит не найден"
 	}
 	a.logger.Error("ошибка обработки запроса", "error", err, "status", status)
 	writeJSON(w, status, apiErrorResponse{Error: apiErrorDetail{Code: code, Message: message}})

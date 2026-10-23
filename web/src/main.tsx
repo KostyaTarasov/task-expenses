@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, HttpError } from './api'
 import { Debts } from './Debts'
+import { Credits } from './Credits'
 import { Accounts } from './Accounts'
 import { Entries } from './Entries'
 import { Investments } from './Investments'
@@ -10,7 +11,7 @@ import { localDateString } from './date'
 import type { User, Viewer } from './types'
 import './style.css'
 
-type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts'
+type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'credits'
 
 const tabs: { id: Tab; title: string }[] = [
   { id: 'overview', title: 'Обзор' },
@@ -19,6 +20,7 @@ const tabs: { id: Tab; title: string }[] = [
   { id: 'accounts', title: 'Счета' },
   { id: 'investments', title: 'Инвестиции и вклады' },
   { id: 'debts', title: 'Долги' },
+  { id: 'credits', title: 'Кредиты' },
 ]
 
 function App() {
@@ -74,7 +76,7 @@ function App() {
       <header>
         <div>
           <h1>Семейный бюджет</h1>
-          <p>Расходы, доходы, счета, инвестиции, вклады и долги в одном месте</p>
+          <p>Расходы, доходы, счета, инвестиции, вклады, долги и кредиты в одном месте</p>
         </div>
         {viewer && (
           <div className="viewer">
@@ -102,6 +104,7 @@ function App() {
       {tab === 'accounts' && <Accounts users={users} today={today} />}
       {tab === 'investments' && <Investments users={users} />}
       {tab === 'debts' && <Debts users={users} today={today} />}
+      {tab === 'credits' && <Credits users={users} />}
     </main>
   )
 }

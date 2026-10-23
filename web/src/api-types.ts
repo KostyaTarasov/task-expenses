@@ -6,6 +6,7 @@ export type AssetCurrency = 'RUB' | 'USD'
 export type Payout = 'daily' | 'monthly' | 'quarterly' | 'yearly' | 'end'
 export type DebtDirection = 'owed_to_me' | 'i_owe'
 export type DebtStatus = 'personal' | 'pending' | 'confirmed' | 'rejected'
+export type CreditPaymentStatus = 'pending' | 'sending' | 'sent' | 'paid' | 'failed'
 export type User = {
   telegram_id: number
   name: string
@@ -292,4 +293,35 @@ export type TransferResult = {
   transfer: Transfer
   expense: Expense | null
   income: Income | null
+}
+export type Credit = {
+  id: number
+  name: string
+  amount: number
+  due_day: number
+  active: boolean
+  created_at: string
+  updated_at: string
+}
+export type CreditPayment = {
+  id: number
+  credit_id: number
+  credit_name: string
+  amount: number
+  due_at: string
+  period: string
+  status: CreditPaymentStatus
+  attempts: number
+  created_at: string
+  updated_at: string
+}
+export type CreditResponse = {
+  user_id: number
+  id: number
+  name: string
+  amount: number
+  due_day: number
+  active: boolean
+  created_at: string
+  updated_at: string
 }

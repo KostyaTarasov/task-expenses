@@ -5,6 +5,7 @@ import type {
   AccountPayload,
   Budget,
   Category,
+  CreditResponse,
   DebtList,
   Deposit,
   Expense,
@@ -126,6 +127,15 @@ export const api = {
     if (closed) params.set('closed', 'true')
     return request<DebtList>(`/debts?${params.toString()}`)
   },
+  credits: (userID: string) => request<{ items: CreditResponse[] }>(`/credits${userID ? `?user_id=${userID}` : ''}`),
+  createCredit: (data: { user_id: number; name: string; amount: string; due_day: number }) => request<CreditResponse>('/credits', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  }),
+  updateCredit: (id: number, userID: number, data: { name?: string; amount?: string; due_day?: number; active?: boolean }) => request<CreditResponse>(`/credits/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ user_id: userID, ...data }),
+  }),
   accounts: (userID: string) => request<AccountList>(`/accounts${userID ? `?user_id=${userID}` : ''}`),
   createAccount: (data: AccountPayload) => request<Account>('/accounts', {
     method: 'POST',

@@ -1,6 +1,7 @@
-import type { Category, Expense, Income, IncomeCategory } from './api-types'
+import type { Category, CreditResponse, Expense, Income, IncomeCategory } from './api-types'
 
 export * from './api-types'
+export type { CreditResponse }
 
 export type Entry = Expense | Income
 export type EntryKind = 'expenses' | 'incomes'
