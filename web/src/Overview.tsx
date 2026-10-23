@@ -134,7 +134,7 @@ export function Overview({ users, today }: Props) {
                 <tr><td>Расходы за всё время</td><td>− {formatMoney(worth.expense_amount)}</td></tr>
                 <tr><td>Вложено в крипту и акции (в рублях на день покупки)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
                 <tr><td>Вложено во вклады</td><td>− {formatMoney(worth.invested_in_deposits)}</td></tr>
-                {worth.deposit_returned > 0 && <tr><td>Возвращено тело вкладов, бывших до начала учёта</td><td>+ {formatMoney(worth.deposit_returned)}</td></tr>}
+                {worth.deposit_returned > 0 && <tr><td>Возвращено со вкладов: снятия и тело при закрытии</td><td>+ {formatMoney(worth.deposit_returned)}</td></tr>}
                 <tr><td>Выплачено процентов и получено при закрытии вкладов</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>
                 {worth.debts_cash_shift !== 0 && (
                   <tr>

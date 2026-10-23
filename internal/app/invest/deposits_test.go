@@ -1,0 +1,180 @@
+package invest
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestClosingPreStartCapitalizedDepositKeepsCapital(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: start}}}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, Capitalization: true}}
+	user := int64(1)
+	before, err := s.NetWorth(ctx, &user, domain.Summary{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CloseDeposit(ctx, 1, &user); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.NetWorth(ctx, &user, domain.Summary{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Проценты, капитализированные до начала учёта, уже были в капитале и не должны пропасть при закрытии.
+	if after.Total != before.Total || after.DepositsValue != 0 || after.FreeCash != before.DepositsValue {
+		t.Fatalf("capital before close %v, after %v: %+v", before.Total, after.Total, after)
+	}
+	atStart := repo.deposits[0].StateAt(start.AddDate(0, 0, -1))
+	if after.DepositReturned != atStart.Balance || after.DepositPaidOut != before.DepositsValue-atStart.Balance || after.InvestedInDeposits != 0 {
+		t.Fatalf("returned %v, paid out %v; want body at start %v and interest since start", after.DepositReturned, after.DepositPaidOut, atStart.Balance)
+	}
+	monthly, err := s.Budget(ctx, &user, ptr(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)), ptr(time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)), domain.Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if monthly.DepositReturned+monthly.DepositPaidOut != before.DepositsValue {
+		t.Fatalf("budget = %+v; want the whole deposit %v back in October", monthly, before.DepositsValue)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestDepositTopUpAndWithdrawalMoveMoneyOnTheirAccount(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	s.WithRates(usdRates{})
+	ctx := context.Background()
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 20000000, StartedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
+	usd := int64(7)
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 30000, Currency: "USD", RateBP: 1000, OpenedAt: domain.Date{Time: time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, AccountID: &usd}}
+	topUp := domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 10000, HappenedAt: time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)}
+	if _, err := s.AddDepositEvent(ctx, topUp); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 5000})
+	if err != nil || view.State.Balance != 35000 || view.State.Deposited != 35000 || !view.Events[1].HappenedAt.Equal(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("deposit = %+v, err = %v; want 350 $ after +100 $ and −50 $ today", view, err)
+	}
+	value := domain.Money(9000000)
+	extras := domain.AccountList{Items: []domain.AccountBalance{
+		{Account: domain.Account{ID: usd, UserID: 1, Name: "Доллары", Currency: "USD", OpeningBalance: 100000, OpeningRUB: 9000000}, Balance: 100000, BookedRUB: 9000000, ValueRUB: &value},
+	}}
+	user := int64(1)
+	worth, err := s.NetWorth(ctx, &user, domain.Summary{}, extras.Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worth.InvestedInDeposits != 3600000 || worth.DepositReturned != 450000 || worth.FreeCash != 20000000-3600000+450000 {
+		t.Fatalf("worth = %+v; want 400 $ in and 50 $ back at 90", worth)
+	}
+	list, err := s.Accounts(ctx, user, domain.Summary{}, extras)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dollars := list.Items[1]; dollars.Balance != 100000-30000-10000+5000 || list.TotalRUB != worth.FreeCash {
+		t.Fatalf("dollars = %+v, total %v; want 650 $ and accounts adding up to free cash %v", dollars, list.TotalRUB, worth.FreeCash)
+	}
+	from, to := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+	monthly, err := s.Budget(ctx, &user, &from, &to, domain.Summary{})
+	if err != nil || monthly.InvestedInDeposits != 900000 || monthly.DepositReturned != 450000 {
+		t.Fatalf("budget = %+v, err = %v; want only the top-up and the withdrawal from Oct 16", monthly, err)
+	}
+}
+
+func TestAddDepositEventValidates(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	closedAt := domain.Date{Time: time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)}
+	term := 1
+	repo.deposits = []domain.Deposit{
+		{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly},
+		{ID: 2, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, ClosedAt: &closedAt},
+		{ID: 3, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutAtEnd, TermMonths: &term},
+	}
+	for name, tc := range map[string]struct {
+		in   domain.CreateDepositEvent
+		want error
+	}{
+		"foreign deposit":   {domain.CreateDepositEvent{UserID: 2, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrDepositNotFound},
+		"closed":            {domain.CreateDepositEvent{UserID: 1, DepositID: 2, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrValidation},
+		"matured":           {domain.CreateDepositEvent{UserID: 1, DepositID: 3, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrValidation},
+		"future":            {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
+		"before opening":    {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
+		"too large":         {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 10000001}, domain.ErrValidation},
+		"zero":              {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp}, domain.ErrValidation},
+		"rate out of range": {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositRateChange, RateBP: 0}, domain.ErrValidation},
+		"unknown kind":      {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: "bonus", Amount: 100}, domain.ErrValidation},
+	} {
+		if _, err := s.AddDepositEvent(ctx, tc.in); !errors.Is(err, tc.want) {
+			t.Fatalf("%s: err = %v; want %v", name, err, tc.want)
+		}
+	}
+	if len(repo.deposits[0].Events) != 0 {
+		t.Fatalf("rejected operations were saved: %+v", repo.deposits[0].Events)
+	}
+}
+
+func TestReconcileDepositChangesOnlyItsValue(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 50000000, StartedAt: domain.Date{Time: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)}}}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Bank: "Т-Банк", Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, Capitalization: true}}
+	user := int64(1)
+	before, err := s.NetWorth(ctx, &user, domain.Summary{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 100 000 + 986,30 за сентябрь; банк показывает 101 000.
+	result, err := s.ReconcileDeposit(ctx, 1, 1, 10100000)
+	if err != nil || result.Before != 10098630 || result.Difference != 1370 {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	after, err := s.NetWorth(ctx, &user, domain.Summary{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.FreeCash != before.FreeCash || after.DepositsValue != before.DepositsValue+1370 {
+		t.Fatalf("before %+v, after %+v; want only the deposit value to change", before, after)
+	}
+	if state := repo.deposits[0].StateAt(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)); state.Balance != 10100000 || state.Deposited != 10000000 {
+		t.Fatalf("state = %+v", state)
+	}
+	if same, err := s.ReconcileDeposit(ctx, 1, 1, 10100000); err != nil || same.Difference != 0 || len(repo.deposits[0].Events) != 1 {
+		t.Fatalf("repeat = %+v, err = %v; want nothing recorded", same, err)
+	}
+	if _, err := s.ReconcileDeposit(ctx, 2, 1, 10100000); !errors.Is(err, domain.ErrDepositNotFound) {
+		t.Fatalf("foreign deposit err = %v", err)
+	}
+	if _, err := s.DeleteDepositEvent(ctx, repo.deposits[0].Events[0].ID, &user); err != nil || len(repo.deposits[0].Events) != 0 {
+		t.Fatalf("delete err = %v", err)
+	}
+}
+
+func TestPreStartDepositOperationsOnStartDayAreTracked(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 50000000, StartedAt: domain.Date{Time: start}}}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly,
+		Events: []domain.DepositEvent{
+			{ID: 1, Kind: domain.DepositTopUp, Amount: 2000000, HappenedAt: domain.Date{Time: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}},
+			{ID: 2, Kind: domain.DepositTopUp, Amount: 3000000, HappenedAt: domain.Date{Time: start}},
+		}}}
+	user := int64(1)
+	worth, err := s.NetWorth(ctx, &user, domain.Summary{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Пополнение до начала учёта уже было в стоимости вклада, а пополнение и выплата 1 октября — после старта.
+	deposit := repo.deposits[0]
+	payout := deposit.StateAt(start).PaidInterest - deposit.StateAt(start.AddDate(0, 0, -1)).PaidInterest
+	if payout == 0 || worth.InvestedInDeposits != 3000000 || worth.DepositPaidOut != payout {
+		t.Fatalf("worth = %+v; want the start-day top-up and the %v payout", worth, payout)
+	}
+}

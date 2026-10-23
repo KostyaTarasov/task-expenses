@@ -28,9 +28,9 @@ func (s *Service) newAccountFlows(accounts []domain.AccountBalance) *accountFlow
 
 // add зачисляет на счёт (плюс) или списывает с него (минус) сумму операции: amount — в валюте операции,
 // rub — те же деньги в рублях, как они учтены в свободных деньгах, date — дата курса для пересчёта
-// в валюту счёта. Без счёта или курса деньги остаются на основном.
+// в валюту счёта. Без счёта или курса деньги остаются на основном; без f движение не копится.
 func (f *accountFlows) add(ctx context.Context, accountID *int64, amount domain.Money, currency string, rub domain.Money, date time.Time) {
-	if accountID == nil || amount == 0 && rub == 0 {
+	if f == nil || accountID == nil || amount == 0 && rub == 0 {
 		return
 	}
 	accountCurrency, ok := f.currency[*accountID]

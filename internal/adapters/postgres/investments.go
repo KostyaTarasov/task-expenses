@@ -193,7 +193,81 @@ func (p *Store) ListDeposits(ctx context.Context, userID *int64) ([]domain.Depos
 		}
 		deposits = append(deposits, d)
 	}
-	return deposits, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return deposits, p.attachDepositEvents(ctx, deposits)
+}
+
+const depositEventColumns = `id, deposit_id, kind, amount, rate_bp, happened_at, created_at`
+
+func scanDepositEvent(row pgx.Row) (domain.DepositEvent, error) {
+	var e domain.DepositEvent
+	err := row.Scan(&e.ID, &e.DepositID, &e.Kind, &e.Amount, &e.RateBP, &e.HappenedAt, &e.CreatedAt)
+	return e, err
+}
+
+// attachDepositEvents загружает операции вкладов одним запросом.
+func (p *Store) attachDepositEvents(ctx context.Context, deposits []domain.Deposit) error {
+	if len(deposits) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(deposits))
+	index := make(map[int64]int, len(deposits))
+	for i := range deposits {
+		deposits[i].Events = []domain.DepositEvent{}
+		ids = append(ids, deposits[i].ID)
+		index[deposits[i].ID] = i
+	}
+	rows, err := p.pool.Query(ctx, `SELECT `+depositEventColumns+` FROM deposit_events WHERE deposit_id = ANY($1) ORDER BY happened_at, id`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e, err := scanDepositEvent(rows)
+		if err != nil {
+			return err
+		}
+		i := index[e.DepositID]
+		deposits[i].Events = append(deposits[i].Events, e)
+	}
+	return rows.Err()
+}
+
+func (p *Store) depositWithEvents(ctx context.Context, d domain.Deposit, err error) (domain.Deposit, error) {
+	if err != nil {
+		return d, err
+	}
+	list := []domain.Deposit{d}
+	if err := p.attachDepositEvents(ctx, list); err != nil {
+		return domain.Deposit{}, err
+	}
+	return list[0], nil
+}
+
+// AddDepositEvent записывает операцию по вкладу пользователя.
+func (p *Store) AddDepositEvent(ctx context.Context, in domain.CreateDepositEvent) (domain.DepositEvent, error) {
+	e, err := scanDepositEvent(p.pool.QueryRow(ctx, `INSERT INTO deposit_events (deposit_id, kind, amount, rate_bp, happened_at)
+		SELECT id, $3, $4, $5, $6 FROM deposits WHERE id=$1 AND user_id=$2 RETURNING `+depositEventColumns,
+		in.DepositID, in.UserID, in.Kind, in.Amount, in.RateBP, in.HappenedAt))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.DepositEvent{}, domain.ErrDepositNotFound
+	}
+	return e, err
+}
+
+func (p *Store) DeleteDepositEvent(ctx context.Context, id int64, userID *int64) (domain.DepositEvent, error) {
+	query, args := `DELETE FROM deposit_events e USING deposits d WHERE e.id=$1 AND d.id=e.deposit_id`, []any{id}
+	if userID != nil {
+		query += ` AND d.user_id=$2`
+		args = append(args, *userID)
+	}
+	e, err := scanDepositEvent(p.pool.QueryRow(ctx, query+` RETURNING e.id, e.deposit_id, e.kind, e.amount, e.rate_bp, e.happened_at, e.created_at`, args...))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.DepositEvent{}, domain.ErrDepositNotFound
+	}
+	return e, err
 }
 
 func (p *Store) UpdateDeposit(ctx context.Context, id int64, userID *int64, in domain.UpdateDeposit) (domain.Deposit, error) {
@@ -246,7 +320,7 @@ func (p *Store) UpdateDeposit(ctx context.Context, id int64, userID *int64, in d
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Deposit{}, domain.ErrDepositNotFound
 	}
-	return d, err
+	return p.depositWithEvents(ctx, d, err)
 }
 
 func (p *Store) DeleteDeposit(ctx context.Context, id int64, userID *int64) (domain.Deposit, error) {
@@ -272,7 +346,7 @@ func (p *Store) CloseDeposit(ctx context.Context, id int64, userID *int64, close
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Deposit{}, domain.ErrDepositNotFound
 	}
-	return d, err
+	return p.depositWithEvents(ctx, d, err)
 }
 
 func (p *Store) ListOpenings(ctx context.Context, userID *int64) ([]domain.Opening, error) {

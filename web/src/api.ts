@@ -8,6 +8,8 @@ import type {
   CreditResponse,
   DebtList,
   Deposit,
+  DepositEventKind,
+  DepositReconciliation,
   Expense,
   ExpenseList,
   ExpensePayload,
@@ -161,6 +163,11 @@ export const api = {
     method: 'PATCH',
     body: JSON.stringify({ account_id: accountID }),
   }),
+  depositOperation: (id: number, data: { user_id: number; kind: DepositEventKind; amount?: string; rate?: string; happened_at: string }) =>
+    request<Deposit>(`/deposits/${id}/operations`, { method: 'POST', body: JSON.stringify(data) }),
+  depositBalance: (id: number, data: { user_id: number; balance: string }) =>
+    request<DepositReconciliation>(`/deposits/${id}/balance`, { method: 'POST', body: JSON.stringify(data) }),
+  removeDepositOperation: (id: number) => request<void>(`/deposit-operations/${id}`, { method: 'DELETE' }),
   moveDeposit: (id: number, accountID: number) => request<void>(`/deposits/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ account_id: accountID }),

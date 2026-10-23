@@ -23,6 +23,8 @@ type Repository interface {
 	ListDeposits(context.Context, *int64) ([]domain.Deposit, error)
 	CloseDeposit(context.Context, int64, *int64, time.Time) (domain.Deposit, error)
 	UpdateDeposit(context.Context, int64, *int64, domain.UpdateDeposit) (domain.Deposit, error)
+	AddDepositEvent(context.Context, domain.CreateDepositEvent) (domain.DepositEvent, error)
+	DeleteDepositEvent(context.Context, int64, *int64) (domain.DepositEvent, error)
 	ListOpenings(context.Context, *int64) ([]domain.Opening, error)
 	SetOpening(context.Context, domain.Opening) (domain.Opening, error)
 }
@@ -120,11 +122,4 @@ func (s *Service) rubles(ctx context.Context, amount domain.Money, currency stri
 		return 0, false
 	}
 	return domain.ConvertAt(amount, rate), true
-}
-
-func minDate(a, b time.Time) time.Time {
-	if a.Format("2006-01-02") < b.Format("2006-01-02") {
-		return a
-	}
-	return b
 }

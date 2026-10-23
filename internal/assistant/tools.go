@@ -54,7 +54,7 @@ func budgetTools() []tool {
 }
 
 func investmentTools() []tool {
-	return []tool{addHoldingTool, getPortfolioTool, getNetWorthTool, setOpeningTool, updateHoldingTool, setHoldingQuantityTool, deleteHoldingTool, addDepositTool, listDepositsTool, updateDepositTool, deleteDepositTool}
+	return []tool{addHoldingTool, getPortfolioTool, getNetWorthTool, setOpeningTool, updateHoldingTool, setHoldingQuantityTool, deleteHoldingTool, addDepositTool, listDepositsTool, updateDepositTool, depositOperationTool, setDepositBalanceTool, deleteDepositOperationTool, deleteDepositTool}
 }
 
 func debtTools() []tool {

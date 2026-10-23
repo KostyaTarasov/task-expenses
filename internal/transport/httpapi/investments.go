@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -30,17 +32,27 @@ type DepositResponse struct {
 	MaturityAt       *domain.Date  `json:"maturity_at"`
 	ExpectedInterest *domain.Money `json:"expected_interest"`
 	Matured          bool          `json:"matured"`
+	// Deposited — вложено своих денег: сумма открытия плюс пополнения минус снятия.
+	Deposited domain.Money `json:"deposited"`
+	// CurrentRateBP — ставка сейчас: RateBP при открытии с учётом смен ставки.
+	CurrentRateBP int                   `json:"current_rate_bp"`
+	Events        []domain.DepositEvent `json:"events"`
 }
 
 func depositDTO(d domain.DepositView) DepositResponse {
-	return DepositResponse{
+	response := DepositResponse{
 		ID: d.ID, UserID: d.UserID, Bank: d.Bank, Principal: d.Principal, Currency: d.Currency, ValueRUB: d.ValueRUB, RateBP: d.RateBP,
 		OpenedAt: d.OpenedAt, TermMonths: d.TermMonths, Payout: d.Payout,
 		Capitalization: d.Capitalization, ClosedAt: d.ClosedAt, Comment: d.Comment, AccountID: d.AccountID, Balance: d.State.Balance,
 		PaidInterest: d.State.PaidInterest, AccruedInterest: d.State.AccruedInterest,
 		NextPayoutAt: d.State.NextPayoutAt, MaturityAt: d.State.MaturityAt,
 		ExpectedInterest: d.State.ExpectedInterest, Matured: d.State.Matured,
+		Deposited: d.State.Deposited, CurrentRateBP: d.CurrentRateBP(), Events: d.Events,
 	}
+	if response.Events == nil {
+		response.Events = []domain.DepositEvent{}
+	}
+	return response
 }
 
 func (a *API) portfolio(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +111,107 @@ func (a *API) closeDeposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// depositOperationInput: kind — topup, withdrawal или rate; amount — сумма в валюте вклада, rate — новая
+// ставка в процентах; happened_at по умолчанию — сегодня.
+type depositOperationInput struct {
+	UserID     int64                   `json:"user_id"`
+	Kind       domain.DepositEventKind `json:"kind"`
+	Amount     json.RawMessage         `json:"amount"`
+	Rate       json.RawMessage         `json:"rate"`
+	HappenedAt *string                 `json:"happened_at"`
+}
+
+func (a *API) addDepositOperation(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	var input depositOperationInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if input.Kind == domain.DepositCorrection {
+		a.error(w, fmt.Errorf("%w: чтобы поправить остаток вклада, укажите его в POST /api/deposits/{id}/balance", domain.ErrValidation))
+		return
+	}
+	in := domain.CreateDepositEvent{UserID: input.UserID, DepositID: id, Kind: input.Kind}
+	if self := a.scope(r); self != nil {
+		in.UserID = *self
+	}
+	if in.Amount, err = optionalMoney(input.Amount); err != nil {
+		a.error(w, err)
+		return
+	}
+	if raw := strings.TrimSpace(string(input.Rate)); raw != "" && raw != "null" {
+		if in.RateBP, err = domain.ParseRateJSON(input.Rate); err != nil {
+			a.error(w, err)
+			return
+		}
+	}
+	date, err := a.optionalDate(input.HappenedAt)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if date != nil {
+		in.HappenedAt = *date
+	}
+	deposit, err := a.investments.AddDepositEvent(r.Context(), in)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, depositDTO(deposit))
+}
+
+func (a *API) deleteDepositOperation(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if _, err = a.investments.DeleteDepositEvent(r.Context(), id, a.scope(r)); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// depositBalanceInput: balance — сколько на вкладе по данным банка, без начисленных и ещё не выплаченных процентов.
+type depositBalanceInput struct {
+	UserID  int64           `json:"user_id"`
+	Balance json.RawMessage `json:"balance"`
+}
+
+func (a *API) reconcileDeposit(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	var input depositBalanceInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if self := a.scope(r); self != nil {
+		input.UserID = *self
+	}
+	actual, err := domain.ParseMoneyOrZeroJSON(input.Balance)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	result, err := a.investments.ReconcileDeposit(r.Context(), input.UserID, id, actual)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (a *API) netWorth(w http.ResponseWriter, r *http.Request) {

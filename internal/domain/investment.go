@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"sort"
 	"strings"
 	"time"
 )
@@ -340,6 +341,8 @@ type Deposit struct {
 	AccountID      *int64    `json:"account_id"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	// Events — пополнения, снятия, смены ставки и поправки остатка по датам; проценты считаются с их учётом.
+	Events []DepositEvent `json:"events"`
 }
 
 type CreateDeposit struct {
@@ -389,12 +392,25 @@ type DepositState struct {
 	MaturityAt       *Date  `json:"maturity_at"`
 	ExpectedInterest *Money `json:"expected_interest"`
 	Matured          bool   `json:"matured"`
+	// Deposited — вложено своих денег: сумма открытия плюс пополнения минус снятия. Balance сверх этого —
+	// капитализированные проценты и поправки остатка.
+	Deposited Money `json:"deposited"`
+	// RateBP — ставка на дату с учётом смен ставки.
+	RateBP int `json:"rate_bp"`
 }
 
 type DepositView struct {
 	Deposit
 	State    DepositState `json:"state"`
 	ValueRUB *Money       `json:"value_rub"`
+}
+
+// CurrentRateBP — ставка сейчас с учётом смен ставки; без рассчитанного состояния — ставка при открытии.
+func (v DepositView) CurrentRateBP() int {
+	if v.State.RateBP > 0 {
+		return v.State.RateBP
+	}
+	return v.RateBP
 }
 
 func (d Deposit) periodMonths() int {
@@ -420,8 +436,9 @@ func (d Deposit) MaturityAt() *time.Time {
 	return &date
 }
 
-// StateAt считает проценты по дням (база 365) с выплатой в конце каждого периода; при капитализации
-// выплата прибавляется к телу вклада. Даты периодов отсчитываются от даты открытия.
+// StateAt считает проценты по дням (база — фактическое число дней в году, 365 или 366) с выплатой в конце
+// каждого периода; при капитализации выплата прибавляется к телу вклада. Даты периодов отсчитываются от даты
+// открытия. Пополнения, снятия и смены ставки действуют с их даты и не пересчитывают прошлые проценты.
 func (d Deposit) StateAt(asOf time.Time) DepositState {
 	if d.ClosedAt != nil && asOf.After(d.ClosedAt.Time) {
 		asOf = d.ClosedAt.Time
@@ -430,15 +447,43 @@ func (d Deposit) StateAt(asOf time.Time) DepositState {
 	state := d.walk(asOf)
 	if maturity := d.MaturityAt(); maturity != nil {
 		final := d.walk(*maturity)
-		expected := final.Balance - d.Principal + final.PaidInterest
+		expected := final.Balance - final.Deposited + final.PaidInterest
 		state.ExpectedInterest = &expected
 		state.MaturityAt = &Date{*maturity}
 	}
 	return state
 }
 
+func (d Deposit) sortedEvents() []DepositEvent {
+	events := append([]DepositEvent(nil), d.Events...)
+	sort.SliceStable(events, func(i, j int) bool {
+		if !events[i].HappenedAt.Equal(events[j].HappenedAt.Time) {
+			return events[i].HappenedAt.Before(events[j].HappenedAt.Time)
+		}
+		return events[i].ID < events[j].ID
+	})
+	return events
+}
+
 func (d Deposit) walk(asOf time.Time) DepositState {
-	state := DepositState{Balance: d.Principal}
+	state := DepositState{Balance: d.Principal, Deposited: d.Principal}
+	rate := d.RateBP
+	events := d.sortedEvents()
+	next := 0
+	apply := func(e DepositEvent) {
+		switch e.Kind {
+		case DepositTopUp:
+			state.Balance += e.Amount
+			state.Deposited += e.Amount
+		case DepositWithdrawal:
+			state.Balance -= e.Amount
+			state.Deposited -= e.Amount
+		case DepositCorrection:
+			state.Balance += e.Amount
+		case DepositRateChange:
+			rate = e.RateBP
+		}
+	}
 	maturity := d.MaturityAt()
 	start := d.OpenedAt.Time
 	for k := 1; ; k++ {
@@ -449,33 +494,74 @@ func (d Deposit) walk(asOf time.Time) DepositState {
 		if maturity != nil && end.After(*maturity) {
 			end = *maturity
 		}
-		if end.After(asOf) {
-			state.AccruedInterest = interest(state.Balance, d.RateBP, days(start, asOf))
+		stop := end.After(asOf)
+		until := end
+		if stop {
+			until = asOf
+		}
+		// Проценты периода копятся по отрезкам между операциями и выплачиваются в его конце.
+		pending := new(big.Rat)
+		point := start
+		for next < len(events) && events[next].HappenedAt.Before(until) {
+			at := events[next].HappenedAt.Time
+			if at.Before(point) {
+				at = point
+			}
+			pending.Add(pending, interestRat(state.Balance, rate, point, at))
+			apply(events[next])
+			point = at
+			next++
+		}
+		pending.Add(pending, interestRat(state.Balance, rate, point, until))
+		earned := ratMoney(pending)
+		if stop {
+			for next < len(events) && !events[next].HappenedAt.After(asOf) {
+				apply(events[next])
+				next++
+			}
+			state.AccruedInterest = earned
 			state.NextPayoutAt = &Date{end}
+			state.RateBP = rate
 			return state
 		}
-		paid := interest(state.Balance, d.RateBP, days(start, end))
 		if d.Capitalization {
-			state.Balance += paid
+			state.Balance += earned
 		} else {
-			state.PaidInterest += paid
+			state.PaidInterest += earned
 		}
 		if maturity != nil && !end.Before(*maturity) {
 			state.Matured = true
+			state.RateBP = rate
 			return state
 		}
 		start = end
 	}
 }
 
-func interest(balance Money, rateBP int, days int) Money {
-	if days <= 0 {
-		return 0
+// interestRat — проценты на сумму за дни [from, to): за дни каждого года делится на число дней в нём.
+func interestRat(balance Money, rateBP int, from, to time.Time) *big.Rat {
+	total := new(big.Rat)
+	for from.Before(to) {
+		yearEnd := time.Date(from.Year()+1, 1, 1, 0, 0, 0, 0, from.Location())
+		segment := to
+		if yearEnd.Before(to) {
+			segment = yearEnd
+		}
+		yearDays := int64(365)
+		if days(time.Date(from.Year(), 1, 1, 0, 0, 0, 0, time.UTC), time.Date(from.Year()+1, 1, 1, 0, 0, 0, 0, time.UTC)) == 366 {
+			yearDays = 366
+		}
+		n := new(big.Int).Mul(big.NewInt(int64(balance)), big.NewInt(int64(rateBP)))
+		n.Mul(n, big.NewInt(int64(days(from, segment))))
+		total.Add(total, new(big.Rat).SetFrac(n, big.NewInt(10000*yearDays)))
+		from = segment
 	}
-	n := new(big.Int).Mul(big.NewInt(int64(balance)), big.NewInt(int64(rateBP)))
-	n.Mul(n, big.NewInt(int64(days)))
-	n.Quo(n, big.NewInt(10000*365))
-	return Money(n.Int64())
+	return total
+}
+
+// ratMoney отбрасывает доли копейки, как и прежний расчёт по периодам.
+func ratMoney(r *big.Rat) Money {
+	return Money(new(big.Int).Quo(r.Num(), r.Denom()).Int64())
 }
 
 func days(from, to time.Time) int {
@@ -498,4 +584,49 @@ func AddMonths(t time.Time, months int) time.Time {
 		day = last
 	}
 	return time.Date(first.Year(), first.Month(), day, 0, 0, 0, 0, t.Location())
+}
+
+type DepositEventKind string
+
+const (
+	DepositTopUp      DepositEventKind = "topup"
+	DepositWithdrawal DepositEventKind = "withdrawal"
+	DepositRateChange DepositEventKind = "rate"
+	DepositCorrection DepositEventKind = "correction"
+)
+
+func (k DepositEventKind) Valid() bool {
+	return k == DepositTopUp || k == DepositWithdrawal || k == DepositRateChange || k == DepositCorrection
+}
+
+// DepositEvent — операция по вкладу: пополнение и снятие (Amount > 0) двигают деньги между вкладом и счётом,
+// смена ставки (RateBP) действует с даты, корректировка (Amount со знаком) подгоняет остаток под банк
+// и деньги на счетах не трогает.
+type DepositEvent struct {
+	ID         int64            `json:"id"`
+	DepositID  int64            `json:"deposit_id"`
+	Kind       DepositEventKind `json:"kind"`
+	Amount     Money            `json:"amount"`
+	RateBP     int              `json:"rate_bp"`
+	HappenedAt Date             `json:"happened_at"`
+	CreatedAt  time.Time        `json:"created_at"`
+}
+
+type CreateDepositEvent struct {
+	UserID     int64
+	DepositID  int64
+	Kind       DepositEventKind
+	Amount     Money
+	RateBP     int
+	HappenedAt time.Time
+}
+
+// DepositReconciliation — сверка остатка вклада с банком: Difference записана корректировкой вклада.
+type DepositReconciliation struct {
+	DepositID  int64  `json:"deposit_id"`
+	Bank       string `json:"bank"`
+	Currency   string `json:"currency"`
+	Before     Money  `json:"before"`
+	After      Money  `json:"after"`
+	Difference Money  `json:"difference"`
 }

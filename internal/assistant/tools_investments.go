@@ -112,7 +112,7 @@ var listDepositsTool = tool{
 }
 
 var updateDepositTool = tool{
-	spec: function("update_deposit", "Изменить вклад текущего пользователя: банк, сумму, ставку, дату открытия, срок, выплаты, отметку «был до начала учёта»", objectSchema(map[string]jsonSchema{
+	spec: function("update_deposit", "Исправить ошибку в записи вклада текущего пользователя: банк, сумму открытия, ставку, дату открытия, срок, выплаты, отметку «был до начала учёта»; проценты пересчитываются с даты открытия. Пополнение, снятие и смена ставки с какой-то даты — не здесь, а в deposit_operation", objectSchema(map[string]jsonSchema{
 		"id":             {Type: "integer"},
 		"bank":           {Type: "string"},
 		"amount":         {Type: "number", Description: "Сумма вклада в валюте currency"},
@@ -127,6 +127,32 @@ var updateDepositTool = tool{
 		"account":        {Type: "string", Description: "Перенести на счёт с этим названием, если пользователь просит; «Основной» — на основной"},
 	}, "id")),
 	run: (*Agent).updateDeposit,
+}
+
+var depositOperationTool = tool{
+	spec: function("deposit_operation", "Пополнение, частичное снятие или новая ставка открытого вклада с даты: «пополнил вклад на 50 000», «снял со вклада 20к», «банк поднял ставку до 19%». Прошлые проценты не пересчитываются; деньги пополнения списываются со счёта вклада, снятые приходят на него", objectSchema(map[string]jsonSchema{
+		"id":     {Type: "integer", Description: "ID вклада из list_deposits"},
+		"kind":   {Type: "string", Enum: []string{string(domain.DepositTopUp), string(domain.DepositWithdrawal), string(domain.DepositRateChange)}, Description: "topup — пополнение, withdrawal — снятие части, rate — новая ставка"},
+		"amount": {Type: "number", Description: "Сумма пополнения или снятия в валюте вклада"},
+		"rate":   {Type: "number", Description: "Новая годовая ставка в процентах для kind=rate"},
+		"date":   {Type: "string", Description: "YYYY-MM-DD, если пользователь назвал дату; иначе не передавай — будет сегодня"},
+	}, "id", "kind")),
+	run: (*Agent).depositOperation,
+}
+
+var setDepositBalanceTool = tool{
+	spec: function("set_deposit_balance", "Сверить остаток вклада с банком: «на вкладе сейчас 312 400», «в приложении на накопительном 105 тысяч». Поправляет только стоимость вклада, бюджет и счета не трогает; не спрашивай, откуда разница", objectSchema(map[string]jsonSchema{
+		"id":      {Type: "integer", Description: "ID вклада из list_deposits"},
+		"balance": {Type: "number", Description: "Сколько сейчас на вкладе в его валюте, без начисленных, но ещё не выплаченных процентов"},
+	}, "id", "balance")),
+	run: (*Agent).setDepositBalance,
+}
+
+var deleteDepositOperationTool = tool{
+	spec: function("delete_deposit_operation", "Удалить ошибочную операцию по вкладу: пополнение, снятие, смену ставки или поправку остатка", objectSchema(map[string]jsonSchema{
+		"id": {Type: "integer", Description: "ID операции из events в list_deposits"},
+	}, "id")),
+	run: (*Agent).deleteDepositOperation,
 }
 
 var deleteDepositTool = tool{
@@ -481,6 +507,72 @@ type setHoldingQuantityArgs struct {
 	Quantity     json.RawMessage  `json:"quantity"`
 	CurrentValue json.RawMessage  `json:"current_value"`
 	CostCurrency domain.Currency  `json:"cost_currency"`
+}
+
+func (a *Agent) depositOperation(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID     int64                   `json:"id"`
+		Kind   domain.DepositEventKind `json:"kind"`
+		Amount json.RawMessage         `json:"amount"`
+		Rate   json.RawMessage         `json:"rate"`
+		Date   *string                 `json:"date"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	if in.Kind == domain.DepositCorrection {
+		return toolError(fmt.Errorf("%w: остаток вклада сверяй через set_deposit_balance", domain.ErrValidation))
+	}
+	event := domain.CreateDepositEvent{UserID: userID, DepositID: in.ID, Kind: in.Kind}
+	var err error
+	if in.Kind == domain.DepositRateChange {
+		if event.RateBP, err = domain.ParseRateJSON(in.Rate); err != nil {
+			return toolError(err)
+		}
+	} else if event.Amount, err = domain.ParseMoneyJSON(in.Amount); err != nil {
+		return toolError(err)
+	}
+	if event.HappenedAt, err = parseToolDate(in.Date, a.expenses); err != nil {
+		return toolError(err)
+	}
+	deposit, err := a.investments.AddDepositEvent(ctx, event)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(deposit)
+}
+
+func (a *Agent) setDepositBalance(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID      int64           `json:"id"`
+		Balance json.RawMessage `json:"balance"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	balance, err := domain.ParseMoneyOrZeroJSON(in.Balance)
+	if err != nil {
+		return toolError(err)
+	}
+	result, err := a.investments.ReconcileDeposit(ctx, userID, in.ID, balance)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(result)
+}
+
+func (a *Agent) deleteDepositOperation(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	event, err := a.investments.DeleteDepositEvent(ctx, in.ID, &userID)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"deleted": true, "operation": event})
 }
 
 func (a *Agent) setHoldingQuantity(ctx context.Context, userID int64, raw string) string {

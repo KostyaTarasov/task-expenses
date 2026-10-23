@@ -348,6 +348,7 @@ func TestDuplicateToolResultAsksUser(t *testing.T) {
 type agentInvestRepo struct {
 	holdings []domain.Holding
 	openings []domain.Opening
+	deposits []domain.Deposit
 }
 
 func (r *agentInvestRepo) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
@@ -375,7 +376,7 @@ func (r *agentInvestRepo) CreateDeposit(context.Context, domain.CreateDeposit) (
 	return domain.Deposit{}, nil
 }
 func (r *agentInvestRepo) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
-	return nil, nil
+	return r.deposits, nil
 }
 func (r *agentInvestRepo) UpdateDeposit(context.Context, int64, *int64, domain.UpdateDeposit) (domain.Deposit, error) {
 	return domain.Deposit{}, domain.ErrDepositNotFound
@@ -676,4 +677,41 @@ func TestSetAccountBalanceReconcilesMainAccount(t *testing.T) {
 	if result := a.setAccountBalance(context.Background(), 1, `{"account": "BOG", "balance": 10}`); !strings.Contains(result, "error") {
 		t.Fatalf("result = %s; unknown account must fail", result)
 	}
+}
+
+func (r *agentInvestRepo) AddDepositEvent(_ context.Context, in domain.CreateDepositEvent) (domain.DepositEvent, error) {
+	for i := range r.deposits {
+		if r.deposits[i].ID == in.DepositID {
+			event := domain.DepositEvent{ID: int64(len(r.deposits[i].Events) + 1), DepositID: in.DepositID, Kind: in.Kind, Amount: in.Amount, RateBP: in.RateBP, HappenedAt: domain.Date{Time: in.HappenedAt}}
+			r.deposits[i].Events = append(r.deposits[i].Events, event)
+			return event, nil
+		}
+	}
+	return domain.DepositEvent{}, domain.ErrDepositNotFound
+}
+
+func TestDepositToolsRecordOperationsAndBalance(t *testing.T) {
+	repo := &agentInvestRepo{deposits: []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly}}}
+	investments := invest.New(repo, usdQuotes{}, time.Hour, time.UTC)
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(investments)
+	ctx := context.Background()
+	if result := a.depositOperation(ctx, 1, `{"id": 1, "kind": "topup", "amount": "50 000"}`); !strings.Contains(result, `"balance":150000.00`) {
+		t.Fatalf("top-up result = %s", result)
+	}
+	if result := a.depositOperation(ctx, 1, `{"id": 1, "kind": "rate", "rate": 19}`); strings.Contains(result, "error") || repo.deposits[0].Events[1].RateBP != 1900 {
+		t.Fatalf("rate result = %s", result)
+	}
+	if result := a.depositOperation(ctx, 1, `{"id": 1, "kind": "correction", "amount": 100}`); !strings.Contains(result, "set_deposit_balance") {
+		t.Fatalf("correction result = %s; must point to set_deposit_balance", result)
+	}
+	if result := a.setDepositBalance(ctx, 1, `{"id": 1, "balance": 151000}`); !strings.Contains(result, `"difference":1000.00`) {
+		t.Fatalf("balance result = %s", result)
+	}
+	if len(repo.deposits[0].Events) != 3 || repo.deposits[0].Events[2].Kind != domain.DepositCorrection {
+		t.Fatalf("events = %+v", repo.deposits[0].Events)
+	}
+}
+
+func (r *agentInvestRepo) DeleteDepositEvent(context.Context, int64, *int64) (domain.DepositEvent, error) {
+	return domain.DepositEvent{}, domain.ErrDepositNotFound
 }

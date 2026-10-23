@@ -4,6 +4,7 @@ export type IncomeCategory = 'зарплата и премии' | 'подраб�
 export type AssetType = 'crypto' | 'stock'
 export type AssetCurrency = 'RUB' | 'USD'
 export type Payout = 'daily' | 'monthly' | 'quarterly' | 'yearly' | 'end'
+export type DepositEventKind = 'topup' | 'withdrawal' | 'rate' | 'correction'
 export type DebtDirection = 'owed_to_me' | 'i_owe'
 export type DebtStatus = 'personal' | 'pending' | 'confirmed' | 'rejected'
 export type CreditPaymentStatus = 'pending' | 'sending' | 'sent' | 'paid' | 'failed'
@@ -93,6 +94,15 @@ export type Portfolio = {
   total_value_rub: number
   warning?: string
 }
+export type DepositEvent = {
+  id: number
+  deposit_id: number
+  kind: DepositEventKind
+  amount: number
+  rate_bp: number
+  happened_at: string
+  created_at: string
+}
 export type Deposit = {
   id: number
   user_id: number
@@ -115,6 +125,17 @@ export type Deposit = {
   maturity_at: string | null
   expected_interest: number | null
   matured: boolean
+  deposited: number
+  current_rate_bp: number
+  events: DepositEvent[]
+}
+export type DepositReconciliation = {
+  deposit_id: number
+  bank: string
+  currency: string
+  before: number
+  after: number
+  difference: number
 }
 export type Opening = {
   user_id: number

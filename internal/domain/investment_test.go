@@ -138,3 +138,59 @@ func TestDepositDailyCapitalization(t *testing.T) {
 		t.Fatalf("daily payout to card = %+v", s)
 	}
 }
+
+func TestDepositEventsApplyFromTheirDate(t *testing.T) {
+	base := Deposit{ID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly}
+	for name, tc := range map[string]struct {
+		event     DepositEvent
+		paid      Money
+		balance   Money
+		deposited Money
+	}{
+		// 100 000 × 12% × 17/365 до пополнения + 150 000 × 12% × 14/365 после.
+		"topup":      {DepositEvent{Kind: DepositTopUp, Amount: 5000000}, 124931, 15000000, 15000000},
+		"withdrawal": {DepositEvent{Kind: DepositWithdrawal, Amount: 4000000}, 83506, 6000000, 6000000},
+		"rate":       {DepositEvent{Kind: DepositRateChange, RateBP: 2000}, 132602, 10000000, 10000000},
+		"correction": {DepositEvent{Kind: DepositCorrection, Amount: -100000}, 101457, 9900000, 10000000},
+	} {
+		d := base
+		tc.event.HappenedAt = Date{Time: date(2026, 2, 1)}
+		d.Events = []DepositEvent{tc.event}
+		state := d.StateAt(date(2026, 2, 15))
+		if state.PaidInterest != tc.paid || state.Balance != tc.balance || state.Deposited != tc.deposited || state.AccruedInterest != 0 {
+			t.Fatalf("%s: state = %+v; want paid %v, balance %v, deposited %v", name, state, tc.paid, tc.balance, tc.deposited)
+		}
+		if tc.event.Kind == DepositRateChange && state.RateBP != 2000 || tc.event.Kind != DepositRateChange && state.RateBP != 1200 {
+			t.Fatalf("%s: current rate = %d", name, state.RateBP)
+		}
+		if before := d.StateAt(date(2026, 1, 31)); before.Balance != 10000000 || before.AccruedInterest != 52602 || before.RateBP != 1200 {
+			t.Fatalf("%s: operation changed interest before its date: %+v", name, before)
+		}
+	}
+}
+
+func TestDepositEventOnPayoutDateCountsFromNextPeriod(t *testing.T) {
+	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly, Capitalization: true,
+		Events: []DepositEvent{{Kind: DepositTopUp, Amount: 5000000, HappenedAt: Date{Time: date(2026, 2, 15)}}}}
+	if state := d.StateAt(date(2026, 2, 15)); state.Balance != 10000000+101917+5000000 || state.Deposited != 15000000 {
+		t.Fatalf("state = %+v", state)
+	}
+	term := 2
+	d.TermMonths = &term
+	// Ожидаемый доход — только проценты, без пополнения: 1 019,17 за первый месяц и 1 390,20 на 151 019,17 за 28 дней.
+	if state := d.StateAt(date(2026, 2, 15)); state.ExpectedInterest == nil || *state.ExpectedInterest != 101917+139020 {
+		t.Fatalf("expected interest = %v", state.ExpectedInterest)
+	}
+}
+
+func TestDepositInterestUsesLeapYearBase(t *testing.T) {
+	d := Deposit{Principal: 36600000, RateBP: 1000, OpenedAt: Date{Time: date(2028, 1, 1)}, Payout: PayoutMonthly}
+	if state := d.StateAt(date(2028, 2, 1)); state.PaidInterest != 310000 {
+		t.Fatalf("paid = %v; want 3 100.00 at 31/366", state.PaidInterest)
+	}
+	// Период через Новый год: 17 дней по базе 365 и 14 по базе 366.
+	crossing := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2027, 12, 15)}, Payout: PayoutMonthly}
+	if state := crossing.StateAt(date(2028, 1, 15)); state.PaidInterest != 101792 {
+		t.Fatalf("paid = %v; want 1 017.92", state.PaidInterest)
+	}
+}

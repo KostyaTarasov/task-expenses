@@ -58,53 +58,19 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 	}
 	today := s.today()
 	for _, deposit := range deposits {
-		if deposit.ClosedAt != nil {
-			opening := openings[deposit.UserID]
-			state := deposit.StateAt(deposit.ClosedAt.Time)
-			interest := state.Balance - deposit.Principal + state.PaidInterest + state.AccruedInterest
-			if opening.Owned(deposit.PreStart, deposit.OpenedAt.Time) {
-				if !deposit.ClosedAt.Before(opening.StartedAt.Time) {
-					principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.ClosedAt.Time)
-					if ok {
-						worth.DepositReturned += principal
-						flows.add(ctx, deposit.AccountID, deposit.Principal, deposit.Currency, principal, deposit.ClosedAt.Time)
-					} else {
-						worth.Warning = "Для части закрытых валютных вкладов нет курса на дату закрытия"
-					}
-				}
-				baseline := opening.StartedAt.Time
-				if deposit.ClosedAt.Before(baseline) {
-					baseline = deposit.ClosedAt.Time
-				}
-				beforeStart := deposit.StateAt(baseline)
-				interest -= beforeStart.Balance - deposit.Principal + beforeStart.PaidInterest + beforeStart.AccruedInterest
+		if deposit.ClosedAt == nil {
+			if deposit.ValueRUB == nil {
+				worth.Warning = "Для части вкладов нет курса валюты, они не учтены в итоге"
+				continue
 			}
-			paidRUB, ok := s.rubles(ctx, interest, deposit.Currency, deposit.ClosedAt.Time)
-			if ok {
-				worth.DepositPaidOut += paidRUB
-				flows.add(ctx, deposit.AccountID, interest, deposit.Currency, paidRUB, deposit.ClosedAt.Time)
-			} else if interest != 0 {
-				worth.Warning = "Для части закрытых валютных вкладов нет курса на дату закрытия"
-			}
-			continue
+			worth.DepositsValue += *deposit.ValueRUB
 		}
-		if deposit.ValueRUB == nil {
-			worth.Warning = "Для части вкладов нет курса валюты, они не учтены в итоге"
-			continue
-		}
-		worth.DepositsValue += *deposit.ValueRUB
-		opening := openings[deposit.UserID]
-		paid := deposit.State.PaidInterest
-		if opening.Owned(deposit.PreStart, deposit.OpenedAt.Time) {
-			// Вклад был до начала учёта: на карту с тех пор пришли только выплаты после старта.
-			paid -= deposit.StateAt(minDate(opening.StartedAt.Time, today)).PaidInterest
-		} else if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt.Time); ok {
-			worth.InvestedInDeposits += principal
-			flows.add(ctx, deposit.AccountID, -deposit.Principal, deposit.Currency, -principal, deposit.OpenedAt.Time)
-		}
-		if paidRUB, ok := s.rubles(ctx, paid, deposit.Currency, today); ok {
-			worth.DepositPaidOut += paidRUB
-			flows.add(ctx, deposit.AccountID, paid, deposit.Currency, paidRUB, today)
+		cash := s.depositCash(ctx, deposit.Deposit, openings[deposit.UserID], deposit.OpenedAt.AddDate(0, 0, -1), today, flows)
+		worth.InvestedInDeposits += cash.invested
+		worth.DepositReturned += cash.returned
+		worth.DepositPaidOut += cash.paidOut
+		if cash.warning != "" {
+			worth.Warning = cash.warning
 		}
 	}
 	if s.debts != nil {

@@ -1,0 +1,190 @@
+package invest
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+// depositCash — деньги, прошедшие между вкладом и счетами за окно (lower, upper]: invested — что ушло во
+// вклад (открытие и пополнения), paidOut — пришедшие проценты (выплаты и полученные при закрытии),
+// returned — вложенное, вернувшееся снятиями и при закрытии. Вклад, открытый до начала учёта, уже был
+// в капитале, поэтому его деньги считаются только с начала учёта, а при закрытии к вложенному
+// возвращаются и проценты, накопленные на нём до начала учёта.
+type depositCash struct {
+	invested domain.Money
+	paidOut  domain.Money
+	returned domain.Money
+	warning  string
+}
+
+func after(date, bound time.Time) bool {
+	return date.Format(domain.DateLayout) > bound.Format(domain.DateLayout)
+}
+
+func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, opening domain.Opening, lower, upper time.Time, flows *accountFlows) depositCash {
+	var cash depositCash
+	owned := opening.Owned(deposit.PreStart, deposit.OpenedAt.Time)
+	// День начала учёта уже учитывается, как траты и доходы этого дня.
+	beforeStart := opening.StartedAt.AddDate(0, 0, -1)
+	if owned && after(beforeStart, lower) {
+		lower = beforeStart
+	}
+	if !after(upper, lower) {
+		return cash
+	}
+	inWindow := func(date time.Time) bool { return after(date, lower) && !after(date, upper) }
+	// move учитывает деньги: sign −1 — ушли со счёта во вклад, +1 — пришли со вклада на счёт.
+	move := func(target *domain.Money, sign domain.Money, amount domain.Money, date time.Time) {
+		if amount == 0 {
+			return
+		}
+		value, ok := s.rubles(ctx, amount, deposit.Currency, date)
+		if !ok {
+			cash.warning = "Для части валютных вкладов нет курса, они учтены не полностью"
+			return
+		}
+		*target += value
+		flows.add(ctx, deposit.AccountID, sign*amount, deposit.Currency, sign*value, date)
+	}
+	if !owned && inWindow(deposit.OpenedAt.Time) {
+		move(&cash.invested, -1, deposit.Principal, deposit.OpenedAt.Time)
+	}
+	for _, event := range deposit.Events {
+		if !inWindow(event.HappenedAt.Time) || deposit.ClosedAt != nil && after(event.HappenedAt.Time, deposit.ClosedAt.Time) {
+			continue
+		}
+		switch event.Kind {
+		case domain.DepositTopUp:
+			move(&cash.invested, -1, event.Amount, event.HappenedAt.Time)
+		case domain.DepositWithdrawal:
+			move(&cash.returned, 1, event.Amount, event.HappenedAt.Time)
+		}
+	}
+	paidUntil := upper
+	if deposit.ClosedAt != nil && after(paidUntil, deposit.ClosedAt.Time) {
+		paidUntil = deposit.ClosedAt.Time
+	}
+	if after(paidUntil, lower) {
+		move(&cash.paidOut, 1, deposit.StateAt(paidUntil).PaidInterest-deposit.StateAt(lower).PaidInterest, paidUntil)
+	}
+	if deposit.ClosedAt != nil && inWindow(deposit.ClosedAt.Time) {
+		closed := deposit.StateAt(deposit.ClosedAt.Time)
+		returned := closed.Deposited
+		if owned {
+			atStart := deposit.StateAt(beforeStart)
+			returned += atStart.Balance - atStart.Deposited
+		}
+		move(&cash.returned, 1, returned, deposit.ClosedAt.Time)
+		move(&cash.paidOut, 1, closed.Balance+closed.AccruedInterest-returned, deposit.ClosedAt.Time)
+	}
+	return cash
+}
+
+// AddDepositEvent записывает пополнение, снятие или новую ставку вклада. Проценты до даты операции
+// остаются прежними, после — считаются на новую сумму или по новой ставке; деньги пополнения списываются
+// со счёта вклада, снятые — приходят на него.
+func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEvent) (domain.DepositView, error) {
+	if !in.Kind.Valid() {
+		return domain.DepositView{}, fmt.Errorf("%w: операция по вкладу — topup, withdrawal, rate или correction", domain.ErrValidation)
+	}
+	deposit, err := s.userDeposit(ctx, in.UserID, in.DepositID)
+	if err != nil {
+		return domain.DepositView{}, err
+	}
+	if deposit.ClosedAt != nil {
+		return domain.DepositView{}, fmt.Errorf("%w: вклад уже закрыт", domain.ErrValidation)
+	}
+	if in.HappenedAt.IsZero() {
+		in.HappenedAt = s.today()
+	}
+	if !budget.ValidDate(in.HappenedAt) {
+		return domain.DepositView{}, fmt.Errorf("%w: дата операции должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	in.HappenedAt = budget.DateOnly(in.HappenedAt, s.location)
+	if in.HappenedAt.After(s.today()) {
+		return domain.DepositView{}, fmt.Errorf("%w: дата операции не может быть в будущем", domain.ErrValidation)
+	}
+	if in.HappenedAt.Before(deposit.OpenedAt.Time) {
+		return domain.DepositView{}, fmt.Errorf("%w: вклад открыт %s, операция не может быть раньше", domain.ErrValidation, deposit.OpenedAt.Format(domain.DateLayout))
+	}
+	if maturity := deposit.MaturityAt(); maturity != nil && in.HappenedAt.After(*maturity) {
+		return domain.DepositView{}, fmt.Errorf("%w: срок вклада закончился %s — закройте его или откройте новый", domain.ErrValidation, maturity.Format(domain.DateLayout))
+	}
+	switch in.Kind {
+	case domain.DepositTopUp, domain.DepositWithdrawal:
+		if !in.Amount.Valid() {
+			return domain.DepositView{}, fmt.Errorf("%w: сумма операции должна быть больше нуля", domain.ErrValidation)
+		}
+		if in.Kind == domain.DepositWithdrawal {
+			if balance := deposit.StateAt(in.HappenedAt).Balance; in.Amount > balance {
+				return domain.DepositView{}, fmt.Errorf("%w: на вкладе %s %s, снять больше нельзя — для закрытия вклада закройте его целиком", domain.ErrValidation, balance, deposit.Currency)
+			}
+		}
+		in.RateBP = 0
+	case domain.DepositRateChange:
+		if in.RateBP <= 0 || in.RateBP > 100000 {
+			return domain.DepositView{}, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", domain.ErrValidation)
+		}
+		in.Amount = 0
+	case domain.DepositCorrection:
+		if in.Amount == 0 {
+			return domain.DepositView{}, fmt.Errorf("%w: корректировка не может быть нулевой", domain.ErrValidation)
+		}
+		in.RateBP = 0
+	}
+	if _, err := s.repo.AddDepositEvent(ctx, in); err != nil {
+		return domain.DepositView{}, err
+	}
+	updated, err := s.userDeposit(ctx, in.UserID, in.DepositID)
+	if err != nil {
+		return domain.DepositView{}, err
+	}
+	return s.depositView(ctx, updated), nil
+}
+
+// ReconcileDeposit сверяет остаток вклада с банком: тело вместе с капитализированными процентами, без
+// начисленных, но ещё не выплаченных. Разница записывается корректировкой вклада и меняет его стоимость
+// в капитале, деньги на счетах не трогает.
+func (s *Service) ReconcileDeposit(ctx context.Context, userID, depositID int64, actual domain.Money) (domain.DepositReconciliation, error) {
+	deposit, err := s.userDeposit(ctx, userID, depositID)
+	if err != nil {
+		return domain.DepositReconciliation{}, err
+	}
+	if actual < 0 {
+		return domain.DepositReconciliation{}, fmt.Errorf("%w: остаток вклада не может быть отрицательным", domain.ErrValidation)
+	}
+	state := deposit.StateAt(s.today())
+	result := domain.DepositReconciliation{DepositID: deposit.ID, Bank: deposit.Bank, Currency: deposit.Currency, Before: state.Balance, After: actual, Difference: actual - state.Balance}
+	if result.Difference == 0 {
+		return result, nil
+	}
+	if _, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: userID, DepositID: depositID, Kind: domain.DepositCorrection, Amount: result.Difference}); err != nil {
+		return domain.DepositReconciliation{}, err
+	}
+	return result, nil
+}
+
+// DeleteDepositEvent удаляет ошибочную операцию по вкладу.
+func (s *Service) DeleteDepositEvent(ctx context.Context, id int64, userID *int64) (domain.DepositEvent, error) {
+	if id <= 0 {
+		return domain.DepositEvent{}, fmt.Errorf("%w: некорректный ID операции", domain.ErrValidation)
+	}
+	return s.repo.DeleteDepositEvent(ctx, id, userID)
+}
+
+func (s *Service) userDeposit(ctx context.Context, userID, id int64) (domain.Deposit, error) {
+	deposits, err := s.repo.ListDeposits(ctx, &userID)
+	if err != nil {
+		return domain.Deposit{}, err
+	}
+	for _, deposit := range deposits {
+		if deposit.ID == id {
+			return deposit, nil
+		}
+	}
+	return domain.Deposit{}, domain.ErrDepositNotFound
+}

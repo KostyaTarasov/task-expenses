@@ -10,6 +10,7 @@ import (
 )
 
 type memoryInvestments struct {
+	events   int64
 	openings []domain.Opening
 	holdings []domain.Holding
 	deposits []domain.Deposit
@@ -81,8 +82,17 @@ func (r *memoryInvestments) UpsertPrices(_ context.Context, prices []domain.Asse
 func (r *memoryInvestments) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
 	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment, AccountID: in.AccountID}, nil
 }
-func (r *memoryInvestments) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
-	return r.deposits, nil
+func (r *memoryInvestments) ListDeposits(_ context.Context, userID *int64) ([]domain.Deposit, error) {
+	if userID == nil {
+		return r.deposits, nil
+	}
+	var out []domain.Deposit
+	for _, deposit := range r.deposits {
+		if deposit.UserID == *userID {
+			out = append(out, deposit)
+		}
+	}
+	return out, nil
 }
 func (r *memoryInvestments) ListOpenings(context.Context, *int64) ([]domain.Opening, error) {
 	return r.openings, nil
@@ -641,7 +651,7 @@ func TestClosingTrackedDepositReturnsPrincipalExactlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if worth.FreeCash <= 30000000 || worth.InvestedInDeposits != 0 || worth.DepositsValue != 0 {
+	if worth.FreeCash <= 30000000 || worth.InvestedInDeposits != 10000000 || worth.DepositReturned != 10000000 || worth.DepositsValue != 0 {
 		t.Fatalf("closed tracked deposit was not returned to free cash: %+v", worth)
 	}
 	from, to := opened, closed
@@ -652,4 +662,28 @@ func TestClosingTrackedDepositReturnsPrincipalExactlyOnce(t *testing.T) {
 	if monthly.DepositReturned != 10000000 || monthly.FreeCash <= 0 {
 		t.Fatalf("budget did not reflect returned deposit principal: %+v", monthly)
 	}
+}
+
+func (r *memoryInvestments) AddDepositEvent(_ context.Context, in domain.CreateDepositEvent) (domain.DepositEvent, error) {
+	for i := range r.deposits {
+		if r.deposits[i].ID == in.DepositID && r.deposits[i].UserID == in.UserID {
+			r.events++
+			e := domain.DepositEvent{ID: r.events, DepositID: in.DepositID, Kind: in.Kind, Amount: in.Amount, RateBP: in.RateBP, HappenedAt: domain.Date{Time: in.HappenedAt}}
+			r.deposits[i].Events = append(r.deposits[i].Events, e)
+			return e, nil
+		}
+	}
+	return domain.DepositEvent{}, domain.ErrDepositNotFound
+}
+
+func (r *memoryInvestments) DeleteDepositEvent(_ context.Context, id int64, _ *int64) (domain.DepositEvent, error) {
+	for i := range r.deposits {
+		for j, e := range r.deposits[i].Events {
+			if e.ID == id {
+				r.deposits[i].Events = append(r.deposits[i].Events[:j], r.deposits[i].Events[j+1:]...)
+				return e, nil
+			}
+		}
+	}
+	return domain.DepositEvent{}, domain.ErrDepositNotFound
 }

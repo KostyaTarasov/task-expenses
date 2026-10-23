@@ -102,7 +102,7 @@ function App() {
       {tab === 'overview' && <Overview users={users} today={today} />}
       {(tab === 'expenses' || tab === 'incomes') && <Entries key={tab} kind={tab} users={users} today={today} />}
       {tab === 'accounts' && <Accounts users={users} today={today} />}
-      {tab === 'investments' && <Investments users={users} />}
+      {tab === 'investments' && <Investments users={users} today={today} />}
       {tab === 'debts' && <Debts users={users} today={today} />}
       {tab === 'credits' && <Credits users={users} />}
     </main>

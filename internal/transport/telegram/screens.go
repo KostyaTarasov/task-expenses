@@ -199,7 +199,7 @@ func formatDeposits(deposits []domain.DepositView) string {
 		} else if d.State.MaturityAt != nil {
 			until = d.State.MaturityAt.Format("02.01.06")
 		}
-		rows = append(rows, []string{string(bank), groupDigits(int64(d.State.Balance+d.State.AccruedInterest)/100) + " " + d.Currency, rate(d.RateBP), until})
+		rows = append(rows, []string{string(bank), groupDigits(int64(d.State.Balance+d.State.AccruedInterest)/100) + " " + d.Currency, rate(d.CurrentRateBP()), until})
 		if d.ValueRUB != nil {
 			total += *d.ValueRUB
 		}
