@@ -47,6 +47,7 @@ func TestActionFor(t *testing.T) {
 		"/start@family_bot panel": actionPanel,
 		"/menu":                   actionMenu,
 		buttonHelp:                actionStart,
+		"❔ Помощь":                actionStart,
 		"/budget@family_bot":      actionBudget,
 		"/panel":                  actionPanel,
 		"🤝 Долги":                 actionDebts,
@@ -181,9 +182,8 @@ func TestMenuKeyboardLayout(t *testing.T) {
 	}
 	want := [][]string{
 		{buttonRecent, buttonBudget, buttonCapital},
-		{buttonInvest},
-		{buttonCredits, buttonHelp, buttonDebts},
-		{buttonPanel},
+		{buttonInvest, buttonCredits, buttonDebts},
+		{buttonPanel, buttonHelp},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("keyboard = %q; want %q", got, want)
