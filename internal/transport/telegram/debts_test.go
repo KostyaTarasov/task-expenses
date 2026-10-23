@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -459,7 +460,10 @@ func TestUnreachableContactGetsLinkAndNotOtherMessages(t *testing.T) {
 	}
 	d.message(1, "", &models.UsersShared{RequestID: int(created.ID), Users: []models.SharedUser{{UserID: 2}}})
 	d.fake.find(t, "sendMessage", "1", "Вася пока не пользуется ботом")
-	d.fake.find(t, "sendMessage", "1", "https://t.me/family_bot?start=debt_")
+	share := d.fake.find(t, "sendMessage", "1", "https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ffamily_bot%3Fstart%3Ddebt_")
+	if !strings.Contains(share.form["reply_markup"], buttonInviteShare) || !strings.Contains(share.form["reply_markup"], url.QueryEscape("с меня 3 000 ₽")) {
+		t.Fatalf("share button = %q", share.form["reply_markup"])
+	}
 	if d.fake.sentTo("3") != 0 {
 		t.Fatal("message sent to an unrelated user")
 	}
@@ -788,5 +792,16 @@ func TestLongReminderDigestIsSplit(t *testing.T) {
 	d.fake.broken["6"] = true
 	if err := notifier.NotifyReminders(context.Background(), 6, events); err == nil {
 		t.Fatal("failure of the first part was not reported")
+	}
+}
+
+func TestShareTextFromSenderSide(t *testing.T) {
+	due := domain.Date{Time: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}
+	got := shareText(domain.Debt{Direction: domain.OwedToMe, Remaining: 500000, Currency: "RUB", DueAt: &due})
+	if got != "Привет! Записываю наши долги в семейном боте: с тебя 5 000 ₽, вернуть до 15.11.2026. Подтверди, пожалуйста, по ссылке." {
+		t.Fatalf("got %q", got)
+	}
+	if got := shareText(domain.Debt{Direction: domain.IOwe, Remaining: 30000, Currency: "GEL"}); !strings.Contains(got, "с меня 300") || strings.Contains(got, "вернуть до") {
+		t.Fatalf("got %q", got)
 	}
 }

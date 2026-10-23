@@ -7,6 +7,7 @@ import (
 	"html"
 	"log/slog"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -212,12 +213,37 @@ func (h *Handler) reportInvite(ctx context.Context, b *bot.Bot, chatID int64, to
 		return
 	}
 	text := fmt.Sprintf(textInviteNotSent, name)
-	if link := h.inviteLink(token); link != "" {
-		text += fmt.Sprintf(textInviteForward, html.EscapeString(link))
-	} else {
-		text += textInviteNoLink
+	link := h.inviteLink(token)
+	if link == "" {
+		h.sendMenuMessage(ctx, b, chatID, text+textInviteNoLink, models.ParseModeHTML)
+		return
 	}
+	// Первое сообщение возвращает основное меню, второе несёт кнопку: у одного сообщения не может быть обеих клавиатур.
 	h.sendMenuMessage(ctx, b, chatID, text, models.ParseModeHTML)
+	params := &bot.SendMessageParams{ChatID: chatID, Text: textInviteShare, ReplyMarkup: models.InlineKeyboardMarkup{
+		InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: buttonInviteShare, URL: shareURL(link, shareText(d))}}},
+	}}
+	if _, err := b.SendMessage(ctx, params); err != nil {
+		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
+	}
+}
+
+// shareText — сообщение от имени отправителя второму человеку: без рода, чтобы подходило любому.
+func shareText(d domain.Debt) string {
+	due := ""
+	if d.DueAt != nil {
+		due = fmt.Sprintf(textShareDue, d.DueAt.Format("02.01.2006"))
+	}
+	format := textShareOwedToMe
+	if d.Direction == domain.IOwe {
+		format = textShareIOwe
+	}
+	return fmt.Sprintf(format, debtAmount(d.Remaining, d.Currency), due)
+}
+
+// shareURL открывает в Telegram выбор чата с готовым сообщением: ссылка и текст.
+func shareURL(link, text string) string {
+	return "https://t.me/share/url?url=" + url.QueryEscape(link) + "&text=" + url.QueryEscape(text)
 }
 
 func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, message *models.Message, debtID, partnerID int64) {
