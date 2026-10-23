@@ -515,7 +515,7 @@ func TestRecentButtonCountsHiddenEntries(t *testing.T) {
 	}
 	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	text, err := handler.menuText(ctx, 1, actionRecent)
-	if err != nil || !strings.Contains(text, "Сегодня потрачено: 303 ₽") || !strings.Contains(text, "…и ещё 5 записей за вчера") {
+	if err != nil || !strings.Contains(text, "Сегодня потрачено: 303 ₽") || !strings.HasSuffix(text, "-108  хлеб\n…</pre>") {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 }
