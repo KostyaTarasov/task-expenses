@@ -23,7 +23,7 @@ const (
 	buttonPanel    = "🌐 Веб-панель"
 	buttonDebts    = "🤝 Долги"
 	buttonCredits  = "💳 Кредиты"
-	buttonHelp     = "Помощь ❔"
+	buttonHelp     = "❔ Помощь"
 )
 
 var BotCommands = []models.BotCommand{
@@ -41,7 +41,7 @@ var legacyButtons = map[string]menuAction{
 	"🧾 Последние":      actionRecent,
 	"🔐 Веб-панель":     actionPanel,
 	"❔":                actionStart,
-	"❔ Помощь":         actionStart,
+	"Помощь ❔":         actionStart,
 }
 
 //go:embed greeting.html

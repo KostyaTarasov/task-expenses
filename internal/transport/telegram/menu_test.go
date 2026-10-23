@@ -48,7 +48,7 @@ func TestActionFor(t *testing.T) {
 		"/menu":                   actionMenu,
 		buttonHelp:                actionStart,
 		"❔":                       actionStart,
-		"❔ Помощь":                actionStart,
+		"Помощь ❔":                actionStart,
 		"/budget@family_bot":      actionBudget,
 		"/panel":                  actionPanel,
 		"🤝 Долги":                 actionDebts,
