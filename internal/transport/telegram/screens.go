@@ -179,6 +179,49 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 	return strings.Join(lines, "\n")
 }
 
+// formatCredits показывает действующие графики по дате ближайшего платежа и отдельно — поставленные на паузу.
+func formatCredits(credits []domain.Credit, today time.Time) string {
+	var active []domain.Credit
+	var paused []string
+	for _, c := range credits {
+		if c.Active {
+			active = append(active, c)
+		} else {
+			paused = append(paused, c.Name)
+		}
+	}
+	if len(active) == 0 && len(paused) == 0 {
+		return textCreditsEmpty
+	}
+	slices.SortStableFunc(active, func(a, b domain.Credit) int { return a.NextDueAt(today).Compare(b.NextDueAt(today)) })
+	lines := []string{textCreditsTitle}
+	if len(active) > 0 {
+		rows := [][]string{{textCreditName, textCreditAmount, textCreditNext}}
+		var total domain.Money
+		for _, c := range active {
+			name := []rune(c.Name)
+			if len(name) > 14 {
+				name = append(name[:13], '…')
+			}
+			due := c.NextDueAt(today)
+			when := due.Format("02.01")
+			if due.Equal(today) {
+				when = textCreditToday
+			}
+			rows = append(rows, []string{string(name), groupDigits(int64(c.Amount)/100) + " ₽", when})
+			total += c.Amount
+		}
+		lines = append(lines, table(rows, false), textCreditsTotal+"<b>"+html.EscapeString(money(total, "RUB"))+"</b>")
+	}
+	if len(paused) > 0 {
+		lines = append(lines, textCreditsPaused+html.EscapeString(strings.Join(paused, ", ")))
+	}
+	if len(active) > 0 {
+		lines = append(lines, textCreditsHint)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func formatDeposits(deposits []domain.DepositView) string {
 	if len(deposits) == 0 {
 		return textDepositsEmpty

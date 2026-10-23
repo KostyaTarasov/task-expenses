@@ -21,6 +21,7 @@ const (
 	buttonRecent   = "🕒 История"
 	buttonPanel    = "🌐 Веб-панель"
 	buttonDebts    = "🤝 Долги"
+	buttonCredits  = "💳 Кредиты"
 	buttonHelp     = "❔ Помощь"
 )
 
@@ -111,6 +112,16 @@ const (
 	textDepositUntil   = "До"
 	textDepositUnnamed = "Вклад"
 	textDepositClosed  = "закрыт"
+
+	textCreditsTitle  = "💳 <b>Кредиты</b>"
+	textCreditsEmpty  = "💳 Кредитов пока нет. Напишите, например: «ипотека 35 000 рублей до 15 числа» — напомню в день платежа."
+	textCreditName    = "Кредит"
+	textCreditAmount  = "Платёж"
+	textCreditNext    = "Когда"
+	textCreditToday   = "сегодня"
+	textCreditsTotal  = "В месяц: "
+	textCreditsPaused = "⏸ На паузе: "
+	textCreditsHint   = "В день платежа после 10:00 придёт напоминание, кнопка в нём запишет расход «кредиты»."
 
 	textRecentEmpty      = "🕒 Записей пока нет. Напишите, например: «кофе 350»."
 	textRecentHint       = "Исправить можно сообщением, например: «удали такси» или «кофе было не 350, а 400»."

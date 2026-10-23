@@ -47,6 +47,8 @@ func TestActionFor(t *testing.T) {
 		"/panel":                  actionPanel,
 		"🤝 Долги":                 actionDebts,
 		"/debts":                  actionDebts,
+		"💳 Кредиты":               actionCredits,
+		"/credits":                actionCredits,
 		"кофе 350":                actionNone,
 		"покажи бюджет":           actionNone,
 		"/unknown":                actionNone,
@@ -92,6 +94,33 @@ func TestFormatDepositsShowsCurrencyAndRubles(t *testing.T) {
 		if !strings.Contains(text, part) {
 			t.Fatalf("text = %q; missing %q", text, part)
 		}
+	}
+}
+
+func TestFormatCreditsSortsByNextPayment(t *testing.T) {
+	today := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
+	text := formatCredits([]domain.Credit{
+		{Name: "Ипотека", Amount: 3500000, DueDay: 15, Active: true},
+		{Name: "Автокредит на машину жены", Amount: 1250050, DueDay: 31, Active: true},
+		{Name: "Рассрочка", Amount: 500000, DueDay: 23, Active: true},
+		{Name: "Кредитка", Amount: 100000, DueDay: 1},
+	}, today)
+	for _, part := range []string{
+		"Рассрочка        5 000 ₽  сегодня",
+		"Автокредит на…  12 500 ₽    31.10",
+		"Ипотека         35 000 ₽    15.11",
+		"В месяц: <b>52 500,50 ₽</b>",
+		"⏸ На паузе: Кредитка",
+	} {
+		if !strings.Contains(text, part) {
+			t.Fatalf("text = %q; missing %q", text, part)
+		}
+	}
+	if strings.Index(text, "Рассрочка") > strings.Index(text, "Ипотека") {
+		t.Fatalf("credits are not sorted by the next payment: %q", text)
+	}
+	if formatCredits(nil, today) != textCreditsEmpty {
+		t.Fatal("empty list must show the hint")
 	}
 }
 

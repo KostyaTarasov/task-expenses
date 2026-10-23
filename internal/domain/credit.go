@@ -61,3 +61,18 @@ type CreditPayment struct {
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 }
+
+// NextDueAt — ближайший платёж начиная с today: день платежа в этом месяце, а если он уже прошёл — в
+// следующем. Если в месяце нет такого дня, платёж в последний день месяца, как и напоминание.
+func (c Credit) NextDueAt(today time.Time) time.Time {
+	due := creditDue(today.Year(), today.Month(), c.DueDay, today.Location())
+	if today.Day() > due.Day() {
+		due = creditDue(today.Year(), today.Month()+1, c.DueDay, today.Location())
+	}
+	return due
+}
+
+func creditDue(year int, month time.Month, day int, location *time.Location) time.Time {
+	last := time.Date(year, month+1, 0, 0, 0, 0, 0, location).Day()
+	return time.Date(year, month, min(day, last), 0, 0, 0, 0, location)
+}

@@ -27,6 +27,7 @@ const (
 	actionDeposits  menuAction = "deposits"
 	actionPanel     menuAction = "panel"
 	actionDebts     menuAction = "debts"
+	actionCredits   menuAction = "credits"
 	actionMenu      menuAction = "menu"
 	actionBack      menuAction = "back"
 )
@@ -51,7 +52,8 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonRecent}, {Text: buttonBudget}, {Text: buttonCapital}},
 			{{Text: buttonDeposits}, {Text: buttonStocks}, {Text: buttonCrypto}},
-			{{Text: buttonDebts}, {Text: buttonPanel}, {Text: buttonHelp}},
+			{{Text: buttonDebts}, {Text: buttonCredits}},
+			{{Text: buttonPanel}, {Text: buttonHelp}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -76,6 +78,8 @@ func actionFor(text string) menuAction {
 		return actionPanel
 	case buttonDebts:
 		return actionDebts
+	case buttonCredits:
+		return actionCredits
 	case buttonHelp:
 		return actionStart
 	case buttonBack:
@@ -117,6 +121,8 @@ func actionFor(text string) menuAction {
 		return actionPanel
 	case "debts":
 		return actionDebts
+	case "credits":
+		return actionCredits
 	}
 	return actionNone
 }
@@ -162,6 +168,16 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 	if action == actionDebts {
 		text, _, err := h.debtsScreen(ctx, userID)
 		return text, err
+	}
+	if action == actionCredits {
+		if h.credits == nil {
+			return textSectionUnavailable, nil
+		}
+		credits, err := h.credits.List(ctx, userID, true)
+		if err != nil {
+			return "", err
+		}
+		return formatCredits(credits, h.service.Today()), nil
 	}
 	if h.investments == nil {
 		return textSectionUnavailable, nil
