@@ -151,12 +151,21 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 	if pick {
 		text = fmt.Sprintf(textInviteHow, name, sum)
 	}
-	if len(partners) > 0 {
-		rows := make([][]models.InlineKeyboardButton, 0, len(partners))
-		for _, partner := range partners {
-			rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonQuickSend, partnerTitle(partner)), CallbackData: sendCallback(debtID, partner.UserID)}})
+	// Частые получатели и «Отправить приглашение» — кнопки под отдельным сообщением: у сообщения с
+	// клавиатурой «Выбрать в контактах» встроенных кнопок быть не может.
+	rows := make([][]models.InlineKeyboardButton, 0, len(partners)+1)
+	for _, partner := range partners {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonQuickSend, partnerTitle(partner)), CallbackData: sendCallback(debtID, partner.UserID)}})
+	}
+	if link != "" {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonInviteShare, URL: shareURL(link, shareText(d))}})
+	}
+	if len(rows) > 0 {
+		header := fmt.Sprintf(textInviteShareTitle, name, sum)
+		if len(partners) > 0 {
+			header = fmt.Sprintf(textInviteQuick, name, sum)
 		}
-		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: fmt.Sprintf(textInviteQuick, name, sum), ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: header, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 			return
 		}
@@ -164,9 +173,6 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		if pick {
 			text = textInviteOther
 		}
-	}
-	if link != "" {
-		text += fmt.Sprintf(textInviteLink, html.EscapeString(link))
 	}
 	if hasComments(d) {
 		text += textInviteComments

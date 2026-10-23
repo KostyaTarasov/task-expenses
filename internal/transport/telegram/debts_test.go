@@ -393,7 +393,7 @@ func TestNewDebtImmediatelyShowsContactPicker(t *testing.T) {
 		t.Fatalf("LLM calls = %d; expected tool call and response", client.calls)
 	}
 	d.fake.find(t, "sendMessage", "1", "Записал долг.")
-	d.fake.find(t, "sendMessage", "1", "https://t.me/family_bot?start=debt_")
+	d.fake.find(t, "sendMessage", "1", shareLinkPrefix)
 	d.fake.find(t, "sendMessage", "1", `"text":"👤 Выбрать в контактах"`)
 	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
 }
@@ -426,7 +426,7 @@ func TestPickedContactGetsCardAndConfirms(t *testing.T) {
 	}
 	id := created.ID
 	d.press(1, callback(cbDebtLink, id, true))
-	d.fake.find(t, "sendMessage", "1", "https://t.me/family_bot?start=debt_")
+	d.fake.find(t, "sendMessage", "1", shareLinkPrefix)
 	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
 
 	d.fake.reset()
@@ -460,7 +460,7 @@ func TestUnreachableContactGetsLinkAndNotOtherMessages(t *testing.T) {
 	}
 	d.message(1, "", &models.UsersShared{RequestID: int(created.ID), Users: []models.SharedUser{{UserID: 2}}})
 	d.fake.find(t, "sendMessage", "1", "Вася пока не пользуется ботом")
-	share := d.fake.find(t, "sendMessage", "1", "https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ffamily_bot%3Fstart%3Ddebt_")
+	share := d.fake.find(t, "sendMessage", "1", shareLinkPrefix)
 	if !strings.Contains(share.form["reply_markup"], buttonInviteShare) || !strings.Contains(share.form["reply_markup"], url.QueryEscape("с меня 3 000 ₽")) {
 		t.Fatalf("share button = %q", share.form["reply_markup"])
 	}
@@ -571,7 +571,7 @@ func TestOpenBotTreatsInvitedPeopleAsRegularUsers(t *testing.T) {
 	}
 	d.fake.reset()
 	d.press(2, callback(cbDebtLink, own.ID, true))
-	d.fake.find(t, "sendMessage", "2", "https://t.me/family_bot?start=debt_")
+	d.fake.find(t, "sendMessage", "2", shareLinkPrefix)
 	next, _, err := d.debts.CreateInvite(ctx, own.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -805,3 +805,6 @@ func TestShareTextFromSenderSide(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// shareLinkPrefix — начало кнопки «📤 Отправить приглашение» со ссылкой на подтверждение долга.
+const shareLinkPrefix = "https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ffamily_bot%3Fstart%3Ddebt_"
