@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,26 @@ func TestMenuButtonIsAnsweredWithoutAI(t *testing.T) {
 	}
 	if sent != 1 {
 		t.Fatalf("texts = %q; want the greeting once", texts)
+	}
+}
+
+func TestMenuKeyboardLayout(t *testing.T) {
+	var got [][]string
+	for _, row := range menuKeyboard().Keyboard {
+		var texts []string
+		for _, button := range row {
+			texts = append(texts, button.Text)
+		}
+		got = append(got, texts)
+	}
+	want := [][]string{
+		{buttonRecent, buttonBudget, buttonCapital},
+		{buttonDeposits, buttonStocks, buttonCrypto},
+		{buttonCredits, buttonHelp, buttonDebts},
+		{buttonPanel},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("keyboard = %q; want %q", got, want)
 	}
 }
 
