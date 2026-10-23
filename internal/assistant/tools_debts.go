@@ -21,6 +21,7 @@ var addDebtTool = tool{
 		"due_at":            {Type: "string", Description: "До какого числа обещали вернуть, YYYY-MM-DD; только если пользователь назвал срок"},
 		"comment":           {Type: "string", Description: "За что или на что долг, если сказано"},
 		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
+		"same_person":       {Type: "boolean", Description: "Передавай только после ответа пользователя на вопрос, тот ли это человек, с которым уже есть общий долг: true — тот же, false — другой"},
 	}, "direction", "counterparty", "amount")),
 	run: (*Agent).addDebt,
 }
@@ -58,7 +59,8 @@ var updateDebtTool = tool{
 
 var deleteDebtTool = tool{
 	spec: function("delete_debt", "Удалить долг текущего пользователя вместе с его возвратами", objectSchema(map[string]jsonSchema{
-		"id": {Type: "integer"},
+		"id":      {Type: "integer"},
+		"confirm": {Type: "boolean", Description: "true только после того, как пользователь подтвердил удаление общего долга, который видит и второй человек"},
 	}, "id")),
 	run: (*Agent).deleteDebt,
 }
@@ -72,6 +74,7 @@ var deleteDebtPaymentTool = tool{
 
 type addDebtArgs struct {
 	ConfirmDuplicate bool                 `json:"confirm_duplicate"`
+	SamePerson       *bool                `json:"same_person"`
 	Direction        domain.DebtDirection `json:"direction"`
 	Counterparty     string               `json:"counterparty"`
 	Amount           json.RawMessage      `json:"amount"`
@@ -101,7 +104,7 @@ func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
 	if strings.TrimSpace(in.Currency) == "" {
 		in.Currency = mentionedCurrency(userText(ctx))
 	}
-	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: in.Currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
+	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: in.Currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: in.SamePerson})
 	if err != nil {
 		return writeError(err)
 	}
@@ -193,10 +196,26 @@ func (a *Agent) updateDebt(ctx context.Context, userID int64, raw string) string
 
 func (a *Agent) deleteDebt(ctx context.Context, userID int64, raw string) string {
 	var in struct {
-		ID int64 `json:"id"`
+		ID      int64 `json:"id"`
+		Confirm bool  `json:"confirm"`
 	}
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
+	}
+	if !in.Confirm {
+		current, err := a.debts.Get(ctx, in.ID, userID)
+		if err != nil {
+			return toolError(err)
+		}
+		if current.Status == domain.DebtConfirmed {
+			return encoded(map[string]any{
+				"error":              "долг «" + current.Counterparty + "» общий, удаление нужно подтвердить",
+				"needs_confirmation": true,
+				"counterparty":       current.Counterparty,
+				"account":            current.Account,
+				"action":             deleteSharedInstruction,
+			})
+		}
 	}
 	d, err := a.debts.Delete(ctx, in.ID, userID)
 	if err != nil {

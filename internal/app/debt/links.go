@@ -115,6 +115,17 @@ func (s *Service) Claim(ctx context.Context, token string, userID int64) (domain
 	return s.view(ctx, updated, userID), nil
 }
 
+func (s *Service) DropDuplicate(ctx context.Context, id, userID int64) (domain.Debt, error) {
+	current, err := s.Get(ctx, id, userID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	if current.CreatedBy != userID || current.Status != domain.DebtPersonal {
+		return domain.Debt{}, fmt.Errorf("%w: эта запись уже не только ваша — удалить её этой кнопкой нельзя", domain.ErrValidation)
+	}
+	return s.Delete(ctx, id, userID)
+}
+
 func (s *Service) CancelInvite(ctx context.Context, id, userID int64) (domain.Debt, error) {
 	if _, err := s.inviting(ctx, id, userID); err != nil {
 		return domain.Debt{}, err

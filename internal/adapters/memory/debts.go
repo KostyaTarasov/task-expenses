@@ -89,6 +89,13 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 		d.PartnerLabel = *in.PartnerLabel
 	}
 	if in.Amount != nil {
+		paid := domain.Money(0)
+		for _, payment := range r.full(d).Payments {
+			paid += payment.Amount
+		}
+		if *in.Amount < paid {
+			return domain.Debt{}, domain.ErrDebtBelowRepaid
+		}
 		d.Amount = *in.Amount
 	}
 	if in.Currency != "" {

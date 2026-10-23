@@ -692,3 +692,59 @@ func TestNotifierTellsBlockedFromTemporaryFailures(t *testing.T) {
 	}
 	d.fake.find(t, "sendMessage", "9", "Напоминание о долгах")
 }
+
+func TestStaleDropButtonKeepsSharedDebt(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	if err := d.store.UpsertUser(ctx, 2, "Вася"); err != nil {
+		t.Fatal(err)
+	}
+	own, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 2, Direction: domain.OwedToMe, Counterparty: "Костя", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := d.debts.InviteUser(ctx, own.ID, 2, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.debts.Accept(ctx, own.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.press(2, callback(cbDebtDrop, own.ID, false))
+	if _, err := d.debts.Get(ctx, own.ID, 1); err != nil {
+		t.Fatalf("shared debt deleted by a stale button: %v", err)
+	}
+	if d.fake.sentTo("1") != 0 {
+		t.Fatal("other side notified")
+	}
+	d.fake.find(t, "answerCallbackQuery", "", "")
+}
+
+func TestLongReminderDigestIsSplit(t *testing.T) {
+	d := newDebtBot(t)
+	due := domain.Date{Time: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}
+	var events []domain.DebtEvent
+	for i := range 80 {
+		events = append(events, domain.DebtEvent{Kind: domain.DebtOverdue, Debt: domain.Debt{Direction: domain.OwedToMe, Counterparty: fmt.Sprintf("Человек с длинным именем %d", i), Remaining: 100000, Currency: "RUB", DueAt: &due}})
+	}
+	notifier := NewNotifier(d.client, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := notifier.NotifyReminders(context.Background(), 5, events); err != nil {
+		t.Fatal(err)
+	}
+	parts := 0
+	for _, call := range d.fake.calls {
+		if call.method == "sendMessage" && call.form["chat_id"] == "5" {
+			parts++
+			if n := utf8.RuneCountInString(call.form["text"]); n > 4096 {
+				t.Fatalf("part of %d characters", n)
+			}
+		}
+	}
+	if parts < 2 {
+		t.Fatalf("digest sent in %d parts", parts)
+	}
+	d.fake.broken["6"] = true
+	if err := notifier.NotifyReminders(context.Background(), 6, events); err == nil {
+		t.Fatal("failure of the first part was not reported")
+	}
+}

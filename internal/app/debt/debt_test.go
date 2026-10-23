@@ -8,6 +8,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"strings"
 )
 
 func TestCreateNormalizesAndSplitsTotalsByDirection(t *testing.T) {
@@ -311,7 +312,7 @@ func TestCreateProposesAddingToExistingSharedDebt(t *testing.T) {
 	owed := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
 
 	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 3000,
+		UserID: 1, SamePerson: samePerson(true), Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 3000,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -381,7 +382,7 @@ func TestCreateConvertsAddedAmountToExistingDebtCurrency(t *testing.T) {
 	}
 
 	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 100000, Currency: "RUB",
+		UserID: 1, SamePerson: samePerson(true), Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 100000, Currency: "RUB",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -427,7 +428,7 @@ func TestCreateOffsetsOppositeDebtAndKeepsSharedCurrency(t *testing.T) {
 	}
 
 	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, Direction: domain.IOwe, Counterparty: "Гиорги", Amount: 500, Currency: "GEL",
+		UserID: 1, SamePerson: samePerson(true), Direction: domain.IOwe, Counterparty: "Гиорги", Amount: 500, Currency: "GEL",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -479,7 +480,7 @@ func TestCreateOffsetsMixedCurrenciesIntoRubleResidual(t *testing.T) {
 	}
 
 	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, Direction: domain.IOwe, Counterparty: "Гиорги", Amount: 10000, Currency: "RUB",
+		UserID: 1, SamePerson: samePerson(true), Direction: domain.IOwe, Counterparty: "Гиорги", Amount: 10000, Currency: "RUB",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -508,7 +509,7 @@ func TestCreateIncreaseProposalDoesNotApplyWhenExistingDebtChanged(t *testing.T)
 	s := New(repo, time.UTC)
 	owed := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
 	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 3000,
+		UserID: 1, SamePerson: samePerson(true), Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 3000,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -720,5 +721,102 @@ func TestOtherUserCannotReachDebt(t *testing.T) {
 	}
 	if _, err := s.Delete(ctx, d.ID, 1); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func samePerson(value bool) *bool { return &value }
+
+func TestCreateAsksBeforeTouchingSharedDebtWithSameName(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &recordingNotifier{fail: map[int64]bool{}, unreachable: map[int64]bool{}}
+	s := New(repo, time.UTC).WithNotifier(notifier)
+	shared := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
+	notifier.sent = nil
+
+	_, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "гиорги", Amount: 3000})
+	var match *domain.PersonMatchError
+	if !errors.As(err, &match) || match.Counterparty != "Гиорги" {
+		t.Fatalf("err = %v", err)
+	}
+	if len(notifier.sent) != 0 {
+		t.Fatalf("notified before confirmation: %+v", notifier.sent)
+	}
+	list, err := s.List(ctx, domain.DebtFilter{UserID: 1, IncludeClosed: true})
+	if err != nil || len(list.Items) != 1 || len(list.SettlementRequests) != 0 {
+		t.Fatalf("something was written before confirmation: %+v, err = %v", list, err)
+	}
+
+	separate, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Гиорги", Amount: 3000, SamePerson: samePerson(false)})
+	if err != nil || separate.ID == shared.ID || separate.Status != domain.DebtPersonal || separate.SettlementRequest != nil {
+		t.Fatalf("separate = %+v, err = %v", separate, err)
+	}
+	if len(notifier.sent) != 0 {
+		t.Fatalf("other person notified about a separate debt: %+v", notifier.sent)
+	}
+	theirs, err := s.List(ctx, domain.DebtFilter{UserID: 2, IncludeClosed: true})
+	if err != nil || len(theirs.Items) != 1 || theirs.Items[0].ID != shared.ID || len(theirs.SettlementRequests) != 0 {
+		t.Fatalf("other person sees = %+v, err = %v", theirs, err)
+	}
+}
+
+func TestDropDuplicateOnlyRemovesOwnPersonalRecord(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo, time.UTC)
+	shared := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
+	if _, err := s.DropDuplicate(ctx, shared.ID, 1); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("shared debt dropped as duplicate: %v", err)
+	}
+	if _, err := s.Get(ctx, shared.ID, 2); err != nil {
+		t.Fatalf("shared debt gone for the other side: %v", err)
+	}
+	own, err := s.Create(ctx, domain.CreateDebt{UserID: 2, Direction: domain.IOwe, Counterparty: "Костя", Amount: 10000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DropDuplicate(ctx, own.ID, 1); !errors.Is(err, domain.ErrDebtNotFound) {
+		t.Fatalf("someone else's record dropped: %v", err)
+	}
+	if _, err := s.DropDuplicate(ctx, own.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(ctx, own.ID, 2); !errors.Is(err, domain.ErrDebtNotFound) {
+		t.Fatalf("own duplicate still there: %v", err)
+	}
+}
+
+func TestCommentLengthIsLimited(t *testing.T) {
+	ctx := context.Background()
+	s := New(memory.New(), time.UTC)
+	long, limit := strings.Repeat("я", maxComment+1), strings.Repeat("я", maxComment)
+	if _, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 100, Comment: long}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("long comment on create: %v", err)
+	}
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 100, Comment: limit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, d.ID, 1, domain.UpdateDebt{Comment: &long}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("long comment on update: %v", err)
+	}
+	if _, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: 1, DebtID: d.ID, Amount: 10, Comment: long}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("long comment on repayment: %v", err)
+	}
+}
+
+func TestRepositoryRefusesAmountBelowRepaid(t *testing.T) {
+	ctx := context.Background()
+	s := New(memory.New(), time.UTC)
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.repo.AddDebtPayment(ctx, domain.CreateDebtPayment{UserID: 1, DebtID: d.ID, Amount: 300000, Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	less := domain.Money(200000)
+	if _, err := s.repo.UpdateDebt(ctx, d.ID, 1, domain.UpdateDebt{Amount: &less}); !errors.Is(err, domain.ErrDebtBelowRepaid) {
+		t.Fatalf("amount below repaid: %v", err)
 	}
 }

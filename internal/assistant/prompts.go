@@ -13,12 +13,14 @@ import (
 var promptFiles embed.FS
 
 var (
-	prompts              = template.Must(template.ParseFS(promptFiles, "prompts/*.tmpl"))
-	investmentsPrompt    = mustRender("investments.tmpl")
-	debtsPrompt          = mustRender("debts.tmpl")
-	accountsPrompt       = mustRender("accounts.tmpl")
-	falseClaimNudge      = mustRender("false_claim.tmpl")
-	duplicateInstruction = mustRender("duplicate.tmpl")
+	prompts                 = template.Must(template.ParseFS(promptFiles, "prompts/*.tmpl"))
+	investmentsPrompt       = mustRender("investments.tmpl")
+	debtsPrompt             = mustRender("debts.tmpl")
+	accountsPrompt          = mustRender("accounts.tmpl")
+	falseClaimNudge         = mustRender("false_claim.tmpl")
+	duplicateInstruction    = mustRender("duplicate.tmpl")
+	samePersonInstruction   = mustRender("same_person.tmpl")
+	deleteSharedInstruction = mustRender("confirm_delete.tmpl")
 )
 
 func render(name string, data any) (string, error) {

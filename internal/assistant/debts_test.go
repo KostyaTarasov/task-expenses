@@ -123,3 +123,80 @@ func TestRepeatedRepaymentAsksBeforeSaving(t *testing.T) {
 		t.Fatalf("confirmed repayment: %s", result)
 	}
 }
+
+func linkedDebts(t *testing.T) (*debt.Service, domain.Debt) {
+	t.Helper()
+	ctx := context.Background()
+	store := memory.New()
+	for id, name := range map[int64]string{7: "Константин", 8: "Вася Петров"} {
+		if err := store.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	debts := debt.New(store, time.UTC)
+	shared, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := debts.InviteUser(ctx, shared.ID, 7, 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := debts.Accept(ctx, shared.ID, 8); err != nil {
+		t.Fatal(err)
+	}
+	return debts, shared
+}
+
+func TestDeletingSharedDebtAsksFirst(t *testing.T) {
+	debts, shared := linkedDebts(t)
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	result := a.deleteDebt(context.Background(), 7, fmt.Sprintf(`{"id":%d}`, shared.ID))
+	if !strings.Contains(result, `"needs_confirmation":true`) || !strings.Contains(result, `"account":"Вася Петров"`) {
+		t.Fatalf("result = %s", result)
+	}
+	calls := []llm.ToolCall{{Function: llm.Function{Name: "delete_debt"}}}
+	if done := completedWrites(calls, []llm.Message{{Content: result}}); len(done) != 0 {
+		t.Fatalf("unconfirmed deletion reported as done: %v", done)
+	}
+	if _, err := debts.Get(context.Background(), shared.ID, 8); err != nil {
+		t.Fatalf("deleted without confirmation: %v", err)
+	}
+	if result := a.deleteDebt(context.Background(), 7, fmt.Sprintf(`{"id":%d,"confirm":true}`, shared.ID)); !strings.Contains(result, `"deleted":true`) {
+		t.Fatalf("confirmed deletion = %s", result)
+	}
+	own, err := debts.Create(context.Background(), domain.CreateDebt{UserID: 7, Direction: domain.IOwe, Counterparty: "Мама", Amount: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := a.deleteDebt(context.Background(), 7, fmt.Sprintf(`{"id":%d}`, own.ID)); !strings.Contains(result, `"deleted":true`) {
+		t.Fatalf("personal debt deletion = %s", result)
+	}
+}
+
+func TestSameNameAsksWhichPersonBeforeSendingAnything(t *testing.T) {
+	debts, shared := linkedDebts(t)
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	ctx := context.Background()
+	result := a.addDebt(ctx, 7, `{"direction":"i_owe","counterparty":"Вася","amount":3000}`)
+	if !strings.Contains(result, `"needs_confirmation":true`) || !strings.Contains(result, `"account":"Вася Петров"`) || !strings.Contains(result, "same_person") {
+		t.Fatalf("result = %s", result)
+	}
+	calls := []llm.ToolCall{{Function: llm.Function{Name: "add_debt"}}}
+	if ids := successfulDebtIDs(calls, []llm.Message{{Content: result}}); len(ids) != 0 {
+		t.Fatalf("contact button offered for nothing: %v", ids)
+	}
+	if theirs, err := debts.List(ctx, domain.DebtFilter{UserID: 8}); err != nil || len(theirs.SettlementRequests) != 0 {
+		t.Fatalf("request sent before the answer: %+v, err = %v", theirs, err)
+	}
+	separate := a.addDebt(ctx, 7, `{"direction":"i_owe","counterparty":"Вася","amount":3000,"same_person":false}`)
+	if strings.Contains(separate, "error") || strings.Contains(separate, `"settlement_request":{`) {
+		t.Fatalf("separate = %s", separate)
+	}
+	if theirs, err := debts.List(ctx, domain.DebtFilter{UserID: 8}); err != nil || len(theirs.SettlementRequests) != 0 || len(theirs.Items) != 1 || theirs.Items[0].ID != shared.ID {
+		t.Fatalf("other person affected by a separate debt: %+v, err = %v", theirs, err)
+	}
+	same := a.addDebt(ctx, 7, `{"direction":"owed_to_me","counterparty":"Вася","amount":1000,"same_person":true}`)
+	if !strings.Contains(same, `"settlement_request":{`) {
+		t.Fatalf("same person = %s", same)
+	}
+}

@@ -108,6 +108,16 @@ func parseToolDate(v *string, expenses *budget.Service) (time.Time, error) {
 }
 
 func writeError(err error) string {
+	var match *domain.PersonMatchError
+	if errors.As(err, &match) {
+		return encoded(map[string]any{
+			"error":              err.Error(),
+			"needs_confirmation": true,
+			"counterparty":       match.Counterparty,
+			"account":            match.Account,
+			"action":             samePersonInstruction,
+		})
+	}
 	if !errors.Is(err, domain.ErrDuplicate) {
 		return toolError(err)
 	}

@@ -384,3 +384,51 @@ func TestPostgresDueDebts(t *testing.T) {
 		t.Fatalf("tomorrow reminded = %v, err = %v", users, err)
 	}
 }
+
+func TestPostgresAmountChangeCannotUndercutRepayments(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, user, "payer"); err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 20; round++ {
+		d, err := p.CreateDebt(ctx, domain.CreateDebt{UserID: user, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000, LentAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		paid, changed := make(chan error, 1), make(chan error, 1)
+		go func() {
+			<-start
+			_, err := p.AddDebtPayment(ctx, domain.CreateDebtPayment{UserID: user, DebtID: d.ID, Amount: 400000, PaidAt: time.Now(), Confirmed: true})
+			paid <- err
+		}()
+		go func() {
+			<-start
+			less := domain.Money(300000)
+			_, err := p.UpdateDebt(ctx, d.ID, user, domain.UpdateDebt{Amount: &less})
+			changed <- err
+		}()
+		close(start)
+		payErr, updateErr := <-paid, <-changed
+		if payErr != nil && !errors.Is(payErr, domain.ErrDebtOverpaid) || updateErr != nil && !errors.Is(updateErr, domain.ErrDebtBelowRepaid) {
+			t.Fatalf("round %d: payment err = %v, update err = %v", round, payErr, updateErr)
+		}
+		got, err := p.GetDebt(ctx, d.ID, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if repaid := got.ViewedBy(user).Repaid; repaid > got.Amount {
+			t.Fatalf("round %d: repaid %d over amount %d", round, repaid, got.Amount)
+		}
+	}
+}

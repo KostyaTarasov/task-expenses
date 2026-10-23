@@ -159,15 +159,35 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id, userID)
 	where := fmt.Sprintf("id=$%d AND (creditor_id=$%d OR debtor_id=$%d)", len(args)-1, len(args), len(args))
-	var updated int64
-	err := p.pool.QueryRow(ctx, `UPDATE debts SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING id`, args...).Scan(&updated)
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var locked int64
+	err = tx.QueryRow(ctx, `SELECT d.id FROM debts d WHERE d.id=$1 AND `+debtParty+` FOR UPDATE`, id, userID).Scan(&locked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Debt{}, domain.ErrDebtNotFound
 	}
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	return p.GetDebt(ctx, updated, userID)
+	if in.Amount != nil {
+		var paid domain.Money
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0)::bigint FROM debt_payments WHERE debt_id=$1`, id).Scan(&paid); err != nil {
+			return domain.Debt{}, err
+		}
+		if *in.Amount < paid {
+			return domain.Debt{}, domain.ErrDebtBelowRepaid
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE debts SET `+strings.Join(sets, ", ")+` WHERE `+where, args...); err != nil {
+		return domain.Debt{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Debt{}, err
+	}
+	return p.GetDebt(ctx, id, userID)
 }
 
 func (p *Store) DeleteDebt(ctx context.Context, id, userID int64) (domain.Debt, error) {

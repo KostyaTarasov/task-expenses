@@ -51,7 +51,10 @@ type Service struct {
 	notifier Notifier
 }
 
-const maxCounterparty = 64
+const (
+	maxCounterparty = 64
+	maxComment      = 500
+)
 
 func New(repo Repository, location *time.Location) *Service {
 	return &Service{repo: repo, location: location, now: time.Now}
@@ -103,12 +106,15 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 		}
 		in.DueAt = &due
 	}
-	in.Comment = strings.TrimSpace(in.Comment)
+	if in.Comment, err = note(in.Comment); err != nil {
+		return domain.Debt{}, err
+	}
 	existing, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: in.UserID, IncludeClosed: true})
 	if err != nil {
 		return domain.Debt{}, err
 	}
 	var linkedUserID int64
+	var matched domain.Debt
 	for _, raw := range existing {
 		d := s.view(ctx, raw, in.UserID)
 		otherID := d.Other(in.UserID)
@@ -119,9 +125,12 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 		if linkedUserID != 0 && linkedUserID != otherID {
 			return domain.Debt{}, fmt.Errorf("%w: найдено несколько подтверждённых долгов с таким именем; укажите имя из связанного долга", domain.ErrValidation)
 		}
-		linkedUserID = otherID
+		linkedUserID, matched = otherID, d
 	}
-	if linkedUserID != 0 {
+	if linkedUserID != 0 && in.SamePerson == nil {
+		return domain.Debt{}, &domain.PersonMatchError{Counterparty: matched.Counterparty, Account: matched.Account}
+	}
+	if linkedUserID != 0 && *in.SamePerson {
 		var active []domain.Debt
 		var mergeTarget *domain.Debt
 		hasOppositeDirection := false
@@ -507,7 +516,10 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 		return domain.Debt{}, fmt.Errorf("%w: срок возврата не может быть раньше даты долга", domain.ErrValidation)
 	}
 	if in.Comment != nil {
-		comment := strings.TrimSpace(*in.Comment)
+		comment, err := note(*in.Comment)
+		if err != nil {
+			return domain.Debt{}, err
+		}
 		in.Comment = &comment
 	}
 	material := in.Amount != nil || in.Currency != "" || in.LentAt != nil || in.DueAt != nil
@@ -603,7 +615,9 @@ func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domai
 	if in.PaidAt, err = s.date(in.PaidAt, "дата возврата"); err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	in.Comment = strings.TrimSpace(in.Comment)
+	if in.Comment, err = note(in.Comment); err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, err
+	}
 	in.Confirmed = current.Status != domain.DebtConfirmed || current.Creditor(in.UserID)
 	payment, err := s.repo.AddDebtPayment(ctx, in)
 	if err != nil {
@@ -804,6 +818,14 @@ func (s *Service) date(value time.Time, what string) (time.Time, error) {
 
 func againstOther(d domain.Debt) error {
 	return fmt.Errorf("%w: это изменение не в пользу второй стороны долга, внести его может только %s", domain.ErrValidation, d.Counterparty)
+}
+
+func note(comment string) (string, error) {
+	comment = strings.TrimSpace(comment)
+	if utf8.RuneCountInString(comment) > maxComment {
+		return "", fmt.Errorf("%w: комментарий должен быть не длиннее %d символов", domain.ErrValidation, maxComment)
+	}
+	return comment, nil
 }
 
 func counterparty(name string) (string, error) {

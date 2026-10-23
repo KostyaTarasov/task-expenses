@@ -256,7 +256,7 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		_, err = h.debts.CancelInvite(requestCtx, id, userID)
 		card, note = textInviteCancelled, textInviteCancelled
 	case cbDebtDrop:
-		_, err = h.debts.Delete(requestCtx, id, userID)
+		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
 		card, note = textDuplicateDropped, textDuplicateDropped
 	case cbDebtReject:
 		var d domain.Debt
@@ -368,7 +368,7 @@ func (h *Handler) userError(err error, userID int64) string {
 		return textSettlementStale
 	case errors.Is(err, domain.ErrSettlementPending):
 		return "По этим долгам уже ожидает ответа предложение взаимозачёта."
-	case errors.Is(err, domain.ErrDebtNotFound), errors.Is(err, domain.ErrDebtOverpaid):
+	case errors.Is(err, domain.ErrDebtNotFound), errors.Is(err, domain.ErrDebtOverpaid), errors.Is(err, domain.ErrDebtBelowRepaid):
 		return err.Error()
 	case errors.Is(err, domain.ErrValidation):
 		return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
@@ -784,9 +784,14 @@ func (n *Notifier) NotifyReminders(ctx context.Context, recipientID int64, remin
 	if len(reminders) == 0 {
 		return nil
 	}
-	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: recipientID, Text: reminderDigest(reminders), ParseMode: models.ParseModeHTML}); err != nil {
-		n.logger.Warn("не удалось отправить напоминание о долгах", "error", err, "user_id", recipientID)
-		return deliveryError(err)
+	for i, part := range screenParts(reminderDigest(reminders)) {
+		if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: recipientID, Text: part, ParseMode: models.ParseModeHTML}); err != nil {
+			n.logger.Warn("не удалось отправить напоминание о долгах", "error", err, "user_id", recipientID, "part", i+1)
+			if i > 0 {
+				return nil
+			}
+			return deliveryError(err)
+		}
 	}
 	return nil
 }

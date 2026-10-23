@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -10,11 +11,24 @@ var (
 	ErrPaymentNotFound    = errors.New("возврат долга не найден")
 	ErrInviteNotFound     = errors.New("приглашение не найдено или уже неактуально")
 	ErrDebtOverpaid       = errors.New("возврат больше остатка долга")
+	ErrDebtBelowRepaid    = errors.New("сумма долга меньше уже возвращённого")
 	ErrUnreachable        = errors.New("пользователь недоступен в Telegram")
 	ErrSettlementNotFound = errors.New("запрос на взаимозачёт не найден или уже обработан")
 	ErrSettlementPending  = errors.New("по этим долгам уже ожидает ответа запрос на взаимозачёт")
 	ErrSettlementStale    = errors.New("долги изменились после отправки запроса; пересчитайте взаимозачёт")
 )
+
+type PersonMatchError struct {
+	Counterparty string
+	Account      string
+}
+
+func (e *PersonMatchError) Error() string {
+	if e.Account == "" || e.Account == e.Counterparty {
+		return fmt.Sprintf("уже есть общий долг с «%s» — нужно уточнить, тот ли это человек", e.Counterparty)
+	}
+	return fmt.Sprintf("уже есть общий долг с «%s» (в Telegram: %s) — нужно уточнить, тот ли это человек", e.Counterparty, e.Account)
+}
 
 type DebtDirection string
 
@@ -142,6 +156,7 @@ type CreateDebt struct {
 	DueAt          *time.Time
 	Comment        string
 	AllowDuplicate bool
+	SamePerson     *bool
 }
 
 type UpdateDebt struct {
