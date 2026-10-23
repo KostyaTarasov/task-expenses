@@ -20,6 +20,7 @@ var addDebtTool = tool{
 		"lent_at":           {Type: "string", Description: "Когда дали или взяли в долг, YYYY-MM-DD"},
 		"due_at":            {Type: "string", Description: "До какого числа обещали вернуть, YYYY-MM-DD; только если пользователь назвал срок"},
 		"comment":           {Type: "string", Description: "За что или на что долг, если сказано"},
+		"money_account":     {Type: "string", Description: "Счёт или карта, через которые прошли деньги долга и пойдут возвраты, только если пользователь назвал («на TBC», «с основной»); иначе не передавай — выберется по валюте долга"},
 		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 		"same_person":       {Type: "boolean", Description: "Передавай только после ответа пользователя на вопрос, тот ли это человек, с которым уже есть общий долг: true — тот же, false — другой"},
 	}, "direction", "counterparty", "amount")),
@@ -46,13 +47,14 @@ var repayDebtTool = tool{
 
 var updateDebtTool = tool{
 	spec: function("update_debt", "Изменить долг текущего пользователя: с кем, сумму, дату, срок возврата, комментарий", objectSchema(map[string]jsonSchema{
-		"id":           {Type: "integer"},
-		"counterparty": {Type: "string", Description: "Как пользователь называет второго человека, в именительном падеже; меняет только его собственное название"},
-		"amount":       {Type: "number", Description: "Полная сумма долга в валюте долга или в currency"},
-		"currency":     {Type: "string", Description: "Исправить ошибочно указанную валюту: суммы не пересчитываются; нельзя, если уже были возвраты"},
-		"lent_at":      {Type: "string", Description: "YYYY-MM-DD"},
-		"due_at":       {Type: "string", Description: "YYYY-MM-DD"},
-		"comment":      {Type: "string"},
+		"id":            {Type: "integer"},
+		"counterparty":  {Type: "string", Description: "Как пользователь называет второго человека, в именительном падеже; меняет только его собственное название"},
+		"amount":        {Type: "number", Description: "Полная сумма долга в валюте долга или в currency"},
+		"currency":      {Type: "string", Description: "Исправить ошибочно указанную валюту: суммы не пересчитываются; нельзя, если уже были возвраты"},
+		"lent_at":       {Type: "string", Description: "YYYY-MM-DD"},
+		"due_at":        {Type: "string", Description: "YYYY-MM-DD"},
+		"comment":       {Type: "string"},
+		"money_account": {Type: "string", Description: "Перенести деньги долга на счёт с этим названием, если пользователь просит; «Основной» — на основной"},
 	}, "id")),
 	run: (*Agent).updateDebt,
 }
@@ -82,6 +84,7 @@ type addDebtArgs struct {
 	LentAt           *string              `json:"lent_at"`
 	DueAt            *string              `json:"due_at"`
 	Comment          string               `json:"comment"`
+	MoneyAccount     string               `json:"money_account"`
 }
 
 func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
@@ -104,7 +107,11 @@ func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
 	if strings.TrimSpace(in.Currency) == "" {
 		in.Currency = mentionedCurrency(userText(ctx))
 	}
-	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: in.Currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: in.SamePerson})
+	account, err := a.accountID(ctx, userID, in.MoneyAccount)
+	if err != nil {
+		return toolError(err)
+	}
+	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: in.Currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: in.SamePerson, AccountID: account})
 	if err != nil {
 		return writeError(err)
 	}
@@ -165,6 +172,7 @@ type updateDebtArgs struct {
 	LentAt       *string         `json:"lent_at"`
 	DueAt        *string         `json:"due_at"`
 	Comment      *string         `json:"comment"`
+	MoneyAccount string          `json:"money_account"`
 }
 
 func (a *Agent) updateDebt(ctx context.Context, userID int64, raw string) string {
@@ -187,9 +195,21 @@ func (a *Agent) updateDebt(ctx context.Context, userID int64, raw string) string
 	if update.DueAt, err = a.optionalDate(in.DueAt); err != nil {
 		return toolError(err)
 	}
-	d, err := a.debts.Update(ctx, in.ID, userID, update)
+	account, err := a.accountID(ctx, userID, in.MoneyAccount)
 	if err != nil {
 		return toolError(err)
+	}
+	var d domain.Debt
+	// Счёт стороны меняется отдельным изменением: он касается только денег пользователя.
+	if account != nil {
+		if d, err = a.debts.Update(ctx, in.ID, userID, domain.UpdateDebt{AccountID: account}); err != nil {
+			return toolError(err)
+		}
+	}
+	if update != (domain.UpdateDebt{}) || account == nil {
+		if d, err = a.debts.Update(ctx, in.ID, userID, update); err != nil {
+			return toolError(err)
+		}
 	}
 	return encoded(d)
 }

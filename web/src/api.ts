@@ -142,4 +142,16 @@ export const api = {
     body: JSON.stringify(data),
   }),
   removeTransfer: (id: number) => request<void>(`/transfers/${id}`, { method: 'DELETE' }),
+  moveHolding: (id: number, accountID: number) => request<unknown>(`/holdings/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ account_id: accountID }),
+  }),
+  moveDeposit: (id: number, accountID: number) => request<void>(`/deposits/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ account_id: accountID }),
+  }),
+  moveDebt: (id: number, userID: number, accountID: number) => request<unknown>(`/debts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ user_id: userID, account_id: accountID }),
+  }),
 }

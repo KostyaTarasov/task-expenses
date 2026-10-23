@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
+import { AccountSelect } from './Accounts'
 import { formatMoney } from './Entries'
-import type { Deposit, Portfolio, Position, User } from './types'
+import type { AccountBalance, Deposit, Portfolio, Position, User } from './types'
 
 type Props = { users: User[] }
 
@@ -17,6 +18,7 @@ export function Investments({ users }: Props) {
   const [userID, setUserID] = useState('')
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
+  const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -28,10 +30,11 @@ export function Investments({ users }: Props) {
   const load = () => {
     setLoading(true)
     setError('')
-    Promise.all([api.portfolio(userID), api.deposits(userID)])
-      .then(([portfolioResponse, depositResponse]) => {
+    Promise.all([api.portfolio(userID), api.deposits(userID), api.accounts(userID)])
+      .then(([portfolioResponse, depositResponse, accountResponse]) => {
         setPortfolio(portfolioResponse)
         setDeposits(depositResponse.items)
+        setAccounts(accountResponse.items)
       })
       .catch((cause: Error) => setError(cause.message))
       .finally(() => setLoading(false))
@@ -49,6 +52,20 @@ export function Investments({ users }: Props) {
   const closeDeposit = (deposit: Deposit) => {
     if (!window.confirm(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}» и вернуть его в свободные деньги?`)) return
     api.closeDeposit(deposit.id).then(load).catch((cause: Error) => setError(cause.message))
+  }
+
+  // Покупки одного актива переносятся на счёт все сразу.
+  const movePosition = (position: Position, accountID: number) => {
+    Promise.all(position.lots.map(lot => api.moveHolding(lot.id, accountID))).then(load).catch((cause: Error) => setError(cause.message))
+  }
+
+  const moveDeposit = (deposit: Deposit, accountID: number) => {
+    api.moveDeposit(deposit.id, accountID).then(load).catch((cause: Error) => setError(cause.message))
+  }
+
+  const positionAccount = (position: Position) => {
+    const ids = new Set(position.lots.map(lot => lot.account_id ?? 0))
+    return ids.size === 1 ? [...ids][0] : -1
   }
 
   const depositTotal = deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)
@@ -92,6 +109,7 @@ export function Investments({ users }: Props) {
                     <th>Стоимость</th>
                     <th>Прибыль</th>
                     <th>В рублях</th>
+                    <th>Счёт</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -113,6 +131,9 @@ export function Investments({ users }: Props) {
                         {position.profit === null ? '—' : formatProfit(position.profit, position.cost, position.cost_currency)}
                       </td>
                       <td>{position.value_rub === null ? '—' : formatMoney(position.value_rub, 'RUB')}</td>
+                      <td>
+                        <AccountSelect accounts={accounts} userID={position.user_id} value={positionAccount(position)} onChange={id => movePosition(position, id)} />
+                      </td>
                       <td>
                         <button className="text danger" onClick={() => removeLot(position)}>Удалить</button>
                       </td>
@@ -146,6 +167,7 @@ export function Investments({ users }: Props) {
                     <th>След. выплата</th>
                     <th>Доход за срок</th>
                     <th>В рублях сейчас</th>
+                    <th>Счёт</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -167,6 +189,9 @@ export function Investments({ users }: Props) {
                       <td>{deposit.closed_at ?? (deposit.matured ? 'срок истёк' : deposit.next_payout_at ?? '—')}</td>
                       <td>{deposit.expected_interest === null ? '—' : formatMoney(deposit.expected_interest, deposit.currency)}</td>
                       <td>{deposit.value_rub === null ? '—' : formatMoney(deposit.value_rub, 'RUB')}</td>
+                      <td>
+                        <AccountSelect accounts={accounts} userID={deposit.user_id} value={deposit.account_id ?? 0} onChange={id => moveDeposit(deposit, id)} />
+                      </td>
                       <td>
                         {deposit.closed_at
                           ? <span className="tag">закрыт</span>

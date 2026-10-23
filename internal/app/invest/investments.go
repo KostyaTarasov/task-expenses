@@ -2,6 +2,7 @@ package invest
 
 import (
 	"context"
+	"fmt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"regexp"
 	"sync"
@@ -44,6 +45,43 @@ type Service struct {
 	lastAttempt time.Time
 	rates       *budget.RateCache
 	debts       Debts
+	accounts    AccountPicker
+}
+
+// AccountPicker выбирает счёт операции: явно указанный (0 — основной), иначе единственный счёт в валюте
+// суммы, иначе основной (nil).
+type AccountPicker interface {
+	PickAccount(ctx context.Context, userID int64, requested *int64, currency string) (*int64, error)
+}
+
+// WithAccounts включает привязку покупок и вкладов к счетам.
+func (s *Service) WithAccounts(accounts AccountPicker) *Service {
+	s.accounts = accounts
+	return s
+}
+
+// pickAccount выбирает счёт новой операции; без подключённых счетов — основной.
+func (s *Service) pickAccount(ctx context.Context, userID int64, requested *int64, currency string) (*int64, error) {
+	if s.accounts == nil {
+		return nil, nil
+	}
+	return s.accounts.PickAccount(ctx, userID, requested, currency)
+}
+
+// movedAccount проверяет новый счёт существующей операции; 0 — перенести на основной.
+func (s *Service) movedAccount(ctx context.Context, owner int64, requested *int64) (*int64, error) {
+	if requested == nil {
+		return nil, nil
+	}
+	if s.accounts == nil && *requested != 0 {
+		return nil, fmt.Errorf("%w: счета не подключены", domain.ErrValidation)
+	}
+	picked, err := s.pickAccount(ctx, owner, requested, "")
+	if err != nil || picked != nil {
+		return picked, err
+	}
+	main := int64(0)
+	return &main, nil
 }
 
 type Debts interface {

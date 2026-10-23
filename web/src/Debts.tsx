@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
+import { AccountSelect } from './Accounts'
 import { formatMoney } from './Entries'
-import type { Debt, DebtList, DebtStatus, User } from './types'
+import type { AccountBalance, Debt, DebtList, DebtStatus, User } from './types'
 
 type Props = { users: User[]; today: string }
 
@@ -16,6 +17,7 @@ export function Debts({ users, today }: Props) {
   const [userID, setUserID] = useState('')
   const [closed, setClosed] = useState(false)
   const [list, setList] = useState<DebtList>()
+  const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -24,14 +26,23 @@ export function Debts({ users, today }: Props) {
     [users],
   )
 
-  useEffect(() => {
+  const load = () => {
     setLoading(true)
     setError('')
-    api.debts(userID, closed)
-      .then(setList)
+    Promise.all([api.debts(userID, closed), api.accounts(userID)])
+      .then(([debtResponse, accountResponse]) => {
+        setList(debtResponse)
+        setAccounts(accountResponse.items)
+      })
       .catch((cause: Error) => setError(cause.message))
       .finally(() => setLoading(false))
-  }, [userID, closed])
+  }
+
+  useEffect(load, [userID, closed])
+
+  const move = (debt: Debt & { user_id: number }, accountID: number) => {
+    api.moveDebt(debt.id, debt.user_id, accountID).then(load).catch((cause: Error) => setError(cause.message))
+  }
 
   return (
     <>
@@ -145,6 +156,7 @@ export function Debts({ users, today }: Props) {
                     <th>Дата</th>
                     <th>Срок</th>
                     <th>Статус</th>
+                    <th>Счёт</th>
                     <th>Комментарий</th>
                   </tr>
                 </thead>
@@ -167,6 +179,9 @@ export function Debts({ users, today }: Props) {
                       <td>{debt.lent_at}</td>
                       <td className={overdue(debt, today) ? 'loss' : ''}>{debt.due_at ?? '—'}</td>
                       <td>{statusLabels[debt.status]}</td>
+                      <td>
+                        <AccountSelect accounts={accounts} userID={debt.user_id} value={debt.money_account_id ?? 0} onChange={id => move(debt, id)} />
+                      </td>
                       <td>{debt.comment || '—'}</td>
                     </tr>
                   ))}
@@ -174,7 +189,10 @@ export function Debts({ users, today }: Props) {
               </table>
             </div>
           )}
-          <p className="hint">Записывать, возвращать и отправлять долги второму человеку можно в боте: раздел «🤝 Долги».</p>
+          <p className="hint">
+            Записывать, возвращать и отправлять долги второму человеку можно в боте: раздел «🤝 Долги». Счёт — откуда
+            ушли или куда пришли деньги долга; возвраты идут через тот же счёт.
+          </p>
         </>
       )}
     </>

@@ -36,6 +36,12 @@ func (r *Repository) CreateDebt(_ context.Context, in domain.CreateDebt) (domain
 	if in.DueAt != nil {
 		d.DueAt = &domain.Date{Time: *in.DueAt}
 	}
+	account, _ := placement(in.AccountID, 0)
+	if in.Direction == domain.IOwe {
+		d.DebtorAccountID = account
+	} else {
+		d.CreditorAccountID = account
+	}
 	r.debts[d.ID] = d
 	return r.full(d), nil
 }
@@ -109,6 +115,15 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 	}
 	if in.Comment != nil {
 		d.Comment = *in.Comment
+	}
+	if in.AccountID != nil {
+		account, _ := placement(in.AccountID, 0)
+		if d.Creditor(userID) {
+			d.CreditorAccountID = account
+		}
+		if d.Debtor(userID) {
+			d.DebtorAccountID = account
+		}
 	}
 	d.UpdatedAt = time.Now()
 	r.debts[id] = d

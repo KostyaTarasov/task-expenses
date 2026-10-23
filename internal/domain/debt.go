@@ -66,24 +66,28 @@ type Debt struct {
 	InviteeName       string                 `json:"-"`
 	CreditorID        *int64                 `json:"-"`
 	DebtorID          *int64                 `json:"-"`
-	InviteeID         *int64                 `json:"-"`
-	InviteUntil       *time.Time             `json:"-"`
-	Status            DebtStatus             `json:"status"`
-	Direction         DebtDirection          `json:"direction"`
-	Counterparty      string                 `json:"counterparty"`
-	Account           string                 `json:"account,omitempty"`
-	Currency          string                 `json:"currency"`
-	Amount            Money                  `json:"amount"`
-	Repaid            Money                  `json:"repaid"`
-	Unconfirmed       Money                  `json:"awaiting_confirmation"`
-	Remaining         Money                  `json:"remaining"`
-	RemainingRUB      *Money                 `json:"remaining_rub,omitempty"`
-	LentAt            Date                   `json:"lent_at"`
-	DueAt             *Date                  `json:"due_at"`
-	Comment           string                 `json:"comment"`
-	Payments          []DebtPayment          `json:"payments"`
-	CreatedAt         time.Time              `json:"created_at"`
-	UpdatedAt         time.Time              `json:"updated_at"`
+	CreditorAccountID *int64                 `json:"-"`
+	DebtorAccountID   *int64                 `json:"-"`
+	// MoneyAccountID — счёт смотрящей стороны, через который прошли деньги долга и возвратов; nil — основной.
+	MoneyAccountID *int64        `json:"money_account_id"`
+	InviteeID      *int64        `json:"-"`
+	InviteUntil    *time.Time    `json:"-"`
+	Status         DebtStatus    `json:"status"`
+	Direction      DebtDirection `json:"direction"`
+	Counterparty   string        `json:"counterparty"`
+	Account        string        `json:"account,omitempty"`
+	Currency       string        `json:"currency"`
+	Amount         Money         `json:"amount"`
+	Repaid         Money         `json:"repaid"`
+	Unconfirmed    Money         `json:"awaiting_confirmation"`
+	Remaining      Money         `json:"remaining"`
+	RemainingRUB   *Money        `json:"remaining_rub,omitempty"`
+	LentAt         Date          `json:"lent_at"`
+	DueAt          *Date         `json:"due_at"`
+	Comment        string        `json:"comment"`
+	Payments       []DebtPayment `json:"payments"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
 }
 
 func (d Debt) ViewedBy(userID int64) Debt {
@@ -92,6 +96,7 @@ func (d Debt) ViewedBy(userID int64) Debt {
 	if creatorLent == (userID == d.CreatedBy) {
 		d.Direction = OwedToMe
 	}
+	d.MoneyAccountID = d.SideAccount(userID)
 	d.Account = ""
 	if userID == d.CreatedBy {
 		d.Account = d.InviteeName
@@ -120,6 +125,17 @@ func (d Debt) ViewedBy(userID int64) Debt {
 }
 
 func (d Debt) Creditor(userID int64) bool { return d.CreditorID != nil && *d.CreditorID == userID }
+
+// SideAccount — счёт стороны пользователя; у личного долга создатель — единственная сторона.
+func (d Debt) SideAccount(userID int64) *int64 {
+	switch {
+	case d.Creditor(userID):
+		return d.CreditorAccountID
+	case d.Debtor(userID):
+		return d.DebtorAccountID
+	}
+	return nil
+}
 
 func (d Debt) Debtor(userID int64) bool { return d.DebtorID != nil && *d.DebtorID == userID }
 
@@ -157,8 +173,11 @@ type CreateDebt struct {
 	Comment        string
 	AllowDuplicate bool
 	SamePerson     *bool
+	// AccountID — счёт, через который прошли деньги: nil — выбрать по валюте долга, 0 — основной.
+	AccountID *int64
 }
 
+// UpdateDebt: AccountID меняет счёт только стороны пользователя; 0 — основной.
 type UpdateDebt struct {
 	Counterparty *string
 	PartnerLabel *string
@@ -167,6 +186,7 @@ type UpdateDebt struct {
 	LentAt       *time.Time
 	DueAt        *time.Time
 	Comment      *string
+	AccountID    *int64
 }
 
 type CreateDebtPayment struct {
@@ -276,11 +296,23 @@ func (r DebtSettlementRequest) ViewedBy(userID int64) DebtSettlementRequest {
 	return r
 }
 
+// DebtBalance: Flows — движение денег по долгам пользователя с начала учёта, по одному на долг;
+// их сумма в рублях равна CashShift.
 type DebtBalance struct {
 	OwedToMe  Money
 	IOwe      Money
 	CashShift Money
+	Flows     []DebtFlow
 	Warning   string
+}
+
+// DebtFlow — сколько денег пришло (плюс) или ушло (минус) по долгу через счёт AccountID (nil — основной):
+// Amount в валюте долга, RUB — по курсу ЦБ на сегодня, как в CashShift.
+type DebtFlow struct {
+	AccountID *int64
+	Amount    Money
+	Currency  string
+	RUB       Money
 }
 
 type DebtEventKind string

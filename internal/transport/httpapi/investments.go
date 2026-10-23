@@ -22,6 +22,7 @@ type DepositResponse struct {
 	Capitalization   bool          `json:"capitalization"`
 	ClosedAt         *domain.Date  `json:"closed_at"`
 	Comment          string        `json:"comment"`
+	AccountID        *int64        `json:"account_id"`
 	Balance          domain.Money  `json:"balance"`
 	PaidInterest     domain.Money  `json:"paid_interest"`
 	AccruedInterest  domain.Money  `json:"accrued_interest"`
@@ -35,7 +36,7 @@ func depositDTO(d domain.DepositView) DepositResponse {
 	return DepositResponse{
 		ID: d.ID, UserID: d.UserID, Bank: d.Bank, Principal: d.Principal, Currency: d.Currency, ValueRUB: d.ValueRUB, RateBP: d.RateBP,
 		OpenedAt: d.OpenedAt, TermMonths: d.TermMonths, Payout: d.Payout,
-		Capitalization: d.Capitalization, ClosedAt: d.ClosedAt, Comment: d.Comment, Balance: d.State.Balance,
+		Capitalization: d.Capitalization, ClosedAt: d.ClosedAt, Comment: d.Comment, AccountID: d.AccountID, Balance: d.State.Balance,
 		PaidInterest: d.State.PaidInterest, AccruedInterest: d.State.AccruedInterest,
 		NextPayoutAt: d.State.NextPayoutAt, MaturityAt: d.State.MaturityAt,
 		ExpectedInterest: d.State.ExpectedInterest, Matured: d.State.Matured,

@@ -27,6 +27,7 @@ var holdingItem = objectSchema(map[string]jsonSchema{
 	"purchase_date_unknown": {Type: "boolean", Description: "true, если пользователь не помнит дату покупки; тогда bought_at не передавай"},
 	"bought_at":             {Type: "string", Description: "YYYY-MM-DD"},
 	"comment":               {Type: "string"},
+	"account":               accountParameter,
 	"confirm_duplicate":     {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 }, "asset_type", "ticker", "cost_currency")
 
@@ -64,6 +65,7 @@ var updateHoldingTool = tool{
 		"cost_currency": {Type: "string", Enum: holdingCurrencies, Description: "Валюта оплаты; передавай вместе с cost, если пользователь назвал валюту"},
 		"bought_at":     {Type: "string", Description: "YYYY-MM-DD"},
 		"comment":       {Type: "string"},
+		"account":       {Type: "string", Description: "Перенести на счёт с этим названием, если пользователь просит; «Основной» — на основной"},
 	}, "id")),
 	run: (*Agent).updateHolding,
 }
@@ -87,6 +89,7 @@ var addDepositTool = tool{
 		"before_start":        {Type: "boolean", Description: "true, если вклад был открыт до начала учёта"},
 		"opened_date_unknown": {Type: "boolean", Description: "true, если пользователь не помнит дату открытия"},
 		"comment":             {Type: "string"},
+		"account":             {Type: "string", Description: "Счёт или карта, с которых открыт вклад и куда приходят проценты, только если пользователь назвал; иначе не передавай — выберется по валюте вклада"},
 		"confirm_duplicate":   {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 	}, "amount", "rate")),
 	run: (*Agent).addDeposit,
@@ -110,6 +113,7 @@ var updateDepositTool = tool{
 		"capitalization": {Type: "boolean"},
 		"before_start":   {Type: "boolean", Description: "true, если вклад был открыт до начала учёта"},
 		"comment":        {Type: "string"},
+		"account":        {Type: "string", Description: "Перенести на счёт с этим названием, если пользователь просит; «Основной» — на основной"},
 	}, "id")),
 	run: (*Agent).updateDeposit,
 }
@@ -133,6 +137,7 @@ type addHoldingArgs struct {
 	Quantity            json.RawMessage  `json:"quantity"`
 	BoughtAt            *string          `json:"bought_at"`
 	Comment             string           `json:"comment"`
+	Account             string           `json:"account"`
 }
 
 func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string {
@@ -192,7 +197,11 @@ func (a *Agent) addHoldingItem(ctx context.Context, userID int64, in addHoldingA
 			in.CostCurrency = currency
 		}
 	}
-	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, CurrentValue: currentValue, Profit: profit, DateUnknown: in.PurchaseDateUnknown})
+	account, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, CurrentValue: currentValue, Profit: profit, DateUnknown: in.PurchaseDateUnknown, AccountID: account})
 	if err != nil {
 		return writeError(err)
 	}
@@ -293,6 +302,7 @@ type updateHoldingArgs struct {
 	CostCurrency *domain.Currency `json:"cost_currency"`
 	BoughtAt     *string          `json:"bought_at"`
 	Comment      *string          `json:"comment"`
+	Account      string           `json:"account"`
 }
 
 func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) string {
@@ -324,6 +334,11 @@ func (a *Agent) updateHolding(ctx context.Context, userID int64, raw string) str
 	}
 	update.Comment = in.Comment
 	update.CostCurrency = in.CostCurrency
+	account, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	update.AccountID = account
 	holding, err := a.investments.UpdateHolding(ctx, in.ID, &userID, update)
 	if err != nil {
 		return toolError(err)
@@ -345,6 +360,7 @@ type addDepositArgs struct {
 	OpenedAt          *string         `json:"opened_at"`
 	Bank              string          `json:"bank"`
 	Comment           string          `json:"comment"`
+	Account           string          `json:"account"`
 }
 
 func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string {
@@ -383,7 +399,11 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	if strings.TrimSpace(in.Currency) == "" {
 		in.Currency = mentionedCurrency(userText(ctx))
 	}
-	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
+	account, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, AccountID: account, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
 	if err != nil {
 		return writeError(err)
 	}
@@ -402,6 +422,7 @@ type updateDepositArgs struct {
 	Capitalization *bool           `json:"capitalization"`
 	BeforeStart    *bool           `json:"before_start"`
 	Comment        *string         `json:"comment"`
+	Account        string          `json:"account"`
 }
 
 func (a *Agent) updateDeposit(ctx context.Context, userID int64, raw string) string {
@@ -410,6 +431,11 @@ func (a *Agent) updateDeposit(ctx context.Context, userID int64, raw string) str
 		return toolError(err)
 	}
 	update := domain.UpdateDeposit{Bank: in.Bank, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, PreStart: in.BeforeStart, Comment: in.Comment, Currency: in.Currency}
+	account, err := a.accountID(ctx, userID, in.Account)
+	if err != nil {
+		return toolError(err)
+	}
+	update.AccountID = account
 	if len(in.Amount) > 0 && string(in.Amount) != "null" {
 		amount, err := domain.ParseMoneyJSON(in.Amount)
 		if err != nil {

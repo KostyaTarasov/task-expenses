@@ -17,7 +17,7 @@ type memoryInvestments struct {
 }
 
 func (r *memoryInvestments) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
-	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: domain.Date{Time: in.BoughtAt}, PreStart: in.PreStart, Comment: in.Comment, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
+	h := domain.Holding{ID: int64(len(r.holdings) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Cost: in.Cost, CostCurrency: in.CostCurrency, BoughtAt: domain.Date{Time: in.BoughtAt}, PreStart: in.PreStart, Comment: in.Comment, AccountID: in.AccountID, CreatedAt: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
 	r.holdings = append(r.holdings, h)
 	return h, nil
 }
@@ -70,7 +70,7 @@ func (r *memoryInvestments) UpsertPrices(_ context.Context, prices []domain.Asse
 	return nil
 }
 func (r *memoryInvestments) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment}, nil
+	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment, AccountID: in.AccountID}, nil
 }
 func (r *memoryInvestments) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
 	return r.deposits, nil

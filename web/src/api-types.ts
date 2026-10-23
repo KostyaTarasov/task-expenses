@@ -67,6 +67,7 @@ export type Holding = {
   bought_at: string
   pre_start: boolean
   comment: string
+  account_id: number | null
   created_at: string
   updated_at: string
 }
@@ -105,6 +106,7 @@ export type Deposit = {
   capitalization: boolean
   closed_at: string | null
   comment: string
+  account_id: number | null
   balance: number
   paid_interest: number
   accrued_interest: number
@@ -206,6 +208,7 @@ export type Debt = {
   user_id: number
   id: number
   settlement_request?: DebtSettlementRequest | null
+  money_account_id: number | null
   status: DebtStatus
   direction: DebtDirection
   counterparty: string

@@ -11,18 +11,18 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const holdingColumns = `id, user_id, asset_type, ticker, quantity, cost, cost_currency, bought_at, pre_start, comment, created_at, updated_at`
+const holdingColumns = `id, user_id, asset_type, ticker, quantity, cost, cost_currency, bought_at, pre_start, comment, account_id, created_at, updated_at`
 
 func scanHolding(row pgx.Row) (domain.Holding, error) {
 	var h domain.Holding
-	err := row.Scan(&h.ID, &h.UserID, &h.AssetType, &h.Ticker, &h.Quantity, &h.Cost, &h.CostCurrency, &h.BoughtAt, &h.PreStart, &h.Comment, &h.CreatedAt, &h.UpdatedAt)
+	err := row.Scan(&h.ID, &h.UserID, &h.AssetType, &h.Ticker, &h.Quantity, &h.Cost, &h.CostCurrency, &h.BoughtAt, &h.PreStart, &h.Comment, &h.AccountID, &h.CreatedAt, &h.UpdatedAt)
 	return h, err
 }
 
 func (p *Store) CreateHolding(ctx context.Context, in domain.CreateHolding) (domain.Holding, error) {
-	return scanHolding(p.pool.QueryRow(ctx, `INSERT INTO holdings (user_id,asset_type,ticker,quantity,cost,cost_currency,bought_at,comment,pre_start)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+holdingColumns,
-		in.UserID, in.AssetType, in.Ticker, in.Quantity, in.Cost, in.CostCurrency, in.BoughtAt, in.Comment, in.PreStart))
+	return scanHolding(p.pool.QueryRow(ctx, `INSERT INTO holdings (user_id,asset_type,ticker,quantity,cost,cost_currency,bought_at,comment,pre_start,account_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING `+holdingColumns,
+		in.UserID, in.AssetType, in.Ticker, in.Quantity, in.Cost, in.CostCurrency, in.BoughtAt, in.Comment, in.PreStart, accountRef(in.AccountID)))
 }
 
 func (p *Store) ListHoldings(ctx context.Context, userID *int64) ([]domain.Holding, error) {
@@ -67,6 +67,9 @@ func (p *Store) UpdateHolding(ctx context.Context, id int64, userID *int64, in d
 	}
 	if in.Comment != nil {
 		add("comment", *in.Comment)
+	}
+	if in.AccountID != nil {
+		add("account_id", accountRef(in.AccountID))
 	}
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id)
@@ -157,18 +160,18 @@ func (p *Store) UpsertPrices(ctx context.Context, prices []domain.AssetPrice) er
 	return err
 }
 
-const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, closed_at, comment, created_at, updated_at`
+const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, closed_at, comment, account_id, created_at, updated_at`
 
 func scanDeposit(row pgx.Row) (domain.Deposit, error) {
 	var d domain.Deposit
-	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.ClosedAt, &d.Comment, &d.CreatedAt, &d.UpdatedAt)
+	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.ClosedAt, &d.Comment, &d.AccountID, &d.CreatedAt, &d.UpdatedAt)
 	return d, err
 }
 
 func (p *Store) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return scanDeposit(p.pool.QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment,pre_start,currency)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE(NULLIF($11,''),'RUB')) RETURNING `+depositColumns,
-		in.UserID, in.Bank, in.Principal, in.RateBP, in.OpenedAt, in.TermMonths, in.Payout, in.Capitalization, in.Comment, in.PreStart, in.Currency))
+	return scanDeposit(p.pool.QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment,pre_start,currency,account_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE(NULLIF($11,''),'RUB'),$12) RETURNING `+depositColumns,
+		in.UserID, in.Bank, in.Principal, in.RateBP, in.OpenedAt, in.TermMonths, in.Payout, in.Capitalization, in.Comment, in.PreStart, in.Currency, accountRef(in.AccountID)))
 }
 
 func (p *Store) ListDeposits(ctx context.Context, userID *int64) ([]domain.Deposit, error) {
@@ -228,6 +231,9 @@ func (p *Store) UpdateDeposit(ctx context.Context, id int64, userID *int64, in d
 	}
 	if in.Currency != "" {
 		add("currency", in.Currency)
+	}
+	if in.AccountID != nil {
+		add("account_id", accountRef(in.AccountID))
 	}
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id)

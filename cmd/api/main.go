@@ -44,9 +44,9 @@ func main() {
 		}
 	}
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
-	debts := debt.New(repo, cfg.Location).WithRates(quoteClient)
-	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient).WithDebts(debts)
 	expenses := budget.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(repo)
+	debts := debt.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(expenses)
+	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient).WithDebts(debts).WithAccounts(expenses)
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs), cfg.TelegramBotUsername), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		logger.Info("API запущен", "addr", cfg.HTTPAddr)

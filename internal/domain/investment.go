@@ -178,6 +178,7 @@ type Holding struct {
 	BoughtAt     Date      `json:"bought_at"`
 	PreStart     bool      `json:"pre_start"`
 	Comment      string    `json:"comment"`
+	AccountID    *int64    `json:"account_id"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -196,14 +197,18 @@ type CreateHolding struct {
 	Profit         Money
 	DateUnknown    bool
 	PreStart       bool
+	// AccountID — счёт, с которого заплачено: nil — выбрать по валюте покупки, 0 — основной.
+	AccountID *int64
 }
 
+// UpdateHolding: AccountID 0 — перенести на основной счёт.
 type UpdateHolding struct {
 	Quantity     *Quantity
 	Cost         *Money
 	CostCurrency *Currency
 	BoughtAt     *time.Time
 	Comment      *string
+	AccountID    *int64
 }
 
 type Asset struct {
@@ -323,6 +328,7 @@ type Deposit struct {
 	PreStart       bool      `json:"pre_start"`
 	ClosedAt       *Date     `json:"closed_at,omitempty"`
 	Comment        string    `json:"comment"`
+	AccountID      *int64    `json:"account_id"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
@@ -342,8 +348,11 @@ type CreateDeposit struct {
 	OpenedUnknown  bool
 	Currency       string
 	MaturityAt     *time.Time
+	// AccountID — счёт, с которого открыт вклад и куда приходят проценты: nil — выбрать по валюте, 0 — основной.
+	AccountID *int64
 }
 
+// UpdateDeposit: AccountID 0 — перенести на основной счёт.
 type UpdateDeposit struct {
 	Bank           *string
 	Principal      *Money
@@ -355,6 +364,7 @@ type UpdateDeposit struct {
 	PreStart       *bool
 	Comment        *string
 	Currency       string
+	AccountID      *int64
 }
 
 func (o Opening) Owned(preStart bool, date time.Time) bool {

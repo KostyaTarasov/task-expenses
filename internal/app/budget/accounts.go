@@ -307,6 +307,16 @@ func (s *Service) operationAccount(ctx context.Context, userID int64, requested 
 	return found, nil
 }
 
+// PickAccount выбирает счёт для покупки, вклада или долга по тем же правилам, что и для трат: явно
+// указанный (0 — основной), иначе единственный активный счёт в валюте суммы, иначе основной. nil — основной.
+func (s *Service) PickAccount(ctx context.Context, userID int64, requested *int64, currency string) (*int64, error) {
+	account, err := s.operationAccount(ctx, userID, requested, currency)
+	if err != nil || account == nil {
+		return nil, err
+	}
+	return &account.ID, nil
+}
+
 // accountAmount — сумма операции в валюте счёта: названная пользователем, если валюты совпадают,
 // иначе рубли операции по курсу ЦБ на её дату.
 func (s *Service) accountAmount(ctx context.Context, account domain.Account, original domain.Money, currency string, rubles domain.Money, date time.Time) (domain.Money, error) {

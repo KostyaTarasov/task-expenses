@@ -114,7 +114,7 @@ export function Accounts({ users, today }: Props) {
                   </small>
                 )}
                 {account.id === 0 ? (
-                  <small>Всё, что не привязано к другим счетам: операции без счёта, вложения, проценты по вкладам</small>
+                  <small>Всё, что не привязано к другим счетам: траты, доходы, покупки, вклады и долги без другого счёта</small>
                 ) : (
                   <div className="card-actions">
                     <button
@@ -459,5 +459,24 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
         </div>
       </form>
     </div>
+  )
+}
+
+type AccountSelectProps = {
+  accounts: AccountBalance[]
+  userID: number
+  value: number | null
+  onChange: (accountID: number) => void
+}
+
+// AccountSelect — счёт, через который прошли деньги записи; -1 — у записи разные счета.
+export function AccountSelect({ accounts, userID, value, onChange }: AccountSelectProps) {
+  const own = accounts.filter(account => account.user_id === userID && (!account.archived || account.id === value))
+  if (own.length <= 1) return <>{own[0]?.name ?? 'Основной'}</>
+  return (
+    <select className="inline" value={value ?? -1} onChange={event => onChange(Number(event.target.value))}>
+      {value === -1 && <option value={-1} disabled>разные</option>}
+      {own.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+    </select>
   )
 }

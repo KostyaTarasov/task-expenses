@@ -49,6 +49,47 @@ type Service struct {
 	location *time.Location
 	rates    *budget.RateCache
 	notifier Notifier
+	accounts AccountPicker
+}
+
+// AccountPicker выбирает счёт, через который прошли деньги: явно указанный (0 — основной), иначе
+// единственный счёт в валюте суммы, иначе основной (nil).
+type AccountPicker interface {
+	PickAccount(ctx context.Context, userID int64, requested *int64, currency string) (*int64, error)
+}
+
+// WithAccounts включает привязку долгов к счетам.
+func (s *Service) WithAccounts(accounts AccountPicker) *Service {
+	s.accounts = accounts
+	return s
+}
+
+func (s *Service) pickAccount(ctx context.Context, userID int64, requested *int64, currency string) (*int64, error) {
+	if s.accounts == nil {
+		if requested != nil && *requested != 0 {
+			return nil, fmt.Errorf("%w: счета не подключены", domain.ErrValidation)
+		}
+		return nil, nil
+	}
+	return s.accounts.PickAccount(ctx, userID, requested, currency)
+}
+
+// moveAccount переносит долг на другой счёт стороны пользователя; 0 — на основной. Это касается только
+// его денег, поэтому разрешено и для подтверждённых, и для закрытых взаимозачётом долгов.
+func (s *Service) moveAccount(ctx context.Context, current domain.Debt, userID int64, requested int64) (domain.Debt, error) {
+	picked, err := s.pickAccount(ctx, userID, &requested, current.Currency)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	main := int64(0)
+	if picked == nil {
+		picked = &main
+	}
+	updated, err := s.repo.UpdateDebt(ctx, current.ID, userID, domain.UpdateDebt{AccountID: picked})
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	return s.view(ctx, updated, userID), nil
 }
 
 const (
@@ -182,6 +223,9 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 			s.notifySettlement(ctx, request.ViewedBy(otherID), otherID, domain.SettlementProposed)
 			return target, nil
 		}
+	}
+	if in.AccountID, err = s.pickAccount(ctx, in.UserID, in.AccountID, in.Currency); err != nil {
+		return domain.Debt{}, err
 	}
 	if !in.AllowDuplicate {
 		for _, d := range existing {
@@ -450,6 +494,12 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 	current, err := s.Get(ctx, id, userID)
 	if err != nil {
 		return domain.Debt{}, err
+	}
+	if in.AccountID != nil {
+		if in != (domain.UpdateDebt{AccountID: in.AccountID}) {
+			return domain.Debt{}, fmt.Errorf("%w: счёт долга меняется отдельно от остальных полей", domain.ErrValidation)
+		}
+		return s.moveAccount(ctx, current, userID, *in.AccountID)
 	}
 	if hasSettlementPayment(current.Payments) {
 		return domain.Debt{}, fmt.Errorf("%w: запись закрыта взаимозачётом и хранится как история", domain.ErrValidation)
@@ -865,9 +915,13 @@ func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (d
 		if d.Direction == domain.OwedToMe {
 			balance.OwedToMe += *d.RemainingRUB
 			balance.CashShift -= flowRUB
+			flow, flowRUB = -flow, -flowRUB
 		} else {
 			balance.IOwe += *d.RemainingRUB
 			balance.CashShift += flowRUB
+		}
+		if flow != 0 {
+			balance.Flows = append(balance.Flows, domain.DebtFlow{AccountID: d.MoneyAccountID, Amount: flow, Currency: d.Currency, RUB: flowRUB})
 		}
 	}
 	return balance, nil

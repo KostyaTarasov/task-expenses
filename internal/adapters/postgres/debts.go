@@ -12,7 +12,7 @@ import (
 )
 
 const debtSelect = `SELECT d.id, d.created_by, COALESCE(u.name, ''), COALESCE(pu.name, ''), COALESCE(iu.name, ''),
-	d.creditor_id, d.debtor_id, d.invitee_id, d.invite_expires_at,
+	d.creditor_id, d.debtor_id, d.creditor_account_id, d.debtor_account_id, d.invitee_id, d.invite_expires_at,
 	d.status, d.counterparty, d.partner_label, d.settlement_id, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at
 	FROM debts d LEFT JOIN users u ON u.telegram_id = d.created_by
 	LEFT JOIN users pu ON pu.telegram_id = CASE WHEN d.creditor_id = d.created_by THEN d.debtor_id ELSE d.creditor_id END
@@ -25,7 +25,7 @@ const debtPaymentColumns = `dp.id, dp.debt_id, dp.created_by, dp.amount, dp.conf
 func scanDebt(row pgx.Row) (domain.Debt, error) {
 	var d domain.Debt
 	var due *time.Time
-	if err := row.Scan(&d.ID, &d.CreatedBy, &d.CreatorName, &d.PartnerName, &d.InviteeName, &d.CreditorID, &d.DebtorID, &d.InviteeID, &d.InviteUntil,
+	if err := row.Scan(&d.ID, &d.CreatedBy, &d.CreatorName, &d.PartnerName, &d.InviteeName, &d.CreditorID, &d.DebtorID, &d.CreditorAccountID, &d.DebtorAccountID, &d.InviteeID, &d.InviteUntil,
 		&d.Status, &d.Counterparty, &d.PartnerLabel, &d.SettlementID, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt); err != nil {
 		return domain.Debt{}, err
 	}
@@ -43,9 +43,13 @@ func scanDebtPayment(row pgx.Row) (domain.DebtPayment, error) {
 
 func (p *Store) CreateDebt(ctx context.Context, in domain.CreateDebt) (domain.Debt, error) {
 	creditor, debtor := domain.DebtParties(in.UserID, in.Direction)
+	creditorAccount, debtorAccount := accountRef(in.AccountID), (*int64)(nil)
+	if in.Direction == domain.IOwe {
+		creditorAccount, debtorAccount = nil, accountRef(in.AccountID)
+	}
 	var id int64
-	err := p.pool.QueryRow(ctx, `INSERT INTO debts (created_by,creditor_id,debtor_id,counterparty,currency,amount,lent_at,due_at,comment)
-		VALUES ($1,$2,$3,$4,COALESCE(NULLIF($5,''),'RUB'),$6,$7,$8,$9) RETURNING id`, in.UserID, creditor, debtor, in.Counterparty, in.Currency, in.Amount, in.LentAt, in.DueAt, in.Comment).Scan(&id)
+	err := p.pool.QueryRow(ctx, `INSERT INTO debts (created_by,creditor_id,debtor_id,counterparty,currency,amount,lent_at,due_at,comment,creditor_account_id,debtor_account_id)
+		VALUES ($1,$2,$3,$4,COALESCE(NULLIF($5,''),'RUB'),$6,$7,$8,$9,$10,$11) RETURNING id`, in.UserID, creditor, debtor, in.Counterparty, in.Currency, in.Amount, in.LentAt, in.DueAt, in.Comment, creditorAccount, debtorAccount).Scan(&id)
 	if err != nil {
 		return domain.Debt{}, err
 	}
@@ -155,6 +159,14 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	}
 	if in.Comment != nil {
 		add("comment", *in.Comment)
+	}
+	if in.AccountID != nil {
+		// Счёт меняется только у стороны пользователя.
+		args = append(args, accountRef(in.AccountID), userID)
+		account, user := len(args)-1, len(args)
+		sets = append(sets,
+			fmt.Sprintf("creditor_account_id=CASE WHEN creditor_id=$%d THEN $%d::bigint ELSE creditor_account_id END", user, account),
+			fmt.Sprintf("debtor_account_id=CASE WHEN debtor_id=$%d THEN $%d::bigint ELSE debtor_account_id END", user, account))
 	}
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id, userID)

@@ -269,3 +269,73 @@ func (a *API) deleteTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// accountMove переносит покупку, вклад или долг на другой счёт: account_id 0 — основной. У долга счёт
+// свой у каждой стороны, поэтому для него указывается и user_id стороны.
+type accountMove struct {
+	UserID    int64  `json:"user_id"`
+	AccountID *int64 `json:"account_id"`
+}
+
+func (a *API) decodeMove(w http.ResponseWriter, r *http.Request) (int64, accountMove, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return 0, accountMove{}, err
+	}
+	var input accountMove
+	if err := decode(w, r, &input); err != nil {
+		return 0, accountMove{}, err
+	}
+	if input.AccountID == nil || *input.AccountID < 0 {
+		return 0, accountMove{}, fmt.Errorf("%w: укажите account_id, 0 — основной счёт", domain.ErrValidation)
+	}
+	if self := a.scope(r); self != nil {
+		input.UserID = *self
+	}
+	return id, input, nil
+}
+
+func (a *API) moveHolding(w http.ResponseWriter, r *http.Request) {
+	id, input, err := a.decodeMove(w, r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	holding, err := a.investments.UpdateHolding(r.Context(), id, a.scope(r), domain.UpdateHolding{AccountID: input.AccountID})
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, holding)
+}
+
+func (a *API) moveDeposit(w http.ResponseWriter, r *http.Request) {
+	id, input, err := a.decodeMove(w, r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if _, err := a.investments.UpdateDeposit(r.Context(), id, a.scope(r), domain.UpdateDeposit{AccountID: input.AccountID}); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) moveDebt(w http.ResponseWriter, r *http.Request) {
+	id, input, err := a.decodeMove(w, r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if input.UserID <= 0 {
+		a.error(w, fmt.Errorf("%w: укажите user_id стороны долга", domain.ErrValidation))
+		return
+	}
+	debt, err := a.debts.Update(r.Context(), id, input.UserID, domain.UpdateDebt{AccountID: input.AccountID})
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, DebtResponse{UserID: input.UserID, Debt: debt})
+}

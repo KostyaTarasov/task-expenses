@@ -167,6 +167,14 @@ func (s *Service) Accept(ctx context.Context, id, userID int64) (domain.Debt, er
 	if err != nil {
 		return domain.Debt{}, err
 	}
+	// Вторая сторона получает или отдаёт деньги через свой счёт в валюте долга, если он у неё один.
+	if account, err := s.pickAccount(ctx, userID, nil, accepted.Currency); err != nil {
+		return domain.Debt{}, err
+	} else if account != nil {
+		if accepted, err = s.repo.UpdateDebt(ctx, id, userID, domain.UpdateDebt{AccountID: account}); err != nil {
+			return domain.Debt{}, err
+		}
+	}
 	s.notify(ctx, accepted, userID, domain.DebtAccepted, nil)
 	return s.view(ctx, accepted, userID), nil
 }

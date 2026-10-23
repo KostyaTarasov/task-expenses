@@ -16,18 +16,21 @@ func (s *Service) NetWorth(ctx context.Context, userID *int64, summary domain.Su
 	if err != nil {
 		return domain.NetWorth{}, err
 	}
-	return s.netWorth(ctx, userID, summary, accounts, portfolio)
+	worth, _, err := s.netWorth(ctx, userID, summary, accounts, portfolio)
+	return worth, err
 }
 
-func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Summary, accounts []domain.AccountBalance, portfolio domain.Portfolio) (domain.NetWorth, error) {
+// netWorth возвращает капитал и дополнительные счета с учётом покупок, вкладов и долгов, прошедших через них.
+func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Summary, accounts []domain.AccountBalance, portfolio domain.Portfolio) (domain.NetWorth, []domain.AccountBalance, error) {
 	deposits, err := s.ListDeposits(ctx, userID)
 	if err != nil {
-		return domain.NetWorth{}, err
+		return domain.NetWorth{}, nil, err
 	}
 	openings, err := s.openings(ctx, userID)
 	if err != nil {
-		return domain.NetWorth{}, err
+		return domain.NetWorth{}, nil, err
 	}
+	flows := s.newAccountFlows(accounts)
 	worth := domain.NetWorth{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, Warning: portfolio.Warning}
 	for _, opening := range openings {
 		worth.OpeningCash += opening.Cash
@@ -49,6 +52,7 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 			}
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
 				worth.InvestedInAssets += *cost
+				flows.add(ctx, lot.AccountID, -lot.Cost, string(lot.CostCurrency), -*cost, lot.BoughtAt.Time)
 			}
 		}
 	}
@@ -63,6 +67,7 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 					principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.ClosedAt.Time)
 					if ok {
 						worth.DepositReturned += principal
+						flows.add(ctx, deposit.AccountID, deposit.Principal, deposit.Currency, principal, deposit.ClosedAt.Time)
 					} else {
 						worth.Warning = "Для части закрытых валютных вкладов нет курса на дату закрытия"
 					}
@@ -77,6 +82,7 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 			paidRUB, ok := s.rubles(ctx, interest, deposit.Currency, deposit.ClosedAt.Time)
 			if ok {
 				worth.DepositPaidOut += paidRUB
+				flows.add(ctx, deposit.AccountID, interest, deposit.Currency, paidRUB, deposit.ClosedAt.Time)
 			} else if interest != 0 {
 				worth.Warning = "Для части закрытых валютных вкладов нет курса на дату закрытия"
 			}
@@ -94,18 +100,23 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 			paid -= deposit.StateAt(minDate(opening.StartedAt.Time, today)).PaidInterest
 		} else if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt.Time); ok {
 			worth.InvestedInDeposits += principal
+			flows.add(ctx, deposit.AccountID, -deposit.Principal, deposit.Currency, -principal, deposit.OpenedAt.Time)
 		}
 		if paidRUB, ok := s.rubles(ctx, paid, deposit.Currency, today); ok {
 			worth.DepositPaidOut += paidRUB
+			flows.add(ctx, deposit.AccountID, paid, deposit.Currency, paidRUB, today)
 		}
 	}
 	if s.debts != nil {
 		for _, opening := range openings {
 			balance, err := s.debts.Balance(ctx, opening.UserID, opening.StartedAt.Time)
 			if err != nil {
-				return domain.NetWorth{}, err
+				return domain.NetWorth{}, nil, err
 			}
 			worth.DebtsCashShift += balance.CashShift
+			for _, flow := range balance.Flows {
+				flows.add(ctx, flow.AccountID, flow.Amount, flow.Currency, flow.RUB, today)
+			}
 			worth.DebtsOwedToMe += balance.OwedToMe
 			worth.DebtsIOwe += balance.IOwe
 			if balance.Warning != "" {
@@ -114,8 +125,13 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 		}
 	}
 	// Деньги на дополнительных счетах уже входят в свободные деньги по курсу на дни операций:
-	// стартовый остаток — если это новые деньги, остальное — через доходы, расходы и курсовую разницу
-	// переводов. Сверху добавляется только переоценка валютных счетов к сегодняшнему курсу.
+	// стартовый остаток — если это новые деньги, остальное — через доходы, расходы, курсовую разницу
+	// переводов, покупки, вклады и долги. Сверху добавляется только переоценка валютных счетов
+	// к сегодняшнему курсу.
+	accounts = flows.apply(ctx, accounts, today)
+	if flows.warning != "" {
+		worth.Warning = flows.warning
+	}
 	for _, account := range accounts {
 		if account.OpeningUntracked {
 			worth.OpeningCash += account.OpeningRUB
@@ -128,19 +144,19 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 	}
 	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositReturned + worth.DepositPaidOut + worth.DebtsCashShift + worth.Revaluation
 	worth.Total = worth.FreeCash + worth.AssetsValue + worth.DepositsValue + worth.DebtsOwedToMe - worth.DebtsIOwe
-	return worth, nil
+	return worth, accounts, nil
 }
 
 // Accounts дополняет счета пользователя основным рублёвым. Его остаток — свободные деньги без переоценки
 // минус остальные счета по курсу на дни операций: на нём оказывается всё, что не привязано к другим
-// счетам, — операции без счёта, вложения, выплаты по вкладам и стартовые накопления. Поэтому сумма
+// счетам, — операции без счёта, стартовые накопления, а также покупки, вклады и долги без счёта. Поэтому сумма
 // всех счетов всегда равна свободным деньгам из «Всего денег».
 func (s *Service) Accounts(ctx context.Context, userID int64, summary domain.Summary, extras domain.AccountList) (domain.AccountList, error) {
 	portfolio, err := s.portfolio(ctx, &userID, false)
 	if err != nil {
 		return domain.AccountList{}, err
 	}
-	worth, err := s.netWorth(ctx, &userID, summary, extras.Items, portfolio)
+	worth, accounts, err := s.netWorth(ctx, &userID, summary, extras.Items, portfolio)
 	if err != nil {
 		return domain.AccountList{}, err
 	}
@@ -151,13 +167,19 @@ func (s *Service) Accounts(ctx context.Context, userID int64, summary domain.Sum
 	main := domain.MainAccount(userID)
 	main.OpeningBalance, main.OpenedAt = openings[userID].Cash, openings[userID].StartedAt
 	balance := worth.FreeCash - worth.Revaluation
-	for _, account := range extras.Items {
+	for _, account := range accounts {
 		balance -= account.BookedRUB
 	}
+	warning := extras.Warning
+	for _, account := range accounts {
+		if account.ValueRUB == nil {
+			warning = "Для части валютных счетов нет курса ЦБ на сегодня, они учтены по курсу на дни операций"
+		}
+	}
 	list := domain.AccountList{
-		Items:    append([]domain.AccountBalance{{Account: main, Balance: balance, BookedRUB: balance, ValueRUB: &balance}}, extras.Items...),
+		Items:    append([]domain.AccountBalance{{Account: main, Balance: balance, BookedRUB: balance, ValueRUB: &balance}}, accounts...),
 		TotalRUB: worth.FreeCash,
-		Warning:  extras.Warning,
+		Warning:  warning,
 	}
 	return list, nil
 }

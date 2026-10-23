@@ -171,6 +171,14 @@ func scanTransfer(row pgx.Row) (domain.Transfer, error) {
 	return t, err
 }
 
+// accountRef — ссылка на счёт для записи: nil и 0 — основной счёт (NULL).
+func accountRef(id *int64) *int64 {
+	if id == nil || *id == 0 {
+		return nil
+	}
+	return id
+}
+
 // CreateTransfer записывает перевод и его курсовую разницу одной транзакцией.
 func (p *Store) CreateTransfer(ctx context.Context, in domain.NewTransfer) (domain.TransferResult, error) {
 	tx, err := p.pool.Begin(ctx)
@@ -178,12 +186,6 @@ func (p *Store) CreateTransfer(ctx context.Context, in domain.NewTransfer) (doma
 		return domain.TransferResult{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	accountRef := func(id int64) *int64 {
-		if id == 0 {
-			return nil
-		}
-		return &id
-	}
 	var rate *domain.Price
 	if in.Rate > 0 {
 		rate = &in.Rate
@@ -191,7 +193,7 @@ func (p *Store) CreateTransfer(ctx context.Context, in domain.NewTransfer) (doma
 	var id int64
 	if err := tx.QueryRow(ctx, `INSERT INTO transfers (user_id,from_account_id,to_account_id,amount,fee,received,rate,from_rub,to_rub,made_at,comment)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-		in.UserID, accountRef(in.FromAccountID), accountRef(in.ToAccountID), in.Amount, in.Fee, in.Received, rate, in.FromRUB, in.ToRUB, in.MadeAt, in.Comment).Scan(&id); err != nil {
+		in.UserID, accountRef(&in.FromAccountID), accountRef(&in.ToAccountID), in.Amount, in.Fee, in.Received, rate, in.FromRUB, in.ToRUB, in.MadeAt, in.Comment).Scan(&id); err != nil {
 		return domain.TransferResult{}, err
 	}
 	var result domain.TransferResult

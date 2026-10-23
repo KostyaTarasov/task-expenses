@@ -114,3 +114,65 @@ func TestAccountsAndTransfers(t *testing.T) {
 		t.Fatalf("delete empty account: %v", err)
 	}
 }
+
+func TestOperationAccountsForHoldingsDepositsAndDebts(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	lender, borrower := time.Now().UnixNano(), time.Now().UnixNano()+1
+	for _, id := range []int64{lender, borrower} {
+		if err := p.UpsertUser(ctx, id, "operations"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	usd, err := p.CreateAccount(ctx, domain.CreateAccount{UserID: lender, Name: "Доллары", Currency: "USD", OpenedAt: day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gel, err := p.CreateAccount(ctx, domain.CreateAccount{UserID: borrower, Name: "TBC", Currency: "GEL", OpenedAt: day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holding, err := p.CreateHolding(ctx, domain.CreateHolding{UserID: lender, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 100000000, Cost: 50000, CostCurrency: domain.USD, BoughtAt: day, AccountID: &usd.ID})
+	if err != nil || holding.AccountID == nil || *holding.AccountID != usd.ID {
+		t.Fatalf("holding = %+v, err = %v", holding, err)
+	}
+	main := int64(0)
+	if moved, err := p.UpdateHolding(ctx, holding.ID, &lender, domain.UpdateHolding{AccountID: &main}); err != nil || moved.AccountID != nil {
+		t.Fatalf("moved holding = %+v, err = %v", moved, err)
+	}
+	deposit, err := p.CreateDeposit(ctx, domain.CreateDeposit{UserID: lender, Principal: 30000, Currency: "USD", RateBP: 500, OpenedAt: day, Payout: domain.PayoutMonthly, AccountID: &usd.ID})
+	if err != nil || deposit.AccountID == nil || *deposit.AccountID != usd.ID {
+		t.Fatalf("deposit = %+v, err = %v", deposit, err)
+	}
+	if _, err := p.DeleteAccount(ctx, usd.ID, &lender); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("delete account with a deposit err = %v", err)
+	}
+
+	debt, err := p.CreateDebt(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 10000, Currency: "USD", LentAt: day, AccountID: &usd.ID})
+	if err != nil || debt.CreditorAccountID == nil || *debt.CreditorAccountID != usd.ID || debt.DebtorAccountID != nil {
+		t.Fatalf("debt = %+v, err = %v; want the creditor side on the dollar account", debt, err)
+	}
+	if _, err := p.SetDebtInvite(ctx, debt.ID, lender, domain.DebtInvite{InviteeID: &borrower, Hash: "accounts-" + time.Now().Format("150405.000000000"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.AcceptDebtInvite(ctx, debt.ID, borrower); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := p.UpdateDebt(ctx, debt.ID, borrower, domain.UpdateDebt{AccountID: &gel.ID})
+	if err != nil || updated.DebtorAccountID == nil || *updated.DebtorAccountID != gel.ID || updated.CreditorAccountID == nil || *updated.CreditorAccountID != usd.ID {
+		t.Fatalf("debt = %+v, err = %v; each side must keep its own account", updated, err)
+	}
+	cleared, err := p.UpdateDebt(ctx, debt.ID, lender, domain.UpdateDebt{AccountID: &main})
+	if err != nil || cleared.CreditorAccountID != nil || cleared.DebtorAccountID == nil {
+		t.Fatalf("debt = %+v, err = %v; only the lender's side moves to the main account", cleared, err)
+	}
+}

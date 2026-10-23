@@ -62,6 +62,8 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 		mux.HandleFunc("GET /api/openings", a.openings)
 		mux.HandleFunc("PUT /api/users/{id}/opening", a.setOpening)
 		mux.HandleFunc("DELETE /api/holdings/{id}", a.deleteHolding)
+		mux.HandleFunc("PATCH /api/holdings/{id}", a.moveHolding)
+		mux.HandleFunc("PATCH /api/deposits/{id}", a.moveDeposit)
 		mux.HandleFunc("GET /api/deposits", a.deposits)
 		mux.HandleFunc("POST /api/deposits/{id}/close", a.closeDeposit)
 		mux.HandleFunc("DELETE /api/deposits/{id}", a.closeDeposit)
@@ -75,6 +77,7 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 	}
 	if debts != nil {
 		mux.HandleFunc("GET /api/debts", a.listDebts)
+		mux.HandleFunc("PATCH /api/debts/{id}", a.moveDebt)
 	}
 	return a.middleware(mux)
 }

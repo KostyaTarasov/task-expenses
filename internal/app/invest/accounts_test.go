@@ -57,3 +57,92 @@ func TestAccountOpeningMovedFromMainKeepsCapital(t *testing.T) {
 		t.Fatalf("list = %+v, err = %v; want 170 000 ₽ left on the main account", list, err)
 	}
 }
+
+type usdRates struct{}
+
+func (usdRates) Rate(context.Context, string, time.Time) (domain.Price, error) {
+	return 9_000_000_000, nil
+}
+
+type fakeDebts struct{ balance domain.DebtBalance }
+
+func (f fakeDebts) Balance(context.Context, int64, time.Time) (domain.DebtBalance, error) {
+	return f.balance, nil
+}
+
+func TestPurchaseDepositAndDebtMoveMoneyOnTheirAccount(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	s.WithRates(usdRates{})
+	ctx := context.Background()
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 20000000, StartedAt: domain.Date{Time: start}}}
+	usd := int64(7)
+	// 500 $ на эфир и 300 $ на вклад ушли с долларового счёта, 100 $ в долг пришли на него.
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 25000000, Cost: 50000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}, AccountID: &usd}}
+	term := 12
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 30000, Currency: "USD", RateBP: 1000, OpenedAt: domain.Date{Time: time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)}, TermMonths: &term, Payout: domain.PayoutAtEnd, AccountID: &usd}}
+	s.WithDebts(fakeDebts{balance: domain.DebtBalance{IOwe: 900000, CashShift: 900000, Flows: []domain.DebtFlow{{AccountID: &usd, Amount: 10000, Currency: "USD", RUB: 900000}}}})
+	value := domain.Money(9000000)
+	extras := domain.AccountList{Items: []domain.AccountBalance{
+		{Account: domain.Account{ID: usd, UserID: 1, Name: "Доллары", Currency: "USD", OpeningBalance: 100000, OpeningRUB: 9000000}, Balance: 100000, BookedRUB: 9000000, ValueRUB: &value},
+	}}
+	user := int64(1)
+	worth, err := s.NetWorth(ctx, &user, domain.Summary{}, extras.Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 200 000 − 45 000 эфир − 27 000 вклад + 9 000 долг.
+	if worth.InvestedInAssets != 4500000 || worth.InvestedInDeposits != 2700000 || worth.FreeCash != 13700000 || worth.Revaluation != 0 {
+		t.Fatalf("worth = %+v", worth)
+	}
+	list, err := s.Accounts(ctx, user, domain.Summary{}, extras)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, dollars := list.Items[0], list.Items[1]
+	// 1 000 − 500 − 300 + 100 = 300 $; основной не тронут: 200 000 − 90 000, перенесённые на долларовый счёт.
+	if dollars.Balance != 30000 || dollars.BookedRUB != 2700000 || *dollars.ValueRUB != 2700000 || main.Balance != 11000000 {
+		t.Fatalf("main = %+v, dollars = %+v", main, dollars)
+	}
+	if list.TotalRUB != worth.FreeCash || main.Balance+*dollars.ValueRUB != worth.FreeCash {
+		t.Fatalf("accounts add up to %v, free cash %v", main.Balance+*dollars.ValueRUB, worth.FreeCash)
+	}
+}
+
+type pickFirst struct{ account int64 }
+
+func (p pickFirst) PickAccount(_ context.Context, _ int64, requested *int64, currency string) (*int64, error) {
+	if requested != nil {
+		if *requested == 0 {
+			return nil, nil
+		}
+		return requested, nil
+	}
+	if currency == "USD" {
+		return &p.account, nil
+	}
+	return nil, nil
+}
+
+func TestNewPurchaseAndDepositPickAccountByCurrency(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	s.WithAccounts(pickFirst{account: 7}).WithRates(usdRates{})
+	ctx := context.Background()
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
+	h, err := s.CreateHolding(ctx, domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Cost: 58000, CostCurrency: domain.USD})
+	if err != nil || h.AccountID == nil || *h.AccountID != 7 {
+		t.Fatalf("holding = %+v, err = %v; want the dollar account", h, err)
+	}
+	old, err := s.CreateHolding(ctx, domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 1000000, Cost: 100, CostCurrency: domain.USD, BoughtAt: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), AllowDuplicate: true})
+	if err != nil || old.AccountID != nil {
+		t.Fatalf("holding = %+v, err = %v; purchases before the start must not touch accounts", old, err)
+	}
+	rub, err := s.CreateHolding(ctx, domain.CreateHolding{UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Cost: 30000, CostCurrency: domain.RUB})
+	if err != nil || rub.AccountID != nil {
+		t.Fatalf("holding = %+v, err = %v; want the main account", rub, err)
+	}
+	deposit, err := s.CreateDeposit(ctx, domain.CreateDeposit{UserID: 1, Principal: 100000, Currency: "USD", RateBP: 500})
+	if err != nil || deposit.AccountID == nil || *deposit.AccountID != 7 {
+		t.Fatalf("deposit = %+v, err = %v; want the dollar account", deposit, err)
+	}
+}

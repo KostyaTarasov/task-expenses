@@ -93,6 +93,9 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 			return domain.Holding{}, fmt.Errorf("%w: не удалось вычислить количество, укажите его явно", domain.ErrValidation)
 		}
 	}
+	if in.AccountID, err = s.purchaseAccount(ctx, in); err != nil {
+		return domain.Holding{}, err
+	}
 	if !in.AllowDuplicate {
 		holdings, err := s.repo.ListHoldings(ctx, &in.UserID)
 		if err != nil {
@@ -108,11 +111,29 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 	return s.repo.CreateHolding(ctx, in)
 }
 
+// purchaseAccount — счёт, с которого заплачено. Покупки до начала учёта деньги со счетов не списывают,
+// поэтому для них счёт выбирается только явно.
+func (s *Service) purchaseAccount(ctx context.Context, in domain.CreateHolding) (*int64, error) {
+	if in.AccountID == nil {
+		if in.PreStart {
+			return nil, nil
+		}
+		openings, err := s.openings(ctx, &in.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if opening, ok := openings[in.UserID]; ok && opening.Owned(false, in.BoughtAt) {
+			return nil, nil
+		}
+	}
+	return s.pickAccount(ctx, in.UserID, in.AccountID, string(in.CostCurrency))
+}
+
 func (s *Service) UpdateHolding(ctx context.Context, id int64, userID *int64, in domain.UpdateHolding) (domain.Holding, error) {
 	if id <= 0 {
 		return domain.Holding{}, fmt.Errorf("%w: некорректный ID актива", domain.ErrValidation)
 	}
-	if in.Quantity == nil && in.Cost == nil && in.CostCurrency == nil && in.BoughtAt == nil && in.Comment == nil {
+	if in.Quantity == nil && in.Cost == nil && in.CostCurrency == nil && in.BoughtAt == nil && in.Comment == nil && in.AccountID == nil {
 		return domain.Holding{}, fmt.Errorf("%w: нужно указать хотя бы одно поле для изменения", domain.ErrValidation)
 	}
 	if in.CostCurrency != nil {
@@ -143,6 +164,24 @@ func (s *Service) UpdateHolding(ctx context.Context, id int64, userID *int64, in
 		}
 		date := budget.DateOnly(*in.BoughtAt, s.location)
 		in.BoughtAt = &date
+	}
+	if in.AccountID != nil {
+		holdings, err := s.repo.ListHoldings(ctx, userID)
+		if err != nil {
+			return domain.Holding{}, err
+		}
+		owner := int64(0)
+		for _, holding := range holdings {
+			if holding.ID == id {
+				owner = holding.UserID
+			}
+		}
+		if owner == 0 {
+			return domain.Holding{}, domain.ErrHoldingNotFound
+		}
+		if in.AccountID, err = s.movedAccount(ctx, owner, in.AccountID); err != nil {
+			return domain.Holding{}, err
+		}
 	}
 	return s.repo.UpdateHolding(ctx, id, userID, in)
 }

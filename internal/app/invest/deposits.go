@@ -66,6 +66,9 @@ func (s *Service) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (d
 		return domain.DepositView{}, err
 	}
 	in.Currency = currency
+	if in.AccountID, err = s.pickAccount(ctx, in.UserID, in.AccountID, in.Currency); err != nil {
+		return domain.DepositView{}, err
+	}
 	if !in.AllowDuplicate {
 		existing, err := s.repo.ListDeposits(ctx, &in.UserID)
 		if err != nil {
@@ -138,6 +141,24 @@ func (s *Service) UpdateDeposit(ctx context.Context, id int64, userID *int64, in
 			return domain.DepositView{}, err
 		}
 		in.Currency = currency
+	}
+	if in.AccountID != nil {
+		deposits, err := s.repo.ListDeposits(ctx, userID)
+		if err != nil {
+			return domain.DepositView{}, err
+		}
+		owner := int64(0)
+		for _, deposit := range deposits {
+			if deposit.ID == id {
+				owner = deposit.UserID
+			}
+		}
+		if owner == 0 {
+			return domain.DepositView{}, domain.ErrDepositNotFound
+		}
+		if in.AccountID, err = s.movedAccount(ctx, owner, in.AccountID); err != nil {
+			return domain.DepositView{}, err
+		}
 	}
 	deposit, err := s.repo.UpdateDeposit(ctx, id, userID, in)
 	if err != nil {
