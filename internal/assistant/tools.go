@@ -61,12 +61,16 @@ func debtTools() []tool {
 	return []tool{addDebtTool, listDebtsTool, repayDebtTool, updateDebtTool, deleteDebtTool, deleteDebtPaymentTool}
 }
 
+func creditTools() []tool {
+	return []tool{addCreditTool, listCreditsTool, updateCreditTool}
+}
+
 func accountTools() []tool {
 	return []tool{listAccountsTool, addAccountTool, updateAccountTool, addTransferTool, deleteTransferTool}
 }
 
 // topics — какие группы инструментов, кроме бюджета, нужны для сообщения.
-type topics struct{ investing, debts, accounts bool }
+type topics struct{ investing, debts, credits, accounts bool }
 
 func (a *Agent) toolset(t topics) []tool {
 	set := budgetTools()
@@ -75,6 +79,9 @@ func (a *Agent) toolset(t topics) []tool {
 	}
 	if t.debts && a.debts != nil {
 		set = append(set, debtTools()...)
+	}
+	if t.credits && a.credits != nil {
+		set = append(set, creditTools()...)
 	}
 	if t.accounts {
 		set = append(set, accountTools()...)
@@ -92,7 +99,7 @@ func (a *Agent) tools(t topics) []llm.Tool {
 }
 
 func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) string {
-	for _, t := range a.toolset(topics{investing: true, debts: true, accounts: true}) {
+	for _, t := range a.toolset(topics{investing: true, debts: true, credits: true, accounts: true}) {
 		if t.spec.Function.Name == call.Function.Name {
 			return t.run(a, ctx, userID, call.Function.Arguments)
 		}

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -37,6 +38,11 @@ func (h *Handler) WithMenu(investments *invest.Service) *Handler {
 
 func (h *Handler) WithDebts(debts *debt.Service) *Handler {
 	h.debts = debts
+	return h
+}
+
+func (h *Handler) WithCredits(credits *credit.Service) *Handler {
+	h.credits = credits
 	return h
 }
 

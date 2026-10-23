@@ -1,0 +1,174 @@
+package credit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+const (
+	maxName       = 80
+	reminderBatch = 25
+	maxAttempts   = 3
+	reminderHour  = 10
+)
+
+type Repository interface {
+	CreateCredit(context.Context, domain.CreateCredit) (domain.Credit, error)
+	ListCredits(context.Context, int64, bool) ([]domain.Credit, error)
+	UpdateCredit(context.Context, int64, int64, domain.UpdateCredit) (domain.Credit, error)
+	EnsureDueCreditPayments(context.Context, time.Time, time.Time) error
+	ClaimDueCreditPayments(context.Context, time.Time, time.Time, int) ([]domain.CreditPayment, error)
+	MarkCreditPaymentSent(context.Context, int64, int64) error
+	RetryCreditPaymentReminder(context.Context, int64, int64, time.Time, bool) error
+	ConfirmCreditPayment(context.Context, int64, int64) (domain.CreditPayment, domain.Expense, error)
+}
+
+type Notifier interface {
+	NotifyCreditReminders(context.Context, int64, []domain.CreditPayment) error
+}
+
+type Service struct {
+	repo     Repository
+	notifier Notifier
+	now      func() time.Time
+	location *time.Location
+}
+
+func New(repo Repository, location *time.Location) *Service {
+	if location == nil {
+		location = time.UTC
+	}
+	return &Service{repo: repo, location: location, now: time.Now}
+}
+
+func (s *Service) WithNotifier(notifier Notifier) *Service {
+	s.notifier = notifier
+	return s
+}
+
+func (s *Service) Create(ctx context.Context, in domain.CreateCredit) (domain.Credit, error) {
+	if in.UserID <= 0 {
+		return domain.Credit{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	in.Name = strings.Join(strings.Fields(in.Name), " ")
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > maxName {
+		return domain.Credit{}, fmt.Errorf("%w: название кредита должно содержать от 1 до %d символов", domain.ErrValidation, maxName)
+	}
+	if !in.Amount.Valid() {
+		return domain.Credit{}, fmt.Errorf("%w: сумма платежа должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.DueDay < 1 || in.DueDay > 31 {
+		return domain.Credit{}, fmt.Errorf("%w: день платежа должен быть от 1 до 31", domain.ErrValidation)
+	}
+	return s.repo.CreateCredit(ctx, in)
+}
+
+func (s *Service) List(ctx context.Context, userID int64, includeInactive bool) ([]domain.Credit, error) {
+	if userID <= 0 {
+		return nil, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	return s.repo.ListCredits(ctx, userID, includeInactive)
+}
+
+func (s *Service) Update(ctx context.Context, id, userID int64, in domain.UpdateCredit) (domain.Credit, error) {
+	if id <= 0 || userID <= 0 {
+		return domain.Credit{}, fmt.Errorf("%w: некорректный ID кредита или пользователя", domain.ErrValidation)
+	}
+	if in.Name != nil {
+		name := strings.Join(strings.Fields(*in.Name), " ")
+		if name == "" || utf8.RuneCountInString(name) > maxName {
+			return domain.Credit{}, fmt.Errorf("%w: название кредита должно содержать от 1 до %d символов", domain.ErrValidation, maxName)
+		}
+		in.Name = &name
+	}
+	if in.Amount != nil && !in.Amount.Valid() {
+		return domain.Credit{}, fmt.Errorf("%w: сумма платежа должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.DueDay != nil && (*in.DueDay < 1 || *in.DueDay > 31) {
+		return domain.Credit{}, fmt.Errorf("%w: день платежа должен быть от 1 до 31", domain.ErrValidation)
+	}
+	if in.Name == nil && in.Amount == nil && in.DueDay == nil && in.Active == nil {
+		return domain.Credit{}, fmt.Errorf("%w: укажите изменение кредита", domain.ErrValidation)
+	}
+	return s.repo.UpdateCredit(ctx, id, userID, in)
+}
+
+func (s *Service) SendReminders(ctx context.Context) (int, error) {
+	if s.notifier == nil {
+		return 0, nil
+	}
+	now := s.now().In(s.location)
+	if now.Hour() < reminderHour {
+		return 0, nil
+	}
+	today := dateOnly(now, s.location)
+	if err := s.repo.EnsureDueCreditPayments(ctx, today, now); err != nil {
+		return 0, err
+	}
+	payments, err := s.repo.ClaimDueCreditPayments(ctx, today, now, reminderBatch)
+	if err != nil {
+		return 0, err
+	}
+	sent := 0
+	var failed error
+	digests := make(map[int64][]domain.CreditPayment)
+	for _, payment := range payments {
+		digests[payment.UserID] = append(digests[payment.UserID], payment)
+	}
+	recipients := make([]int64, 0, len(digests))
+	for userID := range digests {
+		recipients = append(recipients, userID)
+	}
+	sort.Slice(recipients, func(i, j int) bool { return recipients[i] < recipients[j] })
+	for _, userID := range recipients {
+		group := digests[userID]
+		if err := s.notifier.NotifyCreditReminders(ctx, userID, group); err != nil {
+			failed = errors.Join(failed, err)
+			for _, payment := range group {
+				retryAt := now.Add(reminderRetry(payment.Attempts))
+				permanent := payment.Attempts >= maxAttempts || errors.Is(err, domain.ErrUnreachable)
+				if markErr := s.repo.RetryCreditPaymentReminder(ctx, payment.ID, userID, retryAt, permanent); markErr != nil {
+					return sent, markErr
+				}
+			}
+			continue
+		}
+		for _, payment := range group {
+			if markErr := s.repo.MarkCreditPaymentSent(ctx, payment.ID, userID); markErr != nil {
+				return sent, markErr
+			}
+			sent++
+		}
+	}
+	return sent, failed
+}
+
+func reminderRetry(attempt int) time.Duration {
+	switch attempt {
+	case 1:
+		return 10 * time.Minute
+	case 2:
+		return 30 * time.Minute
+	default:
+		return time.Hour
+	}
+}
+
+func (s *Service) ConfirmPayment(ctx context.Context, id, userID int64) (domain.CreditPayment, domain.Expense, error) {
+	if id <= 0 || userID <= 0 {
+		return domain.CreditPayment{}, domain.Expense{}, fmt.Errorf("%w: некорректный ID платежа или пользователя", domain.ErrValidation)
+	}
+	return s.repo.ConfirmCreditPayment(ctx, id, userID)
+}
+
+func dateOnly(value time.Time, location *time.Location) time.Time {
+	local := value.In(location)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+}

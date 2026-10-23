@@ -33,6 +33,7 @@ const (
 	cbDebtDrop          = "debt_drop"
 	cbDebtKeep          = "debt_keep"
 	cbDebtSend          = "debt_send"
+	cbCreditPaid        = "credit_paid"
 	maxScreenRunes      = 4000
 )
 
@@ -283,19 +284,36 @@ func parseSendCallback(data string) (int64, int64, bool) {
 func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {
 	action, id, fromList := parseCallback(q.Data)
 	debtID, partnerID, quick := parseSendCallback(q.Data)
-	if h.debts == nil || action == "" && !quick {
+	creditAction := action == cbCreditPaid
+	if (!creditAction && h.debts == nil) || action == "" && (!quick || h.debts == nil) || creditAction && h.credits == nil {
 		h.answer(ctx, b, q.ID, "", false)
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	userID := q.From.ID
+	message := q.Message.Message
 	if err := h.service.UpsertUser(requestCtx, userID, fullName(q.From.FirstName, q.From.LastName)); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
 		h.answer(ctx, b, q.ID, textUnavailable, true)
 		return
 	}
-	message := q.Message.Message
+	if creditAction {
+		payment, expense, err := h.credits.ConfirmPayment(requestCtx, id, userID)
+		if err != nil {
+			h.answer(ctx, b, q.ID, h.creditUserError(err), true)
+			if message != nil {
+				h.dropButtons(requestCtx, b, message)
+			}
+			return
+		}
+		h.answer(ctx, b, q.ID, "Расход записан", false)
+		if message != nil {
+			h.editCard(requestCtx, b, message, fmt.Sprintf("✅ Платёж по кредиту «%s» отмечен.\nРасход %s записан за %s.",
+				html.EscapeString(payment.CreditName), rubles(expense.Amount), expense.SpentAt.Format("02.01.2006")))
+		}
+		return
+	}
 	if quick {
 		h.quickSend(requestCtx, b, q, message, debtID, partnerID)
 		return
@@ -471,6 +489,17 @@ func (h *Handler) userError(err error, userID int64) string {
 	return textUnavailable
 }
 
+func (h *Handler) creditUserError(err error) string {
+	if errors.Is(err, domain.ErrCreditPaymentNotFound) {
+		return "Этот платёж уже обработан или недоступен."
+	}
+	if errors.Is(err, domain.ErrValidation) {
+		return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
+	}
+	h.logger.Error("не удалось записать платёж по кредиту", "error", err)
+	return textUnavailable
+}
+
 func parseCallback(data string) (string, int64, bool) {
 	parts := strings.Split(data, ":")
 	if len(parts) < 2 || len(parts) > 3 {
@@ -478,7 +507,7 @@ func parseCallback(data string) (string, int64, bool) {
 	}
 	switch parts[0] {
 	case cbDebtLink, cbDebtAccept, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtDrop, cbDebtKeep,
-		cbSettlementPropose, cbSettlementAccept, cbSettlementReject:
+		cbSettlementPropose, cbSettlementAccept, cbSettlementReject, cbCreditPaid:
 	default:
 		return "", 0, false
 	}
@@ -886,6 +915,30 @@ func (n *Notifier) NotifyReminders(ctx context.Context, recipientID int64, remin
 			}
 			return deliveryError(err)
 		}
+	}
+	return nil
+}
+
+func (n *Notifier) NotifyCreditReminders(ctx context.Context, recipientID int64, payments []domain.CreditPayment) error {
+	if len(payments) == 0 {
+		return nil
+	}
+	lines := []string{"💳 Платежи по кредитам на сегодня:"}
+	rows := make([][]models.InlineKeyboardButton, 0, len(payments))
+	for _, payment := range payments {
+		lines = append(lines, fmt.Sprintf("• <b>%s</b> — %s, до %s.",
+			html.EscapeString(payment.CreditName), rubles(payment.Amount), payment.DueAt.Format("02.01.2006")))
+		rows = append(rows, []models.InlineKeyboardButton{{
+			Text:         "✅ Оплатил — " + payment.DueAt.Format("02.01"),
+			CallbackData: callback(cbCreditPaid, payment.ID, false),
+		}})
+	}
+	markup := models.InlineKeyboardMarkup{InlineKeyboard: rows}
+	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID: recipientID, Text: strings.Join(lines, "\n"), ParseMode: models.ParseModeHTML, ReplyMarkup: markup,
+	}); err != nil {
+		n.logger.Warn("не удалось отправить напоминание о кредите", "error", err, "user_id", recipientID, "payments", len(payments))
+		return deliveryError(err)
 	}
 	return nil
 }

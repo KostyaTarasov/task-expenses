@@ -13,6 +13,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/quotes"
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
@@ -47,15 +48,18 @@ func main() {
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient).WithAccounts(expenses)
 	debts := debt.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(expenses)
+	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
-	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithLogger(logger)
-	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts)
+	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger)
+	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)
 	}
-	debts.WithNotifier(telegramadapter.NewNotifier(b, logger))
+	notifier := telegramadapter.NewNotifier(b, logger)
+	debts.WithNotifier(notifier)
+	credits.WithNotifier(notifier)
 	if me, err := b.GetMe(ctx); err != nil {
 		logger.Warn("не удалось узнать имя бота, ссылки-приглашения для долгов недоступны", "error", err)
 	} else {
@@ -79,8 +83,27 @@ func main() {
 		}
 	}
 	go remindDebts(ctx, debts, logger)
+	go remindCredits(ctx, credits, logger)
 	logger.Info("Бот запущен")
 	b.Start(ctx)
+}
+
+func remindCredits(ctx context.Context, credits *credit.Service, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		sent, err := credits.SendReminders(ctx)
+		if err != nil {
+			logger.Error("не удалось отправить напоминания о кредитах", "error", err)
+		} else if sent > 0 {
+			logger.Info("отправлены напоминания о кредитах", "payments", sent)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func remindDebts(ctx context.Context, debts *debt.Service, logger *slog.Logger) {

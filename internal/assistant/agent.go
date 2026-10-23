@@ -10,6 +10,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 )
@@ -32,6 +33,7 @@ type Agent struct {
 	expenses    *budget.Service
 	investments *invest.Service
 	debts       *debt.Service
+	credits     *credit.Service
 	location    *time.Location
 	now         func() time.Time
 	mu          sync.Mutex
@@ -57,6 +59,11 @@ func (a *Agent) WithInvestments(investments *invest.Service) *Agent {
 
 func (a *Agent) WithDebts(debts *debt.Service) *Agent {
 	a.debts = debts
+	return a
+}
+
+func (a *Agent) WithCredits(credits *credit.Service) *Agent {
+	a.credits = credits
 	return a
 }
 
@@ -89,6 +96,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	topic := topics{
 		investing: a.investments != nil && aboutInvestments(text, old.messages),
 		debts:     a.debts != nil && aboutDebts(text, old.messages),
+		credits:   a.credits != nil && aboutCredits(text, old.messages),
 		accounts:  aboutAccounts(text, old.messages),
 	}
 	prompt, err := systemPrompt(now, a.location)
@@ -100,6 +108,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	}
 	if topic.debts {
 		prompt += "\n" + debtsPrompt
+	}
+	if topic.credits {
+		prompt += "\n" + creditsPrompt
 	}
 	if topic.accounts {
 		prompt += "\n" + accountsPrompt

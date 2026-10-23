@@ -23,33 +23,35 @@ var (
 type Category string
 
 const (
-	Food          Category = "продукты"
-	Transport     Category = "транспорт"
-	FastFood      Category = "фастфуд и перекусы"
-	Cafes         Category = "кафе и рестораны"
-	Health        Category = "здоровье и аптека"
-	Personal      Category = "личное"
-	Entertainment Category = "развлечения"
-	Cigarettes    Category = "сигареты"
-	Beauty        Category = "красота и уход"
-	Telecom       Category = "связь и интернет"
-	Gifts         Category = "подарки"
-	Clothes       Category = "одежда и обувь"
-	Other         Category = "прочее и непредвиденное"
-	Housing       Category = "жильё и ЖКХ"
-	Shopping      Category = "покупки и хотелки"
-	Taxes         Category = "налоги"
-	Electronics   Category = "техника"
-	Travel        Category = "путешествия"
-	Car           Category = "автомобиль"
-	BusinessGoods Category = "бизнес: закупка"
-	BusinessAds   Category = "бизнес: реклама и услуги"
-	TransferFees  Category = "комиссии переводов"
+	Food           Category = "продукты"
+	Transport      Category = "транспорт"
+	FastFood       Category = "фастфуд и перекусы"
+	Cafes          Category = "кафе и рестораны"
+	Health         Category = "здоровье и аптека"
+	Personal       Category = "личное"
+	Entertainment  Category = "развлечения"
+	Cigarettes     Category = "сигареты"
+	Beauty         Category = "красота и уход"
+	Telecom        Category = "связь и интернет"
+	Gifts          Category = "подарки"
+	Clothes        Category = "одежда и обувь"
+	Other          Category = "прочее и непредвиденное"
+	Housing        Category = "жильё и ЖКХ"
+	Shopping       Category = "покупки и хотелки"
+	Taxes          Category = "налоги"
+	Electronics    Category = "техника"
+	Travel         Category = "путешествия"
+	Car            Category = "автомобиль"
+	BusinessGoods  Category = "бизнес: закупка"
+	BusinessAds    Category = "бизнес: реклама и услуги"
+	TransferFees   Category = "комиссии переводов"
+	CreditCategory Category = "кредиты"
 )
 
 var Categories = []Category{
 	Food, Transport, FastFood, Cafes, Health, Personal, Entertainment, Cigarettes, Beauty, Telecom, Gifts, Clothes,
 	Other, Housing, Shopping, Taxes, Electronics, Travel, Car, BusinessGoods, BusinessAds, TransferFees,
+	CreditCategory,
 }
 
 func (c Category) Business() bool { return c == BusinessGoods || c == BusinessAds }

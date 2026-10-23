@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -98,6 +100,27 @@ func TestToolCycleCreatesExpense(t *testing.T) {
 	got, err := a.Handle(context.Background(), 7, "кофе 350")
 	if err != nil || got != "Записал кофе." || len(repo.entries) != 1 {
 		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
+	}
+}
+
+func TestToolCycleCreatesMonthlyCreditSchedule(t *testing.T) {
+	store := memory.New()
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_credit", Arguments: `{"name":"Ипотека","amount":50000,"due_day":15}`}}}},
+		{Role: "assistant", Content: "Добавил напоминание по ипотеке."},
+	}}
+	a := New(fake, budget.New(store, time.UTC), time.UTC).WithCredits(credit.New(store, time.UTC))
+	got, err := a.Handle(context.Background(), 7, "ипотека 50 000 рублей до 15 числа")
+	if err != nil || got != "Добавил напоминание по ипотеке." {
+		t.Fatalf("got=%q err=%v", got, err)
+	}
+	list, err := store.ListCredits(context.Background(), 7, false)
+	if err != nil || len(list) != 1 || list[0].Name != "Ипотека" || list[0].Amount != 5000000 || list[0].DueDay != 15 {
+		t.Fatalf("credits=%+v err=%v", list, err)
+	}
+	foreign, err := store.ListCredits(context.Background(), 8, true)
+	if err != nil || len(foreign) != 0 {
+		t.Fatalf("another user's credits=%+v err=%v", foreign, err)
 	}
 }
 

@@ -1,0 +1,143 @@
+package credit
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type recordingNotifier struct {
+	payments []domain.CreditPayment
+	fail     error
+	batches  int
+}
+
+func (n *recordingNotifier) NotifyCreditReminders(_ context.Context, _ int64, payments []domain.CreditPayment) error {
+	n.batches++
+	if n.fail != nil {
+		return n.fail
+	}
+	n.payments = append(n.payments, payments...)
+	return nil
+}
+
+func TestSameDayPaymentsAreGroupedPerUser(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &recordingNotifier{}
+	s := New(repo, time.UTC).WithNotifier(notifier)
+	s.now = func() time.Time { return time.Date(2027, 2, 28, 10, 0, 0, 0, time.UTC) }
+	for _, userID := range []int64{7, 7, 8} {
+		if _, err := s.Create(ctx, domain.CreateCredit{UserID: userID, Name: "Кредит", Amount: 10000, DueDay: 31}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 3 || notifier.batches != 2 {
+		t.Fatalf("sent=%d batches=%d err=%v", sent, notifier.batches, err)
+	}
+}
+
+func TestPaymentReminderAndConfirmationAreIdempotent(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &recordingNotifier{}
+	s := New(repo, time.UTC).WithNotifier(notifier)
+	now := time.Date(2027, time.February, 28, 9, 59, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	credit, err := s.Create(ctx, domain.CreateCredit{UserID: 7, Name: "Ипотека", Amount: 3500000, DueDay: 31})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 0 || len(notifier.payments) != 0 {
+		t.Fatalf("early reminder sent=%d payments=%d err=%v", sent, len(notifier.payments), err)
+	}
+	now = now.Add(time.Minute)
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 1 || len(notifier.payments) != 1 {
+		t.Fatalf("first reminder sent=%d payments=%d err=%v", sent, len(notifier.payments), err)
+	}
+	if got := notifier.payments[0].DueAt.Format(domain.DateLayout); got != "2027-02-28" {
+		t.Fatalf("due date = %s; want month end", got)
+	}
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 0 || len(notifier.payments) != 1 {
+		t.Fatalf("duplicate reminder sent=%d payments=%d err=%v", sent, len(notifier.payments), err)
+	}
+	if _, err := s.Update(ctx, credit.ID, 7, domain.UpdateCredit{Amount: moneyPtr(4000000)}); err != nil {
+		t.Fatal(err)
+	}
+	paymentID := notifier.payments[0].ID
+	if _, _, err := s.ConfirmPayment(ctx, paymentID, 8); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
+		t.Fatalf("other user confirmed payment: %v", err)
+	}
+	first, expense, err := s.ConfirmPayment(ctx, paymentID, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, duplicateExpense, err := s.ConfirmPayment(ctx, paymentID, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Status != domain.CreditPaymentPaid || second.ExpenseID == nil || *second.ExpenseID != expense.ID || duplicateExpense.ID != expense.ID {
+		t.Fatalf("confirmation not idempotent: first=%+v second=%+v expenses=%+v/%+v", first, second, expense, duplicateExpense)
+	}
+	if expense.UserID != 7 || expense.Amount != credit.Amount || expense.Category != domain.CreditCategory ||
+		expense.SpentAt.Format(domain.DateLayout) != "2027-02-28" || expense.Comment != "Платёж по кредиту: Ипотека" {
+		t.Fatalf("expense = %+v", expense)
+	}
+	list, err := repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &credit.UserID})
+	if err != nil || list.TotalCount != 1 {
+		t.Fatalf("expenses = %+v err=%v", list, err)
+	}
+}
+
+func TestReminderRetriesAreBoundedAndDelayed(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &recordingNotifier{fail: errors.New("Telegram is unavailable")}
+	s := New(repo, time.UTC).WithNotifier(notifier)
+	now := time.Date(2026, time.April, 30, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	if _, err := s.Create(ctx, domain.CreateCredit{UserID: 9, Name: "Автокредит", Amount: 1200000, DueDay: 31}); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if attempt > 1 {
+			now = now.Add(reminderRetry(attempt - 1))
+		}
+		if sent, err := s.SendReminders(ctx); sent != 0 || err == nil {
+			t.Fatalf("attempt %d: sent=%d err=%v", attempt, sent, err)
+		}
+	}
+	now = now.Add(time.Hour)
+	if sent, err := s.SendReminders(ctx); sent != 0 || err != nil {
+		t.Fatalf("attempts exceeded limit: sent=%d err=%v", sent, err)
+	}
+}
+
+func TestCreditValidationAndIsolation(t *testing.T) {
+	ctx := context.Background()
+	s := New(memory.New(), time.UTC)
+	for _, in := range []domain.CreateCredit{
+		{UserID: 1, Name: " ", Amount: 100, DueDay: 1},
+		{UserID: 1, Name: "Loan", Amount: 0, DueDay: 1},
+		{UserID: 1, Name: "Loan", Amount: 100, DueDay: 32},
+	} {
+		if _, err := s.Create(ctx, in); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("invalid credit %+v: %v", in, err)
+		}
+	}
+	credit, err := s.Create(ctx, domain.CreateCredit{UserID: 1, Name: "  Авто   кредит ", Amount: 100, DueDay: 12})
+	if err != nil || credit.Name != "Авто кредит" {
+		t.Fatalf("credit=%+v err=%v", credit, err)
+	}
+	if _, err := s.Update(ctx, credit.ID, 2, domain.UpdateCredit{Active: boolPtr(false)}); !errors.Is(err, domain.ErrCreditNotFound) {
+		t.Fatalf("other user updated credit: %v", err)
+	}
+}
+
+func boolPtr(value bool) *bool { return &value }
+
+func moneyPtr(value domain.Money) *domain.Money { return &value }

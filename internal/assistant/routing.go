@@ -34,6 +34,10 @@ func aboutDebts(text string, history []llm.Message) bool {
 	return about(text, history, mentionsDebts, debtTools())
 }
 
+func aboutCredits(text string, history []llm.Message) bool {
+	return about(text, history, mentionsCredits, creditTools())
+}
+
 func about(text string, history []llm.Message, mentions func(string) bool, tools []tool) bool {
 	if mentions(text) {
 		return true
@@ -56,6 +60,17 @@ func about(text string, history []llm.Message, mentions func(string) bool, tools
 }
 
 var debtStems = []string{"долг", "долж", "взаймы", "в займы", "займ", "заём", "заем", "одолж", "занял", "заняла", "заняли", "занять", "верну", "вернёт", "вернет", "возвра"}
+var creditStems = []string{"кредит", "ипотек", "рассроч"}
+
+func mentionsCredits(text string) bool {
+	lower := strings.ToLower(text)
+	for _, stem := range creditStems {
+		if strings.Contains(lower, stem) {
+			return true
+		}
+	}
+	return false
+}
 
 func mentionsDebts(text string) bool {
 	lower := strings.ToLower(text)

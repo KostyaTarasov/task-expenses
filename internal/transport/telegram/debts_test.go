@@ -17,6 +17,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -180,6 +181,9 @@ func TestParseCallbackAndInviteToken(t *testing.T) {
 	if action, id, list := parseCallback("debt_accept:12:list"); action != cbDebtAccept || id != 12 || !list {
 		t.Fatalf("parsed = %q %d %v", action, id, list)
 	}
+	if action, id, list := parseCallback("credit_paid:42"); action != cbCreditPaid || id != 42 || list {
+		t.Fatalf("credit callback parsed = %q %d %v", action, id, list)
+	}
 	for _, bad := range []string{"", "debt_accept", "debt_accept:-1", "debt_accept:x", "rm:1", "pay_accept:1:list:extra"} {
 		if action, _, _ := parseCallback(bad); action != "" {
 			t.Fatalf("%q parsed as %q", bad, action)
@@ -301,6 +305,7 @@ type debtBot struct {
 	client  *bot.Bot
 	handler *Handler
 	debts   *debt.Service
+	credits *credit.Service
 	store   *memory.Repository
 }
 
@@ -330,11 +335,48 @@ func newDebtBot(t *testing.T) *debtBot {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	store := memory.New()
 	debts := debt.New(store, time.UTC).WithNotifier(NewNotifier(client, logger))
-	handler := New(nil, budget.New(store, time.UTC), logger).WithDebts(debts).WithBotUsername("@family_bot")
+	credits := credit.New(store, time.UTC).WithNotifier(NewNotifier(client, logger))
+	handler := New(nil, budget.New(store, time.UTC), logger).WithDebts(debts).WithCredits(credits).WithBotUsername("@family_bot")
 	if err := store.UpsertUser(context.Background(), 1, "Константин"); err != nil {
 		t.Fatal(err)
 	}
-	return &debtBot{fake: fake, client: client, handler: handler, debts: debts, store: store}
+	return &debtBot{fake: fake, client: client, handler: handler, debts: debts, credits: credits, store: store}
+}
+
+func TestCreditPaymentCallbackWritesOnlyForOwnerAndOnce(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	today := time.Date(2027, time.February, 28, 0, 0, 0, 0, time.UTC)
+	if _, err := d.credits.Create(ctx, domain.CreateCredit{UserID: 1, Name: "Ипотека", Amount: 3000000, DueDay: 31}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.store.EnsureDueCreditPayments(ctx, today, today.Add(10*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	payments, err := d.store.ClaimDueCreditPayments(ctx, today, today.Add(10*time.Hour), 10)
+	if err != nil || len(payments) != 1 {
+		t.Fatalf("payments=%+v err=%v", payments, err)
+	}
+	if err := NewNotifier(d.client, slog.New(slog.NewTextHandler(io.Discard, nil))).NotifyCreditReminders(ctx, 1, payments); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.find(t, "sendMessage", "1", callback(cbCreditPaid, payments[0].ID, false))
+
+	d.press(2, callback(cbCreditPaid, payments[0].ID, false))
+	d.fake.find(t, "answerCallbackQuery", "", "платёж")
+	userID := int64(1)
+	expenses, err := d.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || expenses.TotalCount != 0 {
+		t.Fatalf("foreign callback created expense: %+v err=%v", expenses, err)
+	}
+
+	d.press(1, callback(cbCreditPaid, payments[0].ID, false))
+	d.fake.find(t, "editMessageText", "1", "Расход 30 000 ₽ записан")
+	d.press(1, callback(cbCreditPaid, payments[0].ID, false))
+	expenses, err = d.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || expenses.TotalCount != 1 || expenses.Items[0].Category != domain.CreditCategory {
+		t.Fatalf("expenses=%+v err=%v", expenses, err)
+	}
 }
 
 func TestNewDebtImmediatelyShowsContactPicker(t *testing.T) {

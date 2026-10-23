@@ -15,11 +15,16 @@ type Repository struct {
 	nextDebtID       int64
 	nextPaymentID    int64
 	nextSettlementID int64
+	nextCreditID     int64
+	nextCreditPayID  int64
 	expenses         map[int64]domain.Expense
 	incomes          map[int64]domain.Income
 	debts            map[int64]domain.Debt
 	payments         map[int64]domain.DebtPayment
 	settlements      map[int64]domain.DebtSettlementRequest
+	credits          map[int64]domain.Credit
+	creditPayments   map[int64]domain.CreditPayment
+	creditPaymentKey map[string]int64
 	inviteHashes     map[int64]string
 	names            map[int64]string
 	inviteEvents     []inviteEvent
@@ -34,14 +39,17 @@ type inviteEvent struct {
 
 func New() *Repository {
 	return &Repository{
-		expenses:     make(map[int64]domain.Expense),
-		incomes:      make(map[int64]domain.Income),
-		debts:        make(map[int64]domain.Debt),
-		payments:     make(map[int64]domain.DebtPayment),
-		settlements:  make(map[int64]domain.DebtSettlementRequest),
-		inviteHashes: make(map[int64]string),
-		names:        make(map[int64]string),
-		reminded:     make(map[string]map[int64]bool),
+		expenses:         make(map[int64]domain.Expense),
+		incomes:          make(map[int64]domain.Income),
+		debts:            make(map[int64]domain.Debt),
+		payments:         make(map[int64]domain.DebtPayment),
+		settlements:      make(map[int64]domain.DebtSettlementRequest),
+		credits:          make(map[int64]domain.Credit),
+		creditPayments:   make(map[int64]domain.CreditPayment),
+		creditPaymentKey: make(map[string]int64),
+		inviteHashes:     make(map[int64]string),
+		names:            make(map[int64]string),
+		reminded:         make(map[string]map[int64]bool),
 	}
 }
 
