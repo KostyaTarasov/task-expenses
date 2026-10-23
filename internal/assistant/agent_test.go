@@ -690,6 +690,24 @@ func (r *agentInvestRepo) AddDepositEvent(_ context.Context, in domain.CreateDep
 	return domain.DepositEvent{}, domain.ErrDepositNotFound
 }
 
+func TestSetAccountBalanceBeforeOpeningIsSetRecordsOpeningCash(t *testing.T) {
+	repo := &memoryRepo{}
+	invRepo := &agentInvestRepo{}
+	investments := invest.New(invRepo, usdQuotes{}, time.Hour, time.UTC)
+	a := New(&scriptedLLM{}, budget.New(repo, time.UTC), time.UTC).WithInvestments(investments)
+	result := a.setAccountBalance(context.Background(), 1, `{"balance": "80 000"}`)
+	if !strings.Contains(result, `"opening_fixed":true`) || !strings.Contains(result, `"difference":80000.00`) {
+		t.Fatalf("result = %s", result)
+	}
+	if len(repo.entries) != 0 || len(invRepo.openings) != 1 || invRepo.openings[0].Cash != 8000000 {
+		t.Fatalf("entries = %+v, openings = %+v; want the opening cash and no income", repo.entries, invRepo.openings)
+	}
+	invRepo.openings = nil
+	if result := a.setAccountBalance(context.Background(), 1, `{"balance": 90000, "fix_opening": true}`); !strings.Contains(result, `"opening_fixed":true`) || invRepo.openings[0].Cash != 9000000 {
+		t.Fatalf("result = %s, openings = %+v", result, invRepo.openings)
+	}
+}
+
 func TestDepositToolsRecordOperationsAndBalance(t *testing.T) {
 	repo := &agentInvestRepo{deposits: []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly}}}
 	investments := invest.New(repo, usdQuotes{}, time.Hour, time.UTC)

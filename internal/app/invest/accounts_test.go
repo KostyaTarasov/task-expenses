@@ -177,3 +177,80 @@ func TestSetQuantityKeepsWhatWasPaid(t *testing.T) {
 		t.Fatalf("err = %v; an asset without purchases must be added as a purchase", err)
 	}
 }
+
+func reconcileMain(t *testing.T, s *Service, balance, actual domain.Money, fix bool) (domain.Reconciliation, int, error) {
+	t.Helper()
+	main := domain.AccountBalance{Account: domain.Account{UserID: 1, Name: domain.MainAccountName, Currency: "RUB"}, Balance: balance}
+	fallbacks := 0
+	result, err := s.Reconcile(context.Background(), domain.ReconcileAccount{UserID: 1, Account: main, Actual: actual, FixOpening: fix},
+		func(context.Context, domain.ReconcileAccount) (domain.Reconciliation, error) {
+			fallbacks++
+			return domain.Reconciliation{Difference: actual - balance}, nil
+		})
+	return result, fallbacks, err
+}
+
+func TestReconcileMainAccountBeforeOpeningIsSetBecomesOpening(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	started := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: started}}}
+	result, fallbacks, err := reconcileMain(t, s, 0, 8000000, false)
+	if err != nil || fallbacks != 0 || !result.OpeningFixed || result.Difference != 8000000 || result.After != 8000000 {
+		t.Fatalf("result = %+v, fallbacks = %d, err = %v; want 80 000 recorded as the opening cash", result, fallbacks, err)
+	}
+	if o := repo.openings[0]; o.Cash != 8000000 || !o.Set || !o.StartedAt.Equal(started) {
+		t.Fatalf("opening = %+v; want 80 000 from the original start date", o)
+	}
+	// Следующая сверка идёт уже корректировкой: указанные стартовые накопления молча не перезаписываются.
+	if _, fallbacks, err := reconcileMain(t, s, 7000000, 9000000, false); err != nil || fallbacks != 1 || repo.openings[0].Cash != 8000000 {
+		t.Fatalf("fallbacks = %d, err = %v, opening = %+v", fallbacks, err, repo.openings[0])
+	}
+}
+
+func TestReconcileMainAccountAfterOpeningIsSetRecordsCorrection(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 25000000, Set: true, StartedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
+	result, fallbacks, err := reconcileMain(t, s, 20000000, 19000000, false)
+	if err != nil || fallbacks != 1 || result.OpeningFixed || repo.openings[0].Cash != 25000000 {
+		t.Fatalf("result = %+v, fallbacks = %d, err = %v, opening = %+v", result, fallbacks, err, repo.openings[0])
+	}
+}
+
+func TestReconcileMainAccountFixOpeningMovesOpeningCash(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 25000000, Set: true, StartedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
+	result, fallbacks, err := reconcileMain(t, s, 20000000, 23000000, true)
+	if err != nil || fallbacks != 0 || !result.OpeningFixed || repo.openings[0].Cash != 28000000 {
+		t.Fatalf("result = %+v, fallbacks = %d, err = %v, opening = %+v; want 250 000 → 280 000", result, fallbacks, err, repo.openings[0])
+	}
+	if _, fallbacks, err := reconcileMain(t, s, 20000000, -30000000, true); !errors.Is(err, domain.ErrValidation) || fallbacks != 0 || repo.openings[0].Cash != 28000000 {
+		t.Fatalf("fallbacks = %d, err = %v, opening = %+v; a negative opening must be refused untouched", fallbacks, err, repo.openings[0])
+	}
+}
+
+func TestReconcileMainAccountFallsBackWhenOpeningWouldBeNegative(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
+	// Доходов записано на 100 000, а на карте 80 000: стартовых денег не было, разница — неучтённая трата.
+	result, fallbacks, err := reconcileMain(t, s, 10000000, 8000000, false)
+	if err != nil || fallbacks != 1 || result.OpeningFixed || repo.openings[0].Set {
+		t.Fatalf("result = %+v, fallbacks = %d, err = %v, opening = %+v", result, fallbacks, err, repo.openings[0])
+	}
+}
+
+func TestReconcileOtherAccountsAndEqualBalancesStayWithReconcile(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
+	fallbacks := 0
+	gel := domain.AccountBalance{Account: domain.Account{ID: 7, UserID: 1, Name: "TBC", Currency: "GEL"}, Balance: 10000}
+	if _, err := s.Reconcile(context.Background(), domain.ReconcileAccount{UserID: 1, Account: gel, Actual: 20000},
+		func(context.Context, domain.ReconcileAccount) (domain.Reconciliation, error) {
+			fallbacks++
+			return domain.Reconciliation{}, nil
+		}); err != nil || fallbacks != 1 || repo.openings[0].Set {
+		t.Fatalf("fallbacks = %d, err = %v, opening = %+v", fallbacks, err, repo.openings[0])
+	}
+	if _, fallbacks, err := reconcileMain(t, s, 100, 100, false); err != nil || fallbacks != 1 || repo.openings[0].Set {
+		t.Fatalf("fallbacks = %d, err = %v", fallbacks, err)
+	}
+}

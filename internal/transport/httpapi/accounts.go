@@ -382,7 +382,7 @@ func (a *API) reconcileAccount(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	result, err := a.service.Reconcile(r.Context(), domain.ReconcileAccount{UserID: input.UserID, Account: account, Actual: actual, FixOpening: input.FixOpening})
+	result, err := a.investments.Reconcile(r.Context(), domain.ReconcileAccount{UserID: input.UserID, Account: account, Actual: actual, FixOpening: input.FixOpening}, a.service.Reconcile)
 	if err != nil {
 		a.error(w, err)
 		return

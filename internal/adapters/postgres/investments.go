@@ -350,7 +350,7 @@ func (p *Store) CloseDeposit(ctx context.Context, id int64, userID *int64, close
 }
 
 func (p *Store) ListOpenings(ctx context.Context, userID *int64) ([]domain.Opening, error) {
-	query, args := `SELECT telegram_id, opening_cash, COALESCE(started_at, created_at::date) FROM users`, []any{}
+	query, args := `SELECT telegram_id, opening_cash, COALESCE(started_at, created_at::date), started_at IS NOT NULL FROM users`, []any{}
 	if userID != nil {
 		query += ` WHERE telegram_id=$1`
 		args = append(args, *userID)
@@ -363,7 +363,7 @@ func (p *Store) ListOpenings(ctx context.Context, userID *int64) ([]domain.Openi
 	openings := []domain.Opening{}
 	for rows.Next() {
 		var o domain.Opening
-		if err := rows.Scan(&o.UserID, &o.Cash, &o.StartedAt); err != nil {
+		if err := rows.Scan(&o.UserID, &o.Cash, &o.StartedAt, &o.Set); err != nil {
 			return nil, err
 		}
 		openings = append(openings, o)
@@ -378,5 +378,6 @@ func (p *Store) SetOpening(ctx context.Context, in domain.Opening) (domain.Openi
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Opening{}, fmt.Errorf("%w: пользователь не найден", domain.ErrValidation)
 	}
+	o.Set = err == nil
 	return o, err
 }

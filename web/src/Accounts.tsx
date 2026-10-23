@@ -532,7 +532,11 @@ function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountMod
       if (difference !== 0) {
         const result = await api.reconcile({ user_id: account.user_id, account_id: account.id, balance, fix_opening: fixOpening })
         messages.push(`Остаток «${result.name}»: ${formatMoney(result.after, result.currency)}.`)
-        if (result.opening_fixed) messages.push(`Стартовый остаток исправлен на ${formatMoney(result.difference, result.currency)}, бюджет не изменился.`)
+        if (result.opening_fixed) {
+          messages.push(main
+            ? `Стартовые накопления изменены на ${result.difference > 0 ? '+' : '−'}${formatMoney(Math.abs(result.difference), result.currency)}, бюджет не изменился.`
+            : `Стартовый остаток исправлен на ${formatMoney(result.difference, result.currency)}, бюджет не изменился.`)
+        }
         else if (result.expense) messages.push(`Разница ${formatMoney(-result.difference, result.currency)} записана расходом «корректировка остатка».`)
         else if (result.income) messages.push(`Разница ${formatMoney(result.difference, result.currency)} записана доходом «корректировка остатка».`)
       }
@@ -561,23 +565,17 @@ function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountMod
             <p className={difference < 0 ? 'loss' : 'profit'}>
               Было {formatMoney(account.balance, account.currency)}, разница {difference > 0 ? '+' : '−'}{formatMoney(Math.abs(difference), account.currency)}
             </p>
-            {main ? (
-              <p className="hint">
-                Разница запишется расходом или доходом «корректировка остатка» и попадёт в бюджет месяца. Если ошиблись в
-                стартовых деньгах, исправьте «Стартовые накопления» на вкладке «Обзор».
-              </p>
-            ) : (
-              <div className="segmented">
-                <label className="check">
-                  <input type="radio" checked={!fixOpening} onChange={() => setFixOpening(false)} />
-                  Были неучтённые траты или доходы — запишется корректировка в бюджет месяца
-                </label>
-                <label className="check">
-                  <input type="radio" checked={fixOpening} onChange={() => setFixOpening(true)} />
-                  Я ошибся в стартовом остатке — бюджет не изменится
-                </label>
-              </div>
-            )}
+            <div className="segmented">
+              <label className="check">
+                <input type="radio" checked={!fixOpening} onChange={() => setFixOpening(false)} />
+                Были неучтённые траты или доходы — запишется корректировка в бюджет месяца
+              </label>
+              <label className="check">
+                <input type="radio" checked={fixOpening} onChange={() => setFixOpening(true)} />
+                {main ? 'Я ошибся в стартовых накоплениях — бюджет не изменится' : 'Я ошибся в стартовом остатке — бюджет не изменится'}
+              </label>
+            </div>
+            {main && !fixOpening && <p className="hint">Если стартовые накопления ещё не указывали, разница запишется ими, а не доходом.</p>}
           </>
         )}
         <div className="actions">

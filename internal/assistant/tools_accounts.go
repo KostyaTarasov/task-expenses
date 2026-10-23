@@ -21,7 +21,7 @@ var setAccountBalanceTool = tool{
 	spec: function("set_account_balance", "Сверить остаток счёта или карты с фактическим, когда пользователь называет, сколько на нём сейчас; разницу сервис сам запишет корректировкой. Остаток вклада сверяется через set_deposit_balance", objectSchema(map[string]jsonSchema{
 		"account":     {Type: "string", Description: "Название счёта или карты; «Основной» — рублёвый счёт по умолчанию; не передавай, если пользователь не назвал"},
 		"balance":     {Type: "number", Description: "Сколько сейчас на счёте фактически, в валюте счёта; минус — если счёт в минусе"},
-		"fix_opening": {Type: "boolean", Description: "true только если пользователь сказал, что ошибся в стартовом остатке при заведении счёта; тогда бюджет месяца не меняется"},
+		"fix_opening": {Type: "boolean", Description: "true только если пользователь сказал, что ошибся в стартовой сумме: стартовых накоплениях или остатке при заведении счёта; тогда бюджет месяца не меняется"},
 	}, "balance")),
 	run: (*Agent).setAccountBalance,
 }
@@ -306,7 +306,7 @@ func (a *Agent) setAccountBalance(ctx context.Context, userID int64, raw string)
 	if err != nil {
 		return toolError(err)
 	}
-	result, err := a.expenses.Reconcile(ctx, domain.ReconcileAccount{UserID: userID, Account: account, Actual: actual, FixOpening: in.FixOpening})
+	result, err := a.investments.Reconcile(ctx, domain.ReconcileAccount{UserID: userID, Account: account, Actual: actual, FixOpening: in.FixOpening}, a.expenses.Reconcile)
 	if err != nil {
 		return toolError(err)
 	}

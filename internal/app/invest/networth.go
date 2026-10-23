@@ -198,6 +198,40 @@ func (s *Service) SetOpening(ctx context.Context, in domain.Opening) (domain.Ope
 	return s.repo.SetOpening(ctx, in)
 }
 
+// Reconcile сверяет остаток счёта с фактическим. Если на основном счёте стартовые накопления ещё не
+// указывали или просили поправить ошибку в них (FixOpening), разница меняет стартовые накопления: это
+// деньги, которые были до учёта, и бюджет месяца они не трогают. Остальное записывает корректировкой
+// reconcile; туда же возвращается случай, когда стартовая сумма вышла бы отрицательной.
+func (s *Service) Reconcile(ctx context.Context, in domain.ReconcileAccount, reconcile func(context.Context, domain.ReconcileAccount) (domain.Reconciliation, error)) (domain.Reconciliation, error) {
+	difference := in.Actual - in.Account.Balance
+	if !in.Account.Main() || in.UserID <= 0 || in.Account.UserID != in.UserID || difference == 0 {
+		return reconcile(ctx, in)
+	}
+	openings, err := s.repo.ListOpenings(ctx, &in.UserID)
+	if err != nil {
+		return domain.Reconciliation{}, err
+	}
+	var opening domain.Opening
+	if len(openings) > 0 {
+		opening = openings[0]
+	}
+	if opening.Set && !in.FixOpening {
+		return reconcile(ctx, in)
+	}
+	cash := opening.Cash + difference
+	if cash < 0 {
+		if in.FixOpening {
+			return domain.Reconciliation{}, fmt.Errorf("%w: стартовые накопления получились бы отрицательными — запишите разницу как корректировку", domain.ErrValidation)
+		}
+		return reconcile(ctx, in)
+	}
+	if _, err := s.SetOpening(ctx, domain.Opening{UserID: in.UserID, Cash: cash, StartedAt: opening.StartedAt}); err != nil {
+		return domain.Reconciliation{}, err
+	}
+	account := in.Account
+	return domain.Reconciliation{Name: account.Name, Currency: account.Currency, Before: account.Balance, After: in.Actual, Difference: difference, OpeningFixed: true}, nil
+}
+
 func (s *Service) openings(ctx context.Context, userID *int64) (map[int64]domain.Opening, error) {
 	list, err := s.repo.ListOpenings(ctx, userID)
 	if err != nil {

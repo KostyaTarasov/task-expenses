@@ -98,6 +98,7 @@ func (r *memoryInvestments) ListOpenings(context.Context, *int64) ([]domain.Open
 	return r.openings, nil
 }
 func (r *memoryInvestments) SetOpening(_ context.Context, in domain.Opening) (domain.Opening, error) {
+	in.Set = true
 	r.openings = []domain.Opening{in}
 	return in, nil
 }

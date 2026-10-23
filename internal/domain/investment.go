@@ -264,6 +264,8 @@ type Opening struct {
 	Cash      Money  `json:"cash"`
 	StartedAt Date   `json:"started_at"`
 	Currency  string `json:"-"`
+	// Set — стартовые накопления уже указывали; иначе началом учёта считается дата первого сообщения боту.
+	Set bool `json:"-"`
 }
 
 // Before сообщает, что дата раньше начала учёта.

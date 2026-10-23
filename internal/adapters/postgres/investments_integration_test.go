@@ -109,14 +109,18 @@ func TestPostgresInvestmentsScopedByUser(t *testing.T) {
 	}
 
 	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := p.SetOpening(ctx, domain.Opening{UserID: first, Cash: 20000000, StartedAt: domain.Date{Time: started}}); err != nil {
-		t.Fatal(err)
+	if before, err := p.ListOpenings(ctx, &first); err != nil || len(before) != 1 || before[0].Set {
+		t.Fatalf("opening before it is set = %+v, err = %v", before, err)
+	}
+	set, err := p.SetOpening(ctx, domain.Opening{UserID: first, Cash: 20000000, StartedAt: domain.Date{Time: started}})
+	if err != nil || !set.Set {
+		t.Fatalf("set opening = %+v, err = %v", set, err)
 	}
 	openings, err := p.ListOpenings(ctx, &first)
-	if err != nil || len(openings) != 1 || openings[0].Cash != 20000000 || !openings[0].StartedAt.Equal(started) {
+	if err != nil || len(openings) != 1 || openings[0].Cash != 20000000 || !openings[0].StartedAt.Equal(started) || !openings[0].Set {
 		t.Fatalf("openings = %+v, err = %v", openings, err)
 	}
-	if defaults, err := p.ListOpenings(ctx, &second); err != nil || len(defaults) != 1 || defaults[0].StartedAt.IsZero() {
+	if defaults, err := p.ListOpenings(ctx, &second); err != nil || len(defaults) != 1 || defaults[0].StartedAt.IsZero() || defaults[0].Set {
 		t.Fatalf("default opening = %+v, err = %v", defaults, err)
 	}
 
