@@ -185,8 +185,8 @@ func TestMenuKeyboardLayout(t *testing.T) {
 	}
 	want := [][]string{
 		{buttonBudget, buttonWealth},
-		{buttonCredits, buttonDebts, buttonHelp},
-		{buttonPanel},
+		{buttonCredits, buttonDebts},
+		{buttonPanel, buttonHelp},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("keyboard = %q; want %q", got, want)
