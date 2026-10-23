@@ -134,7 +134,6 @@ const (
 	textRecentReceived   = "Получено: "
 	textRecentToday      = "Сегодня"
 	textRecentYesterday  = "Вчера"
-	textRecentMore       = "…и ещё %s за %s"
 	textRecentIncomeMark = " 🟢"
 
 	textDebtsTitle                 = "🤝 <b>Долги</b>"
@@ -246,7 +245,6 @@ var (
 	textSecondForms = [3]string{"секунду", "секунды", "секунд"}
 	textMinuteForms = [3]string{"минуту", "минуты", "минут"}
 	textHourForms   = [3]string{"час", "часа", "часов"}
-	textEntryForms  = [3]string{"запись", "записи", "записей"}
 )
 
 func retryText(err error) string {

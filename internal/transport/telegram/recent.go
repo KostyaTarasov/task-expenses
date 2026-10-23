@@ -171,11 +171,10 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 		}
 		table = append(table, strings.TrimRight(line, " "))
 	}
-	lines = append(lines, "<pre>"+html.EscapeString(strings.Join(table, "\n"))+"</pre>")
 	if more > 0 {
-		_, day := dayName(entries[len(entries)-1].date, today)
-		lines = append(lines, fmt.Sprintf(textRecentMore, plural(more, textEntryForms), day))
+		table = append(table, "…")
 	}
+	lines = append(lines, "<pre>"+html.EscapeString(strings.Join(table, "\n"))+"</pre>")
 	return strings.Join(lines, "\n")
 }
 

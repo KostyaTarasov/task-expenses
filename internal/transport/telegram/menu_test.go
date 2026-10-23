@@ -440,8 +440,8 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		"    -994,20  такси\n" +
 		"\n" +
 		"Пн, 19 октября\n" +
-		"   +1200     &lt;возврат&gt; 🟢</pre>\n" +
-		"…и ещё 3 записи за 19 октября"
+		"   +1200     &lt;возврат&gt; 🟢\n" +
+		"…</pre>"
 	if text != want {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
