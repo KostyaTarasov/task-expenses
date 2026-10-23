@@ -38,8 +38,10 @@ func TestActionFor(t *testing.T) {
 		"/stocks":                 actionStocks,
 		"💰 Всего денег":           actionCapital,
 		"🏦 Вклады":                actionDeposits,
-		"💼 Инвестиции":            actionInvest,
-		"/investments":            actionInvest,
+		"💼 Капитал":               actionWealth,
+		"💼 Инвестиции":            actionWealth,
+		"/wealth":                 actionWealth,
+		"/investments":            actionWealth,
 		"⬅️ Назад":                actionBack,
 		"🔐 Веб-панель":            actionPanel,
 		"/start":                  actionStart,
@@ -182,24 +184,24 @@ func TestMenuKeyboardLayout(t *testing.T) {
 		got = append(got, texts)
 	}
 	want := [][]string{
-		{buttonRecent, buttonBudget, buttonCapital},
-		{buttonInvest, buttonCredits, buttonDebts},
-		{buttonPanel, buttonHelp},
+		{buttonRecent, buttonBudget, buttonWealth},
+		{buttonCredits, buttonDebts, buttonHelp},
+		{buttonPanel},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("keyboard = %q; want %q", got, want)
 	}
 	got = nil
-	for _, row := range investKeyboard().Keyboard {
+	for _, row := range wealthKeyboard().Keyboard {
 		var texts []string
 		for _, button := range row {
 			texts = append(texts, button.Text)
 		}
 		got = append(got, texts)
 	}
-	want = [][]string{{buttonDeposits, buttonStocks, buttonCrypto}, {buttonBack}}
+	want = [][]string{{buttonCapital, buttonDeposits}, {buttonStocks, buttonCrypto}, {buttonBack}}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("investments keyboard = %q; want %q", got, want)
+		t.Fatalf("wealth keyboard = %q; want %q", got, want)
 	}
 }
 
@@ -209,7 +211,28 @@ func (depositsOnlyRepo) ListDeposits(context.Context, *int64) ([]domain.Deposit,
 	return nil, nil
 }
 
-func TestInvestmentsSubmenuStaysUntilBack(t *testing.T) {
+func (depositsOnlyRepo) ListHoldings(context.Context, *int64) ([]domain.Holding, error) {
+	return nil, nil
+}
+
+func (depositsOnlyRepo) ListOpenings(context.Context, *int64) ([]domain.Opening, error) {
+	return nil, nil
+}
+
+func TestInWealth(t *testing.T) {
+	for _, action := range []menuAction{actionCapital, actionDeposits, actionStocks, actionCrypto} {
+		if !inWealth(action) {
+			t.Fatalf("%q must keep the «Капитал» submenu", action)
+		}
+	}
+	for _, action := range []menuAction{actionBudget, actionRecent, actionDebts, actionCredits, actionStart, actionBack, actionWealth} {
+		if inWealth(action) {
+			t.Fatalf("%q must not keep the «Капитал» submenu", action)
+		}
+	}
+}
+
+func TestWealthSubmenuStaysUntilBack(t *testing.T) {
 	var markups []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err == nil {
@@ -236,13 +259,16 @@ func TestInvestmentsSubmenuStaysUntilBack(t *testing.T) {
 		}
 		return markups[0]
 	}
-	if markup := press(buttonInvest); !strings.Contains(markup, buttonDeposits) || !strings.Contains(markup, buttonStocks) || !strings.Contains(markup, buttonCrypto) || !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
-		t.Fatalf("«Инвестиции» did not open the submenu: %q", markup)
+	if markup := press(buttonWealth); !strings.Contains(markup, buttonCapital) || !strings.Contains(markup, buttonDeposits) || !strings.Contains(markup, buttonStocks) || !strings.Contains(markup, buttonCrypto) || !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
+		t.Fatalf("«Капитал» did not open the submenu: %q", markup)
+	}
+	if markup := press(buttonCapital); !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
+		t.Fatalf("«Всего» left the submenu: %q", markup)
 	}
 	if markup := press(buttonDeposits); !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
 		t.Fatalf("«Вклады» left the submenu: %q", markup)
 	}
-	if markup := press(buttonBack); !strings.Contains(markup, buttonInvest) || !strings.Contains(markup, buttonBudget) || strings.Contains(markup, buttonBack) {
+	if markup := press(buttonBack); !strings.Contains(markup, buttonWealth) || !strings.Contains(markup, buttonBudget) || strings.Contains(markup, buttonBack) {
 		t.Fatalf("«Назад» did not restore the main menu: %q", markup)
 	}
 }

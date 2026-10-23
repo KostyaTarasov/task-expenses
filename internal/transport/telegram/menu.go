@@ -25,7 +25,7 @@ const (
 	actionCrypto    menuAction = "crypto"
 	actionRecent    menuAction = "recent"
 	actionDeposits  menuAction = "deposits"
-	actionInvest    menuAction = "invest"
+	actionWealth    menuAction = "wealth"
 	actionPanel     menuAction = "panel"
 	actionDebts     menuAction = "debts"
 	actionCredits   menuAction = "credits"
@@ -51,20 +51,21 @@ func (h *Handler) WithCredits(credits *credit.Service) *Handler {
 func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonRecent}, {Text: buttonBudget}, {Text: buttonCapital}},
-			{{Text: buttonInvest}, {Text: buttonCredits}, {Text: buttonDebts}},
-			{{Text: buttonPanel}, {Text: buttonHelp}},
+			{{Text: buttonRecent}, {Text: buttonBudget}, {Text: buttonWealth}},
+			{{Text: buttonCredits}, {Text: buttonDebts}, {Text: buttonHelp}},
+			{{Text: buttonPanel}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	}
 }
 
-// investKeyboard — раздел «Инвестиции»: остаётся на экране, пока не нажата «Назад».
-func investKeyboard() models.ReplyKeyboardMarkup {
+// wealthKeyboard — раздел «Капитал»: остаётся на экране, пока не нажата «Назад».
+func wealthKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonDeposits}, {Text: buttonStocks}, {Text: buttonCrypto}},
+			{{Text: buttonCapital}, {Text: buttonDeposits}},
+			{{Text: buttonStocks}, {Text: buttonCrypto}},
 			{{Text: buttonBack}},
 		},
 		ResizeKeyboard: true,
@@ -78,8 +79,8 @@ func actionFor(text string) menuAction {
 		return actionBudget
 	case buttonCapital:
 		return actionCapital
-	case buttonInvest:
-		return actionInvest
+	case buttonWealth:
+		return actionWealth
 	case buttonDeposits:
 		return actionDeposits
 	case buttonStocks:
@@ -129,8 +130,8 @@ func actionFor(text string) menuAction {
 		return actionCrypto
 	case "recent":
 		return actionRecent
-	case "invest", "investments":
-		return actionInvest
+	case "wealth", "invest", "investments":
+		return actionWealth
 	case "deposits":
 		return actionDeposits
 	case "panel":
@@ -157,12 +158,12 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		h.sendWithMenu(ctx, b, chatID, textBack)
 		return
 	}
-	if action == actionInvest {
+	if action == actionWealth {
 		if h.investments == nil {
 			h.send(ctx, b, chatID, textSectionUnavailable)
 			return
 		}
-		h.sendKeyboardMessage(ctx, b, chatID, textInvestMenu, models.ParseModeHTML, investKeyboard())
+		h.sendKeyboardMessage(ctx, b, chatID, textWealthMenu, models.ParseModeHTML, wealthKeyboard())
 		return
 	}
 	if action == actionMenu {
@@ -179,11 +180,16 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	if action != actionBudget && action != actionCapital {
 		mode = models.ParseModeHTML
 	}
-	if h.investments != nil && (action == actionDeposits || action == actionStocks || action == actionCrypto) {
-		h.sendKeyboardMessage(ctx, b, chatID, text, mode, investKeyboard())
+	if h.investments != nil && inWealth(action) {
+		h.sendKeyboardMessage(ctx, b, chatID, text, mode, wealthKeyboard())
 		return
 	}
 	h.sendMenuMessage(ctx, b, chatID, text, mode)
+}
+
+// inWealth — разделы «Капитала»: после ответа остаётся его клавиатура.
+func inWealth(action menuAction) bool {
+	return action == actionCapital || action == actionDeposits || action == actionStocks || action == actionCrypto
 }
 
 func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction) (string, error) {
