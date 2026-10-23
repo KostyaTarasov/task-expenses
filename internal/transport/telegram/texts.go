@@ -181,7 +181,7 @@ const (
 	buttonPaymentReject     = "✖️ Не было"
 	buttonPickContact       = "👤 Выбрать в контактах"
 	buttonBack              = "⬅️ Назад"
-	buttonShowRecent        = "📋 Показать записи"
+	buttonShowRecent        = "📋 Последние записи"
 	buttonHideRecent        = "🔼 Скрыть записи"
 	buttonCardAccept        = "✅ Подтвердить"
 	buttonCardReject        = "✖️ Отклонить"
