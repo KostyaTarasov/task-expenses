@@ -174,7 +174,8 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	if more > 0 {
 		table = append(table, "…")
 	}
-	lines = append(lines, "<pre>"+html.EscapeString(strings.Join(table, "\n"))+"</pre>")
+	// Таблица свёрнута: видны первые строки, остальное раскрывается нажатием.
+	lines = append(lines, "<blockquote expandable><pre>"+html.EscapeString(strings.Join(table, "\n"))+"</pre></blockquote>")
 	return strings.Join(lines, "\n")
 }
 
