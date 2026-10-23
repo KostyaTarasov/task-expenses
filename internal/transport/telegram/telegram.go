@@ -158,25 +158,12 @@ func (h *Handler) sendKeyboardMessage(ctx context.Context, b *bot.Bot, chatID in
 		if rest == "" && h.investments != nil {
 			params.ReplyMarkup = keyboard
 		}
-		_, err := b.SendMessage(ctx, params)
-		if err != nil && strings.Contains(params.Text, expandableOpen) {
-			// Старый клиент или API не принял сворачиваемую цитату — отправляем таблицу развёрнутой.
-			h.logger.Warn("сворачиваемая цитата не принята, отправляю без неё", "error", err)
-			params.Text = withoutExpandable(params.Text)
-			_, err = b.SendMessage(ctx, params)
-		}
-		if err != nil {
+		if _, err := b.SendMessage(ctx, params); err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 			return
 		}
 		text = rest
 	}
-}
-
-const expandableOpen = "<blockquote expandable>"
-
-func withoutExpandable(text string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(text, expandableOpen, ""), "</blockquote>", "")
 }
 
 func (h *Handler) send(ctx context.Context, b *bot.Bot, chatID int64, text string) {

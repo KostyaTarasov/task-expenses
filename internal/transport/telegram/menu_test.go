@@ -429,9 +429,9 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		entry(day(22, 0), day(22, 8), 3, 15000000, "зарплата за октябрь и премия", "зарплата"),
 		entry(day(19, 0), day(22, 10), 1, 120000, "<возврат>", "возврат"),
 	}, day(22, 0))
-	text := formatRecent(entries, day(22, 0), domain.Summary{ExpenseAmount: 125050, IncomeAmount: 15000000}, 3)
+	text := formatRecent(entries, day(22, 0), domain.Summary{ExpenseAmount: 125050, IncomeAmount: 15000000}, 3, true)
 	want := "🕒 <b>Сегодня потрачено: 1 250,50 ₽</b>\n" +
-		"Получено: 150 000 ₽\n<blockquote expandable><pre>" +
+		"Получено: 150 000 ₽\n<pre>" +
 		"Сегодня\n" +
 		"    -350     еда\n" +
 		"+150 000     зарплата за октябрь и пр… 🟢\n" +
@@ -441,14 +441,14 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		"\n" +
 		"Пн, 19 октября\n" +
 		"   +1200     &lt;возврат&gt; 🟢\n" +
-		"…</pre></blockquote>"
+		"…</pre>"
 	if text != want {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
-	if formatRecent(nil, day(22, 0), domain.Summary{}, 0) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
+	if formatRecent(nil, day(22, 0), domain.Summary{}, 0, true) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
 		t.Fatal("empty recent")
 	}
-	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0); !strings.HasPrefix(text, "🕒 <b>Сегодня трат нет</b>\n<blockquote expandable><pre>Вчера") {
+	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0, true); !strings.HasPrefix(text, "🕒 <b>Сегодня трат нет</b>\n<pre>Вчера") {
 		t.Fatalf("no spending text = %q", text)
 	}
 }
@@ -495,7 +495,7 @@ func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
 		"-771,68     1,63 ₾  еда\n" +
 		"-771,68             кофе\n" +
 		"-771,68  1234,50 $  ноутбук</pre>"
-	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0); !strings.Contains(text, want) {
+	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0, true); !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
 }
@@ -515,7 +515,7 @@ func TestRecentButtonCountsHiddenEntries(t *testing.T) {
 	}
 	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	text, err := handler.menuText(ctx, 1, actionRecent)
-	if err != nil || !strings.Contains(text, "Сегодня потрачено: 303 ₽") || !strings.HasSuffix(text, "-108  хлеб\n…</pre></blockquote>") {
+	if err != nil || !strings.Contains(text, "Сегодня потрачено: 303 ₽") || !strings.HasSuffix(text, "-108  хлеб\n…</pre>") {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 }
@@ -559,35 +559,29 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
-	text, err := handler.menuText(context.Background(), 42, actionBudget)
+	text, rows, err := handler.budgetScreen(context.Background(), 42, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	budgetAt, recentAt := strings.Index(text, "📊 Бюджет за"), strings.Index(text, "Сегодня потрачено")
-	if budgetAt < 0 || recentAt < budgetAt || !strings.Contains(text, "Потрачено: 350,00 ₽") || !strings.Contains(text, "&lt;латте&gt;") {
-		t.Fatalf("text = %q; want the month budget followed by the recent entries", text)
+	if budgetAt < 0 || recentAt < budgetAt || !strings.Contains(text, "Потрачено: 350,00 ₽") || strings.Contains(text, "<pre>") ||
+		len(rows) != 1 || rows[0][0].CallbackData != cbBudgetShow {
+		t.Fatalf("text = %q, rows = %+v; want the month budget, today's total and a button to show the entries", text, rows)
+	}
+	text, rows, err = handler.budgetScreen(context.Background(), 42, true)
+	if err != nil || !strings.Contains(text, "<pre>") || !strings.Contains(text, "&lt;латте&gt;") || rows[0][0].CallbackData != cbBudgetHide {
+		t.Fatalf("expanded text = %q, rows = %+v, err = %v", text, rows, err)
 	}
 }
 
-func TestWithoutExpandableKeepsTable(t *testing.T) {
-	got := withoutExpandable("итог\n<blockquote expandable><pre>-350  кофе</pre></blockquote>")
-	if got != "итог\n<pre>-350  кофе</pre>" {
-		t.Fatalf("got %q", got)
-	}
-}
-
-func TestExpandableQuoteFallsBackWhenRejected(t *testing.T) {
-	var texts []string
+func TestBudgetButtonsToggleEntries(t *testing.T) {
+	calls := map[string]string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
 		if err := r.ParseMultipartForm(1 << 20); err == nil {
-			texts = append(texts, r.FormValue("text"))
-			if strings.Contains(r.FormValue("text"), "<blockquote") {
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: can't parse entities"}`))
-				return
-			}
+			method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+			calls[method] = r.FormValue("text") + "|" + r.FormValue("reply_markup")
 		}
+		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
 	}))
 	defer server.Close()
@@ -595,9 +589,22 @@ func TestExpandableQuoteFallsBackWhenRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(nil, budget.New(memory.New(), time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(nil, nil, time.Hour, time.UTC))
-	handler.sendKeyboardMessage(context.Background(), client, 42, "итог\n<blockquote expandable><pre>-350  кофе</pre></blockquote>", models.ParseModeHTML, menuKeyboard())
-	if len(texts) != 2 || texts[1] != "итог\n<pre>-350  кофе</pre>" {
-		t.Fatalf("texts = %q; want a retry without the expandable quote", texts)
+	expenses := budget.New(memory.New(), time.UTC)
+	if _, err := expenses.Create(context.Background(), domain.CreateExpense{UserID: 42, Amount: 35000, Category: domain.Food, Comment: "кофе"}); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
+	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
+		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
+	}})
+	if sent := calls["sendMessage"]; strings.Contains(sent, "<pre>") || !strings.Contains(sent, cbBudgetShow) {
+		t.Fatalf("budget message = %q; want entries hidden behind a button", sent)
+	}
+	handler.Handle(context.Background(), client, &models.Update{CallbackQuery: &models.CallbackQuery{
+		ID: "1", From: models.User{ID: 42}, Data: cbBudgetShow,
+		Message: models.MaybeInaccessibleMessage{Type: models.MaybeInaccessibleMessageTypeMessage, Message: &models.Message{ID: 7, Chat: models.Chat{ID: 42}}},
+	}})
+	if edited := calls["editMessageText"]; !strings.Contains(edited, "<pre>") || !strings.Contains(edited, "кофе") || !strings.Contains(edited, cbBudgetHide) {
+		t.Fatalf("edited message = %q; want the entries and a hide button", edited)
 	}
 }

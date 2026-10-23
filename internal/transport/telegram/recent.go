@@ -30,7 +30,8 @@ type recentEntry struct {
 	what     string
 }
 
-func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) {
+// recentText — последние записи; без table только итог дня, сама таблица скрыта.
+func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (string, error) {
 	today := h.service.Today()
 	summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &today, To: &today})
 	if err != nil {
@@ -74,7 +75,7 @@ func (h *Handler) recentText(ctx context.Context, userID int64) (string, error) 
 		}
 		more = max(0, dayExpenses.TotalCount+dayIncomes.TotalCount-shown)
 	}
-	return formatRecent(entries, today, summary, more), nil
+	return formatRecent(entries, today, summary, more, table), nil
 }
 
 func entryParts(comment, category string) (string, string) {
@@ -115,7 +116,7 @@ func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
 	return entries[:min(len(entries), count, recentMax)]
 }
 
-func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary, more int) string {
+func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary, more int, withTable bool) string {
 	if len(entries) == 0 {
 		return textRecentEmpty
 	}
@@ -125,6 +126,9 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	}
 	if summary.IncomeAmount > 0 {
 		lines = append(lines, textRecentReceived+rubles(summary.IncomeAmount))
+	}
+	if !withTable {
+		return strings.Join(lines, "\n")
 	}
 	withCurrency := slices.ContainsFunc(entries, func(e recentEntry) bool { return e.original != "" })
 	rows := make([][]string, len(entries))
@@ -174,8 +178,7 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	if more > 0 {
 		table = append(table, "…")
 	}
-	// Таблица свёрнута: видны первые строки, остальное раскрывается нажатием.
-	lines = append(lines, "<blockquote expandable><pre>"+html.EscapeString(strings.Join(table, "\n"))+"</pre></blockquote>")
+	lines = append(lines, "<pre>"+html.EscapeString(strings.Join(table, "\n"))+"</pre>")
 	return strings.Join(lines, "\n")
 }
 

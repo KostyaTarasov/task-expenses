@@ -282,6 +282,10 @@ func parseSendCallback(data string) (int64, int64, bool) {
 }
 
 func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {
+	if q.Data == cbBudgetShow || q.Data == cbBudgetHide {
+		h.toggleBudget(ctx, b, q)
+		return
+	}
 	action, id, fromList := parseCallback(q.Data)
 	debtID, partnerID, quick := parseSendCallback(q.Data)
 	creditAction := action == cbCreditPaid

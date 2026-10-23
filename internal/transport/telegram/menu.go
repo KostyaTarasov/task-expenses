@@ -2,9 +2,7 @@ package telegram
 
 import (
 	"context"
-	"html"
 	"strings"
-	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
@@ -159,6 +157,10 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		h.sendWithMenu(ctx, b, chatID, textBack)
 		return
 	}
+	if action == actionBudget && h.investments != nil {
+		h.sendBudget(ctx, b, chatID, userID)
+		return
+	}
 	if action == actionWealth {
 		if h.investments == nil {
 			h.send(ctx, b, chatID, textSectionUnavailable)
@@ -198,7 +200,7 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		return greeting, nil
 	}
 	if action == actionRecent {
-		return h.recentText(ctx, userID)
+		return h.recentText(ctx, userID, true)
 	}
 	if action == actionDebts {
 		text, _, err := h.debtsScreen(ctx, userID)
@@ -219,23 +221,8 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 	}
 	switch action {
 	case actionBudget:
-		today := h.service.Today()
-		from := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
-		to := from.AddDate(0, 1, -1)
-		summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &from, To: &to})
-		if err != nil {
-			return "", err
-		}
-		budget, err := h.investments.Budget(ctx, &userID, &from, &to, summary)
-		if err != nil {
-			return "", err
-		}
-		// Бюджет месяца и последние записи — один экран: итоги сверху, под ними что записано.
-		recent, err := h.recentText(ctx, userID)
-		if err != nil {
-			return "", err
-		}
-		return html.EscapeString(formatBudget(from, budget)) + "\n\n" + recent, nil
+		text, _, err := h.budgetScreen(ctx, userID, false)
+		return text, err
 	case actionCapital:
 		summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID})
 		if err != nil {
