@@ -25,6 +25,7 @@ const (
 	actionCrypto    menuAction = "crypto"
 	actionRecent    menuAction = "recent"
 	actionDeposits  menuAction = "deposits"
+	actionInvest    menuAction = "invest"
 	actionPanel     menuAction = "panel"
 	actionDebts     menuAction = "debts"
 	actionCredits   menuAction = "credits"
@@ -51,9 +52,21 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonRecent}, {Text: buttonBudget}, {Text: buttonCapital}},
-			{{Text: buttonDeposits}, {Text: buttonStocks}, {Text: buttonCrypto}},
+			{{Text: buttonInvest}},
 			{{Text: buttonCredits}, {Text: buttonHelp}, {Text: buttonDebts}},
 			{{Text: buttonPanel}},
+		},
+		ResizeKeyboard: true,
+		IsPersistent:   true,
+	}
+}
+
+// investKeyboard — раздел «Инвестиции»: остаётся на экране, пока не нажата «Назад».
+func investKeyboard() models.ReplyKeyboardMarkup {
+	return models.ReplyKeyboardMarkup{
+		Keyboard: [][]models.KeyboardButton{
+			{{Text: buttonDeposits}, {Text: buttonStocks}, {Text: buttonCrypto}},
+			{{Text: buttonBack}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -66,6 +79,8 @@ func actionFor(text string) menuAction {
 		return actionBudget
 	case buttonCapital:
 		return actionCapital
+	case buttonInvest:
+		return actionInvest
 	case buttonDeposits:
 		return actionDeposits
 	case buttonStocks:
@@ -115,6 +130,8 @@ func actionFor(text string) menuAction {
 		return actionCrypto
 	case "recent":
 		return actionRecent
+	case "invest", "investments":
+		return actionInvest
 	case "deposits":
 		return actionDeposits
 	case "panel":
@@ -141,6 +158,14 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		h.sendWithMenu(ctx, b, chatID, textBack)
 		return
 	}
+	if action == actionInvest {
+		if h.investments == nil {
+			h.send(ctx, b, chatID, textSectionUnavailable)
+			return
+		}
+		h.sendKeyboardMessage(ctx, b, chatID, textInvestMenu, models.ParseModeHTML, investKeyboard())
+		return
+	}
 	if action == actionMenu {
 		h.sendWithMenu(ctx, b, chatID, textMenuRestored)
 		return
@@ -154,6 +179,10 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	mode := models.ParseMode("")
 	if action != actionBudget && action != actionCapital {
 		mode = models.ParseModeHTML
+	}
+	if h.investments != nil && (action == actionDeposits || action == actionStocks || action == actionCrypto) {
+		h.sendKeyboardMessage(ctx, b, chatID, text, mode, investKeyboard())
+		return
 	}
 	h.sendMenuMessage(ctx, b, chatID, text, mode)
 }

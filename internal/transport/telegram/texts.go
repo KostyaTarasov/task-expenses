@@ -15,6 +15,7 @@ import (
 const (
 	buttonBudget   = "📊 Бюджет"
 	buttonCapital  = "💰 Всего"
+	buttonInvest   = "💼 Инвестиции"
 	buttonDeposits = "🏦 Вклады"
 	buttonStocks   = "📈 Акции"
 	buttonCrypto   = "💎 Крипта"
@@ -56,6 +57,7 @@ const (
 	textMenuFailed         = "Не удалось получить данные, попробуйте позже."
 	textMenuRestored       = "Выберите нужный раздел на клавиатуре ниже 👇"
 	textSectionUnavailable = "Раздел пока недоступен."
+	textInvestMenu         = "💼 <b>Инвестиции</b>\nВыберите раздел 👇"
 	textWarning            = "⚠️ "
 
 	textPanelNotConfigured = "Веб-панель не настроена."

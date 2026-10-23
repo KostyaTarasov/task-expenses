@@ -38,6 +38,9 @@ func TestActionFor(t *testing.T) {
 		"/stocks":                 actionStocks,
 		"💰 Всего денег":           actionCapital,
 		"🏦 Вклады":                actionDeposits,
+		"💼 Инвестиции":            actionInvest,
+		"/investments":            actionInvest,
+		"⬅️ Назад":                actionBack,
 		"🔐 Веб-панель":            actionPanel,
 		"/start":                  actionStart,
 		"/start panel":            actionPanel,
@@ -178,12 +181,68 @@ func TestMenuKeyboardLayout(t *testing.T) {
 	}
 	want := [][]string{
 		{buttonRecent, buttonBudget, buttonCapital},
-		{buttonDeposits, buttonStocks, buttonCrypto},
+		{buttonInvest},
 		{buttonCredits, buttonHelp, buttonDebts},
 		{buttonPanel},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("keyboard = %q; want %q", got, want)
+	}
+	got = nil
+	for _, row := range investKeyboard().Keyboard {
+		var texts []string
+		for _, button := range row {
+			texts = append(texts, button.Text)
+		}
+		got = append(got, texts)
+	}
+	want = [][]string{{buttonDeposits, buttonStocks, buttonCrypto}, {buttonBack}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("investments keyboard = %q; want %q", got, want)
+	}
+}
+
+type depositsOnlyRepo struct{ invest.Repository }
+
+func (depositsOnlyRepo) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
+	return nil, nil
+}
+
+func TestInvestmentsSubmenuStaysUntilBack(t *testing.T) {
+	var markups []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err == nil {
+			markups = append(markups, r.FormValue("reply_markup"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer server.Close()
+	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(nil, budget.New(memory.New(), time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
+	press := func(text string) string {
+		markups = nil
+		handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
+			From: &models.User{ID: 42, FirstName: "Тест"},
+			Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+			Text: text,
+		}})
+		if len(markups) != 1 {
+			t.Fatalf("%q sent %d messages, want 1", text, len(markups))
+		}
+		return markups[0]
+	}
+	if markup := press(buttonInvest); !strings.Contains(markup, buttonDeposits) || !strings.Contains(markup, buttonStocks) || !strings.Contains(markup, buttonCrypto) || !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
+		t.Fatalf("«Инвестиции» did not open the submenu: %q", markup)
+	}
+	if markup := press(buttonDeposits); !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
+		t.Fatalf("«Вклады» left the submenu: %q", markup)
+	}
+	if markup := press(buttonBack); !strings.Contains(markup, buttonInvest) || !strings.Contains(markup, buttonBudget) || strings.Contains(markup, buttonBack) {
+		t.Fatalf("«Назад» did not restore the main menu: %q", markup)
 	}
 }
 
