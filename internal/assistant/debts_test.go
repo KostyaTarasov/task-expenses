@@ -147,6 +147,12 @@ func linkedDebts(t *testing.T) (*debt.Service, domain.Debt) {
 	return debts, shared
 }
 
+func TestDebtsPromptDoesNotAskAboutAnotherDebt(t *testing.T) {
+	if !strings.Contains(debtsPrompt, "не переспрашивай, нужен ли ещё один, — сразу вызывай add_debt") {
+		t.Fatal("debts prompt lets the model ask before every additional debt")
+	}
+}
+
 func TestDeletingSharedDebtAsksFirst(t *testing.T) {
 	debts, shared := linkedDebts(t)
 	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
