@@ -89,7 +89,7 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 		"<b>Ждут вашего подтверждения</b>\n• Константин: вы должны 5 000 ₽",
 		"<b>Мне должны: ≈ 10 350 ₽</b>",
 		"• Гиорги — 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения",
-		"<b>" + textDebtsOutgoing + "</b>\n• Мама — 3 000 ₽",
+		textDebtsHint + "\n\n" + textDebtsOutgoing,
 		"⚠️ нет курса",
 		textDebtsHint,
 	} {
@@ -97,8 +97,8 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
 	}
-	if strings.Contains(text, textDebtsIOwe) {
-		t.Fatalf("debt awaiting confirmation is counted: %q", text)
+	if strings.Contains(text, textDebtsIOwe) || strings.Contains(text, "Мама") {
+		t.Fatalf("debt awaiting confirmation is counted or repeated in text: %q", text)
 	}
 }
 
@@ -823,7 +823,7 @@ func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
 		Items:    []domain.Debt{{ID: 2, CreatedBy: 1, Status: domain.DebtConfirmed, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"}},
 		Outgoing: []domain.Debt{{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"}},
 	}, 1)
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "✖️ Отменить 11,10 ₾ Самвел" {
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "⏳ 11,10 ₾ Самвел — отменить" {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
