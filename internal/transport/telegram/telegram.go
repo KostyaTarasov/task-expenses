@@ -34,8 +34,9 @@ type Handler struct {
 	credits     *credit.Service
 	botUsername string
 
-	invitesMu sync.Mutex
-	invites   map[int64]pendingInvite
+	invitesMu   sync.Mutex
+	invites     map[int64]pendingInvite
+	inviteLocks map[int64]*sync.Mutex
 }
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {

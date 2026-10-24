@@ -840,7 +840,7 @@ func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
 	d.press(1, callback(cbDebtLink, next.ID, true))
 	d.fake.find(t, "sendMessage", "1", `"text":"🕒 Недавние"`)
 	d.message(1, buttonRecentPartners, nil)
-	list := d.fake.find(t, "sendMessage", "1", textRecentPartners)
+	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг: Василий — 11,11 ₽?")
 	if !strings.Contains(list.form["reply_markup"], "📨 Вася") || !strings.Contains(list.form["reply_markup"], buttonBack) {
 		t.Fatalf("recent list = %q", list.form["reply_markup"])
 	}
@@ -856,5 +856,34 @@ func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
 
 	if _, ok := d.handler.pendingInvite(1); ok {
 		t.Fatal("finished invite step must be forgotten")
+	}
+
+	// Повторное нажатие на имя после отправки не шлёт второй запрос и не уходит к ИИ.
+	d.fake.reset()
+	d.message(1, strings.Split(strings.Split(list.form["reply_markup"], `"text":"`)[1], `"`)[0], nil)
+	d.fake.find(t, "sendMessage", "1", textInviteStepExpired)
+	if d.fake.sentTo("2") != 0 {
+		t.Fatal("second tap sent the invite again")
+	}
+	d.message(1, buttonRecentPartners, nil)
+	d.fake.find(t, "sendMessage", "1", textInviteStepExpired)
+}
+
+func TestRecentPartnersWithSameNameGetDistinctButtons(t *testing.T) {
+	invite := newPendingInvite(1, "Самвел — 11 ₽", "", []domain.DebtPartner{{UserID: 10, Name: "Саша"}, {UserID: 11, Name: "Саша"}, {UserID: 12, Name: "Саша"}})
+	if invite.labels[0] == invite.labels[1] || invite.labels[1] == invite.labels[2] || invite.labels[0] != "📨 Саша" || invite.labels[1] != "📨 Саша · 2" {
+		t.Fatalf("labels = %q", invite.labels)
+	}
+}
+
+func TestInviteStepIsTakenOnce(t *testing.T) {
+	d := newDebtBot(t)
+	d.handler.rememberInvite(1, newPendingInvite(7, "", "", nil))
+	if !d.handler.takeInvite(1, 7) || d.handler.takeInvite(1, 7) {
+		t.Fatal("invite step must be taken exactly once")
+	}
+	d.handler.rememberInvite(1, newPendingInvite(8, "", "", nil))
+	if d.handler.takeInvite(1, 7) {
+		t.Fatal("step of another debt must not be taken")
 	}
 }

@@ -161,7 +161,10 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		if hasComments(d) {
 			prompt += textInviteComments
 		}
-		invite := pendingInvite{debtID: debtID, prompt: prompt, partners: partners}
+		lock := h.inviteLock(userID)
+		lock.Lock()
+		defer lock.Unlock()
+		invite := newPendingInvite(debtID, name+" — "+sum, prompt, partners)
 		h.rememberInvite(userID, invite)
 		h.sendInviteStep(ctx, b, chatID, invite)
 		return
@@ -200,6 +203,9 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 }
 
 func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Message) {
+	lock := h.inviteLock(m.From.ID)
+	lock.Lock()
+	defer lock.Unlock()
 	h.forgetInvite(m.From.ID)
 	shared := m.UsersShared
 	if h.debts == nil || len(shared.Users) == 0 {

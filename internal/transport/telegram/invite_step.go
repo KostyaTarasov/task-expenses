@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -20,10 +21,28 @@ const (
 // присылают только текст, поэтому, какой это долг, бот помнит сам; после перезапуска шаг начинается заново.
 type pendingInvite struct {
 	debtID   int64
+	title    string
 	prompt   string
 	partners []domain.DebtPartner
+	labels   []string
 	listing  bool
 	until    time.Time
+}
+
+// newPendingInvite подписывает недавних так, чтобы подписи не совпадали: кнопка присылает только текст,
+// и у двух «Саш» он должен различаться, иначе запрос мог бы уйти не тому.
+func newPendingInvite(debtID int64, title, prompt string, partners []domain.DebtPartner) pendingInvite {
+	labels := make([]string, len(partners))
+	seen := map[string]int{}
+	for i, partner := range partners {
+		label := fmt.Sprintf(buttonQuickSend, partnerTitle(partner))
+		seen[label]++
+		if seen[label] > 1 {
+			label = fmt.Sprintf("%s · %d", label, seen[label])
+		}
+		labels[i] = label
+	}
+	return pendingInvite{debtID: debtID, title: title, prompt: prompt, partners: partners, labels: labels}
 }
 
 func (h *Handler) rememberInvite(userID int64, invite pendingInvite) {
@@ -47,6 +66,34 @@ func (h *Handler) pendingInvite(userID int64) (pendingInvite, bool) {
 	return invite, ok
 }
 
+// takeInvite забирает шаг отправки ровно один раз: повторное нажатие или параллельный запрос его уже не найдут.
+func (h *Handler) takeInvite(userID, debtID int64) bool {
+	h.invitesMu.Lock()
+	defer h.invitesMu.Unlock()
+	invite, ok := h.invites[userID]
+	if !ok || invite.debtID != debtID {
+		return false
+	}
+	delete(h.invites, userID)
+	return true
+}
+
+// inviteLock выстраивает шаги отправки одного пользователя по очереди, чтобы клавиатура внизу всегда
+// относилась к тому долгу, который бот запомнил.
+func (h *Handler) inviteLock(userID int64) *sync.Mutex {
+	h.invitesMu.Lock()
+	defer h.invitesMu.Unlock()
+	if h.inviteLocks == nil {
+		h.inviteLocks = map[int64]*sync.Mutex{}
+	}
+	lock, ok := h.inviteLocks[userID]
+	if !ok {
+		lock = &sync.Mutex{}
+		h.inviteLocks[userID] = lock
+	}
+	return lock
+}
+
 func (h *Handler) forgetInvite(userID int64) {
 	h.invitesMu.Lock()
 	defer h.invitesMu.Unlock()
@@ -57,7 +104,7 @@ func (h *Handler) forgetInvite(userID int64) {
 func (h *Handler) sendInviteStep(ctx context.Context, b *bot.Bot, chatID int64, invite pendingInvite) {
 	text, keyboard := invite.prompt, chooseKeyboard(invite)
 	if invite.listing {
-		text, keyboard = textRecentPartners, partnersKeyboard(invite)
+		text, keyboard = fmt.Sprintf(textRecentPartners, invite.title), partnersKeyboard(invite)
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: keyboard}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
@@ -75,25 +122,29 @@ func chooseKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 
 func partnersKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 	rows := make([][]models.KeyboardButton, 0, len(invite.partners)+1)
-	for _, partner := range invite.partners {
-		rows = append(rows, []models.KeyboardButton{{Text: partnerButton(partner)}})
+	for _, label := range invite.labels {
+		rows = append(rows, []models.KeyboardButton{{Text: label}})
 	}
 	return models.ReplyKeyboardMarkup{Keyboard: append(rows, []models.KeyboardButton{{Text: buttonBack}}), ResizeKeyboard: true}
-}
-
-func partnerButton(partner domain.DebtPartner) string {
-	return fmt.Sprintf(buttonQuickSend, partnerTitle(partner))
 }
 
 // inviteStep обрабатывает нажатия внизу во время отправки долга. Возвращает false, если сообщение не
 // относится к шагу: тогда шаг забывается и сообщение обрабатывается как обычно.
 func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	userID := m.From.ID
+	text := strings.TrimSpace(m.Text)
+	lock := h.inviteLock(userID)
+	lock.Lock()
+	defer lock.Unlock()
 	invite, ok := h.pendingInvite(userID)
 	if !ok {
+		// Кнопка от шага, который бот уже забыл (прошло 30 минут или бот перезапускался): не отдаём её ИИ.
+		if text == buttonRecentPartners || strings.HasPrefix(text, strings.TrimSuffix(buttonQuickSend, "%s")) {
+			h.sendWithMenu(ctx, b, m.Chat.ID, textInviteStepExpired)
+			return true
+		}
 		return false
 	}
-	text := strings.TrimSpace(m.Text)
 	switch {
 	case text == buttonRecentPartners && len(invite.partners) > 0:
 		invite.listing = true
@@ -106,11 +157,13 @@ func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message)
 		h.sendInviteStep(ctx, b, m.Chat.ID, invite)
 		return true
 	case invite.listing:
-		for _, partner := range invite.partners {
-			if text != partnerButton(partner) {
+		for i, partner := range invite.partners {
+			if text != invite.labels[i] {
 				continue
 			}
-			h.forgetInvite(userID)
+			if !h.takeInvite(userID, invite.debtID) {
+				return true
+			}
 			token, d, delivered, err := h.debts.SendToPartner(ctx, invite.debtID, userID, partner.UserID)
 			if err != nil {
 				h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, userID))
