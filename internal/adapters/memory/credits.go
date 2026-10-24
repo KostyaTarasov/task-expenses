@@ -64,6 +64,22 @@ func (r *Repository) UpdateCredit(_ context.Context, id, userID int64, in domain
 	return credit, nil
 }
 
+func (r *Repository) DeleteCredit(_ context.Context, id, userID int64) (domain.Credit, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	credit, ok := r.credits[id]
+	if !ok || credit.UserID != userID {
+		return domain.Credit{}, domain.ErrCreditNotFound
+	}
+	delete(r.credits, id)
+	for paymentID, payment := range r.creditPayments {
+		if payment.CreditID == id {
+			delete(r.creditPayments, paymentID)
+		}
+	}
+	return credit, nil
+}
+
 func (r *Repository) EnsureDueCreditPayments(_ context.Context, today, now time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

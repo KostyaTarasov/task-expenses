@@ -64,4 +64,16 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 		userID, domain.CreditCategory, today).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("credit expenses=%d err=%v", count, err)
 	}
+	if _, err := store.DeleteCredit(ctx, credit.ID, userID+1); !errors.Is(err, domain.ErrCreditNotFound) {
+		t.Fatalf("other user deleted credit: %v", err)
+	}
+	if _, err := store.DeleteCredit(ctx, credit.ID, userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM credit_payments WHERE credit_id=$1`, credit.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("payments of deleted credit=%d err=%v", count, err)
+	}
+	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM expenses WHERE id=$1`, expense.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("paid expense of deleted credit=%d err=%v", count, err)
+	}
 }

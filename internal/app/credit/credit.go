@@ -23,6 +23,7 @@ type Repository interface {
 	CreateCredit(context.Context, domain.CreateCredit) (domain.Credit, error)
 	ListCredits(context.Context, int64, bool) ([]domain.Credit, error)
 	UpdateCredit(context.Context, int64, int64, domain.UpdateCredit) (domain.Credit, error)
+	DeleteCredit(context.Context, int64, int64) (domain.Credit, error)
 	EnsureDueCreditPayments(context.Context, time.Time, time.Time) error
 	ClaimDueCreditPayments(context.Context, time.Time, time.Time, int) ([]domain.CreditPayment, error)
 	MarkCreditPaymentSent(context.Context, int64, int64) error
@@ -98,6 +99,14 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 		return domain.Credit{}, fmt.Errorf("%w: укажите изменение кредита", domain.ErrValidation)
 	}
 	return s.repo.UpdateCredit(ctx, id, userID, in)
+}
+
+// Delete удаляет график платежей навсегда; расходы по уже оплаченным платежам остаются в бюджете.
+func (s *Service) Delete(ctx context.Context, id, userID int64) (domain.Credit, error) {
+	if id <= 0 || userID <= 0 {
+		return domain.Credit{}, fmt.Errorf("%w: некорректный ID кредита или пользователя", domain.ErrValidation)
+	}
+	return s.repo.DeleteCredit(ctx, id, userID)
 }
 
 func (s *Service) SendReminders(ctx context.Context) (int, error) {
