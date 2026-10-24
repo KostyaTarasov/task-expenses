@@ -124,6 +124,30 @@ func TestToolCycleCreatesMonthlyCreditSchedule(t *testing.T) {
 	}
 }
 
+func TestPausedCreditIsListedAndCanBeDeleted(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	credits := credit.New(store, time.UTC)
+	paused, err := credits.Create(ctx, domain.CreateCredit{UserID: 7, Name: "Телевизор", Amount: 1000, DueDay: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := false
+	if _, err := credits.Update(ctx, paused.ID, 7, domain.UpdateCredit{Active: &active}); err != nil {
+		t.Fatal(err)
+	}
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithCredits(credits)
+	if listed := a.listCredits(ctx, 7, `{}`); !strings.Contains(listed, "Телевизор") || !strings.Contains(listed, `"active":false`) {
+		t.Fatalf("paused credit is not listed: %s", listed)
+	}
+	if result := a.deleteCredit(ctx, 7, fmt.Sprintf(`{"id":%d}`, paused.ID)); strings.Contains(result, "error") {
+		t.Fatalf("delete failed: %s", result)
+	}
+	if left, err := credits.List(ctx, 7, true); err != nil || len(left) != 0 {
+		t.Fatalf("credits=%+v err=%v", left, err)
+	}
+}
+
 func TestTrimHistoryKeepsWholeUserTurns(t *testing.T) {
 	messages := []llm.Message{
 		{Role: "user", Content: "вопрос 1"},

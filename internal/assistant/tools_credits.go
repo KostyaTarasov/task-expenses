@@ -18,9 +18,7 @@ var addCreditTool = tool{
 }
 
 var listCreditsTool = tool{
-	spec: function("list_credits", "Показать графики платежей по кредитам текущего пользователя", objectSchema(map[string]jsonSchema{
-		"include_inactive": {Type: "boolean"},
-	})),
+	spec: function("list_credits", "Все графики платежей по кредитам текущего пользователя, включая приостановленные (active=false)", objectSchema(map[string]jsonSchema{})),
 	run: (*Agent).listCredits,
 }
 
@@ -66,14 +64,9 @@ func (a *Agent) addCredit(ctx context.Context, userID int64, raw string) string 
 	return encoded(credit)
 }
 
-func (a *Agent) listCredits(ctx context.Context, userID int64, raw string) string {
-	var in struct {
-		IncludeInactive bool `json:"include_inactive"`
-	}
-	if err := json.Unmarshal([]byte(raw), &in); err != nil {
-		return toolError(err)
-	}
-	credits, err := a.credits.List(ctx, userID, in.IncludeInactive)
+func (a *Agent) listCredits(ctx context.Context, userID int64, _ string) string {
+	// Приостановленные тоже нужны: их удаляют и возобновляют по названию, а без них ассистент их не найдёт.
+	credits, err := a.credits.List(ctx, userID, true)
 	if err != nil {
 		return toolError(err)
 	}
