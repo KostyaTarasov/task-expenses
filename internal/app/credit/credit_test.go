@@ -141,3 +141,50 @@ func TestCreditValidationAndIsolation(t *testing.T) {
 func boolPtr(value bool) *bool { return &value }
 
 func moneyPtr(value domain.Money) *domain.Money { return &value }
+
+func TestDeleteRemovesScheduleButKeepsPaidExpenses(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &recordingNotifier{}
+	s := New(repo, time.UTC).WithNotifier(notifier)
+	s.now = func() time.Time { return time.Date(2027, time.February, 15, 10, 0, 0, 0, time.UTC) }
+	paid, err := s.Create(ctx, domain.CreateCredit{UserID: 7, Name: "Телевизор", Amount: 1000, DueDay: 15})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpaid, err := s.Create(ctx, domain.CreateCredit{UserID: 7, Name: "Ипотека", Amount: 3500000, DueDay: 15})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 2 {
+		t.Fatalf("sent=%d err=%v", sent, err)
+	}
+	reminders := map[int64]int64{}
+	for _, payment := range notifier.payments {
+		reminders[payment.CreditID] = payment.ID
+	}
+	if _, _, err := s.ConfirmPayment(ctx, reminders[paid.ID], 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Delete(ctx, paid.ID, 8); !errors.Is(err, domain.ErrCreditNotFound) {
+		t.Fatalf("other user deleted credit: %v", err)
+	}
+	for _, id := range []int64{paid.ID, unpaid.ID} {
+		if _, err := s.Delete(ctx, id, 7); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if credits, err := s.List(ctx, 7, true); err != nil || len(credits) != 0 {
+		t.Fatalf("credits=%+v err=%v", credits, err)
+	}
+	if _, _, err := s.ConfirmPayment(ctx, reminders[unpaid.ID], 7); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
+		t.Fatalf("old reminder of deleted credit confirmed: %v", err)
+	}
+	userID := int64(7)
+	if list, err := repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID}); err != nil || list.TotalCount != 1 {
+		t.Fatalf("paid expense lost: %+v err=%v", list, err)
+	}
+	if _, err := s.Delete(ctx, paid.ID, 7); !errors.Is(err, domain.ErrCreditNotFound) {
+		t.Fatalf("second delete err = %v", err)
+	}
+}

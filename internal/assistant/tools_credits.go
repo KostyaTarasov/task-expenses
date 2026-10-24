@@ -35,6 +35,13 @@ var updateCreditTool = tool{
 	run: (*Agent).updateCredit,
 }
 
+var deleteCreditTool = tool{
+	spec: function("delete_credit", "Удалить график платежа по кредиту текущего пользователя навсегда; уже записанные расходы по нему остаются", objectSchema(map[string]jsonSchema{
+		"id": {Type: "integer"},
+	}, "id")),
+	run: (*Agent).deleteCredit,
+}
+
 func (a *Agent) addCredit(ctx context.Context, userID int64, raw string) string {
 	var in struct {
 		Name   string          `json:"name"`
@@ -97,4 +104,18 @@ func (a *Agent) updateCredit(ctx context.Context, userID int64, raw string) stri
 		return toolError(err)
 	}
 	return encoded(credit)
+}
+
+func (a *Agent) deleteCredit(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	credit, err := a.credits.Delete(ctx, in.ID, userID)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"deleted": credit})
 }

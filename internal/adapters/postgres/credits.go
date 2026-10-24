@@ -77,6 +77,15 @@ func (p *Store) UpdateCredit(ctx context.Context, id, userID int64, in domain.Up
 	return credit, err
 }
 
+// DeleteCredit удаляет график вместе с напоминаниями; записанные по нему расходы остаются.
+func (p *Store) DeleteCredit(ctx context.Context, id, userID int64) (domain.Credit, error) {
+	credit, err := scanCredit(p.pool.QueryRow(ctx, `DELETE FROM credits WHERE id=$1 AND user_id=$2 RETURNING `+creditColumns, id, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Credit{}, domain.ErrCreditNotFound
+	}
+	return credit, err
+}
+
 func (p *Store) EnsureDueCreditPayments(ctx context.Context, today, now time.Time) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
