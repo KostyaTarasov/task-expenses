@@ -850,7 +850,7 @@ func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
 	d.press(1, callback(cbDebtLink, next.ID, true))
 	d.fake.find(t, "sendMessage", "1", `"text":"🕒 Недавние"`)
 	d.message(1, buttonRecentPartners, nil)
-	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг: Василий — 11,11 ₽?")
+	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 11,11 ₽?")
 	if !strings.Contains(list.form["reply_markup"], "📨 Вася") || !strings.Contains(list.form["reply_markup"], buttonBack) {
 		t.Fatalf("recent list = %q", list.form["reply_markup"])
 	}

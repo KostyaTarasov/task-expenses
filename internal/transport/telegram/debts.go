@@ -165,7 +165,8 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		lock := h.inviteLock(userID)
 		lock.Lock()
 		defer lock.Unlock()
-		invite := newPendingInvite(debtID, name+" — "+sum, prompt, partners)
+		// В вопросе над недавними только сумма: имя из записи легко спутать с подписью кнопки.
+		invite := newPendingInvite(debtID, sum, prompt, partners)
 		h.rememberInvite(userID, invite)
 		h.sendInviteStep(ctx, b, chatID, invite)
 		return
