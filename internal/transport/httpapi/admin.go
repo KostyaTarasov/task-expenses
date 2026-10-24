@@ -82,27 +82,32 @@ func newAdmin(token string, sql AdminSQL, logs AdminLogs, logger *slog.Logger, n
 	})
 }
 
-// allow проверяет токен и частоту: не больше adminRequestsLimit запросов и adminFailuresLimit неверных
-// токенов за adminWindow; после этого служебный доступ закрыт до конца окна.
+// allow проверяет токен и частоту. Неверных токенов — не больше adminFailuresLimit за adminWindow, дальше
+// подбор получает 429. Верный токен этот счётчик не закрывает, иначе любой мог бы заблокировать служебный
+// доступ владельцу; его запросы ограничены отдельно — adminRequestsLimit за adminWindow.
 func (a *admin) allow(r *http.Request) int {
 	if !a.on {
 		return http.StatusNotFound
 	}
+	given, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	sum := sha256.Sum256([]byte(given))
+	valid := ok && subtle.ConstantTimeCompare(sum[:], a.token[:]) == 1
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
-	a.requests = recent(a.requests, now)
-	a.failures = recent(a.failures, now)
-	if len(a.failures) >= adminFailuresLimit || len(a.requests) >= adminRequestsLimit {
-		return http.StatusTooManyRequests
-	}
-	a.requests = append(a.requests, now)
-	given, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	sum := sha256.Sum256([]byte(given))
-	if !ok || subtle.ConstantTimeCompare(sum[:], a.token[:]) != 1 {
+	if !valid {
+		a.failures = recent(a.failures, now)
+		if len(a.failures) >= adminFailuresLimit {
+			return http.StatusTooManyRequests
+		}
 		a.failures = append(a.failures, now)
 		return http.StatusUnauthorized
 	}
+	a.requests = recent(a.requests, now)
+	if len(a.requests) >= adminRequestsLimit {
+		return http.StatusTooManyRequests
+	}
+	a.requests = append(a.requests, now)
 	return http.StatusOK
 }
 
