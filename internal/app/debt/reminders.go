@@ -34,7 +34,7 @@ func (s *Service) SendReminders(ctx context.Context) (int, error) {
 	}
 	digests := map[int64][]domain.DebtEvent{}
 	for _, d := range due {
-		if d.DueAt == nil {
+		if d.DueAt == nil || d.Status != domain.DebtConfirmed {
 			continue
 		}
 		late := daysBetween(d.DueAt.Time, today)

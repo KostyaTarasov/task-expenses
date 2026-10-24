@@ -17,13 +17,22 @@ func remindersFixture(t *testing.T) (*Service, *recordingNotifier) {
 		date := time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC)
 		return &date
 	}
+	var debts []domain.Debt
 	for _, due := range []int{15, 14, 12, 7} {
-		if _, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Петя", Amount: domain.Money(100000 + due), LentAt: lent, DueAt: day(due)}); err != nil {
+		d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Петя", Amount: domain.Money(100000 + due), LentAt: lent, DueAt: day(due)})
+		if err != nil {
 			t.Fatal(err)
 		}
+		debts = append(debts, d)
 	}
 	repaid, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Тамара", Amount: 5000, LentAt: lent, DueAt: day(15)})
 	if err != nil {
+		t.Fatal(err)
+	}
+	share(t, s, stranger, append(debts, repaid)...)
+	notifier.unreachable[stranger] = true
+	// Неотправленный долг не напоминает о себе.
+	if _, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Оля", Amount: 7000, LentAt: lent, DueAt: day(15)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: lender, DebtID: repaid.ID}); err != nil {

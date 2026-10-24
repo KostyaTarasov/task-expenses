@@ -106,6 +106,20 @@ func confirmedDebt(t *testing.T, s *Service) domain.Debt {
 	return d
 }
 
+// share подтверждает долги от имени второй стороны: в списки и суммы попадают только подтверждённые.
+func share(t *testing.T, s *Service, partner int64, debts ...domain.Debt) {
+	t.Helper()
+	ctx := context.Background()
+	for _, d := range debts {
+		if _, err := s.repo.SetDebtInvite(ctx, d.ID, d.CreatedBy, domain.DebtInvite{InviteeID: &partner}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.repo.AcceptDebtInvite(ctx, d.ID, partner, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestForeignCurrencyDebtShowsRubles(t *testing.T) {
 	ctx := context.Background()
 	s, _ := linkedService(t)
@@ -116,9 +130,11 @@ func TestForeignCurrencyDebtShowsRubles(t *testing.T) {
 	if lari.Currency != "GEL" || lari.RemainingRUB == nil || *lari.RemainingRUB != 1725000 {
 		t.Fatalf("lari = %+v", lari)
 	}
-	if _, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Петя", Amount: 100000}); err != nil {
+	petya, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Петя", Amount: 100000})
+	if err != nil {
 		t.Fatal(err)
 	}
+	share(t, s, stranger, lari, petya)
 	if _, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "Тамара", Amount: 100, Currency: "XYZ"}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("unknown currency err = %v", err)
 	}
@@ -674,8 +690,11 @@ func TestBalanceMovesCashOnlyForLoansAfterStart(t *testing.T) {
 	repay(lender, after.ID, 200000, day(10))
 	before := create(domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Тамара", Amount: 100000, LentAt: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)})
 	repay(lender, before.ID, 40000, day(2))
-	create(domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "Мама", Amount: 300000, LentAt: day(3)})
-	create(domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 10000, Currency: "GEL", LentAt: day(4)})
+	mama := create(domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "Мама", Amount: 300000, LentAt: day(3)})
+	giorgi := create(domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 10000, Currency: "GEL", LentAt: day(4)})
+	share(t, s, stranger, after, before, mama, giorgi)
+	// Неотправленный долг не входит ни в остатки, ни в движение денег.
+	create(domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Оля", Amount: 700000, LentAt: day(6)})
 	shared := confirmedDebt(t, s)
 	if _, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: borrower, DebtID: shared.ID, Amount: 100000}); err != nil {
 		t.Fatal(err)
@@ -685,7 +704,7 @@ func TestBalanceMovesCashOnlyForLoansAfterStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOwed := domain.Money(300000 + 60000 + 345000 + 500000)
-	wantShift := domain.Money(-500000)
+	wantShift := domain.Money(-300000 + 40000 + 300000 - 345000 - 500000)
 	if balance.OwedToMe != wantOwed || balance.IOwe != 300000 || balance.CashShift != wantShift || balance.Warning != "" {
 		t.Fatalf("balance = %+v; want owed %d, owe 300000, shift %d", balance, wantOwed, wantShift)
 	}
@@ -743,5 +762,40 @@ func TestPaidForDebtDoesNotAddDebtorCash(t *testing.T) {
 	}
 	if theirs, err = s.Balance(ctx, borrower, start); err != nil || theirs.IOwe != 800000 || theirs.CashShift != 300000 {
 		t.Fatalf("paidFor from creditor must be ignored: %+v, err = %v", theirs, err)
+	}
+}
+
+func TestOnlyConfirmedDebtsAreCounted(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkedService(t)
+	draft, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 100000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List(ctx, domain.DebtFilter{UserID: lender})
+	if err != nil || len(list.Items) != 0 || len(list.Outgoing) != 0 || list.OwedToMe != 0 {
+		t.Fatalf("draft is shown: list = %+v, err = %v", list, err)
+	}
+	if _, _, err := s.CreateInvite(ctx, draft.ID, lender); err != nil {
+		t.Fatal(err)
+	}
+	list, err = s.List(ctx, domain.DebtFilter{UserID: lender})
+	if err != nil || len(list.Items) != 0 || len(list.Outgoing) != 1 || list.OwedToMe != 0 {
+		t.Fatalf("sent debt: list = %+v, err = %v", list, err)
+	}
+	s.now = func() time.Time { return time.Now().Add(inviteTTL + time.Hour) }
+	list, err = s.List(ctx, domain.DebtFilter{UserID: lender})
+	if err != nil || len(list.Outgoing) != 0 {
+		t.Fatalf("expired invite is still shown: list = %+v, err = %v", list, err)
+	}
+	s.now = time.Now
+	shared := confirmedDebt(t, s)
+	list, err = s.List(ctx, domain.DebtFilter{UserID: lender})
+	if err != nil || len(list.Items) != 1 || list.Items[0].ID != shared.ID || list.OwedToMe != 500000 {
+		t.Fatalf("confirmed debt: list = %+v, err = %v", list, err)
+	}
+	balance, err := s.Balance(ctx, lender, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || balance.OwedToMe != 500000 {
+		t.Fatalf("balance = %+v, err = %v", balance, err)
 	}
 }

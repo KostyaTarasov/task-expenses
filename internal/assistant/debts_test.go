@@ -55,14 +55,14 @@ func TestDebtToolsRecordAndRepayForCurrentUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := debts.List(context.Background(), domain.DebtFilter{UserID: 7})
-	if err != nil || len(list.Items) != 1 || list.OwedToMe != 500000 || list.Items[0].DueAt == nil || list.Items[0].DueAt.Format("2006-01-02") != "2026-11-15" {
-		t.Fatalf("list = %+v, err = %v", list, err)
+	if len(createdIDs) != 1 {
+		t.Fatalf("created debt IDs = %v", createdIDs)
 	}
-	if len(createdIDs) != 1 || createdIDs[0] != list.Items[0].ID {
-		t.Fatalf("created debt IDs = %v, want [%d]", createdIDs, list.Items[0].ID)
+	created, err := debts.Get(context.Background(), createdIDs[0], 7)
+	if err != nil || created.Remaining != 500000 || created.DueAt == nil || created.DueAt.Format("2006-01-02") != "2026-11-15" {
+		t.Fatalf("created = %+v, err = %v", created, err)
 	}
-	id := list.Items[0].ID
+	id := created.ID
 	if result := a.repayDebt(context.Background(), 8, `{"id":1,"amount":100}`); !strings.Contains(result, "error") {
 		t.Fatalf("other user repaid: %s", result)
 	}

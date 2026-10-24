@@ -126,6 +126,11 @@ func (d Debt) ViewedBy(userID int64) Debt {
 	return d
 }
 
+// Awaiting — долг отправлен второй стороне и ждёт её подтверждения; до подтверждения он не входит в долги и суммы.
+func (d Debt) Awaiting(now time.Time) bool {
+	return d.Status == DebtPending || d.Status == DebtPersonal && d.InviteUntil != nil && now.Before(*d.InviteUntil)
+}
+
 func (d Debt) Creditor(userID int64) bool { return d.CreditorID != nil && *d.CreditorID == userID }
 
 // SideAccount — счёт стороны пользователя; у личного долга создатель — единственная сторона.
@@ -238,6 +243,7 @@ type DebtFilter struct {
 type DebtList struct {
 	Items              []Debt                  `json:"items"`
 	Invites            []Debt                  `json:"invites"`
+	Outgoing           []Debt                  `json:"outgoing"`
 	Settlements        []DebtSettlement        `json:"settlements"`
 	SettlementRequests []DebtSettlementRequest `json:"settlement_requests"`
 	OwedToMe           Money                   `json:"owed_to_me_rub"`

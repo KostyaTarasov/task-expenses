@@ -231,6 +231,9 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 	if !in.AllowDuplicate {
 		for _, d := range existing {
 			d = d.ViewedBy(in.UserID)
+			if d.Status != domain.DebtConfirmed && !d.Awaiting(s.now()) {
+				continue
+			}
 			if d.Direction == in.Direction && d.Amount == in.Amount && d.Currency == in.Currency && strings.EqualFold(d.Counterparty, in.Counterparty) && s.now().Sub(d.CreatedAt) < budget.DuplicateWindow {
 				return domain.Debt{}, fmt.Errorf("%w: долг %s %s «%s»", domain.ErrDuplicate, d.Amount, d.Currency, d.Counterparty)
 			}
@@ -393,6 +396,7 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 	list := domain.DebtList{
 		Items:              make([]domain.Debt, 0, len(debts)),
 		Invites:            make([]domain.Debt, 0, len(invites)),
+		Outgoing:           make([]domain.Debt, 0),
 		Settlements:        make([]domain.DebtSettlement, 0),
 		SettlementRequests: make([]domain.DebtSettlementRequest, 0, len(requests)),
 	}
@@ -404,8 +408,16 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 		missing    bool
 	}
 	settlements := make(map[string]*settlementAmounts)
+	now := s.now()
 	for _, d := range debts {
 		d = s.view(ctx, d, f.UserID)
+		// Долг входит в список и суммы только после подтверждения второй стороной; неотправленные черновики скрыты.
+		if d.Status != domain.DebtConfirmed {
+			if d.Awaiting(now) {
+				list.Outgoing = append(list.Outgoing, d)
+			}
+			continue
+		}
 		list.Items = append(list.Items, d)
 		if !f.IncludeClosed && d.Remaining > 0 {
 			name := d.Account
@@ -413,9 +425,6 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 				name = d.Counterparty
 			}
 			otherID := d.Other(f.UserID)
-			if otherID == 0 && d.Status == domain.DebtPending && d.CreatedBy == f.UserID && d.InviteeID != nil {
-				otherID = *d.InviteeID
-			}
 			key := "name:" + strings.ToLower(strings.Join(strings.Fields(name), " "))
 			if otherID != 0 {
 				key = fmt.Sprintf("user:%d", otherID)
@@ -427,7 +436,7 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 				}
 				settlements[key] = amounts
 			}
-			if d.Status == domain.DebtPending || d.Unconfirmed > 0 {
+			if d.Unconfirmed > 0 {
 				amounts.blocked = true
 			} else if d.RemainingRUB == nil {
 				amounts.missing = true
@@ -445,6 +454,15 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 			list.OwedToMe += *d.RemainingRUB
 		} else {
 			list.IOwe += *d.RemainingRUB
+		}
+	}
+	// Взаимозачёт с человеком ждёт, пока он не ответит на отправленный ему долг.
+	for _, d := range list.Outgoing {
+		if d.Status != domain.DebtPending || d.InviteeID == nil {
+			continue
+		}
+		if amounts := settlements[fmt.Sprintf("user:%d", *d.InviteeID)]; amounts != nil {
+			amounts.blocked = true
 		}
 	}
 	for _, amounts := range settlements {
@@ -900,6 +918,9 @@ func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (d
 	var balance domain.DebtBalance
 	for _, raw := range debts {
 		d := s.view(ctx, raw, userID)
+		if d.Status != domain.DebtConfirmed {
+			continue
+		}
 		if d.RemainingRUB == nil {
 			balance.Warning = "Для части долгов нет курса, они не учтены в итоге"
 			continue
@@ -908,9 +929,6 @@ func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (d
 			balance.OwedToMe += *d.RemainingRUB
 		} else {
 			balance.IOwe += *d.RemainingRUB
-		}
-		if d.Status != domain.DebtConfirmed {
-			continue
 		}
 
 		var flow domain.Money

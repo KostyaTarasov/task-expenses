@@ -650,18 +650,15 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			}
 		}
 	}
-	// Отправить долг предлагается сразу при создании, поэтому в списке остаётся только отмена ожидающих.
-	for _, d := range list.Items {
-		if d.CreatedBy != userID || d.Status != domain.DebtPending {
-			continue
-		}
+	// Отправить долг предлагается сразу при создании, поэтому в списке остаётся только отмена отправленных.
+	for _, d := range list.Outgoing {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtCancel, debtAmount(d.Remaining, d.Currency)+" "+d.Counterparty), CallbackData: callback(cbDebtCancel, d.ID, true)}})
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }
 
 func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
-	if len(list.Items) == 0 && len(list.Invites) == 0 && len(list.SettlementRequests) == 0 {
+	if len(list.Items) == 0 && len(list.Invites) == 0 && len(list.Outgoing) == 0 && len(list.SettlementRequests) == 0 {
 		return textDebtsEmpty
 	}
 	lines := []string{textDebtsTitle}
@@ -675,7 +672,12 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			lines = append(lines, "• "+html.EscapeString(d.Counterparty)+owed+html.EscapeString(debtSum(d)))
 		}
 	}
-	marked := false
+	if len(list.Outgoing) > 0 {
+		lines = append(lines, "", "<b>"+textDebtsOutgoing+"</b>")
+		for _, d := range list.Outgoing {
+			lines = append(lines, debtLine(d, today))
+		}
+	}
 	for _, group := range []struct {
 		direction domain.DebtDirection
 		title     string
@@ -691,7 +693,6 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 				continue
 			}
 			rows = append(rows, debtLine(d, today))
-			marked = marked || d.Status != domain.DebtPersonal || d.Unconfirmed > 0
 			if foreign(d.Currency) {
 				approx = textDebtsApprox
 			}
@@ -751,9 +752,6 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 		}
 	}
 	lines = append(lines, "", textDebtsHint)
-	if marked {
-		lines = append(lines, "", textDebtsLegend)
-	}
 	return strings.Join(lines, "\n")
 }
 
@@ -797,12 +795,6 @@ func debtLine(d domain.Debt, today time.Time) string {
 		if dayKey(d.DueAt.Time) < dayKey(today) {
 			line += textDebtsOverdue
 		}
-	}
-	switch d.Status {
-	case domain.DebtConfirmed:
-		line += textDebtsConfirmed
-	case domain.DebtPending:
-		line += textDebtsPending
 	}
 	if d.Unconfirmed > 0 {
 		line += fmt.Sprintf(textDebtsUnconfirmed, debtAmount(d.Unconfirmed, d.Currency))
