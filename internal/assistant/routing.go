@@ -235,3 +235,45 @@ func userText(ctx context.Context) string {
 	text, _ := ctx.Value(userTextKey{}).(string)
 	return text
 }
+
+// deleteStems — слова, которыми пользователь просит что-то удалить. Удаляющие инструменты работают, только
+// если такая просьба есть в его сообщении или в предыдущем (бот мог переспросить, что именно удалить):
+// так команда, спрятанная в чужом имени или комментарии к общему долгу, ничего не удалит.
+var deleteStems = []string{
+	"удал", "убер", "убра", "убир", "стер", "сотр", "отмен", "ошиб", "закр", "погас", "аннул", "выкин", "выбро", "очист",
+	"лишн", "дубл", "не было", "не надо", "не нужн", "delet", "remov",
+}
+
+func asksToDelete(text string) bool {
+	lower := strings.ReplaceAll(strings.ToLower(text), "ё", "е")
+	for _, stem := range deleteStems {
+		if strings.Contains(lower, stem) {
+			return true
+		}
+	}
+	return false
+}
+
+// deletionRequested — просил ли пользователь удалить в этом сообщении или в предыдущем.
+func deletionRequested(text string, history []llm.Message) bool {
+	if asksToDelete(text) {
+		return true
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == "user" {
+			return asksToDelete(history[i].Content)
+		}
+	}
+	return false
+}
+
+type deletionKey struct{}
+
+func withDeletion(ctx context.Context, allowed bool) context.Context {
+	return context.WithValue(ctx, deletionKey{}, allowed)
+}
+
+func deletionAllowed(ctx context.Context) bool {
+	allowed, _ := ctx.Value(deletionKey{}).(bool)
+	return allowed
+}
