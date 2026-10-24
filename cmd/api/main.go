@@ -56,7 +56,11 @@ func main() {
 	handler := http.NewServeMux()
 	handler.Handle("/", httpapi.New(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs), cfg.TelegramBotUsername, credits))
 	handler.Handle("/api/admin/", adminHandler(ctx, cfg, logger))
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	// Таймауты не дают медленным соединениям держать сервер; запись — с запасом на выгрузку в Excel с котировками.
+	server := &http.Server{
+		Addr: cfg.HTTPAddr, Handler: handler,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute,
+	}
 	go func() {
 		logger.Info("API запущен", "addr", cfg.HTTPAddr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

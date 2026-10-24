@@ -9,6 +9,11 @@ func TestParseMoney(t *testing.T) {
 			t.Errorf("ParseMoney(%q) = %v, %v; want %v", input, got, err, want)
 		}
 	}
+	for _, input := range []string{"-0,50", "-5", "+5", "1.+5", "5-", "1e3"} {
+		if got, err := ParseMoney(input); err == nil {
+			t.Errorf("ParseMoney(%q) = %v; want error", input, got)
+		}
+	}
 }
 
 func TestCategory(t *testing.T) {

@@ -523,13 +523,6 @@ func memoryDebtRemaining(d domain.Debt) domain.Money { return d.ViewedBy(d.Creat
 
 func memoryDebtUnconfirmed(d domain.Debt) domain.Money { return d.ViewedBy(d.CreatedBy).Unconfirmed }
 
-func absMoney(value domain.Money) domain.Money {
-	if value < 0 {
-		return -value
-	}
-	return value
-}
-
 func (r *Repository) pendingFor(id, inviteeID int64) (domain.Debt, error) {
 	d, ok := r.debts[id]
 	if !ok || d.Status != domain.DebtPending || d.InviteeID == nil || *d.InviteeID != inviteeID {
