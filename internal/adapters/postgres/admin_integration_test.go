@@ -29,6 +29,10 @@ func TestAdminSQLRespectsRoleAndTransaction(t *testing.T) {
 	if _, err := admin.Run(ctx, "UPDATE users SET name = name", false); err == nil || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("read-only update err = %v", err)
 	}
+	// Запрос не выходит из режима чтения, завершив транзакцию сам.
+	if _, err := admin.Run(ctx, "COMMIT; UPDATE users SET name = name WHERE false", false); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Fatalf("read-only escaped via COMMIT: err = %v", err)
+	}
 	result, err = admin.Run(ctx, "UPDATE users SET name = name WHERE false", true)
 	if err != nil || result.Sets[0].Command != "UPDATE 0" {
 		t.Fatalf("write = %+v, err = %v", result, err)
