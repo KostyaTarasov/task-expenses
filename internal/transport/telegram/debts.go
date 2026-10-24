@@ -147,12 +147,26 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
 	}
-	text := fmt.Sprintf(textInviteHowNoPick, name, sum)
 	if pick {
-		text = fmt.Sprintf(textInviteHow, name, sum)
+		// Кому отправить, выбирается кнопками внизу: недавние — сразу в бот, из контактов — в бот, если
+		// человек им пользуется, а иначе бот предложит приглашение ссылкой.
+		if len(partners) > maxRecentPartners {
+			partners = partners[:maxRecentPartners]
+		}
+		prompt := fmt.Sprintf(textInviteChoose, name, sum)
+		if len(partners) > 0 {
+			prompt += textInviteChooseRecent
+		}
+		prompt += textInviteChooseContact
+		if hasComments(d) {
+			prompt += textInviteComments
+		}
+		invite := pendingInvite{debtID: debtID, prompt: prompt, partners: partners}
+		h.rememberInvite(userID, invite)
+		h.sendInviteStep(ctx, b, chatID, invite)
+		return
 	}
-	// Частые получатели и «Отправить приглашение» — кнопки под отдельным сообщением: у сообщения с
-	// клавиатурой «Выбрать в контактах» встроенных кнопок быть не может.
+	text := fmt.Sprintf(textInviteHowNoPick, name, sum)
 	rows := make([][]models.InlineKeyboardButton, 0, len(partners)+1)
 	for _, partner := range partners {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonQuickSend, partnerTitle(partner)), CallbackData: sendCallback(debtID, partner.UserID)}})
@@ -170,9 +184,6 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 			return
 		}
 		text = ""
-		if pick {
-			text = textInviteOther
-		}
 	}
 	if hasComments(d) {
 		text += textInviteComments
@@ -183,22 +194,13 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 	}
 	disabled := true
 	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}}
-	if pick {
-		params.ReplyMarkup = models.ReplyKeyboardMarkup{
-			Keyboard: [][]models.KeyboardButton{
-				{{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: int32(debtID), MaxQuantity: 1, RequestName: true}}},
-				{{Text: buttonBack}},
-			},
-			ResizeKeyboard:  true,
-			OneTimeKeyboard: true,
-		}
-	}
 	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
 }
 
 func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Message) {
+	h.forgetInvite(m.From.ID)
 	shared := m.UsersShared
 	if h.debts == nil || len(shared.Users) == 0 {
 		h.sendWithMenu(ctx, b, m.Chat.ID, textBack)

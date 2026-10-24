@@ -393,8 +393,7 @@ func TestNewDebtImmediatelyShowsContactPicker(t *testing.T) {
 		t.Fatalf("LLM calls = %d; expected tool call and response", client.calls)
 	}
 	d.fake.find(t, "sendMessage", "1", "Записал долг.")
-	d.fake.find(t, "sendMessage", "1", shareLinkPrefix)
-	d.fake.find(t, "sendMessage", "1", `"text":"👤 Выбрать в контактах"`)
+	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
 	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
 }
 
@@ -426,7 +425,7 @@ func TestPickedContactGetsCardAndConfirms(t *testing.T) {
 	}
 	id := created.ID
 	d.press(1, callback(cbDebtLink, id, true))
-	d.fake.find(t, "sendMessage", "1", shareLinkPrefix)
+	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
 	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
 
 	d.fake.reset()
@@ -571,7 +570,7 @@ func TestOpenBotTreatsInvitedPeopleAsRegularUsers(t *testing.T) {
 	}
 	d.fake.reset()
 	d.press(2, callback(cbDebtLink, own.ID, true))
-	d.fake.find(t, "sendMessage", "2", shareLinkPrefix)
+	d.fake.find(t, "sendMessage", "2", `"text":"🕒 Недавние"`)
 	next, _, err := d.debts.CreateInvite(ctx, own.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -816,5 +815,46 @@ func TestDebtButtonsShowAmount(t *testing.T) {
 	}}, 1)
 	if len(rows) != 2 || rows[0][0].Text != "🔗 11,10 ₾ Самвел" || rows[0][1].Text != "✖️ Отменить 11,10 ₾" || rows[1][0].Text != "🔗 11,11 ₽ Самвел" || len(rows[1]) != 1 {
 		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	first, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := d.debts.CreateInvite(ctx, first.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.message(2, "/start debt_"+token, nil)
+	d.press(2, callback(cbDebtAccept, first.ID, false))
+	next, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Василий", Amount: 1111})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d.fake.reset()
+	d.press(1, callback(cbDebtLink, next.ID, true))
+	d.fake.find(t, "sendMessage", "1", `"text":"🕒 Недавние"`)
+	d.message(1, buttonRecentPartners, nil)
+	list := d.fake.find(t, "sendMessage", "1", textRecentPartners)
+	if !strings.Contains(list.form["reply_markup"], "📨 Вася") || !strings.Contains(list.form["reply_markup"], buttonBack) {
+		t.Fatalf("recent list = %q", list.form["reply_markup"])
+	}
+
+	d.fake.reset()
+	d.message(1, buttonBack, nil)
+	d.fake.find(t, "sendMessage", "1", `"text":"🕒 Недавние"`)
+	d.message(1, buttonRecentPartners, nil)
+	d.fake.reset()
+	d.message(1, strings.Split(strings.Split(list.form["reply_markup"], `"text":"`)[1], `"`)[0], nil)
+	d.fake.find(t, "sendMessage", "2", "Константин просит подтвердить долг")
+	d.fake.find(t, "sendMessage", "1", "Запрос отправлен")
+
+	if _, ok := d.handler.pendingInvite(1); ok {
+		t.Fatal("finished invite step must be forgotten")
 	}
 }

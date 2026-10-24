@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -32,6 +33,9 @@ type Handler struct {
 	debts       *debt.Service
 	credits     *credit.Service
 	botUsername string
+
+	invitesMu sync.Mutex
+	invites   map[int64]pendingInvite
 }
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {
@@ -107,6 +111,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
 		h.send(ctx, b, m.Chat.ID, textUnavailable)
+		return
+	}
+	if h.debts != nil && h.inviteStep(requestCtx, b, m) {
 		return
 	}
 	if action := actionFor(m.Text); action != actionNone {
