@@ -17,6 +17,8 @@ const (
 	reminderBatch = 25
 	maxAttempts   = 3
 	reminderHour  = 10
+	// catchUpDays — сколько прошедших дней напоминания ещё досылаются, если бот не работал в день платежа.
+	catchUpDays = 3
 )
 
 type Repository interface {
@@ -24,8 +26,9 @@ type Repository interface {
 	ListCredits(context.Context, int64, bool) ([]domain.Credit, error)
 	UpdateCredit(context.Context, int64, int64, domain.UpdateCredit) (domain.Credit, error)
 	DeleteCredit(context.Context, int64, int64) (domain.Credit, error)
-	EnsureDueCreditPayments(context.Context, time.Time, time.Time) error
-	ClaimDueCreditPayments(context.Context, time.Time, time.Time, int) ([]domain.CreditPayment, error)
+	CreditRemindersDone(ctx context.Context) (time.Time, error)
+	EnsureDueCreditPayments(ctx context.Context, days []time.Time, now time.Time) error
+	ClaimDueCreditPayments(ctx context.Context, from, today, now time.Time, limit int) ([]domain.CreditPayment, error)
 	MarkCreditPaymentSent(context.Context, int64, int64) error
 	RetryCreditPaymentReminder(context.Context, int64, int64, time.Time, bool) error
 	ConfirmCreditPayment(context.Context, int64, int64) (domain.CreditPayment, domain.Expense, error)
@@ -118,10 +121,15 @@ func (s *Service) SendReminders(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	today := dateOnly(now, s.location)
-	if err := s.repo.EnsureDueCreditPayments(ctx, today, now); err != nil {
+	from := today.AddDate(0, 0, -catchUpDays)
+	done, err := s.repo.CreditRemindersDone(ctx)
+	if err != nil {
 		return 0, err
 	}
-	payments, err := s.repo.ClaimDueCreditPayments(ctx, today, now, reminderBatch)
+	if err := s.repo.EnsureDueCreditPayments(ctx, reminderDays(from, today, done), now); err != nil {
+		return 0, err
+	}
+	payments, err := s.repo.ClaimDueCreditPayments(ctx, from, today, now, reminderBatch)
 	if err != nil {
 		return 0, err
 	}
@@ -157,6 +165,19 @@ func (s *Service) SendReminders(ctx context.Context) (int, error) {
 		}
 	}
 	return sent, failed
+}
+
+// reminderDays — дни, за которые заводятся платежи. Сегодняшний — при каждом запуске: кредит могли завести
+// днём. Прошедшие дни окна — только если бот их ещё не обработал, то есть не работал в тот день; так кредит,
+// заведённый или возобновлённый после дня платежа, не напоминает о нём задним числом.
+func reminderDays(from, today, done time.Time) []time.Time {
+	var days []time.Time
+	for day := from; day.Before(today); day = day.AddDate(0, 0, 1) {
+		if done.IsZero() || day.Format(domain.DateLayout) > done.Format(domain.DateLayout) {
+			days = append(days, day)
+		}
+	}
+	return append(days, today)
 }
 
 func reminderRetry(attempt int) time.Duration {

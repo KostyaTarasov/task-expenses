@@ -978,7 +978,7 @@ func (n *Notifier) NotifyCreditReminders(ctx context.Context, recipientID int64,
 	if len(payments) == 0 {
 		return nil
 	}
-	lines := []string{"💳 Платежи по кредитам на сегодня:"}
+	lines := []string{"💳 Платежи по кредитам:"}
 	rows := make([][]models.InlineKeyboardButton, 0, len(payments))
 	for _, payment := range payments {
 		lines = append(lines, fmt.Sprintf("• <b>%s</b> — %s, до %s.",

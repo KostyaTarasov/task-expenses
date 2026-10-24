@@ -3,6 +3,7 @@ package credit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -186,5 +187,59 @@ func TestDeleteRemovesScheduleButKeepsPaidExpenses(t *testing.T) {
 	}
 	if _, err := s.Delete(ctx, paid.ID, 7); !errors.Is(err, domain.ErrCreditNotFound) {
 		t.Fatalf("second delete err = %v", err)
+	}
+}
+
+func TestMissedReminderIsSentAfterDowntime(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &recordingNotifier{}
+	s := New(repo, time.UTC).WithNotifier(notifier)
+	at := func(day int) {
+		s.now = func() time.Time { return time.Date(2027, time.March, day, 10, 0, 0, 0, time.UTC) }
+	}
+	at(9)
+	if _, err := s.SendReminders(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, due := range []int{10, 15} {
+		if _, err := s.Create(ctx, domain.CreateCredit{UserID: 7, Name: fmt.Sprintf("Кредит %d", due), Amount: 1000, DueDay: due}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Бот не работал с 10-го по 15-е: платёж 15-го ещё в окне досылки, 10-го — уже нет.
+	at(16)
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 1 || notifier.payments[0].DueAt.Day() != 15 {
+		t.Fatalf("sent=%d payments=%+v err=%v", sent, notifier.payments, err)
+	}
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 0 {
+		t.Fatalf("repeated catch-up sent=%d err=%v", sent, err)
+	}
+}
+
+func TestCreditAddedAfterDueDayDoesNotRemindBackdated(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &recordingNotifier{}
+	s := New(repo, time.UTC).WithNotifier(notifier)
+	at := func(day int) {
+		s.now = func() time.Time { return time.Date(2027, time.March, day, 10, 0, 0, 0, time.UTC) }
+	}
+	at(15)
+	if _, err := s.SendReminders(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctx, domain.CreateCredit{UserID: 7, Name: "Ипотека", Amount: 1000, DueDay: 15}); err != nil {
+		t.Fatal(err)
+	}
+	at(16)
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 0 {
+		t.Fatalf("backdated reminder sent=%d err=%v", sent, err)
+	}
+	if _, err := s.Create(ctx, domain.CreateCredit{UserID: 7, Name: "Телевизор", Amount: 1000, DueDay: 16}); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 1 || notifier.payments[0].CreditName != "Телевизор" {
+		t.Fatalf("credit added on its due day: sent=%d payments=%+v err=%v", sent, notifier.payments, err)
 	}
 }

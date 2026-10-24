@@ -86,7 +86,22 @@ func (p *Store) DeleteCredit(ctx context.Context, id, userID int64) (domain.Cred
 	return credit, err
 }
 
-func (p *Store) EnsureDueCreditPayments(ctx context.Context, today, now time.Time) error {
+// CreditRemindersDone — последний день, за который уже заведены платежи; нулевое время, если ещё ни одного.
+func (p *Store) CreditRemindersDone(ctx context.Context) (time.Time, error) {
+	var day time.Time
+	err := p.pool.QueryRow(ctx, `SELECT last_day FROM credit_reminder_state`).Scan(&day)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return day, err
+}
+
+// EnsureDueCreditPayments заводит платежи кредитов, у которых срок выпадает на один из days, и запоминает
+// последний из них как обработанный. days идут по возрастанию.
+func (p *Store) EnsureDueCreditPayments(ctx context.Context, days []time.Time, now time.Time) error {
+	if len(days) == 0 {
+		return nil
+	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -98,27 +113,32 @@ func (p *Store) EnsureDueCreditPayments(ctx context.Context, today, now time.Tim
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO credit_payments (credit_id,period,due_at,credit_name,amount,status,next_attempt_at)
-		SELECT id, date_trunc('month',$1::date)::date, $1::date, name, amount, 'pending', $2
-		FROM credits
-		WHERE active
-		  AND date_trunc('month',$1::date)::date
-		    + LEAST(due_day, EXTRACT(DAY FROM (date_trunc('month',$1::date) + interval '1 month - 1 day'))::int) - 1
-		    = $1::date
-		ON CONFLICT (credit_id,period) DO NOTHING`, today, now)
+		SELECT c.id, date_trunc('month',d.day)::date, d.day, c.name, c.amount, 'pending', $2
+		FROM credits c, unnest($1::date[]) AS d(day)
+		WHERE c.active
+		  AND date_trunc('month',d.day)::date
+		    + LEAST(c.due_day, EXTRACT(DAY FROM (date_trunc('month',d.day) + interval '1 month - 1 day'))::int) - 1
+		    = d.day
+		ON CONFLICT (credit_id,period) DO NOTHING`, days, now)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO credit_reminder_state (id, last_day) VALUES (true, $1::date)
+		ON CONFLICT (id) DO UPDATE SET last_day = GREATEST(credit_reminder_state.last_day, EXCLUDED.last_day)`, days[len(days)-1])
 	if err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func (p *Store) ClaimDueCreditPayments(ctx context.Context, today, now time.Time, limit int) ([]domain.CreditPayment, error) {
+func (p *Store) ClaimDueCreditPayments(ctx context.Context, from, today, now time.Time, limit int) ([]domain.CreditPayment, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
 	rows, err := p.pool.Query(ctx, `WITH due AS (
 		SELECT cp.id
 		FROM credit_payments cp JOIN credits c ON c.id=cp.credit_id
-		WHERE cp.due_at=$1
+		WHERE cp.due_at BETWEEN $4::date AND $1::date
 		  AND c.active
 		  AND cp.attempts < 3
 		  AND ((cp.status='pending' AND cp.next_attempt_at <= $2)
@@ -132,7 +152,7 @@ func (p *Store) ClaimDueCreditPayments(ctx context.Context, today, now time.Time
 	FROM due, credits c
 	WHERE cp.id=due.id AND c.id=cp.credit_id
 	RETURNING cp.id, cp.credit_id, c.user_id, cp.credit_name, cp.amount, cp.due_at, cp.period,
-		cp.status, cp.attempts, cp.expense_id, cp.next_attempt_at, cp.lease_until, cp.created_at, cp.updated_at`, today, now, limit)
+		cp.status, cp.attempts, cp.expense_id, cp.next_attempt_at, cp.lease_until, cp.created_at, cp.updated_at`, today, now, limit, from)
 	if err != nil {
 		return nil, err
 	}

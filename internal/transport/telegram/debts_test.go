@@ -361,10 +361,10 @@ func TestCreditPaymentCallbackWritesOnlyForOwnerAndOnce(t *testing.T) {
 	if _, err := d.credits.Create(ctx, domain.CreateCredit{UserID: 1, Name: "Ипотека", Amount: 3000000, DueDay: 31}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.store.EnsureDueCreditPayments(ctx, today, today.Add(10*time.Hour)); err != nil {
+	if err := d.store.EnsureDueCreditPayments(ctx, []time.Time{today}, today.Add(10*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	payments, err := d.store.ClaimDueCreditPayments(ctx, today, today.Add(10*time.Hour), 10)
+	payments, err := d.store.ClaimDueCreditPayments(ctx, today, today, today.Add(10*time.Hour), 10)
 	if err != nil || len(payments) != 1 {
 		t.Fatalf("payments=%+v err=%v", payments, err)
 	}

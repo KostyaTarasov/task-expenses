@@ -25,6 +25,7 @@ type Repository struct {
 	credits          map[int64]domain.Credit
 	creditPayments   map[int64]domain.CreditPayment
 	creditPaymentKey map[string]int64
+	creditsDone      time.Time
 	inviteHashes     map[int64]string
 	names            map[int64]string
 	inviteEvents     []inviteEvent

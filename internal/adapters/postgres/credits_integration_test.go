@@ -12,6 +12,22 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+// keepCreditRemindersDone возвращает отметку обработанных дней после теста: тесты сдвигают её в будущее,
+// а так в этой базе отключилась бы досылка пропущенных напоминаний.
+func keepCreditRemindersDone(t *testing.T, store *Store) func() {
+	t.Helper()
+	ctx := context.Background()
+	before, err := store.CreditRemindersDone(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if _, err := store.pool.Exec(ctx, `UPDATE credit_reminder_state SET last_day=$1::date`, before); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -27,6 +43,7 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 	if err := store.UpsertUser(ctx, userID, "credit integration"); err != nil {
 		t.Fatal(err)
 	}
+	defer keepCreditRemindersDone(t, store)()
 	credit, err := store.CreateCredit(ctx, domain.CreateCredit{UserID: userID, Name: "Ипотека", Amount: 3000000, DueDay: 31})
 	if err != nil {
 		t.Fatal(err)
@@ -36,10 +53,10 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 	}
 	today := time.Date(2027, time.February, 28, 0, 0, 0, 0, time.UTC)
 	now := today.Add(10 * time.Hour)
-	if err := store.EnsureDueCreditPayments(ctx, today, now); err != nil {
+	if err := store.EnsureDueCreditPayments(ctx, []time.Time{today}, now); err != nil {
 		t.Fatal(err)
 	}
-	payments, err := store.ClaimDueCreditPayments(ctx, today, now, 10)
+	payments, err := store.ClaimDueCreditPayments(ctx, today, today, now, 10)
 	if err != nil || len(payments) != 1 || payments[0].DueAt.Format(domain.DateLayout) != "2027-02-28" {
 		t.Fatalf("payments=%+v err=%v", payments, err)
 	}
@@ -75,5 +92,51 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 	}
 	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM expenses WHERE id=$1`, expense.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("paid expense of deleted credit=%d err=%v", count, err)
+	}
+}
+
+func TestPostgresCreditRemindersCatchUpMissedDays(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	store, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	userID := time.Now().UnixNano()
+	if err := store.UpsertUser(ctx, userID, "credit catch-up"); err != nil {
+		t.Fatal(err)
+	}
+	credit, err := store.CreateCredit(ctx, domain.CreateCredit{UserID: userID, Name: "Телевизор", Amount: 1000, DueDay: 15})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = store.DeleteCredit(ctx, credit.ID, userID) }()
+	defer keepCreditRemindersDone(t, store)()
+	moscow := time.FixedZone("MSK", 3*60*60)
+	day := func(d int) time.Time { return time.Date(2031, time.March, d, 0, 0, 0, 0, moscow) }
+	now := day(16).Add(10 * time.Hour)
+	if err := store.EnsureDueCreditPayments(ctx, []time.Time{day(14), day(15), day(16)}, now); err != nil {
+		t.Fatal(err)
+	}
+	done, err := store.CreditRemindersDone(ctx)
+	if err != nil || done.Format(domain.DateLayout) < "2031-03-16" {
+		t.Fatalf("done=%v err=%v", done, err)
+	}
+	payments, err := store.ClaimDueCreditPayments(ctx, day(13), day(16), now, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mine []domain.CreditPayment
+	for _, payment := range payments {
+		if payment.UserID == userID {
+			mine = append(mine, payment)
+		}
+	}
+	if len(mine) != 1 || mine[0].DueAt.Format(domain.DateLayout) != "2031-03-15" {
+		t.Fatalf("payments=%+v", mine)
 	}
 }
