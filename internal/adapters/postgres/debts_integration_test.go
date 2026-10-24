@@ -62,10 +62,10 @@ func TestPostgresDebtsScopedByParty(t *testing.T) {
 	if _, err := p.UpdateDebt(ctx, d.ID, second, domain.UpdateDebt{Comment: &comment}); !errors.Is(err, domain.ErrDebtNotFound) {
 		t.Fatalf("other user updated debt: %v", err)
 	}
-	if _, err := p.DeleteDebtPayment(ctx, payment.ID, second); !errors.Is(err, domain.ErrPaymentNotFound) {
+	if _, err := p.DeleteDebtPayment(ctx, payment.ID, second, ""); !errors.Is(err, domain.ErrPaymentNotFound) {
 		t.Fatalf("other user deleted payment: %v", err)
 	}
-	if _, err := p.DeleteDebt(ctx, d.ID, second); !errors.Is(err, domain.ErrDebtNotFound) {
+	if _, err := p.DeleteDebt(ctx, d.ID, second, ""); !errors.Is(err, domain.ErrDebtNotFound) {
 		t.Fatalf("other user deleted debt: %v", err)
 	}
 	if list, err := p.ListDebts(ctx, domain.DebtFilter{UserID: second, IncludeClosed: true}); err != nil || len(list) != 0 {
@@ -84,20 +84,32 @@ func TestPostgresDebtsScopedByParty(t *testing.T) {
 	if err != nil || len(all) != 2 || all[0].ID != d.ID || all[0].ViewedBy(first).Repaid != 200000 || len(all[0].Payments) != 1 || len(all[1].Payments) != 0 {
 		t.Fatalf("all = %+v, err = %v", all, err)
 	}
-	if removed, err := p.DeleteDebtPayment(ctx, payment.ID, first); err != nil || removed.Amount != 200000 || removed.DebtID != d.ID {
+	if _, err := p.DeleteDebtPayment(ctx, payment.ID, first, domain.DebtConfirmed); !errors.Is(err, domain.ErrDebtChanged) {
+		t.Fatalf("payment removed under another status: %v", err)
+	}
+	if removed, err := p.DeleteDebtPayment(ctx, payment.ID, first, domain.DebtPersonal); err != nil || removed.Amount != 200000 || removed.DebtID != d.ID {
 		t.Fatalf("removed = %+v, err = %v", removed, err)
 	}
 	if _, err := p.AddDebtPayment(ctx, domain.CreateDebtPayment{UserID: first, DebtID: d.ID, Amount: 50000, PaidAt: lent, Confirmed: true}); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := p.DeleteDebt(ctx, d.ID, first)
+	if _, err := p.UpdateDebt(ctx, d.ID, first, domain.UpdateDebt{Comment: &comment, Status: domain.DebtConfirmed}); !errors.Is(err, domain.ErrDebtChanged) {
+		t.Fatalf("debt updated under another status: %v", err)
+	}
+	if _, err := p.AddDebtPayment(ctx, domain.CreateDebtPayment{UserID: first, DebtID: d.ID, Amount: 100, PaidAt: lent, Status: domain.DebtPending}); !errors.Is(err, domain.ErrDebtChanged) {
+		t.Fatalf("payment added under another status: %v", err)
+	}
+	if _, err := p.DeleteDebt(ctx, d.ID, first, domain.DebtPending); !errors.Is(err, domain.ErrDebtChanged) {
+		t.Fatalf("debt deleted under another status: %v", err)
+	}
+	deleted, err := p.DeleteDebt(ctx, d.ID, first, domain.DebtPersonal)
 	if err != nil || deleted.ID != d.ID || len(deleted.Payments) != 1 {
 		t.Fatalf("deleted = %+v, err = %v", deleted, err)
 	}
 	if _, err := p.GetDebt(ctx, d.ID, first); !errors.Is(err, domain.ErrDebtNotFound) {
 		t.Fatalf("deleted debt still readable: %v", err)
 	}
-	if _, err := p.DeleteDebt(ctx, owe.ID, first); err != nil {
+	if _, err := p.DeleteDebt(ctx, owe.ID, first, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -209,7 +221,7 @@ func TestPostgresDebtInviteAndPaymentConfirmation(t *testing.T) {
 	if open, err := p.ListDebts(ctx, domain.DebtFilter{UserID: borrower}); err != nil || len(open) != 0 {
 		t.Fatalf("closed debt listed: %+v, err = %v", open, err)
 	}
-	if _, err := p.DeleteDebt(ctx, d.ID, lender); err != nil {
+	if _, err := p.DeleteDebt(ctx, d.ID, lender, ""); err != nil {
 		t.Fatal(err)
 	}
 }
