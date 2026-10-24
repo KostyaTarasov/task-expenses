@@ -100,7 +100,7 @@ func confirmedDebt(t *testing.T, s *Service) domain.Debt {
 	if _, err := s.Claim(ctx, token, borrower); err != nil {
 		t.Fatal(err)
 	}
-	if d, err = s.Accept(ctx, d.ID, borrower); err != nil {
+	if d, err = s.Accept(ctx, d.ID, borrower, false); err != nil {
 		t.Fatal(err)
 	}
 	return d
@@ -172,10 +172,10 @@ func TestInviteLinkMakesDebtVisibleToBoth(t *testing.T) {
 	if err != nil || len(waiting.Items) != 0 || len(waiting.Invites) != 1 || waiting.IOwe != 0 {
 		t.Fatalf("borrower before accept = %+v, err = %v", waiting, err)
 	}
-	if _, err := s.Accept(ctx, d.ID, stranger); !errors.Is(err, domain.ErrInviteNotFound) {
+	if _, err := s.Accept(ctx, d.ID, stranger, false); !errors.Is(err, domain.ErrInviteNotFound) {
 		t.Fatalf("stranger accepted: %v", err)
 	}
-	accepted, err := s.Accept(ctx, d.ID, borrower)
+	accepted, err := s.Accept(ctx, d.ID, borrower, false)
 	if err != nil || accepted.Status != domain.DebtConfirmed {
 		t.Fatalf("accepted = %+v, err = %v", accepted, err)
 	}
@@ -252,7 +252,7 @@ func TestInviteUserSendsCardOrReportsLink(t *testing.T) {
 	if event := notifier.last(t, lender, domain.DebtRejected); event.Debt.Counterparty != "Вася" {
 		t.Fatalf("event = %+v", event)
 	}
-	if _, err := s.Accept(ctx, d.ID, borrower); !errors.Is(err, domain.ErrInviteNotFound) {
+	if _, err := s.Accept(ctx, d.ID, borrower, false); !errors.Is(err, domain.ErrInviteNotFound) {
 		t.Fatalf("accept after reject err = %v", err)
 	}
 }
@@ -280,7 +280,7 @@ func TestEditingPendingDebtCancelsInvite(t *testing.T) {
 	if err != nil || reset.Status != domain.DebtPersonal {
 		t.Fatalf("amount edit = %+v, err = %v", reset, err)
 	}
-	if _, err := s.Accept(ctx, d.ID, borrower); !errors.Is(err, domain.ErrInviteNotFound) {
+	if _, err := s.Accept(ctx, d.ID, borrower, false); !errors.Is(err, domain.ErrInviteNotFound) {
 		t.Fatalf("stale invite accepted: %v", err)
 	}
 	if _, err := s.Claim(ctx, token, borrower); !errors.Is(err, domain.ErrInviteNotFound) {
@@ -555,7 +555,7 @@ func TestOtherSideIsShownByTelegramAccount(t *testing.T) {
 	if _, err := s.Claim(ctx, token, stranger); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Accept(ctx, d.ID, stranger); err != nil {
+	if _, err := s.Accept(ctx, d.ID, stranger, false); err != nil {
 		t.Fatal(err)
 	}
 	if event := notifier.last(t, lender, domain.DebtAccepted); event.Debt.Account != "Петя" {
@@ -606,7 +606,7 @@ func TestPendingInviteCanBeCancelledAndResetsOnRepayment(t *testing.T) {
 	if err != nil || cancelled.Status != domain.DebtPersonal {
 		t.Fatalf("cancelled = %+v, err = %v", cancelled, err)
 	}
-	if _, err := s.Accept(ctx, d.ID, borrower); !errors.Is(err, domain.ErrInviteNotFound) {
+	if _, err := s.Accept(ctx, d.ID, borrower, false); !errors.Is(err, domain.ErrInviteNotFound) {
 		t.Fatalf("accepted cancelled invite: %v", err)
 	}
 	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, borrower); err != nil {
@@ -616,7 +616,7 @@ func TestPendingInviteCanBeCancelledAndResetsOnRepayment(t *testing.T) {
 	if err != nil || repaid.Status != domain.DebtPersonal {
 		t.Fatalf("repayment kept stale invite: %+v, err = %v", repaid, err)
 	}
-	if _, err := s.Accept(ctx, d.ID, borrower); !errors.Is(err, domain.ErrInviteNotFound) {
+	if _, err := s.Accept(ctx, d.ID, borrower, false); !errors.Is(err, domain.ErrInviteNotFound) {
 		t.Fatalf("stale card accepted: %v", err)
 	}
 }
@@ -692,5 +692,56 @@ func TestBalanceMovesCashOnlyForLoansAfterStart(t *testing.T) {
 	theirs, err := s.Balance(ctx, borrower, start)
 	if err != nil || theirs.IOwe != 500000 || theirs.CashShift != 500000 || theirs.OwedToMe != 0 {
 		t.Fatalf("borrower balance = %+v, err = %v", theirs, err)
+	}
+}
+
+func TestPaidForDebtDoesNotAddDebtorCash(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkedService(t)
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	invite := func(user int64, direction domain.DebtDirection, other int64) domain.Debt {
+		t.Helper()
+		d, err := s.Create(ctx, domain.CreateDebt{UserID: user, Direction: direction, Counterparty: "Вася", Amount: 500000, LentAt: start, AllowDuplicate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, _, err := s.CreateInvite(ctx, d.ID, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Claim(ctx, token, other); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	dinner := invite(lender, domain.OwedToMe, borrower)
+	if _, err := s.Accept(ctx, dinner.ID, borrower, true); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := s.Balance(ctx, borrower, start)
+	if err != nil || theirs.IOwe != 500000 || theirs.CashShift != 0 {
+		t.Fatalf("borrower balance = %+v, err = %v", theirs, err)
+	}
+	payment, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: borrower, DebtID: dinner.ID, Amount: 200000, PaidAt: start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ConfirmPayment(ctx, payment.ID, lender); err != nil {
+		t.Fatal(err)
+	}
+	if theirs, err = s.Balance(ctx, borrower, start); err != nil || theirs.IOwe != 300000 || theirs.CashShift != -200000 {
+		t.Fatalf("borrower balance after repay = %+v, err = %v", theirs, err)
+	}
+	mine, err := s.Balance(ctx, lender, start)
+	if err != nil || mine.OwedToMe != 300000 || mine.CashShift != -300000 {
+		t.Fatalf("lender balance = %+v, err = %v", mine, err)
+	}
+
+	borrowed := invite(borrower, domain.IOwe, lender)
+	if _, err := s.Accept(ctx, borrowed.ID, lender, true); err != nil {
+		t.Fatal(err)
+	}
+	if theirs, err = s.Balance(ctx, borrower, start); err != nil || theirs.IOwe != 800000 || theirs.CashShift != 300000 {
+		t.Fatalf("paidFor from creditor must be ignored: %+v, err = %v", theirs, err)
 	}
 }

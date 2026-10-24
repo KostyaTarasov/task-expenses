@@ -71,6 +71,7 @@ type Debt struct {
 	DebtorAccountID   *int64                 `json:"-"`
 	// MoneyAccountID — счёт смотрящей стороны, через который прошли деньги долга и возвратов; nil — основной.
 	MoneyAccountID *int64        `json:"money_account_id"`
+	DebtorPaidFor  bool          `json:"-"`
 	InviteeID      *int64        `json:"-"`
 	InviteUntil    *time.Time    `json:"-"`
 	Status         DebtStatus    `json:"status"`

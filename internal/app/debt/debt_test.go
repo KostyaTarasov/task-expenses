@@ -232,7 +232,7 @@ func TestSettlementCreatesResidualInRUBForMixedCurrencies(t *testing.T) {
 		if _, err := repo.SetDebtInvite(ctx, d.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := repo.AcceptDebtInvite(ctx, d.ID, 2); err != nil {
+		if _, err := repo.AcceptDebtInvite(ctx, d.ID, 2, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -282,7 +282,7 @@ func TestSettlementKeepsResidualInSharedCurrency(t *testing.T) {
 		if _, err := repo.SetDebtInvite(ctx, d.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := repo.AcceptDebtInvite(ctx, d.ID, 2); err != nil {
+		if _, err := repo.AcceptDebtInvite(ctx, d.ID, 2, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -377,7 +377,7 @@ func TestCreateConvertsAddedAmountToExistingDebtCurrency(t *testing.T) {
 	if _, err := repo.SetDebtInvite(ctx, owed.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.AcceptDebtInvite(ctx, owed.ID, 2); err != nil {
+	if _, err := repo.AcceptDebtInvite(ctx, owed.ID, 2, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -423,7 +423,7 @@ func TestCreateOffsetsOppositeDebtAndKeepsSharedCurrency(t *testing.T) {
 	if _, err := repo.SetDebtInvite(ctx, opposite.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.AcceptDebtInvite(ctx, opposite.ID, 2); err != nil {
+	if _, err := repo.AcceptDebtInvite(ctx, opposite.ID, 2, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -475,7 +475,7 @@ func TestCreateOffsetsMixedCurrenciesIntoRubleResidual(t *testing.T) {
 	if _, err := repo.SetDebtInvite(ctx, opposite.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.AcceptDebtInvite(ctx, opposite.ID, 2); err != nil {
+	if _, err := repo.AcceptDebtInvite(ctx, opposite.ID, 2, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -551,7 +551,7 @@ func createSettlementDebts(t *testing.T, ctx context.Context, s *Service, repo *
 		if _, err := repo.SetDebtInvite(ctx, d.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := repo.AcceptDebtInvite(ctx, d.ID, 2); err != nil {
+		if _, err := repo.AcceptDebtInvite(ctx, d.ID, 2, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -576,7 +576,7 @@ func createLinkedDebt(t *testing.T, ctx context.Context, s *Service, repo *memor
 	if _, err := repo.SetDebtInvite(ctx, d.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.AcceptDebtInvite(ctx, d.ID, 2); err != nil {
+	if _, err := repo.AcceptDebtInvite(ctx, d.ID, 2, false); err != nil {
 		t.Fatal(err)
 	}
 	return d

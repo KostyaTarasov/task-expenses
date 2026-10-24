@@ -1,0 +1,1 @@
+ALTER TABLE debts ADD COLUMN debtor_paid_for BOOLEAN NOT NULL DEFAULT false;

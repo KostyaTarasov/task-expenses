@@ -13,7 +13,7 @@ import (
 
 const debtSelect = `SELECT d.id, d.created_by, COALESCE(u.name, ''), COALESCE(pu.name, ''), COALESCE(iu.name, ''),
 	d.creditor_id, d.debtor_id, d.creditor_account_id, d.debtor_account_id, d.invitee_id, d.invite_expires_at,
-	d.status, d.counterparty, d.partner_label, d.settlement_id, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at
+	d.status, d.counterparty, d.partner_label, d.settlement_id, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at, d.debtor_paid_for
 	FROM debts d LEFT JOIN users u ON u.telegram_id = d.created_by
 	LEFT JOIN users pu ON pu.telegram_id = CASE WHEN d.creditor_id = d.created_by THEN d.debtor_id ELSE d.creditor_id END
 	LEFT JOIN users iu ON iu.telegram_id = d.invitee_id`
@@ -26,7 +26,7 @@ func scanDebt(row pgx.Row) (domain.Debt, error) {
 	var d domain.Debt
 	var due *time.Time
 	if err := row.Scan(&d.ID, &d.CreatedBy, &d.CreatorName, &d.PartnerName, &d.InviteeName, &d.CreditorID, &d.DebtorID, &d.CreditorAccountID, &d.DebtorAccountID, &d.InviteeID, &d.InviteUntil,
-		&d.Status, &d.Counterparty, &d.PartnerLabel, &d.SettlementID, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		&d.Status, &d.Counterparty, &d.PartnerLabel, &d.SettlementID, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt, &d.DebtorPaidFor); err != nil {
 		return domain.Debt{}, err
 	}
 	if due != nil {
@@ -347,11 +347,12 @@ func (p *Store) ListDebtInvites(ctx context.Context, inviteeID int64) ([]domain.
 	return p.debts(ctx, debtSelect+` WHERE d.invitee_id=$1 AND d.status='pending' ORDER BY d.created_at, d.id`, inviteeID)
 }
 
-func (p *Store) AcceptDebtInvite(ctx context.Context, id, inviteeID int64) (domain.Debt, error) {
+func (p *Store) AcceptDebtInvite(ctx context.Context, id, inviteeID int64, paidFor bool) (domain.Debt, error) {
 	var accepted int64
 	err := p.pool.QueryRow(ctx, `UPDATE debts SET creditor_id=COALESCE(creditor_id, $2), debtor_id=COALESCE(debtor_id, $2),
+		debtor_paid_for=($3 AND debtor_id IS NULL),
 		status='confirmed', invitee_id=NULL, invite_hash=NULL, invite_expires_at=NULL, updated_at=now()
-		WHERE id=$1 AND invitee_id=$2 AND status='pending' RETURNING id`, id, inviteeID).Scan(&accepted)
+		WHERE id=$1 AND invitee_id=$2 AND status='pending' RETURNING id`, id, inviteeID, paidFor).Scan(&accepted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Debt{}, domain.ErrInviteNotFound
 	}

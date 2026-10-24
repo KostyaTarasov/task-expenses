@@ -261,7 +261,7 @@ func (r *Repository) ListDebtInvites(_ context.Context, inviteeID int64) ([]doma
 	return debts, nil
 }
 
-func (r *Repository) AcceptDebtInvite(_ context.Context, id, inviteeID int64) (domain.Debt, error) {
+func (r *Repository) AcceptDebtInvite(_ context.Context, id, inviteeID int64, paidFor bool) (domain.Debt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -270,6 +270,7 @@ func (r *Repository) AcceptDebtInvite(_ context.Context, id, inviteeID int64) (d
 		return domain.Debt{}, err
 	}
 	invitee := inviteeID
+	d.DebtorPaidFor = paidFor && d.DebtorID == nil
 	if d.CreditorID == nil {
 		d.CreditorID = &invitee
 	} else {

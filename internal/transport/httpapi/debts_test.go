@@ -134,7 +134,7 @@ func TestDebtsEndpointScopesSettlementRequestsWithoutPartyIDs(t *testing.T) {
 		if _, err := store.SetDebtInvite(ctx, d.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.AcceptDebtInvite(ctx, d.ID, 2); err != nil {
+		if _, err := store.AcceptDebtInvite(ctx, d.ID, 2, false); err != nil {
 			t.Fatal(err)
 		}
 	}

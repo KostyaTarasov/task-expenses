@@ -118,7 +118,7 @@ func TestDebtsKeyboardOffersOnlyAllowedActions(t *testing.T) {
 			got = append(got, button.CallbackData)
 		}
 	}
-	want := []string{"debt_accept:7:list", "debt_reject:7:list", "pay_accept:30:list", "pay_reject:30:list", "debt_link:1:list"}
+	want := []string{"debt_accept:7:list", "debt_paid:7:list", "debt_reject:7:list", "pay_accept:30:list", "pay_reject:30:list", "debt_link:1:list"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("buttons = %v; want %v", got, want)
 	}
@@ -460,7 +460,7 @@ func TestUnreachableContactGetsLinkAndNotOtherMessages(t *testing.T) {
 	d.message(1, "", &models.UsersShared{RequestID: int(created.ID), Users: []models.SharedUser{{UserID: 2}}})
 	d.fake.find(t, "sendMessage", "1", "Вася пока не пользуется ботом")
 	share := d.fake.find(t, "sendMessage", "1", shareLinkPrefix)
-	if !strings.Contains(share.form["reply_markup"], buttonInviteShare) || !strings.Contains(share.form["reply_markup"], url.QueryEscape("с меня 3 000 ₽")) {
+	if !strings.Contains(share.form["reply_markup"], buttonInviteShare) || !strings.Contains(share.form["reply_markup"], shareEscape("с меня 3 000 ₽")) {
 		t.Fatalf("share button = %q", share.form["reply_markup"])
 	}
 	if d.fake.sentTo("3") != 0 {
@@ -506,7 +506,7 @@ func TestPaymentCardFromDebtor(t *testing.T) {
 	if err := d.store.UpsertUser(ctx, 2, "Вася Петров"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.debts.Accept(ctx, created.ID, 2); err != nil {
+	if _, err := d.debts.Accept(ctx, created.ID, 2, false); err != nil {
 		t.Fatal(err)
 	}
 	d.fake.reset()
@@ -751,7 +751,7 @@ func TestStaleDropButtonKeepsSharedDebt(t *testing.T) {
 	if _, _, _, err := d.debts.InviteUser(ctx, own.ID, 2, 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.debts.Accept(ctx, own.ID, 1); err != nil {
+	if _, err := d.debts.Accept(ctx, own.ID, 1, false); err != nil {
 		t.Fatal(err)
 	}
 	d.fake.reset()
@@ -885,5 +885,41 @@ func TestInviteStepIsTakenOnce(t *testing.T) {
 	d.handler.rememberInvite(1, newPendingInvite(8, "", "", nil))
 	if d.handler.takeInvite(1, 7) {
 		t.Fatal("step of another debt must not be taken")
+	}
+}
+
+func TestShareURLKeepsSpacesAndPluses(t *testing.T) {
+	text := "Вася + Петя должны 5 000 ₽"
+	got := shareURL("https://t.me/family_bot?start=debt_abc", text)
+	raw := got[strings.Index(got, "&text=")+len("&text="):]
+	if strings.Contains(raw, "+") || !strings.Contains(raw, "%20") || !strings.Contains(raw, "%2B") {
+		t.Fatalf("text param = %q", raw)
+	}
+	parsed, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Query().Get("text") != text || parsed.Query().Get("url") != "https://t.me/family_bot?start=debt_abc" {
+		t.Fatalf("decoded = %v", parsed.Query())
+	}
+}
+
+func TestInviteButtonsAskDebtorHowMoneyCame(t *testing.T) {
+	data := func(markup models.InlineKeyboardMarkup) []string {
+		var got []string
+		for _, row := range markup.InlineKeyboard {
+			for _, button := range row {
+				got = append(got, button.Text+"="+button.CallbackData)
+			}
+		}
+		return got
+	}
+	owe := data(inviteButtons(domain.Debt{ID: 7, Direction: domain.IOwe}))
+	if strings.Join(owe, " ") != "💵 Взял в долг=debt_accept:7 🧾 Заплатили за меня=debt_paid:7 ✖️ Отклонить=debt_reject:7" {
+		t.Fatalf("debtor buttons = %v", owe)
+	}
+	owed := data(inviteButtons(domain.Debt{ID: 8, Direction: domain.OwedToMe}))
+	if strings.Join(owed, " ") != "✅ Подтвердить=debt_accept:8 ✖️ Отклонить=debt_reject:8" {
+		t.Fatalf("creditor buttons = %v", owed)
 	}
 }

@@ -215,11 +215,11 @@ func (s *Service) Duplicates(ctx context.Context, id, userID int64) ([]domain.De
 	return similar, nil
 }
 
-func (s *Service) Accept(ctx context.Context, id, userID int64) (domain.Debt, error) {
+func (s *Service) Accept(ctx context.Context, id, userID int64, paidFor bool) (domain.Debt, error) {
 	if id <= 0 || userID <= 0 {
 		return domain.Debt{}, domain.ErrInviteNotFound
 	}
-	accepted, err := s.repo.AcceptDebtInvite(ctx, id, userID)
+	accepted, err := s.repo.AcceptDebtInvite(ctx, id, userID, paidFor)
 	if err != nil {
 		return domain.Debt{}, err
 	}

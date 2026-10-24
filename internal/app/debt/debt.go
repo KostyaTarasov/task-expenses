@@ -26,7 +26,7 @@ type Repository interface {
 	ListDebtPartners(context.Context, int64) ([]domain.DebtPartner, error)
 	FindDebtInvite(context.Context, string) (domain.Debt, error)
 	ListDebtInvites(context.Context, int64) ([]domain.Debt, error)
-	AcceptDebtInvite(context.Context, int64, int64) (domain.Debt, error)
+	AcceptDebtInvite(context.Context, int64, int64, bool) (domain.Debt, error)
 	RejectDebtInvite(context.Context, int64, int64) (domain.Debt, error)
 	CreateDebtSettlement(context.Context, domain.DebtSettlementRequest) (domain.DebtSettlementRequest, error)
 	CreateDebtIncreaseRequest(context.Context, domain.DebtSettlementRequest) (domain.DebtSettlementRequest, error)
@@ -914,7 +914,7 @@ func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (d
 		}
 
 		var flow domain.Money
-		if d.SettlementID == nil && d.LentAt.Format(domain.DateLayout) >= since {
+		if d.SettlementID == nil && d.LentAt.Format(domain.DateLayout) >= since && !(d.DebtorPaidFor && d.Direction == domain.IOwe) {
 			flow = d.Amount
 		}
 		for _, payment := range d.Payments {

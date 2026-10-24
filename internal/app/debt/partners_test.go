@@ -24,7 +24,7 @@ func shareWith(t *testing.T, s *Service, partner int64, name string) domain.Debt
 	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, partner); err != nil {
 		t.Fatal(err)
 	}
-	if d, err = s.Accept(ctx, d.ID, partner); err != nil {
+	if d, err = s.Accept(ctx, d.ID, partner, false); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Millisecond)

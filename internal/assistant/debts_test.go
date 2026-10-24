@@ -141,7 +141,7 @@ func linkedDebts(t *testing.T) (*debt.Service, domain.Debt) {
 	if _, _, _, err := debts.InviteUser(ctx, shared.ID, 7, 8); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := debts.Accept(ctx, shared.ID, 8); err != nil {
+	if _, err := debts.Accept(ctx, shared.ID, 8, false); err != nil {
 		t.Fatal(err)
 	}
 	return debts, shared

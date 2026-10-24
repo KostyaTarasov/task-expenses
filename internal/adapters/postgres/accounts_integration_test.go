@@ -164,7 +164,7 @@ func TestOperationAccountsForHoldingsDepositsAndDebts(t *testing.T) {
 	if _, err := p.SetDebtInvite(ctx, debt.ID, lender, domain.DebtInvite{InviteeID: &borrower, Hash: "accounts-" + time.Now().Format("150405.000000000"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.AcceptDebtInvite(ctx, debt.ID, borrower); err != nil {
+	if _, err := p.AcceptDebtInvite(ctx, debt.ID, borrower, false); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := p.UpdateDebt(ctx, debt.ID, borrower, domain.UpdateDebt{AccountID: &gel.ID})

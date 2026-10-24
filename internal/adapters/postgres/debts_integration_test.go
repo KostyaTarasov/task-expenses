@@ -152,7 +152,7 @@ func TestPostgresDebtInviteAndPaymentConfirmation(t *testing.T) {
 	if err != nil || len(invites) != 1 || invites[0].CreatorName != "Константин" || invites[0].InviteeName != "Вася" {
 		t.Fatalf("invites = %+v, err = %v", invites, err)
 	}
-	if _, err := p.AcceptDebtInvite(ctx, d.ID, stranger); !errors.Is(err, domain.ErrInviteNotFound) {
+	if _, err := p.AcceptDebtInvite(ctx, d.ID, stranger, false); !errors.Is(err, domain.ErrInviteNotFound) {
 		t.Fatalf("stranger accepted: %v", err)
 	}
 	rejected, err := p.RejectDebtInvite(ctx, d.ID, borrower)
@@ -168,8 +168,8 @@ func TestPostgresDebtInviteAndPaymentConfirmation(t *testing.T) {
 	if _, err := p.SetDebtInvite(ctx, d.ID, lender, domain.DebtInvite{InviteeID: &borrower, Hash: hash, ExpiresAt: until}); err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := p.AcceptDebtInvite(ctx, d.ID, borrower)
-	if err != nil || accepted.Status != domain.DebtConfirmed || accepted.DebtorID == nil || *accepted.DebtorID != borrower || accepted.InviteUntil != nil {
+	accepted, err := p.AcceptDebtInvite(ctx, d.ID, borrower, true)
+	if err != nil || accepted.Status != domain.DebtConfirmed || accepted.DebtorID == nil || *accepted.DebtorID != borrower || accepted.InviteUntil != nil || !accepted.DebtorPaidFor {
 		t.Fatalf("accepted = %+v, err = %v", accepted, err)
 	}
 	if accepted.PartnerName != "Вася" || accepted.ViewedBy(lender).Account != "Вася" {

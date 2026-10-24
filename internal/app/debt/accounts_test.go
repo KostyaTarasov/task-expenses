@@ -41,7 +41,7 @@ func TestDebtMoneyGoesThroughEachSideAccount(t *testing.T) {
 	if _, err := s.Claim(ctx, token, borrower); err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := s.Accept(ctx, d.ID, borrower)
+	accepted, err := s.Accept(ctx, d.ID, borrower, false)
 	if err != nil || accepted.MoneyAccountID == nil || *accepted.MoneyAccountID != 20 {
 		t.Fatalf("accepted = %+v, err = %v; want the borrower's lari account", accepted, err)
 	}
@@ -104,7 +104,7 @@ func TestUnconfirmedDebtDoesNotAffectAccountBalanceUntilAccepted(t *testing.T) {
 	}
 	assertNoCashFlow(borrower)
 
-	if _, err := s.Accept(ctx, d.ID, lender); err != nil {
+	if _, err := s.Accept(ctx, d.ID, lender, false); err != nil {
 		t.Fatal(err)
 	}
 	balance, err := s.Balance(ctx, borrower, start)

@@ -24,6 +24,7 @@ const (
 	callbackList        = "list"
 	cbDebtLink          = "debt_link"
 	cbDebtAccept        = "debt_accept"
+	cbDebtAcceptPaid    = "debt_paid"
 	cbDebtReject        = "debt_reject"
 	cbPaymentAccept     = "pay_accept"
 	cbPaymentReject     = "pay_reject"
@@ -124,7 +125,7 @@ func (h *Handler) claimInvite(ctx context.Context, b *bot.Bot, m *models.Message
 		h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
 		return
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: inviteCard(d), ParseMode: models.ParseModeHTML, ReplyMarkup: inviteButtons(d.ID)}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: inviteCard(d), ParseMode: models.ParseModeHTML, ReplyMarkup: inviteButtons(d)}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
 }
@@ -257,7 +258,11 @@ func shareText(d domain.Debt) string {
 
 // shareURL открывает в Telegram выбор чата с готовым сообщением: ссылка и текст.
 func shareURL(link, text string) string {
-	return "https://t.me/share/url?url=" + url.QueryEscape(link) + "&text=" + url.QueryEscape(text)
+	return "https://t.me/share/url?url=" + shareEscape(link) + "&text=" + shareEscape(text)
+}
+
+func shareEscape(value string) string {
+	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
 }
 
 func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, message *models.Message, debtID, partnerID int64) {
@@ -401,9 +406,9 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 				card, note = "✖️ Предложение взаимозачёта отклонено. Долги не изменены.", "Предложение отклонено."
 			}
 		}
-	case cbDebtAccept:
+	case cbDebtAccept, cbDebtAcceptPaid:
 		var d domain.Debt
-		d, err = h.debts.Accept(requestCtx, id, userID)
+		d, err = h.debts.Accept(requestCtx, id, userID, action == cbDebtAcceptPaid)
 		card, note = inviteCard(d)+"\n\n"+textCardAccepted, textCardAccepted
 		if err == nil && message != nil {
 			defer h.offerDuplicates(requestCtx, b, message.Chat.ID, userID, id)
@@ -550,7 +555,7 @@ func parseCallback(data string) (string, int64, bool) {
 		return "", 0, false
 	}
 	switch parts[0] {
-	case cbDebtLink, cbDebtAccept, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtDrop, cbDebtKeep,
+	case cbDebtLink, cbDebtAccept, cbDebtAcceptPaid, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtDrop, cbDebtKeep,
 		cbSettlementPropose, cbSettlementAccept, cbSettlementReject, cbCreditPaid:
 	default:
 		return "", 0, false
@@ -570,10 +575,19 @@ func callback(action string, id int64, fromList bool) string {
 	return data
 }
 
-func inviteButtons(id int64) models.InlineKeyboardMarkup {
+func inviteButtons(d domain.Debt) models.InlineKeyboardMarkup {
+	if d.Direction == domain.IOwe {
+		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
+			{
+				{Text: buttonCardBorrowed, CallbackData: callback(cbDebtAccept, d.ID, false)},
+				{Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, false)},
+			},
+			{{Text: buttonCardReject, CallbackData: callback(cbDebtReject, d.ID, false)}},
+		}}
+	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-		{Text: buttonCardAccept, CallbackData: callback(cbDebtAccept, id, false)},
-		{Text: buttonCardReject, CallbackData: callback(cbDebtReject, id, false)},
+		{Text: buttonCardAccept, CallbackData: callback(cbDebtAccept, d.ID, false)},
+		{Text: buttonCardReject, CallbackData: callback(cbDebtReject, d.ID, false)},
 	}}}
 }
 
@@ -609,6 +623,15 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 		}
 	}
 	for _, d := range list.Invites {
+		if d.Direction == domain.IOwe {
+			rows = append(rows,
+				[]models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtBorrowed, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtAccept, d.ID, true)}},
+				[]models.InlineKeyboardButton{
+					{Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, true)},
+					{Text: buttonDebtReject, CallbackData: callback(cbDebtReject, d.ID, true)},
+				})
+			continue
+		}
 		rows = append(rows, []models.InlineKeyboardButton{
 			{Text: fmt.Sprintf(buttonDebtAccept, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtAccept, d.ID, true)},
 			{Text: buttonDebtReject, CallbackData: callback(cbDebtReject, d.ID, true)},
@@ -835,7 +858,11 @@ func inviteCard(d domain.Debt) string {
 	if d.Comment != "" {
 		lines = append(lines, fmt.Sprintf(textInviteCardNote, html.EscapeString(d.Comment)))
 	}
-	return strings.Join(append(lines, "", textInviteCardHint), "\n")
+	hint := textInviteCardHint
+	if d.Direction == domain.IOwe {
+		hint = textInviteCardHintOwe
+	}
+	return strings.Join(append(lines, "", hint), "\n")
 }
 
 func paymentCard(d domain.Debt, payment domain.DebtPayment) string {
@@ -879,7 +906,7 @@ func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
 	}
 	switch event.Kind {
 	case domain.DebtInvited:
-		return inviteCard(d), inviteButtons(d.ID)
+		return inviteCard(d), inviteButtons(d)
 	case domain.PaymentProposed:
 		if event.Payment != nil {
 			return paymentCard(d, *event.Payment), paymentButtons(event.Payment.ID)
