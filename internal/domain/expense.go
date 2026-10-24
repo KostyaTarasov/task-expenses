@@ -105,6 +105,13 @@ func ParseMoney(input string) (Money, error) {
 	if strings.Count(s, ".") > 1 || s == "" {
 		return 0, fmt.Errorf("%w: некорректная сумма", ErrValidation)
 	}
+	// ParseInt принимает знак, поэтому «-0,50» превращалось в 0,50: знак и прочие символы отсекаются здесь.
+	if strings.HasPrefix(s, "-") {
+		return 0, fmt.Errorf("%w: сумма должна быть положительной", ErrValidation)
+	}
+	if strings.Trim(s, "0123456789.") != "" {
+		return 0, fmt.Errorf("%w: некорректная сумма", ErrValidation)
+	}
 	parts := strings.SplitN(s, ".", 2)
 	whole, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || whole < 0 {
