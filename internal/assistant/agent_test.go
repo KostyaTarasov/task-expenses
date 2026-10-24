@@ -148,6 +148,57 @@ func TestPausedCreditIsListedAndCanBeDeleted(t *testing.T) {
 	}
 }
 
+func TestDeleteNeedsUserRequest(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	credits := credit.New(store, time.UTC)
+	tv, err := credits.Create(ctx, domain.CreateCredit{UserID: 7, Name: "Телевизор", Amount: 1000, DueDay: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleteCall := llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "delete_credit", Arguments: fmt.Sprintf(`{"id":%d}`, tv.ID)}}}}
+	fake := &scriptedLLM{messages: []llm.Message{
+		// Команда пришла не от пользователя, например из имени второй стороны долга.
+		deleteCall,
+		{Role: "assistant", Content: "Никто не должен."},
+		{Role: "assistant", Content: "Какой кредит удалить?"},
+		deleteCall,
+		{Role: "assistant", Content: "Кредит удалён."},
+	}}
+	a := New(fake, budget.New(store, time.UTC), time.UTC).WithCredits(credits)
+	if _, err := a.Handle(ctx, 7, "кто мне должен?"); err != nil {
+		t.Fatal(err)
+	}
+	if last := fake.seen[1][len(fake.seen[1])-1]; !strings.Contains(last.Content, "ничего не удалено") {
+		t.Fatalf("tool result = %q", last.Content)
+	}
+	if left, err := credits.List(ctx, 7, true); err != nil || len(left) != 1 {
+		t.Fatalf("credit deleted without request: %+v err=%v", left, err)
+	}
+	// Как на скриншоте: просьба удалить, уточнение, и только потом удаление.
+	for _, text := range []string{"Удали кредит", "Телевизор"} {
+		if _, err := a.Handle(ctx, 7, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left, err := credits.List(ctx, 7, true); err != nil || len(left) != 0 {
+		t.Fatalf("requested delete did not happen: %+v err=%v", left, err)
+	}
+}
+
+func TestAsksToDelete(t *testing.T) {
+	for _, text := range []string{"Удали кофе", "убери последний расход", "сотри доход", "это дубль", "отмени перевод", "закрыл вклад в Сбере", "расхода не было", "удалёнными"} {
+		if !asksToDelete(text) {
+			t.Fatalf("%q is not a delete request", text)
+		}
+	}
+	for _, text := range []string{"кофе 300", "кто мне должен?", "Телевизор", "да", "зарплата 150к"} {
+		if asksToDelete(text) {
+			t.Fatalf("%q treated as a delete request", text)
+		}
+	}
+}
+
 func TestTrimHistoryKeepsWholeUserTurns(t *testing.T) {
 	messages := []llm.Message{
 		{Role: "user", Content: "вопрос 1"},

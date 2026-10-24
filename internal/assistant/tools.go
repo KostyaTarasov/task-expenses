@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
@@ -98,7 +99,13 @@ func (a *Agent) tools(t topics) []llm.Tool {
 	return specs
 }
 
+// errDeleteNotRequested возвращается модели вместо удаления, если пользователь не просил удалять.
+var errDeleteNotRequested = errors.New("ничего не удалено: пользователь не просил удалять. Удаляй только по прямой просьбе пользователя; если запись, по-твоему, лишняя, спроси его")
+
 func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) string {
+	if strings.HasPrefix(call.Function.Name, "delete_") && !deletionAllowed(ctx) {
+		return toolError(errDeleteNotRequested)
+	}
 	for _, t := range a.toolset(topics{investing: true, debts: true, credits: true, accounts: true}) {
 		if t.spec.Function.Name == call.Function.Name {
 			return t.run(a, ctx, userID, call.Function.Arguments)
