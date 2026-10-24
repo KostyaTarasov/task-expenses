@@ -43,9 +43,15 @@ func (a *AdminSQL) Run(ctx context.Context, query string, write bool) (domain.Ad
 	// Соединение в незавершённой транзакции пул закрывает сам, в следующий запрос оно не попадёт.
 	defer conn.Release()
 	pg := conn.Conn().PgConn()
-	begin := "BEGIN READ ONLY"
+	// Режим чтения задаётся и на всю сессию: если запрос сам завершит транзакцию («COMMIT; UPDATE …»),
+	// дальше он всё равно только читает. Соединение переиспользуется, поэтому режим ставится при каждом запуске.
+	mode, begin := "on", "BEGIN READ ONLY"
 	if write {
-		begin = "BEGIN"
+		mode, begin = "off", "BEGIN"
+	}
+	// SET — отдельным запросом: в одном запросе с BEGIN он попал бы в ту же транзакцию со старым режимом.
+	if _, err := pg.Exec(ctx, "SET default_transaction_read_only = "+mode).ReadAll(); err != nil {
+		return domain.AdminSQLResult{}, err
 	}
 	if _, err := pg.Exec(ctx, begin+"; SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s'").ReadAll(); err != nil {
 		return domain.AdminSQLResult{}, err
