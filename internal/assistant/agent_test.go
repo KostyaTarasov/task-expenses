@@ -445,6 +445,20 @@ func TestHumanizeReplacesInternalNames(t *testing.T) {
 	}
 }
 
+func TestFixAmountsRegroupsDigits(t *testing.T) {
+	for in, want := range map[string]string{
+		"доход 163 78,63 ₽, расход 120 61,11 ₽, отложено 4317,52 ₽": "доход 16 378,63 ₽, расход 12 061,11 ₽, отложено 4 317,52 ₽",
+		"итого 1\u00a0234\u202f567,00 ₽":                            "итого 1 234 567,00 ₽",
+		"350,50 ₽ и 99,99 ₽":                                        "350,50 ₽ и 99,99 ₽",
+		"3 раза по 500,00 ₽":                                        "3 раза по 500,00 ₽",
+		"курс 3,14159, 24.10.2026, 12,5%":                           "курс 3,14159, 24.10.2026, 12,5%",
+	} {
+		if got := fixAmounts(in); got != want {
+			t.Errorf("fixAmounts(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestMentionedBank(t *testing.T) {
 	cases := map[string]string{
 		"меня есть вклады на Яндексе: первый 43470.14":      "Яндекс Банк",

@@ -141,7 +141,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			continue
 		}
 		if len(response.ToolCalls) == 0 {
-			reply := humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(response.Content)))
+			reply := fixAmounts(humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(response.Content))))
 			cleaned, leaked := withoutReasoning(reply)
 			if leaked {
 				a.logger.Warn("в ответ модели попали её рассуждения", "user_id", userID)

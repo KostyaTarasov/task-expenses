@@ -116,6 +116,28 @@ var internalNamePattern = func() *regexp.Regexp {
 	return regexp.MustCompile("`?\\b(" + strings.Join(names, "|") + ")\\b`?")
 }()
 
+// amountPattern ловит суммы с копейками вроде «163 78,63» или «4317,52»: модель сама
+// расставляет пробелы между разрядами и ошибается.
+var amountPattern = regexp.MustCompile(`\d+(?:[ \x{00a0}\x{202f}]\d+)*,\d{2}\b`)
+
+func fixAmounts(text string) string {
+	return amountPattern.ReplaceAllStringFunc(text, func(match string) string {
+		whole, kopecks, _ := strings.Cut(match, ",")
+		digits := strings.Map(func(r rune) rune {
+			if unicode.IsDigit(r) {
+				return r
+			}
+			return -1
+		}, whole)
+		var groups []string
+		for len(digits) > 3 {
+			groups = append([]string{digits[len(digits)-3:]}, groups...)
+			digits = digits[:len(digits)-3]
+		}
+		return strings.Join(append([]string{digits}, groups...), " ") + "," + kopecks
+	})
+}
+
 func humanize(text string) string {
 	return internalNamePattern.ReplaceAllStringFunc(text, func(match string) string {
 		return internalNames[strings.Trim(match, "`")]
