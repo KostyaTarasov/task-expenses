@@ -23,9 +23,6 @@ func TestHealth(t *testing.T) {
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("status %d", w.Code)
 	}
-	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Fatalf("CORS origin = %q, want *", got)
-	}
 }
 
 type repo struct{ entries map[int64]domain.Expense }
@@ -153,11 +150,12 @@ func TestInvalidUserIDRemainsValidationErrorWithOtherFilters(t *testing.T) {
 	}
 }
 
-func TestCORSHeadersArePresentOnOrdinaryResponses(t *testing.T) {
+// Панель ходит в API с того же адреса, поэтому чужим сайтам API не открывается.
+func TestAPIIsNotOpenToOtherSites(t *testing.T) {
 	w := httptest.NewRecorder()
 	testAPI().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Fatalf("CORS origin = %q, want *", got)
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("CORS origin = %q, want none", got)
 	}
 }
 
