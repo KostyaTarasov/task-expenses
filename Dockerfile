@@ -11,14 +11,14 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/bot ./cmd/bot
 
 FROM alpine:3.21 AS api
-RUN apk add --no-cache tzdata && adduser -D -H -u 10001 app
+RUN apk add --no-cache tzdata && adduser -D -H -u 10001 app && install -d -o app -m 750 /var/log/task-expenses
 COPY --from=go-build /out/api /app/api
 USER app
 EXPOSE 8080
 ENTRYPOINT ["/app/api"]
 
 FROM alpine:3.21 AS bot
-RUN apk add --no-cache tzdata && adduser -D -H -u 10001 app
+RUN apk add --no-cache tzdata && adduser -D -H -u 10001 app && install -d -o app -m 750 /var/log/task-expenses
 COPY --from=go-build /out/bot /app/bot
 USER app
 ENTRYPOINT ["/app/bot"]

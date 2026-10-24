@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/logfile"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/postgres"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/quotes"
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
@@ -33,7 +34,10 @@ func main() {
 		slog.Error("некорректная конфигурация", "error", err)
 		os.Exit(1)
 	}
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger, err := logfile.NewLogger(cfg.LogDir, "bot")
+	if err != nil {
+		logger.Warn("логи пишутся только в stdout", "error", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	repo, err := postgres.Open(ctx, cfg.DatabaseURL)

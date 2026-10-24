@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/logfile"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/postgres"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/quotes"
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
@@ -30,7 +31,10 @@ func main() {
 		slog.Error("некорректная конфигурация", "error", err)
 		os.Exit(1)
 	}
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger, err := logfile.NewLogger(cfg.LogDir, "api")
+	if err != nil {
+		logger.Warn("логи пишутся только в stdout", "error", err)
+	}
 	ctx := context.Background()
 	repo, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -49,7 +53,10 @@ func main() {
 	debts := debt.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient).WithDebts(debts).WithAccounts(expenses)
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.New(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs), cfg.TelegramBotUsername, credits), ReadHeaderTimeout: 5 * time.Second}
+	handler := http.NewServeMux()
+	handler.Handle("/", httpapi.New(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs), cfg.TelegramBotUsername, credits))
+	handler.Handle("/api/admin/", adminHandler(ctx, cfg, logger))
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		logger.Info("API запущен", "addr", cfg.HTTPAddr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -65,4 +72,22 @@ func main() {
 	if err := server.Shutdown(shutdown); err != nil {
 		logger.Error("не удалось корректно остановить сервер", "error", err)
 	}
+}
+
+// adminHandler — служебный SQL и логи по ADMIN_TOKEN, в обход сессий панели.
+func adminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger) http.Handler {
+	var sql httpapi.AdminSQL
+	if cfg.AdminToken != "" && cfg.AdminDatabaseURL != "" {
+		admin, err := postgres.OpenAdminSQL(ctx, cfg.AdminDatabaseURL)
+		if err != nil {
+			logger.Error("служебный SQL недоступен", "error", err)
+		} else {
+			sql = admin
+		}
+	}
+	var logs httpapi.AdminLogs
+	if cfg.LogDir != "" {
+		logs = logfile.Reader{Dir: cfg.LogDir}
+	}
+	return httpapi.NewAdmin(cfg.AdminToken, sql, logs, logger)
 }
