@@ -152,7 +152,6 @@ const (
 	textDebtsUnconfirmed           = " · ⏳ возврат %s ждёт подтверждения"
 	textDebtsHint                  = "Пример фразы, как совершить возврат: «Вася вернул 2000» или «отдал маме долг»."
 	textDebtsLegend                = "✅ — подтверждено второй стороной, ⏳ — ждёт подтверждения."
-	textDebtsLinkHint              = "🔗 — отправить долг человеку, чтобы он был виден у обоих."
 	textDebtsNetting               = "🧮 <b>Можно свести взаиморасчёты по курсу ЦБ:</b>"
 	textDebtsNetToMe               = "• %s — одним переводом вам %s"
 	textDebtsNetFromMe             = "• %s — одним переводом перевести %s"
@@ -171,7 +170,6 @@ const (
 	textSettlementIncreaseRejected = "✖️ %s отклонил добавление %s к существующему долгу. Сумма не изменена."
 	textSettlementStale            = "Долги изменились после отправки запроса. Создайте новое предложение."
 
-	buttonDebtLink          = "🔗 %s %s"
 	buttonSettlementPropose = "🧮 Предложить взаимозачёт"
 	buttonSettlementAccept  = "✅ Подтвердить взаимозачёт"
 	buttonSettlementReject  = "✖️ Отклонить взаимозачёт"
