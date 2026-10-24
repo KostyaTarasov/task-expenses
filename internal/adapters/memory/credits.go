@@ -80,10 +80,15 @@ func (r *Repository) DeleteCredit(_ context.Context, id, userID int64) (domain.C
 	return credit, nil
 }
 
-func (r *Repository) EnsureDueCreditPayments(_ context.Context, today, now time.Time) error {
+func (r *Repository) CreditRemindersDone(context.Context) (time.Time, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	return r.creditsDone, nil
+}
+
+func (r *Repository) EnsureDueCreditPayments(_ context.Context, days []time.Time, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for id, payment := range r.creditPayments {
 		if payment.Status == domain.CreditPaymentSending && payment.Attempts >= 3 &&
 			payment.LeaseUntil != nil && !payment.LeaseUntil.After(now) {
@@ -93,29 +98,34 @@ func (r *Repository) EnsureDueCreditPayments(_ context.Context, today, now time.
 			r.creditPayments[id] = payment
 		}
 	}
-	for _, credit := range r.credits {
-		if !credit.Active {
-			continue
+	for _, local := range days {
+		day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+		if day.After(r.creditsDone) {
+			r.creditsDone = day
 		}
-		lastDay := time.Date(today.Year(), today.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
-		dueDay := min(credit.DueDay, lastDay)
-		if today.Day() != dueDay {
-			continue
+		for _, credit := range r.credits {
+			if !credit.Active {
+				continue
+			}
+			lastDay := time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+			if day.Day() != min(credit.DueDay, lastDay) {
+				continue
+			}
+			period := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+			key := creditPaymentKey(credit.ID, period)
+			if _, ok := r.creditPaymentKey[key]; ok {
+				continue
+			}
+			r.nextCreditPayID++
+			payment := domain.CreditPayment{
+				ID: r.nextCreditPayID, CreditID: credit.ID, UserID: credit.UserID, CreditName: credit.Name,
+				Amount: credit.Amount, DueAt: domain.Date{Time: day}, Period: domain.Date{Time: period},
+				Status: domain.CreditPaymentPending, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+				NextAttemptAt: now,
+			}
+			r.creditPayments[payment.ID] = payment
+			r.creditPaymentKey[key] = payment.ID
 		}
-		period := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-		key := creditPaymentKey(credit.ID, period)
-		if _, ok := r.creditPaymentKey[key]; ok {
-			continue
-		}
-		r.nextCreditPayID++
-		payment := domain.CreditPayment{
-			ID: r.nextCreditPayID, CreditID: credit.ID, UserID: credit.UserID, CreditName: credit.Name,
-			Amount: credit.Amount, DueAt: domain.Date{Time: today}, Period: domain.Date{Time: period},
-			Status: domain.CreditPaymentPending, CreatedAt: time.Now(), UpdatedAt: time.Now(),
-			NextAttemptAt: now,
-		}
-		r.creditPayments[payment.ID] = payment
-		r.creditPaymentKey[key] = payment.ID
 	}
 	return nil
 }
@@ -124,7 +134,7 @@ func creditPaymentKey(creditID int64, period time.Time) string {
 	return fmt.Sprintf("%d:%s", creditID, period.Format(domain.DateLayout))
 }
 
-func (r *Repository) ClaimDueCreditPayments(_ context.Context, today, now time.Time, limit int) ([]domain.CreditPayment, error) {
+func (r *Repository) ClaimDueCreditPayments(_ context.Context, from, today, now time.Time, limit int) ([]domain.CreditPayment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if limit <= 0 || limit > 100 {
@@ -134,7 +144,8 @@ func (r *Repository) ClaimDueCreditPayments(_ context.Context, today, now time.T
 	for id, payment := range r.creditPayments {
 		ready := payment.Status == domain.CreditPaymentPending && !payment.NextAttemptAt.After(now)
 		expired := payment.Status == domain.CreditPaymentSending && payment.LeaseUntil != nil && !payment.LeaseUntil.After(now) && payment.Attempts < 3
-		if (ready || expired) && payment.DueAt.Format(domain.DateLayout) == today.Format(domain.DateLayout) {
+		due := payment.DueAt.Format(domain.DateLayout)
+		if (ready || expired) && due >= from.Format(domain.DateLayout) && due <= today.Format(domain.DateLayout) {
 			ids = append(ids, id)
 		}
 	}
