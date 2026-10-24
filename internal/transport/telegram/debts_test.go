@@ -93,7 +93,6 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 		"<b>Мои долги: 3 000 ₽</b>\n• Мама — 3 000 ₽ ⏳",
 		"⚠️ нет курса",
 		textDebtsLegend,
-		textDebtsLinkHint,
 		textDebtsHint + "\n\n" + textDebtsLegend,
 	} {
 		if !strings.Contains(text, want) {
@@ -118,7 +117,7 @@ func TestDebtsKeyboardOffersOnlyAllowedActions(t *testing.T) {
 			got = append(got, button.CallbackData)
 		}
 	}
-	want := []string{"debt_accept:7:list", "debt_paid:7:list", "debt_reject:7:list", "pay_accept:30:list", "pay_reject:30:list", "debt_link:1:list"}
+	want := []string{"debt_accept:7:list", "debt_paid:7:list", "debt_reject:7:list", "pay_accept:30:list", "pay_reject:30:list"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("buttons = %v; want %v", got, want)
 	}
@@ -808,12 +807,12 @@ func TestShareTextFromSenderSide(t *testing.T) {
 // shareLinkPrefix — начало кнопки «📤 Отправить приглашение» со ссылкой на подтверждение долга.
 const shareLinkPrefix = "https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ffamily_bot%3Fstart%3Ddebt_"
 
-func TestDebtButtonsShowAmount(t *testing.T) {
+func TestDebtButtonsCancelOnlyPending(t *testing.T) {
 	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{
 		{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"},
 		{ID: 2, CreatedBy: 1, Status: domain.DebtPersonal, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"},
 	}}, 1)
-	if len(rows) != 2 || rows[0][0].Text != "🔗 11,10 ₾ Самвел" || rows[0][1].Text != "✖️ Отменить 11,10 ₾" || rows[1][0].Text != "🔗 11,11 ₽ Самвел" || len(rows[1]) != 1 {
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "✖️ Отменить 11,10 ₾ Самвел" {
 		t.Fatalf("rows = %+v", rows)
 	}
 }

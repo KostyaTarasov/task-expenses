@@ -650,17 +650,12 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			}
 		}
 	}
+	// Отправить долг предлагается сразу при создании, поэтому в списке остаётся только отмена ожидающих.
 	for _, d := range list.Items {
-		if d.CreatedBy != userID || d.Status == domain.DebtConfirmed {
+		if d.CreatedBy != userID || d.Status != domain.DebtPending {
 			continue
 		}
-		// Сумма в подписи впереди имени: так видно, к какому долгу кнопка, даже если Telegram обрежет текст.
-		amount := debtAmount(d.Remaining, d.Currency)
-		row := []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtLink, amount, d.Counterparty), CallbackData: callback(cbDebtLink, d.ID, true)}}
-		if d.Status == domain.DebtPending {
-			row = append(row, models.InlineKeyboardButton{Text: fmt.Sprintf(buttonDebtCancel, amount), CallbackData: callback(cbDebtCancel, d.ID, true)})
-		}
-		rows = append(rows, row)
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtCancel, debtAmount(d.Remaining, d.Currency)+" "+d.Counterparty), CallbackData: callback(cbDebtCancel, d.ID, true)}})
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }
@@ -680,7 +675,7 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			lines = append(lines, "• "+html.EscapeString(d.Counterparty)+owed+html.EscapeString(debtSum(d)))
 		}
 	}
-	marked, linkable := false, false
+	marked := false
 	for _, group := range []struct {
 		direction domain.DebtDirection
 		title     string
@@ -697,7 +692,6 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			}
 			rows = append(rows, debtLine(d, today))
 			marked = marked || d.Status != domain.DebtPersonal || d.Unconfirmed > 0
-			linkable = linkable || d.CreatedBy == userID && d.Status != domain.DebtConfirmed
 			if foreign(d.Currency) {
 				approx = textDebtsApprox
 			}
@@ -759,9 +753,6 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 	lines = append(lines, "", textDebtsHint)
 	if marked {
 		lines = append(lines, "", textDebtsLegend)
-	}
-	if linkable {
-		lines = append(lines, textDebtsLinkHint)
 	}
 	return strings.Join(lines, "\n")
 }
