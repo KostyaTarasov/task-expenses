@@ -79,25 +79,26 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 	text := formatDebts(domain.DebtList{
 		Items: []domain.Debt{
 			{CreatedBy: 1, Status: domain.DebtConfirmed, Direction: domain.OwedToMe, Counterparty: "Гиорги", Currency: "GEL", Amount: 50000, Repaid: 20000, Remaining: 30000, RemainingRUB: &rub, Unconfirmed: 10000},
-			{CreatedBy: 1, Status: domain.DebtPending, Direction: domain.IOwe, Counterparty: "Мама", Currency: "RUB", Amount: 300000, Remaining: 300000},
 		},
+		Outgoing: []domain.Debt{{CreatedBy: 1, Status: domain.DebtPending, Direction: domain.IOwe, Counterparty: "Мама", Currency: "RUB", Amount: 300000, Remaining: 300000}},
 		Invites:  []domain.Debt{{Direction: domain.IOwe, Counterparty: "Константин", Currency: "RUB", Amount: 500000, Remaining: 500000}},
 		OwedToMe: rub,
-		IOwe:     300000,
 		Warning:  "нет курса",
 	}, 1, today)
 	for _, want := range []string{
 		"<b>Ждут вашего подтверждения</b>\n• Константин: вы должны 5 000 ₽",
 		"<b>Мне должны: ≈ 10 350 ₽</b>",
-		"• Гиорги — 300 ₾ из 500 ₾ (10 350 ₽) ✅ · ⏳ возврат 100 ₾ ждёт подтверждения",
-		"<b>Мои долги: 3 000 ₽</b>\n• Мама — 3 000 ₽ ⏳",
+		"• Гиорги — 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения",
+		"<b>" + textDebtsOutgoing + "</b>\n• Мама — 3 000 ₽",
 		"⚠️ нет курса",
-		textDebtsLegend,
-		textDebtsHint + "\n\n" + textDebtsLegend,
+		textDebtsHint,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
+	}
+	if strings.Contains(text, textDebtsIOwe) {
+		t.Fatalf("debt awaiting confirmation is counted: %q", text)
 	}
 }
 
@@ -207,6 +208,7 @@ func TestDebtsButtonReadsOwnOpenDebts(t *testing.T) {
 		{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000},
 		{UserID: 1, Direction: domain.IOwe, Counterparty: "Вернул", Amount: 100000},
 		{UserID: 2, Direction: domain.OwedToMe, Counterparty: "Чужой", Amount: 990000},
+		{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Черновик", Amount: 700000},
 	} {
 		created, err := debts.Create(ctx, in)
 		if err != nil {
@@ -217,10 +219,19 @@ func TestDebtsButtonReadsOwnOpenDebts(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if in.Counterparty != "Черновик" {
+			partner := int64(3)
+			if _, err := store.SetDebtInvite(ctx, created.ID, in.UserID, domain.DebtInvite{InviteeID: &partner}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.AcceptDebtInvite(ctx, created.ID, partner, false); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	handler := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(debts)
 	text, err := handler.menuText(ctx, 1, actionDebts)
-	if err != nil || !strings.Contains(text, "• Вася — 5 000 ₽") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, textDebtsIOwe) {
+	if err != nil || !strings.Contains(text, "• Вася — 5 000 ₽") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, "Черновик") || strings.Contains(text, textDebtsIOwe) {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 	without := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -661,7 +672,7 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	d.message(1, "/debts", nil)
 	d.fake.find(t, "sendMessage", "1", callback(cbDebtCancel, created.ID, true))
 	d.press(1, callback(cbDebtCancel, created.ID, true))
-	d.fake.find(t, "editMessageText", "1", "• Вася — 5 000 ₽")
+	d.fake.find(t, "editMessageText", "1", textDebtsEmpty)
 	got, err := d.debts.Get(ctx, created.ID, 1)
 	if err != nil || got.Status != domain.DebtPersonal {
 		t.Fatalf("debt = %+v, err = %v", got, err)
@@ -807,11 +818,11 @@ func TestShareTextFromSenderSide(t *testing.T) {
 // shareLinkPrefix — начало кнопки «📤 Отправить приглашение» со ссылкой на подтверждение долга.
 const shareLinkPrefix = "https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ffamily_bot%3Fstart%3Ddebt_"
 
-func TestDebtButtonsCancelOnlyPending(t *testing.T) {
-	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{
-		{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"},
-		{ID: 2, CreatedBy: 1, Status: domain.DebtPersonal, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"},
-	}}, 1)
+func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
+	rows := debtsKeyboard(domain.DebtList{
+		Items:    []domain.Debt{{ID: 2, CreatedBy: 1, Status: domain.DebtConfirmed, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"}},
+		Outgoing: []domain.Debt{{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"}},
+	}, 1)
 	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "✖️ Отменить 11,10 ₾ Самвел" {
 		t.Fatalf("rows = %+v", rows)
 	}

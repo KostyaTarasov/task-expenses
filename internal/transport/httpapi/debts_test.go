@@ -18,6 +18,18 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+// confirmDebt подтверждает долг от имени второй стороны: панель показывает только подтверждённые долги.
+func confirmDebt(t *testing.T, store *memory.Repository, d domain.Debt, partner int64) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := store.SetDebtInvite(ctx, d.ID, d.CreatedBy, domain.DebtInvite{InviteeID: &partner}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AcceptDebtInvite(ctx, d.ID, partner, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDebtsEndpointIsScopedToViewer(t *testing.T) {
 	ctx := context.Background()
 	store := memory.New()
@@ -26,9 +38,11 @@ func TestDebtsEndpointIsScopedToViewer(t *testing.T) {
 		{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000},
 		{UserID: 2, Direction: domain.IOwe, Counterparty: "Петя", Amount: 300000},
 	} {
-		if _, err := debts.Create(ctx, in); err != nil {
+		d, err := debts.Create(ctx, in)
+		if err != nil {
 			t.Fatal(err)
 		}
+		confirmDebt(t, store, d, in.UserID+10)
 	}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 	handler := New(budget.New(store, time.UTC), nil, debts, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
@@ -72,13 +86,19 @@ func TestDebtsEndpointReturnsNetSettlement(t *testing.T) {
 	ctx := context.Background()
 	store := memory.New()
 	debts := debt.New(store, time.UTC)
+	var created []domain.Debt
 	for _, in := range []domain.CreateDebt{
 		{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000},
 		{UserID: 1, Direction: domain.IOwe, Counterparty: "вася", Amount: 300000},
 	} {
-		if _, err := debts.Create(ctx, in); err != nil {
+		d, err := debts.Create(ctx, in)
+		if err != nil {
 			t.Fatal(err)
 		}
+		created = append(created, d)
+	}
+	for _, d := range created {
+		confirmDebt(t, store, d, 2)
 	}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 	handler := New(budget.New(store, time.UTC), nil, debts, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")

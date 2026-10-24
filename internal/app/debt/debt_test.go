@@ -21,9 +21,11 @@ func TestCreateNormalizesAndSplitsTotalsByDirection(t *testing.T) {
 	if lent.Counterparty != "Вася Петров" || lent.Direction != domain.OwedToMe || lent.Remaining != 500000 || !lent.LentAt.Equal(s.today()) {
 		t.Fatalf("lent = %+v", lent)
 	}
-	if _, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Мама", Amount: 300000, Currency: "RUB"}); err != nil {
+	borrowed, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Мама", Amount: 300000, Currency: "RUB"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	share(t, s, 2, lent, borrowed)
 	list, err := s.List(ctx, domain.DebtFilter{UserID: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -44,11 +46,15 @@ func TestListSuggestsOneNetSettlementPerCounterparty(t *testing.T) {
 		{UserID: 1, Direction: domain.IOwe, Counterparty: "гиорги", Amount: 3500, Currency: "GEL"},
 		{UserID: 1, Direction: domain.IOwe, Counterparty: "гиорги", Amount: 20000, Currency: "RUB"},
 	}
+	var created []domain.Debt
 	for _, in := range debts {
-		if _, err := s.Create(ctx, in); err != nil {
+		d, err := s.Create(ctx, in)
+		if err != nil {
 			t.Fatal(err)
 		}
+		created = append(created, d)
 	}
+	share(t, s, 2, created...)
 
 	list, err := s.List(ctx, domain.DebtFilter{UserID: 1})
 	if err != nil {
@@ -71,13 +77,15 @@ func TestListSuggestsOneNetSettlementPerCounterparty(t *testing.T) {
 func TestListDoesNotNetDebtsAwaitingConfirmation(t *testing.T) {
 	ctx := context.Background()
 	s := New(memory.New(), time.UTC)
-	if _, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 10000}); err != nil {
+	owed, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 10000})
+	if err != nil {
 		t.Fatal(err)
 	}
 	owe, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Вася", Amount: 5000})
 	if err != nil {
 		t.Fatal(err)
 	}
+	share(t, s, 2, owed)
 	if _, _, _, err := s.InviteUser(ctx, owe.ID, 1, 2); err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +97,8 @@ func TestListDoesNotNetDebtsAwaitingConfirmation(t *testing.T) {
 	if len(list.Settlements) != 0 {
 		t.Fatalf("pending debt included in settlement: %+v", list.Settlements)
 	}
-	if len(list.Items) != 2 {
-		t.Fatalf("active debt list = %+v", list.Items)
+	if len(list.Items) != 1 || len(list.Outgoing) != 1 || list.Outgoing[0].ID != owe.ID || list.IOwe != 0 {
+		t.Fatalf("list = %+v", list)
 	}
 }
 
@@ -601,11 +609,19 @@ func TestCreateValidates(t *testing.T) {
 	}
 }
 
-func TestCreateRejectsDuplicateUntilConfirmed(t *testing.T) {
+func TestCreateRejectsDuplicateOfSentDebtOnly(t *testing.T) {
 	ctx := context.Background()
 	s := New(memory.New(), time.UTC)
 	in := domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000}
 	if _, err := s.Create(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	// Неотправленный черновик не мешает записать долг заново.
+	sent, err := s.Create(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CreateInvite(ctx, sent.ID, 1); err != nil {
 		t.Fatal(err)
 	}
 	in.Counterparty = "вася"
@@ -645,6 +661,14 @@ func TestRepayPartlyThenRestAndHideClosed(t *testing.T) {
 	if _, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: 1, DebtID: d.ID, Amount: 100}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("repaying closed debt err = %v", err)
 	}
+	_, restored, err := s.DeletePayment(ctx, payment.ID, 1)
+	if err != nil || restored.Remaining != 300000 {
+		t.Fatalf("restored = %+v, err = %v", restored, err)
+	}
+	if _, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: 1, DebtID: d.ID, AllowDuplicate: true}); err != nil {
+		t.Fatal(err)
+	}
+	share(t, s, 2, d)
 	open, err := s.List(ctx, domain.DebtFilter{UserID: 1})
 	if err != nil || len(open.Items) != 0 || open.OwedToMe != 0 {
 		t.Fatalf("open = %+v, err = %v", open, err)
@@ -652,10 +676,6 @@ func TestRepayPartlyThenRestAndHideClosed(t *testing.T) {
 	all, err := s.List(ctx, domain.DebtFilter{UserID: 1, IncludeClosed: true})
 	if err != nil || len(all.Items) != 1 {
 		t.Fatalf("all = %+v, err = %v", all, err)
-	}
-	_, restored, err := s.DeletePayment(ctx, payment.ID, 1)
-	if err != nil || restored.Remaining != 300000 {
-		t.Fatalf("restored = %+v, err = %v", restored, err)
 	}
 }
 

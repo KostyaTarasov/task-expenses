@@ -63,6 +63,9 @@ func (a *API) listDebts(w http.ResponseWriter, r *http.Request) {
 		for _, d := range list.Items {
 			result.Items = append(result.Items, DebtResponse{UserID: owner, Debt: d})
 		}
+		for _, d := range list.Outgoing {
+			result.Items = append(result.Items, DebtResponse{UserID: owner, Debt: d})
+		}
 		for _, settlement := range list.Settlements {
 			result.Settlements = append(result.Settlements, DebtSettlementResponse{UserID: owner, DebtSettlement: settlement})
 		}
