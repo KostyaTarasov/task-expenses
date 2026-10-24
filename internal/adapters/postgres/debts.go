@@ -176,13 +176,16 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 		return domain.Debt{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var locked int64
-	err = tx.QueryRow(ctx, `SELECT d.id FROM debts d WHERE d.id=$1 AND `+debtParty+` FOR UPDATE`, id, userID).Scan(&locked)
+	var status domain.DebtStatus
+	err = tx.QueryRow(ctx, `SELECT d.status FROM debts d WHERE d.id=$1 AND `+debtParty+` FOR UPDATE`, id, userID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Debt{}, domain.ErrDebtNotFound
 	}
 	if err != nil {
 		return domain.Debt{}, err
+	}
+	if in.Status != "" && status != in.Status {
+		return domain.Debt{}, domain.ErrDebtChanged
 	}
 	if in.Amount != nil {
 		var paid domain.Money
@@ -202,17 +205,18 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	return p.GetDebt(ctx, id, userID)
 }
 
-func (p *Store) DeleteDebt(ctx context.Context, id, userID int64) (domain.Debt, error) {
+// DeleteDebt удаляет долг, только пока у него статус status (пустой — любой): иначе ErrDebtChanged.
+func (p *Store) DeleteDebt(ctx context.Context, id, userID int64, status domain.DebtStatus) (domain.Debt, error) {
 	d, err := p.GetDebt(ctx, id, userID)
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	tag, err := p.pool.Exec(ctx, `DELETE FROM debts WHERE id=$1 AND (creditor_id=$2 OR debtor_id=$2)`, id, userID)
+	tag, err := p.pool.Exec(ctx, `DELETE FROM debts WHERE id=$1 AND (creditor_id=$2 OR debtor_id=$2) AND ($3 = '' OR status=$3)`, id, userID, status)
 	if err != nil {
 		return domain.Debt{}, err
 	}
 	if tag.RowsAffected() == 0 {
-		return domain.Debt{}, domain.ErrDebtNotFound
+		return domain.Debt{}, domain.ErrDebtChanged
 	}
 	return d, nil
 }
@@ -224,12 +228,16 @@ func (p *Store) AddDebtPayment(ctx context.Context, in domain.CreateDebtPayment)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var amount, paid domain.Money
-	err = tx.QueryRow(ctx, `SELECT d.amount FROM debts d WHERE d.id=$1 AND `+debtParty+` FOR UPDATE`, in.DebtID, in.UserID).Scan(&amount)
+	var status domain.DebtStatus
+	err = tx.QueryRow(ctx, `SELECT d.amount, d.status FROM debts d WHERE d.id=$1 AND `+debtParty+` FOR UPDATE`, in.DebtID, in.UserID).Scan(&amount, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DebtPayment{}, domain.ErrDebtNotFound
 	}
 	if err != nil {
 		return domain.DebtPayment{}, err
+	}
+	if in.Status != "" && status != in.Status {
+		return domain.DebtPayment{}, domain.ErrDebtChanged
 	}
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0)::bigint FROM debt_payments WHERE debt_id=$1`, in.DebtID).Scan(&paid); err != nil {
 		return domain.DebtPayment{}, err
@@ -283,20 +291,23 @@ func (p *Store) ConfirmDebtPayment(ctx context.Context, id, userID int64) (domai
 	return payment, nil
 }
 
-func (p *Store) DeleteDebtPayment(ctx context.Context, id, userID int64) (domain.DebtPayment, error) {
+func (p *Store) DeleteDebtPayment(ctx context.Context, id, userID int64, status domain.DebtStatus) (domain.DebtPayment, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return domain.DebtPayment{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var debtID int64
-	err = tx.QueryRow(ctx, `SELECT d.id FROM debts d JOIN debt_payments dp ON dp.debt_id=d.id
-		WHERE dp.id=$1 AND (d.creditor_id=$2 OR d.debtor_id=$2) FOR UPDATE OF d`, id, userID).Scan(&debtID)
+	var current domain.DebtStatus
+	err = tx.QueryRow(ctx, `SELECT d.status FROM debts d JOIN debt_payments dp ON dp.debt_id=d.id
+		WHERE dp.id=$1 AND (d.creditor_id=$2 OR d.debtor_id=$2) FOR UPDATE OF d`, id, userID).Scan(&current)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DebtPayment{}, domain.ErrPaymentNotFound
 	}
 	if err != nil {
 		return domain.DebtPayment{}, err
+	}
+	if status != "" && current != status {
+		return domain.DebtPayment{}, domain.ErrDebtChanged
 	}
 	payment, err := scanDebtPayment(tx.QueryRow(ctx, `DELETE FROM debt_payments dp WHERE dp.id=$1 RETURNING `+debtPaymentColumns, id))
 	if err != nil {

@@ -88,6 +88,9 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 	if err != nil {
 		return domain.Debt{}, err
 	}
+	if in.Status != "" && d.Status != in.Status {
+		return domain.Debt{}, domain.ErrDebtChanged
+	}
 	if in.Counterparty != nil {
 		d.Counterparty = *in.Counterparty
 	}
@@ -130,13 +133,16 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 	return r.full(d), nil
 }
 
-func (r *Repository) DeleteDebt(_ context.Context, id, userID int64) (domain.Debt, error) {
+func (r *Repository) DeleteDebt(_ context.Context, id, userID int64, status domain.DebtStatus) (domain.Debt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	d, err := r.getDebt(id, userID)
 	if err != nil {
 		return domain.Debt{}, err
+	}
+	if status != "" && d.Status != status {
+		return domain.Debt{}, domain.ErrDebtChanged
 	}
 	d = r.full(d)
 	for _, payment := range d.Payments {
@@ -154,6 +160,9 @@ func (r *Repository) AddDebtPayment(_ context.Context, in domain.CreateDebtPayme
 	d, err := r.getDebt(in.DebtID, in.UserID)
 	if err != nil {
 		return domain.DebtPayment{}, err
+	}
+	if in.Status != "" && d.Status != in.Status {
+		return domain.DebtPayment{}, domain.ErrDebtChanged
 	}
 	paid := domain.Money(0)
 	for _, payment := range r.full(d).Payments {
@@ -196,13 +205,16 @@ func (r *Repository) ConfirmDebtPayment(_ context.Context, id, userID int64) (do
 	return payment, nil
 }
 
-func (r *Repository) DeleteDebtPayment(_ context.Context, id, userID int64) (domain.DebtPayment, error) {
+func (r *Repository) DeleteDebtPayment(_ context.Context, id, userID int64, status domain.DebtStatus) (domain.DebtPayment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	payment, err := r.getPayment(id, userID)
 	if err != nil {
 		return domain.DebtPayment{}, err
+	}
+	if status != "" && r.debts[payment.DebtID].Status != status {
+		return domain.DebtPayment{}, domain.ErrDebtChanged
 	}
 	delete(r.payments, id)
 	return payment, nil

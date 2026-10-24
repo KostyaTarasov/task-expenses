@@ -17,11 +17,11 @@ type Repository interface {
 	GetDebt(context.Context, int64, int64) (domain.Debt, error)
 	ListDebts(context.Context, domain.DebtFilter) ([]domain.Debt, error)
 	UpdateDebt(context.Context, int64, int64, domain.UpdateDebt) (domain.Debt, error)
-	DeleteDebt(context.Context, int64, int64) (domain.Debt, error)
+	DeleteDebt(ctx context.Context, id, userID int64, status domain.DebtStatus) (domain.Debt, error)
 	AddDebtPayment(context.Context, domain.CreateDebtPayment) (domain.DebtPayment, error)
 	GetDebtPayment(context.Context, int64, int64) (domain.DebtPayment, error)
 	ConfirmDebtPayment(context.Context, int64, int64) (domain.DebtPayment, error)
-	DeleteDebtPayment(context.Context, int64, int64) (domain.DebtPayment, error)
+	DeleteDebtPayment(ctx context.Context, id, userID int64, status domain.DebtStatus) (domain.DebtPayment, error)
 	SetDebtInvite(context.Context, int64, int64, domain.DebtInvite) (domain.Debt, error)
 	ListDebtPartners(context.Context, int64) ([]domain.DebtPartner, error)
 	FindDebtInvite(context.Context, string) (domain.Debt, error)
@@ -598,6 +598,7 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 			return domain.Debt{}, err
 		}
 	}
+	in.Status = current.Status
 	updated, err := s.repo.UpdateDebt(ctx, id, userID, in)
 	if err != nil {
 		return domain.Debt{}, err
@@ -642,7 +643,7 @@ func (s *Service) Delete(ctx context.Context, id, userID int64) (domain.Debt, er
 	if current.Status == domain.DebtConfirmed && !current.Creditor(userID) {
 		return domain.Debt{}, fmt.Errorf("%w: подтверждённый долг удаляет только тот, кому должны; отметьте возврат или попросите %s списать долг", domain.ErrValidation, current.Counterparty)
 	}
-	deleted, err := s.repo.DeleteDebt(ctx, id, userID)
+	deleted, err := s.repo.DeleteDebt(ctx, id, userID, current.Status)
 	if err != nil {
 		return domain.Debt{}, err
 	}
@@ -689,6 +690,7 @@ func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domai
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
 	in.Confirmed = current.Status != domain.DebtConfirmed || current.Creditor(in.UserID)
+	in.Status = current.Status
 	payment, err := s.repo.AddDebtPayment(ctx, in)
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
@@ -794,7 +796,7 @@ func hasSettlementPayment(payments []domain.DebtPayment) bool {
 }
 
 func (s *Service) removePayment(ctx context.Context, payment domain.DebtPayment, current domain.Debt, userID int64, kind domain.DebtEventKind) (domain.DebtPayment, domain.Debt, error) {
-	removed, err := s.repo.DeleteDebtPayment(ctx, payment.ID, userID)
+	removed, err := s.repo.DeleteDebtPayment(ctx, payment.ID, userID, current.Status)
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}

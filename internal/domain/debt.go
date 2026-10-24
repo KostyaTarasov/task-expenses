@@ -17,6 +17,9 @@ var (
 	ErrSettlementNotFound = errors.New("запрос на взаимозачёт не найден или уже обработан")
 	ErrSettlementPending  = errors.New("по этим долгам уже ожидает ответа запрос на взаимозачёт")
 	ErrSettlementStale    = errors.New("долги изменились после отправки запроса; пересчитайте взаимозачёт")
+	// ErrDebtChanged — вторая сторона подтвердила или отклонила долг, пока пользователь его менял: правила
+	// изменения зависят от статуса, поэтому запись не меняется.
+	ErrDebtChanged = fmt.Errorf("%w: вторая сторона только что ответила на этот долг — посмотрите его ещё раз и повторите", ErrValidation)
 )
 
 type PersonMatchError struct {
@@ -194,6 +197,9 @@ type UpdateDebt struct {
 	DueAt        *time.Time
 	Comment      *string
 	AccountID    *int64
+	// Status — статус, который видел сервис при проверке правил; если задан, а у долга уже другой, запись
+	// не меняется (ErrDebtChanged).
+	Status DebtStatus
 }
 
 type CreateDebtPayment struct {
@@ -205,6 +211,8 @@ type CreateDebtPayment struct {
 	Comment        string
 	Confirmed      bool
 	AllowDuplicate bool
+	// Status — как в UpdateDebt: возврат записывается, только пока у долга этот статус.
+	Status DebtStatus
 }
 
 type DebtInvite struct {

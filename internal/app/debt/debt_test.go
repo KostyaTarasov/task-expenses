@@ -840,3 +840,66 @@ func TestRepositoryRefusesAmountBelowRepaid(t *testing.T) {
 		t.Fatalf("amount below repaid: %v", err)
 	}
 }
+
+// racingRepo подтверждает приглашение второй стороной прямо перед записью — так, будто она нажала
+// «Подтвердить», пока сервис проверял правила для неподтверждённого долга.
+type racingRepo struct {
+	*memory.Repository
+	invitee int64
+}
+
+func (r racingRepo) accept(ctx context.Context, id int64) {
+	_, _ = r.Repository.AcceptDebtInvite(ctx, id, r.invitee, false)
+}
+
+func (r racingRepo) UpdateDebt(ctx context.Context, id, userID int64, in domain.UpdateDebt) (domain.Debt, error) {
+	r.accept(ctx, id)
+	return r.Repository.UpdateDebt(ctx, id, userID, in)
+}
+
+func (r racingRepo) DeleteDebt(ctx context.Context, id, userID int64, status domain.DebtStatus) (domain.Debt, error) {
+	r.accept(ctx, id)
+	return r.Repository.DeleteDebt(ctx, id, userID, status)
+}
+
+func (r racingRepo) AddDebtPayment(ctx context.Context, in domain.CreateDebtPayment) (domain.DebtPayment, error) {
+	r.accept(ctx, in.DebtID)
+	return r.Repository.AddDebtPayment(ctx, in)
+}
+
+func TestDebtIsNotChangedWhenOtherSideConfirmsMeanwhile(t *testing.T) {
+	ctx := context.Background()
+	for name, change := range map[string]func(s *Service, id int64) error{
+		"изменение суммы": func(s *Service, id int64) error {
+			amount := domain.Money(900000)
+			_, err := s.Update(ctx, id, 1, domain.UpdateDebt{Amount: &amount})
+			return err
+		},
+		"удаление": func(s *Service, id int64) error {
+			_, err := s.Delete(ctx, id, 1)
+			return err
+		},
+		"возврат без подтверждения": func(s *Service, id int64) error {
+			_, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: 1, DebtID: id, Amount: 100000})
+			return err
+		},
+	} {
+		repo := memory.New()
+		s := New(repo, time.UTC)
+		d, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Вася", Amount: 500000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := s.InviteUser(ctx, d.ID, 1, 2); err != nil {
+			t.Fatal(err)
+		}
+		s.repo = racingRepo{Repository: repo, invitee: 2}
+		if err := change(s, d.ID); !errors.Is(err, domain.ErrDebtChanged) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		got, err := s.Get(ctx, d.ID, 2)
+		if err != nil || got.Status != domain.DebtConfirmed || got.Amount != 500000 || len(got.Payments) != 0 {
+			t.Fatalf("%s: debt = %+v, err = %v", name, got, err)
+		}
+	}
+}
