@@ -650,9 +650,9 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			}
 		}
 	}
-	// Отправить долг предлагается сразу при создании, поэтому в списке остаётся только отмена отправленных.
+	// Отправленные долги показываются только кнопками отмены, чтобы не повторять их текстом.
 	for _, d := range list.Outgoing {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtCancel, debtAmount(d.Remaining, d.Currency)+" "+d.Counterparty), CallbackData: callback(cbDebtCancel, d.ID, true)}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtCancel, debtAmount(d.Remaining, d.Currency), d.Counterparty), CallbackData: callback(cbDebtCancel, d.ID, true)}})
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }
@@ -670,12 +670,6 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 				owed = textDebtsInviteOwed
 			}
 			lines = append(lines, "• "+html.EscapeString(d.Counterparty)+owed+html.EscapeString(debtSum(d)))
-		}
-	}
-	if len(list.Outgoing) > 0 {
-		lines = append(lines, "", "<b>"+textDebtsOutgoing+"</b>")
-		for _, d := range list.Outgoing {
-			lines = append(lines, debtLine(d, today))
 		}
 	}
 	for _, group := range []struct {
@@ -752,6 +746,10 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 		}
 	}
 	lines = append(lines, "", textDebtsHint)
+	// Подпись стоит последней, прямо над кнопками отправленных долгов.
+	if len(list.Outgoing) > 0 {
+		lines = append(lines, "", textDebtsOutgoing)
+	}
 	return strings.Join(lines, "\n")
 }
 
