@@ -75,21 +75,38 @@ func TestAdminSQLNeedsTokenAndPassesWriteFlag(t *testing.T) {
 	}
 }
 
-func TestAdminLocksAfterWrongTokens(t *testing.T) {
+func TestWrongTokensAreThrottledButDoNotLockOutOwner(t *testing.T) {
 	sql := &fakeAdminSQL{}
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 	handler := newAdmin(testAdminToken, sql, nil, quiet(), func() time.Time { return now })
+	wrong := "wrong-token-wrong-token-wrong-token"
 	for range adminFailuresLimit {
-		if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", "wrong-token-wrong-token-wrong-token", `{"query":"select 1"}`); w.Code != http.StatusUnauthorized {
+		if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", wrong, `{"query":"select 1"}`); w.Code != http.StatusUnauthorized {
 			t.Fatalf("wrong token status %d", w.Code)
 		}
 	}
-	if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", testAdminToken, `{"query":"select 1"}`); w.Code != http.StatusTooManyRequests || sql.query != "" {
+	if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", wrong, `{"query":"select 1"}`); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("after %d wrong tokens status %d", adminFailuresLimit, w.Code)
 	}
+	if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", testAdminToken, `{"query":"select 1"}`); w.Code != http.StatusOK || sql.query != "select 1" {
+		t.Fatalf("owner is locked out by wrong tokens: status %d", w.Code)
+	}
 	now = now.Add(adminWindow)
-	if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", testAdminToken, `{"query":"select 1"}`); w.Code != http.StatusOK {
+	if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", wrong, `{"query":"select 1"}`); w.Code != http.StatusUnauthorized {
 		t.Fatalf("after the window status %d", w.Code)
+	}
+}
+
+func TestAdminRequestsAreLimited(t *testing.T) {
+	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	handler := newAdmin(testAdminToken, &fakeAdminSQL{}, nil, quiet(), func() time.Time { return now })
+	for i := range adminRequestsLimit {
+		if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", testAdminToken, `{"query":"select 1"}`); w.Code != http.StatusOK {
+			t.Fatalf("request %d status %d", i+1, w.Code)
+		}
+	}
+	if w := adminRequest(handler, http.MethodPost, "/api/admin/sql", testAdminToken, `{"query":"select 1"}`); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("over the limit status %d", w.Code)
 	}
 }
 

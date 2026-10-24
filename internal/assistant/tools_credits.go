@@ -19,7 +19,7 @@ var addCreditTool = tool{
 
 var listCreditsTool = tool{
 	spec: function("list_credits", "Все графики платежей по кредитам текущего пользователя, включая приостановленные (active=false)", objectSchema(map[string]jsonSchema{})),
-	run: (*Agent).listCredits,
+	run:  (*Agent).listCredits,
 }
 
 var updateCreditTool = tool{
