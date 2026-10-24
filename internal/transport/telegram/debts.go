@@ -623,9 +623,11 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 		if d.CreatedBy != userID || d.Status == domain.DebtConfirmed {
 			continue
 		}
-		row := []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtLink, d.Counterparty), CallbackData: callback(cbDebtLink, d.ID, true)}}
+		// Сумма в подписи впереди имени: так видно, к какому долгу кнопка, даже если Telegram обрежет текст.
+		amount := debtAmount(d.Remaining, d.Currency)
+		row := []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtLink, amount, d.Counterparty), CallbackData: callback(cbDebtLink, d.ID, true)}}
 		if d.Status == domain.DebtPending {
-			row = append(row, models.InlineKeyboardButton{Text: buttonDebtCancel, CallbackData: callback(cbDebtCancel, d.ID, true)})
+			row = append(row, models.InlineKeyboardButton{Text: fmt.Sprintf(buttonDebtCancel, amount), CallbackData: callback(cbDebtCancel, d.ID, true)})
 		}
 		rows = append(rows, row)
 	}

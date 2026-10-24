@@ -808,3 +808,13 @@ func TestShareTextFromSenderSide(t *testing.T) {
 
 // shareLinkPrefix — начало кнопки «📤 Отправить приглашение» со ссылкой на подтверждение долга.
 const shareLinkPrefix = "https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ffamily_bot%3Fstart%3Ddebt_"
+
+func TestDebtButtonsShowAmount(t *testing.T) {
+	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{
+		{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"},
+		{ID: 2, CreatedBy: 1, Status: domain.DebtPersonal, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"},
+	}}, 1)
+	if len(rows) != 2 || rows[0][0].Text != "🔗 11,10 ₾ Самвел" || rows[0][1].Text != "✖️ Отменить 11,10 ₾" || rows[1][0].Text != "🔗 11,11 ₽ Самвел" || len(rows[1]) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}

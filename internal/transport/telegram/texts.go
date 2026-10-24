@@ -171,7 +171,7 @@ const (
 	textSettlementIncreaseRejected = "✖️ %s отклонил добавление %s к существующему долгу. Сумма не изменена."
 	textSettlementStale            = "Долги изменились после отправки запроса. Создайте новое предложение."
 
-	buttonDebtLink          = "🔗 Отправить: %s"
+	buttonDebtLink          = "🔗 %s %s"
 	buttonSettlementPropose = "🧮 Предложить взаимозачёт"
 	buttonSettlementAccept  = "✅ Подтвердить взаимозачёт"
 	buttonSettlementReject  = "✖️ Отклонить взаимозачёт"
@@ -229,7 +229,7 @@ const (
 	textDebtsAccount        = " (%s)"
 	textEventAccount        = " (в Telegram: %s)"
 	textInviteComments      = "\n\n⚠️ Комментарии к долгу и возвратам увидит и второй человек."
-	buttonDebtCancel        = "✖️ Отменить"
+	buttonDebtCancel        = "✖️ Отменить %s"
 	buttonDuplicateDrop     = "🗑 Удалить мою запись: %s"
 	buttonDuplicateKeep     = "Оставить обе"
 	textDuplicateFound      = "Похоже, этот долг у вас уже был записан отдельно: %s. Удалить вашу запись, чтобы не считать долг дважды?"
