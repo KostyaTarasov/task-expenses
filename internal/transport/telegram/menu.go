@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
@@ -173,7 +174,10 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		h.sendWithMenu(ctx, b, chatID, textMenuRestored)
 		return
 	}
+	started := time.Now()
 	text, err := h.menuText(ctx, userID, action)
+	// Время подготовки экрана: по нему видно, что тормозит — база или внешние котировки.
+	h.logger.Info("экран меню", "user_id", userID, "action", action, "ms", time.Since(started).Milliseconds(), "error", errText(err))
 	if err != nil {
 		h.logger.Error("не удалось подготовить ответ меню", "error", err, "user_id", userID, "action", action)
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
