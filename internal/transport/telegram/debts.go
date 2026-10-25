@@ -760,7 +760,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	for _, settlement := range list.Settlements {
 		if settlement.CanPropose {
 			rows = append(rows, []models.InlineKeyboardButton{{
-				Text: buttonSettlementPropose, CallbackData: callback(cbSettlementPropose, settlement.AnchorDebtID, true),
+				Text: fmt.Sprintf(buttonSettlementPropose, settlement.Counterparty), CallbackData: callback(cbSettlementPropose, settlement.AnchorDebtID, true),
 			}})
 		}
 	}
@@ -849,68 +849,34 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			lines = append(lines, "• "+html.EscapeString(d.Counterparty)+owed+html.EscapeString(debtSum(d)))
 		}
 	}
-	for _, group := range []struct {
-		direction domain.DebtDirection
-		title     string
-		total     domain.Money
-	}{
-		{domain.OwedToMe, textDebtsOwedToMe, list.OwedToMe},
-		{domain.IOwe, textDebtsIOwe, list.IOwe},
-	} {
-		var rows []string
-		approx := ""
-		for _, d := range list.Items {
-			if d.Direction != group.direction {
-				continue
+	if len(list.Items) > 0 {
+		// Сверху общие суммы, ниже долги по людям: у каждого все его позиции и итог, если позиций несколько.
+		lines = append(lines, "")
+		for _, side := range []struct {
+			direction domain.DebtDirection
+			title     string
+			total     domain.Money
+		}{
+			{domain.OwedToMe, textDebtsOwedToMe, list.OwedToMe},
+			{domain.IOwe, textDebtsIOwe, list.IOwe},
+		} {
+			approx, present := "", false
+			for _, d := range list.Items {
+				if d.Direction == side.direction {
+					present = true
+					if foreign(d.Currency) {
+						approx = textDebtsApprox
+					}
+				}
 			}
-			rows = append(rows, debtLine(d, today))
-			if foreign(d.Currency) {
-				approx = textDebtsApprox
+			if present {
+				lines = append(lines, "<b>"+side.title+approx+rubles(side.total)+"</b>")
 			}
 		}
-		if len(rows) == 0 {
-			continue
-		}
-		lines = append(lines, "", "<b>"+group.title+approx+rubles(group.total)+"</b>")
-		lines = append(lines, rows...)
-	}
-	if totals := personTotals(list.Items, userID); len(totals) > 0 {
-		lines = append(lines, "", textDebtsTotals)
-		lines = append(lines, totals...)
+		lines = append(lines, personGroups(list, userID, today)...)
 	}
 	if list.Warning != "" {
 		lines = append(lines, "", textWarning+html.EscapeString(list.Warning))
-	}
-	if len(list.Settlements) > 0 {
-		lines = append(lines, "", textDebtsNetting)
-		canPropose := false
-		for _, settlement := range list.Settlements {
-			canPropose = canPropose || settlement.CanPropose
-			owed, owe := settlementDebts(list.Items, userID, settlement)
-			amount := rubles(absMoney(settlement.NetRUB))
-			// Если все сводимые долги в одной валюте, итог показываем в ней: так его и переводить.
-			if currency, net, ok := sameCurrencyNet(owed, owe); ok && len(owed) > 0 && len(owe) > 0 {
-				amount = html.EscapeString(debtAmount(absMoney(net), currency))
-			}
-			name := html.EscapeString(settlement.Counterparty)
-			switch {
-			case settlement.NetRUB > 0:
-				lines = append(lines, fmt.Sprintf(textDebtsNetToMe, name, amount))
-			case settlement.NetRUB < 0:
-				lines = append(lines, fmt.Sprintf(textDebtsNetFromMe, name, amount))
-			default:
-				lines = append(lines, fmt.Sprintf(textDebtsNetEven, name))
-			}
-			if len(owed) > 0 && len(owe) > 0 {
-				lines = append(lines, fmt.Sprintf(textDebtsNetParts, debtAmounts(owed), debtAmounts(owe)))
-			}
-		}
-		if canPropose {
-			lines = append(lines, textDebtsNetNote)
-		} else {
-			lines = append(lines, textDebtsNetManual)
-		}
-		lines = append(lines, textDebtsNetPending)
 	}
 	if len(list.SettlementRequests) > 0 {
 		lines = append(lines, "", textSettlementRequests)
@@ -972,43 +938,6 @@ func personName(d domain.Debt) string {
 	return d.Counterparty
 }
 
-// personTotals — сколько всего должен каждый человек, если долгов с ним несколько и все в одну сторону:
-// встречные долги показывает раздел «свести в один», а одиночный долг и так виден строкой.
-func personTotals(items []domain.Debt, userID int64) []string {
-	var order []string
-	groups := map[string][]domain.Debt{}
-	for _, d := range items {
-		if d.Remaining <= 0 {
-			continue
-		}
-		key := personKey(d, userID)
-		if _, ok := groups[key]; !ok {
-			order = append(order, key)
-		}
-		groups[key] = append(groups[key], d)
-	}
-	var lines []string
-	for _, key := range order {
-		debts := groups[key]
-		if len(debts) < 2 {
-			continue
-		}
-		direction, oneWay := debts[0].Direction, true
-		for _, d := range debts {
-			oneWay = oneWay && d.Direction == direction
-		}
-		if !oneWay {
-			continue
-		}
-		format := textDebtsTotalOwed
-		if direction == domain.IOwe {
-			format = textDebtsTotalOwe
-		}
-		lines = append(lines, fmt.Sprintf(format, html.EscapeString(personName(debts[0])), moneyTotal(debts)))
-	}
-	return lines
-}
-
 // moneyTotal складывает остатки по валютам: «54,38 ₾» или «11,10 ₾ + 2 000 ₽ (≈ 2 344,19 ₽)».
 func moneyTotal(debts []domain.Debt) string {
 	var currencies []string
@@ -1043,25 +972,6 @@ func moneyTotal(debts []domain.Debt) string {
 		text += " (≈ " + rubles(rub) + ")"
 	}
 	return text
-}
-
-// settlementDebts — долги, которые сведутся с этим человеком: кто кому должен.
-func settlementDebts(items []domain.Debt, userID int64, settlement domain.DebtSettlement) (owed, owe []domain.Debt) {
-	key := "name:" + normalizeTitle(settlement.Counterparty)
-	if settlement.OtherUserID != 0 {
-		key = "user:" + strconv.FormatInt(settlement.OtherUserID, 10)
-	}
-	for _, d := range items {
-		if d.Remaining <= 0 || personKey(d, userID) != key {
-			continue
-		}
-		if d.Direction == domain.OwedToMe {
-			owed = append(owed, d)
-		} else {
-			owe = append(owe, d)
-		}
-	}
-	return owed, owe
 }
 
 func sameCurrencyNet(owed, owe []domain.Debt) (string, domain.Money, bool) {
@@ -1154,8 +1064,121 @@ func who(d domain.Debt, format string) string {
 	return name
 }
 
-func debtLine(d domain.Debt, today time.Time) string {
-	line := "• " + who(d, textDebtsAccount) + " — " + html.EscapeString(debtSum(d))
+// personGroups — долги по людям: заголовок с именем, все позиции, итог при нескольких позициях. Если долги
+// в обе стороны, у каждой позиции написано, кто кому должен, а итог — разница.
+func personGroups(list domain.DebtList, userID int64, today time.Time) []string {
+	var order []string
+	groups := map[string][]domain.Debt{}
+	for _, d := range list.Items {
+		key := personKey(d, userID)
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], d)
+	}
+	canSettle := map[string]bool{}
+	for _, settlement := range list.Settlements {
+		if settlement.CanPropose && settlement.OtherUserID != 0 {
+			canSettle["user:"+strconv.FormatInt(settlement.OtherUserID, 10)] = true
+		}
+	}
+	var lines []string
+	for _, key := range order {
+		debts := groups[key]
+		name := personName(debts[0])
+		var owed, owe []domain.Debt
+		for _, d := range debts {
+			if d.Direction == domain.OwedToMe {
+				owed = append(owed, d)
+			} else {
+				owe = append(owe, d)
+			}
+		}
+		mixed := len(owed) > 0 && len(owe) > 0
+		header := "👤 <b>" + html.EscapeString(name) + "</b>"
+		switch {
+		case mixed:
+		case len(owe) > 0:
+			header += textPersonOwe
+		default:
+			header += textPersonOwed
+		}
+		lines = append(lines, "", header)
+		for _, d := range debts {
+			lines = append(lines, personLine(d, name, mixed, today))
+		}
+		if len(debts) > 1 {
+			total := personTotal(owed, owe)
+			if canSettle[key] {
+				total += textPersonCanSettle
+			}
+			lines = append(lines, total)
+		}
+	}
+	return lines
+}
+
+// personLine — позиция в группе человека: его имя уже в заголовке, поэтому своё название долга
+// показывается, только если оно другое («Володя» у долга Saribekyan).
+func personLine(d domain.Debt, name string, mixed bool, today time.Time) string {
+	line := "• "
+	if label := strings.TrimSpace(d.Counterparty); label != "" && normalizeTitle(label) != normalizeTitle(name) {
+		line += html.EscapeString(label) + " — "
+	}
+	if mixed {
+		if d.Direction == domain.OwedToMe {
+			line += textPersonLineOwed
+		} else {
+			line += textPersonLineOwe
+		}
+	}
+	return line + debtDetails(d, today)
+}
+
+func personTotal(owed, owe []domain.Debt) string {
+	if len(owed) == 0 || len(owe) == 0 {
+		return fmt.Sprintf(textPersonTotal, moneyTotal(append(owed, owe...)))
+	}
+	amount := ""
+	var net domain.Money
+	if currency, native, ok := sameCurrencyNet(owed, owe); ok {
+		net, amount = native, html.EscapeString(debtAmount(absMoney(native), currency))
+	} else {
+		known := true
+		for _, d := range append(append([]domain.Debt(nil), owed...), owe...) {
+			switch {
+			case !foreign(d.Currency):
+				net += signed(d, d.Remaining)
+			case d.RemainingRUB != nil:
+				net += signed(d, *d.RemainingRUB)
+			default:
+				known = false
+			}
+		}
+		if !known {
+			return textPersonTotalUnknown
+		}
+		amount = "≈ " + rubles(absMoney(net))
+	}
+	switch {
+	case net > 0:
+		return fmt.Sprintf(textPersonTotalOwed, amount)
+	case net < 0:
+		return fmt.Sprintf(textPersonTotalOwe, amount)
+	}
+	return textPersonTotalEven
+}
+
+func signed(d domain.Debt, amount domain.Money) domain.Money {
+	if d.Direction == domain.IOwe {
+		return -amount
+	}
+	return amount
+}
+
+// debtDetails — сумма, срок, ожидающий возврат и комментарий долга.
+func debtDetails(d domain.Debt, today time.Time) string {
+	line := html.EscapeString(debtSum(d))
 	if d.DueAt != nil {
 		layout := "02.01"
 		if d.DueAt.Year() != today.Year() {

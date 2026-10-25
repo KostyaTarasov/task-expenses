@@ -47,23 +47,18 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 		}},
 	}, 1, today)
 	for _, want := range []string{
-		"<b>Мне должны: 6 500,50 ₽</b>",
-		"• Вася &lt;Петров&gt; — 5 000 ₽ из 8 000 ₽, до 15.11",
-		"• Петя — 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты",
-		"<b>Мои долги: 3 000 ₽</b>",
-		"• Мама — 3 000 ₽, до 10.01.27",
-		textDebtsNetting,
-		"• Вася &lt;Петров&gt; — одним переводом вам 2 000 ₽",
-		textDebtsNetManual,
-		textDebtsNetPending,
+		"<b>Мне должны: 6 500,50 ₽</b>\n<b>Мои долги: 3 000 ₽</b>",
+		"👤 <b>Вася &lt;Петров&gt;</b> · вам должны\n• 5 000 ₽ из 8 000 ₽, до 15.11",
+		"👤 <b>Петя</b> · вам должны\n• 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты",
+		"👤 <b>Мама</b> · вы должны\n• 3 000 ₽, до 10.01.27",
 		textDebtsHint,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
 	}
-	if strings.Index(text, "Мне должны") > strings.Index(text, "Мои долги") {
-		t.Fatalf("directions out of order: %q", text)
+	if strings.Contains(text, "Итого") {
+		t.Fatalf("total for a single position: %q", text)
 	}
 	if got := formatDebts(domain.DebtList{Items: []domain.Debt{{Direction: domain.IOwe, Counterparty: "Мама", Remaining: 100}}, IOwe: 100}, 1, today); strings.Contains(got, textDebtsOwedToMe) {
 		t.Fatalf("empty direction shown: %q", got)
@@ -88,7 +83,7 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 	for _, want := range []string{
 		"<b>Ждут вашего подтверждения</b>\n• Константин: вы должны 5 000 ₽",
 		"<b>Мне должны: ≈ 10 350 ₽</b>",
-		"• Гиорги — 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения",
+		"👤 <b>Гиорги</b> · вам должны\n• 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения",
 		textDebtsHint + "\n\n" + textDebtsOutgoing,
 		"⚠️ нет курса",
 		textDebtsHint,
@@ -231,7 +226,7 @@ func TestDebtsButtonReadsOwnOpenDebts(t *testing.T) {
 	}
 	handler := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(debts)
 	text, err := handler.menuText(ctx, 1, actionDebts)
-	if err != nil || !strings.Contains(text, "• Вася — 5 000 ₽") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, "Черновик") || strings.Contains(text, textDebtsIOwe) {
+	if err != nil || !strings.Contains(text, "👤 <b>Вася</b> · вам должны\n• 5 000 ₽") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, "Черновик") || strings.Contains(text, textDebtsIOwe) {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 	without := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -611,7 +606,7 @@ func TestStrangerWhoTookTheLinkIsVisibleToCreator(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", "Долг подтверждён второй стороной: Вася (в Telegram: Петя) — 5 000 ₽")
 	d.fake.reset()
 	d.message(1, "/debts", nil)
-	d.fake.find(t, "sendMessage", "1", "• Вася (Петя) — 5 000 ₽")
+	d.fake.find(t, "sendMessage", "1", "👤 <b>Петя</b> · вам должны\n• Вася — 5 000 ₽")
 }
 
 func TestNoCommentWarningWithoutComments(t *testing.T) {
@@ -1122,24 +1117,28 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	list := domain.DebtList{
 		Items: []domain.Debt{
 			owedBy(1, sarik, "Saribekyan", 645), owedBy(2, sarik, "Сарибекян", 1110), owedBy(3, sarik, "Володя", 1121),
-			owedBy(4, samvel, "Самвел", 2231), owedBy(5, samvel, "Самвел", 1625), oweTo,
+			owedBy(4, samvel, "Самвел", 2231), owedBy(5, samvel, "Самвел", 1625), oweTo, owedBy(6, 4, "Имран", 835),
 		},
 		Settlements: []domain.DebtSettlement{{Counterparty: "Some_well_boy", OtherUserID: samvel, NetRUB: (2231 + 1625 - 533) * 31, CanPropose: true}},
 	}
+	list.Items[6].Account = ""
 	text := formatDebts(list, me, today)
 	for _, want := range []string{
-		textDebtsTotals,
-		"• Saribekyan — всего вам 28,76 ₾ (891,56 ₽)",
-		"• Some_well_boy — одним переводом вам 33,23 ₾",
-		"   вам 22,31 ₾ + 16,25 ₾ · вы 5,33 ₾",
-		textDebtsNetNote,
+		"👤 <b>Saribekyan</b> · вам должны\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: 28,76 ₾ (891,56 ₽)</b>",
+		"👤 <b>Some_well_boy</b>\n• Самвел — вам 22,31 ₾",
+		"• Самвел — вы должны 5,33 ₾",
+		"<b>Итого: вам должны 33,23 ₾</b>\n" + textPersonCanSettle[1:],
+		"👤 <b>Имран</b> · вам должны\n• 8,35 ₾ (258,85 ₽)\n\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %s\nwant %q", text, want)
 		}
 	}
-	if strings.Contains(text, "Some_well_boy — всего") {
-		t.Fatalf("person with debts both ways is totalled: %s", text)
+	if strings.Count(text, "Итого") != 2 {
+		t.Fatalf("totals only for people with several positions: %s", text)
+	}
+	if rows := debtsKeyboard(list, me); len(rows) != 1 || rows[0][0].Text != "🧮 Свести долги с Some_well_boy в один" {
+		t.Fatalf("rows = %+v", rows)
 	}
 
 	card, _ := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &domain.DebtSettlementRequest{
