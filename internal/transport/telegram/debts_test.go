@@ -953,3 +953,157 @@ func TestInviteButtonsAskDebtorHowMoneyCame(t *testing.T) {
 		t.Fatalf("creditor buttons = %v", owed)
 	}
 }
+
+type splitBillLLM struct{ calls int }
+
+func (c *splitBillLLM) Chat(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
+	c.calls++
+	if c.calls == 1 {
+		return llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{
+			ID: "1", Function: llm.Function{Name: "split_bill", Arguments: `{"total":281,"people":3,"category":"транспорт","comment":"такси"}`},
+		}}}, nil
+	}
+	return llm.Message{Role: "assistant", Content: "Поделил счёт."}, nil
+}
+
+// linkPartner делает человека недавним для пользователя 1: у них есть подтверждённый общий долг.
+func (d *debtBot) linkPartner(t *testing.T, partnerID int64, label string) {
+	t.Helper()
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: label, Amount: 100 * domain.Money(partnerID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := d.debts.CreateInvite(ctx, created.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.message(partnerID, "/start debt_"+token, nil)
+	d.press(partnerID, callback(cbDebtAccept, created.ID, false))
+}
+
+func recentLabel(t *testing.T, call telegramCall, name string) string {
+	t.Helper()
+	for _, part := range strings.Split(call.form["reply_markup"], `"text":"`)[1:] {
+		if label := strings.Split(part, `"`)[0]; strings.HasPrefix(label, "📨 "+name) {
+			return label
+		}
+	}
+	t.Fatalf("no recent %q in %s", name, call.form["reply_markup"])
+	return ""
+}
+
+func TestSplitBillSendsSharesOneByOne(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	d.linkPartner(t, 2, "Вася")
+	d.linkPartner(t, 3, "Петя")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	expenses := budget.New(d.store, time.UTC)
+	runner := assistant.New(&splitBillLLM{}, expenses, time.UTC).WithDebts(d.debts)
+	d.handler = New(runner, expenses, logger).WithDebts(d.debts).WithBotUsername("@family_bot")
+
+	d.fake.reset()
+	d.message(1, "заказал такси за 281 на троих", nil)
+	first := d.fake.find(t, "sendMessage", "1", "Долг 1 из 2")
+	if !strings.Contains(first.form["text"], "93,67 ₽") || !strings.Contains(first.form["reply_markup"], buttonSkipInvite) {
+		t.Fatalf("first step = %+v", first.form)
+	}
+	d.message(1, buttonRecentPartners, nil)
+	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 93,67 ₽?")
+	d.fake.reset()
+	d.message(1, recentLabel(t, list, "Вася"), nil)
+	d.fake.find(t, "sendMessage", "2", "просит подтвердить долг")
+	second := d.fake.find(t, "sendMessage", "1", "Долг 2 из 2")
+	if strings.Contains(second.form["reply_markup"], buttonSkipInvite) {
+		t.Fatalf("last step offers to skip: %s", second.form["reply_markup"])
+	}
+
+	d.message(1, buttonRecentPartners, nil)
+	list = d.fake.find(t, "sendMessage", "1", "Кому отправить долг 93,67 ₽?")
+	if strings.Contains(list.form["reply_markup"], "📨 Вася") {
+		t.Fatalf("already chosen partner offered again: %s", list.form["reply_markup"])
+	}
+	d.fake.reset()
+	d.message(1, recentLabel(t, list, "Петя"), nil)
+	d.fake.find(t, "sendMessage", "3", "просит подтвердить долг")
+	if _, ok := d.handler.pendingInvite(1); ok {
+		t.Fatal("queue must end after the last share")
+	}
+
+	list1, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := map[string]domain.Money{}
+	for _, debt := range list1.Outgoing {
+		sent[debt.Counterparty] = debt.Amount
+	}
+	if len(sent) != 2 || sent["Вася"] != 9367 || sent["Петя"] != 9367 {
+		t.Fatalf("outgoing shares = %+v", list1.Outgoing)
+	}
+	userID := int64(1)
+	spent, err := d.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || spent.TotalCount != 1 || spent.Items[0].Amount != 9366 || spent.Items[0].Category != domain.Transport {
+		t.Fatalf("own share expense = %+v, err = %v", spent.Items, err)
+	}
+}
+
+func TestSkippedShareMovesToNextAndBackStopsQueue(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	var ids []int64
+	for _, name := range []string{domain.SplitPlaceholder(1), domain.SplitPlaceholder(2), domain.SplitPlaceholder(3)} {
+		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: name, Amount: 500})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, created.ID)
+	}
+	d.handler.offerInvites(ctx, d.client, 1, 1, ids)
+	d.fake.find(t, "sendMessage", "1", "Долг 1 из 3")
+	d.fake.reset()
+	d.message(1, buttonSkipInvite, nil)
+	d.fake.find(t, "sendMessage", "1", textInviteSkipped)
+	d.fake.find(t, "sendMessage", "1", "Долг 2 из 3")
+	if invite, ok := d.handler.pendingInvite(1); !ok || invite.debtID != ids[1] {
+		t.Fatalf("pending = %+v, %v", invite, ok)
+	}
+	d.message(1, buttonBack, nil)
+	if _, ok := d.handler.pendingInvite(1); ok {
+		t.Fatal("back must stop the queue")
+	}
+	d.fake.reset()
+	d.message(1, buttonSkipInvite, nil)
+	d.fake.find(t, "sendMessage", "1", textInviteStepExpired)
+}
+
+func TestContactPickContinuesQueueAndNamesShare(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	if err := d.store.UpsertUser(ctx, 2, "Вася"); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for i := 1; i <= 2; i++ {
+		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(i), Amount: 500})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, created.ID)
+	}
+	d.handler.offerInvites(ctx, d.client, 1, 1, ids)
+	d.fake.reset()
+	// Сам себе — ошибка, но очередь не теряется: тот же долг предлагается снова.
+	d.message(1, "", &models.UsersShared{RequestID: int(ids[0]), Users: []models.SharedUser{{UserID: 1}}})
+	d.fake.find(t, "sendMessage", "1", "самому себе")
+	d.fake.find(t, "sendMessage", "1", "Долг 1 из 2")
+	d.fake.reset()
+	d.message(1, "", &models.UsersShared{RequestID: int(ids[0]), Users: []models.SharedUser{{UserID: 2}}})
+	d.fake.find(t, "sendMessage", "2", "просит подтвердить долг")
+	d.fake.find(t, "sendMessage", "1", "Долг 2 из 2")
+	named, err := d.debts.Get(ctx, ids[0], 1)
+	if err != nil || named.Counterparty != "Вася" {
+		t.Fatalf("share name = %q, err = %v", named.Counterparty, err)
+	}
+}

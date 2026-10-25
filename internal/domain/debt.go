@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -386,4 +387,32 @@ func MergeComment(current, added string) string {
 		return current
 	}
 	return string(merged)
+}
+
+// MaxSplitPeople — на сколько человек самое большее делится один счёт: каждому, кроме плательщика, уходит запрос.
+const MaxSplitPeople = 10
+
+const splitPlaceholderPrefix = "Участник "
+
+// SplitPlaceholder — имя доли, пока её не отправили человеку: после отправки долг называется по нему.
+func SplitPlaceholder(n int) string { return splitPlaceholderPrefix + strconv.Itoa(n) }
+
+func IsSplitPlaceholder(name string) bool {
+	n, err := strconv.Atoi(strings.TrimPrefix(name, splitPlaceholderPrefix))
+	return strings.HasPrefix(name, splitPlaceholderPrefix) && err == nil && n > 0
+}
+
+// SplitShares делит счёт поровну на people человек: доля каждого округляется до копеек (тетри), а разница
+// от округления остаётся у плательщика, чтобы доли в сумме точно совпали с чеком.
+func SplitShares(total Money, people int) (share, own Money, err error) {
+	if people < 2 || people > MaxSplitPeople {
+		return 0, 0, fmt.Errorf("%w: счёт можно поделить на 2–%d человек вместе с вами", ErrValidation, MaxSplitPeople)
+	}
+	n := Money(people)
+	share = (2*total + n) / (2 * n)
+	own = total - share*(n-1)
+	if !total.Valid() || !share.Valid() || !own.Valid() {
+		return 0, 0, fmt.Errorf("%w: сумма слишком мала, чтобы поделить её на %d", ErrValidation, people)
+	}
+	return share, own, nil
 }

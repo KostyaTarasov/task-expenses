@@ -937,3 +937,24 @@ func TestMergeCommentRespectsLimit(t *testing.T) {
 		t.Fatalf("comment grew past the limit: %d", len([]rune(got)))
 	}
 }
+
+func TestSentShareIsNamedAfterRecipientOnlyForPlaceholders(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo, time.UTC)
+	createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 100, "RUB")
+	share, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(1), Amount: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гоша", Amount: 400, SamePerson: samePerson(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, sent, _, err := s.SendToPartner(ctx, share.ID, 1, 2); err != nil || sent.Counterparty != "Гиорги" {
+		t.Fatalf("share = %q, err = %v", sent.Counterparty, err)
+	}
+	if _, sent, _, err := s.InviteUser(ctx, plain.ID, 1, 2); err != nil || sent.Counterparty != "Гоша" {
+		t.Fatalf("plain debt renamed to %q, err = %v", sent.Counterparty, err)
+	}
+}

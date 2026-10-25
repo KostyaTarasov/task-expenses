@@ -26,7 +26,38 @@ type pendingInvite struct {
 	partners []domain.DebtPartner
 	labels   []string
 	listing  bool
+	batch    inviteBatch
 	until    time.Time
+}
+
+// inviteBatch — долги из одного сообщения (например, доли поделённого счёта): клавиатура внизу одна, поэтому
+// бот предлагает их по очереди, а уже выбранных в этой очереди людей в недавних не показывает.
+type inviteBatch struct {
+	next   []int64
+	chosen []int64
+	number int
+	total  int
+}
+
+// after — следующий долг очереди; partnerID — кому ушёл текущий (0 — никому).
+func (q inviteBatch) after(partnerID int64) (int64, inviteBatch, bool) {
+	if len(q.next) == 0 {
+		return 0, inviteBatch{}, false
+	}
+	chosen := append([]int64(nil), q.chosen...)
+	if partnerID > 0 {
+		chosen = append(chosen, partnerID)
+	}
+	return q.next[0], inviteBatch{next: q.next[1:], chosen: chosen, number: q.number + 1, total: q.total}, true
+}
+
+func (q inviteBatch) excludes(userID int64) bool {
+	for _, id := range q.chosen {
+		if id == userID {
+			return true
+		}
+	}
+	return false
 }
 
 // newPendingInvite подписывает недавних так, чтобы подписи не совпадали: кнопка присылает только текст,
@@ -117,7 +148,11 @@ func chooseKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 		row = append(row, models.KeyboardButton{Text: buttonRecentPartners})
 	}
 	row = append(row, models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: int32(invite.debtID), MaxQuantity: 1, RequestName: true}})
-	return models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{row, {{Text: buttonBack}}}, ResizeKeyboard: true}
+	last := []models.KeyboardButton{{Text: buttonBack}}
+	if len(invite.batch.next) > 0 {
+		last = []models.KeyboardButton{{Text: buttonSkipInvite}, {Text: buttonBack}}
+	}
+	return models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{row, last}, ResizeKeyboard: true}
 }
 
 func partnersKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
@@ -139,7 +174,7 @@ func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message)
 	invite, ok := h.pendingInvite(userID)
 	if !ok {
 		// Кнопка от шага, который бот уже забыл (прошло 30 минут или бот перезапускался): не отдаём её ИИ.
-		if text == buttonRecentPartners || strings.HasPrefix(text, strings.TrimSuffix(buttonQuickSend, "%s")) {
+		if text == buttonRecentPartners || text == buttonSkipInvite || strings.HasPrefix(text, strings.TrimSuffix(buttonQuickSend, "%s")) {
 			h.sendWithMenu(ctx, b, m.Chat.ID, textInviteStepExpired)
 			return true
 		}
@@ -156,6 +191,11 @@ func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message)
 		h.rememberInvite(userID, invite)
 		h.sendInviteStep(ctx, b, m.Chat.ID, invite)
 		return true
+	case text == buttonSkipInvite && !invite.listing && len(invite.batch.next) > 0:
+		h.forgetInvite(userID)
+		h.sendWithMenu(ctx, b, m.Chat.ID, textInviteSkipped)
+		h.continueBatch(ctx, b, m.Chat.ID, userID, invite.batch, 0)
+		return true
 	case invite.listing:
 		for i, partner := range invite.partners {
 			if text != invite.labels[i] {
@@ -165,14 +205,32 @@ func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message)
 				return true
 			}
 			token, d, delivered, err := h.debts.SendToPartner(ctx, invite.debtID, userID, partner.UserID)
+			h.logger.Info("выбор недавнего для долга", "user_id", userID, "id", invite.debtID, "partner_id", partner.UserID, "delivered", delivered, "error", errText(err))
 			if err != nil {
 				h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, userID))
+				h.retryInBatch(ctx, b, m.Chat.ID, userID, invite.debtID, invite.batch)
 				return true
 			}
 			h.reportInvite(ctx, b, m.Chat.ID, token, d, delivered)
+			h.continueBatch(ctx, b, m.Chat.ID, userID, invite.batch, partner.UserID)
 			return true
 		}
 	}
 	h.forgetInvite(userID)
 	return false
+}
+
+// continueBatch предлагает следующий долг очереди. Вызывающий держит inviteLock пользователя.
+func (h *Handler) continueBatch(ctx context.Context, b *bot.Bot, chatID, userID int64, batch inviteBatch, partnerID int64) {
+	if next, rest, ok := batch.after(partnerID); ok {
+		h.offerInvite(ctx, b, chatID, userID, next, rest)
+	}
+}
+
+// retryInBatch снова показывает выбор для долга, который не удалось отправить, если он часть очереди:
+// иначе остальные долги потерялись бы вместе с ним. Одиночный долг ведёт себя как раньше.
+func (h *Handler) retryInBatch(ctx context.Context, b *bot.Bot, chatID, userID, debtID int64, batch inviteBatch) {
+	if batch.total > 1 {
+		h.offerInvite(ctx, b, chatID, userID, debtID, batch)
+	}
 }

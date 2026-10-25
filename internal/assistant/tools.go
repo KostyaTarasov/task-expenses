@@ -59,7 +59,7 @@ func investmentTools() []tool {
 }
 
 func debtTools() []tool {
-	return []tool{addDebtTool, listDebtsTool, repayDebtTool, updateDebtTool, deleteDebtTool, deleteDebtPaymentTool}
+	return []tool{addDebtTool, splitBillTool, listDebtsTool, repayDebtTool, updateDebtTool, deleteDebtTool, deleteDebtPaymentTool}
 }
 
 func creditTools() []tool {

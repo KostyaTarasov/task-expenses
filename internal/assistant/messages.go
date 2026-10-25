@@ -112,6 +112,7 @@ var writeTools = map[string]string{
 	"delete_deposit_operation": "удалена операция по вкладу",
 	"set_opening_balance":      "записаны стартовые накопления",
 	"add_debt":                 "записан долг",
+	"split_bill":               "поделён счёт, ваша доля записана расходом:",
 	"add_credit":               "добавлен график кредита",
 	"repay_debt":               "записан возврат долга",
 	"update_debt":              "изменён долг",

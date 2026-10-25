@@ -130,10 +130,23 @@ func (h *Handler) claimInvite(ctx context.Context, b *bot.Bot, m *models.Message
 	}
 }
 
-func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, debtID int64) {
+// offerInvites предлагает отправить долги, записанные одним сообщением, по очереди: клавиатура внизу одна.
+func (h *Handler) offerInvites(ctx context.Context, b *bot.Bot, chatID, userID int64, ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	lock := h.inviteLock(userID)
+	lock.Lock()
+	defer lock.Unlock()
+	h.offerInvite(ctx, b, chatID, userID, ids[0], inviteBatch{next: ids[1:], number: 1, total: len(ids)})
+}
+
+// offerInvite показывает, как отправить долг. Вызывающий держит inviteLock пользователя.
+func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, debtID int64, batch inviteBatch) {
 	token, d, err := h.debts.CreateInvite(ctx, debtID, userID)
 	if err != nil {
 		h.sendWithMenu(ctx, b, chatID, h.userError(err, userID))
+		h.continueBatch(ctx, b, chatID, userID, batch, 0)
 		return
 	}
 	partners, err := h.debts.QuickPartners(ctx, debtID, userID)
@@ -141,36 +154,54 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		h.logger.Warn("не удалось подобрать частых собеседников", "error", err, "user_id", userID)
 		partners = nil
 	}
+	// Кому уже ушла доля из этой же очереди, второй раз среди недавних не показываем.
+	var fresh []domain.DebtPartner
+	for _, partner := range partners {
+		if !batch.excludes(partner.UserID) {
+			fresh = append(fresh, partner)
+		}
+	}
+	partners = fresh
 	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
 	pick := debtID <= math.MaxInt32
 	link := h.inviteLink(token)
-	if !pick && link == "" && len(partners) == 0 {
+	if !pick {
+		h.offerInline(ctx, b, chatID, d, link, partners)
+		h.continueBatch(ctx, b, chatID, userID, batch, 0)
+		return
+	}
+	// Кому отправить, выбирается кнопками внизу: недавние — сразу в бот, из контактов — в бот, если
+	// человек им пользуется, а иначе бот предложит приглашение ссылкой.
+	if len(partners) > maxRecentPartners {
+		partners = partners[:maxRecentPartners]
+	}
+	prompt := fmt.Sprintf(textInviteChoose, name, sum)
+	if batch.total > 1 {
+		prompt = fmt.Sprintf(textInviteBatch, batch.number, batch.total) + prompt
+	}
+	if len(partners) > 0 {
+		prompt += textInviteChooseRecent
+	}
+	prompt += textInviteChooseContact
+	if hasComments(d) {
+		prompt += textInviteComments
+	}
+	// В вопросе над недавними только сумма: имя из записи легко спутать с подписью кнопки.
+	invite := newPendingInvite(debtID, sum, prompt, partners)
+	invite.batch = batch
+	h.rememberInvite(userID, invite)
+	h.sendInviteStep(ctx, b, chatID, invite)
+}
+
+// offerInline — запасной путь для долгов, чей id не помещается в кнопку контактов: недавние и ссылка
+// приходят кнопками в сообщении, поэтому несколько таких долгов друг другу не мешают.
+func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d domain.Debt, link string, partners []domain.DebtPartner) {
+	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
+	if link == "" && len(partners) == 0 {
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
 	}
-	if pick {
-		// Кому отправить, выбирается кнопками внизу: недавние — сразу в бот, из контактов — в бот, если
-		// человек им пользуется, а иначе бот предложит приглашение ссылкой.
-		if len(partners) > maxRecentPartners {
-			partners = partners[:maxRecentPartners]
-		}
-		prompt := fmt.Sprintf(textInviteChoose, name, sum)
-		if len(partners) > 0 {
-			prompt += textInviteChooseRecent
-		}
-		prompt += textInviteChooseContact
-		if hasComments(d) {
-			prompt += textInviteComments
-		}
-		lock := h.inviteLock(userID)
-		lock.Lock()
-		defer lock.Unlock()
-		// В вопросе над недавними только сумма: имя из записи легко спутать с подписью кнопки.
-		invite := newPendingInvite(debtID, sum, prompt, partners)
-		h.rememberInvite(userID, invite)
-		h.sendInviteStep(ctx, b, chatID, invite)
-		return
-	}
+	debtID := d.ID
 	text := fmt.Sprintf(textInviteHowNoPick, name, sum)
 	rows := make([][]models.InlineKeyboardButton, 0, len(partners)+1)
 	for _, partner := range partners {
@@ -208,18 +239,27 @@ func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Messag
 	lock := h.inviteLock(m.From.ID)
 	lock.Lock()
 	defer lock.Unlock()
+	// Очередь продолжается, только если контакт выбран для того долга, который бот сейчас предлагал.
+	var batch inviteBatch
+	if invite, ok := h.pendingInvite(m.From.ID); ok && m.UsersShared != nil && invite.debtID == int64(m.UsersShared.RequestID) {
+		batch = invite.batch
+	}
 	h.forgetInvite(m.From.ID)
 	shared := m.UsersShared
 	if h.debts == nil || len(shared.Users) == 0 {
 		h.sendWithMenu(ctx, b, m.Chat.ID, textBack)
 		return
 	}
-	token, d, delivered, err := h.debts.InviteUser(ctx, int64(shared.RequestID), m.From.ID, shared.Users[0].UserID)
+	debtID, inviteeID := int64(shared.RequestID), shared.Users[0].UserID
+	token, d, delivered, err := h.debts.InviteUser(ctx, debtID, m.From.ID, inviteeID)
+	h.logger.Info("выбор контакта для долга", "user_id", m.From.ID, "id", debtID, "partner_id", inviteeID, "delivered", delivered, "error", errText(err))
 	if err != nil {
 		h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		h.retryInBatch(ctx, b, m.Chat.ID, m.From.ID, debtID, batch)
 		return
 	}
 	h.reportInvite(ctx, b, m.Chat.ID, token, d, delivered)
+	h.continueBatch(ctx, b, m.Chat.ID, m.From.ID, batch, inviteeID)
 }
 
 func (h *Handler) reportInvite(ctx context.Context, b *bot.Bot, chatID int64, token string, d domain.Debt, delivered bool) {
@@ -372,7 +412,7 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	if action == cbDebtLink {
 		h.answer(ctx, b, q.ID, "", false)
 		if message != nil {
-			h.offerInvite(requestCtx, b, message.Chat.ID, userID, id)
+			h.offerInvites(requestCtx, b, message.Chat.ID, userID, []int64{id})
 		}
 		return
 	}

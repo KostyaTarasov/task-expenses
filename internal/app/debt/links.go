@@ -36,7 +36,7 @@ func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, d
 }
 
 func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (string, domain.Debt, bool, error) {
-	return s.invite(ctx, id, userID, inviteeID, false)
+	return s.invite(ctx, id, userID, inviteeID, "", false)
 }
 
 func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain.DebtPartner, error) {
@@ -80,13 +80,17 @@ func (s *Service) SendToPartner(ctx context.Context, id, userID, partnerID int64
 	}
 	for _, partner := range partners {
 		if partner.UserID == partnerID && partnerID != userID {
-			return s.invite(ctx, id, userID, partnerID, true)
+			name := partner.LastLabel
+			if name == "" || domain.IsSplitPlaceholder(name) {
+				name = partner.Name
+			}
+			return s.invite(ctx, id, userID, partnerID, name, true)
 		}
 	}
 	return "", domain.Debt{}, false, fmt.Errorf("%w: этого человека нет среди тех, с кем у вас были общие долги — выберите его в контактах", domain.ErrValidation)
 }
 
-func (s *Service) invite(ctx context.Context, id, userID, inviteeID int64, fresh bool) (string, domain.Debt, bool, error) {
+func (s *Service) invite(ctx context.Context, id, userID, inviteeID int64, name string, fresh bool) (string, domain.Debt, bool, error) {
 	if inviteeID <= 0 {
 		return "", domain.Debt{}, false, fmt.Errorf("%w: некорректный пользователь Telegram", domain.ErrValidation)
 	}
@@ -104,6 +108,7 @@ func (s *Service) invite(ctx context.Context, id, userID, inviteeID int64, fresh
 	if err != nil {
 		return "", domain.Debt{}, false, err
 	}
+	updated = s.nameShare(ctx, updated, name)
 	delivered := false
 	if s.notifier != nil {
 		event := domain.DebtEvent{Kind: domain.DebtInvited, Debt: s.view(ctx, updated, inviteeID)}
@@ -168,7 +173,7 @@ func (s *Service) Claim(ctx context.Context, token string, userID int64) (domain
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	return s.view(ctx, updated, userID), nil
+	return s.view(ctx, s.nameShare(ctx, updated, ""), userID), nil
 }
 
 func (s *Service) DropDuplicate(ctx context.Context, id, userID int64) (domain.Debt, error) {
@@ -288,6 +293,26 @@ func (s *Service) issueInvite(ctx context.Context, current domain.Debt, userID i
 		return "", domain.Debt{}, err
 	}
 	return token, updated, nil
+}
+
+// nameShare называет долю поделённого счёта по человеку, которому её отправили: «Участник 1» было
+// временным именем. Без имени (человек ещё не пользуется ботом) доля остаётся как есть.
+func (s *Service) nameShare(ctx context.Context, d domain.Debt, name string) domain.Debt {
+	if !domain.IsSplitPlaceholder(d.Counterparty) {
+		return d
+	}
+	if strings.TrimSpace(name) == "" {
+		name = d.InviteeName
+	}
+	name, err := counterparty(name)
+	if err != nil {
+		return d
+	}
+	renamed, err := s.repo.UpdateDebt(ctx, d.ID, d.CreatedBy, domain.UpdateDebt{Counterparty: &name})
+	if err != nil {
+		return d
+	}
+	return renamed
 }
 
 func hashToken(token string) string {

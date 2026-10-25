@@ -181,6 +181,22 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 func successfulDebtIDs(calls []llm.ToolCall, results []llm.Message) []int64 {
 	var ids []int64
 	for i, call := range calls {
+		if call.Function.Name == "split_bill" && i < len(results) {
+			var result struct {
+				Error string `json:"error"`
+				Debts []struct {
+					ID int64 `json:"id"`
+				} `json:"debts"`
+			}
+			if json.Unmarshal([]byte(results[i].Content), &result) == nil && result.Error == "" {
+				for _, d := range result.Debts {
+					if d.ID > 0 {
+						ids = append(ids, d.ID)
+					}
+				}
+			}
+			continue
+		}
 		if call.Function.Name != "add_debt" || i >= len(results) {
 			continue
 		}

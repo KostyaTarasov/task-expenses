@@ -258,3 +258,71 @@ func TestDebtDirectionFollowsUserWordsAfterClarification(t *testing.T) {
 		t.Fatalf("direction = %q; want owed_to_me", d.Direction)
 	}
 }
+
+func TestSplitBillRecordsOwnShareAndDebts(t *testing.T) {
+	store := memory.New()
+	debts := debt.New(store, time.UTC)
+	expenses := budget.New(store, time.UTC)
+	a := New(&scriptedLLM{}, expenses, time.UTC).WithDebts(debts)
+	ctx := context.Background()
+	result := a.splitBill(ctx, 7, `{"total":281,"people":3,"category":"транспорт","comment":"такси"}`)
+	if strings.Contains(result, `"error"`) || !strings.Contains(result, `"share":93.67`) || !strings.Contains(result, `"own_share":93.66`) {
+		t.Fatalf("result = %s", result)
+	}
+	calls := []llm.ToolCall{{Function: llm.Function{Name: "split_bill"}}}
+	if ids := successfulDebtIDs(calls, []llm.Message{{Content: result}}); len(ids) != 2 {
+		t.Fatalf("debts to send = %v", ids)
+	}
+	if done := completedWrites(calls, []llm.Message{{Content: result}}); len(done) != 1 || !strings.Contains(done[0], "93.66") {
+		t.Fatalf("done = %v", done)
+	}
+	userID := int64(7)
+	spent, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || spent.TotalCount != 1 || spent.Items[0].Amount != 9366 {
+		t.Fatalf("expenses = %+v, err = %v", spent.Items, err)
+	}
+	all, err := store.ListDebts(ctx, domain.DebtFilter{UserID: 7, IncludeClosed: true})
+	if err != nil || len(all) != 2 || all[0].Counterparty != "Участник 1" || all[1].Counterparty != "Участник 2" || all[0].Amount != 9367 {
+		t.Fatalf("debts = %+v, err = %v", all, err)
+	}
+}
+
+func TestSplitBillRollsBackWhenAShareFails(t *testing.T) {
+	store := memory.New()
+	debts := debt.New(store, time.UTC)
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithDebts(debts)
+	ctx := context.Background()
+	tooLong := strings.Repeat("я", 80)
+	result := a.splitBill(ctx, 7, `{"total":300,"people":3,"category":"транспорт","names":["Вася","`+tooLong+`"]}`)
+	if !strings.Contains(result, `"error"`) {
+		t.Fatalf("result = %s", result)
+	}
+	userID := int64(7)
+	spent, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || spent.TotalCount != 0 {
+		t.Fatalf("expense left after failed split: %+v, err = %v", spent.Items, err)
+	}
+	if left, err := store.ListDebts(ctx, domain.DebtFilter{UserID: 7, IncludeClosed: true}); err != nil || len(left) != 0 {
+		t.Fatalf("debts left after failed split: %+v, err = %v", left, err)
+	}
+	for _, raw := range []string{
+		`{"total":300,"people":3,"category":"транспорт","names":["Вася"]}`,
+		`{"total":300,"people":1,"category":"транспорт"}`,
+		`{"total":300,"people":11,"category":"транспорт"}`,
+	} {
+		if result := a.splitBill(ctx, 7, raw); !strings.Contains(result, `"error"`) {
+			t.Fatalf("%s: result = %s", raw, result)
+		}
+	}
+	if spent, _ := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID}); spent.TotalCount != 0 {
+		t.Fatalf("invalid split wrote an expense: %+v", spent.Items)
+	}
+}
+
+func TestSplitMessagesGetDebtTools(t *testing.T) {
+	for _, text := range []string{"заказал такси за 28.1 лари на троих", "ужин 6000, делим пополам", "скинулись на пиццу поровну"} {
+		if !mentionsDebts(text) {
+			t.Fatalf("%q lost split tools", text)
+		}
+	}
+}
