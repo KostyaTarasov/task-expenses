@@ -372,6 +372,30 @@ type DebtEvent struct {
 	Debt       Debt
 	Payment    *DebtPayment
 	Settlement *DebtSettlementRequest
+	// Parts — один возврат сразу по нескольким долгам: по событию на долг, человеку уходит одно сообщение.
+	Parts []DebtEvent
+}
+
+// RepayAll — возврат человеку сразу по нескольким долгам: сумма гасит его долги от старых к новым.
+// DebtID — любой из этих долгов, по нему находится человек; Amount 0 — весь остаток.
+type RepayAll struct {
+	UserID         int64
+	DebtID         int64
+	Amount         Money
+	Currency       string
+	PaidAt         time.Time
+	Comment        string
+	AllowDuplicate bool
+}
+
+type RepayAllResult struct {
+	Counterparty         string        `json:"counterparty"`
+	Amount               Money         `json:"amount"`
+	Currency             string        `json:"currency"`
+	Left                 Money         `json:"left"`
+	AwaitingConfirmation bool          `json:"awaiting_confirmation"`
+	Payments             []DebtPayment `json:"payments"`
+	Debts                []Debt        `json:"debts"`
 }
 
 // MergeComment дописывает комментарий добавления к комментарию долга: «за чизкейк; за такси».

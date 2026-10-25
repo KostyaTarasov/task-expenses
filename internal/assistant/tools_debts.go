@@ -53,6 +53,7 @@ var repayDebtTool = tool{
 	spec: function("repay_debt", "Отметить возврат долга целиком или частично; id бери из list_debts", objectSchema(map[string]jsonSchema{
 		"id":                {Type: "integer"},
 		"amount":            {Type: "number", Description: "Сколько вернули в валюте долга; не передавай, если вернули весь остаток"},
+		"all_debts":         {Type: "boolean", Description: "true — вернули сразу по всем долгам этого человека (id — любой из них): сумма гасит его долги от старых к новым"},
 		"paid_at":           {Type: "string", Description: "Когда вернули, YYYY-MM-DD"},
 		"comment":           {Type: "string"},
 		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужен ещё один такой же возврат"},
@@ -238,6 +239,7 @@ type repayDebtArgs struct {
 	ConfirmDuplicate bool            `json:"confirm_duplicate"`
 	ID               int64           `json:"id"`
 	Amount           json.RawMessage `json:"amount"`
+	AllDebts         bool            `json:"all_debts"`
 	PaidAt           *string         `json:"paid_at"`
 	Comment          string          `json:"comment"`
 }
@@ -258,6 +260,13 @@ func (a *Agent) repayDebt(ctx context.Context, userID int64, raw string) string 
 	paid, err := parseToolDate(in.PaidAt, a.expenses)
 	if err != nil {
 		return toolError(err)
+	}
+	if in.AllDebts {
+		result, err := a.debts.RepayAll(ctx, domain.RepayAll{UserID: userID, DebtID: in.ID, Amount: amount, Currency: mentionedCurrency(userText(ctx)), PaidAt: paid, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
+		if err != nil {
+			return writeError(err)
+		}
+		return encoded(result)
 	}
 	payment, d, err := a.debts.Repay(ctx, domain.CreateDebtPayment{UserID: userID, DebtID: in.ID, Amount: amount, Currency: mentionedCurrency(userText(ctx)), PaidAt: paid, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {

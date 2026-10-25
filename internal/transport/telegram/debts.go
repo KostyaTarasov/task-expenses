@@ -28,6 +28,8 @@ const (
 	cbDebtReject        = "debt_reject"
 	cbPaymentAccept     = "pay_accept"
 	cbPaymentReject     = "pay_reject"
+	cbPaymentsAccept    = "pays_ok"
+	cbPaymentsReject    = "pays_no"
 	cbSettlementPropose = "settle_propose"
 	cbSettlementAccept  = "settle_accept"
 	cbSettlementReject  = "settle_reject"
@@ -373,6 +375,10 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		h.toggleBudget(ctx, b, q)
 		return
 	}
+	if action, ids, fromList, ok := parseBatchCallback(q.Data); ok && h.debts != nil {
+		h.paymentsCallback(ctx, b, q, action, ids, fromList)
+		return
+	}
 	action, id, fromList := parseCallback(q.Data)
 	debtID, partnerID, quick := parseSendCallback(q.Data)
 	creditAction := action == cbCreditPaid
@@ -635,6 +641,98 @@ func inviteButtons(d domain.Debt) models.InlineKeyboardMarkup {
 	}}}
 }
 
+// batchCallback — кнопка сразу для нескольких возвратов: «pays_ok:12,13,14». Пусто, если не влезает в 64 байта Telegram.
+func batchCallback(action string, ids []int64, fromList bool) string {
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		parts = append(parts, strconv.FormatInt(id, 10))
+	}
+	data := action + ":" + strings.Join(parts, ",")
+	if fromList {
+		data += ":" + callbackList
+	}
+	if len(ids) == 0 || len(data) > 64 {
+		return ""
+	}
+	return data
+}
+
+func parseBatchCallback(data string) (string, []int64, bool, bool) {
+	parts := strings.Split(data, ":")
+	if len(parts) < 2 || len(parts) > 3 || parts[0] != cbPaymentsAccept && parts[0] != cbPaymentsReject || len(parts) == 3 && parts[2] != callbackList {
+		return "", nil, false, false
+	}
+	var ids []int64
+	for _, raw := range strings.Split(parts[1], ",") {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			return "", nil, false, false
+		}
+		ids = append(ids, id)
+	}
+	return parts[0], ids, len(parts) == 3, true
+}
+
+// paymentsButtons — одна пара кнопок на все возвраты; если id не влезают в кнопку, у каждого возврата своя пара.
+func paymentsButtons(payments []domain.DebtPayment, total string) models.InlineKeyboardMarkup {
+	ids := make([]int64, 0, len(payments))
+	for _, payment := range payments {
+		ids = append(ids, payment.ID)
+	}
+	accept, reject := batchCallback(cbPaymentsAccept, ids, false), batchCallback(cbPaymentsReject, ids, false)
+	if accept != "" && reject != "" {
+		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
+			{Text: fmt.Sprintf(buttonPaymentsAccept, total), CallbackData: accept},
+			{Text: buttonCardPayReject, CallbackData: reject},
+		}}}
+	}
+	var rows [][]models.InlineKeyboardButton
+	for _, payment := range payments {
+		rows = append(rows, paymentButtons(payment.ID).InlineKeyboard...)
+	}
+	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
+}
+
+func (h *Handler) paymentsCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, action string, ids []int64, fromList bool) {
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	userID := q.From.ID
+	message := q.Message.Message
+	var payments []domain.DebtPayment
+	var err error
+	if action == cbPaymentsAccept {
+		payments, err = h.debts.ConfirmPayments(requestCtx, ids, userID)
+	} else {
+		payments, err = h.debts.RejectPayments(requestCtx, ids, userID)
+	}
+	h.logger.Info("нажатие кнопки долга", "user_id", userID, "action", action, "ids", ids, "from_list", fromList, "error", errText(err))
+	if err != nil {
+		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
+		if message != nil && !fromList && (errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrPaymentNotFound)) {
+			h.dropButtons(requestCtx, b, message)
+		}
+		return
+	}
+	var total domain.Money
+	for _, payment := range payments {
+		total += payment.Amount
+	}
+	amount := html.EscapeString(debtAmount(total, payments[0].Currency))
+	note := fmt.Sprintf(textCardPaysAccepted, amount, len(payments))
+	if action == cbPaymentsReject {
+		note = fmt.Sprintf(textCardPaysRejected, amount)
+	}
+	h.answer(ctx, b, q.ID, html.UnescapeString(note), false)
+	if message == nil {
+		return
+	}
+	if fromList {
+		h.refreshDebts(requestCtx, b, message, userID)
+		return
+	}
+	h.editCard(requestCtx, b, message, note)
+}
+
 func paymentButtons(id int64) models.InlineKeyboardMarkup {
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
 		{Text: buttonCardPayAccept, CallbackData: callback(cbPaymentAccept, id, false)},
@@ -681,18 +779,49 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			{Text: buttonDebtReject, CallbackData: callback(cbDebtReject, d.ID, true)},
 		})
 	}
+	// Возвраты одного человека в одной валюте подтверждаются одной кнопкой, если их несколько.
+	type pendingPayments struct {
+		name, currency string
+		ids            []int64
+		rows           [][]models.InlineKeyboardButton
+		total          domain.Money
+	}
+	var order []string
+	pending := map[string]*pendingPayments{}
 	for _, d := range list.Items {
 		if d.Status != domain.DebtConfirmed || d.Direction != domain.OwedToMe {
 			continue
 		}
 		for _, payment := range d.Payments {
-			if !payment.Confirmed {
-				rows = append(rows, []models.InlineKeyboardButton{
-					{Text: fmt.Sprintf(buttonPaymentAccept, d.Counterparty, debtAmount(payment.Amount, d.Currency)), CallbackData: callback(cbPaymentAccept, payment.ID, true)},
-					{Text: buttonPaymentReject, CallbackData: callback(cbPaymentReject, payment.ID, true)},
-				})
+			if payment.Confirmed {
+				continue
 			}
+			key := personKey(d, userID) + "|" + d.Currency
+			group := pending[key]
+			if group == nil {
+				group = &pendingPayments{name: personName(d), currency: d.Currency}
+				pending[key] = group
+				order = append(order, key)
+			}
+			group.ids = append(group.ids, payment.ID)
+			group.total += payment.Amount
+			group.rows = append(group.rows, []models.InlineKeyboardButton{
+				{Text: fmt.Sprintf(buttonPaymentAccept, d.Counterparty, debtAmount(payment.Amount, d.Currency)), CallbackData: callback(cbPaymentAccept, payment.ID, true)},
+				{Text: buttonPaymentReject, CallbackData: callback(cbPaymentReject, payment.ID, true)},
+			})
 		}
+	}
+	for _, key := range order {
+		group := pending[key]
+		accept, reject := batchCallback(cbPaymentsAccept, group.ids, true), batchCallback(cbPaymentsReject, group.ids, true)
+		if len(group.ids) < 2 || accept == "" || reject == "" {
+			rows = append(rows, group.rows...)
+			continue
+		}
+		rows = append(rows, []models.InlineKeyboardButton{
+			{Text: fmt.Sprintf(buttonPaymentsListOK, group.name, debtAmount(group.total, group.currency)), CallbackData: accept},
+			{Text: buttonPaymentReject, CallbackData: reject},
+		})
 	}
 	// Отправленные долги показываются только кнопками отмены, чтобы не повторять их текстом.
 	for _, d := range list.Outgoing {
@@ -1115,6 +1244,9 @@ func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
 			return fmt.Sprintf(textSettlementRejected, name), nil
 		}
 	}
+	if len(event.Parts) > 1 {
+		return paymentsEvent(event)
+	}
 	d := event.Debt
 	name, sum := who(d, textEventAccount), html.EscapeString(debtSum(d))
 	paid := ""
@@ -1154,6 +1286,48 @@ func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
 		return fmt.Sprintf(textEventPayRemoved, name, paid, rest), nil
 	}
 	return "", nil
+}
+
+// paymentsEvent — один возврат сразу по нескольким долгам: что закрыто и сколько осталось по каждому.
+func paymentsEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
+	first := event.Parts[0].Debt
+	name := who(first, textEventAccount)
+	var total domain.Money
+	var payments []domain.DebtPayment
+	lines := make([]string, 0, len(event.Parts))
+	for _, part := range event.Parts {
+		if part.Payment == nil {
+			continue
+		}
+		d, payment := part.Debt, *part.Payment
+		total += payment.Amount
+		payments = append(payments, payment)
+		// Пока возврат не подтверждён, он не входит в остаток: показываем, что останется после подтверждения.
+		rest := d.Remaining
+		if !payment.Confirmed {
+			rest -= d.Unconfirmed
+		}
+		state := textPaymentsClosed
+		if rest > 0 {
+			state = fmt.Sprintf(textPaymentsLeft, debtAmount(rest, d.Currency))
+		}
+		comment := ""
+		if d.Comment != "" {
+			comment = " · " + d.Comment
+		}
+		lines = append(lines, html.EscapeString(fmt.Sprintf(textPaymentsPart, debtAmount(payment.Amount, d.Currency), debtAmount(d.Amount, d.Currency), comment, state)))
+	}
+	amount := debtAmount(total, first.Currency)
+	list := strings.Join(lines, "\n")
+	switch event.Kind {
+	case domain.PaymentProposed:
+		return fmt.Sprintf(textPaymentsCard, name, html.EscapeString(amount), list), paymentsButtons(payments, amount)
+	case domain.PaymentConfirmed:
+		return fmt.Sprintf(textEventPaymentsOK, name, html.EscapeString(amount), list), nil
+	case domain.PaymentRejected:
+		return fmt.Sprintf(textEventPaymentsNo, name, html.EscapeString(amount)), nil
+	}
+	return fmt.Sprintf(textEventPayments, name, html.EscapeString(amount), list), nil
 }
 
 func hasComments(d domain.Debt) bool {

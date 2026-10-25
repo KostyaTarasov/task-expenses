@@ -970,7 +970,8 @@ func (c *splitBillLLM) Chat(context.Context, []llm.Message, []llm.Tool) (llm.Mes
 func (d *debtBot) linkPartner(t *testing.T, partnerID int64, label string) {
 	t.Helper()
 	ctx := context.Background()
-	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: label, Amount: 100 * domain.Money(partnerID)})
+	separate := false
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: label, Amount: 100 * domain.Money(partnerID), SamePerson: &separate, AllowDuplicate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1151,6 +1152,84 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	for _, want := range []string{"Самвел предлагает свести ваши долги в один", "• вам должны: 5,33 ₾", "• вы должны: 22,31 ₾ + 16,25 ₾", "Итог: после зачёта вы должны 33,23 ₾."} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("card = %s\nwant %q", card, want)
+		}
+	}
+}
+
+func TestRepaymentOfAllDebtsIsConfirmedWithOneButton(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	d.linkPartner(t, 2, "Вася")
+	d.linkPartner(t, 2, "Вася")
+	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 2})
+	if err != nil || len(list.Items) != 2 {
+		t.Fatalf("debts = %+v, err = %v", list.Items, err)
+	}
+	d.fake.reset()
+	result, err := d.debts.RepayAll(ctx, domain.RepayAll{UserID: 2, DebtID: list.Items[0].ID})
+	if err != nil || len(result.Payments) != 2 {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	if d.fake.sentTo("1") != 1 {
+		t.Fatalf("creditor got %d messages; want one card", d.fake.sentTo("1"))
+	}
+	ids := []int64{result.Payments[0].ID, result.Payments[1].ID}
+	card := d.fake.find(t, "sendMessage", "1", "сразу по нескольким долгам")
+	data := batchCallback(cbPaymentsAccept, ids, false)
+	if !strings.Contains(card.form["reply_markup"], data) || !strings.Contains(card.form["text"], "долг закрыт") {
+		t.Fatalf("card = %+v", card.form)
+	}
+
+	d.fake.reset()
+	d.press(2, data)
+	d.fake.find(t, "answerCallbackQuery", "", "ждут вашего подтверждения")
+	d.press(1, data)
+	d.fake.find(t, "editMessageText", "1", "Вы подтвердили возврат 4 ₽ по 2 долгам")
+	d.fake.find(t, "sendMessage", "2", "Возврат подтверждён")
+	if d.fake.sentTo("2") != 1 {
+		t.Fatalf("debtor got %d messages; want one", d.fake.sentTo("2"))
+	}
+	after, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, debt := range after.Items {
+		if debt.Remaining != 0 {
+			t.Fatalf("debt not closed: %+v", debt)
+		}
+	}
+}
+
+func TestPendingPaymentsOfOnePersonShareListButtons(t *testing.T) {
+	me, vasya := int64(1), int64(2)
+	debt := func(id, paymentID int64) domain.Debt {
+		return domain.Debt{ID: id, CreatedBy: me, CreditorID: &me, DebtorID: &vasya, Status: domain.DebtConfirmed, Direction: domain.OwedToMe,
+			Counterparty: "Вася", Currency: "GEL", Amount: 500, Remaining: 500, Payments: []domain.DebtPayment{{ID: paymentID, Amount: 500}}}
+	}
+	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{debt(1, 10), debt(2, 11)}}, me)
+	if len(rows) != 1 || rows[0][0].CallbackData != "pays_ok:10,11:list" || rows[0][1].CallbackData != "pays_no:10,11:list" || rows[0][0].Text != "✅ Возврат Вася: 10 ₾ сразу" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	rows = debtsKeyboard(domain.DebtList{Items: []domain.Debt{debt(1, 10)}}, me)
+	if len(rows) != 1 || rows[0][0].CallbackData != callback(cbPaymentAccept, 10, true) {
+		t.Fatalf("single payment rows = %+v", rows)
+	}
+}
+
+func TestBatchCallbackFitsTelegramLimit(t *testing.T) {
+	ids := make([]int64, 0, 20)
+	for i := int64(0); i < 20; i++ {
+		ids = append(ids, 1000000+i)
+	}
+	if data := batchCallback(cbPaymentsAccept, ids, true); data != "" {
+		t.Fatalf("callback longer than 64 bytes: %d", len(data))
+	}
+	if _, parsed, list, ok := parseBatchCallback("pays_ok:3,4:list"); !ok || !list || len(parsed) != 2 {
+		t.Fatal("batch callback not parsed")
+	}
+	for _, bad := range []string{"pays_ok:", "pays_ok:1,-2", "pays_ok:1:x", "pay_accept:1"} {
+		if _, _, _, ok := parseBatchCallback(bad); ok {
+			t.Fatalf("%q parsed", bad)
 		}
 	}
 }

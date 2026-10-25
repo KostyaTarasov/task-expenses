@@ -401,3 +401,17 @@ func TestSplitBillAsksCurrencyBeforeWriting(t *testing.T) {
 		t.Fatalf("debts written before the answer: %+v", left)
 	}
 }
+
+func TestRepayDebtAcrossAllDebtsOfPerson(t *testing.T) {
+	debts, shared := linkedDebts(t)
+	ctx := context.Background()
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	result := a.repayDebt(ctx, 7, fmt.Sprintf(`{"id":%d,"all_debts":true,"amount":1}`, shared.ID))
+	if strings.Contains(result, `"error"`) || !strings.Contains(result, `"payments":[`) || !strings.Contains(result, `"left":`) {
+		t.Fatalf("result = %s", result)
+	}
+	calls := []llm.ToolCall{{Function: llm.Function{Name: "repay_debt"}}}
+	if done := completedWrites(calls, []llm.Message{{Content: result}}); len(done) != 1 || !strings.Contains(done[0], "записан возврат долга") {
+		t.Fatalf("done = %v", done)
+	}
+}
