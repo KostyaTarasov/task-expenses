@@ -88,6 +88,44 @@ func (a *Agent) accountID(ctx context.Context, userID int64, name string) (*int6
 	return &account.ID, nil
 }
 
+// errCurrencyQuestion — запись не сделана: валюта не названа, а у пользователя есть счета в других валютах.
+type errCurrencyQuestion struct{ currencies []string }
+
+func (e *errCurrencyQuestion) Error() string {
+	return "ничего не записано: пользователь не назвал валюту, а у него есть счета в " + strings.Join(e.currencies, ", ")
+}
+
+// operationCurrency — валюта суммы. Названная пользователем валюта важнее той, что передала модель. Рубли
+// по умолчанию подставляются молча, только если других валют у пользователя нет или он назвал счёт:
+// иначе запись не делается, и модель должна спросить.
+func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, account string) (string, error) {
+	if stated := statedCurrency(ctx); stated != "" {
+		return stated, nil
+	}
+	given = strings.ToUpper(strings.TrimSpace(given))
+	if given != "" && given != "RUB" || strings.TrimSpace(account) != "" {
+		return given, nil
+	}
+	currencies, err := a.expenses.ForeignCurrencies(ctx, userID)
+	if err != nil || len(currencies) == 0 {
+		return given, err
+	}
+	return "", &errCurrencyQuestion{currencies: append([]string{"RUB"}, currencies...)}
+}
+
+func currencyError(err error) string {
+	var question *errCurrencyQuestion
+	if !errors.As(err, &question) {
+		return toolError(err)
+	}
+	return encoded(map[string]any{
+		"error":          err.Error(),
+		"needs_currency": true,
+		"currencies":     question.currencies,
+		"action":         "Спроси пользователя одним коротким вопросом, в какой валюте сумма (" + strings.Join(question.currencies, " или ") + "), и после ответа повтори вызов с этой currency.",
+	})
+}
+
 func (a *Agent) listAccounts(ctx context.Context, userID int64, _ string) string {
 	accounts, err := a.expenses.AccountBalances(ctx, &userID)
 	if err != nil {

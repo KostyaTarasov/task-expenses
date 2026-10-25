@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -324,5 +325,73 @@ func TestSplitMessagesGetDebtTools(t *testing.T) {
 		if !mentionsDebts(text) {
 			t.Fatalf("%q lost split tools", text)
 		}
+	}
+}
+
+// gelAccounts — у пользователя 7 есть счёт в лари; остальные методы счетов тестам не нужны.
+type gelAccounts struct{ budget.AccountRepository }
+
+func (gelAccounts) ListAccounts(_ context.Context, userID *int64) ([]domain.AccountTotals, error) {
+	if userID == nil || *userID != 7 {
+		return nil, nil
+	}
+	return []domain.AccountTotals{{Account: domain.Account{ID: 1, UserID: 7, Name: "BOG", Currency: "GEL"}}}, nil
+}
+
+func TestCurrencyIsAskedWhenUserHasForeignAccounts(t *testing.T) {
+	a := New(&scriptedLLM{}, budget.New(memory.New(), time.UTC).WithAccounts(gelAccounts{}), time.UTC)
+	ask := func(userID int64, text string, history []llm.Message, given, account string) (string, bool) {
+		currency, err := a.operationCurrency(withCurrency(context.Background(), currencyStated(text, history)), userID, given, account)
+		var question *errCurrencyQuestion
+		if err != nil && !errors.As(err, &question) {
+			t.Fatal(err)
+		}
+		return currency, question != nil
+	}
+	for _, c := range []struct {
+		text, given, account string
+		want                 string
+		asks                 bool
+	}{
+		{text: "такси 28.1 на троих", want: "", asks: true},
+		{text: "такси 28.1 на троих", given: "RUB", asks: true},
+		{text: "такси 28.1 лари на троих", given: "RUB", want: "GEL"},
+		{text: "кофе 300р", want: "RUB"},
+		{text: "кофе 300 рублей", given: "GEL", want: "RUB"},
+		{text: "кофе 5", given: "USD", want: "USD"},
+		{text: "кофе 5 с BOG", account: "BOG", want: ""},
+	} {
+		got, asks := ask(7, c.text, nil, c.given, c.account)
+		if got != c.want || asks != c.asks {
+			t.Fatalf("%q (given %q, account %q) = %q, asks %v; want %q, asks %v", c.text, c.given, c.account, got, asks, c.want, c.asks)
+		}
+	}
+	if got, asks := ask(8, "кофе 300", nil, "", ""); asks || got != "" {
+		t.Fatalf("user without foreign accounts was asked: %q, %v", got, asks)
+	}
+	history := []llm.Message{{Role: "user", Content: "такси 28.1 на троих"}, {Role: "assistant", Content: "В какой валюте?"}}
+	if got, asks := ask(7, "лари", history, "RUB", ""); asks || got != "GEL" {
+		t.Fatalf("answer «лари» = %q, asks %v", got, asks)
+	}
+	history = []llm.Message{{Role: "user", Content: "кофе 5 лари"}, {Role: "assistant", Content: "Такой расход уже есть, записать ещё?"}}
+	if got, asks := ask(7, "да", history, "GEL", ""); asks || got != "GEL" {
+		t.Fatalf("confirmation after «лари» = %q, asks %v", got, asks)
+	}
+}
+
+func TestSplitBillAsksCurrencyBeforeWriting(t *testing.T) {
+	store := memory.New()
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC).WithAccounts(gelAccounts{}), time.UTC).WithDebts(debt.New(store, time.UTC))
+	ctx := withCurrency(context.Background(), currencyStated("заказал такси за 28.1 на троих", nil))
+	result := a.splitBill(ctx, 7, `{"total":28.1,"people":3,"currency":"RUB","category":"транспорт"}`)
+	if !strings.Contains(result, `"needs_currency":true`) || !strings.Contains(result, "GEL") {
+		t.Fatalf("result = %s", result)
+	}
+	userID := int64(7)
+	if spent, _ := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID}); spent.TotalCount != 0 {
+		t.Fatalf("expense written before the answer: %+v", spent.Items)
+	}
+	if left, _ := store.ListDebts(ctx, domain.DebtFilter{UserID: 7, IncludeClosed: true}); len(left) != 0 {
+		t.Fatalf("debts written before the answer: %+v", left)
 	}
 }

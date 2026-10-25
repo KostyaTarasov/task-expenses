@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -82,8 +81,8 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	if strings.TrimSpace(in.Currency) == "" {
-		in.Currency = mentionedCurrency(userText(ctx))
+	if in.Currency, err = a.operationCurrency(ctx, userID, in.Currency, in.Account); err != nil {
+		return currencyError(err)
 	}
 	account, err := a.accountID(ctx, userID, in.Account)
 	if err != nil {

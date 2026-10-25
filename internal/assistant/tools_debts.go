@@ -120,8 +120,8 @@ func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
 	if err != nil {
 		return toolError(err)
 	}
-	if strings.TrimSpace(in.Currency) == "" {
-		in.Currency = mentionedCurrency(userText(ctx))
+	if in.Currency, err = a.operationCurrency(ctx, userID, in.Currency, in.MoneyAccount); err != nil {
+		return currencyError(err)
 	}
 	if direction, ok := debtDirection(ctx); ok {
 		in.Direction = direction
@@ -192,8 +192,8 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	if strings.TrimSpace(in.Currency) == "" {
-		in.Currency = mentionedCurrency(userText(ctx))
+	if in.Currency, err = a.operationCurrency(ctx, userID, in.Currency, in.Account); err != nil {
+		return currencyError(err)
 	}
 	account, err := a.accountID(ctx, userID, in.Account)
 	if err != nil {

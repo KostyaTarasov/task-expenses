@@ -197,7 +197,7 @@ var currencyWords = []struct {
 	prefixes []string
 	symbols  []string
 }{
-	{"RUB", []string{"руб"}, []string{"₽"}},
+	{"RUB", []string{"руб", "р", "rub", "rur"}, []string{"₽"}},
 	{"USD", []string{"доллар", "бакс", "usd"}, []string{"$"}},
 	{"EUR", []string{"евро", "eur"}, []string{"€"}},
 	{"GEL", []string{"лари", "gel"}, []string{"₾"}},
@@ -357,4 +357,28 @@ func withDebtDirection(ctx context.Context, direction domain.DebtDirection) cont
 func debtDirection(ctx context.Context) (domain.DebtDirection, bool) {
 	direction, ok := ctx.Value(debtDirectionKey{}).(domain.DebtDirection)
 	return direction, ok
+}
+
+// currencyStated — валюта, названная в этом сообщении, а если в нём нет суммы (ответ на уточнение) — в предыдущем.
+func currencyStated(text string, history []llm.Message) string {
+	if currency := mentionedCurrency(text); currency != "" || strings.ContainsAny(text, "0123456789") {
+		return currency
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == "user" {
+			return mentionedCurrency(history[i].Content)
+		}
+	}
+	return ""
+}
+
+type currencyKey struct{}
+
+func withCurrency(ctx context.Context, currency string) context.Context {
+	return context.WithValue(ctx, currencyKey{}, currency)
+}
+
+func statedCurrency(ctx context.Context) string {
+	currency, _ := ctx.Value(currencyKey{}).(string)
+	return currency
 }

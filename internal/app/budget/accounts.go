@@ -263,6 +263,26 @@ func (s *Service) FindAccount(ctx context.Context, userID int64, name string) (d
 	return domain.Account{}, fmt.Errorf("%w: не понял, какой это счёт: «%s». Счета: %s", domain.ErrValidation, strings.TrimSpace(name), strings.Join(names, ", "))
 }
 
+// ForeignCurrencies — валюты активных счетов пользователя, кроме рублей, без повторов.
+func (s *Service) ForeignCurrencies(ctx context.Context, userID int64) ([]string, error) {
+	if s.accounts == nil {
+		return nil, nil
+	}
+	totals, err := s.accounts.ListAccounts(ctx, &userID)
+	if err != nil {
+		return nil, err
+	}
+	var currencies []string
+	seen := map[string]bool{"RUB": true}
+	for _, t := range totals {
+		if !t.Archived && !seen[t.Currency] {
+			seen[t.Currency] = true
+			currencies = append(currencies, t.Currency)
+		}
+	}
+	return currencies, nil
+}
+
 // operationAccount выбирает счёт операции: явно указанный (0 — основной), иначе единственный активный
 // счёт в валюте суммы, иначе основной. nil — основной счёт.
 func (s *Service) operationAccount(ctx context.Context, userID int64, requested *int64, currency string) (*domain.Account, error) {
