@@ -207,6 +207,7 @@ export type DebtSettlementRequest = {
   status: string
   rate_date: string
   created_at: string
+  comment?: string
 }
 export type DebtSettlementRequestResponse = {
   user_id: number
@@ -225,6 +226,7 @@ export type DebtSettlementRequestResponse = {
   status: string
   rate_date: string
   created_at: string
+  comment?: string
 }
 export type Debt = {
   user_id: number

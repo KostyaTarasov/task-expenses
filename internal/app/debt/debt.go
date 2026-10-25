@@ -95,7 +95,7 @@ func (s *Service) moveAccount(ctx context.Context, current domain.Debt, userID i
 
 const (
 	maxCounterparty = 64
-	maxComment      = 500
+	maxComment      = domain.MaxDebtComment
 )
 
 func New(repo Repository, location *time.Location) *Service {
@@ -214,7 +214,7 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 				Kind: "increase", CreatorID: in.UserID, CounterpartyID: otherID,
 				CreatorName: otherView.Counterparty, CounterpartyName: creatorView.Counterparty,
 				TargetDebtID: target.ID, DebtAmountSnapshot: target.Amount,
-				AdditionalAmount: additionalAmount, Currency: target.Currency, RateDate: domain.Date{Time: s.today()},
+				AdditionalAmount: additionalAmount, Currency: target.Currency, RateDate: domain.Date{Time: s.today()}, Comment: in.Comment,
 			})
 			if err != nil {
 				return domain.Debt{}, err

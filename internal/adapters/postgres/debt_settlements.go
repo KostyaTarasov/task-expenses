@@ -86,10 +86,10 @@ func (p *Store) CreateDebtIncreaseRequest(ctx context.Context, request domain.De
 		return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO debt_settlement_requests
-		(creator_id,counterparty_id,creator_name,counterparty_name,kind,net_rub,additional_amount,currency,target_debt_id,debt_amount_snapshot,rate_date)
-		VALUES ($1,$2,$3,$4,'increase',0,$5,$6,$7,$8,$9) RETURNING id,created_at`,
+		(creator_id,counterparty_id,creator_name,counterparty_name,kind,net_rub,additional_amount,currency,target_debt_id,debt_amount_snapshot,rate_date,comment)
+		VALUES ($1,$2,$3,$4,'increase',0,$5,$6,$7,$8,$9,$10) RETURNING id,created_at`,
 		request.CreatorID, request.CounterpartyID, request.CreatorName, request.CounterpartyName,
-		request.AdditionalAmount, request.Currency, request.TargetDebtID, request.DebtAmountSnapshot, request.RateDate.Time).
+		request.AdditionalAmount, request.Currency, request.TargetDebtID, request.DebtAmountSnapshot, request.RateDate.Time, request.Comment).
 		Scan(&request.ID, &request.CreatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -151,13 +151,13 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 	defer func() { _ = tx.Rollback(ctx) }()
 	var request domain.DebtSettlementRequest
 	err = tx.QueryRow(ctx, `SELECT id,creator_id,counterparty_id,creator_name,counterparty_name,kind,net_rub,additional_amount,
-		additional_direction,currency,residual_amount,residual_currency,residual_direction,COALESCE(target_debt_id,0),debt_amount_snapshot,status,rate_date,created_at
+		additional_direction,currency,residual_amount,residual_currency,residual_direction,COALESCE(target_debt_id,0),debt_amount_snapshot,status,rate_date,created_at,comment
 		FROM debt_settlement_requests WHERE id=$1 AND counterparty_id=$2 AND status='pending' FOR UPDATE`, id, userID).
 		Scan(&request.ID, &request.CreatorID, &request.CounterpartyID, &request.CreatorName, &request.CounterpartyName,
 			&request.Kind, &request.NetRUB, &request.AdditionalAmount, &request.AdditionalDirection, &request.Currency,
 			&request.ResidualAmount, &request.ResidualCurrency, &request.ResidualDirection,
 			&request.TargetDebtID, &request.DebtAmountSnapshot,
-			&request.Status, &request.RateDate, &request.CreatedAt)
+			&request.Status, &request.RateDate, &request.CreatedAt, &request.Comment)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DebtSettlementRequest{}, domain.ErrSettlementNotFound
 	}
@@ -185,11 +185,16 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 		return request, nil
 	}
 	if request.Kind == "increase" {
-		err := tx.QueryRow(ctx, `UPDATE debts SET amount=amount+$2,updated_at=now()
+		var current string
+		if err := tx.QueryRow(ctx, `SELECT comment FROM debts WHERE id=$1`, request.TargetDebtID).Scan(&current); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return domain.DebtSettlementRequest{}, settlementError(err)
+		}
+		mergedComment := domain.MergeComment(current, request.Comment)
+		err := tx.QueryRow(ctx, `UPDATE debts SET amount=amount+$2,comment=$7,updated_at=now()
 			WHERE id=$1 AND status='confirmed' AND amount=$3 AND currency=$4
 			AND ((creditor_id=$5 AND debtor_id=$6) OR (creditor_id=$6 AND debtor_id=$5))
 			RETURNING id`, request.TargetDebtID, request.AdditionalAmount, request.DebtAmountSnapshot, request.Currency,
-			request.CreatorID, request.CounterpartyID).Scan(new(int64))
+			request.CreatorID, request.CounterpartyID, mergedComment).Scan(new(int64))
 		if errors.Is(err, pgx.ErrNoRows) {
 			if _, updateErr := tx.Exec(ctx, `UPDATE debt_settlement_requests SET status='stale',updated_at=now() WHERE id=$1`, id); updateErr != nil {
 				return domain.DebtSettlementRequest{}, updateErr

@@ -903,3 +903,37 @@ func TestDebtIsNotChangedWhenOtherSideConfirmsMeanwhile(t *testing.T) {
 		}
 	}
 }
+
+func TestIncreaseAppendsItsCommentToDebt(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo, time.UTC)
+	owed := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
+	comment := "за чизкейк"
+	if _, err := repo.UpdateDebt(ctx, owed.ID, 1, domain.UpdateDebt{Comment: &comment}); err != nil {
+		t.Fatal(err)
+	}
+	for _, added := range []string{"за такси", "За такси", "", "чизкейк"} {
+		result, err := s.Create(ctx, domain.CreateDebt{UserID: 1, SamePerson: samePerson(true), Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 100, Comment: added})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.RespondSettlement(ctx, result.SettlementRequest.ID, 2, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Get(ctx, owed.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Comment != "за чизкейк; за такси" || got.Amount != owed.Amount+400 {
+		t.Fatalf("debt = %q, %d", got.Comment, got.Amount)
+	}
+}
+
+func TestMergeCommentRespectsLimit(t *testing.T) {
+	long := strings.Repeat("а", domain.MaxDebtComment-3)
+	if got := domain.MergeComment(long, "за такси"); got != long {
+		t.Fatalf("comment grew past the limit: %d", len([]rune(got)))
+	}
+}

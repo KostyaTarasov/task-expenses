@@ -3,8 +3,12 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
+
+// MaxDebtComment — наибольшая длина комментария долга в символах.
+const MaxDebtComment = 500
 
 var (
 	ErrDebtNotFound       = errors.New("долг не найден")
@@ -297,6 +301,7 @@ type DebtSettlementRequest struct {
 	CounterpartyName    string               `json:"-"`
 	TargetDebtID        int64                `json:"-"`
 	DebtAmountSnapshot  Money                `json:"-"`
+	Comment             string               `json:"comment,omitempty"`
 	Items               []DebtSettlementItem `json:"-"`
 }
 
@@ -364,4 +369,21 @@ type DebtEvent struct {
 	Debt       Debt
 	Payment    *DebtPayment
 	Settlement *DebtSettlementRequest
+}
+
+// MergeComment дописывает комментарий добавления к комментарию долга: «за чизкейк; за такси».
+// Пустой комментарий и тот, что уже входит в старый, ничего не меняют; результат не длиннее MaxDebtComment символов.
+func MergeComment(current, added string) string {
+	current, added = strings.TrimSpace(current), strings.TrimSpace(added)
+	if added == "" || strings.Contains(strings.ToLower(current), strings.ToLower(added)) {
+		return current
+	}
+	if current == "" {
+		return added
+	}
+	merged := []rune(current + "; " + added)
+	if len(merged) > MaxDebtComment {
+		return current
+	}
+	return string(merged)
 }

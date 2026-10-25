@@ -432,6 +432,7 @@ func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, 
 			return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
 		}
 		d.Amount += request.AdditionalAmount
+		d.Comment = domain.MergeComment(d.Comment, request.Comment)
 		d.UpdatedAt = time.Now()
 		r.debts[d.ID] = d
 		request.Status = "accepted"
