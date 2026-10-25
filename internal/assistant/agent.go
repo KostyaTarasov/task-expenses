@@ -23,6 +23,13 @@ const maxHistoryChars = 6000
 
 const maxStoredToolResultChars = 600
 
+// historyTTL — сколько история диалога живёт без новых сообщений; раз в historySweep устаревшие истории
+// удаляются из памяти, чтобы в ней оставались только те, кто писал недавно, а не все с последнего рестарта.
+const (
+	historyTTL   = 30 * time.Minute
+	historySweep = 5 * time.Minute
+)
+
 type history struct {
 	messages []llm.Message
 	touched  time.Time
@@ -38,6 +45,7 @@ type Agent struct {
 	now         func() time.Time
 	mu          sync.Mutex
 	histories   map[int64]history
+	swept       time.Time
 	locks       map[int64]*sync.Mutex
 	logger      *slog.Logger
 }
@@ -89,7 +97,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	now := a.now().In(a.location)
 	a.mu.Lock()
 	old := a.histories[userID]
-	if now.Sub(old.touched) > 30*time.Minute {
+	if now.Sub(old.touched) > historyTTL {
 		old = history{}
 	}
 	a.mu.Unlock()
@@ -209,4 +217,13 @@ func (a *Agent) save(userID int64, messages []llm.Message, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.histories[userID] = history{messages: messages, touched: now}
+	if now.Sub(a.swept) < historySweep {
+		return
+	}
+	a.swept = now
+	for id, old := range a.histories {
+		if now.Sub(old.touched) > historyTTL {
+			delete(a.histories, id)
+		}
+	}
 }

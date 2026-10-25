@@ -822,3 +822,18 @@ func TestDepositToolsRecordOperationsAndBalance(t *testing.T) {
 func (r *agentInvestRepo) DeleteDepositEvent(context.Context, int64, *int64) (domain.DepositEvent, error) {
 	return domain.DepositEvent{}, domain.ErrDepositNotFound
 }
+
+func TestSaveDropsExpiredHistories(t *testing.T) {
+	a := New(nil, nil, time.UTC)
+	start := time.Date(2026, time.October, 25, 12, 0, 0, 0, time.UTC)
+	messages := []llm.Message{{Role: "user", Content: "кофе 300"}, {Role: "assistant", Content: "Записал."}}
+	a.save(1, messages, start)
+	a.save(2, messages, start.Add(historyTTL+time.Minute))
+	a.save(3, messages, start.Add(historyTTL+2*time.Minute))
+	a.save(4, messages, start.Add(historyTTL+historySweep+time.Minute))
+	for id, want := range map[int64]bool{1: false, 2: true, 3: true, 4: true} {
+		if _, ok := a.histories[id]; ok != want {
+			t.Errorf("history of user %d kept = %v, want %v", id, ok, want)
+		}
+	}
+}
