@@ -164,7 +164,7 @@ func TestBalanceRequestNotificationShowsConvertedResidual(t *testing.T) {
 		ResidualAmount: 300, ResidualCurrency: "GEL", ResidualDirection: domain.OwedToMe,
 	}
 	text, markup := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &request})
-	if !strings.Contains(text, "после зачёта вам должны 3 ₾") {
+	if !strings.Contains(text, "останется один долг: вам должны 3 ₾") {
 		t.Fatalf("balance proposal text = %q", text)
 	}
 	keyboard, ok := markup.(models.InlineKeyboardMarkup)
@@ -1137,7 +1137,7 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	if strings.Count(text, "Итого") != 2 {
 		t.Fatalf("totals only for people with several positions: %s", text)
 	}
-	if rows := debtsKeyboard(list, me); len(rows) != 1 || rows[0][0].Text != "🧮 Свести долги с Some_well_boy в один" {
+	if rows := debtsKeyboard(list, me); len(rows) != 1 || rows[0][0].Text != "🧮 Объединить долги с Some_well_boy в один" {
 		t.Fatalf("rows = %+v", rows)
 	}
 
@@ -1148,7 +1148,7 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 			{Direction: domain.OwedToMe, Currency: "GEL", Remaining: 533},
 		},
 	}})
-	for _, want := range []string{"Самвел предлагает свести ваши долги в один", "• вам должны: 5,33 ₾", "• вы должны: 22,31 ₾ + 16,25 ₾", "Итог: после зачёта вы должны 33,23 ₾."} {
+	for _, want := range []string{"Самвел предлагает объединить ваши долги в один", "• вам должны: 5,33 ₾", "• вы должны: 22,31 ₾ + 16,25 ₾", "Если согласитесь, останется один долг: вы должны 33,23 ₾."} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("card = %s\nwant %q", card, want)
 		}
@@ -1230,5 +1230,17 @@ func TestBatchCallbackFitsTelegramLimit(t *testing.T) {
 		if _, _, _, ok := parseBatchCallback(bad); ok {
 			t.Fatalf("%q parsed", bad)
 		}
+	}
+}
+
+func TestIncreaseRequestHasItsOwnButtons(t *testing.T) {
+	increase := domain.DebtSettlementRequest{ID: 9, Kind: "increase", Incoming: true, Counterparty: "Константин", AdditionalAmount: 900, Currency: "GEL"}
+	rows := debtsKeyboard(domain.DebtList{SettlementRequests: []domain.DebtSettlementRequest{increase}}, 2)
+	if len(rows) != 1 || rows[0][0].Text != "✅ Добавить 9 ₾" || rows[0][1].Text != buttonIncreaseReject {
+		t.Fatalf("rows = %+v", rows)
+	}
+	increase.Kind = "net"
+	if rows := debtsKeyboard(domain.DebtList{SettlementRequests: []domain.DebtSettlementRequest{increase}}, 2); rows[0][0].Text != buttonSettlementAccept {
+		t.Fatalf("net rows = %+v", rows)
 	}
 }

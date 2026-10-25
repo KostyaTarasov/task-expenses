@@ -19,9 +19,9 @@ var (
 	ErrDebtBelowRepaid    = errors.New("сумма долга меньше уже возвращённого")
 	ErrAlreadyInvited     = errors.New("запрос этому человеку уже отправлен и ждёт ответа")
 	ErrUnreachable        = errors.New("пользователь недоступен в Telegram")
-	ErrSettlementNotFound = errors.New("запрос на взаимозачёт не найден или уже обработан")
-	ErrSettlementPending  = errors.New("по этим долгам уже ожидает ответа запрос на взаимозачёт")
-	ErrSettlementStale    = errors.New("долги изменились после отправки запроса; пересчитайте взаимозачёт")
+	ErrSettlementNotFound = errors.New("предложение изменить долги не найдено или уже обработано")
+	ErrSettlementPending  = errors.New("по этим долгам уже ждёт ответа другое предложение")
+	ErrSettlementStale    = errors.New("долги изменились после отправки предложения; предложите заново")
 	// ErrDebtChanged — вторая сторона подтвердила или отклонила долг, пока пользователь его менял: правила
 	// изменения зависят от статуса, поэтому запись не меняется.
 	ErrDebtChanged = fmt.Errorf("%w: вторая сторона только что ответила на этот долг — посмотрите его ещё раз и повторите", ErrValidation)
@@ -304,7 +304,7 @@ type DebtSettlementRequest struct {
 	DebtAmountSnapshot  Money                `json:"-"`
 	Comment             string               `json:"comment,omitempty"`
 	Items               []DebtSettlementItem `json:"-"`
-	// Debts — сводимые долги глазами получателя предложения: по ним в сообщении видно, что именно сведётся.
+	// Debts — объединяемые долги глазами получателя предложения: по ним в сообщении видно, что именно объединится.
 	Debts []Debt `json:"-"`
 }
 
@@ -416,7 +416,7 @@ func MergeComment(current, added string) string {
 }
 
 // SettlementResidualComment — комментарий долга, оставшегося после взаимозачёта.
-const SettlementResidualComment = "🧮 несколько долгов сведены в этот один"
+const SettlementResidualComment = "🧮 объединено из нескольких долгов"
 
 // MaxSplitPeople — на сколько человек самое большее делится один счёт: каждому, кроме плательщика, уходит запрос.
 const MaxSplitPeople = 10
