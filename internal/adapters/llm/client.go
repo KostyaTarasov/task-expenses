@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -18,6 +20,15 @@ var ErrRateLimited = errors.New("ошибка LLM: превышен лимит �
 var ErrDailyLimit = fmt.Errorf("%w: суточный лимит бесплатных моделей", ErrRateLimited)
 
 const maxRetryWait = 10 * time.Second
+
+// После 429 модель ставится на паузу, и запросы всех пользователей сразу идут следующей: на Retry-After,
+// а без него — на minutePause или, после суточного лимита, на dailyPause, затем одна проверка, не вернулся ли
+// лимит. Дольше maxPause не ждём, даже если провайдер просит.
+const (
+	minutePause = 10 * time.Second
+	dailyPause  = 15 * time.Minute
+	maxPause    = time.Hour
+)
 
 type RateLimitError struct {
 	RetryAfter time.Duration
@@ -65,16 +76,35 @@ type endpoint struct {
 	baseURL, key, model string
 }
 
+func (e endpoint) id() string { return e.baseURL + " " + e.model }
+
+// pause — до какого времени не отправлять запросы модели или всему провайдеру; daily — исчерпан суточный лимит.
+type pause struct {
+	until time.Time
+	daily bool
+}
+
 type OpenAI struct {
 	endpoints   []endpoint
 	timeout     time.Duration
 	temperature float64
 	client      *http.Client
+	logger      *slog.Logger
+	now         func() time.Time
+
+	mu     sync.Mutex
+	pauses map[string]pause
 }
 
 func NewOpenAI(baseURL, key, model string, timeout time.Duration, temperature float64) *OpenAI {
-	o := &OpenAI{timeout: timeout, temperature: temperature, client: &http.Client{Timeout: timeout}}
+	o := &OpenAI{timeout: timeout, temperature: temperature, client: &http.Client{Timeout: timeout},
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)), now: time.Now, pauses: map[string]pause{}}
 	return o.WithFallback(baseURL, key, model)
+}
+
+func (o *OpenAI) WithLogger(logger *slog.Logger) *OpenAI {
+	o.logger = logger
+	return o
 }
 
 func (o *OpenAI) WithFallback(baseURL, key, models string) *OpenAI {
@@ -90,6 +120,22 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 	if len(o.endpoints) == 0 {
 		return Message{}, fmt.Errorf("ошибка LLM: модель не задана")
 	}
+	message, err := o.chatAny(ctx, messages, tools)
+	var limited *RateLimitError
+	if err == nil || !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > maxRetryWait {
+		return message, err
+	}
+	// Все модели упёрлись в минутный лимит, и ближайшая скоро освободится: подождать лучше, чем отказать.
+	select {
+	case <-ctx.Done():
+		return Message{}, err
+	case <-time.After(limited.RetryAfter):
+	}
+	return o.chatAny(ctx, messages, tools)
+}
+
+// chatAny пробует модели по порядку, пропуская те, что на паузе, и возвращает первый нормальный ответ.
+func (o *OpenAI) chatAny(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
 	var failures []error
 	exhausted := map[string]bool{}
 	allLimits, allDaily := true, true
@@ -98,7 +144,11 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 		if exhausted[e.baseURL] {
 			continue
 		}
-		message, err := o.chat(ctx, e, messages, tools)
+		var message Message
+		err := o.paused(e)
+		if err == nil {
+			message, err = o.chat(ctx, e, messages, tools)
+		}
 		if err == nil && degenerate(message.Content) {
 			err = ErrDegenerate
 		}
@@ -133,6 +183,55 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 	}
 }
 
+// paused возвращает ошибку лимита, если модель или весь её провайдер ещё на паузе после 429.
+func (o *OpenAI) paused(e endpoint) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	now := o.now()
+	if p, ok := o.pauses[e.baseURL]; ok && now.Before(p.until) {
+		return errAccountDailyLimit
+	}
+	p, ok := o.pauses[e.id()]
+	if !ok || !now.Before(p.until) {
+		return nil
+	}
+	if p.daily {
+		return ErrDailyLimit
+	}
+	return &RateLimitError{RetryAfter: p.until.Sub(now), Details: "модель на паузе после 429"}
+}
+
+// limited ставит модель на паузу после 429 и возвращает ошибку лимита. Суточный лимит аккаунта OpenRouter
+// останавливает всего провайдера, остальные — только эту модель.
+func (o *OpenAI) limited(e endpoint, body []byte, retry time.Duration) error {
+	key, daily, scope := e.id(), true, "модель"
+	var err error
+	switch {
+	case strings.Contains(string(body), "free-models-per-day"):
+		key, scope, err = e.baseURL, "провайдер", errAccountDailyLimit
+	case dailyLimit(string(body)):
+		err = ErrDailyLimit
+	default:
+		daily = false
+	}
+	wait := retry
+	switch {
+	case wait <= 0 && daily:
+		wait = dailyPause
+	case wait <= 0:
+		wait = minutePause
+	}
+	wait = min(wait, maxPause)
+	if !daily {
+		err = &RateLimitError{RetryAfter: wait, Details: "HTTP-статус 429: " + snippet(body)}
+	}
+	o.mu.Lock()
+	o.pauses[key] = pause{until: o.now().Add(wait), daily: daily}
+	o.mu.Unlock()
+	o.logger.Warn("модель LLM на паузе после 429", "model", e.model, "scope", scope, "daily", daily, "pause", wait.String())
+	return err
+}
+
 type request struct {
 	Model       string    `json:"model"`
 	Messages    []Message `json:"messages"`
@@ -146,6 +245,13 @@ type response struct {
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
+	Usage struct {
+		PromptTokens        int `json:"prompt_tokens"`
+		CompletionTokens    int `json:"completion_tokens"`
+		PromptTokensDetails struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+	} `json:"usage"`
 }
 
 func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools []Tool) (Message, error) {
@@ -158,13 +264,12 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 		url += "/chat/completions"
 	}
 	var last error
-	delay := 250 * time.Millisecond
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt == 1 {
 			select {
 			case <-ctx.Done():
 				return Message{}, ctx.Err()
-			case <-time.After(delay):
+			case <-time.After(250 * time.Millisecond):
 			}
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
@@ -175,6 +280,7 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 		if e.key != "" {
 			req.Header.Set("Authorization", "Bearer "+e.key)
 		}
+		started := time.Now()
 		res, err := o.client.Do(req)
 		if err != nil {
 			last = err
@@ -186,18 +292,7 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 			return Message{}, readErr
 		}
 		if res.StatusCode == 429 {
-			if strings.Contains(string(raw), "free-models-per-day") {
-				return Message{}, errAccountDailyLimit
-			}
-			if dailyLimit(string(raw)) {
-				return Message{}, ErrDailyLimit
-			}
-			wait := retryAfter(res.Header.Get("Retry-After"))
-			if wait > 0 && wait <= maxRetryWait {
-				delay = wait
-			}
-			last = &RateLimitError{RetryAfter: wait, Details: "HTTP-статус 429: " + snippet(raw)}
-			continue
+			return Message{}, o.limited(e, raw, retryAfter(res.Header.Get("Retry-After")))
 		}
 		if res.StatusCode >= 500 {
 			last = fmt.Errorf("ошибка LLM: HTTP-статус %d", res.StatusCode)
@@ -216,6 +311,9 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 		if len(out.Choices) == 0 {
 			return Message{}, fmt.Errorf("LLM не вернула варианты ответа")
 		}
+		// cached_tokens — часть промпта, которую провайдер взял из кэша: у Groq она дешевле и не входит в лимиты.
+		o.logger.Info("ответ LLM", "model", e.model, "ms", time.Since(started).Milliseconds(), "prompt_tokens", out.Usage.PromptTokens,
+			"cached_tokens", out.Usage.PromptTokensDetails.CachedTokens, "completion_tokens", out.Usage.CompletionTokens)
 		return out.Choices[0].Message, nil
 	}
 	return Message{}, last

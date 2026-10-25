@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -88,7 +90,7 @@ func TestOpenAIChatFallsBackToNextModel(t *testing.T) {
 	if err != nil || message.Content != "ok" {
 		t.Fatalf("message = %+v, err = %v", message, err)
 	}
-	if strings.Join(models, ",") != "busy:free,busy:free,gone:free,good:free" {
+	if strings.Join(models, ",") != "busy:free,gone:free,good:free" {
 		t.Fatalf("models tried = %v", models)
 	}
 }
@@ -101,9 +103,19 @@ func TestOpenAIChatStopsOnDailyLimit(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"Rate limit exceeded: free-models-per-day"}}`))
 	}))
 	defer server.Close()
-	_, err := NewOpenAI(server.URL, "key", "a:free,b:free", time.Second, 0).Chat(context.Background(), nil, nil)
+	client := NewOpenAI(server.URL, "key", "a:free,b:free", time.Second, 0)
+	_, err := client.Chat(context.Background(), nil, nil)
 	if !errors.Is(err, ErrDailyLimit) || !errors.Is(err, ErrRateLimited) || calls != 1 {
 		t.Fatalf("err = %v, calls = %d", err, calls)
+	}
+	now := time.Now()
+	client.now = func() time.Time { return now }
+	if _, err := client.Chat(context.Background(), nil, nil); !errors.Is(err, ErrDailyLimit) || calls != 1 {
+		t.Fatalf("second request: err = %v, calls = %d; want the provider paused", err, calls)
+	}
+	now = now.Add(dailyPause + time.Second)
+	if _, err := client.Chat(context.Background(), nil, nil); !errors.Is(err, ErrDailyLimit) || calls != 2 {
+		t.Fatalf("after the pause: err = %v, calls = %d; want one check of the provider", err, calls)
 	}
 }
 
@@ -190,7 +202,7 @@ func TestOpenAIChatWaitsRetryAfterOnRateLimit(t *testing.T) {
 	}))
 	defer server.Close()
 	start := time.Now()
-	message, err := NewOpenAI(server.URL, "", "a,b", 5*time.Second, 0).Chat(context.Background(), nil, nil)
+	message, err := NewOpenAI(server.URL, "", "a", 5*time.Second, 0).Chat(context.Background(), nil, nil)
 	if err != nil || message.Content != "ok" || calls != 2 {
 		t.Fatalf("message = %+v, err = %v, calls = %d", message, err, calls)
 	}
@@ -199,6 +211,123 @@ func TestOpenAIChatWaitsRetryAfterOnRateLimit(t *testing.T) {
 	}
 	if retryAfter("2.5") != 2500*time.Millisecond || retryAfter("") != 0 || retryAfter("abc") != 0 {
 		t.Fatal("retryAfter parsing is wrong")
+	}
+}
+
+func TestOpenAIChatPausesRateLimitedModelForEveryone(t *testing.T) {
+	var mu sync.Mutex
+	calls := map[string]int{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		calls[body.Model]++
+		mu.Unlock()
+		switch body.Model {
+		case "minute":
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached on tokens per minute (TPM)"}}`))
+		case "daily":
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached for model on requests per day (RPD)"}}`))
+		default:
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+		}
+	}))
+	defer server.Close()
+	client := NewOpenAI(server.URL, "", "minute,daily,good", time.Second, 0)
+	var clockMu sync.Mutex
+	now := time.Now()
+	client.now = func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		now = now.Add(d)
+		clockMu.Unlock()
+	}
+	chat := func() {
+		t.Helper()
+		if message, err := client.Chat(context.Background(), nil, nil); err != nil || message.Content != "ok" {
+			t.Fatalf("message = %+v, err = %v", message, err)
+		}
+	}
+	want := func(minute, daily, good int) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if calls["minute"] != minute || calls["daily"] != daily || calls["good"] != good {
+			t.Fatalf("calls = %v; want minute=%d daily=%d good=%d", calls, minute, daily, good)
+		}
+	}
+
+	chat()
+	want(1, 1, 1)
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := client.Chat(context.Background(), nil, nil); err != nil {
+				t.Errorf("concurrent request: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	want(1, 1, 11)
+
+	advance(31 * time.Second)
+	chat()
+	want(2, 1, 12)
+
+	advance(dailyPause)
+	chat()
+	want(3, 2, 13)
+}
+
+func TestOpenAIChatReportsPausedModelsAsRateLimit(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached on tokens per minute (TPM)"}}`))
+	}))
+	defer server.Close()
+	client := NewOpenAI(server.URL, "", "a,b", time.Second, 0)
+	now := time.Now()
+	client.now = func() time.Time { return now }
+	if _, err := client.Chat(context.Background(), nil, nil); !errors.Is(err, ErrRateLimited) || calls != 2 {
+		t.Fatalf("err = %v, calls = %d", err, calls)
+	}
+	now = now.Add(20 * time.Second)
+	_, err := client.Chat(context.Background(), nil, nil)
+	var limited *RateLimitError
+	if !errors.As(err, &limited) || limited.RetryAfter != 40*time.Second || calls != 2 {
+		t.Fatalf("err = %v, calls = %d; want both models skipped with 40s left", err, calls)
+	}
+}
+
+func TestOpenAIChatLogsTokenUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}],` +
+			`"usage":{"prompt_tokens":5200,"completion_tokens":40,"prompt_tokens_details":{"cached_tokens":4096}}}`))
+	}))
+	defer server.Close()
+	var logs strings.Builder
+	client := NewOpenAI(server.URL, "", "a", time.Second, 0).WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	if _, err := client.Chat(context.Background(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"model=a", "prompt_tokens=5200", "cached_tokens=4096", "completion_tokens=40"} {
+		if !strings.Contains(logs.String(), part) {
+			t.Fatalf("log = %q; want %q", logs.String(), part)
+		}
 	}
 }
 
