@@ -319,7 +319,9 @@ func (s *Service) createDebtBalanceRequest(ctx context.Context, in domain.Create
 	}
 	request = request.ViewedBy(in.UserID)
 	anchor.SettlementRequest = &request
-	s.notifySettlement(ctx, request.ViewedBy(otherID), otherID, domain.SettlementProposed)
+	proposal := request.ViewedBy(otherID)
+	proposal.Debts = s.viewAll(ctx, debts, otherID)
+	s.notifySettlement(ctx, proposal, otherID, domain.SettlementProposed)
 	return anchor, nil
 }
 

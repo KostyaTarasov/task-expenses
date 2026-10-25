@@ -52,7 +52,7 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 		"• Петя — 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты",
 		"<b>Мои долги: 3 000 ₽</b>",
 		"• Мама — 3 000 ₽, до 10.01.27",
-		"🧮 <b>Можно свести взаиморасчёты по курсу ЦБ:</b>",
+		textDebtsNetting,
 		"• Вася &lt;Петров&gt; — одним переводом вам 2 000 ₽",
 		textDebtsNetManual,
 		textDebtsNetPending,
@@ -1105,5 +1105,52 @@ func TestContactPickContinuesQueueAndNamesShare(t *testing.T) {
 	named, err := d.debts.Get(ctx, ids[0], 1)
 	if err != nil || named.Counterparty != "Вася" {
 		t.Fatalf("share name = %q, err = %v", named.Counterparty, err)
+	}
+}
+
+func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
+	today := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
+	me, sarik, samvel := int64(1), int64(2), int64(3)
+	rub := func(m domain.Money) *domain.Money { return &m }
+	owedBy := func(id, debtor int64, label string, amount domain.Money) domain.Debt {
+		return domain.Debt{ID: id, CreatedBy: me, CreditorID: &me, DebtorID: &debtor, Status: domain.DebtConfirmed, Direction: domain.OwedToMe,
+			Counterparty: label, Account: map[int64]string{2: "Saribekyan", 3: "Some_well_boy"}[debtor], Currency: "GEL", Amount: amount, Remaining: amount, RemainingRUB: rub(amount * 31)}
+	}
+	oweTo := owedBy(9, samvel, "Самвел", 533)
+	oweTo.CreditorID, oweTo.DebtorID, oweTo.Direction = &samvel, &me, domain.IOwe
+	list := domain.DebtList{
+		Items: []domain.Debt{
+			owedBy(1, sarik, "Saribekyan", 645), owedBy(2, sarik, "Сарибекян", 1110), owedBy(3, sarik, "Володя", 1121),
+			owedBy(4, samvel, "Самвел", 2231), owedBy(5, samvel, "Самвел", 1625), oweTo,
+		},
+		Settlements: []domain.DebtSettlement{{Counterparty: "Some_well_boy", OtherUserID: samvel, NetRUB: (2231 + 1625 - 533) * 31, CanPropose: true}},
+	}
+	text := formatDebts(list, me, today)
+	for _, want := range []string{
+		textDebtsTotals,
+		"• Saribekyan — всего вам 28,76 ₾ (891,56 ₽)",
+		"• Some_well_boy — одним переводом вам 33,23 ₾",
+		"   вам 22,31 ₾ + 16,25 ₾ · вы 5,33 ₾",
+		textDebtsNetNote,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %s\nwant %q", text, want)
+		}
+	}
+	if strings.Contains(text, "Some_well_boy — всего") {
+		t.Fatalf("person with debts both ways is totalled: %s", text)
+	}
+
+	card, _ := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &domain.DebtSettlementRequest{
+		ID: 6, Kind: "net", Counterparty: "Самвел", ResidualAmount: 3323, ResidualCurrency: "GEL", ResidualDirection: domain.IOwe,
+		Debts: []domain.Debt{
+			{Direction: domain.IOwe, Currency: "GEL", Remaining: 2231}, {Direction: domain.IOwe, Currency: "GEL", Remaining: 1625},
+			{Direction: domain.OwedToMe, Currency: "GEL", Remaining: 533},
+		},
+	}})
+	for _, want := range []string{"Самвел предлагает свести ваши долги в один", "• вам должны: 5,33 ₾", "• вы должны: 22,31 ₾ + 16,25 ₾", "Итог: после зачёта вы должны 33,23 ₾."} {
+		if !strings.Contains(card, want) {
+			t.Fatalf("card = %s\nwant %q", card, want)
+		}
 	}
 }

@@ -304,6 +304,8 @@ type DebtSettlementRequest struct {
 	DebtAmountSnapshot  Money                `json:"-"`
 	Comment             string               `json:"comment,omitempty"`
 	Items               []DebtSettlementItem `json:"-"`
+	// Debts — сводимые долги глазами получателя предложения: по ним в сообщении видно, что именно сведётся.
+	Debts []Debt `json:"-"`
 }
 
 func (r DebtSettlementRequest) ViewedBy(userID int64) DebtSettlementRequest {

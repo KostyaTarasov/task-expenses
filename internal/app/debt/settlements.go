@@ -97,8 +97,18 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 		return domain.DebtSettlementRequest{}, err
 	}
 	request = request.ViewedBy(userID)
-	s.notifySettlement(ctx, request.ViewedBy(otherID), otherID, domain.SettlementProposed)
+	proposal := request.ViewedBy(otherID)
+	proposal.Debts = s.viewAll(ctx, append(append([]domain.Debt(nil), owed...), owe...), otherID)
+	s.notifySettlement(ctx, proposal, otherID, domain.SettlementProposed)
 	return request, nil
+}
+
+func (s *Service) viewAll(ctx context.Context, debts []domain.Debt, userID int64) []domain.Debt {
+	viewed := make([]domain.Debt, 0, len(debts))
+	for _, d := range debts {
+		viewed = append(viewed, s.view(ctx, d, userID))
+	}
+	return viewed
 }
 
 func (s *Service) RespondSettlement(ctx context.Context, id, userID int64, accept bool) (domain.DebtSettlementRequest, error) {

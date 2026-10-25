@@ -958,3 +958,28 @@ func TestSentShareIsNamedAfterRecipientOnlyForPlaceholders(t *testing.T) {
 		t.Fatalf("plain debt renamed to %q, err = %v", sent.Counterparty, err)
 	}
 }
+
+func TestSettlementProposalListsDebtsForRecipient(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &recordingNotifier{}
+	s := New(repo, time.UTC).WithNotifier(notifier)
+	owed, owe := createSettlementDebts(t, ctx, s, repo)
+	if _, err := s.RequestSettlement(ctx, owed.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	event := notifier.last(t, 2, domain.SettlementProposed)
+	if event.Settlement == nil || len(event.Settlement.Debts) != 2 {
+		t.Fatalf("proposal = %+v", event.Settlement)
+	}
+	// Получатель видит долги со своей стороны: то, что должен он, — «вы должны».
+	for _, d := range event.Settlement.Debts {
+		want := domain.IOwe
+		if d.ID == owe.ID {
+			want = domain.OwedToMe
+		}
+		if d.Direction != want {
+			t.Fatalf("debt %d direction = %s; want %s", d.ID, d.Direction, want)
+		}
+	}
+}

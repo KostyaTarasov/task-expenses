@@ -431,7 +431,7 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		request, err = h.debts.RequestSettlement(requestCtx, id, userID)
 		if err == nil {
 			card = fmt.Sprintf(textSettlementOutgoing, html.EscapeString(request.Counterparty))
-			note = "Предложение взаимозачёта отправлено."
+			note = "Предложение свести долги отправлено."
 		}
 	case cbSettlementAccept, cbSettlementReject:
 		accept := action == cbSettlementAccept
@@ -443,9 +443,9 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 			} else if request.Kind == "increase" {
 				card, note = fmt.Sprintf(textSettlementIncreaseRejected, html.EscapeString(request.Counterparty), html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), "Предложение отклонено."
 			} else if accept {
-				card, note = "✅ Взаимозачёт подтверждён. Встречные части долгов зачтены.", "Взаимозачёт подтверждён."
+				card, note = "✅ Долги сведены в один, встречные части зачтены.", "Долги сведены."
 			} else {
-				card, note = "✖️ Предложение взаимозачёта отклонено. Долги не изменены.", "Предложение отклонено."
+				card, note = "✖️ Предложение свести долги отклонено. Долги не изменены.", "Предложение отклонено."
 			}
 		}
 	case cbDebtAccept, cbDebtAcceptPaid:
@@ -568,11 +568,11 @@ func (h *Handler) userError(err error, userID int64) string {
 	case errors.Is(err, domain.ErrPaymentNotFound):
 		return textPaymentGone
 	case errors.Is(err, domain.ErrSettlementNotFound):
-		return "Запрос на взаимозачёт уже обработан или не найден."
+		return "Предложение свести долги уже обработано или не найдено."
 	case errors.Is(err, domain.ErrSettlementStale):
 		return textSettlementStale
 	case errors.Is(err, domain.ErrSettlementPending):
-		return "По этим долгам уже ожидает ответа предложение взаимозачёта."
+		return "По этим долгам уже ждёт ответа предложение свести их в один."
 	case errors.Is(err, domain.ErrDebtNotFound), errors.Is(err, domain.ErrDebtOverpaid), errors.Is(err, domain.ErrDebtBelowRepaid), errors.Is(err, domain.ErrAlreadyInvited):
 		return err.Error()
 	case errors.Is(err, domain.ErrValidation):
@@ -745,6 +745,10 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 		lines = append(lines, "", "<b>"+group.title+approx+rubles(group.total)+"</b>")
 		lines = append(lines, rows...)
 	}
+	if totals := personTotals(list.Items, userID); len(totals) > 0 {
+		lines = append(lines, "", textDebtsTotals)
+		lines = append(lines, totals...)
+	}
 	if list.Warning != "" {
 		lines = append(lines, "", textWarning+html.EscapeString(list.Warning))
 	}
@@ -753,13 +757,23 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 		canPropose := false
 		for _, settlement := range list.Settlements {
 			canPropose = canPropose || settlement.CanPropose
-			amount := settlement.NetRUB
-			if amount > 0 {
-				lines = append(lines, fmt.Sprintf(textDebtsNetToMe, html.EscapeString(settlement.Counterparty), rubles(amount)))
-			} else if amount < 0 {
-				lines = append(lines, fmt.Sprintf(textDebtsNetFromMe, html.EscapeString(settlement.Counterparty), rubles(-amount)))
-			} else {
-				lines = append(lines, fmt.Sprintf(textDebtsNetEven, html.EscapeString(settlement.Counterparty)))
+			owed, owe := settlementDebts(list.Items, userID, settlement)
+			amount := rubles(absMoney(settlement.NetRUB))
+			// Если все сводимые долги в одной валюте, итог показываем в ней: так его и переводить.
+			if currency, net, ok := sameCurrencyNet(owed, owe); ok && len(owed) > 0 && len(owe) > 0 {
+				amount = html.EscapeString(debtAmount(absMoney(net), currency))
+			}
+			name := html.EscapeString(settlement.Counterparty)
+			switch {
+			case settlement.NetRUB > 0:
+				lines = append(lines, fmt.Sprintf(textDebtsNetToMe, name, amount))
+			case settlement.NetRUB < 0:
+				lines = append(lines, fmt.Sprintf(textDebtsNetFromMe, name, amount))
+			default:
+				lines = append(lines, fmt.Sprintf(textDebtsNetEven, name))
+			}
+			if len(owed) > 0 && len(owe) > 0 {
+				lines = append(lines, fmt.Sprintf(textDebtsNetParts, debtAmounts(owed), debtAmounts(owe)))
 			}
 		}
 		if canPropose {
@@ -813,10 +827,179 @@ func linkOnly(d domain.Debt) bool {
 	return d.Status == domain.DebtPersonal && d.InviteeID == nil
 }
 
+// personKey — человек, к которому относится долг: связанный пользователь, а если долг ни с кем не связан, имя.
+// Так же группирует долги сервис, когда ищет встречные.
+func personKey(d domain.Debt, userID int64) string {
+	if other := d.Other(userID); other != 0 {
+		return "user:" + strconv.FormatInt(other, 10)
+	}
+	return "name:" + normalizeTitle(personName(d))
+}
+
+func personName(d domain.Debt) string {
+	if account := strings.TrimSpace(d.Account); account != "" {
+		return account
+	}
+	return d.Counterparty
+}
+
+// personTotals — сколько всего должен каждый человек, если долгов с ним несколько и все в одну сторону:
+// встречные долги показывает раздел «свести в один», а одиночный долг и так виден строкой.
+func personTotals(items []domain.Debt, userID int64) []string {
+	var order []string
+	groups := map[string][]domain.Debt{}
+	for _, d := range items {
+		if d.Remaining <= 0 {
+			continue
+		}
+		key := personKey(d, userID)
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], d)
+	}
+	var lines []string
+	for _, key := range order {
+		debts := groups[key]
+		if len(debts) < 2 {
+			continue
+		}
+		direction, oneWay := debts[0].Direction, true
+		for _, d := range debts {
+			oneWay = oneWay && d.Direction == direction
+		}
+		if !oneWay {
+			continue
+		}
+		format := textDebtsTotalOwed
+		if direction == domain.IOwe {
+			format = textDebtsTotalOwe
+		}
+		lines = append(lines, fmt.Sprintf(format, html.EscapeString(personName(debts[0])), moneyTotal(debts)))
+	}
+	return lines
+}
+
+// moneyTotal складывает остатки по валютам: «54,38 ₾» или «11,10 ₾ + 2 000 ₽ (≈ 2 344,19 ₽)».
+func moneyTotal(debts []domain.Debt) string {
+	var currencies []string
+	sums := map[string]domain.Money{}
+	rub, rubKnown := domain.Money(0), true
+	for _, d := range debts {
+		currency := d.Currency
+		if currency == "" {
+			currency = "RUB"
+		}
+		if _, ok := sums[currency]; !ok {
+			currencies = append(currencies, currency)
+		}
+		sums[currency] += d.Remaining
+		switch {
+		case !foreign(currency):
+			rub += d.Remaining
+		case d.RemainingRUB != nil:
+			rub += *d.RemainingRUB
+		default:
+			rubKnown = false
+		}
+	}
+	parts := make([]string, 0, len(currencies))
+	for _, currency := range currencies {
+		parts = append(parts, debtAmount(sums[currency], currency))
+	}
+	text := html.EscapeString(strings.Join(parts, " + "))
+	if len(currencies) == 1 && foreign(currencies[0]) && rubKnown {
+		text += " (" + rubles(rub) + ")"
+	} else if len(currencies) > 1 && rubKnown {
+		text += " (≈ " + rubles(rub) + ")"
+	}
+	return text
+}
+
+// settlementDebts — долги, которые сведутся с этим человеком: кто кому должен.
+func settlementDebts(items []domain.Debt, userID int64, settlement domain.DebtSettlement) (owed, owe []domain.Debt) {
+	key := "name:" + normalizeTitle(settlement.Counterparty)
+	if settlement.OtherUserID != 0 {
+		key = "user:" + strconv.FormatInt(settlement.OtherUserID, 10)
+	}
+	for _, d := range items {
+		if d.Remaining <= 0 || personKey(d, userID) != key {
+			continue
+		}
+		if d.Direction == domain.OwedToMe {
+			owed = append(owed, d)
+		} else {
+			owe = append(owe, d)
+		}
+	}
+	return owed, owe
+}
+
+func sameCurrencyNet(owed, owe []domain.Debt) (string, domain.Money, bool) {
+	currency, net := "", domain.Money(0)
+	for i, d := range append(append([]domain.Debt(nil), owed...), owe...) {
+		if i > 0 && d.Currency != currency {
+			return "", 0, false
+		}
+		currency = d.Currency
+		if d.Direction == domain.OwedToMe {
+			net += d.Remaining
+		} else {
+			net -= d.Remaining
+		}
+	}
+	return currency, net, currency != ""
+}
+
+// debtAmounts перечисляет остатки долгов: «22,31 ₾ + 16,25 ₾».
+func debtAmounts(debts []domain.Debt) string {
+	parts := make([]string, 0, len(debts))
+	for _, d := range debts {
+		parts = append(parts, debtAmount(d.Remaining, d.Currency))
+	}
+	return html.EscapeString(strings.Join(parts, " + "))
+}
+
+// settlementParts — что именно сведётся, глазами получателя предложения; пусто, если долги не переданы.
+func settlementParts(request domain.DebtSettlementRequest) string {
+	var owed, owe []domain.Debt
+	for _, d := range request.Debts {
+		if d.Direction == domain.OwedToMe {
+			owed = append(owed, d)
+		} else {
+			owe = append(owe, d)
+		}
+	}
+	owedText, oweText := debtAmounts(owed), debtAmounts(owe)
+	if request.Kind == "balance" && request.AdditionalAmount > 0 {
+		added := html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency)) + " (новый)"
+		if request.AdditionalDirection == domain.OwedToMe {
+			owedText = strings.TrimPrefix(owedText+" + "+added, " + ")
+		} else {
+			oweText = strings.TrimPrefix(oweText+" + "+added, " + ")
+		}
+	}
+	text := ""
+	if owedText != "" {
+		text += fmt.Sprintf(textSettlementOwedPart, owedText)
+	}
+	if oweText != "" {
+		text += fmt.Sprintf(textSettlementOwePart, oweText)
+	}
+	return text
+}
+
+func absMoney(m domain.Money) domain.Money {
+	if m < 0 {
+		return -m
+	}
+	return m
+}
+
 func settlementOutcome(request domain.DebtSettlementRequest) string {
 	if request.Kind == "balance" || request.ResidualCurrency != "" {
 		if request.ResidualAmount == 0 {
-			return "взаимозачёт без остатка"
+			return "долги взаимно гасятся, ничего не останется"
 		}
 		amount := html.EscapeString(debtAmount(request.ResidualAmount, request.ResidualCurrency))
 		if request.ResidualDirection == domain.OwedToMe {
@@ -830,7 +1013,7 @@ func settlementOutcome(request domain.DebtSettlementRequest) string {
 	if request.NetRUB < 0 {
 		return "вы переведёте " + rubles(-request.NetRUB)
 	}
-	return "взаимозачёт без перевода"
+	return "долги взаимно гасятся, перевод не нужен"
 }
 
 func who(d domain.Debt, format string) string {
@@ -919,10 +1102,7 @@ func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
 			if request.Kind == "increase" {
 				return fmt.Sprintf(textSettlementIncreaseProposed, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), settlementButtons(request.ID)
 			}
-			if request.Kind == "balance" {
-				return fmt.Sprintf(textSettlementProposed, name, settlementOutcome(*request)), settlementButtons(request.ID)
-			}
-			return fmt.Sprintf(textSettlementProposed, name, settlementOutcome(*request)), settlementButtons(request.ID)
+			return fmt.Sprintf(textSettlementProposed, name, settlementParts(*request), settlementOutcome(*request)), settlementButtons(request.ID)
 		case domain.SettlementAccepted:
 			if request.Kind == "increase" {
 				return fmt.Sprintf(textSettlementIncreaseAccepted, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), nil
