@@ -107,7 +107,7 @@ func (p *Store) CreateDebtIncreaseRequest(ctx context.Context, request domain.De
 
 func (p *Store) ListDebtSettlements(ctx context.Context, userID int64) ([]domain.DebtSettlementRequest, error) {
 	rows, err := p.pool.Query(ctx, `SELECT id,creator_id,counterparty_id,creator_name,counterparty_name,kind,net_rub,additional_amount,
-		additional_direction,currency,residual_amount,residual_currency,residual_direction,target_debt_id,debt_amount_snapshot,status,rate_date,created_at
+		additional_direction,currency,residual_amount,residual_currency,residual_direction,COALESCE(target_debt_id,0),debt_amount_snapshot,status,rate_date,created_at
 		FROM debt_settlement_requests WHERE status='pending' AND (creator_id=$1 OR counterparty_id=$1)
 		ORDER BY created_at,id`, userID)
 	if err != nil {
@@ -151,7 +151,7 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 	defer func() { _ = tx.Rollback(ctx) }()
 	var request domain.DebtSettlementRequest
 	err = tx.QueryRow(ctx, `SELECT id,creator_id,counterparty_id,creator_name,counterparty_name,kind,net_rub,additional_amount,
-		additional_direction,currency,residual_amount,residual_currency,residual_direction,target_debt_id,debt_amount_snapshot,status,rate_date,created_at
+		additional_direction,currency,residual_amount,residual_currency,residual_direction,COALESCE(target_debt_id,0),debt_amount_snapshot,status,rate_date,created_at
 		FROM debt_settlement_requests WHERE id=$1 AND counterparty_id=$2 AND status='pending' FOR UPDATE`, id, userID).
 		Scan(&request.ID, &request.CreatorID, &request.CounterpartyID, &request.CreatorName, &request.CounterpartyName,
 			&request.Kind, &request.NetRUB, &request.AdditionalAmount, &request.AdditionalDirection, &request.Currency,
