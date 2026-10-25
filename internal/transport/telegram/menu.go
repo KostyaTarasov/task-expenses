@@ -232,11 +232,7 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		if err != nil {
 			return "", err
 		}
-		worth, err := h.investments.NetWorth(ctx, &userID, summary, extras.Items)
-		if err != nil {
-			return "", err
-		}
-		accounts, err := h.investments.Accounts(ctx, userID, summary, extras)
+		worth, accounts, err := h.investments.Capital(ctx, userID, summary, extras)
 		if err != nil {
 			return "", err
 		}

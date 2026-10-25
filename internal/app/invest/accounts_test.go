@@ -3,6 +3,7 @@ package invest
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -107,6 +108,14 @@ func TestPurchaseDepositAndDebtMoveMoneyOnTheirAccount(t *testing.T) {
 	}
 	if list.TotalRUB != worth.FreeCash || main.Balance+*dollars.ValueRUB != worth.FreeCash {
 		t.Fatalf("accounts add up to %v, free cash %v", main.Balance+*dollars.ValueRUB, worth.FreeCash)
+	}
+	// Экран «Капитал» считает то же самое за один проход.
+	capitalWorth, capitalList, err := s.Capital(ctx, user, domain.Summary{}, extras)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(capitalWorth, worth) || !reflect.DeepEqual(capitalList, list) {
+		t.Fatalf("Capital = %+v, %+v; want %+v, %+v", capitalWorth, capitalList, worth, list)
 	}
 }
 

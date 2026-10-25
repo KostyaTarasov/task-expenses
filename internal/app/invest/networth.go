@@ -126,6 +126,26 @@ func (s *Service) Accounts(ctx context.Context, userID int64, summary domain.Sum
 	if err != nil {
 		return domain.AccountList{}, err
 	}
+	return s.accountList(ctx, userID, worth, accounts, extras)
+}
+
+// Capital — капитал и счета за один расчёт для экрана «Капитал»: NetWorth и Accounts по отдельности
+// дважды собирали бы портфель, вклады, стартовые накопления и долги. Цифры те же, запросов вдвое меньше.
+func (s *Service) Capital(ctx context.Context, userID int64, summary domain.Summary, extras domain.AccountList) (domain.NetWorth, domain.AccountList, error) {
+	portfolio, err := s.Portfolio(ctx, &userID)
+	if err != nil {
+		return domain.NetWorth{}, domain.AccountList{}, err
+	}
+	worth, accounts, err := s.netWorth(ctx, &userID, summary, extras.Items, portfolio)
+	if err != nil {
+		return domain.NetWorth{}, domain.AccountList{}, err
+	}
+	list, err := s.accountList(ctx, userID, worth, accounts, extras)
+	return worth, list, err
+}
+
+// accountList добавляет к посчитанным счетам основной рублёвый (как описано у Accounts).
+func (s *Service) accountList(ctx context.Context, userID int64, worth domain.NetWorth, accounts []domain.AccountBalance, extras domain.AccountList) (domain.AccountList, error) {
 	openings, err := s.openings(ctx, &userID)
 	if err != nil {
 		return domain.AccountList{}, err
