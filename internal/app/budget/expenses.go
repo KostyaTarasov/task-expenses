@@ -39,7 +39,7 @@ func New(repo Repository, location *time.Location) *Service {
 }
 
 func (s *Service) WithRates(rates Rates) *Service {
-	s.rates = NewRateCache(rates, func() time.Time { return s.now() }, s.today)
+	s.rates = CacheFor(rates, func() time.Time { return s.now() }, s.today)
 	return s
 }
 

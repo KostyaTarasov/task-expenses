@@ -85,3 +85,27 @@ func TestRateFallsBackToLastPublishedDay(t *testing.T) {
 		t.Fatal("unknown currency succeeded")
 	}
 }
+
+func TestFetchAsksProvidersAtTheSameTime(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		switch r.URL.Path {
+		case "/cg/simple/price":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			_, _ = w.Write([]byte(`{"securities":{"columns":["SECID","PREVPRICE"],"data":[["SBER",287.29]]},
+				"marketdata":{"columns":["SECID","LAST","LCURRENTPRICE"],"data":[["SBER",289.62,289.29]]}}`))
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL+"/cg", server.URL+"/iss", 5*time.Second)
+	started := time.Now()
+	prices, err := client.Fetch(context.Background(), []domain.Asset{{Type: domain.CryptoAsset, Ticker: "ETH"}, {Type: domain.StockAsset, Ticker: "SBER"}})
+	if elapsed := time.Since(started); elapsed > 550*time.Millisecond {
+		t.Fatalf("providers were asked one after another: %v", elapsed)
+	}
+	// Сбой CoinGecko не мешает ценам MOEX, а ошибка возвращается, как и раньше.
+	if err == nil || len(prices) != 1 || prices[0].Ticker != "SBER" {
+		t.Fatalf("prices = %+v, err = %v", prices, err)
+	}
+}

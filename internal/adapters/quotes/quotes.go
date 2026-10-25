@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -51,23 +52,34 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 			stocks = append(stocks, asset.Ticker)
 		}
 	}
-	var prices []domain.AssetPrice
-	var errs []error
-	for _, batch := range chunks(crypto) {
-		found, err := c.fetchCrypto(ctx, batch)
-		prices = append(prices, found...)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("CoinGecko: %w", err))
+	// Провайдеры разные и друг от друга не зависят, поэтому спрашиваем их одновременно: ждём самого
+	// медленного, а не сумму. Внутри провайдера пачки идут по очереди, как и раньше.
+	var cryptoPrices, stockPrices []domain.AssetPrice
+	var cryptoErrs, stockErrs []error
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for _, batch := range chunks(crypto) {
+			found, err := c.fetchCrypto(ctx, batch)
+			cryptoPrices = append(cryptoPrices, found...)
+			if err != nil {
+				cryptoErrs = append(cryptoErrs, fmt.Errorf("CoinGecko: %w", err))
+			}
 		}
-	}
-	for _, batch := range chunks(stocks) {
-		found, err := c.fetchStocks(ctx, batch)
-		prices = append(prices, found...)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("MOEX: %w", err))
+	}()
+	go func() {
+		defer wg.Done()
+		for _, batch := range chunks(stocks) {
+			found, err := c.fetchStocks(ctx, batch)
+			stockPrices = append(stockPrices, found...)
+			if err != nil {
+				stockErrs = append(stockErrs, fmt.Errorf("MOEX: %w", err))
+			}
 		}
-	}
-	return prices, errors.Join(errs...)
+	}()
+	wg.Wait()
+	return append(cryptoPrices, stockPrices...), errors.Join(append(cryptoErrs, stockErrs...)...)
 }
 
 func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.AssetPrice, error) {

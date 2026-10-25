@@ -32,6 +32,21 @@ func NewRateCache(rates Rates, now, today func() time.Time) *RateCache {
 	return &RateCache{rates: rates, now: now, today: today, cache: map[string]cachedRate{}}
 }
 
+// SharedRates — один кэш курсов ЦБ на весь процесс: бюджет, долги и инвестиции берут курс из него, и курс на
+// дату скачивается один раз, а не каждым сервисом отдельно.
+func SharedRates(rates Rates, location *time.Location) *RateCache {
+	return NewRateCache(rates, time.Now, func() time.Time { return DateOnly(time.Now().In(location), location) })
+}
+
+// CacheFor — кэш курсов для сервиса: общий используется как есть, чтобы срок свежести сегодняшнего курса
+// не складывался из двух кэшей; для обычного источника заводится свой.
+func CacheFor(rates Rates, now, today func() time.Time) *RateCache {
+	if shared, ok := rates.(*RateCache); ok {
+		return shared
+	}
+	return NewRateCache(rates, now, today)
+}
+
 func (c *RateCache) Rate(ctx context.Context, currency string, date time.Time) (domain.Price, error) {
 	day := date.Format("2006-01-02")
 	key := currency + day

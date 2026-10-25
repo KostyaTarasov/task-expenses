@@ -47,11 +47,13 @@ func main() {
 	}
 	defer repo.Close()
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
-	expenses := budget.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(repo)
+	// Один кэш курсов ЦБ на все сервисы: курс на дату скачивается один раз, а не в каждом сервисе заново.
+	rates := budget.SharedRates(quoteClient, cfg.Location)
+	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)
-	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(quoteClient).WithAccounts(expenses)
-	debts := debt.New(repo, cfg.Location).WithRates(quoteClient).WithAccounts(expenses)
+	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithAccounts(expenses)
+	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
 	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger)
