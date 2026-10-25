@@ -93,7 +93,7 @@ services:
     restart: unless-stopped
     mem_limit: 64m
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     depends_on:
       - api
 
