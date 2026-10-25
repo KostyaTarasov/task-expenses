@@ -206,3 +206,55 @@ func TestSameNameAsksWhichPersonBeforeSendingAnything(t *testing.T) {
 		t.Fatalf("same person = %s", same)
 	}
 }
+
+func TestStatedDirection(t *testing.T) {
+	for text, want := range map[string]domain.DebtDirection{
+		"Мне должен сарибекян 16.25 лари за чизкейк": domain.OwedToMe,
+		"Вася мне должен 5000":                       domain.OwedToMe,
+		"Света должна мне 500":                       domain.OwedToMe,
+		"дал Васе в долг 5000":                       domain.OwedToMe,
+		"одолжил Пете 1000":                          domain.OwedToMe,
+		"я должен Пете 2000":                         domain.IOwe,
+		"я должна Свете 500":                         domain.IOwe,
+		"занял у мамы 3000":                          domain.IOwe,
+		"взял взаймы у брата 10к":                    domain.IOwe,
+		"одолжил у Пети 1000":                        domain.IOwe,
+	} {
+		if got, ok := statedDirection(text); !ok || got != want {
+			t.Fatalf("%q = %q, %v; want %q", text, got, ok, want)
+		}
+	}
+	for _, text := range []string{"Новый", "кофе 300", "я должен Пете 100, а Вася мне должен 200", "кто мне должник?"} {
+		if got, ok := statedDirection(text); ok {
+			t.Fatalf("%q = %q; want no direction", text, got)
+		}
+	}
+}
+
+func TestDebtDirectionFollowsUserWordsAfterClarification(t *testing.T) {
+	debts := debt.New(memory.New(), time.UTC)
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", Content: "Это новый долг?"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"i_owe","counterparty":"Сарибекян","amount":16.25,"currency":"RUB"}`}}}},
+		{Role: "assistant", Content: "Отправьте долг кнопками внизу."},
+	}}
+	a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	ctx := context.Background()
+	if _, err := a.Handle(ctx, 7, "Мне должен сарибекян 16.25 за чизкейк"); err != nil {
+		t.Fatal(err)
+	}
+	_, ids, err := a.HandleWithEffects(ctx, 7, "Новый")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 {
+		t.Fatalf("created debt IDs = %v", ids)
+	}
+	d, err := debts.Get(ctx, ids[0], 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Direction != domain.OwedToMe {
+		t.Fatalf("direction = %q; want owed_to_me", d.Direction)
+	}
+}

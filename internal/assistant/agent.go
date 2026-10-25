@@ -94,6 +94,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	}
 	a.mu.Unlock()
 	ctx = withDeletion(ctx, deletionRequested(text, old.messages))
+	if direction, ok := debtDirectionStated(text, old.messages); ok {
+		ctx = withDebtDirection(ctx, direction)
+	}
 	topic := topics{
 		investing: a.investments != nil && aboutInvestments(text, old.messages),
 		debts:     a.debts != nil && aboutDebts(text, old.messages),

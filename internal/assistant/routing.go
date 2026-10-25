@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
 // Инвестиционные инструменты отправляются модели только для сообщений про инвестиции:
@@ -276,4 +277,81 @@ func withDeletion(ctx context.Context, allowed bool) context.Context {
 func deletionAllowed(ctx context.Context) bool {
 	allowed, _ := ctx.Value(deletionKey{}).(bool)
 	return allowed
+}
+
+// statedDirection — кто кому должен по словам пользователя: «Вася мне должен» — owed_to_me, «я должен Пете» — i_owe.
+// Модель иногда путает направление, особенно повторяя add_debt после уточнения («Новый», «тот же»),
+// поэтому явная фраза пользователя важнее её выбора. Если в тексте есть оба направления, ничего не решаем.
+func statedDirection(text string) (domain.DebtDirection, bool) {
+	words := strings.FieldsFunc(strings.ReplaceAll(strings.ToLower(text), "ё", "е"), func(r rune) bool { return !unicode.IsLetter(r) })
+	word := func(i int) string {
+		if i < 0 || i >= len(words) {
+			return ""
+		}
+		return words[i]
+	}
+	owed, owe := false, false
+	for i, w := range words {
+		next := word(i + 1)
+		switch {
+		case strings.HasPrefix(w, "долж") && !strings.HasPrefix(w, "должник"):
+			owed = owed || word(i-1) == "мне" || next == "мне"
+			owe = owe || word(i-1) == "я" || next == "я"
+		case strings.HasPrefix(w, "задолжал"):
+			if next == "мне" {
+				owed = true
+			} else {
+				owe = true
+			}
+		case w == "взаймы" || w == "долг" && word(i-1) == "в":
+			// «дал Васе в долг», «взял взаймы у брата»: глагол стоит за несколько слов до «в долг».
+			for j := i - 1; j >= max(0, i-4); j-- {
+				switch words[j] {
+				case "дал", "дала", "дали":
+					owed = true
+				case "взял", "взяла", "взяли":
+					owe = true
+				}
+			}
+		case w == "занял" || w == "заняла" || w == "заняли":
+			owe = owe || next == "у"
+		case strings.HasPrefix(w, "одолжил"):
+			if next == "у" {
+				owe = true
+			} else {
+				owed = true
+			}
+		}
+	}
+	switch {
+	case owed && !owe:
+		return domain.OwedToMe, true
+	case owe && !owed:
+		return domain.IOwe, true
+	}
+	return "", false
+}
+
+// debtDirectionStated — направление из этого сообщения, а если в нём нет суммы (ответ на уточнение) — из предыдущего.
+func debtDirectionStated(text string, history []llm.Message) (domain.DebtDirection, bool) {
+	if direction, ok := statedDirection(text); ok || strings.ContainsAny(text, "0123456789") {
+		return direction, ok
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == "user" {
+			return statedDirection(history[i].Content)
+		}
+	}
+	return "", false
+}
+
+type debtDirectionKey struct{}
+
+func withDebtDirection(ctx context.Context, direction domain.DebtDirection) context.Context {
+	return context.WithValue(ctx, debtDirectionKey{}, direction)
+}
+
+func debtDirection(ctx context.Context) (domain.DebtDirection, bool) {
+	direction, ok := ctx.Value(debtDirectionKey{}).(domain.DebtDirection)
+	return direction, ok
 }

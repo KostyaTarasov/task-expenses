@@ -107,6 +107,9 @@ func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
 	if strings.TrimSpace(in.Currency) == "" {
 		in.Currency = mentionedCurrency(userText(ctx))
 	}
+	if direction, ok := debtDirection(ctx); ok {
+		in.Direction = direction
+	}
 	account, err := a.accountID(ctx, userID, in.MoneyAccount)
 	if err != nil {
 		return toolError(err)
