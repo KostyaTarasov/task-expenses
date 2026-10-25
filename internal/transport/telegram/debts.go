@@ -269,6 +269,7 @@ func shareEscape(value string) string {
 func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, message *models.Message, debtID, partnerID int64) {
 	userID := q.From.ID
 	token, d, delivered, err := h.debts.SendToPartner(ctx, debtID, userID, partnerID)
+	h.logger.Info("нажатие кнопки долга", "user_id", userID, "action", cbDebtSend, "id", debtID, "partner_id", partnerID, "delivered", delivered, "error", errText(err))
 	if err != nil {
 		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
 		return
@@ -435,6 +436,8 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		payment, d, err = h.debts.RejectPayment(requestCtx, id, userID)
 		card, note = paymentCard(d, payment)+"\n\n"+textCardPayRejected, textCardPayRejected
 	}
+	// Нажатия пишутся в лог с результатом: по нему видно, дошла ли кнопка и почему не сработала.
+	h.logger.Info("нажатие кнопки долга", "user_id", userID, "action", action, "id", id, "from_list", fromList, "error", errText(err))
 	if err != nil {
 		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
 		if message != nil && fromList && (errors.Is(err, domain.ErrSettlementStale) || errors.Is(err, domain.ErrSettlementNotFound)) {
@@ -653,7 +656,11 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	}
 	// Отправленные долги показываются только кнопками отмены, чтобы не повторять их текстом.
 	for _, d := range list.Outgoing {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtCancel, debtAmount(d.Remaining, d.Currency), d.Counterparty), CallbackData: callback(cbDebtCancel, d.ID, true)}})
+		format := buttonDebtCancel
+		if linkOnly(d) {
+			format = buttonDebtLinkCancel
+		}
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(format, debtAmount(d.Remaining, d.Currency), d.Counterparty), CallbackData: callback(cbDebtCancel, d.ID, true)}})
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }
@@ -749,9 +756,21 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 	lines = append(lines, "", textDebtsHint)
 	// Подпись стоит последней, прямо над кнопками отправленных долгов.
 	if len(list.Outgoing) > 0 {
-		lines = append(lines, "", textDebtsOutgoing)
+		caption := textDebtsOutgoing
+		for _, d := range list.Outgoing {
+			if linkOnly(d) {
+				caption += textDebtsOutgoingLink
+				break
+			}
+		}
+		lines = append(lines, "", caption)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// linkOnly — у долга есть только ссылка-приглашение: бот никому его не отправлял, адресат появится, когда кто-то откроет ссылку.
+func linkOnly(d domain.Debt) bool {
+	return d.Status == domain.DebtPersonal && d.InviteeID == nil
 }
 
 func settlementOutcome(request domain.DebtSettlementRequest) string {
@@ -1021,4 +1040,11 @@ func reminderDigest(reminders []domain.DebtEvent) string {
 		lines = append(lines, fmt.Sprintf(textReminderDue, owed, name, sum))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }

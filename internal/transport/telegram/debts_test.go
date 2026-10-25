@@ -828,6 +828,26 @@ func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
 	}
 }
 
+func TestLinkOnlyDebtIsMarkedInOutgoing(t *testing.T) {
+	until := time.Now().Add(time.Hour)
+	invitee := int64(2)
+	list := domain.DebtList{Outgoing: []domain.Debt{
+		{ID: 37, CreatedBy: 1, Status: domain.DebtPersonal, InviteUntil: &until, Counterparty: "Валодя", Remaining: 533, Currency: "RUB"},
+		{ID: 38, CreatedBy: 1, Status: domain.DebtPending, InviteeID: &invitee, InviteUntil: &until, Counterparty: "Валодя", Remaining: 533, Currency: "GEL"},
+	}}
+	rows := debtsKeyboard(list, 1)
+	if len(rows) != 2 || rows[0][0].Text != "🔗 5,33 ₽ Валодя — отменить ссылку" || rows[1][0].Text != "⏳ 5,33 ₾ Валодя — отменить" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, textDebtsOutgoing+textDebtsOutgoingLink) {
+		t.Fatalf("text = %s", text)
+	}
+	list.Outgoing = list.Outgoing[1:]
+	if text := formatDebts(list, 1, time.Now()); strings.Contains(text, textDebtsOutgoingLink) {
+		t.Fatalf("link note without link-only debts: %s", text)
+	}
+}
+
 func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
 	d := newDebtBot(t)
 	ctx := context.Background()
