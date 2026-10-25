@@ -95,6 +95,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	a.mu.Unlock()
 	ctx = withDeletion(ctx, deletionRequested(text, old.messages))
 	ctx = withCurrency(ctx, currencyStated(text, old.messages))
+	ctx = withRecentText(ctx, recentUserText(text, old.messages))
 	if direction, ok := debtDirectionStated(text, old.messages); ok {
 		ctx = withDebtDirection(ctx, direction)
 	}

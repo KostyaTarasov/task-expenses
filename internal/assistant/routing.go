@@ -382,3 +382,47 @@ func statedCurrency(ctx context.Context) string {
 	currency, _ := ctx.Value(currencyKey{}).(string)
 	return currency
 }
+
+// recentUserText — это сообщение пользователя и предыдущее: ответ «да» относится к тому, что он написал до него.
+func recentUserText(text string, history []llm.Message) string {
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == "user" {
+			return history[i].Content + "\n" + text
+		}
+	}
+	return text
+}
+
+type recentTextKey struct{}
+
+func withRecentText(ctx context.Context, text string) context.Context {
+	return context.WithValue(ctx, recentTextKey{}, text)
+}
+
+func recentText(ctx context.Context) string {
+	text, _ := ctx.Value(recentTextKey{}).(string)
+	return text
+}
+
+// mentionsName — назван ли человек в тексте хотя бы по началу имени: «Имрана», «Володе», «saribekyan».
+func mentionsName(text string, names ...string) bool {
+	words := strings.FieldsFunc(strings.ReplaceAll(strings.ToLower(text), "ё", "е"), func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, name := range names {
+		for _, part := range strings.Fields(strings.ReplaceAll(strings.ToLower(name), "ё", "е")) {
+			runes := []rune(part)
+			if len(runes) < 3 {
+				continue
+			}
+			stem := string(runes[:min(len(runes), 4)])
+			if len(runes) <= 4 {
+				stem = string(runes[:3])
+			}
+			for _, word := range words {
+				if strings.HasPrefix(word, stem) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

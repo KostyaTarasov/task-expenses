@@ -406,7 +406,7 @@ func TestRepayDebtAcrossAllDebtsOfPerson(t *testing.T) {
 	debts, shared := linkedDebts(t)
 	ctx := context.Background()
 	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
-	result := a.repayDebt(ctx, 7, fmt.Sprintf(`{"id":%d,"all_debts":true,"amount":1}`, shared.ID))
+	result := a.repayDebt(withRecentText(ctx, "Вася вернул 1"), 7, fmt.Sprintf(`{"id":%d,"all_debts":true,"amount":1}`, shared.ID))
 	if strings.Contains(result, `"error"`) || !strings.Contains(result, `"payments":[`) || !strings.Contains(result, `"left":`) {
 		t.Fatalf("result = %s", result)
 	}
@@ -430,5 +430,73 @@ func TestSplitBillWithPersonalAmounts(t *testing.T) {
 	}
 	if all, _ := store.ListDebts(ctx, domain.DebtFilter{UserID: 7, IncludeClosed: true}); len(all) != 2 || all[0].Amount != 1167 || all[1].Amount != 1167 {
 		t.Fatalf("debts = %+v", all)
+	}
+}
+
+func TestRepayAllRefusesDebtOfAnotherPerson(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	for id, name := range map[int64]string{7: "Константин", 8: "Saribekyan", 9: "Имран"} {
+		if err := store.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	debts := debt.New(store, time.UTC)
+	separate := false
+	link := func(debtor int64, label string, amount domain.Money) domain.Debt {
+		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: label, Amount: amount, SamePerson: &separate, AllowDuplicate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := debts.InviteUser(ctx, d.ID, 7, debtor); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := debts.Accept(ctx, d.ID, debtor, false); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	sarik := link(8, "Костя", 645)
+	link(8, "Володя", 1121)
+	imran := link(9, "Имран", 835)
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithDebts(debts)
+	asked := withRecentText(ctx, recentUserText("Да", []llm.Message{{Role: "user", Content: "Имран вернул мне все свои долги"}, {Role: "assistant", Content: "Закрыть долг Имрана 8,35?"}}))
+
+	wrong := a.repayDebt(asked, 7, fmt.Sprintf(`{"id":%d,"all_debts":true}`, sarik.ID))
+	if !strings.Contains(wrong, "ничего не записано") {
+		t.Fatalf("debt of another person repaid: %s", wrong)
+	}
+	if left, err := debts.Get(ctx, sarik.ID, 7); err != nil || left.Remaining != 645 {
+		t.Fatalf("Saribekyan's debt changed: %+v, err = %v", left, err)
+	}
+	right := a.repayDebt(asked, 7, fmt.Sprintf(`{"id":%d,"all_debts":true}`, imran.ID))
+	if strings.Contains(right, `"error"`) {
+		t.Fatalf("Imran's repayment refused: %s", right)
+	}
+	if left, err := debts.Get(ctx, imran.ID, 7); err != nil || left.Remaining != 0 {
+		t.Fatalf("Imran's debt not closed: %+v, err = %v", left, err)
+	}
+	// Человека можно назвать любым его именем: своим названием долга или именем в Telegram.
+	byLabel := withRecentText(ctx, "Володя скинул всё")
+	if result := a.repayDebt(byLabel, 7, fmt.Sprintf(`{"id":%d,"all_debts":true,"amount":1}`, sarik.ID)); strings.Contains(result, `"error"`) {
+		t.Fatalf("repayment by another label refused: %s", result)
+	}
+}
+
+func TestMentionsName(t *testing.T) {
+	for _, c := range []struct {
+		text, name string
+		want       bool
+	}{
+		{"Имран вернул мне все свои долги", "Имран", true},
+		{"отдал маме долг", "Мама", true},
+		{"Володе перевёл всё", "Володя", true},
+		{"saribekyan скинул", "Saribekyan", true},
+		{"Имран вернул мне все свои долги", "Костя", false},
+		{"Имран вернул мне все свои долги", "Сарибекян", false},
+	} {
+		if got := mentionsName(c.text, c.name); got != c.want {
+			t.Fatalf("mentionsName(%q, %q) = %v", c.text, c.name, got)
+		}
 	}
 }

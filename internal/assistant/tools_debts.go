@@ -280,6 +280,11 @@ func (a *Agent) repayDebt(ctx context.Context, userID int64, raw string) string 
 		return toolError(err)
 	}
 	if in.AllDebts {
+		// Возврат сразу по всем долгам меняет много записей, поэтому id должен быть долгом того человека,
+		// которого назвал пользователь: иначе модель могла бы погасить долги другого.
+		if err := a.checkRepayPerson(ctx, userID, in.ID); err != nil {
+			return toolError(err)
+		}
 		result, err := a.debts.RepayAll(ctx, domain.RepayAll{UserID: userID, DebtID: in.ID, Amount: amount, Currency: mentionedCurrency(userText(ctx)), PaidAt: paid, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
 		if err != nil {
 			return writeError(err)
@@ -291,6 +296,28 @@ func (a *Agent) repayDebt(ctx context.Context, userID int64, raw string) string 
 		return writeError(err)
 	}
 	return encoded(map[string]any{"debt": d, "payment": payment})
+}
+
+func (a *Agent) checkRepayPerson(ctx context.Context, userID, id int64) error {
+	anchor, err := a.debts.Get(ctx, id, userID)
+	if err != nil {
+		return err
+	}
+	list, err := a.debts.List(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		return err
+	}
+	names := []string{anchor.Counterparty, anchor.Account}
+	other := anchor.Other(userID)
+	for _, d := range list.Items {
+		if other != 0 && d.Other(userID) == other {
+			names = append(names, d.Counterparty, d.Account)
+		}
+	}
+	if mentionsName(recentText(ctx), names...) {
+		return nil
+	}
+	return fmt.Errorf("ничего не записано: долг %d — это долг «%s», а пользователь этого человека не называл. Найди через list_debts долг того, кого назвал пользователь, и повтори с его id", id, anchor.Counterparty)
 }
 
 type updateDebtArgs struct {
