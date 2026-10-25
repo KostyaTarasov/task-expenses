@@ -23,6 +23,7 @@ import (
 
 type Handler struct {
 	agent   *assistant.Agent
+	queue   *aiQueue
 	service *budget.Service
 	logger  *slog.Logger
 	timeout time.Duration
@@ -41,6 +42,14 @@ type Handler struct {
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {
 	return &Handler{agent: a, service: s, logger: logger, timeout: 90 * time.Second}
+}
+
+// WithAIQueue пускает к ИИ не больше slots сообщений сразу, ещё waiting ждут своей очереди, а остальным бот
+// сразу отвечает, что ИИ занят. Без очереди каждое сообщение держит обработчик Telegram, пока ИИ не ответит,
+// и при наплыве сообщений кнопки ждут вместе с ними.
+func (h *Handler) WithAIQueue(slots, waiting int) *Handler {
+	h.queue = newAIQueue(slots, waiting)
+	return h
 }
 
 func (h *Handler) WithPanel(auth *auth.Service, panelURL string) *Handler {
@@ -121,8 +130,36 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
 		return
 	}
+	h.askAgent(ctx, b, m)
+}
+
+// askAgent ждёт места в очереди к ИИ, отдаёт ему сообщение и отправляет ответ.
+func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message) {
+	release := func() {}
+	if h.queue != nil {
+		waitCtx, cancel := context.WithTimeout(ctx, h.timeout)
+		var queuedAt time.Time
+		enterRelease, err := h.queue.enter(waitCtx, m.From.ID, func() {
+			queuedAt = time.Now()
+			h.logger.Info("сообщение ждёт очереди к ИИ", "user_id", m.From.ID)
+			h.send(ctx, b, m.Chat.ID, textAIQueued)
+		})
+		cancel()
+		if err != nil {
+			h.logger.Warn("сообщение не попало к ИИ из-за очереди", "user_id", m.From.ID, "error", err)
+			h.send(ctx, b, m.Chat.ID, aiQueueText(err))
+			return
+		}
+		if !queuedAt.IsZero() {
+			h.logger.Info("сообщение дождалось очереди к ИИ", "user_id", m.From.ID, "ms", time.Since(queuedAt).Milliseconds())
+		}
+		release = enterRelease
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
 	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})
 	answer, createdDebts, err := h.agent.HandleWithEffects(requestCtx, m.From.ID, m.Text)
+	release()
 	if err != nil {
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
 		if errors.Is(err, llm.ErrDailyLimit) {

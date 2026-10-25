@@ -57,10 +57,12 @@ func main() {
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
 	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger)
-	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits)
-	// Без WithWorkers библиотека разбирает обновления по одному: кнопка ждала, пока ответит ИИ или обновятся
-	// котировки у любого пользователя. Сообщения одного человека к ИИ по-прежнему идут по очереди в агенте.
-	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithWorkers(8))
+	// Обработчиков Telegram с запасом, а к ИИ одновременно идут только LLM_CONCURRENCY сообщений и не больше
+	// половины обработчиков ждут очереди: остальные всегда свободны, и кнопки с меню не ждут, пока ответит ИИ.
+	const workers = 64
+	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
+		WithAIQueue(cfg.LLMConcurrency, workers/2)
+	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithWorkers(workers))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)

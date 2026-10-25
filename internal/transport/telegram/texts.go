@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -55,6 +56,10 @@ const (
 	textUnavailable        = "Сервис сейчас недоступен, попробуйте позже"
 	textDailyLimit         = "На сегодня исчерпан суточный лимит бесплатных запросов к ИИ. Он обновится в 00:00 UTC, данные не потеряны."
 	textOverloaded         = "Все модели ИИ сейчас перегружены. Попробуйте %s."
+	textAIQueued           = "⏳ Сейчас много запросов к ИИ, ваше сообщение в очереди. Отвечу, как только дойдёт очередь."
+	textAIQueueFull        = "Сейчас слишком много запросов к ИИ. Сообщение не записано — отправьте его ещё раз через минуту."
+	textAIUserBusy         = "⏳ Ещё разбираю ваши предыдущие сообщения. Это не записано — отправьте его после ответа."
+	textAIQueueTimeout     = "Очередь к ИИ не дошла до вашего сообщения, оно не записано. Отправьте его ещё раз через минуту."
 	textRetrySoon          = "через минуту"
 	textRetryIn            = "через %s"
 	textMenuFailed         = "Не удалось получить данные, попробуйте позже."
@@ -278,6 +283,19 @@ var (
 	textMinuteForms = [3]string{"минуту", "минуты", "минут"}
 	textHourForms   = [3]string{"час", "часа", "часов"}
 )
+
+func aiQueueText(err error) string {
+	switch {
+	case errors.Is(err, errAIQueueFull):
+		return textAIQueueFull
+	case errors.Is(err, errAIUserBusy):
+		return textAIUserBusy
+	case errors.Is(err, context.DeadlineExceeded):
+		return textAIQueueTimeout
+	default:
+		return textUnavailable
+	}
+}
 
 func retryText(err error) string {
 	var limited *llm.RateLimitError

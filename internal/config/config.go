@@ -20,6 +20,7 @@ type Config struct {
 	LLMFallbackAPIKey   string
 	LLMFallbackModels   string
 	LLMTimeout          time.Duration
+	LLMConcurrency      int
 	Temperature         float64
 	DatabaseURL         string
 	HTTPAddr            string
@@ -38,6 +39,10 @@ func Load() (Config, error) {
 	timeout, err := time.ParseDuration(value("LLM_TIMEOUT", "30s"))
 	if err != nil || timeout <= 0 {
 		return Config{}, fmt.Errorf("LLM_TIMEOUT должен быть положительной длительностью")
+	}
+	concurrency, err := strconv.Atoi(value("LLM_CONCURRENCY", "6"))
+	if err != nil || concurrency < 1 || concurrency > maxLLMConcurrency {
+		return Config{}, fmt.Errorf("LLM_CONCURRENCY должен быть целым числом от 1 до %d", maxLLMConcurrency)
 	}
 	temperature, err := strconv.ParseFloat(value("LLM_TEMPERATURE", "0"), 64)
 	if err != nil {
@@ -75,11 +80,15 @@ func Load() (Config, error) {
 		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
 		LLMFallbackBaseURL: strings.TrimRight(os.Getenv("LLM_FALLBACK_BASE_URL"), "/"), LLMFallbackAPIKey: os.Getenv("LLM_FALLBACK_API_KEY"),
 		LLMFallbackModels: os.Getenv("LLM_FALLBACK_MODELS"),
-		LLMTimeout:        timeout, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
+		LLMTimeout:        timeout, LLMConcurrency: concurrency, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
 		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, PriceTTL: priceTTL,
 	}, nil
 }
+
+// maxLLMConcurrency — потолок LLM_CONCURRENCY: бот держит 64 обработчика Telegram, и большая часть из них должна
+// оставаться свободной для кнопок и меню, пока остальные ждут ИИ.
+const maxLLMConcurrency = 16
 
 // minAdminToken — как httpapi.MinAdminToken: короче токен можно подобрать.
 const minAdminToken = 32

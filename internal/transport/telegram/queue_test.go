@@ -1,0 +1,158 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
+)
+
+func TestAIQueueLimitsSlotsAndWaiting(t *testing.T) {
+	ctx := context.Background()
+	q := newAIQueue(1, 1)
+	release, err := q.enter(ctx, 1, func() { t.Error("the first message must not wait") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued := make(chan struct{})
+	done := make(chan error)
+	go func() {
+		release, err := q.enter(ctx, 2, func() { close(queued) })
+		if err == nil {
+			release()
+		}
+		done <- err
+	}()
+	<-queued
+	if _, err := q.enter(ctx, 3, nil); !errors.Is(err, errAIQueueFull) {
+		t.Fatalf("err = %v; want a full queue", err)
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatalf("waiting message: %v", err)
+	}
+	assertQueueEmpty(t, q)
+
+	release, err = q.enter(ctx, 1, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if _, err := q.enter(waitCtx, 2, func() {}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v; want the wait to time out", err)
+	}
+	release()
+	assertQueueEmpty(t, q)
+}
+
+func TestAIQueueKeepsOneUserFromTakingSharedSlots(t *testing.T) {
+	ctx := context.Background()
+	q := newAIQueue(2, 10)
+	release, err := q.enter(ctx, 1, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range aiQueuePerUser - 1 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			release, err := q.enter(ctx, 1, func() { t.Error("the next message of the same user must wait only for its turn") })
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			release()
+		}()
+	}
+	waitUntil(t, func() bool {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return q.users[1].pending == aiQueuePerUser
+	})
+	if _, err := q.enter(ctx, 1, nil); !errors.Is(err, errAIUserBusy) {
+		t.Fatalf("err = %v; want the user to be busy", err)
+	}
+	other, err := q.enter(ctx, 2, func() { t.Error("another user must get the free slot at once") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	other()
+	release()
+	wg.Wait()
+	assertQueueEmpty(t, q)
+}
+
+type blockingLLM struct {
+	started chan struct{}
+	finish  chan struct{}
+}
+
+func (c *blockingLLM) Chat(ctx context.Context, _ []llm.Message, _ []llm.Tool) (llm.Message, error) {
+	c.started <- struct{}{}
+	select {
+	case <-c.finish:
+	case <-ctx.Done():
+		return llm.Message{}, ctx.Err()
+	}
+	return llm.Message{Role: "assistant", Content: "Привет!"}, nil
+}
+
+func TestHandlerQueuesAIMessagesAndRejectsOverflow(t *testing.T) {
+	d := newDebtBot(t)
+	client := &blockingLLM{started: make(chan struct{}, 4), finish: make(chan struct{})}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC)
+	d.handler = New(runner, budget.New(d.store, time.UTC), logger).WithAIQueue(1, 1)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		d.message(1, "привет", nil)
+	}()
+	<-client.started
+	go func() {
+		defer wg.Done()
+		d.message(2, "привет", nil)
+	}()
+	waitUntil(t, func() bool { return d.fake.sentTo("2") > 0 })
+	d.fake.find(t, "sendMessage", "2", textAIQueued)
+
+	d.message(3, "привет", nil)
+	d.fake.find(t, "sendMessage", "3", textAIQueueFull)
+
+	close(client.finish)
+	wg.Wait()
+	d.fake.find(t, "sendMessage", "1", "Привет!")
+	d.fake.find(t, "sendMessage", "2", "Привет!")
+	assertQueueEmpty(t, d.handler.queue)
+}
+
+func assertQueueEmpty(t *testing.T, q *aiQueue) {
+	t.Helper()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.entered != 0 || len(q.users) != 0 || len(q.slots) != 0 {
+		t.Fatalf("queue is not empty: entered=%d users=%v slots=%d", q.entered, q.users, len(q.slots))
+	}
+}
+
+func waitUntil(t *testing.T, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition was not met in time")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
