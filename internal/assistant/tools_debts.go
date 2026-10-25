@@ -32,6 +32,8 @@ var splitBillTool = tool{
 	spec: function("split_bill", "Поделить поровну счёт, который заплатил пользователь: его доля записывается расходом, на каждого другого участника — долг, который пользователь отправит ему кнопками", objectSchema(map[string]jsonSchema{
 		"total":             {Type: "number", Description: "Вся сумма чека в валюте currency"},
 		"people":            {Type: "integer", Description: "Сколько человек делят счёт вместе с пользователем: «на троих» — 3, «пополам» — 2"},
+		"shared":            {Type: "number", Description: "Только если поровну делится не весь чек: часть, которую делят все people («ещё 8 лари на троих» — 8)"},
+		"extra":             {Type: "array", Items: &jsonSchema{Type: "number"}, Description: "Только если у остальных участников есть свои суммы сверх равной доли («Володя и Самвел должны по 9» — [9, 9]): по числу на каждого, без пользователя"},
 		"currency":          {Type: "string", Description: "Код валюты: RUB по умолчанию, GEL для лари, USD, EUR…; сам не конвертируй"},
 		"category":          {Type: "string", Enum: expenseCategories, Description: "Категория доли пользователя"},
 		"comment":           {Type: "string", Description: "За что счёт: «такси»"},
@@ -138,27 +140,29 @@ func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
 }
 
 type splitBillArgs struct {
-	ConfirmDuplicate bool            `json:"confirm_duplicate"`
-	Total            json.RawMessage `json:"total"`
-	People           int             `json:"people"`
-	Currency         string          `json:"currency"`
-	Category         domain.Category `json:"category"`
-	Comment          string          `json:"comment"`
-	SpentAt          *string         `json:"spent_at"`
-	Account          string          `json:"account"`
+	ConfirmDuplicate bool              `json:"confirm_duplicate"`
+	Total            json.RawMessage   `json:"total"`
+	People           int               `json:"people"`
+	Shared           json.RawMessage   `json:"shared"`
+	Extra            []json.RawMessage `json:"extra"`
+	Currency         string            `json:"currency"`
+	Category         domain.Category   `json:"category"`
+	Comment          string            `json:"comment"`
+	SpentAt          *string           `json:"spent_at"`
+	Account          string            `json:"account"`
 }
 
 type splitBillResult struct {
 	Expense  domain.Expense `json:"expense"`
 	People   int            `json:"people"`
-	Share    domain.Money   `json:"share"`
+	Shares   []domain.Money `json:"shares"`
 	OwnShare domain.Money   `json:"own_share"`
 	Currency string         `json:"currency"`
 	Debts    []domain.Debt  `json:"debts"`
 	Next     string         `json:"next"`
 }
 
-const splitNext = "Расход в expense записан в рублях по курсу, own_share — доля пользователя в валюте счёта. Скажи коротко: его доля записана расходом, остальные должны по share; долги нужно отправить каждому по очереди кнопками внизу «🕒 Недавние» или «👤 Из контактов», и они появятся после подтверждения. Ничего не пересчитывай сам."
+const splitNext = "Расход в expense записан в рублях по курсу, own_share — доля пользователя в валюте счёта. Скажи коротко: его доля записана расходом, остальные должны суммы из shares (по одной на человека); долги нужно отправить каждому по очереди кнопками внизу «🕒 Недавние» или «👤 Из контактов», и они появятся после подтверждения. Ничего не пересчитывай сам."
 
 // splitBill записывает долю пользователя расходом и долги остальных участников. Если что-то не записалось,
 // уже созданные записи удаляются: счёт делится целиком или не делится совсем.
@@ -174,7 +178,21 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	share, own, err := domain.SplitShares(total, in.People)
+	var shared domain.Money
+	if len(in.Shared) > 0 && string(in.Shared) != "null" {
+		if shared, err = domain.ParseMoneyOrZeroJSON(in.Shared); err != nil {
+			return toolError(err)
+		}
+	}
+	extra := make([]domain.Money, 0, len(in.Extra))
+	for _, raw := range in.Extra {
+		value, err := domain.ParseMoneyOrZeroJSON(raw)
+		if err != nil {
+			return toolError(err)
+		}
+		extra = append(extra, value)
+	}
+	shares, own, err := domain.SplitBill(total, shared, in.People, extra)
 	if err != nil {
 		return toolError(err)
 	}
@@ -193,12 +211,12 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return writeError(err)
 	}
-	result := splitBillResult{Expense: e, People: in.People, Share: share, OwnShare: own, Currency: in.Currency}
+	result := splitBillResult{Expense: e, People: in.People, Shares: shares, OwnShare: own, Currency: in.Currency}
 	separate := false
 	// Доли называются «Участник N», пока их не отправят: после отправки долг называется по тому, кто его
 	// получил, поэтому порядок выбора людей не важен и имена не перепутаются.
 	for i := 1; i < in.People; i++ {
-		d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(i), Amount: share, Currency: in.Currency, LentAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: &separate, AccountID: account})
+		d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(i), Amount: shares[i-1], Currency: in.Currency, LentAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: &separate, AccountID: account})
 		if err != nil {
 			a.undoSplit(ctx, userID, e.ID, result.Debts)
 			return writeError(err)

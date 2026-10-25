@@ -267,7 +267,7 @@ func TestSplitBillRecordsOwnShareAndDebts(t *testing.T) {
 	a := New(&scriptedLLM{}, expenses, time.UTC).WithDebts(debts)
 	ctx := context.Background()
 	result := a.splitBill(ctx, 7, `{"total":281,"people":3,"category":"транспорт","comment":"такси"}`)
-	if strings.Contains(result, `"error"`) || !strings.Contains(result, `"share":93.67`) || !strings.Contains(result, `"own_share":93.66`) {
+	if strings.Contains(result, `"error"`) || !strings.Contains(result, `"shares":[93.67,93.67]`) || !strings.Contains(result, `"own_share":93.66`) {
 		t.Fatalf("result = %s", result)
 	}
 	calls := []llm.ToolCall{{Function: llm.Function{Name: "split_bill"}}}
@@ -413,5 +413,22 @@ func TestRepayDebtAcrossAllDebtsOfPerson(t *testing.T) {
 	calls := []llm.ToolCall{{Function: llm.Function{Name: "repay_debt"}}}
 	if done := completedWrites(calls, []llm.Message{{Content: result}}); len(done) != 1 || !strings.Contains(done[0], "записан возврат долга") {
 		t.Fatalf("done = %v", done)
+	}
+}
+
+func TestSplitBillWithPersonalAmounts(t *testing.T) {
+	store := memory.New()
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithDebts(debt.New(store, time.UTC))
+	ctx := context.Background()
+	result := a.splitBill(ctx, 7, `{"total":52,"people":3,"shared":8,"extra":[9,9],"category":"кафе и рестораны","comment":"ресторан"}`)
+	if strings.Contains(result, `"error"`) || !strings.Contains(result, `"shares":[11.67,11.67]`) || !strings.Contains(result, `"own_share":28.66`) {
+		t.Fatalf("result = %s", result)
+	}
+	userID := int64(7)
+	if spent, _ := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID}); spent.TotalCount != 1 || spent.Items[0].Amount != 2866 {
+		t.Fatalf("expenses = %+v", spent.Items)
+	}
+	if all, _ := store.ListDebts(ctx, domain.DebtFilter{UserID: 7, IncludeClosed: true}); len(all) != 2 || all[0].Amount != 1167 || all[1].Amount != 1167 {
+		t.Fatalf("debts = %+v", all)
 	}
 }

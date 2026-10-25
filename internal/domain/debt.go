@@ -431,6 +431,45 @@ func IsSplitPlaceholder(name string) bool {
 	return strings.HasPrefix(name, splitPlaceholderPrefix) && err == nil && n > 0
 }
 
+// SplitBill делит чек total: shared делится поровну на people человек, а extra — личные суммы остальных
+// участников сверх равной доли («по 9 лари за свои блюда»), по одной на человека. Без shared поровну делится
+// всё, кроме extra. Возвращает, сколько должен каждый из остальных, и долю плательщика: остаток чека.
+func SplitBill(total, shared Money, people int, extra []Money) ([]Money, Money, error) {
+	if len(extra) > 0 && len(extra) != people-1 {
+		return nil, 0, fmt.Errorf("%w: личных сумм %d, а участников кроме вас %d — передайте по одной на каждого", ErrValidation, len(extra), people-1)
+	}
+	var personal Money
+	for _, e := range extra {
+		if e < 0 {
+			return nil, 0, fmt.Errorf("%w: личная сумма участника не может быть отрицательной", ErrValidation)
+		}
+		personal += e
+	}
+	if shared == 0 {
+		shared = total - personal
+	}
+	if !total.Valid() || shared < 0 || personal+shared > total {
+		return nil, 0, fmt.Errorf("%w: личные суммы и общая часть вместе больше чека", ErrValidation)
+	}
+	share, _, err := SplitShares(shared, people)
+	if err != nil {
+		return nil, 0, err
+	}
+	others := make([]Money, people-1)
+	own := total
+	for i := range others {
+		others[i] = share
+		if len(extra) > 0 {
+			others[i] += extra[i]
+		}
+		own -= others[i]
+	}
+	if !own.Valid() {
+		return nil, 0, fmt.Errorf("%w: на вашу долю ничего не остаётся — запишите это обычными долгами", ErrValidation)
+	}
+	return others, own, nil
+}
+
 // SplitShares делит счёт поровну на people человек: доля каждого округляется до копеек (тетри), а разница
 // от округления остаётся у плательщика, чтобы доли в сумме точно совпали с чеком.
 func SplitShares(total Money, people int) (share, own Money, err error) {
