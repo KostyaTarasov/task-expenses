@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/jackc/pgx/v5"
@@ -189,7 +188,7 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 		if err := tx.QueryRow(ctx, `SELECT comment FROM debts WHERE id=$1`, request.TargetDebtID).Scan(&current); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return domain.DebtSettlementRequest{}, settlementError(err)
 		}
-		mergedComment := domain.MergeComment(current, request.Comment)
+		mergedComment := domain.AppendComment(current, domain.IncreaseNote(request.AdditionalAmount, request.Currency, request.Comment))
 		err := tx.QueryRow(ctx, `UPDATE debts SET amount=amount+$2,comment=$7,updated_at=now()
 			WHERE id=$1 AND status='confirmed' AND amount=$3 AND currency=$4
 			AND ((creditor_id=$5 AND debtor_id=$6) OR (creditor_id=$6 AND debtor_id=$5))
@@ -239,7 +238,7 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO debt_payments (debt_id,created_by,amount,confirmed,paid_at,comment,settlement_id)
 			VALUES ($1,$2,$3,true,$4,$5,$6)`, item.DebtID, userID, item.OffsetAmount, request.RateDate.Time,
-			fmt.Sprintf("Взаимозачёт #%d", id), id); err != nil {
+			"Объединение долгов", id); err != nil {
 			return domain.DebtSettlementRequest{}, settlementError(err)
 		}
 	}
@@ -263,11 +262,15 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 		} else if request.NetRUB < 0 {
 			creditor, debtor, amount = debtor, creditor, -amount
 		}
+		comment, err := residualComment(ctx, tx, request, items, creditor)
+		if err != nil {
+			return domain.DebtSettlementRequest{}, settlementError(err)
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO debts
 			(created_by,creditor_id,debtor_id,counterparty,partner_label,settlement_id,currency,amount,lent_at,comment,status)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'confirmed')`,
 			request.CreatorID, creditor, debtor, request.CounterpartyName, request.CreatorName, id, currency, amount, request.RateDate.Time,
-			domain.SettlementResidualComment); err != nil {
+			comment); err != nil {
 			return domain.DebtSettlementRequest{}, settlementError(err)
 		}
 	}
@@ -391,4 +394,48 @@ func settlementKind(kind string) string {
 		return "net"
 	}
 	return kind
+}
+
+// residualComment — пометка итогового долга с составом объединённых долгов; creditor — кому должны по итогу.
+func residualComment(ctx context.Context, tx pgx.Tx, request domain.DebtSettlementRequest, items []domain.DebtSettlementItem, creditor int64) (string, error) {
+	ids := make([]int64, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.DebtID)
+	}
+	rows, err := tx.Query(ctx, `SELECT id, creditor_id, currency, comment FROM debts WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return "", err
+	}
+	type source struct {
+		creditor int64
+		currency string
+		comment  string
+	}
+	debts := map[int64]source{}
+	for rows.Next() {
+		var id int64
+		var d source
+		if err := rows.Scan(&id, &d.creditor, &d.currency, &d.comment); err != nil {
+			rows.Close()
+			return "", err
+		}
+		debts[id] = d
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	parts := make([]domain.SettlementPart, 0, len(items)+1)
+	for _, item := range items {
+		d := debts[item.DebtID]
+		parts = append(parts, domain.SettlementPart{Amount: item.RemainingSnapshot, Currency: d.currency, Comment: d.comment, Plus: d.creditor == creditor})
+	}
+	if request.Kind == "balance" && request.AdditionalAmount > 0 {
+		newCreditor := request.CreatorID
+		if request.AdditionalDirection == domain.IOwe {
+			newCreditor = request.CounterpartyID
+		}
+		parts = append(parts, domain.SettlementPart{Amount: request.AdditionalAmount, Currency: request.Currency, Comment: "новый долг", Plus: newCreditor == creditor})
+	}
+	return domain.SettlementComment(parts), nil
 }

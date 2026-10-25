@@ -2,7 +2,6 @@ package memory
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"time"
 
@@ -432,7 +431,7 @@ func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, 
 			return domain.DebtSettlementRequest{}, domain.ErrSettlementStale
 		}
 		d.Amount += request.AdditionalAmount
-		d.Comment = domain.MergeComment(d.Comment, request.Comment)
+		d.Comment = domain.AppendComment(d.Comment, domain.IncreaseNote(request.AdditionalAmount, request.Currency, request.Comment))
 		d.UpdatedAt = time.Now()
 		r.debts[d.ID] = d
 		request.Status = "accepted"
@@ -473,7 +472,7 @@ func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, 
 		r.nextPaymentID++
 		r.payments[r.nextPaymentID] = domain.DebtPayment{
 			ID: r.nextPaymentID, DebtID: item.DebtID, CreatedBy: userID, Amount: item.OffsetAmount,
-			Confirmed: true, PaidAt: domain.Date{Time: request.RateDate.Time}, Comment: fmt.Sprintf("Взаимозачёт #%d", id),
+			Confirmed: true, PaidAt: domain.Date{Time: request.RateDate.Time}, Comment: "Объединение долгов",
 			CreatedAt: time.Now(), SettlementID: &request.ID,
 		}
 	}
@@ -505,7 +504,7 @@ func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, 
 			Counterparty: request.CounterpartyName, PartnerLabel: request.CreatorName,
 			SettlementID: &request.ID,
 			Currency:     currency, Amount: amount, LentAt: request.RateDate,
-			Comment:   domain.SettlementResidualComment,
+			Comment:   r.residualComment(request, creditor),
 			CreatedAt: time.Now(), UpdatedAt: time.Now(),
 		}
 		r.debts[d.ID] = d
@@ -684,4 +683,20 @@ func (r *Repository) ListDebtPartners(_ context.Context, userID int64) ([]domain
 		partners = append(partners, *partner)
 	}
 	return partners, nil
+}
+
+func (r *Repository) residualComment(request domain.DebtSettlementRequest, creditor int64) string {
+	parts := make([]domain.SettlementPart, 0, len(request.Items)+1)
+	for _, item := range request.Items {
+		d := r.debts[item.DebtID]
+		parts = append(parts, domain.SettlementPart{Amount: item.RemainingSnapshot, Currency: d.Currency, Comment: d.Comment, Plus: d.CreditorID != nil && *d.CreditorID == creditor})
+	}
+	if request.Kind == "balance" && request.AdditionalAmount > 0 {
+		newCreditor := request.CreatorID
+		if request.AdditionalDirection == domain.IOwe {
+			newCreditor = request.CounterpartyID
+		}
+		parts = append(parts, domain.SettlementPart{Amount: request.AdditionalAmount, Currency: request.Currency, Comment: "новый долг", Plus: newCreditor == creditor})
+	}
+	return domain.SettlementComment(parts)
 }

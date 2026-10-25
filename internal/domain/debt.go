@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -398,25 +399,96 @@ type RepayAllResult struct {
 	Debts                []Debt        `json:"debts"`
 }
 
-// MergeComment дописывает комментарий добавления к комментарию долга: «за чизкейк; за такси».
-// Пустой комментарий и тот, что уже входит в старый, ничего не меняют; результат не длиннее MaxDebtComment символов.
-func MergeComment(current, added string) string {
-	current, added = strings.TrimSpace(current), strings.TrimSpace(added)
-	if added == "" || strings.Contains(strings.ToLower(current), strings.ToLower(added)) {
+// AppendComment дописывает к комментарию долга заметку о добавке: «за чизкейк; + 9 ₾ за такси». Каждая
+// добавка — отдельные деньги, поэтому одинаковые заметки не склеиваются; результат не длиннее MaxDebtComment.
+func AppendComment(current, note string) string {
+	current, note = strings.TrimSpace(current), strings.TrimSpace(note)
+	if note == "" {
 		return current
 	}
 	if current == "" {
-		return added
+		return note
 	}
-	merged := []rune(current + "; " + added)
+	merged := []rune(current + "; " + note)
 	if len(merged) > MaxDebtComment {
 		return current
 	}
 	return string(merged)
 }
 
-// SettlementResidualComment — комментарий долга, оставшегося после взаимозачёта.
+// SettlementResidualComment — начало пометки долга, оставшегося после объединения встречных долгов.
 const SettlementResidualComment = "🧮 объединено из нескольких долгов"
+
+var moneySigns = map[string]string{"RUB": "₽", "USD": "$", "EUR": "€", "GEL": "₾"}
+
+// MoneyText — сумма для людей: «22,31 ₾», «9 ₾», «1 500 ₽».
+func MoneyText(m Money, currency string) string {
+	value := int64(m)
+	minus := ""
+	if value < 0 {
+		minus, value = "−", -value
+	}
+	digits := strconv.FormatInt(value/100, 10)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + " " + digits[i:]
+	}
+	if value%100 != 0 {
+		digits += fmt.Sprintf(",%02d", value%100)
+	}
+	sign := moneySigns[currency]
+	if sign == "" {
+		sign = currency
+	}
+	return minus + digits + " " + sign
+}
+
+// SettlementPart — часть объединяемых долгов. Plus — долг в ту же сторону, что итог, иначе он вычитается.
+type SettlementPart struct {
+	Amount   Money
+	Currency string
+	Comment  string
+	Plus     bool
+}
+
+// SettlementComment — пометка объединённого долга с его составом:
+// «🧮 объединено: 22,31 ₾ + 16,25 ₾ за чизкейк − 5,33 ₾ за такси до квиза». Длинный состав обрезается.
+func SettlementComment(parts []SettlementPart) string {
+	sort.SliceStable(parts, func(i, j int) bool { return parts[i].Plus && !parts[j].Plus })
+	text := "🧮 объединено:"
+	for i, part := range parts {
+		item := MoneyText(part.Amount, part.Currency)
+		if comment := strings.TrimSpace(part.Comment); strings.HasPrefix(comment, "🧮") {
+			item += " (объединённый)"
+		} else if comment != "" {
+			item += " " + comment
+		}
+		switch {
+		case !part.Plus:
+			item = " − " + item
+		case i > 0:
+			item = " + " + item
+		default:
+			item = " " + item
+		}
+		if len([]rune(text+item)) > MaxDebtComment-20 {
+			return text + fmt.Sprintf(" … и ещё %d", len(parts)-i)
+		}
+		text += item
+	}
+	if len(parts) == 0 {
+		return SettlementResidualComment
+	}
+	return text
+}
+
+// IncreaseNote — что дописать к комментарию долга при добавке: «+ 9 ₾ долг за ресторан».
+func IncreaseNote(amount Money, currency, comment string) string {
+	note := "+ " + MoneyText(amount, currency)
+	if comment = strings.TrimSpace(comment); comment != "" {
+		note += " " + comment
+	}
+	return note
+}
 
 // MaxSplitPeople — на сколько человек самое большее делится один счёт: каждому, кроме плательщика, уходит запрос.
 const MaxSplitPeople = 10

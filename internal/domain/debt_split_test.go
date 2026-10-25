@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSplitShares(t *testing.T) {
 	for _, c := range []struct {
@@ -59,5 +62,29 @@ func TestSplitBillWithPersonalAmounts(t *testing.T) {
 		if _, _, err := SplitBill(c.total, c.shared, 3, c.extra); err == nil {
 			t.Fatalf("SplitBill(%d, %d, %v) must fail", c.total, c.shared, c.extra)
 		}
+	}
+}
+
+func TestSettlementCommentListsParts(t *testing.T) {
+	got := SettlementComment([]SettlementPart{
+		{Amount: 533, Currency: "GEL", Comment: "за такси до квиза"},
+		{Amount: 2231, Currency: "GEL", Plus: true},
+		{Amount: 1625, Currency: "GEL", Comment: "за чизкейк", Plus: true},
+	})
+	if want := "🧮 объединено: 22,31 ₾ + 16,25 ₾ за чизкейк − 5,33 ₾ за такси до квиза"; got != want {
+		t.Fatalf("got %q; want %q", got, want)
+	}
+	if got := MoneyText(150000, "RUB"); got != "1 500 ₽" {
+		t.Fatalf("MoneyText = %q", got)
+	}
+	if got := IncreaseNote(900, "GEL", "долг за ресторан"); got != "+ 9 ₾ долг за ресторан" {
+		t.Fatalf("IncreaseNote = %q", got)
+	}
+	many := make([]SettlementPart, 80)
+	for i := range many {
+		many[i] = SettlementPart{Amount: 100, Currency: "GEL", Comment: "очень длинный комментарий к долгу", Plus: true}
+	}
+	if got := SettlementComment(many); len([]rune(got)) > MaxDebtComment || !strings.Contains(got, "… и ещё") {
+		t.Fatalf("long comment = %d runes: %q", len([]rune(got)), got)
 	}
 }

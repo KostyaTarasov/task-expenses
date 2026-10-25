@@ -926,14 +926,14 @@ func TestIncreaseAppendsItsCommentToDebt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Comment != "за чизкейк; за такси" || got.Amount != owed.Amount+400 {
+	if got.Comment != "за чизкейк; + 1 ₽ за такси; + 1 ₽ За такси; + 1 ₽; + 1 ₽ чизкейк" || got.Amount != owed.Amount+400 {
 		t.Fatalf("debt = %q, %d", got.Comment, got.Amount)
 	}
 }
 
-func TestMergeCommentRespectsLimit(t *testing.T) {
+func TestAppendCommentRespectsLimit(t *testing.T) {
 	long := strings.Repeat("а", domain.MaxDebtComment-3)
-	if got := domain.MergeComment(long, "за такси"); got != long {
+	if got := domain.AppendComment(long, "за такси"); got != long {
 		t.Fatalf("comment grew past the limit: %d", len([]rune(got)))
 	}
 }
@@ -981,5 +981,26 @@ func TestSettlementProposalListsDebtsForRecipient(t *testing.T) {
 		if d.Direction != want {
 			t.Fatalf("debt %d direction = %s; want %s", d.ID, d.Direction, want)
 		}
+	}
+}
+
+func TestMergedDebtCommentListsWhatWasMerged(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo, time.UTC)
+	owed, _ := createSettlementDebts(t, ctx, s, repo)
+	request, err := s.RequestSettlement(ctx, owed.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RespondSettlement(ctx, request.ID, 2, true); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil || len(list.Items) != 1 {
+		t.Fatalf("list = %+v, err = %v", list.Items, err)
+	}
+	if want := "🧮 объединено: 100 ₽ − 50 ₽"; list.Items[0].Comment != want {
+		t.Fatalf("comment = %q; want %q", list.Items[0].Comment, want)
 	}
 }
