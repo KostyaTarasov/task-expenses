@@ -505,7 +505,7 @@ func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, 
 			Counterparty: request.CounterpartyName, PartnerLabel: request.CreatorName,
 			SettlementID: &request.ID,
 			Currency:     currency, Amount: amount, LentAt: request.RateDate,
-			Comment:   fmt.Sprintf("Остаток взаимозачёта #%d; переводите одним платежом", id),
+			Comment:   domain.SettlementResidualComment,
 			CreatedAt: time.Now(), UpdatedAt: time.Now(),
 		}
 		r.debts[d.ID] = d

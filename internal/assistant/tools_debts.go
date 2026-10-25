@@ -34,7 +34,6 @@ var splitBillTool = tool{
 		"people":            {Type: "integer", Description: "Сколько человек делят счёт вместе с пользователем: «на троих» — 3, «пополам» — 2"},
 		"currency":          {Type: "string", Description: "Код валюты: RUB по умолчанию, GEL для лари, USD, EUR…; сам не конвертируй"},
 		"category":          {Type: "string", Enum: expenseCategories, Description: "Категория доли пользователя"},
-		"names":             {Type: "array", Items: &jsonSchema{Type: "string"}, Description: "Имена остальных участников в именительном падеже, без пользователя; только если он их назвал, иначе не передавай — выберет людей кнопками"},
 		"comment":           {Type: "string", Description: "За что счёт: «такси»"},
 		"spent_at":          {Type: "string", Description: "YYYY-MM-DD"},
 		"account":           accountParameter,
@@ -143,7 +142,6 @@ type splitBillArgs struct {
 	People           int             `json:"people"`
 	Currency         string          `json:"currency"`
 	Category         domain.Category `json:"category"`
-	Names            []string        `json:"names"`
 	Comment          string          `json:"comment"`
 	SpentAt          *string         `json:"spent_at"`
 	Account          string          `json:"account"`
@@ -179,15 +177,6 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	names := make([]string, 0, len(in.Names))
-	for _, name := range in.Names {
-		if name = strings.TrimSpace(name); name != "" {
-			names = append(names, name)
-		}
-	}
-	if len(names) > 0 && len(names) != in.People-1 {
-		return toolError(fmt.Errorf("%w: имён %d, а участников кроме пользователя %d — передай всех или никого", domain.ErrValidation, len(names), in.People-1))
-	}
 	date, err := parseToolDate(in.SpentAt, a.expenses)
 	if err != nil {
 		return toolError(err)
@@ -205,12 +194,10 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	}
 	result := splitBillResult{Expense: e, People: in.People, Share: share, OwnShare: own, Currency: in.Currency}
 	separate := false
+	// Доли называются «Участник N», пока их не отправят: после отправки долг называется по тому, кто его
+	// получил, поэтому порядок выбора людей не важен и имена не перепутаются.
 	for i := 1; i < in.People; i++ {
-		name := domain.SplitPlaceholder(i)
-		if len(names) > 0 {
-			name = names[i-1]
-		}
-		d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: name, Amount: share, Currency: in.Currency, LentAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: &separate, AccountID: account})
+		d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(i), Amount: share, Currency: in.Currency, LentAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: &separate, AccountID: account})
 		if err != nil {
 			a.undoSplit(ctx, userID, e.ID, result.Debts)
 			return writeError(err)

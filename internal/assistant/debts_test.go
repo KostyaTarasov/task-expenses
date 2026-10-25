@@ -293,8 +293,15 @@ func TestSplitBillRollsBackWhenAShareFails(t *testing.T) {
 	debts := debt.New(store, time.UTC)
 	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithDebts(debts)
 	ctx := context.Background()
-	tooLong := strings.Repeat("я", 80)
-	result := a.splitBill(ctx, 7, `{"total":300,"people":3,"category":"транспорт","names":["Вася","`+tooLong+`"]}`)
+	// Такая же доля «Участник 2», уже отправленная минуту назад, — дубль: второй долг не запишется.
+	earlier, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(2), Amount: 10000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := debts.CreateInvite(ctx, earlier.ID, 7); err != nil {
+		t.Fatal(err)
+	}
+	result := a.splitBill(ctx, 7, `{"total":300,"people":3,"category":"транспорт"}`)
 	if !strings.Contains(result, `"error"`) {
 		t.Fatalf("result = %s", result)
 	}
@@ -303,11 +310,10 @@ func TestSplitBillRollsBackWhenAShareFails(t *testing.T) {
 	if err != nil || spent.TotalCount != 0 {
 		t.Fatalf("expense left after failed split: %+v, err = %v", spent.Items, err)
 	}
-	if left, err := store.ListDebts(ctx, domain.DebtFilter{UserID: 7, IncludeClosed: true}); err != nil || len(left) != 0 {
+	if left, err := store.ListDebts(ctx, domain.DebtFilter{UserID: 7, IncludeClosed: true}); err != nil || len(left) != 1 || left[0].ID != earlier.ID {
 		t.Fatalf("debts left after failed split: %+v, err = %v", left, err)
 	}
 	for _, raw := range []string{
-		`{"total":300,"people":3,"category":"транспорт","names":["Вася"]}`,
 		`{"total":300,"people":1,"category":"транспорт"}`,
 		`{"total":300,"people":11,"category":"транспорт"}`,
 	} {

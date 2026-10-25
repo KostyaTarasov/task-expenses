@@ -389,6 +389,9 @@ func MergeComment(current, added string) string {
 	return string(merged)
 }
 
+// SettlementResidualComment — комментарий долга, оставшегося после взаимозачёта.
+const SettlementResidualComment = "Остаток взаимозачёта; переводите одним платежом"
+
 // MaxSplitPeople — на сколько человек самое большее делится один счёт: каждому, кроме плательщика, уходит запрос.
 const MaxSplitPeople = 10
 

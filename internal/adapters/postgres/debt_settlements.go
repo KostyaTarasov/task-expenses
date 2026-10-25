@@ -267,7 +267,7 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 			(created_by,creditor_id,debtor_id,counterparty,partner_label,settlement_id,currency,amount,lent_at,comment,status)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'confirmed')`,
 			request.CreatorID, creditor, debtor, request.CounterpartyName, request.CreatorName, id, currency, amount, request.RateDate.Time,
-			fmt.Sprintf("Остаток взаимозачёта #%d; переводите одним платежом", id)); err != nil {
+			domain.SettlementResidualComment); err != nil {
 			return domain.DebtSettlementRequest{}, settlementError(err)
 		}
 	}
