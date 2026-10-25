@@ -13,7 +13,8 @@ services:
     environment:
       POSTGRES_DB: expenses
       POSTGRES_USER: expenses
-      POSTGRES_PASSWORD: expenses
+      # Пароль задаётся только при первом создании базы; потом его меняют в самой базе (ALTER ROLE).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-expenses}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -26,7 +27,7 @@ services:
     image: migrate/migrate:v4.18.3
     volumes:
       - ./migrations:/migrations:ro
-    command: ["-path=/migrations", "-database=postgres://expenses:expenses@db:5432/expenses?sslmode=disable", "up"]
+    command: ["-path=/migrations", "-database=${DATABASE_URL}", "up"]
     depends_on:
       db:
         condition: service_healthy
