@@ -274,18 +274,22 @@ func (o Opening) Before(date time.Time) bool {
 }
 
 // Budget — движение денег за период. Saved = доходы − расходы: всё, что осталось от заработанного;
-// из этого InvestedIn* ушло в активы и вклады, а FreeCash осталось деньгами на руках. HasAssets и HasDeposits —
-// есть ли у пользователя крипта или акции и вклады вообще, хоть бы и купленные или открытые до периода.
+// из этого InvestedIn* ушло в активы и вклады, а FreeCash осталось деньгами на руках. InvestedInAssets —
+// сумма InvestedInCrypto и InvestedInStocks. Has* — есть ли у пользователя крипта, акции и вклады вообще,
+// хоть бы и купленные или открытые до периода.
 type Budget struct {
 	IncomeAmount       Money  `json:"income_amount"`
 	ExpenseAmount      Money  `json:"expense_amount"`
 	Saved              Money  `json:"saved"`
 	InvestedInAssets   Money  `json:"invested_in_assets"`
+	InvestedInCrypto   Money  `json:"invested_in_crypto"`
+	InvestedInStocks   Money  `json:"invested_in_stocks"`
 	InvestedInDeposits Money  `json:"invested_in_deposits"`
 	DepositReturned    Money  `json:"deposit_returned"`
 	DepositPaidOut     Money  `json:"deposit_paid_out"`
 	FreeCash           Money  `json:"free_cash"`
-	HasAssets          bool   `json:"has_assets"`
+	HasCrypto          bool   `json:"has_crypto"`
+	HasStocks          bool   `json:"has_stocks"`
 	HasDeposits        bool   `json:"has_deposits"`
 	Warning            string `json:"warning,omitempty"`
 }

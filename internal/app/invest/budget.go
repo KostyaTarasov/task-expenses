@@ -30,14 +30,21 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 	if err != nil {
 		return domain.Budget{}, err
 	}
-	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, HasAssets: len(portfolio.Positions) > 0, HasDeposits: len(deposits) > 0}
+	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, HasDeposits: len(deposits) > 0}
 	for _, position := range portfolio.Positions {
+		invested := &budget.InvestedInStocks
+		budget.HasStocks = budget.HasStocks || position.AssetType == domain.StockAsset
+		if position.AssetType == domain.CryptoAsset {
+			invested = &budget.InvestedInCrypto
+			budget.HasCrypto = true
+		}
 		for _, lot := range position.Lots {
 			if !inPeriod(lot.BoughtAt.Time) || openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt.Time) {
 				continue
 			}
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
 				budget.InvestedInAssets += *cost
+				*invested += *cost
 			} else {
 				budget.Warning = "Для части валютных покупок нет курса, они не учтены во вложениях"
 			}

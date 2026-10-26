@@ -262,7 +262,8 @@ func TestBudgetAndNetWorthForMonth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if budget.Saved != 5000000 || budget.InvestedInAssets != 1000000 || budget.FreeCash != 4000000 {
+	if budget.Saved != 5000000 || budget.InvestedInAssets != 1000000 || budget.InvestedInStocks != 1000000 || budget.InvestedInCrypto != 0 ||
+		!budget.HasStocks || budget.HasCrypto || budget.FreeCash != 4000000 {
 		t.Fatalf("budget = %+v", budget)
 	}
 	// Сентябрьская покупка в октябрьский бюджет не попала. Для капитала оставляем только октябрьскую:

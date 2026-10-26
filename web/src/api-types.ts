@@ -147,11 +147,14 @@ export type Budget = {
   expense_amount: number
   saved: number
   invested_in_assets: number
+  invested_in_crypto: number
+  invested_in_stocks: number
   invested_in_deposits: number
   deposit_returned: number
   deposit_paid_out: number
   free_cash: number
-  has_assets: boolean
+  has_crypto: boolean
+  has_stocks: boolean
   has_deposits: boolean
   warning?: string
 }
