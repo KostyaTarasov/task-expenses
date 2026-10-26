@@ -321,8 +321,14 @@ func TestOpenAIChatLogsTokenUsage(t *testing.T) {
 	defer server.Close()
 	var logs strings.Builder
 	client := NewOpenAI(server.URL, "", "a", time.Second, 0).WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
-	if _, err := client.Chat(context.Background(), nil, nil); err != nil {
-		t.Fatal(err)
+	ctx, usage := WithUsage(context.Background())
+	for range 2 {
+		if _, err := client.Chat(ctx, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if usage.Calls.Load() != 2 || usage.PromptTokens.Load() != 10400 || usage.CachedTokens.Load() != 8192 || usage.CompletionTokens.Load() != 80 {
+		t.Fatalf("usage = %d calls, %d prompt, %d cached, %d completion", usage.Calls.Load(), usage.PromptTokens.Load(), usage.CachedTokens.Load(), usage.CompletionTokens.Load())
 	}
 	for _, part := range []string{"model=a", "prompt_tokens=5200", "cached_tokens=4096", "completion_tokens=40"} {
 		if !strings.Contains(logs.String(), part) {

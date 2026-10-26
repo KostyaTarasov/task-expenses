@@ -89,8 +89,10 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 }
 
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
-	if update.CallbackQuery != nil {
-		h.handleCallback(ctx, b, update.CallbackQuery)
+	started := time.Now()
+	if q := update.CallbackQuery; q != nil {
+		h.handleCallback(ctx, b, q)
+		h.logger.Info("нажатие кнопки обработано", "user_id", q.From.ID, "data", q.Data, "ms", time.Since(started).Milliseconds())
 		return
 	}
 	if update.Message == nil || update.Message.From == nil {
@@ -130,37 +132,46 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
 		return
 	}
-	h.askAgent(ctx, b, m)
+	h.askAgent(ctx, b, m, started)
 }
 
-// askAgent ждёт места в очереди к ИИ, отдаёт ему сообщение и отправляет ответ.
-func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message) {
+// askAgent ждёт места в очереди к ИИ, отдаёт ему сообщение и отправляет ответ. В лог пишется, сколько
+// сообщение шло от Telegram до бота, ждало очереди, разбиралось ИИ и сколько заняло всё вместе.
+func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, started time.Time) {
+	var waited, thinking time.Duration
+	var failure error
+	defer func() {
+		h.logger.Info("сообщение к ИИ обработано", "user_id", m.From.ID, "ms", time.Since(started).Milliseconds(),
+			"telegram_delay_s", int64(started.Sub(time.Unix(int64(m.Date), 0)).Seconds()), "queue_ms", waited.Milliseconds(),
+			"agent_ms", thinking.Milliseconds(), "error", errText(failure))
+	}()
 	release := func() {}
 	if h.queue != nil {
 		waitCtx, cancel := context.WithTimeout(ctx, h.timeout)
-		var queuedAt time.Time
+		waitStarted := time.Now()
 		enterRelease, err := h.queue.enter(waitCtx, m.From.ID, func() {
-			queuedAt = time.Now()
 			h.logger.Info("сообщение ждёт очереди к ИИ", "user_id", m.From.ID)
 			h.send(ctx, b, m.Chat.ID, textAIQueued)
 		})
 		cancel()
+		waited = time.Since(waitStarted)
 		if err != nil {
+			failure = err
 			h.logger.Warn("сообщение не попало к ИИ из-за очереди", "user_id", m.From.ID, "error", err)
 			h.send(ctx, b, m.Chat.ID, aiQueueText(err))
 			return
-		}
-		if !queuedAt.IsZero() {
-			h.logger.Info("сообщение дождалось очереди к ИИ", "user_id", m.From.ID, "ms", time.Since(queuedAt).Milliseconds())
 		}
 		release = enterRelease
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})
+	agentStarted := time.Now()
 	answer, createdDebts, err := h.agent.HandleWithEffects(requestCtx, m.From.ID, m.Text)
+	thinking = time.Since(agentStarted)
 	release()
 	if err != nil {
+		failure = err
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
 		if errors.Is(err, llm.ErrDailyLimit) {
 			h.send(ctx, b, m.Chat.ID, textDailyLimit)

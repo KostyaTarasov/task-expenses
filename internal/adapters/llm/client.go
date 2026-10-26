@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -69,6 +70,20 @@ type ToolFunction struct {
 	Description string `json:"description"`
 	Parameters  any    `json:"parameters"`
 }
+
+// Usage копит ответы модели и токены всех запросов в одном контексте: агент заводит его на каждое сообщение.
+type Usage struct {
+	Calls, PromptTokens, CachedTokens, CompletionTokens atomic.Int64
+}
+
+type usageKey struct{}
+
+// WithUsage возвращает контекст, в котором клиент складывает расход токенов в Usage.
+func WithUsage(ctx context.Context) (context.Context, *Usage) {
+	usage := &Usage{}
+	return context.WithValue(ctx, usageKey{}, usage), usage
+}
+
 type Client interface {
 	Chat(context.Context, []Message, []Tool) (Message, error)
 }
@@ -314,6 +329,12 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 		// cached_tokens — часть промпта, которую провайдер взял из кэша: у Groq она дешевле и не входит в лимиты.
 		o.logger.Info("ответ LLM", "model", e.model, "ms", time.Since(started).Milliseconds(), "prompt_tokens", out.Usage.PromptTokens,
 			"cached_tokens", out.Usage.PromptTokensDetails.CachedTokens, "completion_tokens", out.Usage.CompletionTokens)
+		if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
+			usage.Calls.Add(1)
+			usage.PromptTokens.Add(int64(out.Usage.PromptTokens))
+			usage.CachedTokens.Add(int64(out.Usage.PromptTokensDetails.CachedTokens))
+			usage.CompletionTokens.Add(int64(out.Usage.CompletionTokens))
+		}
 		return out.Choices[0].Message, nil
 	}
 	return Message{}, last

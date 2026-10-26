@@ -3,8 +3,8 @@ package telegram
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -109,8 +109,9 @@ func (c *blockingLLM) Chat(ctx context.Context, _ []llm.Message, _ []llm.Tool) (
 func TestHandlerQueuesAIMessagesAndRejectsOverflow(t *testing.T) {
 	d := newDebtBot(t)
 	client := &blockingLLM{started: make(chan struct{}, 4), finish: make(chan struct{})}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC)
+	var logs strings.Builder
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC).WithLogger(logger)
 	d.handler = New(runner, budget.New(d.store, time.UTC), logger).WithAIQueue(1, 1)
 
 	var wg sync.WaitGroup
@@ -135,6 +136,15 @@ func TestHandlerQueuesAIMessagesAndRejectsOverflow(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", "Привет!")
 	d.fake.find(t, "sendMessage", "2", "Привет!")
 	assertQueueEmpty(t, d.handler.queue)
+	for _, part := range []string{
+		`msg="сообщение к ИИ обработано" user_id=1`, `msg="сообщение к ИИ обработано" user_id=2`,
+		`msg="агент ответил" user_id=2`, "queue_ms=", "agent_ms=", "llm_ms=", "tools_ms=",
+		`msg="сообщение к ИИ обработано" user_id=3`, `error="очередь к ИИ заполнена"`,
+	} {
+		if !strings.Contains(logs.String(), part) {
+			t.Errorf("log has no %q:\n%s", part, logs.String())
+		}
+	}
 }
 
 func assertQueueEmpty(t *testing.T, q *aiQueue) {

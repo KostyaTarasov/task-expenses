@@ -93,6 +93,14 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	lock := a.userLock(userID)
 	lock.Lock()
 	defer lock.Unlock()
+	started := time.Now()
+	var llmTime, toolsTime time.Duration
+	ctx, usage := llm.WithUsage(ctx)
+	defer func() {
+		a.logger.Info("агент ответил", "user_id", userID, "ms", time.Since(started).Milliseconds(), "llm_calls", usage.Calls.Load(),
+			"llm_ms", llmTime.Milliseconds(), "tools_ms", toolsTime.Milliseconds(), "prompt_tokens", usage.PromptTokens.Load(),
+			"cached_tokens", usage.CachedTokens.Load(), "completion_tokens", usage.CompletionTokens.Load())
+	}()
 	ctx = withUserText(ctx, text)
 	now := a.now().In(a.location)
 	a.mu.Lock()
@@ -135,7 +143,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	var createdDebts []int64
 	succeeded, failed, nudged := 0, 0, false
 	for iteration := 0; iteration < maxIterations; iteration++ {
+		chatStarted := time.Now()
 		response, err := a.client.Chat(ctx, messages, a.tools(topic))
+		llmTime += time.Since(chatStarted)
 		if err != nil {
 			if len(done) == 0 {
 				return "", nil, err
@@ -176,6 +186,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		}
 		messages = append(messages, response)
 		results := make([]llm.Message, len(response.ToolCalls))
+		toolsStarted := time.Now()
 		var wg sync.WaitGroup
 		for i, call := range response.ToolCalls {
 			wg.Add(1)
@@ -186,6 +197,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			}(i, call)
 		}
 		wg.Wait()
+		toolsTime += time.Since(toolsStarted)
 		messages = append(messages, results...)
 		createdDebts = append(createdDebts, successfulDebtIDs(response.ToolCalls, results)...)
 		done = append(done, completedWrites(response.ToolCalls, results)...)
