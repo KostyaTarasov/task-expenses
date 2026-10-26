@@ -56,7 +56,7 @@ func main() {
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
-	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger)
+	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger).WithNarrowTopics(cfg.NarrowTopics)
 	// Обработчиков Telegram с запасом, а к ИИ одновременно идут только LLM_CONCURRENCY сообщений и не больше
 	// половины обработчиков ждут очереди: остальные всегда свободны, и кнопки с меню не ждут, пока ответит ИИ.
 	const workers = 64

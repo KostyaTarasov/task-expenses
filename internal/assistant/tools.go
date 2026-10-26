@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -72,6 +73,18 @@ func accountTools() []tool {
 
 // topics — какие группы инструментов, кроме бюджета, нужны для сообщения.
 type topics struct{ investing, debts, credits, accounts bool }
+
+// names — включённые темы для лога: по ним видно, почему запрос к модели получился большим.
+func (t topics) names() string {
+	var on []string
+	for name, enabled := range map[string]bool{"investing": t.investing, "debts": t.debts, "credits": t.credits, "accounts": t.accounts} {
+		if enabled {
+			on = append(on, name)
+		}
+	}
+	sort.Strings(on)
+	return strings.Join(on, ",")
+}
 
 func (a *Agent) toolset(t topics) []tool {
 	set := budgetTools()

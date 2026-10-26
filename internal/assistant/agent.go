@@ -36,18 +36,19 @@ type history struct {
 }
 
 type Agent struct {
-	client      llm.Client
-	expenses    *budget.Service
-	investments *invest.Service
-	debts       *debt.Service
-	credits     *credit.Service
-	location    *time.Location
-	now         func() time.Time
-	mu          sync.Mutex
-	histories   map[int64]history
-	swept       time.Time
-	locks       map[int64]*sync.Mutex
-	logger      *slog.Logger
+	client       llm.Client
+	expenses     *budget.Service
+	investments  *invest.Service
+	debts        *debt.Service
+	credits      *credit.Service
+	location     *time.Location
+	now          func() time.Time
+	mu           sync.Mutex
+	histories    map[int64]history
+	swept        time.Time
+	narrowTopics bool
+	locks        map[int64]*sync.Mutex
+	logger       *slog.Logger
 }
 
 func New(client llm.Client, expenses *budget.Service, location *time.Location) *Agent {
@@ -75,6 +76,23 @@ func (a *Agent) WithCredits(credits *credit.Service) *Agent {
 	return a
 }
 
+// WithNarrowTopics включает темы по двум последним сообщениям вместо всей истории: запросы к модели короче,
+// но разговор, вернувшийся к теме после нескольких других сообщений, может остаться без её инструментов.
+// По умолчанию выключено, в лог «агент ответил» пишется, что изменилось бы.
+func (a *Agent) WithNarrowTopics(on bool) *Agent {
+	a.narrowTopics = on
+	return a
+}
+
+func (a *Agent) topicsFor(text string, history []llm.Message) topics {
+	return topics{
+		investing: a.investments != nil && aboutInvestments(text, history),
+		debts:     a.debts != nil && aboutDebts(text, history),
+		credits:   a.credits != nil && aboutCredits(text, history),
+		accounts:  aboutAccounts(text, history),
+	}
+}
+
 func (a *Agent) userLock(id int64) *sync.Mutex {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -95,9 +113,10 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	defer lock.Unlock()
 	started := time.Now()
 	var llmTime, toolsTime time.Duration
+	var topicNames string
 	ctx, usage := llm.WithUsage(ctx)
 	defer func() {
-		a.logger.Info("агент ответил", "user_id", userID, "ms", time.Since(started).Milliseconds(), "llm_calls", usage.Calls.Load(),
+		a.logger.Info("агент ответил", "user_id", userID, "topics", topicNames, "ms", time.Since(started).Milliseconds(), "llm_calls", usage.Calls.Load(),
 			"llm_ms", llmTime.Milliseconds(), "tools_ms", toolsTime.Milliseconds(), "prompt_tokens", usage.PromptTokens.Load(),
 			"cached_tokens", usage.CachedTokens.Load(), "completion_tokens", usage.CompletionTokens.Load())
 	}()
@@ -115,11 +134,13 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if direction, ok := debtDirectionStated(text, old.messages); ok {
 		ctx = withDebtDirection(ctx, direction)
 	}
-	topic := topics{
-		investing: a.investments != nil && aboutInvestments(text, old.messages),
-		debts:     a.debts != nil && aboutDebts(text, old.messages),
-		credits:   a.credits != nil && aboutCredits(text, old.messages),
-		accounts:  aboutAccounts(text, old.messages),
+	topic, narrow := a.topicsFor(text, old.messages), a.topicsFor(text, recentTurns(old.messages))
+	if a.narrowTopics {
+		topic = narrow
+	}
+	topicNames = topic.names()
+	if narrow != topic {
+		topicNames += " (по двум последним сообщениям было бы: " + narrow.names() + ")"
 	}
 	prompt, err := systemPrompt(now, a.location)
 	if err != nil {

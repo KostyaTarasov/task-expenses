@@ -837,3 +837,39 @@ func TestSaveDropsExpiredHistories(t *testing.T) {
 		}
 	}
 }
+
+func TestNarrowTopicsAreOnlyMeasuredByDefault(t *testing.T) {
+	user := func(text string) llm.Message { return llm.Message{Role: "user", Content: text} }
+	reply := llm.Message{Role: "assistant", Content: "ok"}
+	history := []llm.Message{user("кредит 5000 в месяц"), reply, user("кофе 300"), reply, user("такси 200"), reply}
+	for _, narrow := range []bool{false, true} {
+		fake, store := &toolRecordingLLM{}, memory.New()
+		a := New(fake, budget.New(store, time.UTC), time.UTC).WithCredits(credit.New(store, time.UTC)).WithNarrowTopics(narrow)
+		a.histories[1] = history0(history, a.now())
+		if _, err := a.Handle(context.Background(), 1, "обед 500"); err != nil {
+			t.Fatal(err)
+		}
+		want := len(budgetTools()) + len(creditTools())
+		if narrow {
+			want = len(budgetTools())
+		}
+		if got := len(fake.tools[0]); got != want {
+			t.Fatalf("narrow=%v: %d tools sent, want %d", narrow, got, want)
+		}
+	}
+}
+
+func history0(messages []llm.Message, now time.Time) history {
+	return history{messages: messages, touched: now}
+}
+
+func TestRecentTurnsKeepClarifyingChains(t *testing.T) {
+	user := func(text string) llm.Message { return llm.Message{Role: "user", Content: text} }
+	clarifying := []llm.Message{user("Костя должен 80"), {Role: "assistant", Content: "В какой валюте?"}, user("лари"), {Role: "assistant", Content: "Кому?"}}
+	if !aboutDebts("Вася", recentTurns(clarifying)) {
+		t.Fatal("a debt must stay enabled through a chain of clarifying questions")
+	}
+	if got := (topics{debts: true, accounts: true}).names(); got != "accounts,debts" {
+		t.Fatalf("names = %q", got)
+	}
+}

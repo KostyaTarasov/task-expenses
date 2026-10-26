@@ -21,6 +21,7 @@ type Config struct {
 	LLMFallbackModels   string
 	LLMTimeout          time.Duration
 	LLMConcurrency      int
+	NarrowTopics        bool
 	Temperature         float64
 	DatabaseURL         string
 	HTTPAddr            string
@@ -43,6 +44,10 @@ func Load() (Config, error) {
 	concurrency, err := strconv.Atoi(value("LLM_CONCURRENCY", "6"))
 	if err != nil || concurrency < 1 || concurrency > maxLLMConcurrency {
 		return Config{}, fmt.Errorf("LLM_CONCURRENCY должен быть целым числом от 1 до %d", maxLLMConcurrency)
+	}
+	narrowTopics, err := strconv.ParseBool(value("LLM_NARROW_TOPICS", "false"))
+	if err != nil {
+		return Config{}, fmt.Errorf("не удалось разобрать LLM_NARROW_TOPICS: %w", err)
 	}
 	temperature, err := strconv.ParseFloat(value("LLM_TEMPERATURE", "0"), 64)
 	if err != nil {
@@ -80,7 +85,7 @@ func Load() (Config, error) {
 		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
 		LLMFallbackBaseURL: strings.TrimRight(os.Getenv("LLM_FALLBACK_BASE_URL"), "/"), LLMFallbackAPIKey: os.Getenv("LLM_FALLBACK_API_KEY"),
 		LLMFallbackModels: os.Getenv("LLM_FALLBACK_MODELS"),
-		LLMTimeout:        timeout, LLMConcurrency: concurrency, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
+		LLMTimeout:        timeout, LLMConcurrency: concurrency, NarrowTopics: narrowTopics, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
 		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, PriceTTL: priceTTL,
 	}, nil

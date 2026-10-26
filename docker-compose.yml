@@ -76,6 +76,7 @@ services:
       LLM_FALLBACK_MODELS: ${LLM_FALLBACK_MODELS:-}
       LLM_TIMEOUT: ${LLM_TIMEOUT:-30s}
       LLM_CONCURRENCY: ${LLM_CONCURRENCY:-6}
+      LLM_NARROW_TOPICS: ${LLM_NARROW_TOPICS:-false}
       # Около 80% mem_limit: у границы Go чаще собирает мусор, а не упирается в лимит контейнера.
       GOMEMLIMIT: 100MiB
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
