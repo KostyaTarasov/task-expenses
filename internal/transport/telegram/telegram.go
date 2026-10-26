@@ -23,6 +23,7 @@ import (
 
 type Handler struct {
 	agent   *assistant.Agent
+	media   *assistant.Media
 	queue   *aiQueue
 	service *budget.Service
 	logger  *slog.Logger
@@ -114,8 +115,13 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.inviteShared(requestCtx, b, m)
 		return
 	}
-	if strings.TrimSpace(m.Text) == "" {
-		h.send(ctx, b, m.Chat.ID, textOnlyText)
+	file, hasFile := h.attachmentOf(m)
+	if strings.TrimSpace(m.Text) == "" && !hasFile {
+		h.send(ctx, b, m.Chat.ID, h.unsupportedText(m))
+		return
+	}
+	if hasFile && file.duration > maxRecording {
+		h.send(ctx, b, m.Chat.ID, textRecordingTooLong)
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
@@ -125,6 +131,10 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.send(ctx, b, m.Chat.ID, textUnavailable)
 		return
 	}
+	if hasFile {
+		h.askAgent(ctx, b, m, &file, started)
+		return
+	}
 	if h.debts != nil && h.inviteStep(requestCtx, b, m) {
 		return
 	}
@@ -132,18 +142,18 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
 		return
 	}
-	h.askAgent(ctx, b, m, started)
+	h.askAgent(ctx, b, m, nil, started)
 }
 
 // askAgent ждёт места в очереди к ИИ, отдаёт ему сообщение и отправляет ответ. В лог пишется, сколько
 // сообщение шло от Telegram до бота, ждало очереди, разбиралось ИИ и сколько заняло всё вместе.
-func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, started time.Time) {
-	var waited, thinking time.Duration
+func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) {
+	var waited, reading, thinking time.Duration
 	var failure error
 	defer func() {
 		h.logger.Info("сообщение к ИИ обработано", "user_id", m.From.ID, "ms", time.Since(started).Milliseconds(),
 			"telegram_delay_s", int64(started.Sub(time.Unix(int64(m.Date), 0)).Seconds()), "queue_ms", waited.Milliseconds(),
-			"agent_ms", thinking.Milliseconds(), "error", errText(failure))
+			"media_ms", reading.Milliseconds(), "agent_ms", thinking.Milliseconds(), "error", errText(failure))
 	}()
 	release := func() {}
 	if h.queue != nil {
@@ -166,26 +176,50 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, s
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})
+	text, quote := m.Text, ""
+	if file != nil {
+		readStarted := time.Now()
+		var err error
+		text, quote, err = h.read(requestCtx, b, m, *file)
+		reading = time.Since(readStarted)
+		if err != nil || text == "" {
+			release()
+			failure = err
+			h.logger.Warn("не удалось перевести голосовое или фото в текст", "error", err, "user_id", m.From.ID, "voice", file.voice)
+			switch {
+			case err != nil:
+				h.sendFailure(ctx, b, m.Chat.ID, err)
+			case file.voice:
+				h.send(ctx, b, m.Chat.ID, textNotHeard)
+			default:
+				h.send(ctx, b, m.Chat.ID, textPhotoUnreadable)
+			}
+			return
+		}
+	}
 	agentStarted := time.Now()
-	answer, createdDebts, err := h.agent.HandleWithEffects(requestCtx, m.From.ID, m.Text)
+	answer, createdDebts, err := h.agent.HandleWithEffects(requestCtx, m.From.ID, text)
 	thinking = time.Since(agentStarted)
 	release()
 	if err != nil {
 		failure = err
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
-		if errors.Is(err, llm.ErrDailyLimit) {
-			h.send(ctx, b, m.Chat.ID, textDailyLimit)
-			return
-		}
-		if errors.Is(err, llm.ErrRateLimited) {
-			h.send(ctx, b, m.Chat.ID, fmt.Sprintf(textOverloaded, retryText(err)))
-			return
-		}
-		h.send(ctx, b, m.Chat.ID, textUnavailable)
+		h.sendFailure(ctx, b, m.Chat.ID, err)
 		return
 	}
-	h.sendWithMenu(ctx, b, m.Chat.ID, answer)
+	h.sendWithMenu(ctx, b, m.Chat.ID, quote+answer)
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
+}
+
+func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, chatID int64, err error) {
+	switch {
+	case errors.Is(err, llm.ErrDailyLimit):
+		h.send(ctx, b, chatID, textDailyLimit)
+	case errors.Is(err, llm.ErrRateLimited):
+		h.send(ctx, b, chatID, fmt.Sprintf(textOverloaded, retryText(err)))
+	default:
+		h.send(ctx, b, chatID, textUnavailable)
+	}
 }
 
 func (h *Handler) sendWithMenu(ctx context.Context, b *bot.Bot, chatID int64, text string) {

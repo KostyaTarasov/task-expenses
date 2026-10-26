@@ -57,11 +57,19 @@ func main() {
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
 	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger).WithNarrowTopics(cfg.NarrowTopics)
+	var speech assistant.Transcriber
+	if cfg.LLMSpeechModel != "" {
+		speech = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMSpeechModel, cfg.LLMTimeout, 0).WithLogger(logger)
+	}
+	var vision llm.Client
+	if cfg.LLMVisionModel != "" {
+		vision = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMVisionModel, cfg.LLMTimeout, cfg.Temperature).WithLogger(logger)
+	}
 	// Обработчиков Telegram с запасом, а к ИИ одновременно идут только LLM_CONCURRENCY сообщений и не больше
 	// половины обработчиков ждут очереди: остальные всегда свободны, и кнопки с меню не ждут, пока ответит ИИ.
 	const workers = 64
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
-		WithAIQueue(cfg.LLMConcurrency, workers/2)
+		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, workers/2)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithWorkers(workers))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)

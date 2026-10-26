@@ -159,6 +159,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if topic.accounts {
 		prompt += "\n" + accountsPrompt
 	}
+	if strings.Contains(text, photoMarker) {
+		prompt += "\n" + photoPrompt
+	}
 	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
 	messages = append(messages, llm.Message{Role: "user", Content: text})
 	var steps, done []string

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"strings"
 	"sync"
@@ -60,7 +61,32 @@ type Message struct {
 	Content    string     `json:"content,omitempty"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Images     []string   `json:"-"`
 }
+
+func (m Message) MarshalJSON() ([]byte, error) {
+	type plain Message
+	if len(m.Images) == 0 {
+		return json.Marshal(plain(m))
+	}
+	type imageURL struct {
+		URL string `json:"url"`
+	}
+	type part struct {
+		Type     string    `json:"type"`
+		Text     string    `json:"text,omitempty"`
+		ImageURL *imageURL `json:"image_url,omitempty"`
+	}
+	parts := []part{{Type: "text", Text: m.Content}}
+	for _, image := range m.Images {
+		parts = append(parts, part{Type: "image_url", ImageURL: &imageURL{URL: image}})
+	}
+	return json.Marshal(struct {
+		plain
+		Content []part `json:"content"`
+	}{plain(m), parts})
+}
+
 type Tool struct {
 	Type     string       `json:"type"`
 	Function ToolFunction `json:"function"`
@@ -132,10 +158,27 @@ func (o *OpenAI) WithFallback(baseURL, key, models string) *OpenAI {
 }
 
 func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
+	return o.complete(ctx, func(e endpoint) (Message, error) { return o.chat(ctx, e, messages, tools) })
+}
+
+type Audio struct {
+	Data                   []byte
+	Name, Language, Prompt string
+}
+
+func (o *OpenAI) Transcribe(ctx context.Context, audio Audio) (string, error) {
+	message, err := o.complete(ctx, func(e endpoint) (Message, error) {
+		text, err := o.transcribe(ctx, e, audio)
+		return Message{Role: "assistant", Content: text}, err
+	})
+	return message.Content, err
+}
+
+func (o *OpenAI) complete(ctx context.Context, call func(endpoint) (Message, error)) (Message, error) {
 	if len(o.endpoints) == 0 {
 		return Message{}, fmt.Errorf("ошибка LLM: модель не задана")
 	}
-	message, err := o.chatAny(ctx, messages, tools)
+	message, err := o.chatAny(ctx, call)
 	var limited *RateLimitError
 	if err == nil || !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > maxRetryWait {
 		return message, err
@@ -146,11 +189,11 @@ func (o *OpenAI) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 		return Message{}, err
 	case <-time.After(limited.RetryAfter):
 	}
-	return o.chatAny(ctx, messages, tools)
+	return o.chatAny(ctx, call)
 }
 
 // chatAny пробует модели по порядку, пропуская те, что на паузе, и возвращает первый нормальный ответ.
-func (o *OpenAI) chatAny(ctx context.Context, messages []Message, tools []Tool) (Message, error) {
+func (o *OpenAI) chatAny(ctx context.Context, call func(endpoint) (Message, error)) (Message, error) {
 	var failures []error
 	exhausted := map[string]bool{}
 	allLimits, allDaily := true, true
@@ -162,7 +205,7 @@ func (o *OpenAI) chatAny(ctx context.Context, messages []Message, tools []Tool) 
 		var message Message
 		err := o.paused(e)
 		if err == nil {
-			message, err = o.chat(ctx, e, messages, tools)
+			message, err = call(e)
 		}
 		if err == nil && degenerate(message.Content) {
 			err = ErrDegenerate
@@ -274,28 +317,89 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 	if err != nil {
 		return Message{}, err
 	}
-	url := e.baseURL
-	if !strings.HasSuffix(url, "/chat/completions") {
-		url += "/chat/completions"
+	started := time.Now()
+	raw, err := o.post(ctx, e, "/chat/completions", "application/json", body)
+	if err != nil {
+		return Message{}, err
 	}
+	var out response
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Message{}, fmt.Errorf("не удалось разобрать ответ LLM: %w", err)
+	}
+	if out.Error != nil {
+		return Message{}, fmt.Errorf("ошибка LLM: %s", out.Error.Message)
+	}
+	if len(out.Choices) == 0 {
+		return Message{}, fmt.Errorf("LLM не вернула варианты ответа")
+	}
+	// cached_tokens — часть промпта, которую провайдер взял из кэша: у Groq она дешевле и не входит в лимиты.
+	o.logger.Info("ответ LLM", "model", e.model, "ms", time.Since(started).Milliseconds(), "prompt_tokens", out.Usage.PromptTokens,
+		"cached_tokens", out.Usage.PromptTokensDetails.CachedTokens, "completion_tokens", out.Usage.CompletionTokens)
+	if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
+		usage.Calls.Add(1)
+		usage.PromptTokens.Add(int64(out.Usage.PromptTokens))
+		usage.CachedTokens.Add(int64(out.Usage.PromptTokensDetails.CachedTokens))
+		usage.CompletionTokens.Add(int64(out.Usage.CompletionTokens))
+	}
+	return out.Choices[0].Message, nil
+}
+
+func (o *OpenAI) transcribe(ctx context.Context, e endpoint, audio Audio) (string, error) {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	fields := [][2]string{{"model", e.model}, {"language", audio.Language}, {"prompt", audio.Prompt}, {"response_format", "json"}, {"temperature", "0"}}
+	for _, field := range fields {
+		if field[1] == "" {
+			continue
+		}
+		if err := form.WriteField(field[0], field[1]); err != nil {
+			return "", err
+		}
+	}
+	file, err := form.CreateFormFile("file", audio.Name)
+	if err != nil {
+		return "", err
+	}
+	if _, err := file.Write(audio.Data); err != nil {
+		return "", err
+	}
+	if err := form.Close(); err != nil {
+		return "", err
+	}
+	started := time.Now()
+	raw, err := o.post(ctx, e, "/audio/transcriptions", form.FormDataContentType(), body.Bytes())
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("не удалось разобрать ответ распознавания речи: %w", err)
+	}
+	o.logger.Info("речь распознана", "model", e.model, "ms", time.Since(started).Milliseconds(), "bytes", len(audio.Data))
+	return strings.TrimSpace(out.Text), nil
+}
+
+func (o *OpenAI) post(ctx context.Context, e endpoint, path, contentType string, body []byte) ([]byte, error) {
+	url := strings.TrimSuffix(e.baseURL, "/chat/completions") + path
 	var last error
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt == 1 {
 			select {
 			case <-ctx.Done():
-				return Message{}, ctx.Err()
+				return nil, ctx.Err()
 			case <-time.After(250 * time.Millisecond):
 			}
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 		if err != nil {
-			return Message{}, err
+			return nil, err
 		}
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 		if e.key != "" {
 			req.Header.Set("Authorization", "Bearer "+e.key)
 		}
-		started := time.Now()
 		res, err := o.client.Do(req)
 		if err != nil {
 			last = err
@@ -304,40 +408,21 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 		raw, readErr := io.ReadAll(io.LimitReader(res.Body, 2<<20))
 		res.Body.Close()
 		if readErr != nil {
-			return Message{}, readErr
+			return nil, readErr
 		}
 		if res.StatusCode == 429 {
-			return Message{}, o.limited(e, raw, retryAfter(res.Header.Get("Retry-After")))
+			return nil, o.limited(e, raw, retryAfter(res.Header.Get("Retry-After")))
 		}
 		if res.StatusCode >= 500 {
 			last = fmt.Errorf("ошибка LLM: HTTP-статус %d", res.StatusCode)
 			continue
 		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return Message{}, fmt.Errorf("ошибка LLM: HTTP-статус %d: %s", res.StatusCode, strings.TrimSpace(string(raw)))
+			return nil, fmt.Errorf("ошибка LLM: HTTP-статус %d: %s", res.StatusCode, strings.TrimSpace(string(raw)))
 		}
-		var out response
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return Message{}, fmt.Errorf("не удалось разобрать ответ LLM: %w", err)
-		}
-		if out.Error != nil {
-			return Message{}, fmt.Errorf("ошибка LLM: %s", out.Error.Message)
-		}
-		if len(out.Choices) == 0 {
-			return Message{}, fmt.Errorf("LLM не вернула варианты ответа")
-		}
-		// cached_tokens — часть промпта, которую провайдер взял из кэша: у Groq она дешевле и не входит в лимиты.
-		o.logger.Info("ответ LLM", "model", e.model, "ms", time.Since(started).Milliseconds(), "prompt_tokens", out.Usage.PromptTokens,
-			"cached_tokens", out.Usage.PromptTokensDetails.CachedTokens, "completion_tokens", out.Usage.CompletionTokens)
-		if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
-			usage.Calls.Add(1)
-			usage.PromptTokens.Add(int64(out.Usage.PromptTokens))
-			usage.CachedTokens.Add(int64(out.Usage.PromptTokensDetails.CachedTokens))
-			usage.CompletionTokens.Add(int64(out.Usage.CompletionTokens))
-		}
-		return out.Choices[0].Message, nil
+		return raw, nil
 	}
-	return Message{}, last
+	return nil, last
 }
 
 func dailyLimit(body string) bool {

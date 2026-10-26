@@ -201,7 +201,7 @@ func inWealth(action menuAction) bool {
 
 func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction) (string, error) {
 	if action == actionStart {
-		return greeting, nil
+		return h.greetingText(), nil
 	}
 	if action == actionRecent {
 		return h.recentText(ctx, userID, true)
@@ -254,5 +254,5 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		}
 		return formatDeposits(deposits), nil
 	}
-	return greeting, nil
+	return h.greetingText(), nil
 }

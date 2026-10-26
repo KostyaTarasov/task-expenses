@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -352,5 +353,58 @@ func TestOpenAIChatReportsSoonestRetryAfter(t *testing.T) {
 	var limited *RateLimitError
 	if !errors.As(err, &limited) || limited.RetryAfter != 45*time.Second || !errors.Is(err, ErrRateLimited) || errors.Is(err, ErrDailyLimit) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestMessageWithImagesSendsContentParts(t *testing.T) {
+	withImage, err := json.Marshal(Message{Role: "user", Content: "что на фото", Images: []string{"data:image/jpeg;base64,AA=="}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"role":"user","content":[{"type":"text","text":"что на фото"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AA=="}}]}`
+	if string(withImage) != want {
+		t.Fatalf("message = %s; want %s", withImage, want)
+	}
+	plain, err := json.Marshal(Message{Role: "user", Content: "кофе 350"})
+	if err != nil || string(plain) != `{"role":"user","content":"кофе 350"}` {
+		t.Fatalf("message = %s, %v", plain, err)
+	}
+}
+
+func TestOpenAITranscribeSendsAudioForm(t *testing.T) {
+	var models []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/audio/transcriptions" || r.Header.Get("Authorization") != "Bearer key" {
+			t.Errorf("path = %q, authorization = %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Errorf("parse form: %v", err)
+			return
+		}
+		models = append(models, r.FormValue("model"))
+		if r.FormValue("model") == "busy" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			t.Errorf("file: %v", err)
+			return
+		}
+		data, _ := io.ReadAll(file)
+		if header.Filename != "voice.ogg" || string(data) != "OggS" || r.FormValue("language") != "ru" || r.FormValue("prompt") != "рубли, USDT" {
+			t.Errorf("form: file=%q data=%q language=%q prompt=%q", header.Filename, data, r.FormValue("language"), r.FormValue("prompt"))
+		}
+		_, _ = w.Write([]byte(`{"text":" кофе 350 "}`))
+	}))
+	defer server.Close()
+
+	client := NewOpenAI(server.URL+"/v1/chat/completions", "key", "busy,whisper", time.Second, 0)
+	text, err := client.Transcribe(context.Background(), Audio{Data: []byte("OggS"), Name: "voice.ogg", Language: "ru", Prompt: "рубли, USDT"})
+	if err != nil || text != "кофе 350" {
+		t.Fatalf("Transcribe = %q, %v", text, err)
+	}
+	if strings.Join(models, ",") != "busy,whisper" {
+		t.Fatalf("models = %q; want fallback after 429", models)
 	}
 }

@@ -53,6 +53,13 @@ var greeting = strings.TrimRight(greetingFile, "\n")
 
 const (
 	textOnlyText           = "Понимаю только текст"
+	textTextAndVoice       = "Понимаю текст и голосовые"
+	textTextAndPhoto       = "Понимаю текст и фото"
+	textTextVoiceAndPhoto  = "Понимаю текст, голосовые и фото"
+	textPhotoAsFile        = "Пришлите картинку как фото, а не файлом"
+	textRecordingTooLong   = "Распознаю записи до двух минут. Запишите короче или напишите текстом"
+	textNotHeard           = "Не расслышал. Повторите или напишите текстом"
+	textPhotoUnreadable    = "Не получилось разобрать фото. Пришлите его чётче или напишите текстом"
 	textUnavailable        = "Сервис сейчас недоступен, попробуйте позже"
 	textDailyLimit         = "На сегодня исчерпан суточный лимит бесплатных запросов к ИИ. Он обновится в 00:00 UTC, данные не потеряны."
 	textOverloaded         = "Все модели ИИ сейчас перегружены. Попробуйте %s."

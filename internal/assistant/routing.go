@@ -278,12 +278,12 @@ func asksToDelete(text string) bool {
 
 // deletionRequested — просил ли пользователь удалить в этом сообщении или в предыдущем.
 func deletionRequested(text string, history []llm.Message) bool {
-	if asksToDelete(text) {
+	if asksToDelete(ownWords(text)) {
 		return true
 	}
 	for i := len(history) - 1; i >= 0; i-- {
 		if history[i].Role == "user" {
-			return asksToDelete(history[i].Content)
+			return asksToDelete(ownWords(history[i].Content))
 		}
 	}
 	return false
