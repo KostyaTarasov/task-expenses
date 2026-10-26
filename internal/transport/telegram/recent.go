@@ -120,13 +120,16 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	if len(entries) == 0 {
 		return textRecentEmpty
 	}
-	lines := []string{textRecentNoSpending}
-	if summary.ExpenseAmount > 0 {
-		lines[0] = fmt.Sprintf(textRecentSpent, rubles(summary.ExpenseAmount))
-	}
+	// Итог дня в том же порядке и с теми же значками, что бюджет месяца выше: сначала доходы, потом траты.
+	lines := []string{textRecentTitle}
 	if summary.IncomeAmount > 0 {
 		lines = append(lines, textRecentReceived+rubles(summary.IncomeAmount))
 	}
+	spent := rubles(summary.ExpenseAmount)
+	if summary.ExpenseAmount > 0 {
+		spent = "−" + spent
+	}
+	lines = append(lines, textRecentSpent+spent)
 	if !withTable {
 		return strings.Join(lines, "\n")
 	}

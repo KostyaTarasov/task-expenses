@@ -74,8 +74,8 @@ const (
 	textPanelButton        = "Открыть панель"
 
 	textBudgetTitle      = "📊 Бюджет за %s %d"
-	textBudgetEarned     = "Заработано: "
-	textBudgetSpent      = "Потрачено: "
+	textBudgetEarned     = "💰 Заработано: "
+	textBudgetSpent      = "💸 Потрачено: "
 	textBudgetToAssets   = "Вложено в акции и крипту: "
 	textBudgetToDeposits = "Вложено во вклады: "
 	textBudgetInterest   = "Проценты по вкладам: +"
@@ -130,9 +130,9 @@ const (
 	textCreditsHint   = "В день платежа после 10:00 придёт напоминание, кнопка в нём запишет расход «кредиты»."
 
 	textRecentEmpty      = "🕒 Записей пока нет. Напишите, например: «кофе 350»."
-	textRecentSpent      = "🕒 <b>Сегодня потрачено: %s</b>"
-	textRecentNoSpending = "🕒 <b>Сегодня трат нет</b>"
-	textRecentReceived   = "Получено: "
+	textRecentTitle      = "🕒 <b>Сегодня:</b>"
+	textRecentReceived   = "💰 Получено: "
+	textRecentSpent      = "💸 Потрачено: "
 	textRecentToday      = "Сегодня"
 	textRecentYesterday  = "Вчера"
 	textRecentIncomeMark = " 🟢"

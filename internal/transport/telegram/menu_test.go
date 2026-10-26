@@ -434,8 +434,9 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		entry(day(19, 0), day(22, 10), 1, 120000, "<возврат>", "возврат"),
 	}, day(22, 0))
 	text := formatRecent(entries, day(22, 0), domain.Summary{ExpenseAmount: 125050, IncomeAmount: 15000000}, 3, true)
-	want := "🕒 <b>Сегодня потрачено: 1 250,50 ₽</b>\n" +
-		"Получено: 150 000 ₽\n<pre>" +
+	want := "🕒 <b>Сегодня:</b>\n" +
+		"💰 Получено: 150 000 ₽\n" +
+		"💸 Потрачено: −1 250,50 ₽\n<pre>" +
 		"Сегодня\n" +
 		"    -350     еда\n" +
 		"+150 000     зарплата за октябрь и пр… 🟢\n" +
@@ -452,7 +453,7 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 	if formatRecent(nil, day(22, 0), domain.Summary{}, 0, true) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
 		t.Fatal("empty recent")
 	}
-	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0, true); !strings.HasPrefix(text, "🕒 <b>Сегодня трат нет</b>\n<pre>Вчера") {
+	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0, true); !strings.HasPrefix(text, "🕒 <b>Сегодня:</b>\n💸 Потрачено: 0 ₽\n<pre>Вчера") {
 		t.Fatalf("no spending text = %q", text)
 	}
 }
@@ -519,7 +520,7 @@ func TestRecentButtonCountsHiddenEntries(t *testing.T) {
 	}
 	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	text, err := handler.menuText(ctx, 1, actionRecent)
-	if err != nil || !strings.Contains(text, "Сегодня потрачено: 303 ₽") || !strings.HasSuffix(text, "-108  хлеб\n…</pre>") {
+	if err != nil || !strings.Contains(text, "💸 Потрачено: −303 ₽") || !strings.HasSuffix(text, "-108  хлеб\n…</pre>") {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 }
@@ -567,8 +568,8 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	budgetAt, recentAt := strings.Index(text, "📊 Бюджет за"), strings.Index(text, "Сегодня потрачено")
-	if budgetAt < 0 || recentAt < budgetAt || !strings.Contains(text, "Потрачено: −350,00 ₽") || strings.Contains(text, "<pre>") ||
+	budgetAt, recentAt := strings.Index(text, "📊 Бюджет за"), strings.Index(text, "🕒 <b>Сегодня:</b>")
+	if budgetAt < 0 || recentAt < budgetAt || !strings.Contains(text, "💸 Потрачено: −350,00 ₽") || strings.Contains(text, "<pre>") ||
 		len(rows) != 1 || rows[0][0].CallbackData != cbBudgetShow {
 		t.Fatalf("text = %q, rows = %+v; want the month budget, today's total and a button to show the entries", text, rows)
 	}
