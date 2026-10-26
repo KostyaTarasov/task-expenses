@@ -82,9 +82,39 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 	return append(cryptoPrices, stockPrices...), errors.Join(append(cryptoErrs, stockErrs...)...)
 }
 
+// coinGeckoIDs — монеты, которые CoinGecko не находит по тикеру, и их id: GRAM — переименованный Toncoin,
+// на бирже он уже GRAM, а в CoinGecko по-прежнему toncoin.
+var coinGeckoIDs = map[string]string{"GRAM": "toncoin"}
+
 func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.AssetPrice, error) {
+	bySymbol, byID := map[string]string{}, map[string]string{}
+	var symbols, ids []string
+	for _, ticker := range tickers {
+		if id, ok := coinGeckoIDs[ticker]; ok {
+			byID[id] = ticker
+			ids = append(ids, id)
+			continue
+		}
+		key := strings.ToLower(ticker)
+		bySymbol[key] = ticker
+		symbols = append(symbols, key)
+	}
+	prices, err := c.fetchCoinGecko(ctx, "symbols", symbols, bySymbol)
+	if err != nil || len(ids) == 0 {
+		return prices, err
+	}
+	found, err := c.fetchCoinGecko(ctx, "ids", ids, byID)
+	return append(prices, found...), err
+}
+
+// fetchCoinGecko спрашивает цены по тикерам (param=symbols) или по id монет (param=ids); ticker — какой тикер
+// приложения стоит за каждым ключом ответа.
+func (c *Client) fetchCoinGecko(ctx context.Context, param string, keys []string, ticker map[string]string) ([]domain.AssetPrice, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
 	query := url.Values{}
-	query.Set("symbols", strings.ToLower(strings.Join(tickers, ",")))
+	query.Set(param, strings.Join(keys, ","))
 	query.Set("vs_currencies", "usd,rub")
 	var body map[string]map[string]json.Number
 	if err := c.get(ctx, c.coinGeckoURL+"/simple/price?"+query.Encode(), &body); err != nil {
@@ -92,21 +122,21 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 	}
 	now := time.Now()
 	var prices []domain.AssetPrice
-	for _, ticker := range tickers {
-		quote, ok := body[strings.ToLower(ticker)]
+	for _, key := range keys {
+		quote, ok := body[key]
 		if !ok {
 			continue
 		}
-		for key, currency := range map[string]domain.Currency{"usd": domain.USD, "rub": domain.RUB} {
-			raw, ok := quote[key]
+		for field, currency := range map[string]domain.Currency{"usd": domain.USD, "rub": domain.RUB} {
+			raw, ok := quote[field]
 			if !ok {
 				continue
 			}
 			value, err := domain.ParseDecimal(raw.String())
 			if err != nil {
-				return prices, fmt.Errorf("цена %s: %w", ticker, err)
+				return prices, fmt.Errorf("цена %s: %w", ticker[key], err)
 			}
-			prices = append(prices, domain.AssetPrice{Asset: domain.Asset{Type: domain.CryptoAsset, Ticker: ticker}, Currency: currency, Price: domain.Price(value), UpdatedAt: now})
+			prices = append(prices, domain.AssetPrice{Asset: domain.Asset{Type: domain.CryptoAsset, Ticker: ticker[key]}, Currency: currency, Price: domain.Price(value), UpdatedAt: now})
 		}
 	}
 	return prices, nil

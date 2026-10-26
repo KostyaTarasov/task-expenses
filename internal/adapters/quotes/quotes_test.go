@@ -109,3 +109,32 @@ func TestFetchAsksProvidersAtTheSameTime(t *testing.T) {
 		t.Fatalf("prices = %+v, err = %v", prices, err)
 	}
 }
+
+func TestFetchAsksRenamedCoinsByID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		switch {
+		case query.Get("symbols") == "btc" && query.Get("ids") == "":
+			_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
+		case query.Get("ids") == "toncoin" && query.Get("symbols") == "":
+			_, _ = w.Write([]byte(`{"toncoin":{"usd":1.23,"rub":99.4}}`))
+		default:
+			t.Errorf("unexpected query %s", r.URL.RawQuery)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer server.Close()
+	prices, err := New(server.URL, server.URL, time.Second).Fetch(context.Background(), []domain.Asset{
+		{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "GRAM"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]domain.Price{}
+	for _, price := range prices {
+		got[price.Ticker+"/"+string(price.Currency)] = price.Price
+	}
+	if got["GRAM/USD"] != 123000000 || got["GRAM/RUB"] != 9940000000 || got["BTC/USD"] != 7993000000000 || len(got) != 4 {
+		t.Fatalf("prices = %v", got)
+	}
+}
