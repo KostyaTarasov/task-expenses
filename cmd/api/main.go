@@ -48,7 +48,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
+	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second).WithLogger(logger)
 	// Один кэш курсов ЦБ на все сервисы: курс на дату скачивается один раз, а не в каждом сервисе заново.
 	rates := budget.SharedRates(quoteClient, cfg.Location)
 	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo)

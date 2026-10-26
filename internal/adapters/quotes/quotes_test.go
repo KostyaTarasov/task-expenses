@@ -2,8 +2,10 @@ package quotes
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -163,7 +165,8 @@ func TestFetchFindsUnknownCoinsBySearchOnce(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := New(server.URL, server.URL, time.Second)
+	var logs strings.Builder
+	client := New(server.URL, server.URL, time.Second).WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
 	assets := []domain.Asset{{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "NEWCOIN"}, {Type: domain.CryptoAsset, Ticker: "NOPE"}}
 	for range 2 {
 		prices, err := client.Fetch(context.Background(), assets)
@@ -180,6 +183,11 @@ func TestFetchFindsUnknownCoinsBySearchOnce(t *testing.T) {
 	}
 	if searches.Load() != 2 {
 		t.Fatalf("searches = %d; want one per unknown ticker, remembered afterwards", searches.Load())
+	}
+	for _, part := range []string{`msg="монета найдена поиском CoinGecko" ticker=NEWCOIN coin_id=newcoin market_cap_rank=150`, `msg="монета не найдена поиском CoinGecko" ticker=NOPE`} {
+		if !strings.Contains(logs.String(), part) {
+			t.Errorf("log has no %q:\n%s", part, logs.String())
+		}
 	}
 }
 

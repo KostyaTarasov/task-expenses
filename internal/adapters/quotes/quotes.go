@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -30,6 +31,7 @@ type Client struct {
 	moexURL      string
 	cbrURL       string
 	client       *http.Client
+	logger       *slog.Logger
 
 	// coins — id монет CoinGecko, найденные поиском для тикеров, которых нет в ответе по тикеру; пустой id —
 	// поиск ничего не нашёл. Найденное помнится coinSearchTTL, чтобы не искать при каждом открытии портфеля.
@@ -56,7 +58,14 @@ func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 		cbrURL:       DefaultCBRURL,
 		client:       &http.Client{Timeout: timeout},
 		coins:        map[string]foundCoin{},
+		logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+}
+
+// WithLogger пишет в лог, какие монеты найдены поиском: по нему видно, если поиск выбрал не ту монету.
+func (c *Client) WithLogger(logger *slog.Logger) *Client {
+	c.logger = logger
+	return c
 }
 
 // Fetch возвращает найденные цены; отсутствующие тикеры просто не попадают в результат.
@@ -139,6 +148,7 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 		id, err := c.searchCoin(ctx, ticker)
 		if err != nil {
 			// Цены по тикерам уже есть; без поиска этот тикер просто останется без цены до следующего раза.
+			c.logger.Warn("поиск монеты в CoinGecko не ответил", "ticker", ticker, "error", err)
 			break
 		}
 		if id != "" {
@@ -213,6 +223,11 @@ func (c *Client) searchCoin(ctx context.Context, ticker string) (string, error) 
 	c.coinsMu.Lock()
 	c.coins[ticker] = foundCoin{id: best, until: time.Now().Add(coinSearchTTL)}
 	c.coinsMu.Unlock()
+	if best == "" {
+		c.logger.Warn("монета не найдена поиском CoinGecko", "ticker", ticker)
+	} else {
+		c.logger.Info("монета найдена поиском CoinGecko", "ticker", ticker, "coin_id", best, "market_cap_rank", bestRank)
+	}
 	return best, nil
 }
 
