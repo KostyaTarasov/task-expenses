@@ -576,8 +576,8 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	budgetAt, recentAt, leftAt := strings.Index(text, "📊 Бюджет за"), strings.Index(text, "🕒 <b>Сегодня:</b>"), strings.Index(text, "💵 Осталось за месяц: −350 ₽")
-	if budgetAt < 0 || recentAt < budgetAt || !strings.HasSuffix(text, "💸 Потрачено: −350 ₽\n\n💵 Осталось за месяц: −350 ₽") || leftAt < recentAt || !strings.Contains(text, "💸 Потрачено: −350 ₽") || strings.Contains(text, "<pre>") ||
+	want := "🕒 <b>Сегодня:</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n\n📊 Бюджет за " + months[expenses.Today().Month()-1] + ":\n💰 Заработано: 0 ₽\n💸 Потрачено: −350 ₽\n\n💵 Осталось за месяц: −350 ₽"
+	if text != want ||
 		len(rows) != 1 || rows[0][0].CallbackData != cbBudgetShow {
 		t.Fatalf("text = %q, rows = %+v; want the month budget, today's total and a button to show the entries", text, rows)
 	}

@@ -34,14 +34,13 @@ func (h *Handler) budgetScreen(ctx context.Context, userID int64, expanded bool)
 	if err != nil {
 		return "", nil, err
 	}
-	// «Осталось за месяц» идёт в самом конце, после итога дня, но перед раскрытой таблицей записей.
-	text := html.EscapeString(formatBudget(from, budget)) + "\n\n"
-	left := html.EscapeString(budgetLeft(budget))
+	// Сначала итог дня, потом бюджет месяца с «Осталось за месяц» в конце, ниже — раскрытая таблица записей.
+	month := html.EscapeString(formatBudget(from, budget)) + "\n\n" + html.EscapeString(budgetLeft(budget))
 	if recent == textRecentEmpty {
-		return text + left + "\n\n" + recent, nil, nil
+		return month + "\n\n" + recent, nil, nil
 	}
 	day, entries, _ := strings.Cut(recent, "\n<pre>")
-	text += day + "\n\n" + left
+	text := day + "\n\n" + month
 	if entries != "" {
 		text += "\n\n<pre>" + entries
 	}

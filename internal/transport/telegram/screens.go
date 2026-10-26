@@ -19,7 +19,7 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	// Строки идут столбиком со знаками и группами через пустую строку: доходы и расходы, вложения и
 	// вклады. Строки вложений видны даже нулевые, чтобы экран каждый месяц выглядел одинаково, но только
 	// если у пользователя вообще есть крипта или акции и вклады.
-	// «Осталось» — их сумма; его выводит budgetLeft в самом конце экрана, после итога дня.
+	// «Осталось» — их сумма; его выводит budgetLeft отдельной строкой после бюджета.
 	var invested []string
 	if b.HasAssets || b.InvestedInAssets != 0 {
 		invested = append(invested, textBudgetToAssets+budgetMoney(-b.InvestedInAssets))
