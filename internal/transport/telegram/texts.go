@@ -74,7 +74,7 @@ const (
 	textPanelButton        = "Открыть панель"
 
 	textBudgetTitle      = "📊 Бюджет за %s:"
-	textBudgetEarned     = "💰 Заработано: "
+	textBudgetEarned     = "💰 Получено: "
 	textBudgetSpent      = "💸 Потрачено: "
 	textBudgetToAssets   = "📈 Вложено в акции и крипту: "
 	textBudgetToDeposits = "🏦 Вложено во вклады: "

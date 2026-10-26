@@ -76,7 +76,7 @@ export function Overview({ users, today }: Props) {
           <h2>Бюджет за месяц</h2>
           <section className="cards">
             <div className="card">
-              <span>Заработано</span>
+              <span>Получено</span>
               <strong>{formatMoney(budget.income_amount)}</strong>
             </div>
             <div className="card">
