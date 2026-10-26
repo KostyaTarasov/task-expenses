@@ -131,9 +131,11 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 	}
 }
 
-func TestFormatBudgetHidesEmptyInvestmentLines(t *testing.T) {
-	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, FreeCash: 9000000})
-	if !strings.HasPrefix(text, "📊 Бюджет за октябрь:\n💰 Заработано: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n\n📈 Вложено в акции и крипту: −10 000 ₽") || strings.Contains(text, "Осталось") || strings.Contains(text, "Отложено") || strings.Contains(text, "во вклады") {
+func TestFormatBudgetShowsAllLines(t *testing.T) {
+	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, DepositPaidOut: 50050, FreeCash: 9050050})
+	want := "📊 Бюджет за октябрь:\n💰 Заработано: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n\n" +
+		"📈 Вложено в акции и крипту: −10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽\n↩️ Возвращено со вкладов: 0 ₽"
+	if text != want {
 		t.Fatalf("text = %q", text)
 	}
 }
@@ -453,7 +455,7 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 	if formatRecent(nil, day(22, 0), domain.Summary{}, 0, true) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
 		t.Fatal("empty recent")
 	}
-	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0, true); !strings.HasPrefix(text, "🕒 <b>Сегодня:</b>\n💸 Потрачено: 0 ₽\n<pre>Вчера") {
+	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0, true); !strings.HasPrefix(text, "🕒 <b>Сегодня:</b>\n💰 Получено: 0 ₽\n💸 Потрачено: 0 ₽\n<pre>Вчера") {
 		t.Fatalf("no spending text = %q", text)
 	}
 }

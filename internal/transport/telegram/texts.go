@@ -78,8 +78,8 @@ const (
 	textBudgetSpent      = "💸 Потрачено: "
 	textBudgetToAssets   = "📈 Вложено в акции и крипту: "
 	textBudgetToDeposits = "🏦 Вложено во вклады: "
-	textBudgetInterest   = "💹 Проценты по вкладам: +"
-	textBudgetReturned   = "↩️ Возвращено со вкладов: +"
+	textBudgetInterest   = "💹 Проценты по вкладам: "
+	textBudgetReturned   = "↩️ Возвращено со вкладов: "
 	textBudgetLeft       = "💵 Осталось за месяц: "
 
 	textWorthTitle    = "💰 Всего денег: "

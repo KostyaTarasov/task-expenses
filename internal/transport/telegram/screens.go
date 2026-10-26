@@ -17,23 +17,14 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		textBudgetSpent + budgetMoney(-b.ExpenseAmount),
 	}
 	// Строки идут столбиком со знаками и группами через пустую строку: доходы и расходы, вложения и
-	// вклады. «Осталось» — их сумма; его выводит budgetLeft в самом конце экрана, после итога дня.
-	var invested []string
-	if b.InvestedInAssets != 0 {
-		invested = append(invested, textBudgetToAssets+budgetMoney(-b.InvestedInAssets))
-	}
-	if b.InvestedInDeposits != 0 {
-		invested = append(invested, textBudgetToDeposits+budgetMoney(-b.InvestedInDeposits))
-	}
-	if b.DepositPaidOut != 0 {
-		invested = append(invested, textBudgetInterest+budgetMoney(b.DepositPaidOut))
-	}
-	if b.DepositReturned != 0 {
-		invested = append(invested, textBudgetReturned+budgetMoney(b.DepositReturned))
-	}
-	if len(invested) > 0 {
-		lines = append(append(lines, ""), invested...)
-	}
+	// вклады. Все строки видны всегда, даже нулевые, чтобы экран каждый месяц выглядел одинаково.
+	// «Осталось» — их сумма; его выводит budgetLeft в самом конце экрана, после итога дня.
+	lines = append(lines, "",
+		textBudgetToAssets+budgetMoney(-b.InvestedInAssets),
+		textBudgetToDeposits+budgetMoney(-b.InvestedInDeposits),
+		textBudgetInterest+budgetIncome(b.DepositPaidOut),
+		textBudgetReturned+budgetIncome(b.DepositReturned),
+	)
 	if b.Warning != "" {
 		lines = append(lines, "", textWarning+b.Warning)
 	}
@@ -46,6 +37,14 @@ func budgetMoney(m domain.Money) string {
 		return "−" + rubles(-m)
 	}
 	return rubles(m)
+}
+
+// budgetIncome — поступление со знаком «+», если оно не нулевое.
+func budgetIncome(m domain.Money) string {
+	if m > 0 {
+		return "+" + budgetMoney(m)
+	}
+	return budgetMoney(m)
 }
 
 // budgetLeft — сколько денег осталось за месяц после трат и вложений.
