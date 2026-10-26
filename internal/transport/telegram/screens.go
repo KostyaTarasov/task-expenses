@@ -138,7 +138,7 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 		}
 		// У крипты количество монет без цены мало что говорит, поэтому колонки «Кол-во» нет: только сумма, прибыль и процент.
 		crypto := g.assetType == domain.CryptoAsset
-		rows := [][]string{{first, textAssetQuantity, textAssetValue, textAssetProfit, textAssetPercent}}
+		rows := [][]string{{first, textAssetQuantity, textAssetValue + " " + sign, textAssetProfit + " " + sign, textAssetPercent}}
 		var value, profit, cost domain.Money
 		for _, position := range g.positions {
 			row := []string{position.Ticker, shortQuantity(position.Quantity), "—", "—", "—"}
@@ -168,12 +168,15 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 			row[len(row)-1] += "\u00a0"
 		}
 		renderedTable := table(rows, len(g.positions) > 1)
+		if crypto {
+			// Колонки крипты через один пробел, чтобы таблица с валютой в шапке влезала в экран телефона.
+			renderedTable = tableWithSeparator(rows, len(g.positions) > 1, " ")
+		}
 		if len(groups) == 1 {
-			lines[0] = strings.TrimSuffix(lines[0], "</b>") + ", " + html.EscapeString(sign) + "</b>"
 			lines = append(lines, renderedTable)
 			continue
 		}
-		lines = append(lines, "", "<b>"+title+", "+html.EscapeString(sign)+"</b>", renderedTable)
+		lines = append(lines, "", "<b>"+title+"</b>", renderedTable)
 	}
 	lines = append(lines, "")
 	if len(groups) > 1 || groups[0].currency != domain.RUB {

@@ -316,19 +316,19 @@ func testPortfolio() domain.Portfolio {
 func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 	text := formatPortfolio(testPortfolio(), actionPortfolio, time.FixedZone("MSK", 3*60*60))
 	want := []string{
-		"<b>Крипта, $</b>\n<pre>" +
-			"Монета   Сумма  Прибыль      %\u00a0\n" +
-			"-------------------------------\n" +
-			"BTC        210    -9,12   -4,1\u00a0\n" +
-			"XAUT       959     -139  -12,6\u00a0\n" +
-			"XLM       0,45    -0,05  -10,0\u00a0\n" +
-			"HPOS10I      —        —      —\u00a0\n" +
-			"-------------------------------\n" +
-			"Итого     1170     -148  -11,2\u00a0</pre>",
-		"<b>Акции, ₽</b>\n<pre>" +
-			"Акция  Кол-во   Сумма  Прибыль     %\u00a0\n" +
-			"-------------------------------------\n" +
-			"SBER      100  31 050    +1050  +3,5\u00a0</pre>",
+		"<b>Крипта</b>\n<pre>" +
+			"Монета  Сумма $ Прибыль $     %\u00a0\n" +
+			"--------------------------------\n" +
+			"BTC         210     -9,12  -4,1\u00a0\n" +
+			"XAUT        959      -139 -12,6\u00a0\n" +
+			"XLM        0,45     -0,05 -10,0\u00a0\n" +
+			"HPOS10I       —         —     —\u00a0\n" +
+			"--------------------------------\n" +
+			"Итого      1170      -148 -11,2\u00a0</pre>",
+		"<b>Акции</b>\n<pre>" +
+			"Акция  Кол-во  Сумма ₽  Прибыль ₽     %\u00a0\n" +
+			"----------------------------------------\n" +
+			"SBER      100   31 050      +1050  +3,5\u00a0</pre>",
 		"Всего в рублях: <b>48 096,45 ₽</b>",
 		"Цены на 21.10 12:05",
 		"⚠️ котировки &lt;MOEX&gt; недоступны",
@@ -338,7 +338,7 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 			t.Fatalf("missing:\n%s\nin:\n%s", part, text)
 		}
 	}
-	const cryptoTableMarker = "<b>Крипта, $</b>\n<pre>"
+	const cryptoTableMarker = "<b>Крипта</b>\n<pre>"
 	start := strings.Index(text, cryptoTableMarker) + len(cryptoTableMarker)
 	end := strings.Index(text[start:], "</pre>") + start
 	for _, line := range strings.Split(text[start:end], "\n") {
@@ -346,7 +346,7 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 			t.Fatalf("crypto table line is too wide (%d): %q", width, line)
 		}
 	}
-	if strings.Index(text, "Крипта, $") > strings.Index(text, "Акции, ₽") {
+	if strings.Index(text, "<b>Крипта</b>") > strings.Index(text, "<b>Акции</b>") {
 		t.Fatal("crypto must go first")
 	}
 }
@@ -354,11 +354,11 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 func TestFormatPortfolioSeparateButtons(t *testing.T) {
 	msk := time.FixedZone("MSK", 3*60*60)
 	crypto := formatPortfolio(testPortfolio(), actionCrypto, msk)
-	if !strings.HasPrefix(crypto, "💎 <b>Крипта, $</b>\n<pre>Монета") || strings.Contains(crypto, "SBER") || !strings.Contains(crypto, "Всего в рублях: <b>17 046,45 ₽</b>") {
+	if !strings.HasPrefix(crypto, "💎 <b>Крипта</b>\n<pre>Монета") || strings.Contains(crypto, "SBER") || !strings.Contains(crypto, "Всего в рублях: <b>17 046,45 ₽</b>") {
 		t.Fatalf("crypto:\n%s", crypto)
 	}
 	stocks := formatPortfolio(testPortfolio(), actionStocks, msk)
-	if !strings.HasPrefix(stocks, "📈 <b>Акции, ₽</b>\n<pre>Акция") || strings.Contains(stocks, "BTC") || strings.Contains(stocks, "Всего в рублях") {
+	if !strings.HasPrefix(stocks, "📈 <b>Акции</b>\n<pre>Акция") || strings.Contains(stocks, "BTC") || strings.Contains(stocks, "Всего в рублях") {
 		t.Fatalf("stocks:\n%s", stocks)
 	}
 	if empty := formatPortfolio(domain.Portfolio{Positions: testPortfolio().Positions[1:]}, actionStocks, msk); !strings.HasPrefix(empty, "📈 Акций пока нет") {
