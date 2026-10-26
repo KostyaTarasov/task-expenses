@@ -132,11 +132,17 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 }
 
 func TestFormatBudgetShowsAllLines(t *testing.T) {
-	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, DepositPaidOut: 50050, FreeCash: 9050050})
+	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasDeposits: true})
 	want := "📊 Бюджет за октябрь:\n💰 Заработано: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n\n" +
 		"📈 Вложено в акции и крипту: −10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽\n↩️ Возвращено со вкладов: 0 ₽"
 	if text != want {
 		t.Fatalf("text = %q", text)
+	}
+	if text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 100, HasAssets: true}); strings.Contains(text, "вклад") || !strings.HasSuffix(text, "📈 Вложено в акции и крипту: 0 ₽") {
+		t.Fatalf("only assets = %q", text)
+	}
+	if text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 100}); strings.Contains(text, "Вложено") || strings.Contains(text, "\n\n") {
+		t.Fatalf("nothing invested = %q", text)
 	}
 }
 

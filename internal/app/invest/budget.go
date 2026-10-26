@@ -30,7 +30,7 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 	if err != nil {
 		return domain.Budget{}, err
 	}
-	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount}
+	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, HasAssets: len(portfolio.Positions) > 0, HasDeposits: len(deposits) > 0}
 	for _, position := range portfolio.Positions {
 		for _, lot := range position.Lots {
 			if !inPeriod(lot.BoughtAt.Time) || openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt.Time) {

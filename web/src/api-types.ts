@@ -151,6 +151,8 @@ export type Budget = {
   deposit_returned: number
   deposit_paid_out: number
   free_cash: number
+  has_assets: boolean
+  has_deposits: boolean
   warning?: string
 }
 export type NetWorth = {
