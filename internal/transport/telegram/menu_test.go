@@ -133,7 +133,7 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 
 func TestFormatBudgetHidesEmptyInvestmentLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, FreeCash: 9000000})
-	if !strings.HasPrefix(text, "📊 Бюджет за октябрь 2026") || !strings.Contains(text, "— в акции и крипту: 10 000,00 ₽") || strings.Contains(text, "во вклады") || !strings.Contains(text, "Осталось: 90 000,00 ₽") {
+	if !strings.HasPrefix(text, "📊 Бюджет за октябрь 2026") || !strings.Contains(text, "Потрачено: −50 000,00 ₽\nВложено в акции и крипту: −10 000,00 ₽\nОсталось: 90 000,00 ₽") || strings.Contains(text, "Отложено") || strings.Contains(text, "во вклады") || !strings.Contains(text, "Осталось: 90 000,00 ₽") {
 		t.Fatalf("text = %q", text)
 	}
 }
@@ -317,14 +317,14 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 	text := formatPortfolio(testPortfolio(), actionPortfolio, time.FixedZone("MSK", 3*60*60))
 	want := []string{
 		"<b>Крипта, $</b>\n<pre>" +
-			"Монета      Кол    $ Приб$     %\n" +
-			"--------------------------------\n" +
-			"BTC     0,00312  210 -9,12  -4,1\n" +
-			"XAUT      0,233  959  -139 -12,6\n" +
-			"XLM         1,5 0,45 -0,05 -10,0\n" +
-			"HPOS10I  12 346    —     —     —\n" +
-			"--------------------------------\n" +
-			"Итого           1170  -148 -11,2</pre>",
+			"Монета   Сумма  Прибыль      %\n" +
+			"------------------------------\n" +
+			"BTC        210    -9,12   -4,1\n" +
+			"XAUT       959     -139  -12,6\n" +
+			"XLM       0,45    -0,05  -10,0\n" +
+			"HPOS10I      —        —      —\n" +
+			"------------------------------\n" +
+			"Итого     1170     -148  -11,2</pre>",
 		"<b>Акции, ₽</b>\n<pre>" +
 			"Акция  Кол-во   Сумма  Прибыль     %\n" +
 			"------------------------------------\n" +
@@ -566,7 +566,7 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	budgetAt, recentAt := strings.Index(text, "📊 Бюджет за"), strings.Index(text, "Сегодня потрачено")
-	if budgetAt < 0 || recentAt < budgetAt || !strings.Contains(text, "Потрачено: 350,00 ₽") || strings.Contains(text, "<pre>") ||
+	if budgetAt < 0 || recentAt < budgetAt || !strings.Contains(text, "Потрачено: −350,00 ₽") || strings.Contains(text, "<pre>") ||
 		len(rows) != 1 || rows[0][0].CallbackData != cbBudgetShow {
 		t.Fatalf("text = %q, rows = %+v; want the month budget, today's total and a button to show the entries", text, rows)
 	}

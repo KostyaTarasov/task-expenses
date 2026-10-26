@@ -15,14 +15,14 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		fmt.Sprintf(textBudgetTitle, months[month.Month()-1], month.Year()),
 		"",
 		textBudgetEarned + money(b.IncomeAmount, "RUB"),
-		textBudgetSpent + money(b.ExpenseAmount, "RUB"),
-		textBudgetSaved + money(b.Saved, "RUB"),
+		textBudgetSpent + money(-b.ExpenseAmount, "RUB"),
 	}
+	// Строки идут столбиком со знаками: «Осталось» — их сумма, без промежуточного «доходы − расходы».
 	if b.InvestedInAssets != 0 {
-		lines = append(lines, textBudgetToAssets+money(b.InvestedInAssets, "RUB"))
+		lines = append(lines, textBudgetToAssets+money(-b.InvestedInAssets, "RUB"))
 	}
 	if b.InvestedInDeposits != 0 {
-		lines = append(lines, textBudgetToDeposits+money(b.InvestedInDeposits, "RUB"))
+		lines = append(lines, textBudgetToDeposits+money(-b.InvestedInDeposits, "RUB"))
 	}
 	if b.DepositPaidOut != 0 {
 		lines = append(lines, textBudgetInterest+money(b.DepositPaidOut, "RUB"))
@@ -129,10 +129,9 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 		if sign == "" {
 			sign = string(g.currency)
 		}
+		// У крипты количество монет без цены мало что говорит, поэтому колонки «Кол-во» нет: только сумма, прибыль и процент.
+		crypto := g.assetType == domain.CryptoAsset
 		rows := [][]string{{first, textAssetQuantity, textAssetValue, textAssetProfit, textAssetPercent}}
-		if g.assetType == domain.CryptoAsset {
-			rows[0] = []string{first, textCryptoQuantity, sign, textCryptoProfit, textAssetPercent}
-		}
 		var value, profit, cost domain.Money
 		for _, position := range g.positions {
 			row := []string{position.Ticker, shortQuantity(position.Quantity), "—", "—", "—"}
@@ -151,10 +150,12 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 		if len(g.positions) > 1 {
 			rows = append(rows, []string{textTotal, "", tableMoney(value, false), tableMoney(profit, true), tablePercent(profit, cost)})
 		}
-		renderedTable := table(rows, len(g.positions) > 1)
-		if g.assetType == domain.CryptoAsset {
-			renderedTable = tableWithSeparator(rows, len(g.positions) > 1, " ")
+		if crypto {
+			for i, row := range rows {
+				rows[i] = slices.Delete(row, 1, 2)
+			}
 		}
+		renderedTable := table(rows, len(g.positions) > 1)
 		if len(groups) == 1 {
 			lines[0] = strings.TrimSuffix(lines[0], "</b>") + ", " + html.EscapeString(sign) + "</b>"
 			lines = append(lines, renderedTable)
