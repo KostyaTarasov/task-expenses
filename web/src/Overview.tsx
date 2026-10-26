@@ -84,17 +84,16 @@ export function Overview({ users, today }: Props) {
               <strong>{formatMoney(budget.expense_amount)}</strong>
             </div>
             <div className="card">
+              <span>Накоплено</span>
+              <strong className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved)}</strong>
+              <small>получено − потрачено</small>
+            </div>
+            <div className="card">
               <span>Вложено</span>
               <strong>{formatMoney(budget.invested_in_assets + budget.invested_in_deposits)}</strong>
               <small>
-                акции и крипта {formatMoney(budget.invested_in_assets)}, вклады {formatMoney(budget.invested_in_deposits)}
+                акции {formatMoney(budget.invested_in_stocks)}, крипта {formatMoney(budget.invested_in_crypto)}, вклады {formatMoney(budget.invested_in_deposits)}
               </small>
-            </div>
-            <div className="card">
-              <span>Осталось</span>
-              <strong className={budget.free_cash < 0 ? 'loss' : ''}>{formatMoney(budget.free_cash)}</strong>
-              {budget.deposit_paid_out > 0 && <small>включая проценты по вкладам {formatMoney(budget.deposit_paid_out)}</small>}
-              {budget.deposit_returned > 0 && <small>включая возврат тела вкладов {formatMoney(budget.deposit_returned)}</small>}
             </div>
           </section>
 

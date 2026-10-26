@@ -154,22 +154,10 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 	}
 }
 
-func TestBudgetLeftShowsChangeWithSign(t *testing.T) {
-	for free, want := range map[domain.Money]string{
-		9050050: "💵 За месяц прибавилось: +90 500,50 ₽",
-		-500000: "💵 За месяц убавилось: −5 000 ₽",
-		0:       "💵 За месяц прибавилось: 0 ₽",
-	} {
-		if got := budgetLeft(domain.Budget{FreeCash: free}); got != want {
-			t.Fatalf("budgetLeft(%d) = %q; want %q", free, got, want)
-		}
-	}
-}
-
 func TestFormatBudgetShowsAllLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, InvestedInCrypto: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasStocks: true, HasDeposits: true})
-	want := "За октябрь:\n💰 Получено: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n\n" +
-		"📈 Вложено в акции: 0 ₽\n💎 Вложено в крипту: −10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽"
+	want := "За октябрь:\n💰 Получено: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n🐷 Накоплено: +100 000 ₽\n\n" +
+		"📈 Вложено в акции: 0 ₽\n💎 Вложено в крипту: 10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽"
 	if text != want {
 		t.Fatalf("text = %q", text)
 	}
@@ -611,7 +599,7 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "<b>Сегодня:</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n\n<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n\n💵 За месяц убавилось: −350 ₽"
+	want := "<b>Сегодня:</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n\n<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n🐷 Накоплено: −350 ₽"
 	if text != want ||
 		len(rows) != 1 || rows[0][0].CallbackData != cbBudgetShow {
 		t.Fatalf("text = %q, rows = %+v; want the month budget, today's total and a button to show the entries", text, rows)
