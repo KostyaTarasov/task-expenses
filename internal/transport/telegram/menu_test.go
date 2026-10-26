@@ -317,18 +317,18 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 	text := formatPortfolio(testPortfolio(), actionPortfolio, time.FixedZone("MSK", 3*60*60))
 	want := []string{
 		"<b>Крипта</b>\n<pre>" +
-			"Монета  Сумма $ Прибыль $     %\u00a0\n" +
-			"--------------------------------\n" +
-			"BTC         210     -9,12  -4,1\u00a0\n" +
-			"XAUT        959      -139 -12,6\u00a0\n" +
-			"XLM        0,45     -0,05 -10,0\u00a0\n" +
-			"HPOS10I       —         —     —\u00a0\n" +
-			"--------------------------------\n" +
-			"Итого      1170      -148 -11,2\u00a0</pre>",
+			"Монета  Сумма $ Прибыль $     %\u00a0\u00a0\u00a0\n" +
+			"----------------------------------\n" +
+			"BTC         210     -9,12  -4,1\u00a0\u00a0\u00a0\n" +
+			"XAUT        959      -139 -12,6\u00a0\u00a0\u00a0\n" +
+			"XLM        0,45     -0,05 -10,0\u00a0\u00a0\u00a0\n" +
+			"HPOS10I       —         —     —\u00a0\u00a0\u00a0\n" +
+			"----------------------------------\n" +
+			"Итого      1170      -148 -11,2\u00a0\u00a0\u00a0</pre>",
 		"<b>Акции</b>\n<pre>" +
-			"Акция  Кол-во  Сумма ₽  Прибыль ₽     %\u00a0\n" +
-			"----------------------------------------\n" +
-			"SBER      100   31 050      +1050  +3,5\u00a0</pre>",
+			"Акция Кол-во Сумма ₽ Прибыль ₽    %\u00a0\n" +
+			"------------------------------------\n" +
+			"SBER     100  31 050     +1050 +3,5\u00a0</pre>",
 		"Всего в рублях: <b>48 096,45 ₽</b>",
 		"Цены на 21.10 12:05",
 		"⚠️ котировки &lt;MOEX&gt; недоступны",
@@ -338,12 +338,14 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 			t.Fatalf("missing:\n%s\nin:\n%s", part, text)
 		}
 	}
-	const cryptoTableMarker = "<b>Крипта</b>\n<pre>"
-	start := strings.Index(text, cryptoTableMarker) + len(cryptoTableMarker)
-	end := strings.Index(text[start:], "</pre>") + start
-	for _, line := range strings.Split(text[start:end], "\n") {
-		if width := len([]rune(line)); width > 32 {
-			t.Fatalf("crypto table line is too wide (%d): %q", width, line)
+	// На телефоне в блок <pre> влезает около 39 символов, шире — строки переносятся.
+	for _, marker := range []string{"<b>Крипта</b>\n<pre>", "<b>Акции</b>\n<pre>"} {
+		start := strings.Index(text, marker) + len(marker)
+		end := strings.Index(text[start:], "</pre>") + start
+		for _, line := range strings.Split(text[start:end], "\n") {
+			if width := len([]rune(line)); width > 36 {
+				t.Fatalf("table line is too wide (%d): %q", width, line)
+			}
 		}
 	}
 	if strings.Index(text, "<b>Крипта</b>") > strings.Index(text, "<b>Акции</b>") {
