@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"html"
+	"strings"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -33,9 +34,16 @@ func (h *Handler) budgetScreen(ctx context.Context, userID int64, expanded bool)
 	if err != nil {
 		return "", nil, err
 	}
-	text := html.EscapeString(formatBudget(from, budget)) + "\n\n" + recent
+	// «Осталось за месяц» идёт в самом конце, после итога дня, но перед раскрытой таблицей записей.
+	text := html.EscapeString(formatBudget(from, budget)) + "\n\n"
+	left := html.EscapeString(budgetLeft(budget))
 	if recent == textRecentEmpty {
-		return text, nil, nil
+		return text + left + "\n\n" + recent, nil, nil
+	}
+	day, entries, _ := strings.Cut(recent, "\n<pre>")
+	text += day + "\n\n" + left
+	if entries != "" {
+		text += "\n\n<pre>" + entries
 	}
 	button := models.InlineKeyboardButton{Text: buttonShowRecent, CallbackData: cbBudgetShow}
 	if expanded {

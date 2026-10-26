@@ -12,13 +12,12 @@ import (
 
 func formatBudget(month time.Time, b domain.Budget) string {
 	lines := []string{
-		fmt.Sprintf(textBudgetTitle, months[month.Month()-1], month.Year()),
-		"",
+		fmt.Sprintf(textBudgetTitle, months[month.Month()-1]),
 		textBudgetEarned + money(b.IncomeAmount, "RUB"),
 		textBudgetSpent + money(-b.ExpenseAmount, "RUB"),
 	}
 	// Строки идут столбиком со знаками и группами через пустую строку: доходы и расходы, вложения и
-	// вклады, итог. «Осталось» — сумма всех строк выше, без промежуточного «доходы − расходы».
+	// вклады. «Осталось» — их сумма; его выводит budgetLeft в самом конце экрана, после итога дня.
 	var invested []string
 	if b.InvestedInAssets != 0 {
 		invested = append(invested, textBudgetToAssets+money(-b.InvestedInAssets, "RUB"))
@@ -35,11 +34,15 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	if len(invested) > 0 {
 		lines = append(append(lines, ""), invested...)
 	}
-	lines = append(lines, "", textBudgetLeft+money(b.FreeCash, "RUB"))
 	if b.Warning != "" {
 		lines = append(lines, "", textWarning+b.Warning)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// budgetLeft — сколько денег осталось за месяц после трат и вложений.
+func budgetLeft(b domain.Budget) string {
+	return textBudgetLeft + money(b.FreeCash, "RUB")
 }
 
 // formatNetWorth — капитал; если кроме основного есть другие счета, деньги на руках расписаны по ним.
