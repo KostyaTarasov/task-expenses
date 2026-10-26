@@ -2,6 +2,8 @@ package assistant
 
 import (
 	"context"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -425,4 +427,50 @@ func mentionsName(text string, names ...string) bool {
 		}
 	}
 	return false
+}
+
+var (
+	clauseBreak  = regexp.MustCompile(`[,.;!?…]+(\s|$)|\n`)
+	statedNumber = regexp.MustCompile(`(\d+(?:[.,]\d+)?)\s?([кk]?)(\p{L}*)`)
+)
+
+// statedRepayment — сумма, которую пользователь назвал рядом с именем человека: «а Косте вернул 50».
+// Решает последнее сообщение, где человек назван; если в текущем его нет, но есть числа, это может быть
+// поправка суммы, и проверять нечего. Несколько разных чисел или другая валюта — суммы нет.
+func statedRepayment(current, recent, currency string, names ...string) (domain.Money, bool) {
+	messages := []string{current}
+	if previous, ok := strings.CutSuffix(recent, "\n"+current); ok {
+		messages = append(messages, previous)
+	}
+	for _, message := range messages {
+		if !mentionsName(message, names...) {
+			if statedNumber.MatchString(message) {
+				return 0, false
+			}
+			continue
+		}
+		var amounts []domain.Money
+		for _, clause := range clauseBreak.Split(message, -1) {
+			if !mentionsName(clause, names...) {
+				continue
+			}
+			if code := mentionedCurrency(clause); code != "" && code != currency {
+				return 0, false
+			}
+			for _, match := range statedNumber.FindAllStringSubmatch(clause, -1) {
+				text := match[1]
+				if match[2] != "" && match[3] == "" {
+					text += "к"
+				}
+				if amount, err := domain.ParseMoney(text); err == nil && !slices.Contains(amounts, amount) {
+					amounts = append(amounts, amount)
+				}
+			}
+		}
+		if len(amounts) == 1 {
+			return amounts[0], true
+		}
+		return 0, false
+	}
+	return 0, false
 }

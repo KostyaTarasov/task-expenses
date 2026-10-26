@@ -500,3 +500,74 @@ func TestMentionsName(t *testing.T) {
 		}
 	}
 }
+
+func TestStatedRepayment(t *testing.T) {
+	kostya := []string{"Костя", "Константин"}
+	for _, c := range []struct {
+		current, previous string
+		want              domain.Money
+		ok                bool
+	}{
+		{"Да это он, я ему весь долг вернул, а Косте вернул 50 записывай", "", 5000, true},
+		{"Я вернул Самвелу и Косте по 50 лари", "", 5000, true},
+		{"Константин вернул 2,5к", "", 250000, true},
+		{"Костя вернул 16,25 за чизкейк", "", 1625, true},
+		{"Костя вернул всё", "", 0, false},
+		{"Косте вернул 50 лари и 2000 рублей", "", 0, false},
+		{"Косте вернул 2000 рублей", "", 0, false},
+		{"нет, 60", "Косте вернул 50", 0, false},
+		{"да", "Косте вернул 50", 5000, true},
+		{"Самвел вернул 50", "", 0, false},
+	} {
+		recent := c.current
+		if c.previous != "" {
+			recent = c.previous + "\n" + c.current
+		}
+		got, ok := statedRepayment(c.current, recent, "GEL", kostya...)
+		if got != c.want || ok != c.ok {
+			t.Fatalf("statedRepayment(%q, %q) = %v, %v; want %v, %v", c.current, c.previous, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestRepayRefusesFullRepaymentWhenUserNamedAmount(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	for id, name := range map[int64]string{7: "Самвел", 8: "Константин"} {
+		if err := store.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	debts := debt.New(store, time.UTC)
+	separate := false
+	var first domain.Debt
+	for _, amount := range []domain.Money{1545, 1110, 1121, 1625} {
+		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.IOwe, Counterparty: "Костя", Amount: amount, SamePerson: &separate, AllowDuplicate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := debts.InviteUser(ctx, d.ID, 7, 8); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := debts.Accept(ctx, d.ID, 8, false); err != nil {
+			t.Fatal(err)
+		}
+		if first.ID == 0 {
+			first = d
+		}
+	}
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithDebts(debts)
+	text := "Да это он, я ему весь долг вернул, а Косте вернул 50 записывай"
+	turn := withRecentText(withUserText(ctx, text), recentUserText(text, []llm.Message{{Role: "user", Content: "Какие долги есть сейчас ?"}}))
+	wrong := a.repayDebt(turn, 7, fmt.Sprintf(`{"id":%d,"all_debts":true}`, first.ID))
+	if !strings.Contains(wrong, "ничего не записано") || !strings.Contains(wrong, "amount=50") {
+		t.Fatalf("full repayment was not refused: %s", wrong)
+	}
+	if list, _ := debts.List(ctx, domain.DebtFilter{UserID: 7}); len(list.Items) != 4 || list.Items[0].Unconfirmed != 0 {
+		t.Fatalf("repayment written: %+v", list.Items)
+	}
+	right := a.repayDebt(turn, 7, fmt.Sprintf(`{"id":%d,"all_debts":true,"amount":50}`, first.ID))
+	if strings.Contains(right, `"error"`) || !strings.Contains(right, `"amount":50`) || !strings.Contains(right, `"left":4.01`) {
+		t.Fatalf("result = %s", right)
+	}
+}
