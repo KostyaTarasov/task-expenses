@@ -17,20 +17,25 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		textBudgetEarned + money(b.IncomeAmount, "RUB"),
 		textBudgetSpent + money(-b.ExpenseAmount, "RUB"),
 	}
-	// Строки идут столбиком со знаками: «Осталось» — их сумма, без промежуточного «доходы − расходы».
+	// Строки идут столбиком со знаками и группами через пустую строку: доходы и расходы, вложения и
+	// вклады, итог. «Осталось» — сумма всех строк выше, без промежуточного «доходы − расходы».
+	var invested []string
 	if b.InvestedInAssets != 0 {
-		lines = append(lines, textBudgetToAssets+money(-b.InvestedInAssets, "RUB"))
+		invested = append(invested, textBudgetToAssets+money(-b.InvestedInAssets, "RUB"))
 	}
 	if b.InvestedInDeposits != 0 {
-		lines = append(lines, textBudgetToDeposits+money(-b.InvestedInDeposits, "RUB"))
+		invested = append(invested, textBudgetToDeposits+money(-b.InvestedInDeposits, "RUB"))
 	}
 	if b.DepositPaidOut != 0 {
-		lines = append(lines, textBudgetInterest+money(b.DepositPaidOut, "RUB"))
+		invested = append(invested, textBudgetInterest+money(b.DepositPaidOut, "RUB"))
 	}
 	if b.DepositReturned != 0 {
-		lines = append(lines, textBudgetReturned+money(b.DepositReturned, "RUB"))
+		invested = append(invested, textBudgetReturned+money(b.DepositReturned, "RUB"))
 	}
-	lines = append(lines, textBudgetLeft+money(b.FreeCash, "RUB"))
+	if len(invested) > 0 {
+		lines = append(append(lines, ""), invested...)
+	}
+	lines = append(lines, "", textBudgetLeft+money(b.FreeCash, "RUB"))
 	if b.Warning != "" {
 		lines = append(lines, "", textWarning+b.Warning)
 	}

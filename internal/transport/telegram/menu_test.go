@@ -133,7 +133,7 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 
 func TestFormatBudgetHidesEmptyInvestmentLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, FreeCash: 9000000})
-	if !strings.HasPrefix(text, "📊 Бюджет за октябрь 2026") || !strings.Contains(text, "Потрачено: −50 000,00 ₽\nВложено в акции и крипту: −10 000,00 ₽\nОсталось: 90 000,00 ₽") || strings.Contains(text, "Отложено") || strings.Contains(text, "во вклады") || !strings.Contains(text, "Осталось: 90 000,00 ₽") {
+	if !strings.HasPrefix(text, "📊 Бюджет за октябрь 2026") || !strings.Contains(text, "Потрачено: −50 000,00 ₽\n\nВложено в акции и крипту: −10 000,00 ₽\n\nОсталось: 90 000,00 ₽") || strings.Contains(text, "Отложено") || strings.Contains(text, "во вклады") {
 		t.Fatalf("text = %q", text)
 	}
 }
