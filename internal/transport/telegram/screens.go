@@ -16,7 +16,7 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		fmt.Sprintf(textBudgetTitle, months[month.Month()-1]),
 		textBudgetEarned + budgetMoney(b.IncomeAmount),
 		textBudgetSpent + budgetMoney(-b.ExpenseAmount),
-		textBudgetSaved + budgetIncome(b.Saved),
+		textBudgetSaved + budgetIncome(b.Saved) + savedShare(b.Saved, b.IncomeAmount),
 	}
 	// Ниже — куда ушли накопления: вложения без минуса, потому что деньги не потеряны, а лежат в акциях,
 	// крипте и на вкладах. Строки видны даже нулевые, чтобы экран каждый месяц выглядел одинаково, но только
@@ -45,6 +45,19 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		lines = append(lines, "", textWarning+b.Warning)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// savedShare — какая доля дохода накоплена, в целых процентах: « (67%)», при перерасходе « (−3%)».
+// Без дохода доли нет.
+func savedShare(saved, income domain.Money) string {
+	if income <= 0 {
+		return ""
+	}
+	value, sign := int64(saved), ""
+	if value < 0 {
+		value, sign = -value, "−"
+	}
+	return fmt.Sprintf(" (%s%d%%)", sign, (value*200/int64(income)+1)/2)
 }
 
 // budgetMoney — сумма в рублях без «,00», если копеек нет, как в итоге дня.

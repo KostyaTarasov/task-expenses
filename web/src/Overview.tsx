@@ -86,7 +86,10 @@ export function Overview({ users, today }: Props) {
             <div className="card">
               <span>Накоплено</span>
               <strong className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved)}</strong>
-              <small>получено − потрачено</small>
+              <small>
+                получено − потрачено
+                {budget.income_amount > 0 && `, ${Math.round((budget.saved * 100) / budget.income_amount)}% дохода`}
+              </small>
             </div>
             <div className="card">
               <span>Вложено</span>

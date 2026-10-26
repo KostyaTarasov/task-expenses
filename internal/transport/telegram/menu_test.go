@@ -154,9 +154,26 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 	}
 }
 
+func TestSavedShare(t *testing.T) {
+	cases := []struct {
+		saved, income domain.Money
+		want          string
+	}{
+		{10000000, 15000000, " (67%)"},
+		{-500000, 15000000, " (−3%)"},
+		{0, 15000000, " (0%)"},
+		{-35000, 0, ""},
+	}
+	for _, c := range cases {
+		if got := savedShare(c.saved, c.income); got != c.want {
+			t.Fatalf("savedShare(%d, %d) = %q; want %q", c.saved, c.income, got, c.want)
+		}
+	}
+}
+
 func TestFormatBudgetShowsAllLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, InvestedInCrypto: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasStocks: true, HasDeposits: true})
-	want := "За октябрь:\n💰 Получено: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n🐷 Накоплено: +100 000 ₽\n\n" +
+	want := "За октябрь:\n💰 Получено: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n🐷 Накоплено: +100 000 ₽ (67%)\n\n" +
 		"📈 Вложено в акции: 0 ₽\n💎 Вложено в крипту: 10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽"
 	if text != want {
 		t.Fatalf("text = %q", text)
