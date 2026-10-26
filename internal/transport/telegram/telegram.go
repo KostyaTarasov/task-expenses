@@ -207,7 +207,14 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		h.sendFailure(ctx, b, m.Chat.ID, err)
 		return
 	}
-	h.sendWithMenu(ctx, b, m.Chat.ID, quote+answer)
+	reply := quote + answer
+	switch {
+	case file != nil && file.voice:
+		reply += "\n\n" + textVoiceNotice
+	case file != nil:
+		reply += "\n\n" + textPhotoNotice
+	}
+	h.sendWithMenu(ctx, b, m.Chat.ID, reply)
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
 }
 

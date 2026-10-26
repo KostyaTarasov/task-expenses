@@ -158,6 +158,7 @@ func (h *Handler) greetingText() string {
 	if len(lines) == 0 {
 		return greeting
 	}
+	lines = append(lines, "Распознаю автоматически и могу ошибиться в цифрах, поэтому сверяйте суммы в ответе.")
 	section := "<b>" + title + "</b>\n" + strings.Join(lines, "\n") + "\n\n"
 	return strings.Replace(greeting, "<b>Кнопки внизу</b>", section+"<b>Кнопки внизу</b>", 1)
 }

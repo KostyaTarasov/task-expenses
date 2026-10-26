@@ -86,7 +86,7 @@ func TestHandleTranscribesVoiceAndQuotesIt(t *testing.T) {
 	if len(chat.asks) != 1 || chat.asks[0] != "кофе 350" {
 		t.Fatalf("agent got %q; want the transcribed text", chat.asks)
 	}
-	if len(*sent) != 1 || (*sent)[0] != "🎙 «кофе 350»\n\nЭто расход на кофе?" {
+	if len(*sent) != 1 || (*sent)[0] != "🎙 «кофе 350»\n\nЭто расход на кофе?\n\n"+textVoiceNotice {
 		t.Fatalf("sent = %q", *sent)
 	}
 }
@@ -117,7 +117,7 @@ func TestHandleReadsPhotoWithCaption(t *testing.T) {
 	if len(chat.asks) != 1 || !strings.HasPrefix(chat.asks[0], "за продукты\n\n📷") || !strings.HasSuffix(chat.asks[0], "Пятёрочка, итого 500 ₽") {
 		t.Fatalf("agent got %q; want the caption and the text from the photo", chat.asks)
 	}
-	if len(*sent) != 1 || (*sent)[0] != "Это расход на кофе?" {
+	if len(*sent) != 1 || (*sent)[0] != "Это расход на кофе?\n\n"+textPhotoNotice {
 		t.Fatalf("sent = %q", *sent)
 	}
 }
@@ -199,7 +199,7 @@ func TestGreetingMentionsOnlyEnabledMedia(t *testing.T) {
 		t.Fatal("greeting changed without voice and photos")
 	}
 	voiceOnly := New(nil, nil, logger).WithMedia(assistant.NewMedia(&fakeSpeech{}, nil)).greetingText()
-	if !strings.Contains(voiceOnly, "<b>Голосом</b>\n• голосовое или кружок") || strings.Contains(voiceOnly, "фото чека") {
+	if !strings.Contains(voiceOnly, "<b>Голосом</b>\n• голосовое или кружок") || !strings.Contains(voiceOnly, "могу ошибиться") || strings.Contains(voiceOnly, "фото чека") {
 		t.Fatalf("greeting = %q", voiceOnly)
 	}
 }
