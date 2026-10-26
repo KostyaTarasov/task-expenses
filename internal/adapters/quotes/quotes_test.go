@@ -113,31 +113,45 @@ func TestFetchAsksProvidersAtTheSameTime(t *testing.T) {
 }
 
 func TestFetchAsksRenamedCoinsByID(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		switch {
-		case query.Get("symbols") == "btc" && query.Get("ids") == "":
-			_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
-		case query.Get("ids") == "toncoin" && query.Get("symbols") == "":
-			_, _ = w.Write([]byte(`{"toncoin":{"usd":1.23,"rub":99.4}}`))
-		default:
-			t.Errorf("unexpected query %s", r.URL.RawQuery)
-			_, _ = w.Write([]byte(`{}`))
-		}
-	}))
-	defer server.Close()
-	prices, err := New(server.URL, server.URL, time.Second).Fetch(context.Background(), []domain.Asset{
-		{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "GRAM"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]domain.Price{}
-	for _, price := range prices {
-		got[price.Ticker+"/"+string(price.Currency)] = price.Price
-	}
-	if got["GRAM/USD"] != 123000000 || got["GRAM/RUB"] != 9940000000 || got["BTC/USD"] != 7993000000000 || len(got) != 4 {
-		t.Fatalf("prices = %v", got)
+	for _, c := range []struct {
+		name, ids, search string
+		want              domain.Price
+	}{
+		{"первый известный id без цены — берётся следующий", `{"the-open-network":{},"toncoin":{"usd":1.23,"rub":99.4}}`, "", 123000000},
+		{"ни один известный id не ответил — поиск", `{}`, `{"coins":[{"id":"gram-new","name":"Gram","symbol":"GRAM","market_cap_rank":26}]}`, 125000000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query := r.URL.Query()
+				switch {
+				case r.URL.Path == "/search" && query.Get("query") == "GRAM":
+					_, _ = w.Write([]byte(c.search))
+				case query.Get("symbols") == "btc":
+					_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
+				case query.Get("ids") == "the-open-network,toncoin,gram":
+					_, _ = w.Write([]byte(c.ids))
+				case query.Get("ids") == "gram-new":
+					_, _ = w.Write([]byte(`{"gram-new":{"usd":1.25,"rub":101}}`))
+				default:
+					t.Errorf("unexpected request %s?%s", r.URL.Path, r.URL.RawQuery)
+					_, _ = w.Write([]byte(`{}`))
+				}
+			}))
+			defer server.Close()
+			prices, err := New(server.URL, server.URL, time.Second).Fetch(context.Background(), []domain.Asset{
+				{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "GRAM"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]domain.Price{}
+			for _, price := range prices {
+				got[price.Ticker+"/"+string(price.Currency)] = price.Price
+			}
+			if got["GRAM/USD"] != c.want || got["BTC/USD"] != 7993000000000 || len(got) != 4 {
+				t.Fatalf("prices = %v", got)
+			}
+		})
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -109,21 +110,23 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 	return append(cryptoPrices, stockPrices...), errors.Join(append(cryptoErrs, stockErrs...)...)
 }
 
-// coinGeckoIDs — переименованные монеты, у которых по тикеру CoinGecko отдаёт не ту монету или ничего:
-// GRAM — новое имя Toncoin, а по тикеру TON нашлась бы другая монета.
-var coinGeckoIDs = map[string]string{"GRAM": "toncoin", "TON": "toncoin"}
+// coinGeckoIDs — монеты, у которых по тикеру CoinGecko отдаёт не ту монету или ничего, и возможные id в порядке
+// проверки: берётся первый, по которому пришла цена. GRAM — новое имя Toncoin, а по тикеру TON нашлась бы другая
+// монета; в API у Toncoin id the-open-network, а toncoin и gram — на случай переименования.
+var coinGeckoIDs = map[string][]string{
+	"GRAM": {"the-open-network", "toncoin", "gram"},
+	"TON":  {"the-open-network", "toncoin", "gram"},
+}
 
 // fetchCrypto спрашивает цены по тикерам, а тикеры, которых в ответе нет, ищет поиском CoinGecko и спрашивает
 // по найденному id: так находятся переименованные и малоизвестные монеты, которых нет в списке выше.
 func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.AssetPrice, error) {
-	bySymbol, byID := map[string]string{}, map[string]string{}
-	var symbols, ids []string
+	bySymbol := map[string]string{}
+	var symbols []string
+	var lookups []coinLookup
 	for _, ticker := range tickers {
-		if id := c.coinID(ticker); id != "" {
-			if _, ok := byID[id]; !ok {
-				ids = append(ids, id)
-			}
-			byID[id] = ticker
+		if ids := c.coinIDs(ticker); len(ids) > 0 {
+			lookups = append(lookups, coinLookup{ticker: ticker, ids: ids})
 			continue
 		}
 		key := strings.ToLower(ticker)
@@ -134,45 +137,89 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 	if err != nil {
 		return prices, err
 	}
+	found, err := c.fetchByIDs(ctx, lookups)
+	prices = append(prices, found...)
+	if err != nil {
+		return prices, err
+	}
+	// Всё, что не нашлось ни по тикеру, ни по известным id, ищем поиском.
 	priced := map[string]bool{}
 	for _, price := range prices {
 		priced[price.Ticker] = true
 	}
-	searches := 0
-	for _, key := range symbols {
-		ticker := bySymbol[key]
-		if priced[ticker] || searches == maxCoinSearches || c.searched(ticker) {
+	lookups = lookups[:0]
+	for _, ticker := range tickers {
+		if priced[ticker] || len(lookups) == maxCoinSearches || c.searched(ticker) {
 			continue
 		}
-		searches++
 		id, err := c.searchCoin(ctx, ticker)
 		if err != nil {
-			// Цены по тикерам уже есть; без поиска этот тикер просто останется без цены до следующего раза.
+			// Остальные цены уже есть; без поиска этот тикер просто останется без цены до следующего раза.
 			c.logger.Warn("поиск монеты в CoinGecko не ответил", "ticker", ticker, "error", err)
 			break
 		}
 		if id != "" {
-			if _, ok := byID[id]; !ok {
-				ids = append(ids, id)
-			}
-			byID[id] = ticker
+			lookups = append(lookups, coinLookup{ticker: ticker, ids: []string{id}})
 		}
 	}
-	found, err := c.fetchCoinGecko(ctx, "ids", ids, byID)
+	found, err = c.fetchByIDs(ctx, lookups)
 	return append(prices, found...), err
 }
 
-// coinID — id монеты из списка переименований или из прошлого поиска.
-func (c *Client) coinID(ticker string) string {
-	if id, ok := coinGeckoIDs[ticker]; ok {
-		return id
+// coinLookup — тикер и id монеты CoinGecko, которые могут за ним стоять, в порядке предпочтения.
+type coinLookup struct {
+	ticker string
+	ids    []string
+}
+
+// fetchByIDs спрашивает цены одним запросом по всем id и для каждого тикера берёт первый id, по которому пришла цена.
+func (c *Client) fetchByIDs(ctx context.Context, lookups []coinLookup) ([]domain.AssetPrice, error) {
+	var ids []string
+	seen := map[string]bool{}
+	for _, lookup := range lookups {
+		for _, id := range lookup.ids {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
 	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	body, err := c.simplePrice(ctx, "ids", ids)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	var prices []domain.AssetPrice
+	for _, lookup := range lookups {
+		for _, id := range lookup.ids {
+			if quote := body[id]; len(quote) > 0 {
+				found, err := quotePrices(lookup.ticker, quote, now)
+				if err != nil {
+					return prices, err
+				}
+				prices = append(prices, found...)
+				if len(lookup.ids) > 1 {
+					c.logger.Info("цена монеты взята по известному id CoinGecko", "ticker", lookup.ticker, "coin_id", id)
+				}
+				break
+			}
+		}
+	}
+	return prices, nil
+}
+
+// coinIDs — возможные id монеты: из списка переименований и из прошлого поиска.
+func (c *Client) coinIDs(ticker string) []string {
+	ids := append([]string(nil), coinGeckoIDs[ticker]...)
 	c.coinsMu.Lock()
 	defer c.coinsMu.Unlock()
-	if coin, ok := c.coins[ticker]; ok && time.Now().Before(coin.until) {
-		return coin.id
+	if coin, ok := c.coins[ticker]; ok && coin.id != "" && time.Now().Before(coin.until) && !slices.Contains(ids, coin.id) {
+		ids = append(ids, coin.id)
 	}
-	return ""
+	return ids
 }
 
 // searched — искали ли тикер недавно и ничего не нашли.
@@ -237,31 +284,45 @@ func (c *Client) fetchCoinGecko(ctx context.Context, param string, keys []string
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	query := url.Values{}
-	query.Set(param, strings.Join(keys, ","))
-	query.Set("vs_currencies", "usd,rub")
-	var body map[string]map[string]json.Number
-	if err := c.get(ctx, c.coinGeckoURL+"/simple/price?"+query.Encode(), &body); err != nil {
+	body, err := c.simplePrice(ctx, param, keys)
+	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	var prices []domain.AssetPrice
 	for _, key := range keys {
-		quote, ok := body[key]
+		if quote, ok := body[key]; ok {
+			found, err := quotePrices(ticker[key], quote, now)
+			if err != nil {
+				return prices, err
+			}
+			prices = append(prices, found...)
+		}
+	}
+	return prices, nil
+}
+
+func (c *Client) simplePrice(ctx context.Context, param string, keys []string) (map[string]map[string]json.Number, error) {
+	query := url.Values{}
+	query.Set(param, strings.Join(keys, ","))
+	query.Set("vs_currencies", "usd,rub")
+	var body map[string]map[string]json.Number
+	err := c.get(ctx, c.coinGeckoURL+"/simple/price?"+query.Encode(), &body)
+	return body, err
+}
+
+func quotePrices(ticker string, quote map[string]json.Number, now time.Time) ([]domain.AssetPrice, error) {
+	var prices []domain.AssetPrice
+	for field, currency := range map[string]domain.Currency{"usd": domain.USD, "rub": domain.RUB} {
+		raw, ok := quote[field]
 		if !ok {
 			continue
 		}
-		for field, currency := range map[string]domain.Currency{"usd": domain.USD, "rub": domain.RUB} {
-			raw, ok := quote[field]
-			if !ok {
-				continue
-			}
-			value, err := domain.ParseDecimal(raw.String())
-			if err != nil {
-				return prices, fmt.Errorf("цена %s: %w", ticker[key], err)
-			}
-			prices = append(prices, domain.AssetPrice{Asset: domain.Asset{Type: domain.CryptoAsset, Ticker: ticker[key]}, Currency: currency, Price: domain.Price(value), UpdatedAt: now})
+		value, err := domain.ParseDecimal(raw.String())
+		if err != nil {
+			return prices, fmt.Errorf("цена %s: %w", ticker, err)
 		}
+		prices = append(prices, domain.AssetPrice{Asset: domain.Asset{Type: domain.CryptoAsset, Ticker: ticker}, Currency: currency, Price: domain.Price(value), UpdatedAt: now})
 	}
 	return prices, nil
 }
