@@ -73,7 +73,7 @@ const (
 	textPanelTitle         = "🌐 Вход в веб-панель"
 	textPanelButton        = "Открыть панель"
 
-	textBudgetTitle      = "📊 Бюджет за %s:"
+	textBudgetTitle      = "За %s:"
 	textBudgetEarned     = "💰 Получено: "
 	textBudgetSpent      = "💸 Потрачено: "
 	textBudgetToAssets   = "📈 Вложено в акции и крипту: "
@@ -130,7 +130,7 @@ const (
 	textCreditsHint   = "В день платежа после 10:00 придёт напоминание, кнопка в нём запишет расход «кредиты»."
 
 	textRecentEmpty      = "🕒 Записей пока нет. Напишите, например: «кофе 350»."
-	textRecentTitle      = "🕒 <b>Сегодня:</b>"
+	textRecentTitle      = "<b>Сегодня:</b>"
 	textRecentReceived   = "💰 Получено: "
 	textRecentSpent      = "💸 Потрачено: "
 	textRecentToday      = "Сегодня"
