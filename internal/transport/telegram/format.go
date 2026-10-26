@@ -151,6 +151,27 @@ func tableWithSeparator(rows [][]string, footer bool, separator string, leftColu
 	return "<pre>" + html.EscapeString(strings.TrimRight(out.String(), "\n")) + "</pre>"
 }
 
+// centerColumns ставит заголовки колонок, кроме первой, по центру над значениями, а сами значения
+// прижимает вправо друг к другу и тоже центрует блоком под заголовком.
+func centerColumns(rows [][]string) {
+	for j := 1; j < len(rows[0]); j++ {
+		values := 0
+		for _, row := range rows[1:] {
+			values = max(values, utf8.RuneCountInString(row[j]))
+		}
+		width := max(values, utf8.RuneCountInString(rows[0][j]))
+		rows[0][j] = center(rows[0][j], width)
+		for _, row := range rows[1:] {
+			row[j] = center(pad(row[j], values, true), width)
+		}
+	}
+}
+
+func center(text string, width int) string {
+	gap := max(0, width-utf8.RuneCountInString(text))
+	return strings.Repeat(" ", gap/2) + text + strings.Repeat(" ", gap-gap/2)
+}
+
 func pad(text string, width int, right bool) string {
 	gap := strings.Repeat(" ", max(0, width-utf8.RuneCountInString(text)))
 	if right {

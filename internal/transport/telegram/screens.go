@@ -162,15 +162,9 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 				rows[i] = slices.Delete(row, 1, 2)
 			}
 		}
-		// Неразрывные пробелы после процентов отодвигают колонку от кнопки копирования, которую Telegram
-		// рисует в правом верхнем углу блока; обычные пробелы в конце строки обрезаются.
-		shift := "\u00a0"
-		if crypto {
-			shift = "\u00a0\u00a0\u00a0"
-		}
-		for _, row := range rows {
-			row[len(row)-1] += shift
-		}
+		// Заголовки по центру над значениями; справа от «%» остаётся место под кнопку копирования,
+		// которую Telegram рисует в правом верхнем углу блока.
+		centerColumns(rows)
 		// Колонки через один пробел: на телефоне в блок влезает около 39 символов, шире — строки переносятся.
 		renderedTable := tableWithSeparator(rows, len(g.positions) > 1, " ")
 		if len(groups) == 1 {
