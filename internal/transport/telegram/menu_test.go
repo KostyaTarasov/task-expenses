@@ -133,7 +133,7 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 
 func TestFormatBudgetHidesEmptyInvestmentLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, FreeCash: 9000000})
-	if !strings.HasPrefix(text, "📊 Бюджет за октябрь:\n💰 Заработано: 150 000,00 ₽\n💸 Потрачено: −50 000,00 ₽\n\n📈 Вложено в акции и крипту: −10 000,00 ₽") || strings.Contains(text, "Осталось") || strings.Contains(text, "Отложено") || strings.Contains(text, "во вклады") {
+	if !strings.HasPrefix(text, "📊 Бюджет за октябрь:\n💰 Заработано: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n\n📈 Вложено в акции и крипту: −10 000 ₽") || strings.Contains(text, "Осталось") || strings.Contains(text, "Отложено") || strings.Contains(text, "во вклады") {
 		t.Fatalf("text = %q", text)
 	}
 }
@@ -568,8 +568,8 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	budgetAt, recentAt, leftAt := strings.Index(text, "📊 Бюджет за"), strings.Index(text, "🕒 <b>Сегодня:</b>"), strings.Index(text, "💵 Осталось за месяц: −350,00 ₽")
-	if budgetAt < 0 || recentAt < budgetAt || !strings.HasSuffix(text, "💸 Потрачено: −350 ₽\n\n💵 Осталось за месяц: −350,00 ₽") || leftAt < recentAt || !strings.Contains(text, "💸 Потрачено: −350,00 ₽") || strings.Contains(text, "<pre>") ||
+	budgetAt, recentAt, leftAt := strings.Index(text, "📊 Бюджет за"), strings.Index(text, "🕒 <b>Сегодня:</b>"), strings.Index(text, "💵 Осталось за месяц: −350 ₽")
+	if budgetAt < 0 || recentAt < budgetAt || !strings.HasSuffix(text, "💸 Потрачено: −350 ₽\n\n💵 Осталось за месяц: −350 ₽") || leftAt < recentAt || !strings.Contains(text, "💸 Потрачено: −350 ₽") || strings.Contains(text, "<pre>") ||
 		len(rows) != 1 || rows[0][0].CallbackData != cbBudgetShow {
 		t.Fatalf("text = %q, rows = %+v; want the month budget, today's total and a button to show the entries", text, rows)
 	}

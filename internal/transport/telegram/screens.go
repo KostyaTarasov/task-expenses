@@ -13,23 +13,23 @@ import (
 func formatBudget(month time.Time, b domain.Budget) string {
 	lines := []string{
 		fmt.Sprintf(textBudgetTitle, months[month.Month()-1]),
-		textBudgetEarned + money(b.IncomeAmount, "RUB"),
-		textBudgetSpent + money(-b.ExpenseAmount, "RUB"),
+		textBudgetEarned + budgetMoney(b.IncomeAmount),
+		textBudgetSpent + budgetMoney(-b.ExpenseAmount),
 	}
 	// Строки идут столбиком со знаками и группами через пустую строку: доходы и расходы, вложения и
 	// вклады. «Осталось» — их сумма; его выводит budgetLeft в самом конце экрана, после итога дня.
 	var invested []string
 	if b.InvestedInAssets != 0 {
-		invested = append(invested, textBudgetToAssets+money(-b.InvestedInAssets, "RUB"))
+		invested = append(invested, textBudgetToAssets+budgetMoney(-b.InvestedInAssets))
 	}
 	if b.InvestedInDeposits != 0 {
-		invested = append(invested, textBudgetToDeposits+money(-b.InvestedInDeposits, "RUB"))
+		invested = append(invested, textBudgetToDeposits+budgetMoney(-b.InvestedInDeposits))
 	}
 	if b.DepositPaidOut != 0 {
-		invested = append(invested, textBudgetInterest+money(b.DepositPaidOut, "RUB"))
+		invested = append(invested, textBudgetInterest+budgetMoney(b.DepositPaidOut))
 	}
 	if b.DepositReturned != 0 {
-		invested = append(invested, textBudgetReturned+money(b.DepositReturned, "RUB"))
+		invested = append(invested, textBudgetReturned+budgetMoney(b.DepositReturned))
 	}
 	if len(invested) > 0 {
 		lines = append(append(lines, ""), invested...)
@@ -40,9 +40,17 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	return strings.Join(lines, "\n")
 }
 
+// budgetMoney — сумма в рублях без «,00», если копеек нет, как в итоге дня.
+func budgetMoney(m domain.Money) string {
+	if m < 0 {
+		return "−" + rubles(-m)
+	}
+	return rubles(m)
+}
+
 // budgetLeft — сколько денег осталось за месяц после трат и вложений.
 func budgetLeft(b domain.Budget) string {
-	return textBudgetLeft + money(b.FreeCash, "RUB")
+	return textBudgetLeft + budgetMoney(b.FreeCash)
 }
 
 // formatNetWorth — капитал; если кроме основного есть другие счета, деньги на руках расписаны по ним.
