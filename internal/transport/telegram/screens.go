@@ -162,6 +162,11 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 				rows[i] = slices.Delete(row, 1, 2)
 			}
 		}
+		// Неразрывный пробел после процентов сдвигает колонку на символ левее: иначе на неё
+		// наезжает кнопка копирования, которую Telegram рисует в правом верхнем углу блока.
+		for _, row := range rows {
+			row[len(row)-1] += "\u00a0"
+		}
 		renderedTable := table(rows, len(g.positions) > 1)
 		if len(groups) == 1 {
 			lines[0] = strings.TrimSuffix(lines[0], "</b>") + ", " + html.EscapeString(sign) + "</b>"
