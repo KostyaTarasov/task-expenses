@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -252,13 +253,36 @@ func formatCredits(credits []domain.Credit, today time.Time) string {
 	return strings.Join(lines, "\n")
 }
 
+// formatDeposits — вклады таблицами по валютам, как крипта и акции: рубли первыми, валюта в шапке колонки
+// суммы, а не в каждой строке, чтобы таблица влезала в экран телефона. Внутри таблицы вклады идут
+// по дате окончания: ближайшие сверху, бессрочные внизу.
 func formatDeposits(deposits []domain.DepositView) string {
 	if len(deposits) == 0 {
 		return textDepositsEmpty
 	}
-	rows := [][]string{{textDepositBank, textDepositAmount, textDepositRate, textDepositUntil}}
+	sorted := slices.Clone(deposits)
+	slices.SortStableFunc(sorted, func(a, b domain.DepositView) int {
+		switch {
+		case a.Currency != b.Currency && (a.Currency == "RUB" || b.Currency == "RUB"):
+			if a.Currency == "RUB" {
+				return -1
+			}
+			return 1
+		case a.State.MaturityAt == nil || b.State.MaturityAt == nil:
+			if a.State.MaturityAt != nil {
+				return -1
+			}
+			if b.State.MaturityAt != nil {
+				return 1
+			}
+			return 0
+		}
+		return a.State.MaturityAt.Compare(b.State.MaturityAt.Time)
+	})
+	var currencies []string
+	groups := map[string][][]string{}
 	var total domain.Money
-	for _, d := range deposits {
+	for _, d := range sorted {
 		bank := []rune(d.Bank)
 		if len(bank) == 0 {
 			bank = []rune(textDepositUnnamed)
@@ -272,10 +296,35 @@ func formatDeposits(deposits []domain.DepositView) string {
 		} else if d.State.MaturityAt != nil {
 			until = d.State.MaturityAt.Format("02.01.06")
 		}
-		rows = append(rows, []string{string(bank), groupDigits(int64(d.State.Balance+d.State.AccruedInterest)/100) + " " + d.Currency, rate(d.CurrentRateBP()), until})
+		if groups[d.Currency] == nil {
+			sign := currencySigns[d.Currency]
+			if sign == "" {
+				sign = d.Currency
+			}
+			currencies = append(currencies, d.Currency)
+			groups[d.Currency] = [][]string{{textDepositBank, textDepositAmount + " " + sign, textDepositRate, textDepositUntil}}
+		}
+		groups[d.Currency] = append(groups[d.Currency], []string{string(bank), groupDigits(int64(d.State.Balance+d.State.AccruedInterest) / 100), rate(d.CurrentRateBP()), until})
 		if d.ValueRUB != nil {
 			total += *d.ValueRUB
 		}
 	}
-	return strings.Join([]string{textDepositsTitle, table(rows, false), textDepositsTotal + "<b>" + html.EscapeString(money(total, "RUB")) + "</b>"}, "\n")
+	lines := []string{textDepositsTitle}
+	for i, currency := range currencies {
+		rows := groups[currency]
+		centerColumns(rows)
+		// Прочерк у бессрочного вклада — по центру колонки, а не у правого края, как даты.
+		last := len(rows[0]) - 1
+		for _, row := range rows[1:] {
+			if strings.TrimSpace(row[last]) == "—" {
+				row[last] = center("—", utf8.RuneCountInString(row[last]), false)
+			}
+		}
+		if i > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, tableWithSeparator(rows, false, " "))
+	}
+	lines = append(lines, "", textDepositsTotal+"<b>"+html.EscapeString(money(total, "RUB"))+"</b>")
+	return strings.Join(lines, "\n")
 }

@@ -114,7 +114,7 @@ const (
 	textDepositsTotal  = "Всего с процентами: "
 	textDepositBank    = "Банк"
 	textDepositAmount  = "Сумма"
-	textDepositRate    = "Ставка"
+	textDepositRate    = "%"
 	textDepositUntil   = "До"
 	textDepositUnnamed = "Вклад"
 	textDepositClosed  = "закрыт"

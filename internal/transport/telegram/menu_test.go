@@ -97,10 +97,33 @@ func TestFormatDepositsShowsCurrencyAndRubles(t *testing.T) {
 		State:    domain.DepositState{Balance: 300000, AccruedInterest: 4800, MaturityAt: &domain.Date{Time: maturity}},
 		ValueRUB: &value,
 	}})
-	for _, part := range []string{"Банк              Сумма  Ставка        До", "Bank of Geo…  3 048 GEL   8,85%  15.11.26", "Всего с процентами: <b>97 193,40 ₽</b>"} {
+	for _, part := range []string{"Банк         Сумма ₾   %      До\n", "Bank of Geo…  3 048  8,85% 15.11.26", "Всего с процентами: <b>97 193,40 ₽</b>"} {
 		if !strings.Contains(text, part) {
 			t.Fatalf("text = %q; missing %q", text, part)
 		}
+	}
+}
+
+func TestFormatDepositsGroupsByCurrencyAndSortsByMaturity(t *testing.T) {
+	deposit := func(bank, currency string, maturity *time.Time) domain.DepositView {
+		view := domain.DepositView{Deposit: domain.Deposit{Bank: bank, Currency: currency, RateBP: 1300}, State: domain.DepositState{Balance: 10000000}}
+		if maturity != nil {
+			view.State.MaturityAt = &domain.Date{Time: *maturity}
+		}
+		return view
+	}
+	soon, later := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	text := formatDeposits([]domain.DepositView{deposit("Поздний", "RUB", &later), deposit("Тбилиси", "GEL", &soon), deposit("Бессрочный", "RUB", nil), deposit("Скорый", "RUB", &soon)})
+	want := "🏦 <b>Вклады</b>\n<pre>Банк       Сумма ₽  %     До\n" +
+		"-------------------------------\n" +
+		"Скорый     100 000 13% 01.11.26\n" +
+		"Поздний    100 000 13% 01.02.27\n" +
+		"Бессрочный 100 000 13%    —</pre>\n\n" +
+		"<pre>Банк    Сумма ₾  %     До\n" +
+		"----------------------------\n" +
+		"Тбилиси 100 000 13% 01.11.26</pre>"
+	if !strings.HasPrefix(text, want) {
+		t.Fatalf("text:\n%s\nwant prefix:\n%s", text, want)
 	}
 }
 
