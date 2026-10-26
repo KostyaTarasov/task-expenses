@@ -33,6 +33,7 @@ const (
 	Cigarettes     Category = "сигареты"
 	Beauty         Category = "красота и уход"
 	Telecom        Category = "связь и интернет"
+	Subscriptions  Category = "подписки"
 	Gifts          Category = "подарки"
 	Clothes        Category = "одежда и обувь"
 	Other          Category = "прочее и непредвиденное"
@@ -51,7 +52,7 @@ const (
 )
 
 var Categories = []Category{
-	Food, Transport, FastFood, Cafes, Health, Personal, Entertainment, Cigarettes, Beauty, Telecom, Gifts, Clothes,
+	Food, Transport, FastFood, Cafes, Health, Personal, Entertainment, Cigarettes, Beauty, Telecom, Subscriptions, Gifts, Clothes,
 	Other, Housing, Shopping, Taxes, Electronics, Travel, Car, BusinessGoods, BusinessAds, TransferFees,
 	CreditCategory, BalanceCorrection,
 }
