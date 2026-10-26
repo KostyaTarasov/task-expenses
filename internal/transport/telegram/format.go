@@ -160,16 +160,22 @@ func centerColumns(rows [][]string) {
 			values = max(values, utf8.RuneCountInString(row[j]))
 		}
 		width := max(values, utf8.RuneCountInString(rows[0][j]))
-		rows[0][j] = center(rows[0][j], width)
+		rows[0][j] = center(rows[0][j], width, true)
 		for _, row := range rows[1:] {
-			row[j] = center(pad(row[j], values, true), width)
+			row[j] = center(pad(row[j], values, true), width, false)
 		}
 	}
 }
 
-func center(text string, width int) string {
+// center при нечётном зазоре оставляет лишний пробел справа, а с leftExtra — слева: заголовок над
+// прижатыми вправо значениями так ближе к их середине.
+func center(text string, width int, leftExtra bool) string {
 	gap := max(0, width-utf8.RuneCountInString(text))
-	return strings.Repeat(" ", gap/2) + text + strings.Repeat(" ", gap-gap/2)
+	left := gap / 2
+	if leftExtra {
+		left = gap - gap/2
+	}
+	return strings.Repeat(" ", left) + text + strings.Repeat(" ", gap-left)
 }
 
 func pad(text string, width int, right bool) string {

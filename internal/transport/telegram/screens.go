@@ -28,8 +28,12 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		invested = append(invested,
 			textBudgetToDeposits+budgetMoney(-b.InvestedInDeposits),
 			textBudgetInterest+budgetIncome(b.DepositPaidOut),
-			textBudgetReturned+budgetIncome(b.DepositReturned),
 		)
+	}
+	// Возврат тела вклада бывает редко, раз в полгода-год, поэтому строка видна только в месяц возврата:
+	// без неё «Осталось» было бы больше заработанного без объяснения.
+	if b.DepositReturned != 0 {
+		invested = append(invested, textBudgetReturned+budgetIncome(b.DepositReturned))
 	}
 	if len(invested) > 0 {
 		lines = append(append(lines, ""), invested...)

@@ -134,7 +134,7 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 func TestFormatBudgetShowsAllLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasDeposits: true})
 	want := "📊 Бюджет за октябрь:\n💰 Заработано: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n\n" +
-		"📈 Вложено в акции и крипту: −10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽\n↩️ Возвращено со вкладов: 0 ₽"
+		"📈 Вложено в акции и крипту: −10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽"
 	if text != want {
 		t.Fatalf("text = %q", text)
 	}
@@ -334,7 +334,7 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 			"-------------------------------\n" +
 			"Итого    1170      -148   -11,2</pre>",
 		"<b>Акции</b>\n<pre>" +
-			"Акция Кол-во Сумма ₽ Прибыль ₽  %\n" +
+			"Акция Кол-во Сумма ₽ Прибыль ₽   %\n" +
 			"-----------------------------------\n" +
 			"SBER   100   31 050    +1050   +3,5</pre>",
 		"Всего в рублях: <b>48 096,45 ₽</b>",
