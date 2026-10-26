@@ -402,7 +402,7 @@ func TestFormatNetWorthListsAccounts(t *testing.T) {
 	}
 	text := formatNetWorth(domain.NetWorth{Total: 24440000, FreeCash: 24440000, Revaluation: 390000}, accounts)
 	for _, want := range []string{
-		"Деньги на руках: 244 400,00 ₽\n  • Основной: 201 500,00 ₽\n  • TBC: 1 300,00 ₾ ≈ 42 900,00 ₽",
+		"Деньги на руках: 244 400,00 ₽\n  • Основной: 201 500,00 ₽\n  • TBC: 1 300,00 ₾ ≈ 42 900,00 ₽\n\nВклады: 0,00 ₽",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)

@@ -58,6 +58,8 @@ func formatNetWorth(w domain.NetWorth, accounts []domain.AccountBalance) string 
 			}
 			lines = append(lines, line)
 		}
+		// Пустая строка отделяет список счетов от крипты, акций и вкладов.
+		lines = append(lines, "")
 	}
 	if w.CryptoValue != 0 {
 		lines = append(lines, textWorthCrypto+money(w.CryptoValue, "RUB"))
