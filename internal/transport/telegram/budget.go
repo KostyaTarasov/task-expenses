@@ -34,7 +34,7 @@ func (h *Handler) budgetScreen(ctx context.Context, userID int64, expanded bool)
 	if err != nil {
 		return "", nil, err
 	}
-	// Сначала итог дня, потом бюджет месяца с «Осталось за месяц» в конце, ниже — раскрытая таблица записей.
+	// Сначала итог дня, потом бюджет месяца с «За месяц прибавилось» в конце, ниже — раскрытая таблица записей.
 	// Заголовок месяца жирный, как «Сегодня:» над ним.
 	title, lines, _ := strings.Cut(html.EscapeString(formatBudget(from, budget)), "\n")
 	month := "<b>" + title + "</b>\n" + lines + "\n\n" + html.EscapeString(budgetLeft(budget))

@@ -20,7 +20,7 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	// Строки идут столбиком со знаками и группами через пустую строку: доходы и расходы, вложения и
 	// вклады. Строки вложений видны даже нулевые, чтобы экран каждый месяц выглядел одинаково, но только
 	// если у пользователя вообще есть акции, крипта или вклады.
-	// «Осталось» — их сумма; его выводит budgetLeft отдельной строкой после бюджета.
+	// «За месяц прибавилось» — их сумма; его выводит budgetLeft отдельной строкой после бюджета.
 	var invested []string
 	if b.HasStocks || b.InvestedInStocks != 0 {
 		invested = append(invested, textBudgetToStocks+budgetMoney(-b.InvestedInStocks))
@@ -35,7 +35,7 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		)
 	}
 	// Возврат тела вклада бывает редко, раз в полгода-год, поэтому строка видна только в месяц возврата:
-	// без неё «Осталось» было бы больше заработанного без объяснения.
+	// без неё прирост за месяц был бы больше полученного без объяснения.
 	if b.DepositReturned != 0 {
 		invested = append(invested, textBudgetReturned+budgetIncome(b.DepositReturned))
 	}
@@ -64,9 +64,13 @@ func budgetIncome(m domain.Money) string {
 	return budgetMoney(m)
 }
 
-// budgetLeft — сколько денег осталось за месяц после трат и вложений.
+// budgetLeft — на сколько за месяц изменились деньги на руках после трат и вложений. Это не остаток,
+// а прирост, поэтому со знаком и словом «прибавилось» или «убавилось».
 func budgetLeft(b domain.Budget) string {
-	return textBudgetLeft + budgetMoney(b.FreeCash)
+	if b.FreeCash < 0 {
+		return textBudgetLost + budgetMoney(b.FreeCash)
+	}
+	return textBudgetGained + budgetIncome(b.FreeCash)
 }
 
 // formatNetWorth — капитал; если кроме основного есть другие счета, деньги на руках расписаны по ним.
