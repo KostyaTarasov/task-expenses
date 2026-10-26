@@ -613,7 +613,9 @@ func TestClaimsWrite(t *testing.T) {
 		"Записал стартовые накопления: 120 000 ₽.": true,
 		"Учет стартовых накоплений записан.":       true,
 		"Понял, зафиксирую стартовые накопления.":  true,
-		"Вклад удалён.": true,
+		"Вклад удалён.":                                          true,
+		"Запомнил: на основном 220.49 рублей.":                   true,
+		"Учёл остаток на карте.":                                 true,
 		"Хорошо, запишу стартовые накопления.":                   true,
 		"Запишу как стартовые накопления, верно?":                false,
 		"Ничего не записал: уточните, пожалуйста, сумму.":        false,
@@ -745,7 +747,7 @@ func TestAccountToolsOnlyForTransfersAndAccounts(t *testing.T) {
 }
 
 func TestBalanceMessagesGetAccountTools(t *testing.T) {
-	for _, text := range []string{"На bog 648.05 баланс у меня", "я хочу изменить просто баланс", "на карте осталось 12000"} {
+	for _, text := range []string{"На bog 648.05 баланс у меня", "я хочу изменить просто баланс", "на карте осталось 12000", "На основном у меня 220.49 рублей"} {
 		if !aboutAccounts(text, nil) {
 			t.Fatalf("aboutAccounts(%q) = false", text)
 		}
