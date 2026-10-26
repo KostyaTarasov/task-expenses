@@ -70,18 +70,17 @@ func TestActionFor(t *testing.T) {
 
 func TestMoneyFormatting(t *testing.T) {
 	cases := map[string]string{
-		money(560144584, "RUB"):  "5 601 445,84 ₽",
-		money(-3872, "RUB"):      "−38,72 ₽",
-		money(300000, "GEL"):     "3 000,00 ₾",
-		money(25410, "USD"):      "254,10 $",
-		money(100, "AMD"):        "1,00 AMD",
-		signedMoney(1368, "USD"): "+13,68 $",
-		percent(-1134, 26533):    "−4,2%",
-		percent(1368, 56142):     "+2,4%",
-		rate(885):                "8,85%",
-		rate(1370):               "13,7%",
-		rate(1300):               "13%",
-		quantity(312084):         "0,00312084",
+		money(560144584, "RUB"): "5 601 445,84 ₽",
+		money(-3872, "RUB"):     "−38,72 ₽",
+		money(300000, "GEL"):    "3 000,00 ₾",
+		money(25410, "USD"):     "254,10 $",
+		money(100, "AMD"):       "1,00 AMD",
+		percent(-1134, 26533):   "−4,2%",
+		percent(1368, 56142):    "+2,4%",
+		rate(885):               "8,85%",
+		rate(1370):              "13,7%",
+		rate(1300):              "13%",
+		quantity(312084):        "0,00312084",
 	}
 	for got, want := range cases {
 		if got != want {
@@ -403,11 +402,14 @@ func TestFormatNetWorthListsAccounts(t *testing.T) {
 	}
 	text := formatNetWorth(domain.NetWorth{Total: 24440000, FreeCash: 24440000, Revaluation: 390000}, accounts)
 	for _, want := range []string{
-		"Деньги на руках: 244 400,00 ₽\n  • Основной: 201 500,00 ₽\n  • TBC: 1 300,00 ₾ ≈ 42 900,00 ₽\n  в т.ч. переоценка валютных счетов: +3 900,00 ₽",
+		"Деньги на руках: 244 400,00 ₽\n  • Основной: 201 500,00 ₽\n  • TBC: 1 300,00 ₾ ≈ 42 900,00 ₽",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
+	}
+	if strings.Contains(text, "переоценка") {
+		t.Fatalf("revaluation must not be shown: %q", text)
 	}
 	if strings.Contains(text, "Старый") {
 		t.Fatalf("text = %q; archived empty account must be hidden", text)

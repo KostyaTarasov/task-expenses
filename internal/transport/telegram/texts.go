@@ -91,7 +91,6 @@ const (
 	textWorthOwedToMe = "Мне должны: "
 	textWorthIOwe     = "Мои долги: "
 	textWorthAccount  = "  • "
-	textWorthRevalued = "  в т.ч. переоценка валютных счетов: "
 
 	textAssetsTitle    = "📈 <b>Крипта и акции</b>"
 	textAssetsEmpty    = "📈 Крипты и акций пока нет. Напишите, например: «у меня 0,01 BTC, купил давно»."

@@ -30,13 +30,6 @@ func amount(m domain.Money, minus string) string {
 	return fmt.Sprintf("%s%s,%02d", sign, groupDigits(value/100), value%100)
 }
 
-func signedMoney(m domain.Money, currency string) string {
-	if m > 0 {
-		return "+" + money(m, currency)
-	}
-	return money(m, currency)
-}
-
 func groupDigits(n int64) string {
 	digits := strconv.FormatInt(n, 10)
 	var out []string
