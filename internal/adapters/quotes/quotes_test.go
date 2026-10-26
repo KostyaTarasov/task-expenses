@@ -138,3 +138,64 @@ func TestFetchAsksRenamedCoinsByID(t *testing.T) {
 		t.Fatalf("prices = %v", got)
 	}
 }
+
+func TestFetchFindsUnknownCoinsBySearchOnce(t *testing.T) {
+	var searches atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		switch {
+		case r.URL.Path == "/search":
+			searches.Add(1)
+			switch query.Get("query") {
+			case "NEWCOIN":
+				_, _ = w.Write([]byte(`{"coins":[{"id":"newcoin-scam","name":"Fake","symbol":"NEWCOIN","market_cap_rank":null},` +
+					`{"id":"newcoin","name":"New Coin","symbol":"newcoin","market_cap_rank":150},{"id":"other","name":"Other","symbol":"NC","market_cap_rank":3}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"coins":[{"id":"something","name":"Something","symbol":"SMTH","market_cap_rank":10}]}`))
+			}
+		case query.Get("symbols") != "":
+			_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
+		case query.Get("ids") == "newcoin":
+			_, _ = w.Write([]byte(`{"newcoin":{"usd":2.5,"rub":202}}`))
+		default:
+			t.Errorf("unexpected request %s?%s", r.URL.Path, r.URL.RawQuery)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, time.Second)
+	assets := []domain.Asset{{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "NEWCOIN"}, {Type: domain.CryptoAsset, Ticker: "NOPE"}}
+	for range 2 {
+		prices, err := client.Fetch(context.Background(), assets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]domain.Price{}
+		for _, price := range prices {
+			got[price.Ticker+"/"+string(price.Currency)] = price.Price
+		}
+		if got["NEWCOIN/USD"] != 250000000 || got["BTC/USD"] != 7993000000000 || len(got) != 4 {
+			t.Fatalf("prices = %v", got)
+		}
+	}
+	if searches.Load() != 2 {
+		t.Fatalf("searches = %d; want one per unknown ticker, remembered afterwards", searches.Load())
+	}
+}
+
+func TestFetchKeepsPricesWhenSearchFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
+	}))
+	defer server.Close()
+	prices, err := New(server.URL, server.URL, time.Second).Fetch(context.Background(), []domain.Asset{
+		{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "NEWCOIN"},
+	})
+	if err != nil || len(prices) != 2 {
+		t.Fatalf("prices = %v, err = %v", prices, err)
+	}
+}

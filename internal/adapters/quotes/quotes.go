@@ -30,7 +30,24 @@ type Client struct {
 	moexURL      string
 	cbrURL       string
 	client       *http.Client
+
+	// coins — id монет CoinGecko, найденные поиском для тикеров, которых нет в ответе по тикеру; пустой id —
+	// поиск ничего не нашёл. Найденное помнится coinSearchTTL, чтобы не искать при каждом открытии портфеля.
+	coinsMu sync.Mutex
+	coins   map[string]foundCoin
 }
+
+type foundCoin struct {
+	id    string
+	until time.Time
+}
+
+// coinSearchTTL — сколько помнить результат поиска монеты; maxCoinSearches — сколько тикеров искать за раз:
+// бесплатный CoinGecko ограничивает частоту запросов.
+const (
+	coinSearchTTL   = 24 * time.Hour
+	maxCoinSearches = 5
+)
 
 func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 	return &Client{
@@ -38,6 +55,7 @@ func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 		moexURL:      strings.TrimRight(moexURL, "/"),
 		cbrURL:       DefaultCBRURL,
 		client:       &http.Client{Timeout: timeout},
+		coins:        map[string]foundCoin{},
 	}
 }
 
@@ -82,17 +100,21 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 	return append(cryptoPrices, stockPrices...), errors.Join(append(cryptoErrs, stockErrs...)...)
 }
 
-// coinGeckoIDs — монеты, которые CoinGecko не находит по тикеру, и их id: GRAM — переименованный Toncoin,
-// на бирже он уже GRAM, а в CoinGecko по-прежнему toncoin.
-var coinGeckoIDs = map[string]string{"GRAM": "toncoin"}
+// coinGeckoIDs — переименованные монеты, у которых по тикеру CoinGecko отдаёт не ту монету или ничего:
+// GRAM — новое имя Toncoin, а по тикеру TON нашлась бы другая монета.
+var coinGeckoIDs = map[string]string{"GRAM": "toncoin", "TON": "toncoin"}
 
+// fetchCrypto спрашивает цены по тикерам, а тикеры, которых в ответе нет, ищет поиском CoinGecko и спрашивает
+// по найденному id: так находятся переименованные и малоизвестные монеты, которых нет в списке выше.
 func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.AssetPrice, error) {
 	bySymbol, byID := map[string]string{}, map[string]string{}
 	var symbols, ids []string
 	for _, ticker := range tickers {
-		if id, ok := coinGeckoIDs[ticker]; ok {
+		if id := c.coinID(ticker); id != "" {
+			if _, ok := byID[id]; !ok {
+				ids = append(ids, id)
+			}
 			byID[id] = ticker
-			ids = append(ids, id)
 			continue
 		}
 		key := strings.ToLower(ticker)
@@ -100,11 +122,98 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 		symbols = append(symbols, key)
 	}
 	prices, err := c.fetchCoinGecko(ctx, "symbols", symbols, bySymbol)
-	if err != nil || len(ids) == 0 {
+	if err != nil {
 		return prices, err
+	}
+	priced := map[string]bool{}
+	for _, price := range prices {
+		priced[price.Ticker] = true
+	}
+	searches := 0
+	for _, key := range symbols {
+		ticker := bySymbol[key]
+		if priced[ticker] || searches == maxCoinSearches || c.searched(ticker) {
+			continue
+		}
+		searches++
+		id, err := c.searchCoin(ctx, ticker)
+		if err != nil {
+			// Цены по тикерам уже есть; без поиска этот тикер просто останется без цены до следующего раза.
+			break
+		}
+		if id != "" {
+			if _, ok := byID[id]; !ok {
+				ids = append(ids, id)
+			}
+			byID[id] = ticker
+		}
 	}
 	found, err := c.fetchCoinGecko(ctx, "ids", ids, byID)
 	return append(prices, found...), err
+}
+
+// coinID — id монеты из списка переименований или из прошлого поиска.
+func (c *Client) coinID(ticker string) string {
+	if id, ok := coinGeckoIDs[ticker]; ok {
+		return id
+	}
+	c.coinsMu.Lock()
+	defer c.coinsMu.Unlock()
+	if coin, ok := c.coins[ticker]; ok && time.Now().Before(coin.until) {
+		return coin.id
+	}
+	return ""
+}
+
+// searched — искали ли тикер недавно и ничего не нашли.
+func (c *Client) searched(ticker string) bool {
+	c.coinsMu.Lock()
+	defer c.coinsMu.Unlock()
+	coin, ok := c.coins[ticker]
+	return ok && coin.id == "" && time.Now().Before(coin.until)
+}
+
+// searchCoin ищет монету по тикеру: подходит только точное совпадение тикера (или, если его нет, названия),
+// из подходящих — самая крупная по капитализации, а без рейтинга у всех — первая в выдаче.
+func (c *Client) searchCoin(ctx context.Context, ticker string) (string, error) {
+	var body struct {
+		Coins []struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			Symbol string `json:"symbol"`
+			Rank   *int   `json:"market_cap_rank"`
+		} `json:"coins"`
+	}
+	if err := c.get(ctx, c.coinGeckoURL+"/search?"+url.Values{"query": {ticker}}.Encode(), &body); err != nil {
+		return "", err
+	}
+	best, bestRank := "", 0
+	for _, field := range []func(name, symbol string) string{
+		func(_, symbol string) string { return symbol },
+		func(name, _ string) string { return name },
+	} {
+		for _, coin := range body.Coins {
+			if !strings.EqualFold(field(coin.Name, coin.Symbol), ticker) {
+				continue
+			}
+			switch {
+			case best == "":
+				best = coin.ID
+				if coin.Rank != nil {
+					bestRank = *coin.Rank
+				}
+			case coin.Rank != nil && (bestRank == 0 || *coin.Rank < bestRank):
+				best, bestRank = coin.ID, *coin.Rank
+			}
+		}
+		if best != "" {
+			break
+		}
+	}
+	c.coinsMu.Lock()
+	c.coins[ticker] = foundCoin{id: best, until: time.Now().Add(coinSearchTTL)}
+	c.coinsMu.Unlock()
+	return best, nil
 }
 
 // fetchCoinGecko спрашивает цены по тикерам (param=symbols) или по id монет (param=ids); ticker — какой тикер
