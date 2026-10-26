@@ -518,6 +518,11 @@ func TestStatedRepayment(t *testing.T) {
 		{"нет, 60", "Косте вернул 50", 0, false},
 		{"да", "Косте вернул 50", 5000, true},
 		{"Самвел вернул 50", "", 0, false},
+		{"Косте вернул 50 лари а Самвелу все полностью", "", 5000, true},
+		{"Вернул Косте 50 лари и Самвелу всё вернул", "", 5000, true},
+		{"Самвелу всё вернул и Косте 50 лари", "", 5000, true},
+		{"Косте вернул 50 лари и 30 лари", "", 0, false},
+		{"Косте вернул 50 и ещё 30", "", 0, false},
 	} {
 		recent := c.current
 		if c.previous != "" {
@@ -526,6 +531,42 @@ func TestStatedRepayment(t *testing.T) {
 		got, ok := statedRepayment(c.current, recent, "GEL", kostya...)
 		if got != c.want || ok != c.ok {
 			t.Fatalf("statedRepayment(%q, %q) = %v, %v; want %v, %v", c.current, c.previous, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// Каждая сумма должна достаться только своему человеку, а «всё» — не превращаться в число.
+func TestStatedRepaymentForSeveralPeople(t *testing.T) {
+	people := map[string][]string{"Костя": {"Костя", "Константин"}, "Самвел": {"Самвел"}}
+	for _, c := range []struct {
+		previous, current, person string
+		want                      domain.Money
+		ok                        bool
+	}{
+		{"", "Косте вернул 50 лари а Самвелу все полностью", "Костя", 5000, true},
+		{"", "Косте вернул 50 лари а Самвелу все полностью", "Самвел", 0, false},
+		{"", "Вернул Косте 50 лари и Самвелу всё вернул", "Самвел", 0, false},
+		{"", "Самвелу всё вернул и Косте 50 лари", "Костя", 5000, true},
+		{"", "Самвелу всё вернул и Косте 50 лари", "Самвел", 0, false},
+		{"", "Косте и Самвелу вернул по 50 лари", "Костя", 5000, true},
+		{"", "Косте и Самвелу вернул по 50 лари", "Самвел", 5000, true},
+		{"", "Костя и Самвел вернули по 50", "Самвел", 5000, true},
+		{"", "Косте вернул 50 лари а Самвелу 30", "Костя", 5000, true},
+		{"", "Косте вернул 50 лари а Самвелу 30", "Самвел", 3000, true},
+		{"", "Самвелу 30 и Косте 50", "Самвел", 3000, true},
+		{"", "Косте 50 Самвелу 30", "Костя", 0, false},
+		{"", "вернул Косте полностью, а Самвелу 20", "Костя", 0, false},
+		{"", "вернул Косте полностью, а Самвелу 20", "Самвел", 2000, true},
+		{"", "Самвелу вернул все 2 долга", "Самвел", 0, false},
+		{"Самвелу вернул 2 долга", "всё", "Самвел", 0, false},
+	} {
+		recent := c.current
+		if c.previous != "" {
+			recent = c.previous + "\n" + c.current
+		}
+		got, ok := statedRepayment(c.current, recent, "GEL", people[c.person]...)
+		if got != c.want || ok != c.ok {
+			t.Errorf("statedRepayment(%q, %q) for %s = %v, %v; want %v, %v", c.current, c.previous, c.person, got, ok, c.want, c.ok)
 		}
 	}
 }
@@ -569,5 +610,54 @@ func TestRepayRefusesFullRepaymentWhenUserNamedAmount(t *testing.T) {
 	right := a.repayDebt(turn, 7, fmt.Sprintf(`{"id":%d,"all_debts":true,"amount":50}`, first.ID))
 	if strings.Contains(right, `"error"`) || !strings.Contains(right, `"amount":50`) || !strings.Contains(right, `"left":4.01`) {
 		t.Fatalf("result = %s", right)
+	}
+}
+
+// Как 26.10 в 17:39: Косте 50 лари, Самвелу всё, без запятой. Раньше Самвелу ничего не записывалось.
+func TestRepayDifferentAmountsToTwoPeopleInOnePhrase(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	for id, name := range map[int64]string{7: "Володя", 8: "Константин", 9: "Самвел"} {
+		if err := store.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	debts := debt.New(store, time.UTC)
+	separate := false
+	owe := func(creditor int64, name string, amount domain.Money) domain.Debt {
+		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.IOwe, Counterparty: name, Amount: amount, SamePerson: &separate, AllowDuplicate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := debts.InviteUser(ctx, d.ID, 7, creditor); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := debts.Accept(ctx, d.ID, creditor, false); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	kostya, samvel := owe(8, "Костя", 6750), owe(9, "Самвел", 4200)
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithDebts(debts)
+	text := "Косте вернул 50 а Самвелу все полностью"
+	turn := withRepayMismatches(withRecentText(withUserText(ctx, text), text))
+	for _, call := range []string{
+		fmt.Sprintf(`{"id":%d,"all_debts":true,"amount":50}`, kostya.ID),
+		fmt.Sprintf(`{"id":%d,"all_debts":true}`, samvel.ID),
+	} {
+		if result := a.repayDebt(turn, 7, call); strings.Contains(result, `"error"`) {
+			t.Fatalf("repay_debt(%s) = %s", call, result)
+		}
+	}
+}
+
+func TestRepeatedAmountMismatchAsksTheUser(t *testing.T) {
+	ctx := withRepayMismatches(context.Background())
+	d := domain.Debt{Counterparty: "Самвел"}
+	if repeatedMismatch(ctx, d, 7) || !repeatedMismatch(ctx, d, 7) || repeatedMismatch(ctx, domain.Debt{Counterparty: "Костя"}, 7) {
+		t.Fatal("only the second refusal for the same person must count as repeated")
+	}
+	if repeatedMismatch(context.Background(), d, 7) {
+		t.Fatal("without a tracker nothing is repeated")
 	}
 }

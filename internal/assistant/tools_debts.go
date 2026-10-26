@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -285,6 +287,11 @@ func (a *Agent) repayDebt(ctx context.Context, userID int64, raw string) string 
 	}
 	// Модель путала людей в одной фразе: на «ему весь долг вернул, а Косте 50» гасила у Кости всё.
 	if stated, ok := statedRepayment(userText(ctx), recentText(ctx), anchor.Currency, names...); ok && stated != amount {
+		// Если модель второй раз не соглашается с суммой, возможно, фразу понял неверно разбор: лучше спросить
+		// человека, чем тратить оставшиеся шаги на тот же отказ.
+		if repeatedMismatch(ctx, anchor, userID) {
+			return toolError(fmt.Errorf("ничего не записано: сумма для «%s» снова не совпала с названной пользователем (%s %s). Не вызывай repay_debt для этого человека ещё раз: спроси пользователя, сколько он вернул «%s», а остальное из сообщения запиши как обычно", anchor.Counterparty, stated, anchor.Currency, anchor.Counterparty))
+		}
 		return toolError(fmt.Errorf("ничего не записано: для «%s» пользователь назвал сумму %s %s. Повтори repay_debt с amount=%s, а если у этого человека несколько долгов — ещё и с all_debts=true", anchor.Counterparty, stated, anchor.Currency, stated))
 	}
 	if in.AllDebts {
@@ -304,6 +311,35 @@ func (a *Agent) repayDebt(ctx context.Context, userID int64, raw string) string 
 		return writeError(err)
 	}
 	return encoded(map[string]any{"debt": d, "payment": payment})
+}
+
+type repayMismatchesKey struct{}
+
+// repayMismatches — по каким людям в этом сообщении проверка суммы возврата уже отказывала.
+type repayMismatches struct {
+	mu     sync.Mutex
+	people map[string]bool
+}
+
+func withRepayMismatches(ctx context.Context) context.Context {
+	return context.WithValue(ctx, repayMismatchesKey{}, &repayMismatches{people: map[string]bool{}})
+}
+
+// repeatedMismatch отмечает отказ по человеку из долга и говорит, был ли такой отказ раньше в этом сообщении.
+func repeatedMismatch(ctx context.Context, d domain.Debt, userID int64) bool {
+	seen, ok := ctx.Value(repayMismatchesKey{}).(*repayMismatches)
+	if !ok {
+		return false
+	}
+	person := strings.ToLower(d.Counterparty)
+	if other := d.Other(userID); other != 0 {
+		person = strconv.FormatInt(other, 10)
+	}
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	repeated := seen.people[person]
+	seen.people[person] = true
+	return repeated
 }
 
 func (a *Agent) debtPerson(ctx context.Context, userID, id int64) (domain.Debt, []string, error) {

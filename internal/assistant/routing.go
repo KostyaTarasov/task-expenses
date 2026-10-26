@@ -451,8 +451,9 @@ var (
 )
 
 // statedRepayment — сумма, которую пользователь назвал рядом с именем человека: «а Косте вернул 50».
-// Решает последнее сообщение, где человек назван; если в текущем его нет, но есть числа, это может быть
-// поправка суммы, и проверять нечего. Несколько разных чисел или другая валюта — суммы нет.
+// Решает последнее сообщение, где человек назван; если в текущем его нет, но есть числа или «всё», это может быть
+// поправка или ответ на уточнение, и проверять нечего. Несколько разных чисел, другая валюта или «всё» рядом
+// с именем («Самвелу вернул все 2 долга») — суммы нет.
 func statedRepayment(current, recent, currency string, names ...string) (domain.Money, bool) {
 	messages := []string{current}
 	if previous, ok := strings.CutSuffix(recent, "\n"+current); ok {
@@ -460,28 +461,20 @@ func statedRepayment(current, recent, currency string, names ...string) (domain.
 	}
 	for _, message := range messages {
 		if !mentionsName(message, names...) {
-			if statedNumber.MatchString(message) {
+			if statedNumber.MatchString(message) || mentionsWhole(message) {
 				return 0, false
 			}
 			continue
 		}
 		var amounts []domain.Money
-		for _, clause := range clauseBreak.Split(message, -1) {
+		for _, clause := range splitClauses(message) {
 			if !mentionsName(clause, names...) {
 				continue
 			}
-			if code := mentionedCurrency(clause); code != "" && code != currency {
+			if code := mentionedCurrency(clause); code != "" && code != currency || mentionsWhole(clause) {
 				return 0, false
 			}
-			for _, match := range statedNumber.FindAllStringSubmatch(clause, -1) {
-				text := match[1]
-				if match[2] != "" && match[3] == "" {
-					text += "к"
-				}
-				if amount, err := domain.ParseMoney(text); err == nil && !slices.Contains(amounts, amount) {
-					amounts = append(amounts, amount)
-				}
-			}
+			amounts = appendAmounts(amounts, clause)
 		}
 		if len(amounts) == 1 {
 			return amounts[0], true
@@ -489,4 +482,64 @@ func statedRepayment(current, recent, currency string, names ...string) (domain.
 		return 0, false
 	}
 	return 0, false
+}
+
+func appendAmounts(amounts []domain.Money, clause string) []domain.Money {
+	for _, match := range statedNumber.FindAllStringSubmatch(clause, -1) {
+		text := match[1]
+		if match[2] != "" && match[3] == "" {
+			text += "к"
+		}
+		if amount, err := domain.ParseMoney(text); err == nil && !slices.Contains(amounts, amount) {
+			amounts = append(amounts, amount)
+		}
+	}
+	return amounts
+}
+
+// splitClauses делит сообщение на части по знакам препинания и по союзам «а», «и», «но», «потом», «затем», если
+// до союза уже названа своя сумма или «всё»: «Косте вернул 50 лари а Самвелу всё» — две части, и 50 относится
+// только к Косте. «Косте и Самвелу по 50» не делится: сумма общая. Союз перед числом, «ещё» или «по»
+// («50 и 30 лари», «50 и ещё 30») часть тоже не разрывает.
+func splitClauses(message string) []string {
+	var clauses []string
+	for _, part := range clauseBreak.Split(message, -1) {
+		words := strings.Fields(part)
+		start := 0
+		for i := 1; i < len(words)-1; i++ {
+			if !clauseJoiners[strings.ToLower(words[i])] || continuesClause(words[i+1]) {
+				continue
+			}
+			left := strings.Join(words[start:i], " ")
+			if !statedNumber.MatchString(left) && !mentionsWhole(left) {
+				continue
+			}
+			clauses = append(clauses, left)
+			start = i + 1
+		}
+		clauses = append(clauses, strings.Join(words[start:], " "))
+	}
+	return clauses
+}
+
+var clauseJoiners = map[string]bool{"а": true, "и": true, "но": true, "потом": true, "затем": true}
+
+func continuesClause(next string) bool {
+	switch lower := strings.ToLower(next); lower {
+	case "ещё", "еще", "по":
+		return true
+	default:
+		return unicode.IsDigit([]rune(lower)[0])
+	}
+}
+
+// mentionsWhole — сказано ли, что вернули всё: «всё», «весь долг», «полностью».
+func mentionsWhole(text string) bool {
+	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		switch word {
+		case "всё", "все", "весь", "всю", "полностью", "целиком":
+			return true
+		}
+	}
+	return false
 }

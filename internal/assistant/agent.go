@@ -121,6 +121,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			"cached_tokens", usage.CachedTokens.Load(), "completion_tokens", usage.CompletionTokens.Load())
 	}()
 	ctx = withUserText(ctx, text)
+	ctx = withRepayMismatches(ctx)
 	now := a.now().In(a.location)
 	a.mu.Lock()
 	old := a.histories[userID]
@@ -172,7 +173,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 				return "", nil, err
 			}
 			a.logger.Error("модель не ответила после сохранения", "user_id", userID, "error", err)
-			return a.finishWithSummary(userID, messages, done, now), createdDebts, nil
+			return a.finishWithSummary(userID, messages, replyOverloaded, done, now), createdDebts, nil
 		}
 		if len(response.ToolCalls) == 0 && len(done) == 0 && succeeded == 0 && claimsWrite(response.Content) {
 			if nudged {
@@ -233,13 +234,13 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	}
 	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
 	if len(done) > 0 {
-		return a.finishWithSummary(userID, messages, done, now), createdDebts, nil
+		return a.finishWithSummary(userID, messages, replyPartial, done, now), createdDebts, nil
 	}
 	return replyTooComplex, createdDebts, nil
 }
 
-func (a *Agent) finishWithSummary(userID int64, messages []llm.Message, done []string, now time.Time) string {
-	answer := replyOverloaded + "\n✅ " + strings.Join(done, "\n✅ ")
+func (a *Agent) finishWithSummary(userID int64, messages []llm.Message, intro string, done []string, now time.Time) string {
+	answer := intro + "\n✅ " + strings.Join(done, "\n✅ ")
 	messages = append(messages, llm.Message{Role: "assistant", Content: answer})
 	a.save(userID, forHistory(messages), now)
 	return answer
