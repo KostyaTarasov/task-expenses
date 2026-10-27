@@ -1,6 +1,9 @@
 package assistant
 
 import (
+	"encoding/json"
+	"strings"
+
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 )
 
@@ -44,9 +47,7 @@ func compactHistory(messages []llm.Message, maxToolChars, maxChars int) []llm.Me
 	copy(compacted, messages)
 	for i, message := range compacted {
 		if message.Role == "tool" {
-			if runes := []rune(message.Content); len(runes) > maxToolChars {
-				compacted[i].Content = string(runes[:maxToolChars]) + "…"
-			}
+			compacted[i].Content = compactToolResult(message.Content, maxToolChars)
 		}
 	}
 	for historyChars(compacted) > maxChars {
@@ -74,4 +75,46 @@ func historyChars(messages []llm.Message) int {
 		}
 	}
 	return total
+}
+
+func compactToolResult(content string, maxChars int) string {
+	if len([]rune(content)) <= maxChars {
+		return content
+	}
+	decoder := json.NewDecoder(strings.NewReader(content))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) == nil {
+		if b, err := json.Marshal(identityOnly(value)); err == nil && len([]rune(string(b))) <= maxChars*2 {
+			return string(b)
+		}
+	}
+	return string([]rune(content)[:maxChars]) + "…"
+}
+
+var identityKeys = map[string]bool{
+	"id": true, "items": true, "events": true, "lots": true, "positions": true, "debts": true, "deposit": true, "holding": true,
+	"bank": true, "comment": true, "name": true, "account": true, "ticker": true, "counterparty": true, "category": true, "kind": true,
+	"amount": true, "principal": true, "balance": true, "quantity": true, "currency": true, "rate_bp": true, "state": true,
+	"opened_at": true, "spent_at": true, "received_at": true, "bought_at": true, "happened_at": true, "error": true,
+}
+
+func identityOnly(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for key, item := range v {
+			if identityKeys[key] && item != nil && item != "" {
+				out[key] = identityOnly(item)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = identityOnly(item)
+		}
+		return out
+	}
+	return value
 }

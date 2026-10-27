@@ -875,3 +875,30 @@ func TestRecentTurnsKeepClarifyingChains(t *testing.T) {
 		t.Fatalf("names = %q", got)
 	}
 }
+
+func TestCompactHistoryKeepsIDsOfEveryListedDeposit(t *testing.T) {
+	term := 1
+	opened := domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}
+	deposits := []domain.DepositView{
+		{Deposit: domain.Deposit{ID: 41, UserID: 7, Bank: "Яндекс", Principal: 49188900, Currency: "RUB", RateBP: 1400, OpenedAt: opened, TermMonths: &term, Payout: domain.PayoutAtEnd, Comment: "14 дней, 14%", CreatedAt: time.Now(), UpdatedAt: time.Now(),
+			Events: []domain.DepositEvent{{ID: 3, DepositID: 41, Kind: domain.DepositTopUp, Amount: 100000, HappenedAt: opened, CreatedAt: time.Now()}}},
+			State: domain.DepositState{Balance: 49188900, Deposited: 49188900, RateBP: 1400}},
+		{Deposit: domain.Deposit{ID: 42, UserID: 7, Bank: "Яндекс", Principal: 1852500, Currency: "RUB", RateBP: 1500, OpenedAt: opened, Payout: domain.PayoutDaily, Capitalization: true, Comment: "ежедневная выплата", CreatedAt: time.Now(), UpdatedAt: time.Now()},
+			State: domain.DepositState{Balance: 1852500, Deposited: 1852500, RateBP: 1500}},
+	}
+	result := encoded(map[string]any{"items": deposits})
+	if strings.Contains(result, "user_id") || strings.Contains(result, "created_at") {
+		t.Fatalf("tool result keeps service fields: %s", result)
+	}
+	messages := []llm.Message{
+		{Role: "user", Content: "с какого вклада?"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call-1"}}},
+		{Role: "tool", ToolCallID: "call-1", Content: result + strings.Repeat(" ", 600)},
+	}
+	got := compactHistory(messages, 300, 6000)[2].Content
+	for _, want := range []string{`"id":41`, `"id":42`, "ежедневная выплата", "14 дней, 14%", `"id":3`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("compacted result %s lost %s", got, want)
+		}
+	}
+}

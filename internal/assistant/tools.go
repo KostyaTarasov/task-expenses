@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -165,5 +166,34 @@ func encoded(v any) string {
 	if err != nil {
 		return toolError(err)
 	}
-	return string(b)
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil {
+		return string(b)
+	}
+	slim, err := json.Marshal(withoutServiceFields(value))
+	if err != nil {
+		return string(b)
+	}
+	return string(slim)
+}
+
+var serviceFields = []string{"user_id", "created_at", "updated_at", "deposit_id"}
+
+func withoutServiceFields(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		for _, key := range serviceFields {
+			delete(v, key)
+		}
+		for key, item := range v {
+			v[key] = withoutServiceFields(item)
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = withoutServiceFields(item)
+		}
+	}
+	return value
 }
