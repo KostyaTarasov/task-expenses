@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
 var (
@@ -180,7 +181,16 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 					record = nested
 				}
 			}
-			done = append(done, describeWrite(action, record))
+			description := action
+			if call.Function.Name == "add_debt" {
+				switch record["status"] {
+				case string(domain.DebtPending):
+					description = "ждёт подтверждения отдельный долг"
+				case string(domain.DebtPersonal):
+					description = "подготовлен отдельный долг для отправки"
+				}
+			}
+			done = append(done, describeWrite(description, record))
 		}
 	}
 	return done
@@ -209,12 +219,13 @@ func successfulDebtIDs(calls []llm.ToolCall, results []llm.Message) []int64 {
 			continue
 		}
 		var result struct {
-			ID                int64           `json:"id"`
-			Error             string          `json:"error"`
-			SettlementRequest json.RawMessage `json:"settlement_request"`
+			ID                int64             `json:"id"`
+			Status            domain.DebtStatus `json:"status"`
+			Error             string            `json:"error"`
+			SettlementRequest json.RawMessage   `json:"settlement_request"`
 		}
 		if err := json.Unmarshal([]byte(results[i].Content), &result); err != nil ||
-			result.Error != "" || result.ID <= 0 || len(result.SettlementRequest) > 0 && string(result.SettlementRequest) != "null" {
+			result.Error != "" || result.ID <= 0 || result.Status == domain.DebtPending || len(result.SettlementRequest) > 0 && string(result.SettlementRequest) != "null" {
 			continue
 		}
 		ids = append(ids, result.ID)

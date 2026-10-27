@@ -29,7 +29,6 @@ type Repository interface {
 	AcceptDebtInvite(context.Context, int64, int64, bool) (domain.Debt, error)
 	RejectDebtInvite(context.Context, int64, int64) (domain.Debt, error)
 	CreateDebtSettlement(context.Context, domain.DebtSettlementRequest) (domain.DebtSettlementRequest, error)
-	CreateDebtIncreaseRequest(context.Context, domain.DebtSettlementRequest) (domain.DebtSettlementRequest, error)
 	ListDebtSettlements(context.Context, int64) ([]domain.DebtSettlementRequest, error)
 	RespondDebtSettlement(context.Context, int64, int64, bool) (domain.DebtSettlementRequest, error)
 	AddDebtInviteEvent(context.Context, int64, int64, domain.InviteEvent) error
@@ -158,7 +157,7 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 	var linkedUserID int64
 	var matched domain.Debt
 	for _, raw := range existing {
-		d := s.view(ctx, raw, in.UserID)
+		d := raw.ViewedBy(in.UserID)
 		otherID := d.Other(in.UserID)
 		if d.Status != domain.DebtConfirmed || d.Remaining <= 0 || otherID == 0 ||
 			!sameCounterpartyName(d, in.Counterparty) {
@@ -171,59 +170,6 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 	}
 	if linkedUserID != 0 && in.SamePerson == nil {
 		return domain.Debt{}, &domain.PersonMatchError{Counterparty: matched.Counterparty, Account: matched.Account}
-	}
-	if linkedUserID != 0 && *in.SamePerson {
-		var active []domain.Debt
-		var mergeTarget *domain.Debt
-		hasOppositeDirection := false
-		for _, raw := range existing {
-			d := s.view(ctx, raw, in.UserID)
-			if d.Status == domain.DebtPending && d.InviteeID != nil &&
-				(d.CreatedBy == in.UserID && *d.InviteeID == linkedUserID ||
-					d.CreatedBy == linkedUserID && *d.InviteeID == in.UserID) {
-				return domain.Debt{}, fmt.Errorf("%w: сначала подтвердите или отклоните приглашение в долг", domain.ErrValidation)
-			}
-			if d.Other(in.UserID) != linkedUserID || d.Remaining <= 0 {
-				continue
-			}
-			if d.Status != domain.DebtConfirmed || d.Unconfirmed > 0 {
-				return domain.Debt{}, fmt.Errorf("%w: сначала подтвердите или отклоните ожидающие изменения долгов с этим человеком", domain.ErrValidation)
-			}
-			active = append(active, d)
-			if d.Direction != in.Direction {
-				hasOppositeDirection = true
-				continue
-			}
-			if mergeTarget == nil || d.Currency == in.Currency && mergeTarget.Currency != in.Currency {
-				target := d
-				mergeTarget = &target
-			}
-		}
-		if hasOppositeDirection {
-			return s.createDebtBalanceRequest(ctx, in, active)
-		}
-		if mergeTarget != nil {
-			target := *mergeTarget
-			additionalAmount, err := s.convertAmount(ctx, in.Amount, in.Currency, target.Currency)
-			if err != nil {
-				return domain.Debt{}, err
-			}
-			otherID := target.Other(in.UserID)
-			creatorView, otherView := target.ViewedBy(in.UserID), target.ViewedBy(otherID)
-			request, err := s.repo.CreateDebtIncreaseRequest(ctx, domain.DebtSettlementRequest{
-				Kind: "increase", CreatorID: in.UserID, CounterpartyID: otherID,
-				CreatorName: otherView.Counterparty, CounterpartyName: creatorView.Counterparty,
-				TargetDebtID: target.ID, DebtAmountSnapshot: target.Amount,
-				AdditionalAmount: additionalAmount, Currency: target.Currency, RateDate: domain.Date{Time: s.today()}, Comment: in.Comment,
-			})
-			if err != nil {
-				return domain.Debt{}, err
-			}
-			request = request.ViewedBy(in.UserID)
-			target.SettlementRequest = &request
-			s.notifySettlement(ctx, request.ViewedBy(otherID), otherID, domain.SettlementProposed)
-			return target, nil
-		}
 	}
 	if in.AccountID, err = s.pickAccount(ctx, in.UserID, in.AccountID, in.Currency); err != nil {
 		return domain.Debt{}, err
@@ -239,9 +185,19 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 			}
 		}
 	}
+	invite := linkedUserID != 0 && in.SamePerson != nil && *in.SamePerson
+	if invite {
+		if err := s.checkInviteLimits(ctx, in.UserID, linkedUserID); err != nil {
+			return domain.Debt{}, err
+		}
+	}
 	created, err := s.repo.CreateDebt(ctx, in)
 	if err != nil {
 		return domain.Debt{}, err
+	}
+	if invite {
+		_, pending, _, err := s.sendInvite(ctx, created, in.UserID, linkedUserID, "", false)
+		return pending, err
 	}
 	return s.view(ctx, created, in.UserID), nil
 }
@@ -255,114 +211,11 @@ func normalizeName(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(value), " "))
 }
 
-func (s *Service) createDebtBalanceRequest(ctx context.Context, in domain.CreateDebt, debts []domain.Debt) (domain.Debt, error) {
-	if len(debts) == 0 {
-		return domain.Debt{}, fmt.Errorf("%w: не найден активный долг для взаимозачёта", domain.ErrValidation)
-	}
-	anchor := debts[0]
-	otherID := anchor.Other(in.UserID)
-	items := make([]domain.DebtSettlementItem, 0, len(debts))
-	netRUB := domain.Money(0)
-	netNative := domain.Money(0)
-	sameCurrency := true
-	for _, d := range debts {
-		if d.Currency != in.Currency {
-			sameCurrency = false
-		}
-		if d.RemainingRUB == nil {
-			return domain.Debt{}, fmt.Errorf("%w: для взаимозачёта не хватает курса %s", domain.ErrValidation, d.Currency)
-		}
-		items = append(items, domain.DebtSettlementItem{
-			DebtID: d.ID, RemainingSnapshot: d.Remaining, OffsetAmount: d.Remaining,
-		})
-		sign := domain.Money(1)
-		if d.Direction == domain.IOwe {
-			sign = -1
-		}
-		netRUB += sign * *d.RemainingRUB
-		netNative += sign * d.Remaining
-	}
-	additionalRubles, ok := s.rubles(ctx, in.Amount, in.Currency)
-	if !ok {
-		return domain.Debt{}, fmt.Errorf("%w: для взаимозачёта не хватает курса %s", domain.ErrValidation, in.Currency)
-	}
-	additionalSign := domain.Money(1)
-	if in.Direction == domain.IOwe {
-		additionalSign = -1
-	}
-	netRUB += additionalSign * additionalRubles
-	netNative += additionalSign * in.Amount
-	residualCurrency := "RUB"
-	residualAmount := absDebtMoney(netRUB)
-	residualSigned := netRUB
-	if sameCurrency {
-		residualCurrency = in.Currency
-		residualAmount = absDebtMoney(netNative)
-		residualSigned = netNative
-	}
-	residualDirection := domain.OwedToMe
-	if residualSigned < 0 {
-		residualDirection = domain.IOwe
-	}
-	creatorView := anchor.ViewedBy(in.UserID)
-	otherView := anchor.ViewedBy(otherID)
-	request, err := s.repo.CreateDebtSettlement(ctx, domain.DebtSettlementRequest{
-		Kind: "balance", CreatorID: in.UserID, CounterpartyID: otherID,
-		CreatorName: otherView.Counterparty, CounterpartyName: creatorView.Counterparty,
-		NetRUB: netRUB, AdditionalAmount: in.Amount, AdditionalDirection: in.Direction,
-		Currency: in.Currency, ResidualAmount: residualAmount,
-		ResidualCurrency: residualCurrency, ResidualDirection: residualDirection,
-		DebtCount: len(items), RateDate: domain.Date{Time: s.today()}, Items: items,
-	})
-	if err != nil {
-		return domain.Debt{}, err
-	}
-	request = request.ViewedBy(in.UserID)
-	anchor.SettlementRequest = &request
-	proposal := request.ViewedBy(otherID)
-	proposal.Debts = s.viewAll(ctx, debts, otherID)
-	s.notifySettlement(ctx, proposal, otherID, domain.SettlementProposed)
-	return anchor, nil
-}
-
 func absDebtMoney(amount domain.Money) domain.Money {
 	if amount < 0 {
 		return -amount
 	}
 	return amount
-}
-
-func (s *Service) convertAmount(ctx context.Context, amount domain.Money, from, to string) (domain.Money, error) {
-	if from == to {
-		return amount, nil
-	}
-	rate := func(currency string) (domain.Price, error) {
-		if currency == "RUB" {
-			return 100_000_000, nil
-		}
-		if s.rates == nil {
-			return 0, fmt.Errorf("%w: для конвертации %s → %s нужен курс валют", domain.ErrValidation, from, to)
-		}
-		value, err := s.rates.Rate(ctx, currency, s.today())
-		if err != nil {
-			return 0, fmt.Errorf("%w: не удалось получить курс %s для конвертации долга", domain.ErrValidation, currency)
-		}
-		return value, nil
-	}
-	fromRate, err := rate(from)
-	if err != nil {
-		return 0, err
-	}
-	toRate, err := rate(to)
-	if err != nil {
-		return 0, err
-	}
-	inRubles := domain.ConvertAt(amount, fromRate)
-	converted := domain.ConvertBack(inRubles, toRate)
-	if converted <= 0 {
-		return 0, fmt.Errorf("%w: сумма слишком мала после конвертации %s → %s", domain.ErrValidation, from, to)
-	}
-	return converted, nil
 }
 
 func (s *Service) Get(ctx context.Context, id, userID int64) (domain.Debt, error) {

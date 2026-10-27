@@ -313,211 +313,14 @@ func TestSettlementKeepsResidualInSharedCurrency(t *testing.T) {
 	}
 }
 
-func TestCreateProposesAddingToExistingSharedDebt(t *testing.T) {
+func TestLegacyIncreaseProposalDoesNotApplyWhenExistingDebtChanged(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
 	s := New(repo, time.UTC)
 	owed := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
-
-	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, SamePerson: samePerson(true), Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 3000,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.ID != owed.ID || result.SettlementRequest == nil ||
-		result.SettlementRequest.Kind != "increase" || result.SettlementRequest.AdditionalAmount != 3000 {
-		t.Fatalf("new debt result = %+v", result)
-	}
-	before, err := s.List(ctx, domain.DebtFilter{UserID: 1, IncludeClosed: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(before.Items) != 1 {
-		t.Fatalf("separate debt was created: %+v", before.Items)
-	}
-	var target domain.Debt
-	for _, d := range before.Items {
-		if d.ID == owed.ID {
-			target = d
-		}
-	}
-	if target.Amount != owed.Amount {
-		t.Fatalf("existing debt changed before acceptance: %+v", target)
-	}
-	incoming, err := s.List(ctx, domain.DebtFilter{UserID: 2})
-	if err != nil || len(incoming.SettlementRequests) != 1 || !incoming.SettlementRequests[0].Incoming {
-		t.Fatalf("incoming increase request = %+v, err = %v", incoming.SettlementRequests, err)
-	}
-	if _, err := s.RespondSettlement(ctx, result.SettlementRequest.ID, 2, true); err != nil {
-		t.Fatal(err)
-	}
-	after, err := s.List(ctx, domain.DebtFilter{UserID: 1, IncludeClosed: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after.Items) != 1 {
-		t.Fatalf("increase created a separate debt: %+v", after.Items)
-	}
-	for _, d := range after.Items {
-		if d.ID == owed.ID && d.Amount != owed.Amount+3000 {
-			t.Fatalf("existing debt amount = %d, want %d", d.Amount, owed.Amount+3000)
-		}
-	}
-}
-
-func TestCreateConvertsAddedAmountToExistingDebtCurrency(t *testing.T) {
-	ctx := context.Background()
-	repo := memory.New()
-	s := New(repo, time.UTC).WithRates(geLari{})
-	for id, name := range map[int64]string{1: "Константин", 2: "Гиорги"} {
-		if err := repo.UpsertUser(ctx, id, name); err != nil {
-			t.Fatal(err)
-		}
-	}
-	owed, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 10000, Currency: "GEL",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	invitee := int64(2)
-	if _, err := repo.SetDebtInvite(ctx, owed.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.AcceptDebtInvite(ctx, owed.ID, 2, false); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, SamePerson: samePerson(true), Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 100000, Currency: "RUB",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.ID != owed.ID || result.SettlementRequest == nil ||
-		result.SettlementRequest.AdditionalAmount != 2899 || result.SettlementRequest.Currency != "GEL" {
-		t.Fatalf("converted increase request = %+v", result.SettlementRequest)
-	}
-	if _, err := s.RespondSettlement(ctx, result.SettlementRequest.ID, 2, true); err != nil {
-		t.Fatal(err)
-	}
-	updated, err := repo.GetDebt(ctx, owed.ID, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if updated.Amount != owed.Amount+2899 || updated.Currency != "GEL" {
-		t.Fatalf("updated debt = %+v", updated)
-	}
-}
-
-func TestCreateOffsetsOppositeDebtAndKeepsSharedCurrency(t *testing.T) {
-	ctx := context.Background()
-	repo := memory.New()
-	s := New(repo, time.UTC).WithRates(geLari{})
-	if err := repo.UpsertUser(ctx, 1, "Константин"); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.UpsertUser(ctx, 2, "Гиорги"); err != nil {
-		t.Fatal(err)
-	}
-	opposite, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 200, Currency: "GEL",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	invitee := int64(2)
-	if _, err := repo.SetDebtInvite(ctx, opposite.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.AcceptDebtInvite(ctx, opposite.ID, 2, false); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, SamePerson: samePerson(true), Direction: domain.IOwe, Counterparty: "Гиорги", Amount: 500, Currency: "GEL",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := result.SettlementRequest
-	if result.ID != opposite.ID || request == nil || request.Kind != "balance" ||
-		request.ResidualAmount != 300 || request.ResidualCurrency != "GEL" || request.ResidualDirection != domain.IOwe {
-		t.Fatalf("balance request = %+v", request)
-	}
-	before, err := repo.GetDebt(ctx, opposite.ID, 1)
-	if err != nil || before.Amount != 200 {
-		t.Fatalf("debt changed before acceptance: %+v, err = %v", before, err)
-	}
-	if _, err := s.RespondSettlement(ctx, request.ID, 2, true); err != nil {
-		t.Fatal(err)
-	}
-	after, err := s.List(ctx, domain.DebtFilter{UserID: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after.Items) != 1 || after.Items[0].Remaining != 300 ||
-		after.Items[0].Currency != "GEL" || after.Items[0].Direction != domain.IOwe {
-		t.Fatalf("post-offset debt = %+v", after.Items)
-	}
-}
-
-func TestCreateOffsetsMixedCurrenciesIntoRubleResidual(t *testing.T) {
-	ctx := context.Background()
-	repo := memory.New()
-	s := New(repo, time.UTC).WithRates(geLari{})
-	if err := repo.UpsertUser(ctx, 1, "Константин"); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.UpsertUser(ctx, 2, "Гиорги"); err != nil {
-		t.Fatal(err)
-	}
-	opposite, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 200, Currency: "GEL",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	invitee := int64(2)
-	if _, err := repo.SetDebtInvite(ctx, opposite.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.AcceptDebtInvite(ctx, opposite.ID, 2, false); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, SamePerson: samePerson(true), Direction: domain.IOwe, Counterparty: "Гиорги", Amount: 10000, Currency: "RUB",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := result.SettlementRequest
-	if request == nil || request.Kind != "balance" ||
-		request.ResidualAmount != 3100 || request.ResidualCurrency != "RUB" || request.ResidualDirection != domain.IOwe {
-		t.Fatalf("mixed-currency balance request = %+v", request)
-	}
-	if _, err := s.RespondSettlement(ctx, request.ID, 2, true); err != nil {
-		t.Fatal(err)
-	}
-	after, err := s.List(ctx, domain.DebtFilter{UserID: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after.Items) != 1 || after.Items[0].Remaining != 3100 ||
-		after.Items[0].Currency != "RUB" || after.Items[0].Direction != domain.IOwe {
-		t.Fatalf("post-offset debt = %+v", after.Items)
-	}
-}
-
-func TestCreateIncreaseProposalDoesNotApplyWhenExistingDebtChanged(t *testing.T) {
-	ctx := context.Background()
-	repo := memory.New()
-	s := New(repo, time.UTC)
-	owed := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
-	result, err := s.Create(ctx, domain.CreateDebt{
-		UserID: 1, SamePerson: samePerson(true), Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 3000,
+	request, err := repo.CreateDebtIncreaseRequest(ctx, domain.DebtSettlementRequest{
+		CreatorID: 1, CounterpartyID: 2, TargetDebtID: owed.ID,
+		DebtAmountSnapshot: owed.Amount, AdditionalAmount: 3000, Currency: owed.Currency,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -526,7 +329,7 @@ func TestCreateIncreaseProposalDoesNotApplyWhenExistingDebtChanged(t *testing.T)
 	if _, err := repo.UpdateDebt(ctx, owed.ID, 1, domain.UpdateDebt{Amount: &updatedAmount}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RespondSettlement(ctx, result.SettlementRequest.ID, 2, true); !errors.Is(err, domain.ErrSettlementStale) {
+	if _, err := s.RespondSettlement(ctx, request.ID, 2, true); !errors.Is(err, domain.ErrSettlementStale) {
 		t.Fatalf("stale increase response error = %v", err)
 	}
 	list, err := s.List(ctx, domain.DebtFilter{UserID: 1, IncludeClosed: true})
@@ -904,7 +707,7 @@ func TestDebtIsNotChangedWhenOtherSideConfirmsMeanwhile(t *testing.T) {
 	}
 }
 
-func TestIncreaseAppendsItsCommentToDebt(t *testing.T) {
+func TestLegacyIncreaseAppendsItsCommentToDebt(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
 	s := New(repo, time.UTC)
@@ -914,11 +717,18 @@ func TestIncreaseAppendsItsCommentToDebt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, added := range []string{"за такси", "За такси", "", "чизкейк"} {
-		result, err := s.Create(ctx, domain.CreateDebt{UserID: 1, SamePerson: samePerson(true), Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 100, Comment: added})
+		current, err := repo.GetDebt(ctx, owed.ID, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.RespondSettlement(ctx, result.SettlementRequest.ID, 2, true); err != nil {
+		request, err := repo.CreateDebtIncreaseRequest(ctx, domain.DebtSettlementRequest{
+			CreatorID: 1, CounterpartyID: 2, TargetDebtID: owed.ID,
+			DebtAmountSnapshot: current.Amount, AdditionalAmount: 100, Currency: owed.Currency, Comment: added,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.RespondSettlement(ctx, request.ID, 2, true); err != nil {
 			t.Fatal(err)
 		}
 	}

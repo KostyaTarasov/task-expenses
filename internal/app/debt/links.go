@@ -104,6 +104,10 @@ func (s *Service) invite(ctx context.Context, id, userID, inviteeID int64, name 
 	if err := s.checkInviteLimits(ctx, userID, inviteeID); err != nil {
 		return "", domain.Debt{}, false, err
 	}
+	return s.sendInvite(ctx, current, userID, inviteeID, name, fresh)
+}
+
+func (s *Service) sendInvite(ctx context.Context, current domain.Debt, userID, inviteeID int64, name string, fresh bool) (string, domain.Debt, bool, error) {
 	token, updated, err := s.issueInvite(ctx, current, userID, &inviteeID, fresh)
 	if err != nil {
 		return "", domain.Debt{}, false, err

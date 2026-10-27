@@ -203,8 +203,78 @@ func TestSameNameAsksWhichPersonBeforeSendingAnything(t *testing.T) {
 		t.Fatalf("other person affected by a separate debt: %+v, err = %v", theirs, err)
 	}
 	same := a.addDebt(ctx, 7, `{"direction":"owed_to_me","counterparty":"Вася","amount":1000,"same_person":true}`)
-	if !strings.Contains(same, `"settlement_request":{`) {
+	if strings.Contains(same, "error") || strings.Contains(same, `"settlement_request":{`) || !strings.Contains(same, `"status":"pending"`) {
 		t.Fatalf("same person = %s", same)
+	}
+	if ids := successfulDebtIDs(calls, []llm.Message{{Content: same}}); len(ids) != 0 {
+		t.Fatalf("already invited debt offered for sending again: %v", ids)
+	}
+	if done := completedWrites(calls, []llm.Message{{Content: same}}); len(done) != 1 || !strings.HasPrefix(done[0], "ждёт подтверждения отдельный долг") {
+		t.Fatalf("pending debt described as confirmed: %v", done)
+	}
+	if theirs, err := debts.List(ctx, domain.DebtFilter{UserID: 8}); err != nil ||
+		len(theirs.Items) != 1 || theirs.Items[0].ID != shared.ID ||
+		len(theirs.Invites) != 1 || theirs.Invites[0].Amount != 100000 || len(theirs.SettlementRequests) != 0 {
+		t.Fatalf("recipient = %+v, err = %v", theirs, err)
+	}
+}
+
+func TestAddingDebtsForTwoKnownPeopleDoesNotMergeOrAddModelCalls(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	debts := debt.New(store, time.UTC)
+	for id, name := range map[int64]string{1: "Константин", 2: "Самвел", 3: "Володя"} {
+		if err := store.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, in := range []struct {
+		partner   int64
+		name      string
+		direction domain.DebtDirection
+		amount    domain.Money
+	}{
+		{2, "Самвел", domain.OwedToMe, 10000},
+		{2, "Самвел", domain.IOwe, 2000},
+		{3, "Володя", domain.OwedToMe, 401},
+	} {
+		separate := false
+		d, err := debts.Create(ctx, domain.CreateDebt{
+			UserID: 1, Counterparty: in.name, Direction: in.direction, Amount: in.amount, SamePerson: &separate,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := debts.InviteUser(ctx, d.ID, 1, in.partner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := debts.Accept(ctx, d.ID, in.partner, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{
+			{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Самвел","amount":5,"same_person":true}`}},
+			{ID: "2", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Володя","amount":5,"same_person":true}`}},
+		}},
+		{Role: "assistant", Content: "Два новых отдельных долга ждут подтверждения."},
+	}}
+	a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	_, ids, err := a.HandleWithEffects(ctx, 1, "Да, это те же Самвел и Володя, мне должны по 5 рублей")
+	if err != nil || len(ids) != 0 || len(fake.seen) != 2 {
+		t.Fatalf("err = %v, repeat invitations = %v, LLM calls = %d", err, ids, len(fake.seen))
+	}
+	mine, err := debts.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil || len(mine.Items) != 3 || len(mine.Outgoing) != 2 ||
+		len(mine.SettlementRequests) != 0 || mine.OwedToMe != 10401 || mine.IOwe != 2000 {
+		t.Fatalf("old debts changed: %+v, err = %v", mine, err)
+	}
+	for _, partner := range []int64{2, 3} {
+		incoming, err := debts.List(ctx, domain.DebtFilter{UserID: partner})
+		if err != nil || len(incoming.Invites) != 1 || incoming.Invites[0].Amount != 500 ||
+			incoming.Invites[0].Direction != domain.IOwe || len(incoming.SettlementRequests) != 0 {
+			t.Fatalf("recipient %d: %+v, err = %v", partner, incoming, err)
+		}
 	}
 }
 
