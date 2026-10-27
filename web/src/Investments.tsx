@@ -241,6 +241,8 @@ const operationLabels: Record<DepositEventKind, string> = {
   withdrawal: 'снятие',
   rate: 'новая ставка',
   correction: 'поправка остатка',
+  capitalize: 'проценты теперь прибавляются к вкладу',
+  pay_out: 'проценты теперь выплачиваются на счёт',
 }
 
 type DepositModalProps = {
@@ -293,7 +295,7 @@ function DepositModal({ deposit, today, onClose, onSaved, onError }: DepositModa
       <form className="modal" onSubmit={submit}>
         <h2>Вклад «{title}»</h2>
         <div className="segmented">
-          {(['correction', 'topup', 'withdrawal', 'rate'] as DepositEventKind[]).map(item => (
+          {(['correction', 'topup', 'withdrawal', 'rate'] as const).map(item => (
             <label className="check" key={item}>
               <input type="radio" checked={kind === item} onChange={() => setKind(item)} />
               {{ correction: 'Сейчас на вкладе', topup: 'Пополнил', withdrawal: 'Снял часть', rate: 'Банк сменил ставку' }[item]}
@@ -342,7 +344,7 @@ function DepositModal({ deposit, today, onClose, onSaved, onError }: DepositModa
               <div className="actions" key={item.id}>
                 <span>
                   {item.happened_at} · {operationLabels[item.kind]}{' '}
-                  {item.kind === 'rate' ? `${item.rate_bp / 100}%` : formatMoney(item.amount, deposit.currency)}
+                  {item.kind === 'rate' ? `${item.rate_bp / 100}%` : item.kind === 'capitalize' || item.kind === 'pay_out' ? '' : formatMoney(item.amount, deposit.currency)}
                 </span>
                 <button className="text danger" type="button" onClick={() => removeEvent(item.id)}>Удалить</button>
               </div>

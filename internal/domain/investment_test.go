@@ -85,6 +85,21 @@ func TestDepositCapitalization(t *testing.T) {
 	}
 }
 
+func TestDepositCapitalizationFromDateKeepsPaidInterest(t *testing.T) {
+	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly,
+		Events: []DepositEvent{{ID: 1, Kind: DepositCapitalize, HappenedAt: Date{Time: date(2026, 3, 1)}}}}
+	state := d.StateAt(date(2026, 3, 20))
+	if state.PaidInterest != 101917 || state.Balance != 10000000+92054 || state.Deposited != 10000000 {
+		t.Fatalf("state = %+v; want January interest paid out and February interest added to the deposit", state)
+	}
+	d.Capitalization = true
+	d.Events[0].Kind = DepositPayOut
+	state = d.StateAt(date(2026, 3, 20))
+	if state.PaidInterest != 92992 || state.Balance != 10000000+101917 {
+		t.Fatalf("state = %+v; want January interest capitalized and February interest paid out", state)
+	}
+}
+
 func TestDepositPayoutAtEnd(t *testing.T) {
 	term := 12
 	d := Deposit{Principal: 10000000, RateBP: 1000, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutAtEnd, TermMonths: &term}

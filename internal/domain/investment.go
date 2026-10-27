@@ -477,6 +477,7 @@ func (d Deposit) sortedEvents() []DepositEvent {
 func (d Deposit) walk(asOf time.Time) DepositState {
 	state := DepositState{Balance: d.Principal, Deposited: d.Principal}
 	rate := d.RateBP
+	capitalize := d.Capitalization
 	events := d.sortedEvents()
 	next := 0
 	apply := func(e DepositEvent) {
@@ -491,6 +492,10 @@ func (d Deposit) walk(asOf time.Time) DepositState {
 			state.Balance += e.Amount
 		case DepositRateChange:
 			rate = e.RateBP
+		case DepositCapitalize:
+			capitalize = true
+		case DepositPayOut:
+			capitalize = false
 		}
 	}
 	maturity := d.MaturityAt()
@@ -533,7 +538,7 @@ func (d Deposit) walk(asOf time.Time) DepositState {
 			state.RateBP = rate
 			return state
 		}
-		if d.Capitalization {
+		if capitalize {
 			state.Balance += earned
 		} else {
 			state.PaidInterest += earned
@@ -602,10 +607,12 @@ const (
 	DepositWithdrawal DepositEventKind = "withdrawal"
 	DepositRateChange DepositEventKind = "rate"
 	DepositCorrection DepositEventKind = "correction"
+	DepositCapitalize DepositEventKind = "capitalize"
+	DepositPayOut     DepositEventKind = "pay_out"
 )
 
 func (k DepositEventKind) Valid() bool {
-	return k == DepositTopUp || k == DepositWithdrawal || k == DepositRateChange || k == DepositCorrection
+	return k == DepositTopUp || k == DepositWithdrawal || k == DepositRateChange || k == DepositCorrection || k == DepositCapitalize || k == DepositPayOut
 }
 
 // DepositEvent — операция по вкладу: пополнение и снятие (Amount > 0) двигают деньги между вкладом и счётом,

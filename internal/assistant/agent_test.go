@@ -313,13 +313,18 @@ func (f *toolRecordingLLM) Chat(_ context.Context, _ []llm.Message, tools []llm.
 func TestInvestmentToolsAreSentOnlyForInvestmentMessages(t *testing.T) {
 	fake := &toolRecordingLLM{}
 	a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(&invest.Service{})
-	for _, text := range []string{"кофе 300", "купил эфира на 580 долларов", "сколько стоит мой BTC?", "открыл вклад 300к под 18%"} {
-		if _, err := a.Handle(context.Background(), 1, text); err != nil {
+	texts := []string{"кофе 300", "купил эфира на 580 долларов", "сколько стоит мой BTC?", "открыл вклад 300к под 18%",
+		"закрыл вклад в Альфе и купил на эти деньги акции Сбера", "стартовые накопления: вклад 100к и 0,1 BTC", "сколько у меня всего денег?"}
+	for i, text := range texts {
+		if _, err := a.Handle(context.Background(), int64(i+1), text); err != nil {
 			t.Fatal(err)
 		}
 	}
-	all := len(budgetTools()) + len(investmentTools())
-	want := []int{len(budgetTools()), all, all, all}
+	budgetOnly := len(budgetTools())
+	assets := budgetOnly + len(assetTools())
+	deposits := budgetOnly + len(depositTools())
+	all := budgetOnly + len(investmentTools())
+	want := []int{budgetOnly, assets, assets, deposits, all, all, all}
 	for i, count := range want {
 		if len(fake.tools[i]) != count {
 			t.Fatalf("message %d got %d tools; want %d", i, len(fake.tools[i]), count)
@@ -339,6 +344,33 @@ func TestInvestmentToolsStayForFollowUps(t *testing.T) {
 	}
 	if !aboutInvestments("купил 10 акций Сбера", nil) {
 		t.Fatal("stock purchase lost investment tools")
+	}
+}
+
+func TestInvestmentToolGroupsDoNotLoseTools(t *testing.T) {
+	seen := map[string]int{}
+	for _, tool := range investmentTools() {
+		seen[tool.spec.Function.Name]++
+	}
+	for _, tool := range append(assetTools(), depositTools()...) {
+		if seen[tool.spec.Function.Name] != 1 {
+			t.Fatalf("%s appears %d times among investment tools", tool.spec.Function.Name, seen[tool.spec.Function.Name])
+		}
+	}
+	if len(seen) != 14 {
+		t.Fatalf("investment tools = %d; want all 14", len(seen))
+	}
+	history := []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{Function: llm.Function{Name: "list_deposits"}}}}}
+	if !aboutDeposits("с первого", history) || aboutAssets("с первого", history) {
+		t.Fatal("follow-up to a deposit question must keep deposit tools only")
+	}
+	for _, prompt := range []string{depositsPrompt, assetsPrompt, investmentsPrompt} {
+		if strings.Contains(prompt, "{{") || strings.TrimSpace(prompt) == "" {
+			t.Fatalf("broken prompt %q", prompt)
+		}
+	}
+	if !strings.Contains(depositsPrompt, "kind=capitalize") || strings.Contains(assetsPrompt, "add_deposit (rate") || strings.Contains(depositsPrompt, "add_holding: «купил эфира") {
+		t.Fatal("deposit and asset instructions are mixed up")
 	}
 }
 

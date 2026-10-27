@@ -89,7 +89,7 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 // со счёта вклада, снятые — приходят на него.
 func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEvent) (domain.DepositView, error) {
 	if !in.Kind.Valid() {
-		return domain.DepositView{}, fmt.Errorf("%w: операция по вкладу — topup, withdrawal, rate или correction", domain.ErrValidation)
+		return domain.DepositView{}, fmt.Errorf("%w: операция по вкладу — topup, withdrawal, rate, correction, capitalize или pay_out", domain.ErrValidation)
 	}
 	deposit, err := s.userDeposit(ctx, in.UserID, in.DepositID)
 	if err != nil {
@@ -130,6 +130,8 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 			return domain.DepositView{}, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", domain.ErrValidation)
 		}
 		in.Amount = 0
+	case domain.DepositCapitalize, domain.DepositPayOut:
+		in.Amount, in.RateBP = 0, 0
 	case domain.DepositCorrection:
 		if in.Amount == 0 {
 			return domain.DepositView{}, fmt.Errorf("%w: корректировка не может быть нулевой", domain.ErrValidation)

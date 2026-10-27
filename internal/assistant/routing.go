@@ -13,14 +13,19 @@ import (
 
 // Инвестиционные инструменты отправляются модели только для сообщений про инвестиции:
 // так обычное «кофе 300» не тратит лишние токены и не путает слабую модель.
-var investmentStems = []string{
+var assetStems = []string{
 	"крипт", "биткоин", "биток", "битк", "эфир", "ethereum", "bitcoin", "солан", "тезер", "тетер", "монет", "токен", "стейблкоин",
-	"акци", "облигац", "бирж", "тикер", "портфел", "инвест", "дивиденд", "котировк", "брокер",
+	"акци", "облигац", "бирж", "тикер", "портфел", "дивиденд", "котировк", "брокер",
 	// Бренды вроде Сбера, Яндекса, МТС, Магнита и Лукойла сюда не входят: это частые обычные траты.
 	// «купил 10 акций Сбера» распознаётся по слову «акци», а тикер SBER — по списку ниже.
-	"новатэк", "норникел",
-	"вклад", "депозит", "банк", "накопительн", "ставк", "процент", "капитал", "всего денег", "сколько у меня всего", "состояни",
-	"начальн", "стартов", "накоплен", "накопил", "на руках", "до начала", "актив", "финансов",
+	"новатэк", "норникел", "актив",
+}
+
+var depositStems = []string{"вклад", "депозит", "банк", "накопительн", "ставк", "процент"}
+
+var bothInvestmentStems = []string{
+	"инвест", "капитал", "всего денег", "сколько у меня всего", "состояни",
+	"начальн", "стартов", "накоплен", "накопил", "на руках", "до начала", "финансов",
 }
 
 var investmentTickers = map[string]bool{
@@ -30,7 +35,15 @@ var investmentTickers = map[string]bool{
 }
 
 func aboutInvestments(text string, history []llm.Message) bool {
-	return about(text, history, mentionsInvestments, investmentTools())
+	return aboutDeposits(text, history) || aboutAssets(text, history)
+}
+
+func aboutDeposits(text string, history []llm.Message) bool {
+	return about(text, history, mentionsDeposits, depositTools())
+}
+
+func aboutAssets(text string, history []llm.Message) bool {
+	return about(text, history, mentionsAssets, assetTools())
 }
 
 func aboutDebts(text string, history []llm.Message) bool {
@@ -105,17 +118,29 @@ func mentionsDebts(text string) bool {
 }
 
 func mentionsInvestments(text string) bool {
-	if mentionsOpening(text) {
+	return mentionsDeposits(text) || mentionsAssets(text)
+}
+
+func mentionsDeposits(text string) bool {
+	return mentionsOpening(text) || containsStem(text, depositStems) || containsStem(text, bothInvestmentStems)
+}
+
+func mentionsAssets(text string) bool {
+	if mentionsOpening(text) || containsStem(text, assetStems) || containsStem(text, bothInvestmentStems) {
 		return true
 	}
-	lower := strings.ToLower(text)
-	for _, stem := range investmentStems {
-		if strings.Contains(lower, stem) {
+	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if investmentTickers[word] {
 			return true
 		}
 	}
-	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		if investmentTickers[word] {
+	return false
+}
+
+func containsStem(text string, stems []string) bool {
+	lower := strings.ToLower(text)
+	for _, stem := range stems {
+		if strings.Contains(lower, stem) {
 			return true
 		}
 	}

@@ -39,7 +39,7 @@ var unions = []union{
 	{"AssetType", typeOf[domain.AssetType](), values([]domain.AssetType{domain.CryptoAsset, domain.StockAsset})},
 	{"AssetCurrency", typeOf[domain.Currency](), values([]domain.Currency{domain.RUB, domain.USD})},
 	{"Payout", typeOf[domain.Payout](), values([]domain.Payout{domain.PayoutDaily, domain.PayoutMonthly, domain.PayoutQuarterly, domain.PayoutYearly, domain.PayoutAtEnd})},
-	{"DepositEventKind", typeOf[domain.DepositEventKind](), values([]domain.DepositEventKind{domain.DepositTopUp, domain.DepositWithdrawal, domain.DepositRateChange, domain.DepositCorrection})},
+	{"DepositEventKind", typeOf[domain.DepositEventKind](), values([]domain.DepositEventKind{domain.DepositTopUp, domain.DepositWithdrawal, domain.DepositRateChange, domain.DepositCorrection, domain.DepositCapitalize, domain.DepositPayOut})},
 	{"DebtDirection", typeOf[domain.DebtDirection](), values([]domain.DebtDirection{domain.OwedToMe, domain.IOwe})},
 	{"DebtStatus", typeOf[domain.DebtStatus](), values([]domain.DebtStatus{domain.DebtPersonal, domain.DebtPending, domain.DebtConfirmed, domain.DebtDeclined})},
 	{"CreditPaymentStatus", typeOf[domain.CreditPaymentStatus](), values([]domain.CreditPaymentStatus{

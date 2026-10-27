@@ -15,6 +15,8 @@ var promptFiles embed.FS
 var (
 	prompts                 = template.Must(template.ParseFS(promptFiles, "prompts/*.tmpl"))
 	investmentsPrompt       = mustRender("investments.tmpl")
+	depositsPrompt          = mustRender("deposits.tmpl")
+	assetsPrompt            = mustRender("assets.tmpl")
 	debtsPrompt             = mustRender("debts.tmpl")
 	creditsPrompt           = mustRender("credits.tmpl")
 	accountsPrompt          = mustRender("accounts.tmpl")

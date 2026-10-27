@@ -57,7 +57,15 @@ func budgetTools() []tool {
 }
 
 func investmentTools() []tool {
-	return []tool{addHoldingTool, getPortfolioTool, getNetWorthTool, setOpeningTool, updateHoldingTool, setHoldingQuantityTool, deleteHoldingTool, addDepositTool, listDepositsTool, updateDepositTool, depositOperationTool, setDepositBalanceTool, deleteDepositOperationTool, deleteDepositTool}
+	return append(assetTools(), depositTools()[1:]...)
+}
+
+func assetTools() []tool {
+	return []tool{getNetWorthTool, addHoldingTool, getPortfolioTool, setOpeningTool, updateHoldingTool, setHoldingQuantityTool, deleteHoldingTool}
+}
+
+func depositTools() []tool {
+	return []tool{getNetWorthTool, addDepositTool, listDepositsTool, updateDepositTool, depositOperationTool, setDepositBalanceTool, deleteDepositOperationTool, deleteDepositTool}
 }
 
 func debtTools() []tool {
@@ -73,12 +81,12 @@ func accountTools() []tool {
 }
 
 // topics — какие группы инструментов, кроме бюджета, нужны для сообщения.
-type topics struct{ investing, debts, credits, accounts bool }
+type topics struct{ deposits, assets, debts, credits, accounts bool }
 
 // names — включённые темы для лога: по ним видно, почему запрос к модели получился большим.
 func (t topics) names() string {
 	var on []string
-	for name, enabled := range map[string]bool{"investing": t.investing, "debts": t.debts, "credits": t.credits, "accounts": t.accounts} {
+	for name, enabled := range map[string]bool{"deposits": t.deposits, "assets": t.assets, "debts": t.debts, "credits": t.credits, "accounts": t.accounts} {
 		if enabled {
 			on = append(on, name)
 		}
@@ -89,8 +97,15 @@ func (t topics) names() string {
 
 func (a *Agent) toolset(t topics) []tool {
 	set := budgetTools()
-	if t.investing && a.investments != nil {
-		set = append(set, investmentTools()...)
+	if a.investments != nil {
+		switch {
+		case t.deposits && t.assets:
+			set = append(set, investmentTools()...)
+		case t.deposits:
+			set = append(set, depositTools()...)
+		case t.assets:
+			set = append(set, assetTools()...)
+		}
 	}
 	if t.debts && a.debts != nil {
 		set = append(set, debtTools()...)
@@ -120,7 +135,7 @@ func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) st
 	if strings.HasPrefix(call.Function.Name, "delete_") && !deletionAllowed(ctx) {
 		return toolError(errDeleteNotRequested)
 	}
-	for _, t := range a.toolset(topics{investing: true, debts: true, credits: true, accounts: true}) {
+	for _, t := range a.toolset(topics{deposits: true, assets: true, debts: true, credits: true, accounts: true}) {
 		if t.spec.Function.Name == call.Function.Name {
 			return t.run(a, ctx, userID, call.Function.Arguments)
 		}

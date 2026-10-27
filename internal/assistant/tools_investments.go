@@ -93,7 +93,7 @@ var addDepositTool = tool{
 		"amount":              {Type: "number", Description: "Сумма вклада в рублях"},
 		"rate":                {Type: "number", Description: "Годовая ставка в процентах, например 16.5"},
 		"payout":              {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
-		"capitalization":      {Type: "boolean", Description: "Проценты прибавляются к вкладу"},
+		"capitalization":      {Type: "boolean", Description: "Проценты прибавляются к вкладу; по умолчанию true, false только если пользователь сказал, что проценты приходят на карту или счёт"},
 		"term_months":         {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
 		"opened_at":           {Type: "string", Description: "Дата открытия YYYY-MM-DD; не подставляй сегодняшнюю, если пользователь её не назвал"},
 		"bank":                {Type: "string", Description: "Название банка"},
@@ -130,9 +130,9 @@ var updateDepositTool = tool{
 }
 
 var depositOperationTool = tool{
-	spec: function("deposit_operation", "Пополнение, частичное снятие или новая ставка открытого вклада с даты: «пополнил вклад на 50 000», «снял со вклада 20к», «банк поднял ставку до 19%». Прошлые проценты не пересчитываются; деньги пополнения списываются со счёта вклада, снятые приходят на него", objectSchema(map[string]jsonSchema{
+	spec: function("deposit_operation", "Пополнение, частичное снятие, новая ставка или смена того, куда идут проценты, у открытого вклада с даты: «пополнил вклад на 50 000», «снял со вклада 20к», «банк поднял ставку до 19%», «теперь проценты идут на вклад». Прошлые проценты не пересчитываются; деньги пополнения списываются со счёта вклада, снятые приходят на него", objectSchema(map[string]jsonSchema{
 		"id":     {Type: "integer", Description: "ID вклада из list_deposits"},
-		"kind":   {Type: "string", Enum: []string{string(domain.DepositTopUp), string(domain.DepositWithdrawal), string(domain.DepositRateChange)}, Description: "topup — пополнение, withdrawal — снятие части, rate — новая ставка"},
+		"kind":   {Type: "string", Enum: []string{string(domain.DepositTopUp), string(domain.DepositWithdrawal), string(domain.DepositRateChange), string(domain.DepositCapitalize), string(domain.DepositPayOut)}, Description: "topup — пополнение, withdrawal — снятие части, rate — новая ставка, capitalize — проценты с этой даты прибавляются к вкладу, pay_out — проценты с этой даты выплачиваются на счёт"},
 		"amount": {Type: "number", Description: "Сумма пополнения или снятия в валюте вклада"},
 		"rate":   {Type: "number", Description: "Новая годовая ставка в процентах для kind=rate"},
 		"date":   {Type: "string", Description: "YYYY-MM-DD, если пользователь назвал дату; иначе не передавай — будет сегодня"},
@@ -392,7 +392,7 @@ type addDepositArgs struct {
 	Amount            json.RawMessage `json:"amount"`
 	Rate              json.RawMessage `json:"rate"`
 	Payout            domain.Payout   `json:"payout"`
-	Capitalization    bool            `json:"capitalization"`
+	Capitalization    *bool           `json:"capitalization"`
 	TermMonths        *int            `json:"term_months"`
 	OpenedAt          *string         `json:"opened_at"`
 	Bank              string          `json:"bank"`
@@ -440,7 +440,8 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	if err != nil {
 		return toolError(err)
 	}
-	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, AccountID: account, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
+	capitalization := in.Capitalization == nil || *in.Capitalization
+	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, AccountID: account, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
 	if err != nil {
 		return writeError(err)
 	}
@@ -529,8 +530,10 @@ func (a *Agent) depositOperation(ctx context.Context, userID int64, raw string) 
 		if event.RateBP, err = domain.ParseRateJSON(in.Rate); err != nil {
 			return toolError(err)
 		}
-	} else if event.Amount, err = domain.ParseMoneyJSON(in.Amount); err != nil {
-		return toolError(err)
+	} else if in.Kind != domain.DepositCapitalize && in.Kind != domain.DepositPayOut {
+		if event.Amount, err = domain.ParseMoneyJSON(in.Amount); err != nil {
+			return toolError(err)
+		}
 	}
 	if event.HappenedAt, err = parseToolDate(in.Date, a.expenses); err != nil {
 		return toolError(err)

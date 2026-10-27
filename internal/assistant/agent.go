@@ -86,10 +86,11 @@ func (a *Agent) WithNarrowTopics(on bool) *Agent {
 
 func (a *Agent) topicsFor(text string, history []llm.Message) topics {
 	return topics{
-		investing: a.investments != nil && aboutInvestments(text, history),
-		debts:     a.debts != nil && aboutDebts(text, history),
-		credits:   a.credits != nil && aboutCredits(text, history),
-		accounts:  aboutAccounts(text, history),
+		deposits: a.investments != nil && aboutDeposits(text, history),
+		assets:   a.investments != nil && aboutAssets(text, history),
+		debts:    a.debts != nil && aboutDebts(text, history),
+		credits:  a.credits != nil && aboutCredits(text, history),
+		accounts: aboutAccounts(text, history),
 	}
 }
 
@@ -147,8 +148,14 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if err != nil {
 		return "", nil, err
 	}
-	if topic.investing {
+	if topic.deposits || topic.assets {
 		prompt += "\n" + investmentsPrompt
+	}
+	if topic.deposits {
+		prompt += "\n" + depositsPrompt
+	}
+	if topic.assets {
+		prompt += "\n" + assetsPrompt
 	}
 	if topic.debts {
 		prompt += "\n" + debtsPrompt
