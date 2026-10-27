@@ -960,3 +960,18 @@ func TestCompactHistoryKeepsIDsOfEveryListedDeposit(t *testing.T) {
 		}
 	}
 }
+
+func TestRepliesDoNotShowIDs(t *testing.T) {
+	for in, want := range map[string]string{
+		"Вклад ВТБ на 2 месяца под 14 % создан. ID 12.":    "Вклад ВТБ на 2 месяца под 14 % создан.",
+		"Вклад (ID 12) создан.":                            "Вклад создан.",
+		"Записал расход, id: 5, на 300 ₽.":                 "Записал расход, на 300 ₽.",
+		"Удалил операцию (id 3) по вкладу «14 дней, 14%».": "Удалил операцию по вкладу «14 дней, 14%».",
+		"Сумма 2 690 536,59 ₽, ставка 14 %.":               "Сумма 2 690 536,59 ₽, ставка 14 %.",
+		"Вход через Яндекс ID без цифр":                    "Вход через Яндекс ID без цифр",
+	} {
+		if got := withoutIDs(in); got != want {
+			t.Fatalf("withoutIDs(%q) = %q; want %q", in, got, want)
+		}
+	}
+}

@@ -286,3 +286,12 @@ func toolTrace(calls []llm.ToolCall, results []llm.Message) ([]string, [][2]stri
 	}
 	return names, failures
 }
+
+var (
+	bracketedID = regexp.MustCompile(`\s*\(\s*(?i:id)\s*[:№#=]?\s*\d+\s*\)`)
+	inlineID    = regexp.MustCompile(`[ \t]*,?[ \t]*\b(?i:id)\s*[:№#=]?\s*\d+\.?`)
+)
+
+func withoutIDs(text string) string {
+	return inlineID.ReplaceAllString(bracketedID.ReplaceAllString(text, ""), "")
+}

@@ -95,7 +95,7 @@ var addDepositTool = tool{
 		"payout":              {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
 		"capitalization":      {Type: "boolean", Description: "Проценты прибавляются к вкладу; по умолчанию true, false только если пользователь сказал, что проценты приходят на карту или счёт"},
 		"term_months":         {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
-		"opened_at":           {Type: "string", Description: "Дата открытия YYYY-MM-DD; не подставляй сегодняшнюю, если пользователь её не назвал"},
+		"opened_at":           {Type: "string", Description: "Дата открытия YYYY-MM-DD; не передавай, если пользователь её не назвал, — будет сегодня"},
 		"bank":                {Type: "string", Description: "Название банка"},
 		"before_start":        {Type: "boolean", Description: "true, если вклад был открыт до начала учёта"},
 		"opened_date_unknown": {Type: "boolean", Description: "true, если пользователь не помнит дату открытия"},
