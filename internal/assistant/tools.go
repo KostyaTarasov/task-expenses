@@ -179,7 +179,7 @@ func encoded(v any) string {
 	return string(slim)
 }
 
-var serviceFields = []string{"user_id", "created_at", "updated_at", "deposit_id"}
+var serviceFields = []string{"user_id", "updated_at", "deposit_id"}
 
 func withoutServiceFields(value any) any {
 	switch v := value.(type) {

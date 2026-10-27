@@ -887,7 +887,7 @@ func TestCompactHistoryKeepsIDsOfEveryListedDeposit(t *testing.T) {
 			State: domain.DepositState{Balance: 1852500, Deposited: 1852500, RateBP: 1500}},
 	}
 	result := encoded(map[string]any{"items": deposits})
-	if strings.Contains(result, "user_id") || strings.Contains(result, "created_at") {
+	if strings.Contains(result, "user_id") || strings.Contains(result, "updated_at") || !strings.Contains(result, "created_at") {
 		t.Fatalf("tool result keeps service fields: %s", result)
 	}
 	messages := []llm.Message{
