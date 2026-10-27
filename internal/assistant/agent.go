@@ -232,7 +232,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		toolsTime += time.Since(toolsStarted)
 		messages = append(messages, results...)
 		createdDebts = append(createdDebts, successfulDebtIDs(response.ToolCalls, results)...)
-		done = append(done, completedWrites(response.ToolCalls, results)...)
+		for _, write := range completedWrites(response.ToolCalls, results) {
+			done = append(done, strings.TrimSuffix(write, " за "+now.Format("2006-01-02")))
+		}
 		names, failures := toolTrace(response.ToolCalls, results)
 		succeeded += len(names) - len(failures)
 		failed += len(failures)

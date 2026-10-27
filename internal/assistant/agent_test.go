@@ -779,6 +779,9 @@ func TestWithoutReasoning(t *testing.T) {
 		{"Портфель: BTC, ETH, SOL и XLM растут", "Портфель: BTC, ETH, SOL и XLM растут", false},
 		{"Вклад в Bank of Georgia открыт", "Вклад в Bank of Georgia открыт", false},
 		{"The assistant should answer in Russian", "", true},
+		{"Записал пользователь пользу? \n\nWait, need correct final. Записал расход — проезд, 1 ₾ (транспорт).", "Записал расход — проезд, 1 ₾ (транспорт)", true},
+		{"Подписки: Apple Music, Netflix и Spotify", "Подписки: Apple Music, Netflix и Spotify", false},
+		{"Ok, записал кофе 300 ₽", "записал кофе 300 ₽", true},
 	}
 	for _, c := range cases {
 		if got, leaked := withoutReasoning(c.in); got != c.want || leaked != c.leaked {

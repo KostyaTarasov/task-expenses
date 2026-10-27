@@ -77,11 +77,19 @@ func similarSentence(a, b string) bool {
 
 var reasoningRun = regexp.MustCompile(`[A-Za-z][a-z']+(?:\s+[A-Za-z]?[a-z']+){3,}`)
 
+var reasoningLead = regexp.MustCompile(`\b(?:Wait|Hmm|Actually|Let me|Let's|We need|We should|Need to|I need|I should|Okay|Ok)\b[,.!:]?\s[^А-Яа-яЁё]*`)
+
 func withoutReasoning(reply string) (string, bool) {
-	runs := reasoningRun.FindAllStringIndex(reply, -1)
+	runs := append(reasoningRun.FindAllStringIndex(reply, -1), reasoningLead.FindAllStringIndex(reply, -1)...)
 	if len(runs) == 0 {
 		return reply, false
 	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i][1] < runs[j][1] })
+	first := runs[0][0]
+	for _, run := range runs {
+		first = min(first, run[0])
+	}
+	runs[0][0] = first
 	trim := func(text string) string {
 		return strings.Trim(text, " \t\n\"'.,:;«»")
 	}
