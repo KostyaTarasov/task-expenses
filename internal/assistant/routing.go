@@ -264,7 +264,6 @@ func userText(ctx context.Context) string {
 var deleteStems = []string{
 	"удал", "убер", "убра", "убир", "стер", "сотр", "отмен", "ошиб", "закр", "погас", "аннул", "выкин", "выбро", "очист",
 	"лишн", "дубл", "не было", "не надо", "не нужн", "delet", "remov",
-	"не тот", "не того", "не на тот", "не с того", "не туда", "нужно было", "надо было", "перепут",
 }
 
 func asksToDelete(text string) bool {
@@ -278,8 +277,34 @@ func asksToDelete(text string) bool {
 }
 
 // deletionRequested — просил ли пользователь удалить в этом сообщении или в предыдущем.
+var correctionStems = []string{"не тот", "не того", "не на тот", "не с того", "не туда", "нужно было", "надо было", "перепут"}
+
+func asksToCorrect(text string) bool {
+	lower := strings.ReplaceAll(strings.ToLower(text), "ё", "е")
+	for _, stem := range correctionStems {
+		if strings.Contains(lower, stem) {
+			return true
+		}
+	}
+	return false
+}
+
+func lastTurnWrote(history []llm.Message) bool {
+	for i := len(history) - 1; i >= 0 && history[i].Role != "user"; i-- {
+		for _, call := range history[i].ToolCalls {
+			if _, ok := writeTools[call.Function.Name]; ok && !strings.HasPrefix(call.Function.Name, "delete_") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func deletionRequested(text string, history []llm.Message) bool {
 	if asksToDelete(ownWords(text)) {
+		return true
+	}
+	if asksToCorrect(ownWords(text)) && lastTurnWrote(history) {
 		return true
 	}
 	for i := len(history) - 1; i >= 0; i-- {

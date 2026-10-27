@@ -187,7 +187,7 @@ func TestDeleteNeedsUserRequest(t *testing.T) {
 }
 
 func TestAsksToDelete(t *testing.T) {
-	for _, text := range []string{"Удали кофе", "убери последний расход", "сотри доход", "это дубль", "отмени перевод", "закрыл вклад в Сбере", "расхода не было", "удалёнными", "Нужно было с первого", "снял не с того вклада", "перепутал вклад"} {
+	for _, text := range []string{"Удали кофе", "убери последний расход", "сотри доход", "это дубль", "отмени перевод", "закрыл вклад в Сбере", "расхода не было", "удалёнными"} {
 		if !asksToDelete(text) {
 			t.Fatalf("%q is not a delete request", text)
 		}
@@ -195,6 +195,32 @@ func TestAsksToDelete(t *testing.T) {
 	for _, text := range []string{"кофе 300", "кто мне должен?", "Телевизор", "да", "зарплата 150к"} {
 		if asksToDelete(text) {
 			t.Fatalf("%q treated as a delete request", text)
+		}
+	}
+}
+
+func TestCorrectionAllowsDeleteOnlyRightAfterWrite(t *testing.T) {
+	wrote := []llm.Message{
+		{Role: "user", Content: "С 1"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{Function: llm.Function{Name: "deposit_operation"}}}},
+		{Role: "tool", Content: `{"id":41}`},
+		{Role: "assistant", Content: "Снял 2000 ₽ со второго вклада"},
+	}
+	read := []llm.Message{
+		{Role: "user", Content: "покажи вклады"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{Function: llm.Function{Name: "list_deposits"}}}},
+		{Role: "tool", Content: `{"items":[]}`},
+		{Role: "assistant", Content: "Два вклада"},
+	}
+	for _, text := range []string{"Нужно было с первого", "снял не с того вклада", "перепутал вклад"} {
+		if asksToDelete(text) {
+			t.Fatalf("%q is a plain delete request", text)
+		}
+		if !deletionRequested(text, wrote) {
+			t.Fatalf("%q after a write does not allow fixing it", text)
+		}
+		if deletionRequested(text, read) || deletionRequested(text, nil) {
+			t.Fatalf("%q allows deletion without a previous write", text)
 		}
 	}
 }
