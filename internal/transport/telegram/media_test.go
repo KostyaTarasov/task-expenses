@@ -108,13 +108,13 @@ func TestHandleReadsPhotoWithCaption(t *testing.T) {
 
 	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
 		From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
-		Photo: []models.PhotoSize{{FileID: "f1", Width: 1280, Height: 960}}, Caption: "за продукты",
+		Photo: []models.PhotoSize{{FileID: "f1", Width: 1280, Height: 960}}, Caption: "Запиши расход за продукты",
 	}})
 
 	if len(vision.images) != 1 || vision.images[0] != "data:image/jpeg;base64,anBlZw==" {
 		t.Fatalf("vision got %q", vision.images)
 	}
-	if len(chat.asks) != 1 || !strings.HasPrefix(chat.asks[0], "за продукты\n\n📷") || !strings.HasSuffix(chat.asks[0], "Пятёрочка, итого 500 ₽") {
+	if len(chat.asks) != 1 || !strings.HasPrefix(chat.asks[0], "Запиши расход по фото.\nПодпись пользователя: Запиши расход за продукты\n\n📷") || !strings.HasSuffix(chat.asks[0], "Пятёрочка, итого 500 ₽") {
 		t.Fatalf("agent got %q; want the caption and the text from the photo", chat.asks)
 	}
 	if len(*sent) != 1 || (*sent)[0] != "Это расход на кофе?\n\n"+textPhotoNotice {
@@ -134,10 +134,10 @@ func TestHandleAnswersWhatMediaItUnderstands(t *testing.T) {
 		want    string
 	}{
 		{nil, models.Message{Voice: voice}, textOnlyText},
-		{assistant.NewMedia(&fakeSpeech{}, nil), models.Message{Photo: []models.PhotoSize{{FileID: "p1"}}}, textTextAndVoice},
+		{assistant.NewMedia(&fakeSpeech{}, nil), models.Message{Photo: []models.PhotoSize{{FileID: "p1"}}}, textPhotoChoose},
 		{assistant.NewMedia(nil, &replyLLM{}), models.Message{Voice: voice}, textTextAndPhoto},
 		{assistant.NewMedia(&fakeSpeech{}, &replyLLM{}), models.Message{Sticker: &models.Sticker{}}, textTextVoiceAndPhoto},
-		{assistant.NewMedia(nil, &replyLLM{}), models.Message{Document: &models.Document{MimeType: "image/png"}}, textPhotoAsFile},
+		{assistant.NewMedia(nil, &replyLLM{}), models.Message{Document: &models.Document{MimeType: "image/png"}}, textPhotoChoose},
 		{assistant.NewMedia(&fakeSpeech{}, nil), models.Message{Voice: &models.Voice{FileID: "f1", Duration: 150}}, textRecordingTooLong},
 	}
 	for _, c := range cases {

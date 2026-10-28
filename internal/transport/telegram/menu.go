@@ -32,6 +32,7 @@ const (
 	actionMenu      menuAction = "menu"
 	actionBack      menuAction = "back"
 	actionFeedback  menuAction = "feedback"
+	actionReceipt   menuAction = "receipt"
 )
 
 func (h *Handler) WithMenu(investments *invest.Service) *Handler {
@@ -146,6 +147,8 @@ func actionFor(text string) menuAction {
 		return actionCredits
 	case "feedback":
 		return actionFeedback
+	case "split", "receipt":
+		return actionReceipt
 	}
 	return actionNone
 }

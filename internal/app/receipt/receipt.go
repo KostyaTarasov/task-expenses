@@ -1,0 +1,267 @@
+package receipt
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+const MaxAmount domain.Money = 1_000_000_000_00
+
+var idPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+type Repository interface {
+	CreateReceipt(context.Context, domain.ReceiptDraft, int) (domain.ReceiptDraft, error)
+	GetReceipt(context.Context, string, int64) (domain.ReceiptDraft, error)
+	UpdateReceipt(context.Context, string, int64, int64, domain.ReceiptInput, time.Time) (domain.ReceiptDraft, error)
+	CommitReceipt(context.Context, string, int64, int64, domain.ReceiptWrites, time.Time) (domain.ReceiptResult, error)
+}
+type AccountPicker interface {
+	PickAccount(context.Context, int64, *int64, string) (*int64, error)
+}
+type Service struct {
+	repo     Repository
+	now      func() time.Time
+	accounts AccountPicker
+	rates    budget.Rates
+	location *time.Location
+}
+
+func New(repo Repository) *Service { return &Service{repo: repo, now: time.Now, location: time.UTC} }
+func (s *Service) WithLocation(location *time.Location) *Service {
+	if location != nil {
+		s.location = location
+	}
+	return s
+}
+func (s *Service) WithAccounts(accounts AccountPicker) *Service { s.accounts = accounts; return s }
+func (s *Service) WithRates(rates budget.Rates) *Service        { s.rates = rates; return s }
+
+func (s *Service) Create(ctx context.Context, userID int64, in domain.ReceiptInput) (domain.ReceiptDraft, error) {
+	if userID <= 0 {
+		return domain.ReceiptDraft{}, domain.ErrUnauthorized
+	}
+	if err := normalize(&in, s.now().In(s.location)); err != nil {
+		return domain.ReceiptDraft{}, err
+	}
+	var entropy [16]byte
+	if _, err := rand.Read(entropy[:]); err != nil {
+		return domain.ReceiptDraft{}, err
+	}
+	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: hex.EncodeToString(entropy[:]), UserID: userID, Input: in, Revision: 1, Status: "draft", CreatedAt: s.now(), ExpiresAt: s.now().Add(24 * time.Hour)}, 20)
+}
+func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
+	if !ValidID(id) || userID <= 0 {
+		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
+	}
+	d, err := s.repo.GetReceipt(ctx, id, userID)
+	if err != nil {
+		return d, err
+	}
+	if d.Status != "committed" && !s.now().Before(d.ExpiresAt) {
+		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
+	}
+	return d, nil
+}
+func (s *Service) Update(ctx context.Context, id string, userID, revision int64, in domain.ReceiptInput) (domain.ReceiptDraft, error) {
+	if _, err := s.Get(ctx, id, userID); err != nil {
+		return domain.ReceiptDraft{}, err
+	}
+	if revision <= 0 {
+		return domain.ReceiptDraft{}, domain.ErrReceiptStale
+	}
+	if err := normalize(&in, s.now().In(s.location)); err != nil {
+		return domain.ReceiptDraft{}, err
+	}
+	return s.repo.UpdateReceipt(ctx, id, userID, revision, in, s.now())
+}
+func (s *Service) Preview(ctx context.Context, id string, userID, revision int64) (domain.ReceiptPreview, error) {
+	d, err := s.Get(ctx, id, userID)
+	if err != nil {
+		return domain.ReceiptPreview{}, err
+	}
+	if d.Revision != revision {
+		return domain.ReceiptPreview{}, domain.ErrReceiptStale
+	}
+	return Calculate(d.Input)
+}
+func (s *Service) Commit(ctx context.Context, id string, userID, revision int64) (domain.ReceiptResult, error) {
+	d, err := s.Get(ctx, id, userID)
+	if err != nil {
+		return domain.ReceiptResult{}, err
+	}
+	if d.Status == "committed" && d.Result != nil {
+		return *d.Result, nil
+	}
+	if d.Revision != revision {
+		return domain.ReceiptResult{}, domain.ErrReceiptStale
+	}
+	preview, err := Calculate(d.Input)
+	if err != nil {
+		return domain.ReceiptResult{}, err
+	}
+	var account *int64
+	if s.accounts != nil {
+		account, err = s.accounts.PickAccount(ctx, userID, d.Input.AccountID, d.Input.Currency)
+		if err != nil {
+			return domain.ReceiptResult{}, err
+		}
+	} else if d.Input.AccountID != nil && *d.Input.AccountID != 0 {
+		return domain.ReceiptResult{}, fmt.Errorf("%w: счета не подключены", domain.ErrValidation)
+	}
+	rate := domain.Price(100_000_000)
+	if d.Input.Currency != "RUB" {
+		if s.rates == nil {
+			return domain.ReceiptResult{}, invalid("для записи чека нужен курс " + d.Input.Currency)
+		}
+		rate, err = s.rates.Rate(ctx, d.Input.Currency, d.Input.Date.Time)
+		if err != nil || rate <= 0 {
+			return domain.ReceiptResult{}, invalid("не удалось получить курс " + d.Input.Currency)
+		}
+	}
+	writes := domain.ReceiptWrites{Debts: []domain.CreateDebt{}}
+	own := preview.Shares[0]
+	if own.Amount > 0 {
+		rubles := own.Amount
+		note := own.Comment
+		if d.Input.Currency != "RUB" {
+			rubles = domain.ConvertAt(own.Amount, rate)
+			note = domain.AppendComment(note, fmt.Sprintf("%s %s по курсу ЦБ %s", own.Amount, d.Input.Currency, rate))
+		}
+		if !rubles.Valid() {
+			return domain.ReceiptResult{}, fmt.Errorf("%w: собственная доля в рублях слишком мала", domain.ErrValidation)
+		}
+		writes.Expense = &domain.CreateExpense{UserID: userID, Amount: rubles, Category: domain.Cafes, SpentAt: d.Input.Date.Time, Comment: note, AccountID: account}
+		if account != nil {
+			placer, ok := s.accounts.(interface {
+				ReceiptPlacement(context.Context, int64, *int64, domain.Money, string, domain.Money, time.Time) (*int64, domain.Money, error)
+			})
+			if !ok {
+				return domain.ReceiptResult{}, invalid("не удалось определить валюту выбранного счёта")
+			}
+			writes.Expense.AccountID, writes.Expense.AccountAmount, err = placer.ReceiptPlacement(ctx, userID, account, own.Amount, d.Input.Currency, rubles, d.Input.Date.Time)
+			if err != nil {
+				return domain.ReceiptResult{}, err
+			}
+		}
+	}
+	for _, share := range preview.Shares[1:] {
+		if share.Amount == 0 {
+			continue
+		}
+		writes.Debts = append(writes.Debts, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: share.Name, Amount: share.Amount, Currency: d.Input.Currency, LentAt: d.Input.Date.Time, Comment: share.Comment, AccountID: account})
+	}
+	return s.repo.CommitReceipt(ctx, id, userID, revision, writes, s.now())
+}
+
+func normalize(in *domain.ReceiptInput, now time.Time) error {
+	in.Currency = strings.ToUpper(strings.TrimSpace(in.Currency))
+	if in.Currency == "" {
+		in.Currency = "RUB"
+	}
+	if !budget.ValidCurrency(in.Currency) {
+		return invalid("укажите трёхбуквенный код валюты")
+	}
+	if in.Date.IsZero() {
+		in.Date = domain.Date{Time: budget.DateOnly(now, now.Location())}
+	}
+	if !budget.ValidDate(in.Date.Time) {
+		return invalid("неверная дата чека")
+	}
+	if in.AccountID != nil && *in.AccountID < 0 {
+		return invalid("неверный счёт")
+	}
+	if in.Total < 0 || in.Total > MaxAmount {
+		return invalid("недопустимая сумма чека")
+	}
+	if len(in.Items) > 60 || len(in.Participants) > 10 {
+		return invalid("максимум 60 позиций и 10 участников")
+	}
+	if len(in.Participants) == 0 {
+		in.Participants = []string{"Я"}
+	}
+	seenNames := map[string]bool{}
+	for i, name := range in.Participants {
+		name = strings.Join(strings.Fields(name), " ")
+		if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 64 || strings.ContainsRune(name, 0) {
+			return invalid("укажите имя каждого участника до 64 символов")
+		}
+		key := strings.ToLower(name)
+		if seenNames[key] {
+			return invalid("имена участников должны отличаться")
+		}
+		seenNames[key] = true
+		in.Participants[i] = name
+	}
+	seenIDs := map[string]bool{}
+	for i, item := range in.Items {
+		item.ID = strings.TrimSpace(item.ID)
+		item.Name = strings.Join(strings.Fields(item.Name), " ")
+		if item.ID == "" || len(item.ID) > 64 || !utf8.ValidString(item.ID) || strings.ContainsRune(item.ID, 0) || seenIDs[item.ID] || item.Amount < 0 || item.Amount > MaxAmount || !utf8.ValidString(item.Name) || utf8.RuneCountInString(item.Name) > 120 || strings.ContainsRune(item.Name, 0) {
+			return invalid("проверьте название, сумму и уникальный код позиции")
+		}
+		seenIDs[item.ID] = true
+		in.Items[i] = item
+	}
+	if len(in.Allocations) > 60 {
+		return invalid("слишком много распределений")
+	}
+	for id, owners := range in.Allocations {
+		if !seenIDs[id] {
+			return invalid("распределение ссылается на отсутствующую позицию")
+		}
+		seen := map[int]bool{}
+		for _, owner := range owners {
+			if owner < 0 || owner >= len(in.Participants) || seen[owner] {
+				return invalid("неверные участники у позиции")
+			}
+			seen[owner] = true
+		}
+	}
+	for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
+		if charge.Method == "" {
+			charge.Method = "proportional"
+		}
+		if charge.Amount < 0 || charge.Amount > MaxAmount {
+			return invalid("недопустимый сбор")
+		}
+		switch charge.Method {
+		case "proportional", "equal", "payer", "custom":
+		default:
+			return invalid("неверный способ распределения сбора")
+		}
+		if len(charge.Custom) > 10 {
+			return invalid("слишком много долей сбора")
+		}
+		for _, amount := range charge.Custom {
+			if amount < 0 || amount > MaxAmount {
+				return invalid("недопустимая доля сбора")
+			}
+		}
+	}
+	if in.Discount.Amount < 0 || in.Discount.Amount > MaxAmount {
+		return invalid("недопустимая скидка")
+	}
+	if in.Shares != nil {
+		if len(in.Shares) != len(in.Participants) {
+			return invalid("укажите итоговую сумму каждому участнику")
+		}
+		for _, amount := range in.Shares {
+			if amount < 0 || amount > MaxAmount {
+				return invalid("недопустимая доля")
+			}
+		}
+	}
+	return nil
+}
+func invalid(message string) error { return fmt.Errorf("%w: %s", domain.ErrValidation, message) }

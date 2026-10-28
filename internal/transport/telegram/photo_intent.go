@@ -1,0 +1,511 @@
+package telegram
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+)
+
+const (
+	photoChoiceTTL      = 10 * time.Minute
+	maxPhotoChoices     = 256
+	photoCallbackPrefix = "photo:"
+	photoChoiceExpired  = "Выбор для этого фото истёк или бот перезапустился. Пришлите фото ещё раз; ничего не записано."
+	textPhotoChoose     = "Что сделать с фото? До выбора ничего не распознаётся и не записывается. «Разделить чек» откроет редактор блюд, общих позиций и чаевых."
+	photoDebtDetails    = "Кто кому и сколько должен? Напишите, например: «Самвел должен мне 5 лари» или «Я должен Володе 10 лари» — имя, направление и сумму цифрами. Фото сохранено на 10 минут; до уточнения ничего не записывается. Можно выйти любой кнопкой меню или написать «Отмена»."
+)
+
+type photoChoice struct {
+	mu       sync.Mutex
+	token    string
+	until    time.Time
+	message  models.Message
+	file     attachment
+	promptID int
+	finished bool
+}
+
+type photoChoiceStore struct {
+	mu       sync.Mutex
+	choices  map[string]*photoChoice
+	messages map[string]string
+	awaiting map[int64]*photoChoice
+}
+
+func newPhotoChoiceStore() *photoChoiceStore {
+	return &photoChoiceStore{choices: make(map[string]*photoChoice), messages: make(map[string]string), awaiting: make(map[int64]*photoChoice)}
+}
+
+func (h *Handler) WithReceipts(service *receipt.Service) *Handler {
+	h.receipts = service
+	return h
+}
+
+func photoKey(m *models.Message) string {
+	return strconv.FormatInt(m.From.ID, 10) + ":" + strconv.FormatInt(m.Chat.ID, 10) + ":" + strconv.Itoa(m.ID)
+}
+
+func (s *photoChoiceStore) prune(now time.Time) {
+	for token, choice := range s.choices {
+		if !now.Before(choice.until) {
+			delete(s.choices, token)
+			delete(s.messages, photoKey(&choice.message))
+			if s.awaiting[choice.message.From.ID] == choice {
+				delete(s.awaiting, choice.message.From.ID)
+			}
+		}
+	}
+}
+
+func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) {
+	s := h.photoChoices
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prune(time.Now())
+	if token := s.messages[photoKey(m)]; token != "" {
+		return s.choices[token], false, nil
+	}
+	if len(s.choices) >= maxPhotoChoices {
+		return nil, false, fmt.Errorf("too many pending photos")
+	}
+	var fileID, mime string
+	if len(m.Photo) > 0 {
+		fileID, mime = photoSize(m.Photo).FileID, "image/jpeg"
+	} else if m.Document != nil && (m.Document.MimeType == "image/png" || m.Document.MimeType == "image/jpeg") && m.Document.FileSize <= maxPhotoBytes {
+		fileID, mime = m.Document.FileID, m.Document.MimeType
+	} else {
+		return nil, false, fmt.Errorf("photo required")
+	}
+	if len(fileID) > 1024 {
+		return nil, false, fmt.Errorf("invalid file identifier")
+	}
+	var random [12]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return nil, false, err
+	}
+	caption := []rune(m.Caption)
+	if len(caption) > 1024 {
+		caption = caption[:1024]
+	}
+	choice := &photoChoice{
+		token: base64.RawURLEncoding.EncodeToString(random[:]), until: time.Now().Add(photoChoiceTTL),
+		message: models.Message{ID: m.ID, Date: m.Date, From: &models.User{ID: m.From.ID, FirstName: m.From.FirstName, LastName: m.From.LastName}, Chat: models.Chat{ID: m.Chat.ID, Type: models.ChatTypePrivate}, Caption: string(caption)},
+		file:    attachment{fileID: fileID, mime: mime},
+	}
+	s.choices[choice.token] = choice
+	s.messages[photoKey(m)] = choice.token
+	return choice, true, nil
+}
+
+func photoIntentKeyboard(token string) models.InlineKeyboardMarkup {
+	button := func(title, intent string) models.InlineKeyboardButton {
+		return models.InlineKeyboardButton{Text: title, CallbackData: photoCallbackPrefix + token + ":" + intent}
+	}
+	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
+		{button("Расход", "expense"), button("Доход", "income"), button("Долг", "debt")},
+		{button("Разделить чек", "split"), button("Крипта / инвестиции", "investments")},
+		{button("Просто разобрать", "inspect"), button("Отмена", "cancel")},
+	}}
+}
+
+func explicitPhotoIntent(caption string) string {
+	t := strings.ToLower(strings.TrimSpace(caption))
+	for _, prefix := range []string{"просто прочитай", "просто разбери", "прочитай", "что на фото", "посмотри"} {
+		if strings.HasPrefix(t, prefix) {
+			return "inspect"
+		}
+	}
+	if strings.Contains(t, "не записывай") || strings.Contains(t, "не сохраняй") {
+		return "inspect"
+	}
+	if strings.Contains(t, "не дели") || strings.Contains(t, "не разделяй") {
+		return ""
+	}
+	if strings.Contains(t, "раздели") || strings.Contains(t, "подели") || strings.Contains(t, "делим") || strings.HasPrefix(t, "/split") {
+		return "split"
+	}
+	intent := ""
+	set := func(value string) {
+		if intent == "" {
+			intent = value
+		} else if intent != value {
+			intent = "ambiguous"
+		}
+	}
+	if strings.HasPrefix(t, "расход") || strings.HasPrefix(t, "запиши расход") || strings.HasPrefix(t, "потратил") || strings.HasPrefix(t, "купил") || strings.HasPrefix(t, "списали") {
+		set("expense")
+	}
+	if strings.HasPrefix(t, "доход") || strings.HasPrefix(t, "запиши доход") || strings.HasPrefix(t, "зарплата") {
+		set("income")
+	}
+	if !strings.Contains(t, "не долг") && (strings.Contains(t, "должен") || strings.Contains(t, "должна") || strings.Contains(t, "должны") || strings.Contains(t, "в долг") || strings.Contains(t, "занял") || strings.Contains(t, "одолжил")) {
+		set("debt")
+	}
+	if strings.HasPrefix(t, "крипта") || strings.HasPrefix(t, "портфель") || strings.HasPrefix(t, "инвестиции") || strings.HasPrefix(t, "активы") {
+		set("investments")
+	}
+	if intent == "ambiguous" {
+		return ""
+	}
+	return intent
+}
+
+var photoDebtAmount = regexp.MustCompile(`[0-9]`)
+var photoPersonBefore = regexp.MustCompile(`(?i)([\pL][\pL-]{1,40})\s+(?:мне\s+)?долж(?:ен|на|ны)`)
+var photoPersonAfter = regexp.MustCompile(`(?i)(?:мне\s+долж(?:ен|на|ны)|я\s+долж(?:ен|на)|дал|одолжил|занял|взял)\s+(?:у\s+)?([\pL][\pL-]{1,40})`)
+
+func photoDebtReady(text string) bool {
+	if !photoDebtAmount.MatchString(text) {
+		return false
+	}
+	for _, pattern := range []*regexp.Regexp{photoPersonBefore, photoPersonAfter} {
+		for _, match := range pattern.FindAllStringSubmatch(text, -1) {
+			switch strings.ToLower(match[1]) {
+			case "я", "мне", "он", "она", "они", "мы", "ему", "ей", "им", "нам", "тебе", "долг", "должен", "должна", "должны":
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.Message, started time.Time) bool {
+	if fields := strings.Fields(m.Text); len(fields) == 2 && strings.SplitN(strings.ToLower(fields[0]), "@", 2)[0] == "/start" && strings.HasPrefix(fields[1], "receipt_") {
+		h.clearPending(m.From.ID)
+		h.receiptResult(ctx, b, m, strings.TrimPrefix(fields[1], "receipt_"))
+		return true
+	}
+	if actionFor(m.Text) == actionReceipt {
+		h.clearPending(m.From.ID)
+		h.createReceiptDraft(ctx, b, m, nil)
+		return true
+	}
+	if len(m.Photo) > 0 || m.Document != nil && (m.Document.MimeType == "image/png" || m.Document.MimeType == "image/jpeg") {
+		h.clearPending(m.From.ID)
+		if m.Document != nil && m.Document.FileSize > maxPhotoBytes {
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Изображение должно быть не больше 2 МБ. Пришлите его меньшим файлом или как фото.")
+			return true
+		}
+		choice, fresh, err := h.newPhotoChoice(m)
+		if err != nil {
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Сейчас слишком много фото в обработке. Попробуйте чуть позже.")
+			return true
+		}
+		if !fresh {
+			return true
+		}
+		if intent := explicitPhotoIntent(m.Caption); intent != "" {
+			h.usePhotoChoice(ctx, b, choice, intent, m.Caption, started)
+			return true
+		}
+		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentKeyboard(choice.token)})
+		if err != nil {
+			h.logger.Warn("не удалось предложить действие для фото", "error", err)
+			return true
+		}
+		choice.mu.Lock()
+		choice.promptID = prompt.ID
+		choice.mu.Unlock()
+		return true
+	}
+	s := h.photoChoices
+	s.mu.Lock()
+	choice := s.awaiting[m.From.ID]
+	s.mu.Unlock()
+	if choice == nil {
+		return false
+	}
+	h.clearPending(m.From.ID)
+	choice.mu.Lock()
+	if choice.message.Chat.ID != m.Chat.ID || choice.finished {
+		choice.mu.Unlock()
+		return false
+	}
+	if !time.Now().Before(choice.until) {
+		choice.finished = true
+		h.clearPhotoAwaiting(choice)
+		choice.mu.Unlock()
+		h.sendWithMenu(ctx, b, m.Chat.ID, photoChoiceExpired)
+		return true
+	}
+	if actionFor(m.Text) != actionNone || strings.EqualFold(strings.TrimSpace(m.Text), "Отмена") || strings.TrimSpace(m.Text) == "/cancel" {
+		choice.finished = true
+		h.clearPhotoAwaiting(choice)
+		choice.mu.Unlock()
+		if actionFor(m.Text) != actionNone {
+			return false
+		}
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Выбор для фото отменён, ничего не записано.")
+		return true
+	}
+	if !photoDebtReady(m.Text) {
+		choice.mu.Unlock()
+		h.sendWithMenu(ctx, b, m.Chat.ID, photoDebtDetails)
+		return true
+	}
+	choice.finished = true
+	h.clearPhotoAwaiting(choice)
+	choice.mu.Unlock()
+	h.runPhotoIntent(ctx, b, choice, "debt", m.Text, started)
+	return true
+}
+
+func (h *Handler) clearPhotoAwaiting(choice *photoChoice) {
+	s := h.photoChoices
+	s.mu.Lock()
+	if s.awaiting[choice.message.From.ID] == choice {
+		delete(s.awaiting, choice.message.From.ID)
+	}
+	s.mu.Unlock()
+}
+
+func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	if !strings.HasPrefix(q.Data, photoCallbackPrefix) {
+		return false
+	}
+	parts := strings.Split(q.Data, ":")
+	if len(parts) != 3 {
+		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
+		return true
+	}
+	s := h.photoChoices
+	s.mu.Lock()
+	choice := s.choices[parts[1]]
+	s.mu.Unlock()
+	if choice == nil {
+		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
+		return true
+	}
+	choice.mu.Lock()
+	valid := q.Message.Message != nil && q.Message.Message.Chat.Type == models.ChatTypePrivate && q.From.ID == choice.message.From.ID && q.Message.Message.Chat.ID == choice.message.Chat.ID && choice.promptID > 0 && q.Message.Message.ID == choice.promptID
+	finished, expired := choice.finished, !time.Now().Before(choice.until)
+	choice.mu.Unlock()
+	if !valid {
+		h.answer(ctx, b, q.ID, "Это действие доступно только автору фото в его личном чате.", true)
+		return true
+	}
+	if finished || expired {
+		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
+		return true
+	}
+	if h.feedback != nil {
+		localGuard := false
+		if s := h.feedbackDrafts; s != nil {
+			s.mu.Lock()
+			_, draft := s.drafts[q.From.ID]
+			_, expired := s.expired[q.From.ID]
+			localGuard = draft || expired
+			s.mu.Unlock()
+		}
+		if localGuard {
+			h.answer(ctx, b, q.ID, "Сначала завершите режим предложений кнопкой меню.", true)
+			return true
+		}
+		guardCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		guard, err := h.feedback.Intake(guardCtx, q.From.ID)
+		cancel()
+		if err != nil || guard.Active {
+			h.answer(ctx, b, q.ID, "Сначала завершите режим предложений кнопкой меню.", true)
+			return true
+		}
+	}
+	switch parts[2] {
+	case "expense", "income", "debt", "split", "investments", "inspect", "cancel":
+	default:
+		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
+		return true
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	h.usePhotoChoice(ctx, b, choice, parts[2], choice.message.Caption, time.Now())
+	return true
+}
+
+func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoChoice, intent, caption string, started time.Time) {
+	choice.mu.Lock()
+	if choice.finished || !time.Now().Before(choice.until) {
+		choice.mu.Unlock()
+		return
+	}
+	if intent == "debt" && !photoDebtReady(caption) {
+		h.photoChoices.mu.Lock()
+		h.photoChoices.awaiting[choice.message.From.ID] = choice
+		h.photoChoices.mu.Unlock()
+		choice.mu.Unlock()
+		h.sendWithMenu(ctx, b, choice.message.Chat.ID, photoDebtDetails)
+		return
+	}
+	choice.finished = true
+	h.clearPhotoAwaiting(choice)
+	choice.mu.Unlock()
+	if intent == "cancel" {
+		h.sendWithMenu(ctx, b, choice.message.Chat.ID, "Выбор для фото отменён, ничего не записано.")
+		return
+	}
+	h.runPhotoIntent(ctx, b, choice, intent, caption, started)
+}
+
+func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoChoice, intent, caption string, started time.Time) {
+	m := choice.message
+	if intent == "split" {
+		h.createReceiptDraft(ctx, b, &m, &choice.file)
+		return
+	}
+	if !h.media.Sees() {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Распознавание фото сейчас недоступно. Для разделения чека можно открыть ручной редактор командой /split, для другой записи напишите данные текстом.")
+		return
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textUnavailable)
+		return
+	}
+	if intent == "inspect" {
+		release, err := h.photoSlot(requestCtx, b, &m)
+		if err != nil {
+			h.sendFailure(ctx, b, m.Chat.ID, err)
+			return
+		}
+		defer release()
+		data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
+		if err != nil {
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось загрузить фото. Пришлите его ещё раз.")
+			return
+		}
+		text, err := h.media.Photo(requestCtx, data, choice.file.mime, "")
+		if err != nil {
+			h.sendFailure(ctx, b, m.Chat.ID, err)
+			return
+		}
+		if strings.TrimSpace(text) == "" {
+			text = textPhotoUnreadable
+		}
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Ничего не записано.\n"+strings.TrimSpace(text))
+		return
+	}
+	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "debt": "Запиши отдельный долг по фото.", "investments": "Покажи активы и суммы с фото без изменения записей."}[intent]
+	if prefix == "" {
+		return
+	}
+	m.Caption = prefix
+	if strings.TrimSpace(caption) != "" {
+		m.Caption += "\nПодпись пользователя: " + caption
+	}
+	h.askAgent(assistant.WithPhotoIntent(ctx, intent), b, &m, &choice.file, started)
+}
+
+func (h *Handler) photoSlot(ctx context.Context, b *bot.Bot, m *models.Message) (func(), error) {
+	if h.queue == nil {
+		return func() {}, nil
+	}
+	return h.queue.enter(ctx, m.From.ID, func() { h.send(ctx, b, m.Chat.ID, textAIQueued) })
+}
+
+func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment) {
+	if h.receipts == nil || h.auth == nil || h.panel == "" {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Редактор чеков пока недоступен. Напишите суммы по людям текстом, чтобы подготовить отдельные долги.")
+		return
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textUnavailable)
+		return
+	}
+	input := domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true}
+	fallback := file != nil
+	if file != nil && h.media.Sees() {
+		release, err := h.photoSlot(requestCtx, b, m)
+		if err == nil {
+			data, downloadErr := download(requestCtx, b, file.fileID, maxPhotoBytes)
+			if downloadErr == nil {
+				extraction, readErr := h.media.Receipt(requestCtx, data, file.mime)
+				if readErr == nil {
+					input = extraction.Input
+					input.Date = domain.Date{Time: h.service.Today()}
+					if !extraction.Input.Date.IsZero() {
+						input.Date = extraction.Input.Date
+					}
+					input.NeedsReview = true
+					fallback = !extraction.Complete || extraction.Unreadable
+				}
+			}
+			release()
+		}
+	}
+	saveCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	draft, err := h.receipts.Create(saveCtx, m.From.ID, input)
+	if err != nil && errors.Is(err, domain.ErrValidation) {
+		fallback = true
+		draft, err = h.receipts.Create(saveCtx, m.From.ID, domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true})
+	}
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось открыть черновик чека. Ничего не записано, попробуйте /split позже.")
+		return
+	}
+	text := "🧾 Чек открыт в редакторе. Укажите участников и кому какие блюда, проверьте сервис и чаевые. Суммы рассчитает программа. До подтверждения расход и долги не создаются."
+	if fallback {
+		text = "🧾 Автоматически прочитать весь чек не удалось. Открыл ручной редактор: внесите позиции или готовые суммы по людям, валюту, сервис и чаевые. Ничего не записано."
+	}
+	h.sendReceiptEditor(saveCtx, b, m, draft.ID, text)
+}
+
+func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.Message, id, text string) {
+	token, err := h.auth.IssueLogin(ctx, m.From.ID)
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Черновик создан, но ссылку для входа подготовить не удалось. Попробуйте позже открыть веб-панель.")
+		return
+	}
+	link := h.panel + "/api/auth/login?" + url.Values{"token": []string{token}, "next": []string{"/#receipt=" + id}}.Encode()
+	h.sendPanel(ctx, b, m.Chat.ID, text, link)
+}
+
+func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Message, id string) {
+	if h.receipts == nil || !receipt.ValidID(id) {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек не найден или недоступен.")
+		return
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	draft, err := h.receipts.Get(requestCtx, id, m.From.ID)
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек не найден, истёк или принадлежит другому пользователю.")
+		return
+	}
+	if draft.Status != "committed" || draft.Result == nil {
+		if h.auth == nil || h.panel == "" {
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Чек ещё не подтверждён. Завершите его в редакторе.")
+			return
+		}
+		h.sendReceiptEditor(ctx, b, m, id, "Чек ещё не подтверждён. Проверьте доли в редакторе.")
+		return
+	}
+	var ids []int64
+	var lines []string
+	for _, d := range draft.Result.Debts {
+		ids = append(ids, d.ID)
+		lines = append(lines, d.Counterparty+" — "+debtSum(d))
+	}
+	if len(ids) == 0 {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Долгов для отправки нет.")
+		return
+	}
+	h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Подготовлены отдельные долги:\n"+strings.Join(lines, "\n")+"\nВыберите получателя для каждой суммы. Старые долги не объединяются.")
+	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, ids)
+}

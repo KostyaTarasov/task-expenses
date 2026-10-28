@@ -36,6 +36,77 @@ export type FeedbackList = {
   items: Feedback[]
   total_count: number
 }
+export type ReceiptItem = {
+  id: string
+  name: string
+  amount: number
+}
+export type ReceiptCharge = {
+  amount: number
+  included: boolean
+  method: string
+  custom?: number[]
+}
+export type ReceiptDiscount = {
+  amount: number
+  included: boolean
+}
+export type ReceiptInput = {
+  currency: string
+  date: string
+  total: number
+  items: ReceiptItem[]
+  participants: string[]
+  allocations: Record<string, number[]>
+  service: ReceiptCharge
+  tip: ReceiptCharge
+  discount: ReceiptDiscount
+  shares?: number[]
+  account_id?: number | null
+  needs_review: boolean
+}
+export type ReceiptShare = {
+  name: string
+  amount: number
+  comment: string
+}
+export type ReceiptPreview = {
+  total: number
+  shares: ReceiptShare[]
+}
+export type ReceiptDebt = {
+  id: number
+  settlement_request?: DebtSettlementRequest | null
+  money_account_id: number | null
+  status: DebtStatus
+  direction: DebtDirection
+  counterparty: string
+  account?: string
+  currency: string
+  amount: number
+  repaid: number
+  awaiting_confirmation: number
+  remaining: number
+  remaining_rub?: number | null
+  lent_at: string
+  due_at: string | null
+  comment: string
+  payments: DebtPayment[]
+  created_at: string
+  updated_at: string
+}
+export type ReceiptResult = {
+  expense?: Expense | null
+  debts: ReceiptDebt[]
+}
+export type ReceiptDraft = {
+  id: string
+  input: ReceiptInput
+  revision: number
+  status: string
+  expires_at: string
+  result?: ReceiptResult | null
+}
 export type Expense = {
   id: number
   user_id: number

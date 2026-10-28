@@ -63,7 +63,7 @@ function FeedbackCard({ item, saving, onStatus }: { item: FeedbackEntry; saving:
   )
 }
 
-export function Feedback() {
+export function Feedback({ onChange }: { onChange?: () => void }) {
   const [status, setStatus] = useState<Status>('new')
   const [page, setPage] = useState(0)
   const [revision, setRevision] = useState(0)
@@ -105,6 +105,7 @@ export function Feedback() {
     try {
       await api.updateFeedback(item.id, item.status === 'new' ? 'reviewed' : 'new')
       setRevision(current => current + 1)
+      onChange?.()
     } catch (cause) {
       if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
       setActionError(cause instanceof Error ? cause.message : 'Не удалось изменить статус. Попробуйте ещё раз.')
@@ -133,12 +134,12 @@ export function Feedback() {
             <option value="">Все</option>
           </select>
         </label>
-        <button className="push" onClick={() => setRevision(current => current + 1)} disabled={loading}>Обновить</button>
+        <button className="push" onClick={() => { setRevision(current => current + 1); onChange?.() }} disabled={loading}>Обновить</button>
       </div>
       {actionError && <p className="error" role="alert">{actionError}</p>}
       {error && (
         <div className="error" role="alert">
-          {error} <button className="text" onClick={() => setRevision(current => current + 1)}>Повторить</button>
+          {error} <button className="text" onClick={() => { setRevision(current => current + 1); onChange?.() }}>Повторить</button>
         </div>
       )}
       <div aria-live="polite">

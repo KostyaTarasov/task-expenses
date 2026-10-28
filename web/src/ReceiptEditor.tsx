@@ -1,0 +1,255 @@
+import { useEffect, useState } from 'react'
+import { api, HttpError } from './api'
+import type { ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult } from './types'
+
+type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
+type Mode = 'items' | 'shares'
+
+const moneyText = (value: number | undefined) => value === undefined ? '0.00' : value.toFixed(2)
+const displayMoney = (value: number, currency: string) => `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
+
+function chargeForm(charge: ReceiptInput['service']): ReceiptChargePayload {
+  const method = charge.method
+  return {
+    amount: moneyText(charge.amount), included: charge.included,
+    method: method === 'equal' || method === 'payer' || method === 'custom' ? method : 'proportional',
+    custom: charge.custom?.map(moneyText),
+  }
+}
+
+function formFrom(input: ReceiptInput): Form {
+  const participants = input.participants?.length ? input.participants : ['Я']
+  return {
+    currency: input.currency || 'RUB', date: input.date, total: moneyText(input.total),
+    items: (input.items ?? []).map(item => ({ ...item, amount: moneyText(item.amount) })),
+    participants, allocations: input.allocations ?? {},
+    service: chargeForm(input.service), tip: chargeForm(input.tip),
+    discount: { amount: moneyText(input.discount.amount), included: input.discount.included },
+    manualShares: participants.map((_, index) => moneyText(input.shares?.[index])),
+    account_id: input.account_id ?? undefined, needs_review: input.needs_review,
+  }
+}
+
+function ChargeEditor({ title, value, participants, onChange }: {
+  title: string; value: ReceiptChargePayload; participants: string[]; onChange: (value: ReceiptChargePayload) => void
+}) {
+  return <fieldset className="receipt-charge">
+    <legend>{title}</legend>
+    <div className="receipt-fields">
+      <label>Сумма<input inputMode="decimal" value={value.amount} onChange={event => onChange({ ...value, amount: event.target.value })} /></label>
+      <label>Как разделить<select value={value.method} onChange={event => onChange({ ...value, method: event.target.value as ReceiptChargePayload['method'] })}>
+        <option value="proportional">Пропорционально еде</option><option value="equal">Поровну на всех</option>
+        <option value="payer">Плачу я</option><option value="custom">Свои суммы</option>
+      </select></label>
+    </div>
+    <label className="check"><input type="checkbox" checked={value.included} onChange={event => onChange({ ...value, included: event.target.checked })} />Уже входит в напечатанный итог</label>
+    {!value.included && <p className="hint">Эта сумма будет прибавлена к итогу чека.</p>}
+    {value.method === 'custom' && <div className="receipt-custom-shares">
+      {participants.map((name, index) => <label key={index}>{index === 0 ? 'Я' : name || `Участник ${index + 1}`}
+        <input inputMode="decimal" value={value.custom?.[index] ?? '0.00'} onChange={event => {
+          const custom = participants.map((_, i) => i === index ? event.target.value : value.custom?.[i] ?? '0.00')
+          onChange({ ...value, custom })
+        }} />
+      </label>)}
+    </div>}
+  </fieldset>
+}
+
+export function ReceiptEditor({ id }: { id: string }) {
+  const [draft, setDraft] = useState<ReceiptDraft | null>(null)
+  const [form, setForm] = useState<Form | null>(null)
+  const [mode, setMode] = useState<Mode>('items')
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [reload, setReload] = useState(0)
+  const [error, setError] = useState('')
+  const [needLogin, setNeedLogin] = useState(false)
+  const [preview, setPreview] = useState<{ value: ReceiptPreview; revision: number } | null>(null)
+  const [reviewed, setReviewed] = useState(false)
+  const [result, setResult] = useState<ReceiptResult | null>(null)
+
+  useEffect(() => {
+    if (!/^[a-f0-9]{32}$/.test(id)) {
+      setError('Ссылка на чек некорректна. Откройте чек ещё раз из бота.')
+      setLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    api.receipt(id, controller.signal).then(response => {
+      if (controller.signal.aborted) return
+      setDraft(response)
+      setForm(formFrom(response.input))
+      setMode(response.input.shares?.length ? 'shares' : 'items')
+      setResult(response.result ?? null)
+      setPreview(null)
+      setReviewed(false)
+      setDirty(false)
+    }).catch((cause: Error) => {
+      if (controller.signal.aborted) return
+      if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
+      setError(cause.message)
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [id, reload])
+
+  const edit = (update: (current: Form) => Form) => {
+    setForm(current => current && { ...update(current), needs_review: true })
+    setDirty(true)
+    setPreview(null)
+    setReviewed(false)
+    setError('')
+  }
+
+  const remember = async (): Promise<ReceiptDraft | null> => {
+    if (!form || !draft) return null
+    if (!dirty) return draft
+    const { manualShares, ...input } = form
+    const response = await api.saveReceipt(id, draft.revision, { ...input, ...(mode === 'shares' ? { shares: manualShares } : {}) })
+    setDraft(response)
+    setForm(formFrom(response.input))
+    setDirty(false)
+    return response
+  }
+
+  const run = async (task: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try { await task() } catch (cause) {
+      if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
+      setError(cause instanceof Error ? cause.message : 'Не удалось выполнить действие. Попробуйте ещё раз.')
+    } finally { setBusy(false) }
+  }
+
+  const calculate = () => run(async () => {
+    setPreview(null)
+    setReviewed(false)
+    const saved = await remember()
+    if (!saved) return
+    const value = await api.previewReceipt(id, saved.revision)
+    setPreview({ value, revision: saved.revision })
+  })
+
+  const commit = () => run(async () => {
+    if (!reviewed || !preview || dirty || draft?.revision !== preview.revision) return
+    const response = await api.commitReceipt(id, preview.revision)
+    setResult(response)
+  })
+
+  const removeParticipant = (index: number) => edit(current => {
+    const allocations = Object.fromEntries(Object.entries(current.allocations).map(([itemID, people]) => [itemID, people.filter(person => person !== index).map(person => person > index ? person - 1 : person)]))
+    const custom = (charge: ReceiptChargePayload) => ({ ...charge, custom: charge.custom?.filter((_, i) => i !== index) })
+    return { ...current, participants: current.participants.filter((_, i) => i !== index), manualShares: current.manualShares.filter((_, i) => i !== index), allocations, service: custom(current.service), tip: custom(current.tip) }
+  })
+
+  if (needLogin) return <section className="section-title"><p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(id)}`}>Откройте бота и получите новую ссылку на чек.</a></p></section>
+  if (loading) return <p className="notice" role="status">Загружаю чек…</p>
+  if (!draft || !form) return <section className="section-title"><a href="#">← В панель</a><p className="error" role="alert">{error || 'Чек недоступен.'}</p><button onClick={() => setReload(current => current + 1)}>Повторить</button></section>
+
+  if (result) return <section className="receipt-editor section-title">
+    <h2>Расчёт сохранён</h2>
+    {result.expense ? <p>Ваш расход: <strong>{displayMoney(result.expense.amount, 'RUB')}</strong></p> : <p>Вашей доли нет — расход для вас не создан.</p>}
+    {result.debts.length > 0 && <>
+      <h3>Отдельные долги</h3>
+      <ul className="receipt-result-list">{result.debts.map(debt => <li key={debt.id}><strong>{debt.counterparty}: {displayMoney(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
+      <p>Откройте бота и выберите получателя для каждого долга. Суммы появятся в общих долгах после подтверждения этих людей.</p>
+      <a className="login-button" href={`/api/receipts/${encodeURIComponent(id)}/telegram`}>Отправить долги в Telegram</a>
+    </>}
+    <p><a href="#">Вернуться в панель</a></p>
+  </section>
+
+  return <section className="receipt-editor section-title" aria-busy={busy}>
+    <a href="#">← В панель</a>
+    <h2>Разделить чек</h2>
+    <p className="hint">Проверьте распознанные суммы, укажите, кто что ел, и отдельно распределите сервис и чаевые. До финального подтверждения расходы и долги не создаются.</p>
+    <p className="hint">Черновик доступен до {new Date(draft.expires_at).toLocaleString()}.</p>
+    {error && <div className="error" role="alert">{error}<p><button className="text" disabled={busy} onClick={() => setReload(current => current + 1)}>Загрузить сохранённую версию заново</button></p></div>}
+    <fieldset className="receipt-form" disabled={busy}>
+      <div className="receipt-fields">
+        <label>Итог, напечатанный в чеке<input inputMode="decimal" value={form.total} onChange={event => edit(current => ({ ...current, total: event.target.value }))} /></label>
+        <label>Валюта<input list="receipt-currencies" maxLength={3} value={form.currency} onChange={event => edit(current => ({ ...current, currency: event.target.value.toUpperCase() }))} /></label>
+        <datalist id="receipt-currencies"><option value="GEL" /><option value="RUB" /><option value="USD" /><option value="EUR" /></datalist>
+        <label>Дата чека<input type="date" value={form.date} onChange={event => edit(current => ({ ...current, date: event.target.value }))} /></label>
+      </div>
+
+      <h3>Участники</h3>
+      <div className="receipt-participants">
+        {form.participants.map((name, index) => <div className="receipt-person" key={index}>
+          <label>{index === 0 ? 'Я — плательщик' : `Участник ${index + 1}`}<input value={name} maxLength={64} onChange={event => edit(current => ({ ...current, participants: current.participants.map((person, i) => i === index ? event.target.value : person) }))} /></label>
+          {index > 0 && <button className="text danger" onClick={() => removeParticipant(index)} aria-label={`Убрать участника ${name}`}>Убрать</button>}
+        </div>)}
+      </div>
+      <button className="text" disabled={form.participants.length >= 10} onClick={() => edit(current => ({ ...current, participants: [...current.participants, `Участник ${current.participants.length + 1}`], manualShares: [...current.manualShares, '0.00'] }))}>+ Добавить участника</button>
+
+      <h3>Как распределить</h3>
+      <div className="segmented">
+        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'items'} onChange={() => { setMode('items'); edit(current => current) }} />По блюдам</label>
+        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'shares'} onChange={() => { setMode('shares'); edit(current => current) }} />Знаю суммы на каждого</label>
+      </div>
+      {mode === 'items' ? <>
+        <p className="hint">Укажите полную стоимость каждой строки, а не цену за штуку. Несколько отмеченных людей делят эту строку поровну.</p>
+        <div className="receipt-lines">
+          {form.items.map((item, index) => <div className="receipt-line" key={item.id}>
+            <div className="receipt-fields">
+              <label>Позиция {index + 1}<input value={item.name} maxLength={120} onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, name: event.target.value } : line) }))} /></label>
+              <label>Стоимость строки<input inputMode="decimal" value={item.amount} onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, amount: event.target.value } : line) }))} /></label>
+              <button className="text danger" onClick={() => edit(current => {
+                const allocations = { ...current.allocations }
+                delete allocations[item.id]
+                return { ...current, items: current.items.filter(line => line.id !== item.id), allocations }
+              })}>Убрать позицию</button>
+            </div>
+            <div className="receipt-assignees">
+              {form.participants.map((name, person) => <label className="check" key={person}>
+                <input type="checkbox" checked={(form.allocations[item.id] ?? []).includes(person)} onChange={event => edit(current => ({ ...current, allocations: { ...current.allocations, [item.id]: event.target.checked ? [...(current.allocations[item.id] ?? []), person] : (current.allocations[item.id] ?? []).filter(value => value !== person) } }))} />{person === 0 ? 'Я' : name || `Участник ${person + 1}`}
+              </label>)}
+            </div>
+            {!(form.allocations[item.id] ?? []).length && <p className="hint receipt-warning">Выберите, кому относится эта позиция.</p>}
+          </div>)}
+        </div>
+        <button className="text" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, { id: crypto.randomUUID(), name: '', amount: '0.00' }] }))}>+ Добавить позицию</button>
+      </> : <>
+        <p className="hint">Укажите окончательную сумму на каждого: уже с его долей чаевых, сервиса и скидки. Их сумма должна совпасть с оплатой. Ваша доля может быть нулевой.</p>
+        <div className="receipt-custom-shares">{form.participants.map((name, index) => <label key={index}>{index === 0 ? 'Моя итоговая доля' : name || `Участник ${index + 1}`}<input inputMode="decimal" value={form.manualShares[index] ?? '0.00'} onChange={event => edit(current => ({ ...current, manualShares: current.participants.map((_, i) => i === index ? event.target.value : current.manualShares[i] ?? '0.00') }))} /></label>)}</div>
+      </>}
+
+      <h3>Сервис, чаевые и скидка</h3>
+      {mode === 'shares' && <p className="hint">Эти поля определяют общую оплату. Они не прибавляются повторно к указанным выше итоговым долям.</p>}
+      <div className="receipt-charges">
+        <ChargeEditor title="Сервис" value={form.service} participants={form.participants} onChange={value => edit(current => ({ ...current, service: value }))} />
+        <ChargeEditor title="Чаевые" value={form.tip} participants={form.participants} onChange={value => edit(current => ({ ...current, tip: value }))} />
+        <fieldset className="receipt-charge">
+          <legend>Скидка</legend>
+          <label>Сумма скидки<input inputMode="decimal" value={form.discount.amount} onChange={event => edit(current => ({ ...current, discount: { ...current.discount, amount: event.target.value } }))} /></label>
+          <label className="check"><input type="checkbox" checked={form.discount.included} onChange={event => edit(current => ({ ...current, discount: { ...current.discount, included: event.target.checked } }))} />Уже вычтена из напечатанного итога</label>
+          <p className="hint">По блюдам скидка распределяется пропорционально. Для индивидуальных скидок выберите «Знаю суммы на каждого».</p>
+        </fieldset>
+      </div>
+      <div className="receipt-review">
+        <label className="check"><input type="checkbox" checked={!form.needs_review} onChange={event => {
+          setForm(current => current && { ...current, needs_review: !event.target.checked })
+          setDirty(true)
+          setPreview(null)
+          setReviewed(false)
+        }} />Я сверил суммы, валюту, дату, участников, сервис и чаевые с чеком</label>
+        <div className="receipt-actions">
+          <button onClick={calculate} disabled={form.needs_review}>{busy ? 'Проверяю…' : 'Проверить расчёт'}</button>
+          <button className="text" onClick={() => run(async () => { await remember() })}>Сохранить черновик</button>
+          <span className="hint">{dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</span>
+        </div>
+      </div>
+    </fieldset>
+
+    {preview && <section className="receipt-preview" aria-live="polite">
+      <h3>Проверьте итог</h3>
+      <p>Всего к оплате: <strong>{displayMoney(preview.value.total, form.currency)}</strong></p>
+      <ul className="receipt-result-list">{preview.value.shares.map((share, index) => <li key={index}><strong>{index === 0 ? 'Моя доля' : share.name}: {displayMoney(share.amount, form.currency)}</strong><p className="hint">{share.comment}</p></li>)}</ul>
+      <label className="check"><input type="checkbox" checked={reviewed} disabled={busy} onChange={event => setReviewed(event.target.checked)} />Итог верен. Создать расход на мою долю и отдельные долги остальным</label>
+      <p className="hint">Старые долги не объединяются. Новые долги нужно будет отправить людям в Telegram и получить их подтверждение.</p>
+      <button disabled={busy || !reviewed || dirty || preview.revision !== draft.revision} onClick={commit}>{busy ? 'Сохраняю…' : 'Сохранить расчёт'}</button>
+    </section>}
+  </section>
+}

@@ -1,0 +1,409 @@
+package telegram
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+)
+
+type intentLLM struct {
+	mu       sync.Mutex
+	calls    int
+	text     string
+	err      error
+	wait     bool
+	messages []llm.Message
+}
+
+func (f *intentLLM) Chat(ctx context.Context, _ []llm.Message, _ []llm.Tool) (llm.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.wait {
+		<-ctx.Done()
+		return llm.Message{}, ctx.Err()
+	}
+	if f.err != nil {
+		return llm.Message{}, f.err
+	}
+	if len(f.messages) > 0 {
+		m := f.messages[0]
+		f.messages = f.messages[1:]
+		return m, nil
+	}
+	return llm.Message{Role: "assistant", Content: f.text}, nil
+}
+
+type photoBot struct {
+	h            *Handler
+	b            *bot.Bot
+	fake         *fakeTelegram
+	vision       *intentLLM
+	chat         *intentLLM
+	store        *memory.Repository
+	files        atomic.Int32
+	sentMessages atomic.Int32
+}
+
+type photoLoginRepo struct{ auth.Repository }
+
+func (photoLoginRepo) SaveToken(context.Context, string, int64, string, time.Time) error { return nil }
+
+func newPhotoBot(t *testing.T) *photoBot {
+	t.Helper()
+	f := &photoBot{fake: &fakeTelegram{forbidden: map[string]bool{}, broken: map[string]bool{}}, vision: &intentLLM{text: "Чек, итог 5 рублей"}, chat: &intentLLM{text: "Нужны уточнения"}, store: memory.New()}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/getFile"):
+			f.files.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"file_id":"shot","file_path":"photo.jpg"}}`))
+		case strings.HasPrefix(r.URL.Path, "/file/"):
+			_, _ = w.Write([]byte("jpeg"))
+		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
+			recorder := httptest.NewRecorder()
+			f.fake.ServeHTTP(recorder, r)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, f.sentMessages.Add(1))
+		default:
+			f.fake.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	var err error
+	f.b, err = bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	expenses := budget.New(f.store, time.UTC)
+	f.h = New(assistant.New(f.chat, expenses, time.UTC).WithDebts(debt.New(f.store, time.UTC)), expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).
+		WithDebts(debt.New(f.store, time.UTC)).WithBotUsername("family_bot").WithMedia(assistant.NewMedia(nil, f.vision)).WithPanel(auth.New(photoLoginRepo{}, nil), "https://panel.example").WithReceipts(receipt.New(f.store).WithAccounts(expenses))
+	return f
+}
+
+func (f *photoBot) message(id int, text string, photo bool) {
+	m := &models.Message{ID: id, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: text}
+	if photo {
+		m.Text = ""
+		m.Caption = text
+		m.Photo = []models.PhotoSize{{FileID: "private-file-id", Width: 1280, Height: 960}}
+	}
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: m})
+}
+
+func (f *photoBot) choice(t *testing.T) *photoChoice {
+	t.Helper()
+	f.h.photoChoices.mu.Lock()
+	defer f.h.photoChoices.mu.Unlock()
+	if len(f.h.photoChoices.choices) != 1 {
+		t.Fatalf("choices=%d", len(f.h.photoChoices.choices))
+	}
+	for _, choice := range f.h.photoChoices.choices {
+		return choice
+	}
+	t.Fatal("missing choice")
+	return nil
+}
+
+func (f *photoBot) click(choice *photoChoice, intent string, userID, chatID int64) {
+	f.h.Handle(context.Background(), f.b, &models.Update{CallbackQuery: &models.CallbackQuery{
+		ID: "cb", From: models.User{ID: userID}, Data: photoCallbackPrefix + choice.token + ":" + intent,
+		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: choice.promptID, Chat: models.Chat{ID: chatID, Type: models.ChatTypePrivate}}},
+	}})
+}
+
+func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, "", true)
+	f.message(1, "", true)
+	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
+		t.Fatal("photo was read before choosing intent")
+	}
+	f.fake.find(t, "sendMessage", "42", "Просто разобрать")
+	choice := f.choice(t)
+	f.click(choice, "inspect", 43, 42)
+	f.click(choice, "inspect", 42, 43)
+	if f.files.Load() != 0 {
+		t.Fatal("another user or chat used photo choice")
+	}
+	f.click(choice, "inspect", 42, 42)
+	f.click(choice, "expense", 42, 42)
+	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
+		t.Fatalf("inspect calls: download=%d vision=%d agent=%d", f.files.Load(), f.vision.calls, f.chat.calls)
+	}
+	list, err := f.store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(42)})
+	if err != nil || len(list.Items) != 0 {
+		t.Fatalf("inspect wrote expenses: %+v %v", list, err)
+	}
+}
+
+func ptrUser(id int64) *int64 { return &id }
+
+func TestPhotoCancelAndExpiredChoiceCannotRunOCR(t *testing.T) {
+	for _, action := range []string{"cancel", "expired"} {
+		t.Run(action, func(t *testing.T) {
+			f := newPhotoBot(t)
+			f.message(1, "", true)
+			choice := f.choice(t)
+			if action == "expired" {
+				choice.until = time.Now().Add(-time.Second)
+			} else {
+				f.click(choice, "cancel", 42, 42)
+			}
+			f.click(choice, "expense", 42, 42)
+			if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
+				t.Fatal("expired/cancelled choice performed work")
+			}
+		})
+	}
+}
+
+func TestPhotoCaptionIntentIsConservative(t *testing.T) {
+	for caption, want := range map[string]string{
+		"Это не расход, а долг":         "",
+		"не записывай, просто посмотри": "inspect",
+		"оплатил за всех, поделим":      "split",
+		"за продукты":                   "",
+		"Запиши расход за продукты":     "expense",
+		"Самвел должен мне 5 лари":      "debt",
+		"Я должен Володе 5 лари":        "debt",
+		"Доход, поступление зарплаты":   "income",
+	} {
+		if got := explicitPhotoIntent(caption); got != want {
+			t.Fatalf("%q intent=%q want=%q", caption, got, want)
+		}
+	}
+	f := newPhotoBot(t)
+	f.message(1, "Это не расход, а долг", true)
+	if f.files.Load() != 0 || f.chat.calls != 0 || f.vision.calls != 0 {
+		t.Fatal("ambiguous caption caused writes or OCR")
+	}
+	for _, caption := range []string{"не записывай, просто посмотри", "оплатил за всех, поделим"} {
+		f := newPhotoBot(t)
+		f.message(1, caption, true)
+		if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
+			t.Fatalf("%q used financial LLM", caption)
+		}
+		if debts, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true}); err != nil || len(debts) != 0 {
+			t.Fatal("caption prematurely created debts")
+		}
+		if expenses, err := f.store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(42)}); err != nil || len(expenses.Items) != 0 {
+			t.Fatal("caption prematurely created expense")
+		}
+	}
+}
+
+func TestPhotoDebtWaitsForPersonDirectionAndAmount(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, "", true)
+	choice := f.choice(t)
+	f.click(choice, "debt", 42, 42)
+	if f.files.Load() != 0 || f.chat.calls != 0 {
+		t.Fatal("debt read without details")
+	}
+	f.message(2, "да", false)
+	if f.files.Load() != 0 || f.chat.calls != 0 {
+		t.Fatal("ambiguous confirmation caused debt")
+	}
+	f.chat.messages = []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Самвел","amount":5}`}}}},
+		{Role: "assistant", Content: "Подготовлен отдельный долг"},
+	}
+	f.message(3, "Самвел должен мне 5 рублей", false)
+	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 2 {
+		t.Fatalf("calls=%d/%d/%d", f.files.Load(), f.vision.calls, f.chat.calls)
+	}
+	debts, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true})
+	if err != nil || len(debts) != 1 || debts[0].Amount != 500 || debts[0].Counterparty != "Самвел" {
+		t.Fatalf("debt=%+v err=%v", debts, err)
+	}
+	expenses, err := f.store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(42)})
+	if err != nil || len(expenses.Items) != 0 {
+		t.Fatal("debt also wrote expense")
+	}
+}
+
+func TestPhotoDebtScopeRejectsWrongExpenseTool(t *testing.T) {
+	f := newPhotoBot(t)
+	f.chat.messages = []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":5,"category":"еда"}`}}}},
+		{Role: "assistant", Content: "Ничего не записано"},
+	}
+	f.message(1, "Самвел должен мне 5 рублей", true)
+	expenses, err := f.store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(42)})
+	if err != nil || len(expenses.Items) != 0 {
+		t.Fatalf("wrong tool wrote expense: %+v %v", expenses, err)
+	}
+}
+
+func TestReceiptPhotoCreatesOnlyDraftAndPreservesEditorRedirect(t *testing.T) {
+	f := newPhotoBot(t)
+	f.vision.text = `{"currency":"RUB","date":"2026-10-28","total":15,"items":[{"id":"1","name":"Кофе","amount":5},{"id":"2","name":"Чай","amount":10}],"service":{"amount":0,"included":true},"tip":{"amount":0,"included":false},"discount":{"amount":0,"included":true},"complete":true,"unreadable":false}`
+	f.message(1, "", true)
+	f.click(f.choice(t), "split", 42, 42)
+	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
+		t.Fatalf("receipt calls=%d/%d/%d", f.files.Load(), f.vision.calls, f.chat.calls)
+	}
+	call := f.fake.find(t, "sendMessage", "42", "next=")
+	if strings.Contains(call.form["reply_markup"], "private-file-id") {
+		t.Fatal("file identifier leaked to browser")
+	}
+	_ = call
+	if rows, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true}); err != nil || len(rows) != 0 {
+		t.Fatalf("OCR wrote debts: %+v %v", rows, err)
+	}
+}
+
+func TestReceiptManualFallbackDoesNotNeedLLM(t *testing.T) {
+	for _, mode := range []string{"command", "disabled", "limit", "invalid_json", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newPhotoBot(t)
+			switch mode {
+			case "command":
+				f.message(1, "/split", false)
+			case "disabled":
+				f.h.WithMedia(assistant.NewMedia(nil, nil))
+				f.message(1, "Подели чек", true)
+			case "limit":
+				f.vision.err = llm.ErrDailyLimit
+				f.message(1, "Подели чек", true)
+			case "invalid_json":
+				f.vision.text = "broken json"
+				f.message(1, "Подели чек", true)
+			case "timeout":
+				f.vision.wait = true
+				f.h.timeout = 20 * time.Millisecond
+				f.message(1, "Подели чек", true)
+			}
+			f.fake.find(t, "sendMessage", "42", "редактор")
+			if f.chat.calls != 0 {
+				t.Fatal("receipt fallback reached financial LLM")
+			}
+		})
+	}
+}
+
+func TestReceiptLoginNextUsesOnlyOwnedDraft(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, "/receipt", false)
+	call := f.fake.find(t, "sendMessage", "42", "next=")
+	var link string
+	for _, part := range strings.Split(call.form["reply_markup"], `"url":"`)[1:] {
+		link = strings.SplitN(part, `"`, 2)[0]
+		break
+	}
+	u, err := url.Parse(strings.ReplaceAll(link, `\u0026`, "&"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := u.Query().Get("next")
+	if !strings.HasPrefix(next, "/#receipt=") {
+		t.Fatalf("next=%q", next)
+	}
+	id := strings.TrimPrefix(next, "/#receipt=")
+	if _, err := f.h.receipts.Get(context.Background(), id, 42); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.receipts.Get(context.Background(), id, 43); err == nil {
+		t.Fatal("draft accessible to stranger")
+	}
+}
+
+func TestImageDocumentOffersIntentBeforeOCR(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{
+		ID: 1, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+		Document: &models.Document{FileID: "private-document", MimeType: "image/png", FileName: "ignored.svg", FileSize: 1024},
+	}})
+	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
+		t.Fatal("image document read before intent")
+	}
+	choice := f.choice(t)
+	if choice.file.mime != "image/png" || choice.file.fileID != "private-document" {
+		t.Fatal("document MIME not whitelisted")
+	}
+	f.click(choice, "inspect", 42, 42)
+	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
+		t.Fatal("document inspect did not stay read-only")
+	}
+}
+
+func TestPhotoParallelClicksRunOnlyOneOCR(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, "", true)
+	choice := f.choice(t)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); f.click(choice, "inspect", 42, 42) }()
+	}
+	wg.Wait()
+	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
+		t.Fatalf("parallel clicks duplicated OCR: %d %d %d", f.files.Load(), f.vision.calls, f.chat.calls)
+	}
+}
+
+func TestReceiptReturnToBotOffersNamedSeparateDebtsWithoutAutoSend(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	if err := f.h.service.UpsertUser(ctx, 42, "Костя"); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{
+		Currency: "RUB", Total: 600, Participants: []string{"Я", "Самвел", "Володя"}, Shares: []domain.Money{100, 200, 300},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.h.receipts.Commit(ctx, draft.ID, 42, draft.Revision)
+	if err != nil || len(result.Debts) != 2 {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	f.message(1, "/start receipt_"+draft.ID, false)
+	f.message(2, "/start receipt_"+draft.ID, false)
+	f.fake.find(t, "sendMessage", "42", "Самвел — 2 ₽")
+	f.fake.find(t, "sendMessage", "42", "Володя — 3 ₽")
+	if f.fake.sentTo("2") != 0 || f.fake.sentTo("3") != 0 {
+		t.Fatal("return from editor automatically sent debts")
+	}
+	debts, err := f.store.ListDebts(ctx, domain.DebtFilter{UserID: 42, IncludeClosed: true})
+	if err != nil || len(debts) != 2 {
+		t.Fatalf("return duplicated debts: %+v err=%v", debts, err)
+	}
+	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
+		t.Fatal("return from editor called AI")
+	}
+}
+
+func TestFeedbackModeHasPriorityOverOldPhotoButtons(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.WithFeedback(feedback.New(f.store))
+	f.message(1, "", true)
+	choice := f.choice(t)
+	f.message(2, buttonFeedback, false)
+	f.click(choice, "expense", 42, 42)
+	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
+		t.Fatal("old photo callback bypassed feedback guard")
+	}
+}

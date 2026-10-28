@@ -1,0 +1,128 @@
+package httpapi
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func (a *API) receiptOwner(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	viewer, ok := r.Context().Value(viewerKey{}).(domain.Viewer)
+	if !ok || a.auth == nil || viewer.UserID <= 0 {
+		a.error(w, domain.ErrUnauthorized)
+		return 0, false
+	}
+	return viewer.UserID, true
+}
+func (a *API) createReceipt(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input domain.ReceiptInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	draft, err := a.receipts.Create(r.Context(), userID, input)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, draft)
+}
+func (a *API) getReceipt(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	draft, err := a.receipts.Get(r.Context(), r.PathValue("id"), userID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, draft)
+}
+func (a *API) updateReceipt(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64               `json:"revision"`
+		Input    domain.ReceiptInput `json:"input"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	draft, err := a.receipts.Update(r.Context(), r.PathValue("id"), userID, input.Revision, input.Input)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, draft)
+}
+func (a *API) previewReceipt(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64 `json:"revision"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	preview, err := a.receipts.Preview(r.Context(), r.PathValue("id"), userID, input.Revision)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+func (a *API) commitReceipt(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64 `json:"revision"`
+		Reviewed bool  `json:"reviewed"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if !input.Reviewed {
+		a.error(w, fmt.Errorf("%w: подтвердите, что проверили итоговые доли", domain.ErrValidation))
+		return
+	}
+	result, err := a.receipts.Commit(r.Context(), r.PathValue("id"), userID, input.Revision)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+func (a *API) receiptTelegram(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	draft, err := a.receipts.Get(r.Context(), r.PathValue("id"), userID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if a.botUsername == "" {
+		a.error(w, fmt.Errorf("%w: имя бота не настроено", domain.ErrValidation))
+		return
+	}
+	link := url.URL{Scheme: "https", Host: "t.me", Path: a.botUsername, RawQuery: url.Values{"start": {"receipt_" + draft.ID}}.Encode()}
+	http.Redirect(w, r, link.String(), http.StatusSeeOther)
+}

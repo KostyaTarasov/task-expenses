@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -16,11 +18,15 @@ func (a *API) telegramBot(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?login=telegram-unavailable", http.StatusSeeOther)
 		return
 	}
+	start := "panel"
+	if id := r.URL.Query().Get("receipt"); receipt.ValidID(id) {
+		start = "receipt_" + id
+	}
 	link := url.URL{
 		Scheme:   "https",
 		Host:     "t.me",
 		Path:     a.botUsername,
-		RawQuery: url.Values{"start": {"panel"}}.Encode(),
+		RawQuery: url.Values{"start": {start}}.Encode(),
 	}
 	http.Redirect(w, r, link.String(), http.StatusSeeOther)
 }
@@ -51,7 +57,11 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	}
 	session, _, err := a.auth.Login(r.Context(), r.URL.Query().Get("token"))
 	if errors.Is(err, domain.ErrUnauthorized) {
-		http.Redirect(w, r, "/?login=expired", http.StatusSeeOther)
+		target := "/?login=expired"
+		if next := receiptNext(r.URL.Query().Get("next")); next != "/" {
+			target += "#receipt=" + strings.TrimPrefix(next, "/#receipt=")
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 		return
 	}
 	if err != nil {
@@ -59,7 +69,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setSessionCookie(w, r, session)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, receiptNext(r.URL.Query().Get("next")), http.StatusSeeOther)
 }
 
 func (a *API) setSessionCookie(w http.ResponseWriter, r *http.Request, session string) {
@@ -92,4 +102,12 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func receiptNext(next string) string {
+	prefix := "/#receipt="
+	if strings.HasPrefix(next, prefix) && receipt.ValidID(strings.TrimPrefix(next, prefix)) {
+		return next
+	}
+	return "/"
 }

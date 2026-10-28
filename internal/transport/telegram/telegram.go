@@ -17,6 +17,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -39,6 +40,8 @@ type Handler struct {
 	feedback          *feedback.Service
 	feedbackDrafts    *feedbackState
 	feedbackDownloads chan struct{}
+	receipts          *receipt.Service
+	photoChoices      *photoChoiceStore
 
 	invitesMu   sync.Mutex
 	invites     map[int64]pendingInvite
@@ -46,7 +49,7 @@ type Handler struct {
 }
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {
-	return &Handler{agent: a, service: s, logger: logger, timeout: 90 * time.Second}
+	return &Handler{agent: a, service: s, logger: logger, timeout: 90 * time.Second, photoChoices: newPhotoChoiceStore()}
 }
 
 // WithAIQueue пускает к ИИ не больше slots сообщений сразу, ещё waiting ждут своей очереди, а остальным бот
@@ -96,6 +99,10 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
 	started := time.Now()
 	if q := update.CallbackQuery; q != nil {
+		h.clearPending(q.From.ID)
+		if h.handlePhotoCallback(ctx, b, q) {
+			return
+		}
 		h.handleCallback(ctx, b, q)
 		h.logger.Info("нажатие кнопки обработано", "user_id", q.From.ID, "data", q.Data, "ms", time.Since(started).Milliseconds())
 		return
@@ -108,15 +115,21 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if h.handleFeedback(ctx, b, m) {
+		h.clearPending(m.From.ID)
+		return
+	}
+	if h.handlePhotoMessage(ctx, b, m, started) {
 		return
 	}
 	if token, ok := inviteToken(m.Text); ok {
+		h.clearPending(m.From.ID)
 		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 		defer cancel()
 		h.claimInvite(requestCtx, b, m, token)
 		return
 	}
 	if m.UsersShared != nil {
+		h.clearPending(m.From.ID)
 		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 		defer cancel()
 		h.inviteShared(requestCtx, b, m)
@@ -124,6 +137,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	file, hasFile := h.attachmentOf(m)
 	if strings.TrimSpace(m.Text) == "" && !hasFile {
+		h.clearPending(m.From.ID)
 		h.send(ctx, b, m.Chat.ID, h.unsupportedText(m))
 		return
 	}
@@ -146,10 +160,17 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if action := actionFor(m.Text); action != actionNone {
+		h.clearPending(m.From.ID)
 		h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
 		return
 	}
 	h.askAgent(ctx, b, m, nil, started)
+}
+
+func (h *Handler) clearPending(userID int64) {
+	if h.agent != nil {
+		h.agent.ClearPending(userID)
+	}
 }
 
 // askAgent ждёт места в очереди к ИИ, отдаёт ему сообщение и отправляет ответ. В лог пишется, сколько

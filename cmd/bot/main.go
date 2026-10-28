@@ -18,6 +18,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/transport/telegram"
@@ -70,7 +71,7 @@ func main() {
 	// половины обработчиков ждут очереди: остальные всегда свободны, и кнопки с меню не ждут, пока ответит ИИ.
 	const workers = 64
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
-		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, workers/2).WithFeedback(feedback.New(repo))
+		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, workers/2).WithFeedback(feedback.New(repo)).WithReceipts(receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location))
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithWorkers(workers))
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)

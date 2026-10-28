@@ -19,6 +19,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -28,6 +29,7 @@ type API struct {
 	debts       *debt.Service
 	credits     *credit.Service
 	feedback    *feedback.Service
+	receipts    *receipt.Service
 	auth        *auth.Service
 	logger      *slog.Logger
 	botUsername string
@@ -45,6 +47,10 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 
 func NewWithFeedback(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service, botUsername string, credits *credit.Service, feedback *feedback.Service) http.Handler {
 	return (&API{service: s, investments: investments, debts: debts, logger: logger, auth: auth, botUsername: botUsername, credits: credits, feedback: feedback}).handler()
+}
+
+func NewWithReceipts(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service, botUsername string, credits *credit.Service, feedbackService *feedback.Service, receipts *receipt.Service) http.Handler {
+	return (&API{service: s, investments: investments, debts: debts, logger: logger, auth: auth, botUsername: botUsername, credits: credits, feedback: feedbackService, receipts: receipts}).handler()
 }
 
 func (a *API) handler() http.Handler {
@@ -107,6 +113,14 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("GET /api/feedback", a.listFeedback)
 		mux.HandleFunc("PATCH /api/feedback/{id}", a.setFeedbackStatus)
 		mux.HandleFunc("GET /api/feedback/{id}/attachments/{attachmentID}", a.feedbackImage)
+	}
+	if a.receipts != nil {
+		mux.HandleFunc("POST /api/receipts", a.createReceipt)
+		mux.HandleFunc("GET /api/receipts/{id}", a.getReceipt)
+		mux.HandleFunc("PUT /api/receipts/{id}", a.updateReceipt)
+		mux.HandleFunc("POST /api/receipts/{id}/preview", a.previewReceipt)
+		mux.HandleFunc("POST /api/receipts/{id}/commit", a.commitReceipt)
+		mux.HandleFunc("GET /api/receipts/{id}/telegram", a.receiptTelegram)
 	}
 	return a.middleware(mux)
 }
@@ -523,7 +537,23 @@ func (a *API) error(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	code := "internal"
 	message := "Внутренняя ошибка сервера"
-	if errors.Is(err, domain.ErrValidation) {
+	if errors.Is(err, domain.ErrReceiptLimit) {
+		status = http.StatusTooManyRequests
+		code = "rate_limit"
+		message = err.Error()
+	} else if errors.Is(err, domain.ErrReceiptNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = err.Error()
+	} else if errors.Is(err, domain.ErrReceiptStale) {
+		status = http.StatusConflict
+		code = "conflict"
+		message = err.Error()
+	} else if errors.Is(err, domain.ErrReceiptExpired) {
+		status = http.StatusGone
+		code = "expired"
+		message = err.Error()
+	} else if errors.Is(err, domain.ErrValidation) {
 		status = http.StatusBadRequest
 		code = "validation"
 		message = strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")

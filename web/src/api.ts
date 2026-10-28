@@ -14,6 +14,10 @@ import type {
   ExpenseList,
   ExpensePayload,
   FeedbackList,
+  ReceiptDraft,
+  ReceiptInputPayload,
+  ReceiptPreview,
+  ReceiptResult,
   Filters,
   Income,
   IncomeCategory,
@@ -77,6 +81,16 @@ export const api = {
   updateFeedback: (id: number, status: 'new' | 'reviewed') => request<void>(`/feedback/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ status }),
+  }),
+  receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
+  saveReceipt: (id: string, revision: number, input: ReceiptInputPayload) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, {
+    method: 'PUT', body: JSON.stringify({ revision, input }),
+  }),
+  previewReceipt: (id: string, revision: number) => request<ReceiptPreview>(`/receipts/${encodeURIComponent(id)}/preview`, {
+    method: 'POST', body: JSON.stringify({ revision }),
+  }),
+  commitReceipt: (id: string, revision: number) => request<ReceiptResult>(`/receipts/${encodeURIComponent(id)}/commit`, {
+    method: 'POST', body: JSON.stringify({ revision, reviewed: true }),
   }),
   users: () => request<{ items: User[] }>('/users'),
   categories: () => request<{ items: Category[] }>('/categories'),

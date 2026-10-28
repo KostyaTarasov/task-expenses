@@ -9,6 +9,7 @@ import (
 )
 
 type Repository struct {
+	receipts            map[string]domain.ReceiptDraft
 	nextFeedbackID      int64
 	nextFeedbackImageID int64
 	feedback            map[int64]memoryFeedback

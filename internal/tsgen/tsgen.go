@@ -53,6 +53,15 @@ var objects = []object{
 	{"FeedbackAttachment", typeOf[domain.FeedbackAttachment]()},
 	{"Feedback", typeOf[domain.Feedback]()},
 	{"FeedbackList", typeOf[domain.FeedbackList]()},
+	{"ReceiptItem", typeOf[domain.ReceiptItem]()},
+	{"ReceiptCharge", typeOf[domain.ReceiptCharge]()},
+	{"ReceiptDiscount", typeOf[domain.ReceiptDiscount]()},
+	{"ReceiptInput", typeOf[domain.ReceiptInput]()},
+	{"ReceiptShare", typeOf[domain.ReceiptShare]()},
+	{"ReceiptPreview", typeOf[domain.ReceiptPreview]()},
+	{"ReceiptDebt", typeOf[domain.Debt]()},
+	{"ReceiptResult", typeOf[domain.ReceiptResult]()},
+	{"ReceiptDraft", typeOf[domain.ReceiptDraft]()},
 	{"Expense", typeOf[domain.Expense]()},
 	{"Income", typeOf[domain.Income]()},
 	{"ExpenseList", typeOf[domain.ExpenseList]()},
@@ -166,6 +175,12 @@ func tsType(t reflect.Type) (string, error) {
 			inner = "(" + inner + ")"
 		}
 		return inner + "[]", err
+	case reflect.Map:
+		if t.Key().Kind() != reflect.String {
+			return "", fmt.Errorf("неподдерживаемый ключ словаря %s", t.Key())
+		}
+		inner, err := tsType(t.Elem())
+		return "Record<string, " + inner + ">", err
 	case reflect.String:
 		return "string", nil
 	case reflect.Bool:

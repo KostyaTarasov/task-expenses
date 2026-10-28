@@ -3,6 +3,27 @@ import type { Category, CreditResponse, Expense, Income, IncomeCategory } from '
 export * from './api-types'
 export type { CreditResponse }
 
+export type ReceiptInputPayload = {
+  currency: string
+  date: string
+  total: string
+  items: { id: string; name: string; amount: string }[]
+  participants: string[]
+  allocations: Record<string, number[]>
+  service: ReceiptChargePayload
+  tip: ReceiptChargePayload
+  discount: { amount: string; included: boolean }
+  shares?: string[]
+  account_id?: number
+  needs_review: boolean
+}
+export type ReceiptChargePayload = {
+  amount: string
+  included: boolean
+  method: 'proportional' | 'equal' | 'payer' | 'custom'
+  custom?: string[]
+}
+
 export type Entry = Expense | Income
 export type EntryKind = 'expenses' | 'incomes'
 export type ExpensePayload = {

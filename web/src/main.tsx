@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, HttpError } from './api'
 import { Debts } from './Debts'
@@ -8,6 +8,7 @@ import { Entries } from './Entries'
 import { Investments } from './Investments'
 import { Overview } from './Overview'
 import { Feedback } from './Feedback'
+import { ReceiptEditor } from './ReceiptEditor'
 import { localDateString } from './date'
 import type { User, Viewer } from './types'
 import './style.css'
@@ -34,6 +35,23 @@ function App() {
 
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [needLogin, setNeedLogin] = useState(false)
+  const [receiptID, setReceiptID] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('receipt'))
+  const [newFeedback, setNewFeedback] = useState<number | null>(null)
+
+  const refreshFeedbackCount = useCallback(() => {
+    api.feedback('new', 1, 0).then(response => setNewFeedback(response.total_count)).catch(() => setNewFeedback(null))
+  }, [])
+
+  useEffect(() => {
+    const changed = () => setReceiptID(new URLSearchParams(window.location.hash.slice(1)).get('receipt'))
+    window.addEventListener('hashchange', changed)
+    return () => window.removeEventListener('hashchange', changed)
+  }, [])
+
+  useEffect(() => {
+    if (viewer?.admin) refreshFeedbackCount()
+    else setNewFeedback(null)
+  }, [viewer?.admin, refreshFeedbackCount])
 
   useEffect(() => {
     Promise.all([api.me(), api.users(), api.meta()])
@@ -65,7 +83,7 @@ function App() {
           ) : (
             <>
               <p>Сессия завершилась. Откройте бота — он пришлёт новую ссылку для входа в панель.</p>
-              <a className="login-button" href="/api/auth/telegram">🌐 Открыть бота и получить ссылку</a>
+              <a className="login-button" href={receiptID ? `/api/auth/telegram?receipt=${encodeURIComponent(receiptID)}` : '/api/auth/telegram'}>🌐 Открыть бота и получить ссылку</a>
             </>
           )}
         </section>
@@ -88,26 +106,30 @@ function App() {
         )}
       </header>
 
-      <nav className="tabs">
+      {!receiptID && <nav className="tabs">
         {tabs.filter(item => item.id !== 'feedback' || viewer?.admin).map(item => (
           <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>
             {item.title}
+            {item.id === 'feedback' && newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
           </button>
         ))}
-      </nav>
+      </nav>}
 
       {error && <p className="error">{error}</p>}
-      {loaded && !users.length && (
+      {loaded && !receiptID && !users.length && (
         <p className="notice">Пока нет членов семьи. Отправьте первое сообщение боту или включите SEED_DEMO.</p>
       )}
 
-      {tab === 'overview' && <Overview users={users} today={today} />}
-      {(tab === 'expenses' || tab === 'incomes') && <Entries key={tab} kind={tab} users={users} today={today} />}
-      {tab === 'accounts' && <Accounts users={users} today={today} />}
-      {tab === 'investments' && <Investments users={users} today={today} />}
-      {tab === 'debts' && <Debts users={users} today={today} />}
-      {tab === 'credits' && <Credits users={users} />}
-      {tab === 'feedback' && viewer?.admin && <Feedback />}
+      {receiptID && viewer && <ReceiptEditor key={receiptID} id={receiptID} />}
+      {!receiptID && <>
+        {tab === 'overview' && <Overview users={users} today={today} />}
+        {(tab === 'expenses' || tab === 'incomes') && <Entries key={tab} kind={tab} users={users} today={today} />}
+        {tab === 'accounts' && <Accounts users={users} today={today} />}
+        {tab === 'investments' && <Investments users={users} today={today} />}
+        {tab === 'debts' && <Debts users={users} today={today} />}
+        {tab === 'credits' && <Credits users={users} />}
+        {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
+      </>}
     </main>
   )
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	"github.com/KostyaTarasov/task-expenses/internal/transport/httpapi"
 )
@@ -57,7 +58,7 @@ func main() {
 	credits := credit.New(repo, cfg.Location)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithDebts(debts).WithAccounts(expenses)
 	handler := http.NewServeMux()
-	handler.Handle("/", httpapi.NewWithFeedback(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs), cfg.TelegramBotUsername, credits, feedback.New(repo)))
+	handler.Handle("/", httpapi.NewWithReceipts(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs), cfg.TelegramBotUsername, credits, feedback.New(repo), receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location)))
 	handler.Handle("/api/admin/", adminHandler(ctx, cfg, logger))
 	// Таймауты не дают медленным соединениям держать сервер; запись — с запасом на выгрузку в Excel с котировками.
 	server := &http.Server{
