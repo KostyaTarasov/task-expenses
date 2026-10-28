@@ -51,7 +51,7 @@ func (a *AdminSQL) Run(ctx context.Context, query string, write bool) (domain.Ad
 		return domain.AdminSQLResult{}, err
 	}
 	// Соединение в незавершённой транзакции пул закрывает сам, в следующий запрос оно не попадёт.
-	defer conn.Release()
+	defer releaseAdminConn(conn)
 	pg := conn.Conn().PgConn()
 	pg.Frontend().SetMaxBodyLen(8 << 20)
 	// Режим чтения задаётся и на всю сессию: если запрос сам завершит транзакцию («COMMIT; UPDATE …»),
@@ -83,6 +83,18 @@ func (a *AdminSQL) Run(ctx context.Context, query string, write bool) (domain.Ad
 	return out, nil
 }
 
+func releaseAdminConn(conn *pgxpool.Conn) {
+	pg := conn.Conn().PgConn()
+	if !pg.IsClosed() && pg.TxStatus() == 'I' {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if _, err := pg.Exec(ctx, "DISCARD ALL").ReadAll(); err != nil {
+			_ = pg.Close(ctx)
+		}
+		cancel()
+	}
+	conn.Release()
+}
+
 func readAdminResults(ctx context.Context, pg *pgconn.PgConn, query string, write bool) (domain.AdminSQLResult, bool, error) {
 	queryCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -91,6 +103,12 @@ func readAdminResults(ctx context.Context, pg *pgconn.PgConn, query string, writ
 	left, used := adminMaxRows, 0
 	limited := false
 	for reader.NextResult() {
+		if len(out.Sets) >= adminMaxSets && !write {
+			out.Sets[len(out.Sets)-1].Truncated = true
+			cancel()
+			_ = reader.Close()
+			return out, true, nil
+		}
 		rows := reader.ResultReader()
 		set := domain.AdminSQLSet{}
 		fields := rows.FieldDescriptions()
@@ -162,13 +180,20 @@ func readAdminResults(ctx context.Context, pg *pgconn.PgConn, query string, writ
 }
 
 func validateAdminQuery(query string, write bool) error {
-	blocked := map[string]bool{"SET": true, "RESET": true, "COMMIT": true, "ROLLBACK": true, "BEGIN": true, "START": true, "SAVEPOINT": true, "RELEASE": true, "DO": true, "CALL": true, "COPY": true, "SET_CONFIG": true, "UNSUPPORTED_ESCAPE": true}
+	blocked := map[string]bool{"SET": true, "RESET": true, "COMMIT": true, "END": true, "ROLLBACK": true, "ABORT": true, "BEGIN": true, "START": true, "SAVEPOINT": true, "RELEASE": true, "PREPARE": true, "DO": true, "CALL": true, "COPY": true, "SET_CONFIG": true, "UNSUPPORTED_ESCAPE": true}
 	tokens := adminSQLTokens(query)
 	first := true
+	statements := 0
 	for _, token := range tokens {
 		if token == ";" {
 			first = true
 			continue
+		}
+		if first {
+			statements++
+			if !write && statements > adminMaxSets {
+				return fmt.Errorf("read-only: не более %d команд в одном служебном запросе", adminMaxSets)
+			}
 		}
 		if token == "SET_CONFIG" || token == "UNSUPPORTED_ESCAPE" || first && blocked[token] {
 			prefix := ""
