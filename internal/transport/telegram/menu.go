@@ -85,7 +85,7 @@ func wealthKeyboard() models.ReplyKeyboardMarkup {
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonCapital}, {Text: buttonDeposits}},
 			{{Text: buttonStocks}, {Text: buttonCrypto}},
-			{{Text: buttonCredits}, {Text: buttonBack}},
+			{{Text: buttonBack}, {Text: buttonCredits}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,

@@ -250,7 +250,7 @@ func TestMenuKeyboardLayout(t *testing.T) {
 		}
 		got = append(got, texts)
 	}
-	want = [][]string{{buttonCapital, buttonDeposits}, {buttonStocks, buttonCrypto}, {buttonCredits, buttonBack}}
+	want = [][]string{{buttonCapital, buttonDeposits}, {buttonStocks, buttonCrypto}, {buttonBack, buttonCredits}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("wealth keyboard = %q; want %q", got, want)
 	}
