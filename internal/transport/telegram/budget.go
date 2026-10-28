@@ -61,7 +61,7 @@ func (h *Handler) sendBudget(ctx context.Context, b *bot.Bot, chatID, userID int
 		return
 	}
 	if len(rows) == 0 {
-		h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, menuKeyboard())
+		h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, h.menuKeyboard(ctx, chatID))
 		return
 	}
 	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}

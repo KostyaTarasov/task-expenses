@@ -275,7 +275,7 @@ func (h *Handler) sendMenuMessage(ctx context.Context, b *bot.Bot, chatID int64,
 		h.send(ctx, b, chatID, text)
 		return
 	}
-	h.sendKeyboardMessage(ctx, b, chatID, text, mode, menuKeyboard())
+	h.sendKeyboardMessage(ctx, b, chatID, text, mode, h.menuKeyboard(ctx, chatID))
 }
 
 // sendKeyboardMessage отправляет ответ и оставляет внизу keyboard; длинный текст режется на части,

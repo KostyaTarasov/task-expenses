@@ -85,6 +85,18 @@ func (r *Repository) ListFeedback(_ context.Context, limit, offset int, status s
 	return list, nil
 }
 
+func (r *Repository) CountNewFeedback(_ context.Context) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var count int64
+	for _, entry := range r.feedback {
+		if entry.item.Status == "new" {
+			count++
+		}
+	}
+	return count, nil
+}
+
 func (r *Repository) SetFeedbackStatus(_ context.Context, id int64, status string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

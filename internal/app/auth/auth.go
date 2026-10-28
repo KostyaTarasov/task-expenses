@@ -88,8 +88,15 @@ func (a *Service) Logout(ctx context.Context, token string) error {
 }
 
 func (a *Service) viewer(userID int64) domain.Viewer {
+	return domain.Viewer{UserID: userID, Admin: a.IsAdmin(userID)}
+}
+
+func (a *Service) IsAdmin(userID int64) bool {
+	if a == nil || userID <= 0 {
+		return false
+	}
 	_, admin := a.admins[userID]
-	return domain.Viewer{UserID: userID, Admin: admin}
+	return admin
 }
 
 func (a *Service) issue(ctx context.Context, userID int64, kind string, ttl time.Duration) (string, error) {

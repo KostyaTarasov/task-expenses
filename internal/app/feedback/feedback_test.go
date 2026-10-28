@@ -157,6 +157,38 @@ func TestFeedbackListStatusAndPrivateAttachmentBinding(t *testing.T) {
 	}
 }
 
+func TestFeedbackNewCountTracksReviewedAndReopenedItems(t *testing.T) {
+	ctx := context.Background()
+	s := feedback.New(memory.New())
+	check := func(want int64) {
+		t.Helper()
+		if got, err := s.CountNew(ctx); err != nil || got != want {
+			t.Fatalf("new count=%d want=%d err=%v", got, want, err)
+		}
+	}
+	check(0)
+	first, err := s.SubmitMessage(ctx, 1, 10, "Первое", []domain.FeedbackUpload{{Data: screenshot(t)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SubmitMessage(ctx, 2, 20, "Второе", nil); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+	if _, err := s.SubmitMessage(ctx, 1, 10, "Повтор отправки", nil); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+	if err := s.SetStatus(ctx, first.ID, "reviewed"); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	if err := s.SetStatus(ctx, first.ID, "new"); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+}
+
 func TestFeedbackIntakePersistsAcrossServiceRestartAndIgnoresStaleUpdates(t *testing.T) {
 	ctx := context.Background()
 	store := memory.New()

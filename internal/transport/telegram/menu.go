@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -63,6 +64,22 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 	}
 }
 
+func (h *Handler) menuKeyboard(ctx context.Context, userID int64) models.ReplyKeyboardMarkup {
+	keyboard := menuKeyboard()
+	if !h.auth.IsAdmin(userID) || h.feedback == nil {
+		return keyboard
+	}
+	countCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	count, err := h.feedback.CountNew(countCtx)
+	if err != nil {
+		h.logger.Warn("не удалось обновить счётчик предложений", "error", err)
+		return keyboard
+	}
+	keyboard.Keyboard[2][1].Text = fmt.Sprintf("%s (%d)", buttonFeedback, count)
+	return keyboard
+}
+
 // wealthKeyboard — раздел «Капитал»: остаётся на экране, пока не нажата «Назад».
 func wealthKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
@@ -77,6 +94,11 @@ func wealthKeyboard() models.ReplyKeyboardMarkup {
 }
 
 func actionFor(text string) menuAction {
+	if suffix, ok := strings.CutPrefix(strings.TrimSpace(text), buttonFeedback+" ("); ok {
+		if digits, closed := strings.CutSuffix(suffix, ")"); closed && len(digits) > 0 && len(digits) <= 19 && strings.Trim(digits, "0123456789") == "" {
+			return actionFeedback
+		}
+	}
 	switch strings.TrimSpace(text) {
 	case buttonBudget:
 		return actionBudget

@@ -27,6 +27,7 @@ type Repository interface {
 	SetFeedbackIntake(context.Context, int64, bool, int64) error
 	CreateFeedback(context.Context, domain.CreateFeedback, int) (domain.Feedback, error)
 	ListFeedback(context.Context, int, int, string) (domain.FeedbackList, error)
+	CountNewFeedback(context.Context) (int64, error)
 	SetFeedbackStatus(context.Context, int64, string) error
 	FeedbackImage(context.Context, int64, int64) (domain.FeedbackImage, error)
 }
@@ -75,6 +76,10 @@ func (s *Service) List(ctx context.Context, limit, offset int, status string) (d
 		return domain.FeedbackList{}, fmt.Errorf("%w: неверные параметры списка предложений", domain.ErrValidation)
 	}
 	return s.repo.ListFeedback(ctx, limit, offset, status)
+}
+
+func (s *Service) CountNew(ctx context.Context) (int64, error) {
+	return s.repo.CountNewFeedback(ctx)
 }
 
 func (s *Service) SetStatus(ctx context.Context, id int64, status string) error {

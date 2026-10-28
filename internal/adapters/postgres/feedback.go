@@ -129,6 +129,12 @@ func (p *Store) ListFeedback(ctx context.Context, limit, offset int, status stri
 	return list, nil
 }
 
+func (p *Store) CountNewFeedback(ctx context.Context) (int64, error) {
+	var count int64
+	err := p.pool.QueryRow(ctx, `SELECT count(*) FROM feedback WHERE status='new'`).Scan(&count)
+	return count, err
+}
+
 func (p *Store) SetFeedbackStatus(ctx context.Context, id int64, status string) error {
 	result, err := p.pool.Exec(ctx, `UPDATE feedback SET status=$2,updated_at=now() WHERE id=$1`, id, status)
 	if err != nil {
