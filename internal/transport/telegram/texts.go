@@ -150,7 +150,7 @@ const (
 	textRecentIncomeMark = " 🟢"
 
 	textDebtsTitle                 = "🤝 <b>Долги</b>"
-	textDebtsEmpty                 = "🤝 Долгов нет. Напишите, например: «дал Васе в долг 5000 до 15 ноября» или «занял у мамы 300 лари»."
+	textDebtsEmpty                 = "🤝 Долгов пока нет.\n\n" + textDebtsHint
 	textDebtsOwedToMe              = "Мне должны: "
 	textDebtsIOwe                  = "Мои долги: "
 	textDebtsInvites               = "Ждут вашего подтверждения"
@@ -163,7 +163,7 @@ const (
 	textDebtsDue                   = ", до %s"
 	textDebtsOverdue               = " ⚠️ срок прошёл"
 	textDebtsUnconfirmed           = " · ⏳ возврат %s ждёт подтверждения"
-	textDebtsHint                  = "Добавить долг: «мне должен Иван 5 рублей».\nВозврат долга: «Вася вернул 2000»."
+	textDebtsHint                  = "<b>Добавить долг:</b> «мне должен Иван 5 лари».\n<b>Со сроком:</b> «дал Васе в долг 5000 рублей до 15 ноября».\n<b>Возврат долга:</b> «Вася вернул 2000».\n\nМожно прислать <b>фото чека или скриншот</b> и выбрать «Долг» или «Разделить чек»."
 	textPersonOwed                 = " · вам должны"
 	textPersonOwe                  = " · вы должны"
 	textPersonLineOwed             = "вам "
