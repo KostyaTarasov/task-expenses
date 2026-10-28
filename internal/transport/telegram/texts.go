@@ -122,14 +122,14 @@ const (
 	textPricesAt      = "Цены на "
 
 	textDepositsTitle  = "🏦 <b>Вклады</b>"
-	textDepositsEmpty  = "🏦 Вкладов пока нет. Напишите, например: «открыл вклад в Сбере 300к под 16% на полгода»."
+	textDepositsEmpty  = "🏦 Открытых вкладов нет. Напишите, например: «открыл вклад в Сбере 300к под 16% на полгода»."
 	textDepositsTotal  = "Всего с процентами: "
 	textDepositBank    = "Банк"
 	textDepositAmount  = "Сумма"
 	textDepositRate    = "%"
 	textDepositUntil   = "До"
 	textDepositUnnamed = "Вклад"
-	textDepositClosed  = "закрыт"
+	textDepositMatured = "срок истёк"
 
 	textCreditsTitle  = "💳 <b>Кредиты</b>"
 	textCreditsEmpty  = "💳 Кредитов пока нет. Напишите, например: «ипотека 35 000 рублей до 15 числа» — напомню в день платежа."

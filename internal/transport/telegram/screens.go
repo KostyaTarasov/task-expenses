@@ -267,10 +267,15 @@ func formatCredits(credits []domain.Credit, today time.Time) string {
 // суммы, а не в каждой строке, чтобы таблица влезала в экран телефона. Внутри таблицы вклады идут
 // по дате окончания: ближайшие сверху, бессрочные внизу.
 func formatDeposits(deposits []domain.DepositView) string {
-	if len(deposits) == 0 {
+	sorted := make([]domain.DepositView, 0, len(deposits))
+	for _, deposit := range deposits {
+		if deposit.ClosedAt == nil {
+			sorted = append(sorted, deposit)
+		}
+	}
+	if len(sorted) == 0 {
 		return textDepositsEmpty
 	}
-	sorted := slices.Clone(deposits)
 	slices.SortStableFunc(sorted, func(a, b domain.DepositView) int {
 		switch {
 		case a.Currency != b.Currency && (a.Currency == "RUB" || b.Currency == "RUB"):
@@ -302,7 +307,7 @@ func formatDeposits(deposits []domain.DepositView) string {
 		}
 		until := "—"
 		if d.State.Matured {
-			until = textDepositClosed
+			until = textDepositMatured
 		} else if d.State.MaturityAt != nil {
 			until = d.State.MaturityAt.Format("02.01.06")
 		}
