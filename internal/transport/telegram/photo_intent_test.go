@@ -219,6 +219,7 @@ func TestPhotoDebtWaitsForPersonDirectionAndAmount(t *testing.T) {
 	f.message(1, "", true)
 	choice := f.choice(t)
 	f.click(choice, "debt", 42, 42)
+	f.click(choice, "single_debt", 42, 42)
 	if f.files.Load() != 0 || f.chat.calls != 0 {
 		t.Fatal("debt read without details")
 	}

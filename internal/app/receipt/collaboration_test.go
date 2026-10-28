@@ -1,0 +1,295 @@
+package receipt
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestCollaborationContactNamesAreBoundedAndDistinct(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo)
+	d, err := s.Create(ctx, 1, itemInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.StartCollaboration(ctx, d.ID, 1, d.Revision, "items")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"Саша", "саша", strings.Repeat("А", 100), strings.Repeat("А", 100)} {
+		v, err = s.AddCollaborationParticipant(ctx, d.ID, 1, v.Revision, int64(i+2), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, p := range v.Participants {
+		if !utf8.ValidString(p.Name) || utf8.RuneCountInString(p.Name) > 64 {
+			t.Fatalf("invalid name: %q", p.Name)
+		}
+		for _, earlier := range v.Participants[:i] {
+			if strings.EqualFold(p.Name, earlier.Name) {
+				t.Fatalf("ambiguous participants: %+v", v.Participants)
+			}
+		}
+	}
+}
+
+func collaborativeFixture(t *testing.T, mode string) (*Service, *memory.Repository, domain.ReceiptCollaborationView) {
+	t.Helper()
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo)
+	in := itemInput()
+	in.Items = append(in.Items, domain.ReceiptItem{ID: "common", Name: "Хлеб", Amount: 101})
+	in.Total += 101
+	d, err := s.Create(ctx, 1, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.StartCollaboration(ctx, d.ID, 1, d.Revision, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.AddCollaborationParticipant(ctx, d.ID, 1, view.Revision, 2, "Вася")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.PublishCollaboration(ctx, d.ID, 1, view.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, repo, view
+}
+func TestCollaborativeReceiptWaitsAcrossDaysAndDoesNotAffectOtherDrafts(t *testing.T) {
+	s, repo, view := collaborativeFixture(t, "items")
+	ctx := context.Background()
+	oldNow := s.now()
+	s.now = func() time.Time { return oldNow.Add(48 * time.Hour) }
+	s2 := New(repo)
+	s2.now = s.now
+	if _, err := s2.Collaboration(ctx, view.ReceiptID, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.Get(ctx, view.ReceiptID, 2); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("participant got owner input: %v", err)
+	}
+	if _, err := s2.Collaboration(ctx, view.ReceiptID, 3); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("forwarded link exposed receipt: %v", err)
+	}
+	separate, err := s2.Create(ctx, 2, itemInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s2.Commit(ctx, separate.ID, 2, separate.Revision); err != nil {
+		t.Fatalf("shared waiting blocked normal debt creation: %v", err)
+	}
+	if _, err = s2.Preview(ctx, view.ReceiptID, 1, view.Revision); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("premature preview: %v", err)
+	}
+	account := int64(7)
+	d, _ := s2.Get(ctx, view.ReceiptID, 1)
+	d.Input.AccountID = &account
+	if _, err = s2.Update(ctx, d.ID, 1, d.Revision, d.Input); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("changed frozen input: %v", err)
+	}
+}
+func TestCollaborativeReceiptMergesParallelAnswersAndSharesCommonItem(t *testing.T) {
+	s, repo, view := collaborativeFixture(t, "items")
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for _, answer := range []struct {
+		user int64
+		ids  []string
+	}{{1, []string{"1", "common"}}, {2, []string{"2", "common"}}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, answer.user, 1, answer.ids, nil); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	view, err := s.Collaboration(ctx, view.ReceiptID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, []string{"1"}, nil); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("stale own edit accepted: %v", err)
+	}
+	again, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, []string{"2", "common"}, nil)
+	if err != nil || again.Revision != view.Revision {
+		t.Fatalf("idempotent replay: %+v %v", again, err)
+	}
+	view, err = s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := s.Preview(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil || preview.Total != 3101 || preview.Shares[0].Amount != 1051 || preview.Shares[1].Amount != 2050 {
+		t.Fatalf("preview=%+v err=%v", preview, err)
+	}
+	s = New(repo)
+	result, err := s.Commit(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil || len(result.Debts) != 1 || result.Debts[0].Amount != 2050 || result.Expense.Amount != 1051 {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	duplicate, err := s.Commit(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil || duplicate.Debts[0].ID != result.Debts[0].ID {
+		t.Fatalf("duplicate commit: %+v %v", duplicate, err)
+	}
+}
+func TestCollaborativeReceiptUnassignedAndPendingPreventFinish(t *testing.T) {
+	s, _, view := collaborativeFixture(t, "items")
+	ctx := context.Background()
+	view, err := s.SubmitCollaboration(ctx, view.ReceiptID, 1, 1, []string{"1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err == nil {
+		t.Fatal("finished while friend pending")
+	}
+	view, err = s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, []string{"2"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err == nil {
+		t.Fatal("silently assigned common remainder")
+	}
+	if _, err = s.SubmitCollaboration(ctx, view.ReceiptID, 2, 2, []string{"nonexistent"}, nil); err == nil {
+		t.Fatal("unknown item accepted")
+	}
+}
+func TestCollaborativeReceiptEqualRoundingAndAmountsZero(t *testing.T) {
+	for _, mode := range []string{"equal", "amounts"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _, view := collaborativeFixture(t, mode)
+			ctx := context.Background()
+			if mode == "amounts" {
+				zero, all := domain.Money(0), domain.Money(3101)
+				var err error
+				view, err = s.SubmitCollaboration(ctx, view.ReceiptID, 1, 1, nil, &zero)
+				if err != nil {
+					t.Fatal(err)
+				}
+				view, err = s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, nil, &all)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			view, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview, err := s.Preview(ctx, view.ReceiptID, 1, view.Revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "equal" && (preview.Shares[0].Amount != 1551 || preview.Shares[1].Amount != 1550) {
+				t.Fatalf("equal shares=%+v", preview)
+			}
+			if mode == "amounts" && (preview.Shares[0].Amount != 0 || preview.Shares[1].Amount != 3101) {
+				t.Fatalf("zero shares=%+v", preview)
+			}
+		})
+	}
+}
+func TestCollaborativeReceiptContactBindingNotificationsCancellationAndExpiry(t *testing.T) {
+	s, repo, view := collaborativeFixture(t, "items")
+	ctx := context.Background()
+	d, err := s.Get(ctx, view.ReceiptID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestID := d.Collaboration.RequestID
+	resolved, err := New(repo).ResolveContactRequest(ctx, 1, requestID)
+	if err != nil || resolved.ReceiptID != view.ReceiptID {
+		t.Fatalf("persisted contact mapping=%+v %v", resolved, err)
+	}
+	if _, err = s.ResolveContactRequest(ctx, 2, requestID); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("cross-user mapping: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		recipient, claimed, err := s.ClaimCollaborationNotification(ctx, view.ReceiptID, 1, 1)
+		if err != nil || claimed != (i == 0) || recipient.UserID != 2 {
+			t.Fatalf("claim=%+v %v %v", recipient, claimed, err)
+		}
+	}
+	friend, err := s.Collaboration(ctx, view.ReceiptID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(friend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "user_id") || strings.Contains(string(encoded), "request_id") || strings.Contains(string(encoded), "account_id") {
+		t.Fatalf("private data: %s", encoded)
+	}
+	view, err = s.Collaboration(ctx, view.ReceiptID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CancelCollaboration(ctx, view.ReceiptID, 1, view.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Collaboration(ctx, view.ReceiptID, 2); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("cancelled invite still grants access: %v", err)
+	}
+	s, _, view = collaborativeFixture(t, "items")
+	s.now = func() time.Time { return view.ExpiresAt.Add(time.Second) }
+	if _, err = s.Collaboration(ctx, view.ReceiptID, 2); !errors.Is(err, domain.ErrReceiptExpired) {
+		t.Fatalf("expired: %v", err)
+	}
+}
+func TestCollaborativeReceiptPayerNameComesFromScopedUserAndPersists(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo)
+	for _, payer := range []struct {
+		id   int64
+		name string
+	}{{1, "Анна"}, {3, "Борис"}} {
+		if err := repo.UpsertUser(ctx, payer.id, payer.name); err != nil {
+			t.Fatal(err)
+		}
+		draft, err := s.Create(ctx, payer.id, itemInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := s.StartCollaboration(ctx, draft.ID, payer.id, draft.Revision, "equal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view.PayerName != payer.name || view.Participants[0].Name != "Я" {
+			t.Fatalf("owner identity=%+v", view)
+		}
+		view, err = s.AddCollaborationParticipant(ctx, draft.ID, payer.id, view.Revision, 2, "Друг")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.PublishCollaboration(ctx, draft.ID, payer.id, view.Revision); err != nil {
+			t.Fatal(err)
+		}
+		if err = repo.UpsertUser(ctx, payer.id, "Новое имя"); err != nil {
+			t.Fatal(err)
+		}
+		participant, err := New(repo).Collaboration(ctx, draft.ID, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if participant.PayerName != payer.name || participant.Input.Participants[0] != payer.name || participant.Participants[0].Name != payer.name {
+			t.Fatalf("lost receipt payer identity=%+v", participant)
+		}
+	}
+}

@@ -108,6 +108,28 @@ export type ReceiptDraft = {
   expires_at: string
   result?: ReceiptResult | null
 }
+export type ReceiptParticipantView = {
+  slot: number
+  name: string
+  status: string
+  item_ids: string[]
+  amount?: number | null
+  version: number
+}
+export type ReceiptCollaborationView = {
+  payer_name: string
+  receipt_id: string
+  revision: number
+  total: number
+  mode: string
+  state: string
+  owner: boolean
+  self_slot: number
+  self_version: number
+  expires_at: string
+  input: ReceiptInput
+  participants: ReceiptParticipantView[]
+}
 export type Expense = {
   id: number
   user_id: number

@@ -17,6 +17,16 @@ func copyReceipt(d domain.ReceiptDraft) (domain.ReceiptDraft, error) {
 	if err = json.Unmarshal(data, &copy); err != nil {
 		return copy, err
 	}
+	if d.Collaboration != nil {
+		encoded, err := json.Marshal(d.Collaboration)
+		if err != nil {
+			return copy, err
+		}
+		copy.Collaboration = &domain.ReceiptCollaboration{}
+		if err := json.Unmarshal(encoded, copy.Collaboration); err != nil {
+			return copy, err
+		}
+	}
 	copy.UserID = d.UserID
 	copy.CreatedAt = d.CreatedAt
 	return copy, nil
@@ -65,7 +75,7 @@ func (r *Repository) UpdateReceipt(_ context.Context, id string, userID, revisio
 	if !ok || d.UserID != userID {
 		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
 	}
-	if d.Status != "draft" || d.Revision != revision {
+	if d.Status != "draft" || d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "setup" {
 		return domain.ReceiptDraft{}, domain.ErrReceiptStale
 	}
 	if !now.Before(d.ExpiresAt) {
@@ -90,7 +100,7 @@ func (r *Repository) CommitReceipt(_ context.Context, id string, userID, revisio
 	if d.Status == "committed" && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Revision != revision {
+	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "review" {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
 	if !now.Before(d.ExpiresAt) {

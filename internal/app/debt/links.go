@@ -73,6 +73,39 @@ func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain
 	return quick, nil
 }
 
+func (s *Service) RecentPartners(ctx context.Context, userID int64) ([]domain.DebtPartner, error) {
+	if userID <= 0 {
+		return nil, domain.ErrUnauthorized
+	}
+	partners, err := s.repo.ListDebtPartners(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(partners, func(i, j int) bool {
+		if !partners[i].LastAt.Equal(partners[j].LastAt) {
+			return partners[i].LastAt.After(partners[j].LastAt)
+		}
+		return partners[i].UserID < partners[j].UserID
+	})
+	result := make([]domain.DebtPartner, 0, quickPartners)
+	for _, partner := range partners {
+		if len(result) == quickPartners {
+			break
+		}
+		if partner.UserID == userID || partner.UserID <= 0 {
+			continue
+		}
+		blocked, err := s.rejectionCooldown(ctx, userID, partner.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !blocked {
+			result = append(result, partner)
+		}
+	}
+	return result, nil
+}
+
 func (s *Service) SendToPartner(ctx context.Context, id, userID, partnerID int64) (string, domain.Debt, bool, error) {
 	partners, err := s.repo.ListDebtPartners(ctx, userID)
 	if err != nil {

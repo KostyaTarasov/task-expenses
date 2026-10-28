@@ -18,6 +18,8 @@ import type {
   ReceiptInputPayload,
   ReceiptPreview,
   ReceiptResult,
+  SharedReceiptMode,
+  SharedReceiptView,
   Filters,
   Income,
   IncomeCategory,
@@ -83,6 +85,19 @@ export const api = {
     body: JSON.stringify({ status }),
   }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
+  sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
+  startSharedReceipt: (id: string, revision: number, mode: SharedReceiptMode) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/start`, {
+    method: 'POST', body: JSON.stringify({ revision, mode }),
+  }),
+  submitSharedReceipt: (id: string, version: number, item_ids: string[], amount?: string) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/submit`, {
+    method: 'POST', body: JSON.stringify({ version, item_ids, ...(amount !== undefined ? { amount } : {}) }),
+  }),
+  finishSharedReceipt: (id: string, revision: number) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/finish`, {
+    method: 'POST', body: JSON.stringify({ revision }),
+  }),
+  cancelSharedReceipt: (id: string, revision: number) => request<void>(`/receipts/${encodeURIComponent(id)}/collaboration/cancel`, {
+    method: 'POST', body: JSON.stringify({ revision }),
+  }),
   saveReceipt: (id: string, revision: number, input: ReceiptInputPayload) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, {
     method: 'PUT', body: JSON.stringify({ revision, input }),
   }),

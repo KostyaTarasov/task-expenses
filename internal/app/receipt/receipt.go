@@ -75,8 +75,17 @@ func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.Rece
 	return d, nil
 }
 func (s *Service) Update(ctx context.Context, id string, userID, revision int64, in domain.ReceiptInput) (domain.ReceiptDraft, error) {
-	if _, err := s.Get(ctx, id, userID); err != nil {
+	d, err := s.Get(ctx, id, userID)
+	if err != nil {
 		return domain.ReceiptDraft{}, err
+	}
+	if d.Collaboration != nil {
+		if d.Collaboration.State != "setup" {
+			return domain.ReceiptDraft{}, domain.ErrReceiptStale
+		}
+		in.Participants = memberNames(d.Collaboration)
+		in.Allocations = map[string][]int{}
+		in.Shares = nil
 	}
 	if revision <= 0 {
 		return domain.ReceiptDraft{}, domain.ErrReceiptStale
@@ -91,7 +100,7 @@ func (s *Service) Preview(ctx context.Context, id string, userID, revision int64
 	if err != nil {
 		return domain.ReceiptPreview{}, err
 	}
-	if d.Revision != revision {
+	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "review" {
 		return domain.ReceiptPreview{}, domain.ErrReceiptStale
 	}
 	return Calculate(d.Input)
@@ -104,7 +113,7 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 	if d.Status == "committed" && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Revision != revision {
+	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "review" {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
 	preview, err := Calculate(d.Input)

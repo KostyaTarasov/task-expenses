@@ -61,14 +61,15 @@ type ReceiptResult struct {
 	Debts   []Debt   `json:"debts"`
 }
 type ReceiptDraft struct {
-	ID        string         `json:"id"`
-	UserID    int64          `json:"-"`
-	CreatedAt time.Time      `json:"-"`
-	Input     ReceiptInput   `json:"input"`
-	Revision  int64          `json:"revision"`
-	Status    string         `json:"status"`
-	ExpiresAt time.Time      `json:"expires_at"`
-	Result    *ReceiptResult `json:"result,omitempty"`
+	Collaboration *ReceiptCollaboration `json:"-"`
+	ID            string                `json:"id"`
+	UserID        int64                 `json:"-"`
+	CreatedAt     time.Time             `json:"-"`
+	Input         ReceiptInput          `json:"input"`
+	Revision      int64                 `json:"revision"`
+	Status        string                `json:"status"`
+	ExpiresAt     time.Time             `json:"expires_at"`
+	Result        *ReceiptResult        `json:"result,omitempty"`
 }
 type ReceiptWrites struct {
 	Expense *CreateExpense

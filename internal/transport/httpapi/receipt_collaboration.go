@@ -1,0 +1,112 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func (a *API) receiptCollaboration(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	view, err := a.receipts.Collaboration(r.Context(), r.PathValue("id"), userID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (a *API) startReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64  `json:"revision"`
+		Mode     string `json:"mode"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	view, err := a.receipts.StartCollaboration(r.Context(), r.PathValue("id"), userID, input.Revision, input.Mode)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (a *API) submitReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Version int64           `json:"version"`
+		ItemIDs []string        `json:"item_ids"`
+		Amount  json.RawMessage `json:"amount"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	var amount *domain.Money
+	if len(input.Amount) > 0 && string(input.Amount) != "null" {
+		value, err := domain.ParseMoneyOrZeroJSON(input.Amount)
+		if err != nil {
+			a.error(w, err)
+			return
+		}
+		amount = &value
+	}
+	view, err := a.receipts.SubmitCollaboration(r.Context(), r.PathValue("id"), userID, input.Version, input.ItemIDs, amount)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (a *API) finishReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64 `json:"revision"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	view, err := a.receipts.FinishCollaboration(r.Context(), r.PathValue("id"), userID, input.Revision)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (a *API) cancelReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64 `json:"revision"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if _, err := a.receipts.CancelCollaboration(r.Context(), r.PathValue("id"), userID, input.Revision); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

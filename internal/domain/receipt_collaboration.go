@@ -1,0 +1,47 @@
+package domain
+
+import "time"
+
+type ReceiptCollaboration struct {
+	OwnerName string          `json:"owner_name"`
+	Mode      string          `json:"mode"`
+	State     string          `json:"state"`
+	RequestID int32           `json:"request_id"`
+	Members   []ReceiptMember `json:"members"`
+}
+type ReceiptMember struct {
+	Notified  bool     `json:"notified"`
+	UserID    int64    `json:"user_id"`
+	Name      string   `json:"name"`
+	Submitted bool     `json:"submitted"`
+	ItemIDs   []string `json:"item_ids"`
+	Amount    string   `json:"amount,omitempty"`
+	Version   int64    `json:"version"`
+}
+type ReceiptParticipantView struct {
+	Slot    int      `json:"slot"`
+	Name    string   `json:"name"`
+	Status  string   `json:"status"`
+	ItemIDs []string `json:"item_ids"`
+	Amount  *Money   `json:"amount,omitempty"`
+	Version int64    `json:"version"`
+}
+type ReceiptCollaborationView struct {
+	PayerName    string                   `json:"payer_name"`
+	ReceiptID    string                   `json:"receipt_id"`
+	Revision     int64                    `json:"revision"`
+	Total        Money                    `json:"total"`
+	Mode         string                   `json:"mode"`
+	State        string                   `json:"state"`
+	Owner        bool                     `json:"owner"`
+	SelfSlot     int                      `json:"self_slot"`
+	SelfVersion  int64                    `json:"self_version"`
+	ExpiresAt    time.Time                `json:"expires_at"`
+	Input        ReceiptInput             `json:"input"`
+	Participants []ReceiptParticipantView `json:"participants"`
+}
+type ReceiptRecipient struct {
+	UserID int64
+	Name   string
+	Slot   int
+}

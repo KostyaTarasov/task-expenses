@@ -103,6 +103,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handlePhotoCallback(ctx, b, q) {
 			return
 		}
+		if h.handleReceiptCollaborationCallback(ctx, b, q) {
+			return
+		}
 		h.handleCallback(ctx, b, q)
 		h.logger.Info("нажатие кнопки обработано", "user_id", q.From.ID, "data", q.Data, "ms", time.Since(started).Milliseconds())
 		return
@@ -118,6 +121,19 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.clearPending(m.From.ID)
 		return
 	}
+	if h.receiptListCommand(ctx, b, m) {
+		return
+	}
+	if m.UsersShared != nil {
+		h.clearPending(m.From.ID)
+		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+		defer cancel()
+		if h.receiptContactsShared(requestCtx, b, m) {
+			return
+		}
+		h.inviteShared(requestCtx, b, m)
+		return
+	}
 	if h.handlePhotoMessage(ctx, b, m, started) {
 		return
 	}
@@ -126,13 +142,6 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 		defer cancel()
 		h.claimInvite(requestCtx, b, m, token)
-		return
-	}
-	if m.UsersShared != nil {
-		h.clearPending(m.From.ID)
-		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
-		defer cancel()
-		h.inviteShared(requestCtx, b, m)
 		return
 	}
 	file, hasFile := h.attachmentOf(m)

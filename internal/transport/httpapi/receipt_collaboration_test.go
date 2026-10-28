@@ -1,0 +1,161 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	service := receipt.New(store)
+	authService := auth.New(&memoryTokens{}, map[int64]struct{}{99: {}})
+	h := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, service)
+	owner := loginAs(t, h, authService, 1)
+	member := loginAs(t, h, authService, 2)
+	stranger := loginAs(t, h, authService, 99)
+	request := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	create := func() (string, domain.ReceiptCollaborationView) {
+		t.Helper()
+		in := domain.ReceiptInput{Currency: "RUB", Total: 3000, Participants: []string{"Я"}, Items: []domain.ReceiptItem{{ID: "a", Name: "Суп", Amount: 1000}, {ID: "b", Name: "Рыба", Amount: 2000}}}
+		d, err := service.Create(ctx, 1, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/receipts/" + d.ID
+		w := request("POST", path+"/collaboration/start", `{"revision":1,"mode":"items"}`, owner)
+		if w.Code != 200 {
+			t.Fatalf("start=%d %s", w.Code, w.Body.String())
+		}
+		var v domain.ReceiptCollaborationView
+		if err = decodeCollaborationTestView(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		v, err = service.AddCollaborationParticipant(ctx, d.ID, 1, v.Revision, 2, "Вася")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err = service.PublishCollaboration(ctx, d.ID, 1, v.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return path, v
+	}
+	path, v := create()
+	otherPath, _ := create()
+	for _, cookie := range []*http.Cookie{nil, stranger} {
+		w := request("GET", path+"/collaboration", "", cookie)
+		if w.Code != 401 && w.Code != 404 {
+			t.Fatalf("unauthorized view=%d %s", w.Code, w.Body.String())
+		}
+	}
+	for _, op := range []struct{ method, suffix, body string }{
+		{"GET", "", ""},
+		{"PUT", "", `{"revision":1,"input":{}}`},
+		{"POST", "/commit", `{"revision":1,"reviewed":true}`},
+		{"POST", "/collaboration/finish", fmt.Sprintf(`{"revision":%d}`, v.Revision)},
+		{"POST", "/collaboration/cancel", fmt.Sprintf(`{"revision":%d}`, v.Revision)},
+	} {
+		w := request(op.method, path+op.suffix, op.body, member)
+		if w.Code != 404 {
+			t.Fatalf("participant %s %s=%d %s", op.method, op.suffix, w.Code, w.Body.String())
+		}
+	}
+	w := request("GET", path+"/collaboration", "", member)
+	if w.Code != 200 {
+		t.Fatalf("member view=%d %s", w.Code, w.Body.String())
+	}
+	for _, private := range []string{`"user_id"`, `"account_id"`, `"result"`, `"request_id"`} {
+		if strings.Contains(w.Body.String(), private) {
+			t.Fatalf("private field %s in %s", private, w.Body.String())
+		}
+	}
+	var mine domain.ReceiptCollaborationView
+	if err := decodeCollaborationTestView(w.Body.Bytes(), &mine); err != nil {
+		t.Fatal(err)
+	}
+	w = request("POST", path+"/collaboration/submit", fmt.Sprintf(`{"version":%d,"item_ids":["b"]}`, mine.SelfVersion), member)
+	if w.Code != 200 {
+		t.Fatalf("submit=%d %s", w.Code, w.Body.String())
+	}
+	if w = request("GET", otherPath+"/collaboration", "", member); w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"pending"`) {
+		t.Fatalf("other receipt affected=%d %s", w.Code, w.Body.String())
+	}
+	w = request("GET", path+"/collaboration", "", owner)
+	if err := decodeCollaborationTestView(w.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	w = request("POST", path+"/collaboration/submit", fmt.Sprintf(`{"version":%d,"item_ids":["a"]}`, v.SelfVersion), owner)
+	if w.Code != 200 {
+		t.Fatalf("owner selection=%d %s", w.Code, w.Body.String())
+	}
+	if err := decodeCollaborationTestView(w.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	w = request("POST", path+"/commit", fmt.Sprintf(`{"revision":%d,"reviewed":true}`, v.Revision), owner)
+	if w.Code == 200 {
+		t.Fatal("commit during collection succeeded")
+	}
+	w = request("POST", path+"/collaboration/finish", fmt.Sprintf(`{"revision":%d}`, v.Revision), owner)
+	if w.Code != 200 {
+		t.Fatalf("finish=%d %s", w.Code, w.Body.String())
+	}
+	if err := decodeCollaborationTestView(w.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"revision":%d,"reviewed":true}`, v.Revision)
+	w = request("POST", path+"/commit", body, owner)
+	if w.Code != 200 {
+		t.Fatalf("commit=%d %s", w.Code, w.Body.String())
+	}
+	var result domain.ReceiptResult
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Expense == nil || result.Expense.Amount != 1000 || len(result.Debts) != 1 || result.Debts[0].Amount != 2000 || result.Debts[0].Status != domain.DebtPersonal {
+		t.Fatalf("wrong effects: %+v", result)
+	}
+	first := w.Body.String()
+	if w = request("POST", path+"/commit", body, owner); w.Code != 200 || w.Body.String() != first {
+		t.Fatalf("duplicate commit=%d %s", w.Code, w.Body.String())
+	}
+}
+
+func decodeCollaborationTestView(data []byte, view *domain.ReceiptCollaborationView) error {
+	var raw struct {
+		*domain.ReceiptCollaborationView
+		Total json.RawMessage `json:"total"`
+	}
+	raw.ReceiptCollaborationView = view
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	total, err := domain.ParseMoneyOrZeroJSON(raw.Total)
+	if err != nil {
+		return err
+	}
+	view.Total = total
+	return nil
+}

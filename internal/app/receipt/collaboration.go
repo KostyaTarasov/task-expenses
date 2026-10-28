@@ -1,0 +1,500 @@
+package receipt
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type collaborationRepository interface {
+	ListCollaborationReceipts(context.Context, int64, time.Time, int) ([]domain.ReceiptDraft, error)
+	GetCollaborationReceipt(context.Context, string, int64) (domain.ReceiptDraft, error)
+	SaveCollaborationReceipt(context.Context, domain.ReceiptDraft, int64, time.Time) (domain.ReceiptDraft, error)
+	ReceiptByContactRequest(context.Context, int64, int32) (domain.ReceiptDraft, error)
+}
+
+func (s *Service) collaborationRepo() (collaborationRepository, error) {
+	r, ok := s.repo.(collaborationRepository)
+	if !ok {
+		return nil, invalid("совместные чеки недоступны")
+	}
+	return r, nil
+}
+func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revision int64, mode string) (domain.ReceiptCollaborationView, error) {
+	d, err := s.Get(ctx, id, owner)
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	if d.Revision != revision || d.Status != "draft" {
+		return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
+	}
+	if d.Collaboration != nil {
+		return domain.ReceiptCollaborationView{}, invalid("совместный чек уже открыт")
+	}
+	if mode != "equal" && mode != "items" && mode != "amounts" {
+		return domain.ReceiptCollaborationView{}, invalid("выберите способ разделения")
+	}
+	var entropy [4]byte
+	if _, err = rand.Read(entropy[:]); err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	requestID := -int32(binary.BigEndian.Uint32(entropy[:]) & 0x7fffffff)
+	if requestID == 0 {
+		requestID = -1
+	}
+	ownerName := "Плательщик"
+	if names, ok := s.repo.(interface {
+		ReceiptUserName(context.Context, int64) (string, error)
+	}); ok {
+		name, err := names.ReceiptUserName(ctx, owner)
+		if err != nil {
+			return domain.ReceiptCollaborationView{}, err
+		}
+		name = strings.Join(strings.Fields(name), " ")
+		if name != "" {
+			runes := []rune(name)
+			if len(runes) > 128 {
+				runes = runes[:128]
+			}
+			ownerName = string(runes)
+		}
+	}
+	d.Collaboration = &domain.ReceiptCollaboration{OwnerName: ownerName, Mode: mode, State: "setup", RequestID: requestID, Members: []domain.ReceiptMember{{UserID: owner, Name: "Я", Version: 1, ItemIDs: []string{}}}}
+	d.Input.Participants = []string{"Я"}
+	d.Input.Allocations = map[string][]int{}
+	d.Input.Shares = nil
+	d.ExpiresAt = s.now().Add(7 * 24 * time.Hour)
+	return s.saveCollaboration(ctx, d, revision, owner)
+}
+func (s *Service) AddCollaborationParticipant(ctx context.Context, id string, owner, revision, userID int64, name string) (domain.ReceiptCollaborationView, error) {
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, "setup")
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	if userID <= 0 || userID == owner {
+		return domain.ReceiptCollaborationView{}, invalid("выберите другого участника")
+	}
+	for _, member := range d.Collaboration.Members {
+		if member.UserID == userID {
+			return collaborationView(d, owner)
+		}
+	}
+	if len(d.Collaboration.Members) >= 10 {
+		return domain.ReceiptCollaborationView{}, invalid("максимум 10 участников вместе с вами")
+	}
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		name = fmt.Sprintf("Участник %d", len(d.Collaboration.Members)+1)
+	}
+	if runes := []rune(name); len(runes) > 56 {
+		name = string(runes[:56])
+	}
+	base := name
+	for suffix := 2; slices.ContainsFunc(d.Input.Participants, func(existing string) bool { return strings.EqualFold(existing, name) }); suffix++ {
+		name = fmt.Sprintf("%s (%d)", base, suffix)
+	}
+	d.Collaboration.Members = append(d.Collaboration.Members, domain.ReceiptMember{UserID: userID, Name: name, Version: 1, ItemIDs: []string{}})
+	d.Input.Participants = append(d.Input.Participants, name)
+	if err = normalize(&d.Input, s.now().In(s.location)); err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	return s.saveCollaboration(ctx, d, revision, owner)
+}
+func (s *Service) PublishCollaboration(ctx context.Context, id string, owner, revision int64) (domain.ReceiptCollaborationView, error) {
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, "setup")
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	if len(d.Collaboration.Members) < 2 {
+		return domain.ReceiptCollaborationView{}, invalid("добавьте хотя бы одного участника")
+	}
+	if d.Input.NeedsReview {
+		return domain.ReceiptCollaborationView{}, invalid("сначала проверьте распознанный чек в редакторе")
+	}
+	if err = validatePublishedInput(d.Input, d.Collaboration.Mode == "items"); err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	d.Input.Participants = memberNames(d.Collaboration)
+	d.Input.Allocations = map[string][]int{}
+	d.Input.Shares = nil
+	d.Collaboration.State = "collecting"
+	if d.Collaboration.Mode == "equal" {
+		for i := range d.Collaboration.Members {
+			d.Collaboration.Members[i].Submitted = true
+		}
+	}
+	return s.saveCollaboration(ctx, d, revision, owner)
+}
+func validatePublishedInput(in domain.ReceiptInput, requireItems bool) error {
+	in.Participants = []string{"Я"}
+	in.Allocations = map[string][]int{}
+	in.Shares = nil
+	for _, item := range in.Items {
+		in.Allocations[item.ID] = []int{0}
+	}
+	for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
+		if charge.Method == "custom" {
+			return invalid("до приглашения участников выберите сервис и чаевые поровну, пропорционально или за свой счёт")
+		}
+	}
+	if len(in.Items) == 0 && !requireItems {
+		in.Shares = []domain.Money{collaborationTotal(in)}
+	}
+	_, err := Calculate(in)
+	return err
+}
+func (s *Service) Collaboration(ctx context.Context, id string, viewer int64) (domain.ReceiptCollaborationView, error) {
+	d, err := s.collaborationDraft(ctx, id, viewer)
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	if d.Collaboration.State == "setup" && viewer != d.UserID {
+		return domain.ReceiptCollaborationView{}, domain.ErrReceiptNotFound
+	}
+	return collaborationView(d, viewer)
+}
+func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, version int64, itemIDs []string, amount *domain.Money) (domain.ReceiptCollaborationView, error) {
+	for attempt := 0; attempt < 10; attempt++ {
+		d, err := s.collaborationDraft(ctx, id, viewer)
+		if err != nil {
+			return domain.ReceiptCollaborationView{}, err
+		}
+		if d.Collaboration.State != "collecting" || d.Status != "draft" {
+			return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
+		}
+		slot := memberSlot(d.Collaboration, viewer)
+		if slot < 0 {
+			return domain.ReceiptCollaborationView{}, domain.ErrReceiptNotFound
+		}
+		member := &d.Collaboration.Members[slot]
+		ids := append([]string{}, itemIDs...)
+		slices.Sort(ids)
+		if len(ids) > 60 || len(slices.Compact(append([]string{}, ids...))) != len(ids) {
+			return domain.ReceiptCollaborationView{}, invalid("проверьте выбранные позиции")
+		}
+		for _, itemID := range ids {
+			if !slices.ContainsFunc(d.Input.Items, func(item domain.ReceiptItem) bool { return item.ID == itemID }) {
+				return domain.ReceiptCollaborationView{}, invalid("позиция отсутствует в чеке")
+			}
+		}
+		amountText := ""
+		switch d.Collaboration.Mode {
+		case "items":
+			if amount != nil {
+				return domain.ReceiptCollaborationView{}, invalid("в этом чеке выберите блюда")
+			}
+		case "amounts":
+			if len(ids) != 0 || amount == nil || *amount < 0 || *amount > MaxAmount {
+				return domain.ReceiptCollaborationView{}, invalid("укажите окончательную сумму с сервисом и чаевыми")
+			}
+			amountText = amount.String()
+		case "equal":
+			return collaborationView(d, viewer)
+		}
+		if member.Submitted && slices.Equal(member.ItemIDs, ids) && member.Amount == amountText {
+			return collaborationView(d, viewer)
+		}
+		if member.Version != version {
+			return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
+		}
+		member.ItemIDs, member.Amount, member.Submitted = ids, amountText, true
+		member.Version++
+		view, err := s.saveCollaboration(ctx, d, d.Revision, viewer)
+		if errors.Is(err, domain.ErrReceiptStale) {
+			continue
+		}
+		return view, err
+	}
+	return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
+}
+func (s *Service) FinishCollaboration(ctx context.Context, id string, owner, revision int64) (domain.ReceiptCollaborationView, error) {
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, "collecting")
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	in := d.Input
+	in.Participants = memberNames(d.Collaboration)
+	in.Allocations = map[string][]int{}
+	in.Shares = nil
+	for i, member := range d.Collaboration.Members {
+		if !member.Submitted {
+			return domain.ReceiptCollaborationView{}, invalid("не все участники ответили; остаток нельзя назначить автоматически")
+		}
+		for _, itemID := range member.ItemIDs {
+			in.Allocations[itemID] = append(in.Allocations[itemID], i)
+		}
+	}
+	switch d.Collaboration.Mode {
+	case "equal":
+		total := in.Total
+		if !in.Service.Included {
+			total += in.Service.Amount
+		}
+		if !in.Tip.Included {
+			total += in.Tip.Amount
+		}
+		if !in.Discount.Included {
+			total -= in.Discount.Amount
+		}
+		for i := range in.Participants {
+			share := total / domain.Money(len(in.Participants))
+			if domain.Money(i) < total%domain.Money(len(in.Participants)) {
+				share++
+			}
+			in.Shares = append(in.Shares, share)
+		}
+	case "amounts":
+		for _, member := range d.Collaboration.Members {
+			value, err := domain.ParseMoneyOrZeroJSON([]byte(member.Amount))
+			if err != nil {
+				return domain.ReceiptCollaborationView{}, err
+			}
+			in.Shares = append(in.Shares, value)
+		}
+	}
+	if _, err = Calculate(in); err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	d.Input = in
+	d.Collaboration.State = "review"
+	return s.saveCollaboration(ctx, d, revision, owner)
+}
+func (s *Service) CancelCollaboration(ctx context.Context, id string, owner, revision int64) (domain.ReceiptCollaborationView, error) {
+	d, err := s.Get(ctx, id, owner)
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	if d.Revision != revision || d.Status != "draft" || d.Collaboration == nil {
+		return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
+	}
+	d.Collaboration = nil
+	d.Input.NeedsReview = true
+	r, err := s.collaborationRepo()
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	d, err = r.SaveCollaborationReceipt(ctx, d, revision, s.now())
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	return domain.ReceiptCollaborationView{ReceiptID: d.ID, Revision: d.Revision, Owner: true, State: "cancelled", Input: d.Input, ExpiresAt: d.ExpiresAt}, nil
+}
+func (s *Service) Recipients(ctx context.Context, id string, owner int64) ([]domain.ReceiptRecipient, error) {
+	d, err := s.Get(ctx, id, owner)
+	if err != nil {
+		return nil, err
+	}
+	if d.Collaboration == nil {
+		return nil, domain.ErrReceiptNotFound
+	}
+	out := []domain.ReceiptRecipient{}
+	for i, m := range d.Collaboration.Members {
+		if m.UserID != owner {
+			out = append(out, domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Slot: i})
+		}
+	}
+	return out, nil
+}
+func (s *Service) ContactRequest(ctx context.Context, id string, owner int64) (int32, error) {
+	d, err := s.Get(ctx, id, owner)
+	if err != nil {
+		return 0, err
+	}
+	if d.Collaboration == nil || d.Collaboration.State != "setup" {
+		return 0, domain.ErrReceiptStale
+	}
+	return d.Collaboration.RequestID, nil
+}
+func (s *Service) ResolveContactRequest(ctx context.Context, owner int64, requestID int32) (domain.ReceiptCollaborationView, error) {
+	if owner <= 0 || requestID >= 0 {
+		return domain.ReceiptCollaborationView{}, domain.ErrReceiptNotFound
+	}
+	r, err := s.collaborationRepo()
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	d, err := r.ReceiptByContactRequest(ctx, owner, requestID)
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	return s.Collaboration(ctx, d.ID, owner)
+}
+func (s *Service) collaborationDraft(ctx context.Context, id string, viewer int64) (domain.ReceiptDraft, error) {
+	if !ValidID(id) || viewer <= 0 {
+		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
+	}
+	r, err := s.collaborationRepo()
+	if err != nil {
+		return domain.ReceiptDraft{}, err
+	}
+	d, err := r.GetCollaborationReceipt(ctx, id, viewer)
+	if err != nil {
+		return d, err
+	}
+	if d.Collaboration == nil {
+		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
+	}
+	if d.Status != "committed" && !s.now().Before(d.ExpiresAt) {
+		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
+	}
+	return d, nil
+}
+func (s *Service) ownerCollaboration(ctx context.Context, id string, owner, revision int64, state string) (domain.ReceiptDraft, error) {
+	d, err := s.Get(ctx, id, owner)
+	if err != nil {
+		return d, err
+	}
+	if d.Collaboration == nil {
+		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
+	}
+	if d.Status != "draft" || d.Revision != revision || d.Collaboration.State != state {
+		return domain.ReceiptDraft{}, domain.ErrReceiptStale
+	}
+	return d, nil
+}
+func (s *Service) saveCollaboration(ctx context.Context, d domain.ReceiptDraft, revision, viewer int64) (domain.ReceiptCollaborationView, error) {
+	r, err := s.collaborationRepo()
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	encoded, err := json.Marshal(d.Collaboration)
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	if len(encoded) > 24<<10 {
+		return domain.ReceiptCollaborationView{}, invalid("слишком большой состав совместного чека")
+	}
+	d, err = r.SaveCollaborationReceipt(ctx, d, revision, s.now())
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	return collaborationView(d, viewer)
+}
+func memberSlot(c *domain.ReceiptCollaboration, userID int64) int {
+	for i, m := range c.Members {
+		if m.UserID == userID {
+			return i
+		}
+	}
+	return -1
+}
+func memberNames(c *domain.ReceiptCollaboration) []string {
+	out := []string{}
+	for _, m := range c.Members {
+		out = append(out, m.Name)
+	}
+	return out
+}
+func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptCollaborationView, error) {
+	c := d.Collaboration
+	if c == nil {
+		return domain.ReceiptCollaborationView{}, domain.ErrReceiptNotFound
+	}
+	slot := memberSlot(c, viewer)
+	if slot < 0 {
+		return domain.ReceiptCollaborationView{}, domain.ErrReceiptNotFound
+	}
+	name := c.OwnerName
+	if strings.TrimSpace(name) == "" {
+		name = "Плательщик"
+	}
+	in := d.Input
+	in.AccountID = nil
+	in.Participants = append([]string{}, in.Participants...)
+	if viewer != d.UserID && len(in.Participants) > 0 {
+		in.Participants[0] = name
+	}
+	view := domain.ReceiptCollaborationView{ReceiptID: d.ID, PayerName: name, Revision: d.Revision, Total: collaborationTotal(in), Mode: c.Mode, State: c.State, Owner: viewer == d.UserID, SelfSlot: slot, SelfVersion: c.Members[slot].Version, ExpiresAt: d.ExpiresAt, Input: in, Participants: []domain.ReceiptParticipantView{}}
+	if d.Status == "committed" {
+		view.State = "committed"
+	}
+	for i, m := range c.Members {
+		p := domain.ReceiptParticipantView{Slot: i, Name: m.Name, Status: "pending", ItemIDs: append([]string{}, m.ItemIDs...), Version: m.Version}
+		if i == 0 && viewer != d.UserID {
+			p.Name = name
+		}
+		if m.Submitted {
+			p.Status = "submitted"
+		}
+		if m.Amount != "" {
+			amount, err := domain.ParseMoneyOrZeroJSON([]byte(m.Amount))
+			if err != nil {
+				return view, err
+			}
+			p.Amount = &amount
+		}
+		view.Participants = append(view.Participants, p)
+	}
+	return view, nil
+}
+func (s *Service) ClaimCollaborationNotification(ctx context.Context, id string, owner int64, slot int) (domain.ReceiptRecipient, bool, error) {
+	for attempt := 0; attempt < 10; attempt++ {
+		d, err := s.Get(ctx, id, owner)
+		if err != nil {
+			return domain.ReceiptRecipient{}, false, err
+		}
+		if d.Collaboration == nil || d.Collaboration.State != "collecting" || slot <= 0 || slot >= len(d.Collaboration.Members) {
+			return domain.ReceiptRecipient{}, false, domain.ErrReceiptStale
+		}
+		m := &d.Collaboration.Members[slot]
+		recipient := domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Slot: slot}
+		if m.Notified {
+			return recipient, false, nil
+		}
+		m.Notified = true
+		_, err = s.saveCollaboration(ctx, d, d.Revision, owner)
+		if errors.Is(err, domain.ErrReceiptStale) {
+			continue
+		}
+		return recipient, err == nil, err
+	}
+	return domain.ReceiptRecipient{}, false, domain.ErrReceiptStale
+}
+
+func collaborationTotal(in domain.ReceiptInput) domain.Money {
+	total := in.Total
+	if !in.Service.Included {
+		total += in.Service.Amount
+	}
+	if !in.Tip.Included {
+		total += in.Tip.Amount
+	}
+	if !in.Discount.Included {
+		total -= in.Discount.Amount
+	}
+	return total
+}
+
+func (s *Service) ListCollaborations(ctx context.Context, userID int64) ([]domain.ReceiptCollaborationView, error) {
+	if userID <= 0 {
+		return nil, domain.ErrUnauthorized
+	}
+	r, err := s.collaborationRepo()
+	if err != nil {
+		return nil, err
+	}
+	drafts, err := r.ListCollaborationReceipts(ctx, userID, s.now(), 20)
+	if err != nil {
+		return nil, err
+	}
+	out := []domain.ReceiptCollaborationView{}
+	for _, d := range drafts {
+		if d.Collaboration.State == "setup" && d.UserID != userID {
+			continue
+		}
+		view, err := collaborationView(d, userID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, view)
+	}
+	return out, nil
+}

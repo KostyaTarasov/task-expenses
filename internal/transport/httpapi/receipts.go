@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -114,7 +115,11 @@ func (a *API) receiptTelegram(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	draft, err := a.receipts.Get(r.Context(), r.PathValue("id"), userID)
+	id := r.PathValue("id")
+	_, err := a.receipts.Get(r.Context(), id, userID)
+	if errors.Is(err, domain.ErrReceiptNotFound) {
+		_, err = a.receipts.Collaboration(r.Context(), id, userID)
+	}
 	if err != nil {
 		a.error(w, err)
 		return
@@ -123,6 +128,6 @@ func (a *API) receiptTelegram(w http.ResponseWriter, r *http.Request) {
 		a.error(w, fmt.Errorf("%w: имя бота не настроено", domain.ErrValidation))
 		return
 	}
-	link := url.URL{Scheme: "https", Host: "t.me", Path: a.botUsername, RawQuery: url.Values{"start": {"receipt_" + draft.ID}}.Encode()}
+	link := url.URL{Scheme: "https", Host: "t.me", Path: a.botUsername, RawQuery: url.Values{"start": {"receipt_" + id}}.Encode()}
 	http.Redirect(w, r, link.String(), http.StatusSeeOther)
 }

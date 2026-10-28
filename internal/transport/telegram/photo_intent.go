@@ -325,12 +325,31 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 		}
 	}
 	switch parts[2] {
-	case "expense", "income", "debt", "split", "investments", "inspect", "cancel":
+	case "expense", "income", "debt", "single_debt", "split", "investments", "inspect", "cancel":
 	default:
 		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
 		return true
 	}
 	h.answer(ctx, b, q.ID, "", false)
+	if parts[2] == "debt" {
+		keyboard := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
+			{{Text: "Один долг", CallbackData: photoCallbackPrefix + choice.token + ":single_debt"}},
+			{{Text: "Разделить чек", CallbackData: photoCallbackPrefix + choice.token + ":split"}},
+			{{Text: "Отмена", CallbackData: photoCallbackPrefix + choice.token + ":cancel"}},
+		}}
+		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: choice.message.Chat.ID, Text: "Что подготовить: один долг или разделить общий чек между участниками?", ReplyMarkup: keyboard})
+		if err != nil {
+			h.logger.Warn("не удалось предложить разделение чека", "error", err)
+			return true
+		}
+		choice.mu.Lock()
+		choice.promptID = prompt.ID
+		choice.mu.Unlock()
+		return true
+	}
+	if parts[2] == "single_debt" {
+		parts[2] = "debt"
+	}
 	h.usePhotoChoice(ctx, b, choice, parts[2], choice.message.Caption, time.Now())
 	return true
 }
@@ -463,7 +482,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 	if fallback {
 		text = "🧾 Автоматически прочитать весь чек не удалось. Открыл ручной редактор: внесите позиции или готовые суммы по людям, валюту, сервис и чаевые. Ничего не записано."
 	}
-	h.sendReceiptEditor(saveCtx, b, m, draft.ID, text)
+	h.sendReceiptModes(saveCtx, b, m, draft, text)
 }
 
 func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.Message, id, text string) {
@@ -483,6 +502,9 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
+	if h.receiptCollaborationResult(requestCtx, b, m, id) {
+		return
+	}
 	draft, err := h.receipts.Get(requestCtx, id, m.From.ID)
 	if err != nil {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек не найден, истёк или принадлежит другому пользователю.")

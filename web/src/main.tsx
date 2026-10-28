@@ -8,7 +8,7 @@ import { Entries } from './Entries'
 import { Investments } from './Investments'
 import { Overview } from './Overview'
 import { Feedback } from './Feedback'
-import { ReceiptEditor } from './ReceiptEditor'
+import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
 import type { User, Viewer } from './types'
 import './style.css'
@@ -120,7 +120,7 @@ function App() {
         <p className="notice">Пока нет членов семьи. Отправьте первое сообщение боту или включите SEED_DEMO.</p>
       )}
 
-      {receiptID && viewer && <ReceiptEditor key={receiptID} id={receiptID} />}
+      {receiptID && viewer && <ReceiptRoute key={receiptID} id={receiptID} />}
       {!receiptID && <>
         {tab === 'overview' && <Overview users={users} today={today} />}
         {(tab === 'expenses' || tab === 'incomes') && <Entries key={tab} kind={tab} users={users} today={today} />}

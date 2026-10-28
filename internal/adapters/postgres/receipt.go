@@ -12,8 +12,8 @@ import (
 
 func scanReceipt(row pgx.Row) (domain.ReceiptDraft, error) {
 	var d domain.ReceiptDraft
-	var input, result []byte
-	err := row.Scan(&d.ID, &d.UserID, &input, &d.Revision, &d.Status, &d.ExpiresAt, &result)
+	var input, result, collaboration []byte
+	err := row.Scan(&d.ID, &d.UserID, &input, &d.Revision, &d.Status, &d.ExpiresAt, &result, &collaboration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, domain.ErrReceiptNotFound
 	}
@@ -22,6 +22,12 @@ func scanReceipt(row pgx.Row) (domain.ReceiptDraft, error) {
 	}
 	if err = json.Unmarshal(input, &d.Input); err != nil {
 		return d, err
+	}
+	if len(collaboration) > 0 {
+		d.Collaboration = &domain.ReceiptCollaboration{}
+		if err = json.Unmarshal(collaboration, d.Collaboration); err != nil {
+			return d, err
+		}
 	}
 	if len(result) > 0 {
 		d.Result = &domain.ReceiptResult{}
@@ -32,7 +38,7 @@ func scanReceipt(row pgx.Row) (domain.ReceiptDraft, error) {
 	return d, nil
 }
 
-const receiptColumns = `id,user_id,input,revision,status,expires_at,result`
+const receiptColumns = `id,user_id,input,revision,status,expires_at,result,collaboration`
 
 func (p *Store) CreateReceipt(ctx context.Context, d domain.ReceiptDraft, limit int) (domain.ReceiptDraft, error) {
 	input, err := json.Marshal(d.Input)
@@ -70,7 +76,7 @@ func (p *Store) UpdateReceipt(ctx context.Context, id string, userID, revision i
 	if err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	d, err := scanReceipt(p.pool.QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,revision=revision+1,updated_at=$5 WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND expires_at>$5 RETURNING `+receiptColumns, id, userID, revision, input, now))
+	d, err := scanReceipt(p.pool.QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,revision=revision+1,updated_at=$5 WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND expires_at>$5 AND (collaboration IS NULL OR collaboration->>'state'='setup') RETURNING `+receiptColumns, id, userID, revision, input, now))
 	if errors.Is(err, domain.ErrReceiptNotFound) {
 		current, getErr := p.GetReceipt(ctx, id, userID)
 		if getErr != nil {
@@ -96,7 +102,7 @@ func (p *Store) CommitReceipt(ctx context.Context, id string, userID, revision i
 	if d.Status == "committed" && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Revision != revision {
+	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "review" {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
 	if !now.Before(d.ExpiresAt) {
