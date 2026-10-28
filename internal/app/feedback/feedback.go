@@ -27,6 +27,7 @@ type Repository interface {
 	SetFeedbackIntake(context.Context, int64, bool, int64) error
 	CreateFeedback(context.Context, domain.CreateFeedback, int) (domain.Feedback, error)
 	ListFeedback(context.Context, int, int, string) (domain.FeedbackList, error)
+	GetFeedback(context.Context, int64) (domain.Feedback, error)
 	CountNewFeedback(context.Context) (int64, error)
 	SetFeedbackStatus(context.Context, int64, string) error
 	FeedbackImage(context.Context, int64, int64) (domain.FeedbackImage, error)
@@ -80,6 +81,13 @@ func (s *Service) List(ctx context.Context, limit, offset int, status string) (d
 
 func (s *Service) CountNew(ctx context.Context) (int64, error) {
 	return s.repo.CountNewFeedback(ctx)
+}
+
+func (s *Service) Get(ctx context.Context, id int64) (domain.Feedback, error) {
+	if id <= 0 {
+		return domain.Feedback{}, domain.ErrFeedbackNotFound
+	}
+	return s.repo.GetFeedback(ctx, id)
 }
 
 func (s *Service) SetStatus(ctx context.Context, id int64, status string) error {

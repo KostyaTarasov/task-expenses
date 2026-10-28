@@ -58,6 +58,16 @@ func (r *Repository) CreateFeedback(_ context.Context, in domain.CreateFeedback,
 	return cloneFeedback(item), nil
 }
 
+func (r *Repository) GetFeedback(_ context.Context, id int64) (domain.Feedback, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry, ok := r.feedback[id]
+	if !ok {
+		return domain.Feedback{}, domain.ErrFeedbackNotFound
+	}
+	return cloneFeedback(entry.item), nil
+}
+
 func (r *Repository) ListFeedback(_ context.Context, limit, offset int, status string) (domain.FeedbackList, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

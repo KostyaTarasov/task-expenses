@@ -102,6 +102,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleHelpCallback(ctx, b, q) {
 			return
 		}
+		if h.handleAdminFeedbackCallback(ctx, b, q) {
+			return
+		}
 		h.clearPending(q.From.ID)
 		if h.handlePhotoCallback(ctx, b, q) {
 			return

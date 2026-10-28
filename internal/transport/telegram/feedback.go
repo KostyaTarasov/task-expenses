@@ -168,6 +168,26 @@ func (h *Handler) handleFeedback(ctx context.Context, b *bot.Bot, m *models.Mess
 		}
 	}
 	if start {
+		if h.auth.IsAdmin(m.From.ID) {
+			if active || expired {
+				if active {
+					entry.draft.mu.Lock()
+					defer entry.draft.mu.Unlock()
+				}
+				if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
+					h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось закрыть черновик предложения. Попробуйте ещё раз.")
+					return true
+				}
+				s.mu.Lock()
+				s.remove(m.From.ID)
+				delete(s.expired, m.From.ID)
+				s.boundary(m.From.ID, m.ID)
+				s.mu.Unlock()
+				h.sendWithMenu(ctx, b, m.Chat.ID, "Режим отправки закрыт. Открываю обращения пользователей.")
+			}
+			h.sendAdminFeedbackList(requestCtx, b, m.From.ID, 0)
+			return true
+		}
 		s.mu.Lock()
 		full := !active && (len(s.drafts) >= maxFeedbackDrafts || len(s.drafts)+len(s.expired)+len(s.receipts) >= maxFeedbackMetadata)
 		s.mu.Unlock()

@@ -25,7 +25,7 @@ func (p *Store) CreateFeedback(ctx context.Context, in domain.CreateFeedback, ma
 			if err = tx.Commit(ctx); err != nil {
 				return domain.Feedback{}, err
 			}
-			return p.getFeedback(ctx, id)
+			return p.GetFeedback(ctx, id)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return domain.Feedback{}, err
@@ -54,10 +54,10 @@ func (p *Store) CreateFeedback(ctx context.Context, in domain.CreateFeedback, ma
 	if err = tx.Commit(ctx); err != nil {
 		return domain.Feedback{}, err
 	}
-	return p.getFeedback(ctx, id)
+	return p.GetFeedback(ctx, id)
 }
 
-func (p *Store) getFeedback(ctx context.Context, id int64) (domain.Feedback, error) {
+func (p *Store) GetFeedback(ctx context.Context, id int64) (domain.Feedback, error) {
 	var item domain.Feedback
 	err := p.pool.QueryRow(ctx, `SELECT f.id,f.user_id,COALESCE(u.name,''),f.text,f.status,f.created_at,f.updated_at FROM feedback f JOIN users u ON u.telegram_id=f.user_id WHERE f.id=$1`, id).
 		Scan(&item.ID, &item.UserID, &item.UserName, &item.Text, &item.Status, &item.CreatedAt, &item.UpdatedAt)
