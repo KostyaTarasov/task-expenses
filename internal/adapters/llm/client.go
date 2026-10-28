@@ -10,12 +10,16 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
 )
+
+var ErrContextLimit = errors.New("ошибка LLM: превышен размер контекста; сузьте запрос")
+var ErrAuthentication = errors.New("ошибка LLM: проверьте доступ к провайдеру")
 
 var ErrRateLimited = errors.New("ошибка LLM: превышен лимит запросов")
 
@@ -99,7 +103,8 @@ type ToolFunction struct {
 
 // Usage копит ответы модели и токены всех запросов в одном контексте: агент заводит его на каждое сообщение.
 type Usage struct {
-	Calls, PromptTokens, CachedTokens, CompletionTokens atomic.Int64
+	Calls, PromptTokens, CachedTokens, CompletionTokens                            atomic.Int64
+	Attempts, FailedAttempts, RateLimits, Timeouts, RequestBytes, InvalidResponses atomic.Int64
 }
 
 type usageKey struct{}
@@ -213,8 +218,11 @@ func (o *OpenAI) chatAny(ctx context.Context, call func(endpoint) (Message, erro
 		if err == nil {
 			return message, nil
 		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, ErrContextLimit) {
 			return Message{}, err
+		}
+		if errors.Is(err, ErrAuthentication) {
+			exhausted[e.baseURL] = true
 		}
 		if len(o.endpoints) == 1 {
 			return Message{}, err
@@ -324,12 +332,24 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 	}
 	var out response
 	if err := json.Unmarshal(raw, &out); err != nil {
+		if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
+			usage.InvalidResponses.Add(1)
+		}
 		return Message{}, fmt.Errorf("не удалось разобрать ответ LLM: %w", err)
 	}
 	if out.Error != nil {
+		if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
+			usage.InvalidResponses.Add(1)
+		}
+		if contextLimit([]byte(out.Error.Message)) {
+			return Message{}, ErrContextLimit
+		}
 		return Message{}, fmt.Errorf("ошибка LLM: %s", out.Error.Message)
 	}
 	if len(out.Choices) == 0 {
+		if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
+			usage.InvalidResponses.Add(1)
+		}
 		return Message{}, fmt.Errorf("LLM не вернула варианты ответа")
 	}
 	// cached_tokens — часть промпта, которую провайдер взял из кэша: у Groq она дешевле и не входит в лимиты.
@@ -400,7 +420,7 @@ func (o *OpenAI) post(ctx context.Context, e endpoint, path, contentType string,
 		if e.key != "" {
 			req.Header.Set("Authorization", "Bearer "+e.key)
 		}
-		res, err := o.client.Do(req)
+		res, err := o.attempt(ctx, e, req, len(body))
 		if err != nil {
 			last = err
 			continue
@@ -408,6 +428,13 @@ func (o *OpenAI) post(ctx context.Context, e endpoint, path, contentType string,
 		raw, readErr := io.ReadAll(io.LimitReader(res.Body, 2<<20))
 		res.Body.Close()
 		if readErr != nil {
+			if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
+				usage.FailedAttempts.Add(1)
+				var timed interface{ Timeout() bool }
+				if errors.Is(readErr, context.DeadlineExceeded) || errors.As(readErr, &timed) && timed.Timeout() {
+					usage.Timeouts.Add(1)
+				}
+			}
 			return nil, readErr
 		}
 		if res.StatusCode == 429 {
@@ -417,8 +444,14 @@ func (o *OpenAI) post(ctx context.Context, e endpoint, path, contentType string,
 			last = fmt.Errorf("ошибка LLM: HTTP-статус %d", res.StatusCode)
 			continue
 		}
+		if res.StatusCode == 401 || res.StatusCode == 403 {
+			return nil, fmt.Errorf("%w: HTTP-статус %d", ErrAuthentication, res.StatusCode)
+		}
+		if (res.StatusCode == 400 || res.StatusCode == 413 || res.StatusCode == 422) && contextLimit(raw) {
+			return nil, ErrContextLimit
+		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return nil, fmt.Errorf("ошибка LLM: HTTP-статус %d: %s", res.StatusCode, strings.TrimSpace(string(raw)))
+			return nil, fmt.Errorf("ошибка LLM: HTTP-статус %d: %s", res.StatusCode, snippet(raw))
 		}
 		return raw, nil
 	}
@@ -471,4 +504,50 @@ func snippet(raw []byte) string {
 		return string(text[:200]) + "…"
 	}
 	return string(text)
+}
+
+func contextLimit(raw []byte) bool {
+	lower := strings.ToLower(string(raw))
+	for _, marker := range []string{"context_length", "context length", "maximum context", "context window", "too many tokens", "reduce the length", "input is too long", "tokens per request"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func (o *OpenAI) attempt(ctx context.Context, e endpoint, req *http.Request, size int) (*http.Response, error) {
+	started := time.Now()
+	usage, _ := ctx.Value(usageKey{}).(*Usage)
+	if usage != nil {
+		usage.Attempts.Add(1)
+		usage.RequestBytes.Add(int64(size))
+	}
+	res, err := o.client.Do(req)
+	status := 0
+	if res != nil {
+		status = res.StatusCode
+	}
+	timedOut := errors.Is(err, context.DeadlineExceeded)
+	var netErr interface{ Timeout() bool }
+	if errors.As(err, &netErr) {
+		timedOut = timedOut || netErr.Timeout()
+	}
+	if usage != nil {
+		if err != nil || status >= 400 {
+			usage.FailedAttempts.Add(1)
+		}
+		if status == 429 {
+			usage.RateLimits.Add(1)
+		}
+		if timedOut {
+			usage.Timeouts.Add(1)
+		}
+	}
+	host := ""
+	if parsed, parseErr := url.Parse(e.baseURL); parseErr == nil {
+		host = parsed.Hostname()
+	}
+	o.logger.Info("попытка LLM", "provider", host, "model", e.model, "status", status, "ms", time.Since(started).Milliseconds(), "request_bytes", size, "timeout", timedOut)
+	return res, err
 }

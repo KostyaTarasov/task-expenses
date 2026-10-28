@@ -283,9 +283,6 @@ func userText(ctx context.Context) string {
 	return text
 }
 
-// deleteStems — слова, которыми пользователь просит что-то удалить. Удаляющие инструменты работают, только
-// если такая просьба есть в его сообщении или в предыдущем (бот мог переспросить, что именно удалить):
-// так команда, спрятанная в чужом имени или комментарии к общему долгу, ничего не удалит.
 var deleteStems = []string{
 	"удал", "убер", "убра", "убир", "стер", "сотр", "отмен", "ошиб", "закр", "погас", "аннул", "выкин", "выбро", "очист",
 	"лишн", "дубл", "не было", "не надо", "не нужн", "delet", "remov",
@@ -301,7 +298,6 @@ func asksToDelete(text string) bool {
 	return false
 }
 
-// deletionRequested — просил ли пользователь удалить в этом сообщении или в предыдущем.
 var correctionStems = []string{"не тот", "не того", "не на тот", "не с того", "не туда", "нужно было", "надо было", "перепут"}
 
 func asksToCorrect(text string) bool {
@@ -314,30 +310,9 @@ func asksToCorrect(text string) bool {
 	return false
 }
 
-func lastTurnWrote(history []llm.Message) bool {
-	for i := len(history) - 1; i >= 0 && history[i].Role != "user"; i-- {
-		for _, call := range history[i].ToolCalls {
-			if _, ok := writeTools[call.Function.Name]; ok && !strings.HasPrefix(call.Function.Name, "delete_") {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func deletionRequested(text string, history []llm.Message) bool {
-	if asksToDelete(ownWords(text)) {
-		return true
-	}
-	if asksToCorrect(ownWords(text)) && lastTurnWrote(history) {
-		return true
-	}
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Role == "user" {
-			return asksToDelete(ownWords(history[i].Content))
-		}
-	}
-	return false
+func deletionRequested(text string, _ []llm.Message) bool {
+	own := ownWords(text)
+	return asksToDelete(own) && !cancelsDeletion(own)
 }
 
 type deletionKey struct{}

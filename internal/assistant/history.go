@@ -78,6 +78,7 @@ func historyChars(messages []llm.Message) int {
 }
 
 func compactToolResult(content string, maxChars int) string {
+	budget := max(maxChars*2, 1500)
 	if len([]rune(content)) <= maxChars {
 		return content
 	}
@@ -85,18 +86,43 @@ func compactToolResult(content string, maxChars int) string {
 	decoder.UseNumber()
 	var value any
 	if decoder.Decode(&value) == nil {
-		if b, err := json.Marshal(identityOnly(value)); err == nil && len([]rune(string(b))) <= maxChars*2 {
+		value = identityOnly(value)
+		if summary, ok := value.(map[string]any); ok {
+			summary["summary_incomplete"] = true
+		} else {
+			value = map[string]any{"items": value, "summary_incomplete": true}
+		}
+		if b, err := json.Marshal(value); err == nil && len([]rune(string(b))) <= budget {
 			return string(b)
 		}
+		for keep := 20; keep >= 0; keep /= 2 {
+			reduced := reduceSummary(value, keep)
+			summary := map[string]any{"summary_incomplete": true, "data": reduced}
+			if b, err := json.Marshal(summary); err == nil && len([]rune(string(b))) <= budget {
+				return string(b)
+			}
+			if keep == 0 {
+				break
+			}
+		}
 	}
-	return string([]rune(content)[:maxChars]) + "…"
+	b, _ := json.Marshal(map[string]any{"summary_incomplete": true, "error": "Результат не помещается в контекст. Запросите записи по имени или id и загрузите детали заново."})
+	return string(b)
 }
 
 var identityKeys = map[string]bool{
-	"id": true, "items": true, "events": true, "lots": true, "positions": true, "debts": true, "deposit": true, "holding": true,
+	"id": true, "items": true, "events": true, "lots": true, "positions": true, "debts": true, "deposit": true, "holding": true, "debt": true, "payment": true, "payments": true,
 	"bank": true, "comment": true, "name": true, "account": true, "ticker": true, "counterparty": true, "category": true, "kind": true,
 	"amount": true, "principal": true, "balance": true, "quantity": true, "currency": true, "rate_bp": true, "state": true,
-	"opened_at": true, "spent_at": true, "received_at": true, "bought_at": true, "happened_at": true, "error": true,
+	"opened_at": true, "spent_at": true, "received_at": true, "bought_at": true, "happened_at": true, "lent_at": true, "due_at": true, "paid_at": true, "error": true,
+	"direction": true, "status": true, "remaining": true, "remaining_rub": true, "repaid": true, "awaiting_confirmation": true, "confirmed": true,
+	"invites": true, "outgoing": true, "settlements": true, "settlement_requests": true, "settlement_request": true, "incoming": true,
+	"owed_to_me_rub": true, "i_owe_rub": true, "net_rub": true, "residual_amount": true, "residual_currency": true, "residual_direction": true, "additional_amount": true,
+	"warning": true, "needs_confirmation": true, "duplicate": true, "same_person": true, "deleted": true, "left": true, "total_count": true, "more": true, "next_offset": true, "offset": true, "limit": true,
+	"payments_total_count": true, "payments_more": true, "next_payment_offset": true, "summary_incomplete": true, "counts": true, "data": true, "payment_offset": true, "previous_payment_offset": true, "debt_id": true, "instruction": true, "next": true,
+	"active": true, "capitalization": true, "payout": true, "started_at": true, "deposited": true, "paid_interest": true, "expenses": true, "income": true, "expense": true,
+	"asset_type": true, "type": true,
+	"income_amount": true, "expense_amount": true, "saved": true, "total": true, "free_cash": true, "assets_value": true, "deposits_value": true, "invested_in_assets": true, "invested_in_deposits": true,
 }
 
 func identityOnly(value any) any {
@@ -104,7 +130,7 @@ func identityOnly(value any) any {
 	case map[string]any:
 		out := map[string]any{}
 		for key, item := range v {
-			if identityKeys[key] && item != nil && item != "" {
+			if (identityKeys[key] || financialScalar(key, item) || strings.HasSuffix(key, "_total_count") || strings.HasSuffix(key, "_more")) && item != nil && item != "" {
 				out[key] = identityOnly(item)
 			}
 		}
@@ -115,6 +141,46 @@ func identityOnly(value any) any {
 			out[i] = identityOnly(item)
 		}
 		return out
+	}
+	return value
+}
+
+func financialScalar(key string, value any) bool {
+	switch key {
+	case "user_id", "created_by", "creator_id", "creditor_id", "debtor_id", "invitee_id", "counterparty_id":
+		return false
+	}
+	switch value.(type) {
+	case json.Number, bool:
+		return true
+	}
+	return false
+}
+
+func reduceSummary(value any, keep int) any {
+	switch v := value.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for key, item := range v {
+			out[key] = reduceSummary(item, keep)
+			if list, ok := item.([]any); ok && len(list) > keep {
+				out[key+"_total_count"] = len(list)
+				out[key+"_more"] = true
+			}
+		}
+		return out
+	case []any:
+		n := min(len(v), keep)
+		out := make([]any, n)
+		for i := range out {
+			out[i] = reduceSummary(v[i], keep)
+		}
+		return out
+	case string:
+		runes := []rune(v)
+		if len(runes) > 160 {
+			return string(runes[:160]) + "…"
+		}
 	}
 	return value
 }

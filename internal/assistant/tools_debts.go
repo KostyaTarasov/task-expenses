@@ -47,8 +47,13 @@ var splitBillTool = tool{
 }
 
 var listDebtsTool = tool{
-	spec: function("list_debts", "Долги текущего пользователя: кто кому сколько должен, остаток и возвраты; id долга и id возвратов нужны для изменений", objectSchema(map[string]jsonSchema{
-		"include_closed": {Type: "boolean", Description: "true, чтобы показать и уже возвращённые долги"},
+	spec: function("list_debts", "Долги пользователя с полными итогами. Для поиска укажи counterparty; страницы limit/offset. Подробности и возвраты одного долга — id, страницы возвратов payment_offset", objectSchema(map[string]jsonSchema{
+		"include_closed": {Type: "boolean", Description: "true — также возвращённые долги"},
+		"counterparty":   {Type: "string", Description: "Имя человека или его имя Telegram; фильтр проверяет все записи"},
+		"id":             {Type: "integer", Description: "Детали конкретного долга с возвратами"},
+		"limit":          {Type: "integer", Description: "Размер страницы, по умолчанию 20, максимум 50"},
+		"offset":         {Type: "integer", Description: "Смещение следующей страницы из next_offset"},
+		"payment_offset": {Type: "integer", Description: "Для id: смещение страницы возвратов, по умолчанию последние"},
 	})),
 	run: (*Agent).listDebts,
 }
@@ -242,17 +247,40 @@ func (a *Agent) undoSplit(ctx context.Context, userID, expenseID int64, debts []
 }
 
 func (a *Agent) listDebts(ctx context.Context, userID int64, raw string) string {
-	var in struct {
-		IncludeClosed bool `json:"include_closed"`
-	}
+	var in debtListArgs
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
+	}
+	if in.Limit == 0 {
+		in.Limit = 20
+	}
+	if in.ID < 0 || in.Limit < 1 || in.Limit > 50 || in.Offset < 0 || in.Offset > 1_000_000 || in.PaymentOffset != nil && *in.PaymentOffset < 0 {
+		return toolError(fmt.Errorf("неверная страница долгов"))
+	}
+	if in.ID > 0 {
+		d, err := a.debts.Get(ctx, in.ID, userID)
+		if err != nil {
+			return toolError(err)
+		}
+		start := max(0, len(d.Payments)-in.Limit)
+		if in.PaymentOffset != nil {
+			start = min(*in.PaymentOffset, len(d.Payments))
+		}
+		end := min(start+in.Limit, len(d.Payments))
+		out := map[string]any{"debt": debtView(d), "payments": d.Payments[start:end], "payments_total_count": len(d.Payments), "payments_more": start > 0 || end < len(d.Payments), "payment_offset": start}
+		if end < len(d.Payments) {
+			out["next_payment_offset"] = end
+		}
+		if start > 0 {
+			out["previous_payment_offset"] = max(0, start-in.Limit)
+		}
+		return encoded(out)
 	}
 	list, err := a.debts.List(ctx, domain.DebtFilter{UserID: userID, IncludeClosed: in.IncludeClosed})
 	if err != nil {
 		return toolError(err)
 	}
-	return encoded(list)
+	return encoded(debtListView(list, in))
 }
 
 type repayDebtArgs struct {

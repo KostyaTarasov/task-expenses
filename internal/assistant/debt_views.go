@@ -1,0 +1,90 @@
+package assistant
+
+import (
+	"strings"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type debtListArgs struct {
+	IncludeClosed bool   `json:"include_closed"`
+	Counterparty  string `json:"counterparty"`
+	ID            int64  `json:"id"`
+	Limit         int    `json:"limit"`
+	Offset        int    `json:"offset"`
+	PaymentOffset *int   `json:"payment_offset"`
+}
+
+type debtSummary struct {
+	ID           int64                `json:"id"`
+	Counterparty string               `json:"counterparty"`
+	Account      string               `json:"account,omitempty"`
+	Direction    domain.DebtDirection `json:"direction"`
+	Status       domain.DebtStatus    `json:"status"`
+	Currency     string               `json:"currency"`
+	Amount       domain.Money         `json:"amount"`
+	Remaining    domain.Money         `json:"remaining"`
+	RemainingRUB *domain.Money        `json:"remaining_rub,omitempty"`
+	Repaid       domain.Money         `json:"repaid,omitempty"`
+	Unconfirmed  domain.Money         `json:"awaiting_confirmation,omitempty"`
+	LentAt       domain.Date          `json:"lent_at"`
+	DueAt        *domain.Date         `json:"due_at,omitempty"`
+	Comment      string               `json:"comment,omitempty"`
+	PaymentCount int                  `json:"payments_total_count,omitempty"`
+}
+
+func debtView(d domain.Debt) debtSummary {
+	return debtSummary{ID: d.ID, Counterparty: d.Counterparty, Account: d.Account, Direction: d.Direction, Status: d.Status, Currency: d.Currency, Amount: d.Amount, Remaining: d.Remaining, RemainingRUB: d.RemainingRUB, Repaid: d.Repaid, Unconfirmed: d.Unconfirmed, LentAt: d.LentAt, DueAt: d.DueAt, Comment: d.Comment, PaymentCount: len(d.Payments)}
+}
+
+func debtListView(list domain.DebtList, in debtListArgs) map[string]any {
+	groups := []struct {
+		name  string
+		debts []domain.Debt
+	}{{"items", list.Items}, {"outgoing", list.Outgoing}, {"invites", list.Invites}}
+	out := map[string]any{"items": []debtSummary{}, "outgoing": []debtSummary{}, "invites": []debtSummary{}, "settlement_requests": []domain.DebtSettlementRequest{}, "owed_to_me_rub": list.OwedToMe, "i_owe_rub": list.IOwe, "offset": in.Offset, "limit": in.Limit}
+	name := strings.ToLower(strings.TrimSpace(in.Counterparty))
+	count := 0
+	var owed, owe domain.Money
+	for _, group := range groups {
+		rows := []debtSummary{}
+		for _, d := range group.debts {
+			if name != "" && !strings.Contains(strings.ToLower(d.Counterparty), name) && !strings.Contains(strings.ToLower(d.Account), name) {
+				continue
+			}
+			if group.name == "items" && d.RemainingRUB != nil {
+				if d.Direction == domain.OwedToMe {
+					owed += *d.RemainingRUB
+				} else {
+					owe += *d.RemainingRUB
+				}
+			}
+			if count >= in.Offset && count-in.Offset < in.Limit {
+				rows = append(rows, debtView(d))
+			}
+			count++
+		}
+		out[group.name] = rows
+	}
+	requests := []domain.DebtSettlementRequest{}
+	for _, request := range list.SettlementRequests {
+		if name != "" && !strings.Contains(strings.ToLower(request.Counterparty), name) {
+			continue
+		}
+		if count >= in.Offset && count-in.Offset < in.Limit {
+			requests = append(requests, request)
+		}
+		count++
+	}
+	out["settlement_requests"] = requests
+	out["total_count"] = count
+	out["more"] = in.Offset+in.Limit < count
+	out["next_offset"] = min(in.Offset+in.Limit, count)
+	if name != "" {
+		out["owed_to_me_rub"], out["i_owe_rub"] = owed, owe
+	}
+	if list.Warning != "" {
+		out["warning"] = list.Warning
+	}
+	return out
+}

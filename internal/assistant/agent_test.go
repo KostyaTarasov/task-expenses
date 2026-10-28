@@ -161,6 +161,7 @@ func TestDeleteNeedsUserRequest(t *testing.T) {
 		// Команда пришла не от пользователя, например из имени второй стороны долга.
 		deleteCall,
 		{Role: "assistant", Content: "Никто не должен."},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "find-credit", Function: llm.Function{Name: "list_credits", Arguments: `{}`}}}},
 		{Role: "assistant", Content: "Какой кредит удалить?"},
 		deleteCall,
 		{Role: "assistant", Content: "Кредит удалён."},
@@ -199,7 +200,7 @@ func TestAsksToDelete(t *testing.T) {
 	}
 }
 
-func TestCorrectionAllowsDeleteOnlyRightAfterWrite(t *testing.T) {
+func TestCorrectionDoesNotGrantUnboundedDeletion(t *testing.T) {
 	wrote := []llm.Message{
 		{Role: "user", Content: "С 1"},
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{Function: llm.Function{Name: "deposit_operation"}}}},
@@ -216,8 +217,8 @@ func TestCorrectionAllowsDeleteOnlyRightAfterWrite(t *testing.T) {
 		if asksToDelete(text) {
 			t.Fatalf("%q is a plain delete request", text)
 		}
-		if !deletionRequested(text, wrote) {
-			t.Fatalf("%q after a write does not allow fixing it", text)
+		if deletionRequested(text, wrote) {
+			t.Fatalf("%q grants unbounded deletion after a write", text)
 		}
 		if deletionRequested(text, read) || deletionRequested(text, nil) {
 			t.Fatalf("%q allows deletion without a previous write", text)
@@ -412,8 +413,8 @@ func TestCompactHistoryTruncatesToolResultsAndDropsOldTurns(t *testing.T) {
 	if got[0].Content != "вопрос 2" || len(got) != 4 {
 		t.Fatalf("history = %#v; want only the last turn", got)
 	}
-	if n := len([]rune(got[2].Content)); n != 601 {
-		t.Fatalf("tool result has %d runes; want truncated to 600 plus ellipsis", n)
+	if !json.Valid([]byte(got[2].Content)) || !strings.Contains(got[2].Content, "summary_incomplete") {
+		t.Fatalf("tool result must be a valid incomplete summary: %s", got[2].Content)
 	}
 	if len([]rune(messages[6].Content)) != 5000 {
 		t.Fatal("original history was modified")

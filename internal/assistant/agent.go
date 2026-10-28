@@ -47,12 +47,13 @@ type Agent struct {
 	histories    map[int64]history
 	swept        time.Time
 	narrowTopics bool
-	locks        map[int64]*sync.Mutex
+	locks        map[int64]*userTurnLock
+	security     map[int64]deletionMemory
 	logger       *slog.Logger
 }
 
 func New(client llm.Client, expenses *budget.Service, location *time.Location) *Agent {
-	return &Agent{client: client, expenses: expenses, location: location, now: time.Now, histories: map[int64]history{}, locks: map[int64]*sync.Mutex{}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	return &Agent{client: client, expenses: expenses, location: location, now: time.Now, histories: map[int64]history{}, locks: map[int64]*userTurnLock{}, security: map[int64]deletionMemory{}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 }
 
 func (a *Agent) WithLogger(logger *slog.Logger) *Agent {
@@ -94,13 +95,28 @@ func (a *Agent) topicsFor(text string, history []llm.Message) topics {
 	}
 }
 
-func (a *Agent) userLock(id int64) *sync.Mutex {
+func (a *Agent) userLock(id int64) (func(), uint64) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.locks[id] == nil {
-		a.locks[id] = &sync.Mutex{}
+	lock := a.locks[id]
+	if lock == nil {
+		lock = &userTurnLock{}
+		a.locks[id] = lock
 	}
-	return a.locks[id]
+	lock.refs++
+	a.mu.Unlock()
+	lock.mu.Lock()
+	a.mu.Lock()
+	epoch := lock.epoch
+	a.mu.Unlock()
+	return func() {
+		lock.mu.Unlock()
+		a.mu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(a.locks, id)
+		}
+		a.mu.Unlock()
+	}, epoch
 }
 
 func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, error) {
@@ -109,9 +125,8 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 }
 
 func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string) (string, []int64, error) {
-	lock := a.userLock(userID)
-	lock.Lock()
-	defer lock.Unlock()
+	release, epoch := a.userLock(userID)
+	defer release()
 	started := time.Now()
 	var llmTime, toolsTime time.Duration
 	var topicNames string
@@ -119,7 +134,8 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	defer func() {
 		a.logger.Info("агент ответил", "user_id", userID, "topics", topicNames, "ms", time.Since(started).Milliseconds(), "llm_calls", usage.Calls.Load(),
 			"llm_ms", llmTime.Milliseconds(), "tools_ms", toolsTime.Milliseconds(), "prompt_tokens", usage.PromptTokens.Load(),
-			"cached_tokens", usage.CachedTokens.Load(), "completion_tokens", usage.CompletionTokens.Load())
+			"cached_tokens", usage.CachedTokens.Load(), "completion_tokens", usage.CompletionTokens.Load(),
+			"llm_attempts", usage.Attempts.Load(), "llm_failed_attempts", usage.FailedAttempts.Load(), "llm_429", usage.RateLimits.Load(), "llm_timeouts", usage.Timeouts.Load(), "llm_request_bytes", usage.RequestBytes.Load(), "llm_invalid_responses", usage.InvalidResponses.Load())
 	}()
 	ctx = withUserText(ctx, text)
 	ctx = withRepayMismatches(ctx)
@@ -130,7 +146,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		old = history{}
 	}
 	a.mu.Unlock()
-	ctx = withDeletion(ctx, deletionRequested(text, old.messages))
+	ctx, security := a.beginSecurity(ctx, userID, text, now, epoch)
+	defer func() { a.saveSecurity(userID, security, a.now()) }()
+	ctx = withDeletion(ctx, security.explicit)
 	ctx = withCurrency(ctx, currencyStated(text, old.messages))
 	ctx = withRecentText(ctx, recentUserText(text, old.messages))
 	if direction, ok := debtDirectionStated(text, old.messages); ok {
@@ -140,6 +158,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if a.narrowTopics {
 		topic = narrow
 	}
+	topic = photoTopics(ctx, topic)
 	topicNames = topic.names()
 	if narrow != topic {
 		topicNames += " (по двум последним сообщениям было бы: " + narrow.names() + ")"
@@ -174,9 +193,14 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	var steps, done []string
 	var createdDebts []int64
 	succeeded, failed, nudged := 0, 0, false
+	toolCalls := 0
 	for iteration := 0; iteration < maxIterations; iteration++ {
 		chatStarted := time.Now()
-		response, err := a.client.Chat(ctx, messages, a.tools(topic))
+		modelInput, err := modelMessages(messages)
+		var response llm.Message
+		if err == nil {
+			response, err = a.client.Chat(ctx, modelInput, photoTools(ctx, a.tools(topic)))
+		}
 		llmTime += time.Since(chatStarted)
 		if err != nil {
 			if len(done) == 0 {
@@ -185,7 +209,15 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			a.logger.Error("модель не ответила после сохранения", "user_id", userID, "error", err)
 			return a.finishWithSummary(userID, messages, replyOverloaded, done, now), createdDebts, nil
 		}
-		if len(response.ToolCalls) == 0 && len(done) == 0 && succeeded == 0 && claimsWrite(response.Content) {
+		if len(response.ToolCalls) == 0 {
+			if question := security.confirmationQuestion(); question != "" {
+				response.Content = question
+				if len(done) > 0 {
+					response.Content = replyDone + "\n✅ " + strings.Join(done, "\n✅ ") + "\n\n" + question
+				}
+			}
+		}
+		if len(response.ToolCalls) == 0 && len(done) == 0 && succeeded == 0 && security.confirmationQuestion() == "" && claimsWrite(response.Content) {
 			if nudged {
 				a.logger.Warn("модель снова сообщила о сохранении без вызова инструментов", "user_id", userID)
 				a.save(userID, forHistory(messages), now)
@@ -208,6 +240,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			} else if leaked {
 				reply = cleaned
 			}
+			security.prompted = strings.Contains(reply, "?") || strings.Contains(strings.ToLower(reply), "уточните")
 			response.Content = reply
 			messages = append(messages, response)
 			a.save(userID, forHistory(messages), now)
@@ -216,23 +249,23 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			}
 			return reply, createdDebts, nil
 		}
-		messages = append(messages, response)
-		results := make([]llm.Message, len(response.ToolCalls))
-		toolsStarted := time.Now()
-		var wg sync.WaitGroup
-		for i, call := range response.ToolCalls {
-			wg.Add(1)
-			go func(i int, call llm.ToolCall) {
-				defer wg.Done()
-				result := a.execute(ctx, userID, call)
-				results[i] = llm.Message{Role: "tool", ToolCallID: call.ID, Content: result}
-			}(i, call)
+		if len(response.ToolCalls) > maxToolCallsPerBatch || toolCalls+len(response.ToolCalls) > maxToolCallsPerTurn {
+			a.logger.Warn("модель превысила лимит инструментов", "user_id", userID, "calls", len(response.ToolCalls))
+			if len(done) > 0 {
+				return a.finishWithSummary(userID, messages, replyPartial, done, now), createdDebts, nil
+			}
+			messages = append(messages, llm.Message{Role: "assistant", Content: replyTooComplex})
+			a.save(userID, forHistory(messages), now)
+			return replyTooComplex, createdDebts, nil
 		}
-		wg.Wait()
+		toolCalls += len(response.ToolCalls)
+		messages = append(messages, response)
+		toolsStarted := time.Now()
+		results, freshCalls, freshResults := a.runCalls(ctx, userID, response.ToolCalls)
 		toolsTime += time.Since(toolsStarted)
 		messages = append(messages, results...)
-		createdDebts = append(createdDebts, successfulDebtIDs(response.ToolCalls, results)...)
-		for _, write := range completedWrites(response.ToolCalls, results) {
+		createdDebts = append(createdDebts, successfulDebtIDs(freshCalls, freshResults)...)
+		for _, write := range completedWrites(freshCalls, freshResults) {
 			done = append(done, strings.TrimSuffix(write, " за "+now.Format("2006-01-02")))
 		}
 		names, failures := toolTrace(response.ToolCalls, results)

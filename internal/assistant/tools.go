@@ -132,8 +132,47 @@ func (a *Agent) tools(t topics) []llm.Tool {
 var errDeleteNotRequested = errors.New("ничего не удалено: пользователь не просил удалять. Удаляй только по прямой просьбе пользователя; если запись, по-твоему, лишняя, спроси его")
 
 func (a *Agent) execute(ctx context.Context, userID int64, call llm.ToolCall) string {
-	if strings.HasPrefix(call.Function.Name, "delete_") && !deletionAllowed(ctx) {
-		return toolError(errDeleteNotRequested)
+	result, _ := a.executeOnce(ctx, userID, call)
+	return result
+}
+
+func (a *Agent) executeOnce(ctx context.Context, userID int64, call llm.ToolCall) (string, bool) {
+	if !photoToolAllowed(ctx, call.Function.Name) {
+		return toolError(errors.New("выбрано другое действие для фото; ничего не изменено")), false
+	}
+	state := securityFrom(ctx)
+	if strings.HasPrefix(call.Function.Name, "delete_") {
+		allowed := deletionAllowed(ctx)
+		if state != nil {
+			allowed = a.securityCurrent(userID, state) && state.authorize(call)
+		}
+		if !allowed {
+			return toolError(errDeleteNotRequested), false
+		}
+		confirmed := state != nil && state.confirmed[deletionKeyFor(call)]
+		call = withoutDebtConfirmation(call, confirmed)
+	}
+	key := canonicalCall(call)
+	if state != nil {
+		if result, ok := state.replay[key]; ok {
+			return result, true
+		}
+	}
+	before := a.depositEventSnapshot(ctx, userID, call)
+	result := a.runTool(ctx, userID, call)
+	if state != nil {
+		state.observeDepositEffect(before, result)
+		state.observe(call, result)
+		if _, write := writeTools[call.Function.Name]; write {
+			state.replay[key] = compactToolResult(result, 4000)
+		}
+	}
+	return result, false
+}
+
+func (a *Agent) runTool(ctx context.Context, userID int64, call llm.ToolCall) string {
+	if !photoToolAllowed(ctx, call.Function.Name) {
+		return toolError(errors.New("выбрано другое действие для фото; ничего не изменено"))
 	}
 	for _, t := range a.toolset(topics{deposits: true, assets: true, debts: true, credits: true, accounts: true}) {
 		if t.spec.Function.Name == call.Function.Name {
