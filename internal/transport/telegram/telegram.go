@@ -123,6 +123,8 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if page, ok := helpPageFor(m.Text); m.Text != "" && ok {
 		h.clearPending(m.From.ID)
 		h.sendHelp(ctx, b, m.Chat.ID, page)
+		h.logger.Info("помощь обработана", "user_id", m.From.ID, "page", page, "ms", time.Since(started).Milliseconds(),
+			"telegram_delay_s", int64(started.Sub(time.Unix(int64(m.Date), 0)).Seconds()))
 		return
 	}
 	if h.handleFeedback(ctx, b, m) {
