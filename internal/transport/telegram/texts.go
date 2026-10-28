@@ -163,7 +163,7 @@ const (
 	textDebtsDue                   = ", до %s"
 	textDebtsOverdue               = " ⚠️ срок прошёл"
 	textDebtsUnconfirmed           = " · ⏳ возврат %s ждёт подтверждения"
-	textDebtsHint                  = "Пример фразы, как совершить возврат: «Вася вернул 2000» или «отдал маме долг»."
+	textDebtsHint                  = "Добавить долг: «мне должен Иван 5 рублей».\nВозврат долга: «Вася вернул 2000» или «отдал маме долг»."
 	textPersonOwed                 = " · вам должны"
 	textPersonOwe                  = " · вы должны"
 	textPersonLineOwed             = "вам "
