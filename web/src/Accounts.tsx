@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { OperationKey } from './operationKey'
+import { useRequestGuard } from './useRequestGuard'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
@@ -22,16 +24,20 @@ export function Accounts({ users, today }: Props) {
     [users],
   )
 
+  const beginRequest = useRequestGuard(userID)
   const load = () => {
+    const current = beginRequest()
+    if (!current()) return
     setLoading(true)
     setError('')
     Promise.all([api.accounts(userID), api.transfers(userID)])
       .then(([accountResponse, transferResponse]) => {
+        if (!current()) return
         setAccounts(accountResponse)
         setTransfers(transferResponse.items)
       })
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoading(false))
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(load, [userID])
@@ -366,6 +372,9 @@ type TransferModalProps = {
 }
 
 function TransferModal({ users, userID, accounts, today, onClose, onSaved, onError }: TransferModalProps) {
+  const sending = useRef(false)
+  const [saving, setSaving] = useState(false)
+  const operation = useRef(new OperationKey())
   const [owner, setOwner] = useState(() => {
     const withAccounts = accounts.find(account => account.id !== 0)
     return userID || String(withAccounts?.user_id ?? users[0]?.telegram_id ?? '')
@@ -383,7 +392,12 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    api.createTransfer({
+    if (sending.current) return
+    let key: string
+    try { key = operation.current.get() } catch { onError('Не удалось подготовить перевод. Откройте панель по HTTPS и попробуйте снова.'); return }
+    sending.current = true
+    setSaving(true)
+    const payload = {
       user_id: Number(owner),
       from_account_id: Number(form.from),
       to_account_id: Number(form.to),
@@ -393,7 +407,8 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
       fee: form.fee.trim() || undefined,
       made_at: form.made_at,
       comment: form.comment,
-    })
+    }
+    api.createTransfer({ ...payload, idempotency_key: key })
       .then(result => {
         const { transfer } = result
         let message = `Записано: ${formatMoney(transfer.amount + transfer.fee, transfer.from_currency)} → ${formatMoney(transfer.received, transfer.to_currency)}.`
@@ -402,6 +417,7 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
         onSaved(message)
       })
       .catch((cause: Error) => onError(cause.message))
+      .finally(() => { sending.current = false; setSaving(false) })
   }
 
   return (
@@ -477,7 +493,7 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
         <p className="hint">Разницу с курсом ЦБ вместе с комиссией сервис посчитает сам и запишет расходом «комиссии переводов».</p>
         <div className="actions">
           <button className="text" type="button" onClick={onClose}>Отмена</button>
-          <button type="submit" disabled={!form.to}>Записать</button>
+          <button type="submit" disabled={!form.to || saving}>{saving ? 'Сохранение…' : 'Записать'}</button>
         </div>
       </form>
     </div>

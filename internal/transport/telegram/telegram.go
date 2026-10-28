@@ -43,9 +43,10 @@ type Handler struct {
 	receipts          *receipt.Service
 	photoChoices      *photoChoiceStore
 
-	invitesMu   sync.Mutex
-	invites     map[int64]pendingInvite
-	inviteLocks map[int64]*sync.Mutex
+	invitesMu    sync.Mutex
+	invites      map[int64]pendingInvite
+	inviteLocks  map[int64]*inviteMutex
+	invitesSwept time.Time
 }
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {

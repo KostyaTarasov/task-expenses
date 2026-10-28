@@ -80,6 +80,14 @@ func (m Money) String() string {
 	return fmt.Sprintf("%s%d.%02d", sign, value/100, value%100)
 }
 func (m Money) MarshalJSON() ([]byte, error) { return []byte(m.String()), nil }
+func (m *Money) UnmarshalJSON(raw []byte) error {
+	value, err := ParseSignedMoneyJSON(raw)
+	if err != nil {
+		return err
+	}
+	*m = value
+	return nil
+}
 
 func ParseMoney(input string) (Money, error) {
 	s := strings.TrimSpace(strings.ToLower(input))
@@ -164,25 +172,35 @@ type User struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+type OperationSource struct {
+	Amount   Money  `json:"amount"`
+	Currency string `json:"currency"`
+	Rate     Price  `json:"rate"`
+	Date     Date   `json:"date"`
+}
+
 // Expense — расход. Amount всегда в рублях; AccountID и AccountAmount заданы, если трата прошла
 // не по основному счёту: AccountAmount — сумма в валюте счёта. TransferID — расход на курсовую разницу перевода.
 type Expense struct {
-	ID            int64     `json:"id"`
-	UserID        int64     `json:"user_id"`
-	Amount        Money     `json:"amount"`
-	Category      Category  `json:"category"`
-	SpentAt       Date      `json:"spent_at"`
-	Comment       string    `json:"comment"`
-	AccountID     *int64    `json:"account_id"`
-	AccountAmount *Money    `json:"account_amount"`
-	TransferID    *int64    `json:"transfer_id"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	Source        *OperationSource `json:"source,omitempty"`
+	ID            int64            `json:"id"`
+	UserID        int64            `json:"user_id"`
+	Amount        Money            `json:"amount"`
+	Category      Category         `json:"category"`
+	SpentAt       Date             `json:"spent_at"`
+	Comment       string           `json:"comment"`
+	AccountID     *int64           `json:"account_id"`
+	AccountAmount *Money           `json:"account_amount"`
+	TransferID    *int64           `json:"transfer_id"`
+	CreatedAt     time.Time        `json:"created_at"`
+	UpdatedAt     time.Time        `json:"updated_at"`
 }
 
 // CreateExpense: AccountID nil — счёт выбирается сам (единственный счёт в валюте суммы, иначе основной),
 // 0 — основной счёт. AccountAmount заполняет сервис.
 type CreateExpense struct {
+	Source *OperationSource
+
 	UserID         int64
 	Amount         Money
 	Category       Category
@@ -196,6 +214,8 @@ type CreateExpense struct {
 
 // UpdateExpense: AccountID 0 — перенести на основной счёт. AccountAmount заполняет сервис.
 type UpdateExpense struct {
+	Source *OperationSource
+
 	Amount        *Money
 	Currency      string
 	Category      *Category

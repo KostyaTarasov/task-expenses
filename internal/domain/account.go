@@ -123,19 +123,21 @@ type Transfer struct {
 // CreateTransfer: счёт 0 — основной. Received 0 — посчитать из Amount по курсу обмена Rate;
 // для счетов в одной валюте без Received пришло столько же, сколько отправлено.
 type CreateTransfer struct {
-	UserID        int64
-	FromAccountID int64
-	ToAccountID   int64
-	Amount        Money
-	Fee           Money
-	Received      Money
-	Rate          Price
-	MadeAt        time.Time
-	Comment       string
+	IdempotencyKey string
+	UserID         int64
+	FromAccountID  int64
+	ToAccountID    int64
+	Amount         Money
+	Fee            Money
+	Received       Money
+	Rate           Price
+	MadeAt         time.Time
+	Comment        string
 }
 
 // NewTransfer — проверенный перевод вместе с расходом или доходом на курсовую разницу.
 type NewTransfer struct {
+	RequestHash string
 	CreateTransfer
 	FromRUB Money
 	ToRUB   Money

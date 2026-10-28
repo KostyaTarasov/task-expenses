@@ -1,8 +1,13 @@
 package httpapi
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -53,6 +58,20 @@ func (a *API) scope(r *http.Request) *int64 {
 func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	if a.auth == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	target, targetErr := a.auth.LoginUser(r.Context(), r.URL.Query().Get("token"))
+	current, _, currentErr := a.auth.Session(r.Context(), sessionToken(r))
+	if targetErr == nil && currentErr == nil && target.UserID != current.UserID {
+		a.prepareLogin(w, r, current)
+		return
+	}
+	if targetErr != nil && !errors.Is(targetErr, domain.ErrUnauthorized) {
+		a.error(w, targetErr)
+		return
+	}
+	if currentErr != nil && !errors.Is(currentErr, domain.ErrUnauthorized) {
+		a.error(w, currentErr)
 		return
 	}
 	session, _, err := a.auth.Login(r.Context(), r.URL.Query().Get("token"))
@@ -110,4 +129,63 @@ func receiptNext(next string) string {
 		return next
 	}
 	return "/"
+}
+
+const pendingLoginCookie = "budget_pending_login"
+
+var loginConfirmationPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Смена аккаунта</title><body><h1>Сменить аккаунт?</h1><p>Сейчас вы вошли как Telegram ID {{.Current}}. Ссылка ведёт в аккаунт Telegram ID {{.Target}}.</p><p>Продолжайте, только если это ваш аккаунт.</p><form method="post" action="/api/auth/login/confirm"><input type="hidden" name="nonce" value="{{.Nonce}}"><input type="hidden" name="next" value="{{.Next}}"><button type="submit">Войти в другой аккаунт</button></form><p><a href="/">Остаться в текущем аккаунте</a></p></body></html>`))
+
+func (a *API) prepareLogin(w http.ResponseWriter, r *http.Request, current domain.Viewer) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		a.error(w, err)
+		return
+	}
+	nonce := base64.RawURLEncoding.EncodeToString(raw[:])
+	ticket, target, err := a.auth.PrepareLogin(r.Context(), r.URL.Query().Get("token"))
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: pendingLoginCookie, Value: ticket + "." + nonce, Path: "/api/auth/login", MaxAge: 300, HttpOnly: true, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https", SameSite: http.SameSiteStrictMode})
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	if err := loginConfirmationPage.Execute(w, struct {
+		Current, Target int64
+		Nonce, Next     string
+	}{current.UserID, target.UserID, nonce, receiptNext(r.URL.Query().Get("next"))}); err != nil {
+		a.logger.Error("не удалось показать подтверждение входа", "error", err)
+	}
+}
+
+func (a *API) confirmLogin(w http.ResponseWriter, r *http.Request) {
+	if a.auth == nil {
+		a.error(w, domain.ErrUnauthorized)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2048)
+	if err := r.ParseForm(); err != nil {
+		a.error(w, fmt.Errorf("%w: неверное подтверждение входа", domain.ErrValidation))
+		return
+	}
+	cookie, err := r.Cookie(pendingLoginCookie)
+	if err != nil {
+		a.error(w, domain.ErrUnauthorized)
+		return
+	}
+	ticket, nonce, ok := strings.Cut(cookie.Value, ".")
+	if !ok || nonce == "" || subtle.ConstantTimeCompare([]byte(nonce), []byte(r.PostForm.Get("nonce"))) != 1 {
+		a.error(w, domain.ErrForbidden)
+		return
+	}
+	session, _, err := a.auth.ConfirmLogin(r.Context(), ticket)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	a.setSessionCookie(w, r, session)
+	http.SetCookie(w, &http.Cookie{Name: pendingLoginCookie, Path: "/api/auth/login", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.Redirect(w, r, receiptNext(r.PostForm.Get("next")), http.StatusSeeOther)
 }

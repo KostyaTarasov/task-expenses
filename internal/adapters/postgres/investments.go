@@ -20,7 +20,7 @@ func scanHolding(row pgx.Row) (domain.Holding, error) {
 }
 
 func (p *Store) CreateHolding(ctx context.Context, in domain.CreateHolding) (domain.Holding, error) {
-	return scanHolding(p.pool.QueryRow(ctx, `INSERT INTO holdings (user_id,asset_type,ticker,quantity,cost,cost_currency,bought_at,comment,pre_start,account_id)
+	return scanHolding(p.db(ctx).QueryRow(ctx, `INSERT INTO holdings (user_id,asset_type,ticker,quantity,cost,cost_currency,bought_at,comment,pre_start,account_id)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING `+holdingColumns,
 		in.UserID, in.AssetType, in.Ticker, in.Quantity, in.Cost, in.CostCurrency, in.BoughtAt, in.Comment, in.PreStart, accountRef(in.AccountID)))
 }
@@ -31,7 +31,7 @@ func (p *Store) ListHoldings(ctx context.Context, userID *int64) ([]domain.Holdi
 		query += ` WHERE user_id=$1`
 		args = append(args, *userID)
 	}
-	rows, err := p.pool.Query(ctx, query+` ORDER BY user_id, asset_type, ticker, bought_at, id`, args...)
+	rows, err := p.db(ctx).Query(ctx, query+` ORDER BY user_id, asset_type, ticker, bought_at, id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (p *Store) UpdateHolding(ctx context.Context, id int64, userID *int64, in d
 		args = append(args, *userID)
 		where += fmt.Sprintf(" AND user_id=$%d", len(args))
 	}
-	h, err := scanHolding(p.pool.QueryRow(ctx, `UPDATE holdings SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING `+holdingColumns, args...))
+	h, err := scanHolding(p.db(ctx).QueryRow(ctx, `UPDATE holdings SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING `+holdingColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Holding{}, domain.ErrHoldingNotFound
 	}
@@ -91,7 +91,7 @@ func (p *Store) DeleteHolding(ctx context.Context, id int64, userID *int64) (dom
 		query += ` AND user_id=$2`
 		args = append(args, *userID)
 	}
-	h, err := scanHolding(p.pool.QueryRow(ctx, query+` RETURNING `+holdingColumns, args...))
+	h, err := scanHolding(p.db(ctx).QueryRow(ctx, query+` RETURNING `+holdingColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Holding{}, domain.ErrHoldingNotFound
 	}
@@ -101,7 +101,7 @@ func (p *Store) DeleteHolding(ctx context.Context, id int64, userID *int64) (dom
 // StaleAssets возвращает активы из портфелей всех пользователей, у которых нет рублёвой цены
 // или она старше staleBefore. Рублёвая цена есть и у крипты, и у акций.
 func (p *Store) StaleAssets(ctx context.Context, staleBefore time.Time) ([]domain.Asset, error) {
-	rows, err := p.pool.Query(ctx, `SELECT DISTINCT h.asset_type, h.ticker FROM holdings h
+	rows, err := p.db(ctx).Query(ctx, `SELECT DISTINCT h.asset_type, h.ticker FROM holdings h
 		LEFT JOIN asset_prices ap ON ap.asset_type=h.asset_type AND ap.ticker=h.ticker AND ap.currency='RUB'
 		WHERE ap.updated_at IS NULL OR ap.updated_at < $1`, staleBefore)
 	if err != nil {
@@ -125,7 +125,7 @@ func (p *Store) ListPrices(ctx context.Context, assets []domain.Asset) ([]domain
 		types = append(types, string(asset.Type))
 		tickers = append(tickers, asset.Ticker)
 	}
-	rows, err := p.pool.Query(ctx, `SELECT ap.asset_type, ap.ticker, ap.currency, ap.price, ap.updated_at
+	rows, err := p.db(ctx).Query(ctx, `SELECT ap.asset_type, ap.ticker, ap.currency, ap.price, ap.updated_at
 		FROM asset_prices ap JOIN unnest($1::text[], $2::text[]) AS a(asset_type, ticker)
 		ON ap.asset_type=a.asset_type AND ap.ticker=a.ticker`, types, tickers)
 	if err != nil {
@@ -153,7 +153,7 @@ func (p *Store) UpsertPrices(ctx context.Context, prices []domain.AssetPrice) er
 		values = append(values, int64(price.Price))
 		updated = append(updated, price.UpdatedAt)
 	}
-	_, err := p.pool.Exec(ctx, `INSERT INTO asset_prices (asset_type, ticker, currency, price, updated_at)
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO asset_prices (asset_type, ticker, currency, price, updated_at)
 		SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::bigint[], $5::timestamptz[])
 		ON CONFLICT (asset_type, ticker, currency) DO UPDATE SET price=EXCLUDED.price, updated_at=EXCLUDED.updated_at`,
 		types, tickers, currencies, values, updated)
@@ -169,7 +169,7 @@ func scanDeposit(row pgx.Row) (domain.Deposit, error) {
 }
 
 func (p *Store) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return scanDeposit(p.pool.QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment,pre_start,currency,account_id)
+	return scanDeposit(p.db(ctx).QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment,pre_start,currency,account_id)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE(NULLIF($11,''),'RUB'),$12) RETURNING `+depositColumns,
 		in.UserID, in.Bank, in.Principal, in.RateBP, in.OpenedAt, in.TermMonths, in.Payout, in.Capitalization, in.Comment, in.PreStart, in.Currency, accountRef(in.AccountID)))
 }
@@ -180,7 +180,7 @@ func (p *Store) ListDeposits(ctx context.Context, userID *int64) ([]domain.Depos
 		query += ` WHERE user_id=$1`
 		args = append(args, *userID)
 	}
-	rows, err := p.pool.Query(ctx, query+` ORDER BY user_id, opened_at, id`, args...)
+	rows, err := p.db(ctx).Query(ctx, query+` ORDER BY user_id, opened_at, id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (p *Store) attachDepositEvents(ctx context.Context, deposits []domain.Depos
 		ids = append(ids, deposits[i].ID)
 		index[deposits[i].ID] = i
 	}
-	rows, err := p.pool.Query(ctx, `SELECT `+depositEventColumns+` FROM deposit_events WHERE deposit_id = ANY($1) ORDER BY happened_at, id`, ids)
+	rows, err := p.db(ctx).Query(ctx, `SELECT `+depositEventColumns+` FROM deposit_events WHERE deposit_id = ANY($1) ORDER BY happened_at, id`, ids)
 	if err != nil {
 		return err
 	}
@@ -248,7 +248,7 @@ func (p *Store) depositWithEvents(ctx context.Context, d domain.Deposit, err err
 
 // AddDepositEvent записывает операцию по вкладу пользователя.
 func (p *Store) AddDepositEvent(ctx context.Context, in domain.CreateDepositEvent) (domain.DepositEvent, error) {
-	e, err := scanDepositEvent(p.pool.QueryRow(ctx, `INSERT INTO deposit_events (deposit_id, kind, amount, rate_bp, happened_at)
+	e, err := scanDepositEvent(p.db(ctx).QueryRow(ctx, `INSERT INTO deposit_events (deposit_id, kind, amount, rate_bp, happened_at)
 		SELECT id, $3, $4, $5, $6 FROM deposits WHERE id=$1 AND user_id=$2 RETURNING `+depositEventColumns,
 		in.DepositID, in.UserID, in.Kind, in.Amount, in.RateBP, in.HappenedAt))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -263,7 +263,7 @@ func (p *Store) DeleteDepositEvent(ctx context.Context, id int64, userID *int64)
 		query += ` AND d.user_id=$2`
 		args = append(args, *userID)
 	}
-	e, err := scanDepositEvent(p.pool.QueryRow(ctx, query+` RETURNING e.id, e.deposit_id, e.kind, e.amount, e.rate_bp, e.happened_at, e.created_at`, args...))
+	e, err := scanDepositEvent(p.db(ctx).QueryRow(ctx, query+` RETURNING e.id, e.deposit_id, e.kind, e.amount, e.rate_bp, e.happened_at, e.created_at`, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DepositEvent{}, domain.ErrDepositNotFound
 	}
@@ -316,7 +316,7 @@ func (p *Store) UpdateDeposit(ctx context.Context, id int64, userID *int64, in d
 		args = append(args, *userID)
 		where += fmt.Sprintf(" AND user_id=$%d", len(args))
 	}
-	d, err := scanDeposit(p.pool.QueryRow(ctx, `UPDATE deposits SET `+strings.Join(sets, ", ")+` WHERE `+where+` AND closed_at IS NULL RETURNING `+depositColumns, args...))
+	d, err := scanDeposit(p.db(ctx).QueryRow(ctx, `UPDATE deposits SET `+strings.Join(sets, ", ")+` WHERE `+where+` AND closed_at IS NULL RETURNING `+depositColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Deposit{}, domain.ErrDepositNotFound
 	}
@@ -329,7 +329,7 @@ func (p *Store) DeleteDeposit(ctx context.Context, id int64, userID *int64) (dom
 		query += ` AND user_id=$2`
 		args = append(args, *userID)
 	}
-	d, err := scanDeposit(p.pool.QueryRow(ctx, query+` RETURNING `+depositColumns, args...))
+	d, err := scanDeposit(p.db(ctx).QueryRow(ctx, query+` RETURNING `+depositColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Deposit{}, domain.ErrDepositNotFound
 	}
@@ -342,7 +342,7 @@ func (p *Store) CloseDeposit(ctx context.Context, id int64, userID *int64, close
 		args = append(args, *userID)
 		query += fmt.Sprintf(` AND user_id=$%d`, len(args))
 	}
-	d, err := scanDeposit(p.pool.QueryRow(ctx, query+` RETURNING `+depositColumns, args...))
+	d, err := scanDeposit(p.db(ctx).QueryRow(ctx, query+` RETURNING `+depositColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Deposit{}, domain.ErrDepositNotFound
 	}
@@ -355,7 +355,7 @@ func (p *Store) ListOpenings(ctx context.Context, userID *int64) ([]domain.Openi
 		query += ` WHERE telegram_id=$1`
 		args = append(args, *userID)
 	}
-	rows, err := p.pool.Query(ctx, query+` ORDER BY telegram_id`, args...)
+	rows, err := p.db(ctx).Query(ctx, query+` ORDER BY telegram_id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -373,11 +373,53 @@ func (p *Store) ListOpenings(ctx context.Context, userID *int64) ([]domain.Openi
 
 func (p *Store) SetOpening(ctx context.Context, in domain.Opening) (domain.Opening, error) {
 	var o domain.Opening
-	err := p.pool.QueryRow(ctx, `UPDATE users SET opening_cash=$2, started_at=$3 WHERE telegram_id=$1
+	err := p.db(ctx).QueryRow(ctx, `UPDATE users SET opening_cash=$2, started_at=$3 WHERE telegram_id=$1
 		RETURNING telegram_id, opening_cash, started_at`, in.UserID, in.Cash, in.StartedAt).Scan(&o.UserID, &o.Cash, &o.StartedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Opening{}, fmt.Errorf("%w: пользователь не найден", domain.ErrValidation)
 	}
 	o.Set = err == nil
 	return o, err
+}
+
+func (p *Store) MoveHoldings(ctx context.Context, ids []int64, userID, accountID int64) error {
+	tx, err := p.db(ctx).Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `SELECT id FROM holdings WHERE id=ANY($1) AND user_id=$2 ORDER BY id FOR UPDATE`, ids, userID)
+	if err != nil {
+		return err
+	}
+	count := 0
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		count++
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if count != len(ids) {
+		return domain.ErrHoldingNotFound
+	}
+	if accountID != 0 {
+		var id int64
+		err := tx.QueryRow(ctx, `SELECT id FROM accounts WHERE id=$1 AND user_id=$2 AND NOT archived FOR SHARE`, accountID, userID).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrAccountNotFound
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE holdings SET account_id=$3,updated_at=clock_timestamp() WHERE id=ANY($1) AND user_id=$2`, ids, userID, accountRef(&accountID)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

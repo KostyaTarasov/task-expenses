@@ -23,6 +23,7 @@ type Config struct {
 	LLMVisionModel      string
 	LLMTimeout          time.Duration
 	LLMConcurrency      int
+	LLMMaxOutputTokens  int
 	NarrowTopics        bool
 	Temperature         float64
 	DatabaseURL         string
@@ -46,6 +47,10 @@ func Load() (Config, error) {
 	concurrency, err := strconv.Atoi(value("LLM_CONCURRENCY", "6"))
 	if err != nil || concurrency < 1 || concurrency > maxLLMConcurrency {
 		return Config{}, fmt.Errorf("LLM_CONCURRENCY должен быть целым числом от 1 до %d", maxLLMConcurrency)
+	}
+	outputTokens, err := strconv.Atoi(value("LLM_MAX_OUTPUT_TOKENS", "8192"))
+	if err != nil || outputTokens < 512 || outputTokens > 32768 {
+		return Config{}, fmt.Errorf("LLM_MAX_OUTPUT_TOKENS должен быть от 512 до 32768")
 	}
 	narrowTopics, err := strconv.ParseBool(value("LLM_NARROW_TOPICS", "false"))
 	if err != nil {
@@ -88,14 +93,12 @@ func Load() (Config, error) {
 		LLMFallbackBaseURL: strings.TrimRight(os.Getenv("LLM_FALLBACK_BASE_URL"), "/"), LLMFallbackAPIKey: os.Getenv("LLM_FALLBACK_API_KEY"),
 		LLMFallbackModels: os.Getenv("LLM_FALLBACK_MODELS"),
 		LLMSpeechModel:    strings.TrimSpace(os.Getenv("LLM_SPEECH_MODEL")), LLMVisionModel: strings.TrimSpace(os.Getenv("LLM_VISION_MODEL")),
-		LLMTimeout: timeout, LLMConcurrency: concurrency, NarrowTopics: narrowTopics, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
+		LLMMaxOutputTokens: outputTokens, LLMTimeout: timeout, LLMConcurrency: concurrency, NarrowTopics: narrowTopics, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
 		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, PriceTTL: priceTTL,
 	}, nil
 }
 
-// maxLLMConcurrency — потолок LLM_CONCURRENCY: бот держит 64 обработчика Telegram, и большая часть из них должна
-// оставаться свободной для кнопок и меню, пока остальные ждут ИИ.
 const maxLLMConcurrency = 16
 
 // minAdminToken — как httpapi.MinAdminToken: короче токен можно подобрать.

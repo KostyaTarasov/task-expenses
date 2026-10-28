@@ -127,3 +127,28 @@ func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
 		t.Fatalf("markups = %q, texts = %q; want a single message with the button", markups, texts)
 	}
 }
+
+func TestInviteLocksReleasedWithoutBreakingWaiters(t *testing.T) {
+	h := &Handler{}
+	release := h.inviteLock(7)
+	started := make(chan struct{})
+	done := make(chan struct{})
+	go func() { close(started); unlock := h.inviteLock(7); unlock(); close(done) }()
+	<-started
+	select {
+	case <-done:
+		t.Fatal("waiter bypassed active lock")
+	default:
+	}
+	release()
+	<-done
+	for i := int64(0); i < 1000; i++ {
+		unlock := h.inviteLock(i)
+		unlock()
+	}
+	h.invitesMu.Lock()
+	defer h.invitesMu.Unlock()
+	if len(h.inviteLocks) != 0 {
+		t.Fatalf("retained locks: %d", len(h.inviteLocks))
+	}
+}

@@ -105,7 +105,7 @@ func (p *Store) CreateDebtIncreaseRequest(ctx context.Context, request domain.De
 }
 
 func (p *Store) ListDebtSettlements(ctx context.Context, userID int64) ([]domain.DebtSettlementRequest, error) {
-	rows, err := p.pool.Query(ctx, `SELECT id,creator_id,counterparty_id,creator_name,counterparty_name,kind,net_rub,additional_amount,
+	rows, err := p.db(ctx).Query(ctx, `SELECT id,creator_id,counterparty_id,creator_name,counterparty_name,kind,net_rub,additional_amount,
 		additional_direction,currency,residual_amount,residual_currency,residual_direction,COALESCE(target_debt_id,0),debt_amount_snapshot,status,rate_date,created_at
 		FROM debt_settlement_requests WHERE status='pending' AND (creator_id=$1 OR counterparty_id=$1)
 		ORDER BY created_at,id`, userID)
@@ -135,7 +135,7 @@ func (p *Store) ListDebtSettlements(ctx context.Context, userID int64) ([]domain
 			requests[i].DebtCount = 1
 			continue
 		}
-		if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM debt_settlement_items WHERE settlement_id=$1`, requests[i].ID).Scan(&requests[i].DebtCount); err != nil {
+		if err := p.db(ctx).QueryRow(ctx, `SELECT count(*) FROM debt_settlement_items WHERE settlement_id=$1`, requests[i].ID).Scan(&requests[i].DebtCount); err != nil {
 			return nil, err
 		}
 	}
@@ -222,7 +222,7 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 			if commitErr := tx.Commit(ctx); commitErr != nil {
 				mapped := settlementError(commitErr)
 				if errors.Is(mapped, domain.ErrSettlementStale) {
-					if _, updateErr := p.pool.Exec(ctx, `UPDATE debt_settlement_requests SET status='stale',updated_at=now()
+					if _, updateErr := p.db(ctx).Exec(ctx, `UPDATE debt_settlement_requests SET status='stale',updated_at=now()
 						WHERE id=$1 AND counterparty_id=$2 AND status='pending'`, id, userID); updateErr != nil {
 						return domain.DebtSettlementRequest{}, updateErr
 					}
@@ -279,7 +279,7 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 	}
 	if err := tx.Commit(ctx); err != nil {
 		if errors.Is(settlementError(err), domain.ErrSettlementStale) {
-			if _, updateErr := p.pool.Exec(ctx, `UPDATE debt_settlement_requests SET status='stale',updated_at=now()
+			if _, updateErr := p.db(ctx).Exec(ctx, `UPDATE debt_settlement_requests SET status='stale',updated_at=now()
 				WHERE id=$1 AND counterparty_id=$2 AND status='pending'`, id, userID); updateErr != nil {
 				return domain.DebtSettlementRequest{}, updateErr
 			}

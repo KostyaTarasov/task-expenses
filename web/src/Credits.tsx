@@ -1,3 +1,4 @@
+import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { formatMoney } from './Entries'
@@ -23,13 +24,16 @@ export function Credits({ users }: Props) {
     [users],
   )
 
+  const beginRequest = useRequestGuard(userID)
   const load = () => {
+    const current = beginRequest()
+    if (!current()) return
     setLoading(true)
     setError('')
     api.credits(userID)
-      .then(response => setItems(response.items))
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoading(false))
+      .then(response => { if (current()) setItems(response.items) })
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(load, [userID])

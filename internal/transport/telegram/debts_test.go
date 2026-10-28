@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -1242,5 +1243,19 @@ func TestIncreaseRequestHasItsOwnButtons(t *testing.T) {
 	increase.Kind = "net"
 	if rows := debtsKeyboard(domain.DebtList{SettlementRequests: []domain.DebtSettlementRequest{increase}}, 2); rows[0][0].Text != buttonSettlementAccept {
 		t.Fatalf("net rows = %+v", rows)
+	}
+}
+
+func TestRecentPartnerProfilesMatchUniqueButtons(t *testing.T) {
+	invite := newPendingInvite(1, "Долг", "Выберите", []domain.DebtPartner{{UserID: 7, Name: "Самвел"}, {UserID: 8, Name: "Самвел"}, {UserID: 9, Name: "<Иван>"}})
+	text := recentPartnerChoicesText(invite)
+	for i, partner := range invite.partners {
+		want := fmt.Sprintf("href=\"tg://user?id=%d\">%s</a>", partner.UserID, html.EscapeString(invite.labels[i]))
+		if !strings.Contains(text, want) {
+			t.Fatalf("profile mismatches button: %s", text)
+		}
+	}
+	if strings.Contains(text, "<Иван>") {
+		t.Fatal("unescaped contact label")
 	}
 }

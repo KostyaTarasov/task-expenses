@@ -159,7 +159,7 @@ func (a *Agent) executeOnce(ctx context.Context, userID int64, call llm.ToolCall
 		}
 	}
 	before := a.depositEventSnapshot(ctx, userID, call)
-	result := a.runTool(ctx, userID, call)
+	result := a.persistentEffect(ctx, userID, key, func(effectCtx context.Context) string { return a.runTool(effectCtx, userID, call) })
 	if state != nil {
 		state.observeDepositEffect(before, result)
 		state.observe(call, result)

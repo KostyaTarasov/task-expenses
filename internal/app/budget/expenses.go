@@ -111,11 +111,30 @@ func WithNote(comment, note string) string {
 	return comment + " (" + note + ")"
 }
 
-func originalAmount(rubles domain.Money, comment string) domain.Money {
-	if _, amount, currency := SplitRateNote(comment); currency != "" {
-		return amount
+func (s *Service) operationSource(ctx context.Context, amount domain.Money, currency string, date time.Time) (*domain.OperationSource, error) {
+	currency = strings.ToUpper(strings.TrimSpace(currency))
+	if currency == "" {
+		currency = "RUB"
 	}
-	return rubles
+	rate := domain.Price(100000000)
+	if currency != "RUB" {
+		if s.rates == nil {
+			return nil, fmt.Errorf("%w: курс валюты недоступен", domain.ErrValidation)
+		}
+		var err error
+		rate, err = s.rates.Rate(ctx, currency, date)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &domain.OperationSource{Amount: amount, Currency: currency, Rate: rate, Date: domain.Date{Time: date}}, nil
+}
+
+func originalAmount(source *domain.OperationSource) domain.Money {
+	if source != nil {
+		return source.Amount
+	}
+	return 0
 }
 
 func (s *Service) UpsertUser(ctx context.Context, id int64, name string) error {
@@ -147,6 +166,10 @@ func (s *Service) Create(ctx context.Context, in domain.CreateExpense) (domain.E
 		return domain.Expense{}, err
 	}
 	if in.AccountID, in.AccountAmount, err = s.placeOperation(ctx, in.UserID, in.AccountID, in.Amount, in.Currency, amount, in.SpentAt); err != nil {
+		return domain.Expense{}, err
+	}
+	in.Source, err = s.operationSource(ctx, in.Amount, in.Currency, in.SpentAt)
+	if err != nil {
 		return domain.Expense{}, err
 	}
 	in.Amount, in.Comment = amount, WithNote(in.Comment, note)
@@ -218,7 +241,7 @@ func (s *Service) Update(ctx context.Context, id int64, userID *int64, in domain
 		return domain.Expense{}, errTransferLinked
 	}
 	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
-		amount := originalAmount(current.Amount, current.Comment)
+		amount := originalAmount(current.Source)
 		if !amount.Valid() {
 			return domain.Expense{}, fmt.Errorf("%w: укажите исходную сумму для исправления валюты", domain.ErrValidation)
 		}
@@ -238,14 +261,18 @@ func (s *Service) Update(ctx context.Context, id int64, userID *int64, in domain
 		if err != nil {
 			return domain.Expense{}, err
 		}
+		in.Source, err = s.operationSource(ctx, *in.Amount, in.Currency, date)
+		if err != nil {
+			return domain.Expense{}, err
+		}
 		in.Amount, in.Comment, rubles = &amount, comment, amount
 	}
 	if in.Amount != nil || in.AccountID != nil {
-		comment := current.Comment
-		if in.Comment != nil {
-			comment = *in.Comment
+		source := current.Source
+		if in.Source != nil {
+			source = in.Source
 		}
-		if in.AccountID, in.AccountAmount, err = s.movedOperation(ctx, current.UserID, current.AccountID, in.AccountID, original, in.Currency, rubles, comment, date); err != nil {
+		if in.AccountID, in.AccountAmount, err = s.movedOperation(ctx, current.UserID, current.AccountID, in.AccountID, original, in.Currency, rubles, source, date); err != nil {
 			return domain.Expense{}, err
 		}
 	}
@@ -288,6 +315,10 @@ func (s *Service) CreateIncome(ctx context.Context, in domain.CreateIncome) (dom
 		return domain.Income{}, err
 	}
 	if in.AccountID, in.AccountAmount, err = s.placeOperation(ctx, in.UserID, in.AccountID, in.Amount, in.Currency, amount, in.ReceivedAt); err != nil {
+		return domain.Income{}, err
+	}
+	in.Source, err = s.operationSource(ctx, in.Amount, in.Currency, in.ReceivedAt)
+	if err != nil {
 		return domain.Income{}, err
 	}
 	in.Amount, in.Comment = amount, WithNote(in.Comment, note)
@@ -359,7 +390,7 @@ func (s *Service) UpdateIncome(ctx context.Context, id int64, userID *int64, in 
 		return domain.Income{}, errTransferLinked
 	}
 	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
-		amount := originalAmount(current.Amount, current.Comment)
+		amount := originalAmount(current.Source)
 		if !amount.Valid() {
 			return domain.Income{}, fmt.Errorf("%w: укажите исходную сумму для исправления валюты", domain.ErrValidation)
 		}
@@ -379,14 +410,18 @@ func (s *Service) UpdateIncome(ctx context.Context, id int64, userID *int64, in 
 		if err != nil {
 			return domain.Income{}, err
 		}
+		in.Source, err = s.operationSource(ctx, *in.Amount, in.Currency, date)
+		if err != nil {
+			return domain.Income{}, err
+		}
 		in.Amount, in.Comment, rubles = &amount, comment, amount
 	}
 	if in.Amount != nil || in.AccountID != nil {
-		comment := current.Comment
-		if in.Comment != nil {
-			comment = *in.Comment
+		source := current.Source
+		if in.Source != nil {
+			source = in.Source
 		}
-		if in.AccountID, in.AccountAmount, err = s.movedOperation(ctx, current.UserID, current.AccountID, in.AccountID, original, in.Currency, rubles, comment, date); err != nil {
+		if in.AccountID, in.AccountAmount, err = s.movedOperation(ctx, current.UserID, current.AccountID, in.AccountID, original, in.Currency, rubles, source, date); err != nil {
 			return domain.Income{}, err
 		}
 	}

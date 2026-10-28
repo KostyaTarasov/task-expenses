@@ -131,12 +131,13 @@ type pause struct {
 }
 
 type OpenAI struct {
-	endpoints   []endpoint
-	timeout     time.Duration
-	temperature float64
-	client      *http.Client
-	logger      *slog.Logger
-	now         func() time.Time
+	maxOutputTokens int
+	endpoints       []endpoint
+	timeout         time.Duration
+	temperature     float64
+	client          *http.Client
+	logger          *slog.Logger
+	now             func() time.Time
 
 	mu     sync.Mutex
 	pauses map[string]pause
@@ -299,6 +300,7 @@ func (o *OpenAI) limited(e endpoint, body []byte, retry time.Duration) error {
 }
 
 type request struct {
+	MaxTokens   int       `json:"max_tokens"`
 	Model       string    `json:"model"`
 	Messages    []Message `json:"messages"`
 	Tools       []Tool    `json:"tools,omitempty"`
@@ -306,7 +308,8 @@ type request struct {
 }
 type response struct {
 	Choices []struct {
-		Message Message `json:"message"`
+		Message      Message `json:"message"`
+		FinishReason string  `json:"finish_reason"`
 	} `json:"choices"`
 	Error *struct {
 		Message string `json:"message"`
@@ -321,7 +324,7 @@ type response struct {
 }
 
 func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools []Tool) (Message, error) {
-	body, err := json.Marshal(request{Model: e.model, Messages: messages, Tools: tools, Temperature: o.temperature})
+	body, err := json.Marshal(request{Model: e.model, Messages: messages, Tools: tools, Temperature: o.temperature, MaxTokens: o.outputLimit()})
 	if err != nil {
 		return Message{}, err
 	}
@@ -360,6 +363,9 @@ func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools
 		usage.PromptTokens.Add(int64(out.Usage.PromptTokens))
 		usage.CachedTokens.Add(int64(out.Usage.PromptTokensDetails.CachedTokens))
 		usage.CompletionTokens.Add(int64(out.Usage.CompletionTokens))
+	}
+	if out.Choices[0].FinishReason == "length" {
+		return Message{}, fmt.Errorf("ответ модели превысил лимит длины; незавершённые команды не выполнены")
 	}
 	return out.Choices[0].Message, nil
 }
@@ -551,3 +557,21 @@ func (o *OpenAI) attempt(ctx context.Context, e endpoint, req *http.Request, siz
 	o.logger.Info("попытка LLM", "provider", host, "model", e.model, "status", status, "ms", time.Since(started).Milliseconds(), "request_bytes", size, "timeout", timedOut)
 	return res, err
 }
+
+func (o *OpenAI) WithOutputLimit(tokens int) *OpenAI {
+	o.maxOutputTokens = tokens
+	return o
+}
+
+func (o *OpenAI) outputLimit() int {
+	if o.maxOutputTokens > 0 {
+		return o.maxOutputTokens
+	}
+	return 8192
+}
+
+func ContextUsage(ctx context.Context) *Usage {
+	usage, _ := ctx.Value(usageKey{}).(*Usage)
+	return usage
+}
+func (o *OpenAI) OutputLimit() int { return o.outputLimit() }

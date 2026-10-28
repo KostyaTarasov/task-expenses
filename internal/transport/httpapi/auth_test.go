@@ -284,3 +284,65 @@ func TestExportDownloadsOnlyOwnMonth(t *testing.T) {
 		}
 	}
 }
+
+func TestDifferentAccountLinkRequiresBrowserConfirmation(t *testing.T) {
+	service := auth.New(&memoryTokens{}, nil)
+	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "")
+	current := loginAs(t, handler, service, 7)
+	token, err := service.IssueLogin(context.Background(), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/auth/login?token="+url.QueryEscape(token), nil)
+	request.AddCookie(current)
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, request)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Сменить аккаунт?") {
+		t.Fatalf("confirmation missing: %d %s", page.Code, page.Body.String())
+	}
+	var pending *http.Cookie
+	for _, cookie := range page.Result().Cookies() {
+		if cookie.Name == sessionCookie {
+			t.Fatal("session silently replaced")
+		}
+		if cookie.Name == pendingLoginCookie {
+			pending = cookie
+		}
+	}
+	if pending == nil || !pending.HttpOnly || pending.SameSite != http.SameSiteStrictMode {
+		t.Fatal("unsafe confirmation cookie")
+	}
+	_, nonce, _ := strings.Cut(pending.Value, ".")
+	confirm := func(nonce string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/auth/login/confirm", strings.NewReader(url.Values{"nonce": {nonce}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(pending)
+		r.AddCookie(current)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := confirm("wrong"); w.Code != http.StatusForbidden {
+		t.Fatalf("CSRF accepted: %d", w.Code)
+	}
+	w := confirm(nonce)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("confirmation failed: %d %s", w.Code, w.Body.String())
+	}
+	var next *http.Cookie
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == sessionCookie {
+			next = cookie
+		}
+	}
+	if next == nil {
+		t.Fatal("no confirmed session")
+	}
+	viewer, _, err := service.Session(context.Background(), next.Value)
+	if err != nil || viewer.UserID != 8 {
+		t.Fatalf("wrong account: %+v %v", viewer, err)
+	}
+	if w := confirm(nonce); w.Code != http.StatusUnauthorized {
+		t.Fatalf("confirmation replayed: %d", w.Code)
+	}
+}

@@ -36,6 +36,7 @@ type history struct {
 }
 
 type Agent struct {
+	effects      EffectStore
 	client       llm.Client
 	expenses     *budget.Service
 	investments  *invest.Service
@@ -127,6 +128,11 @@ func (a *Agent) Handle(ctx context.Context, userID int64, text string) (string, 
 func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string) (string, []int64, error) {
 	release, epoch := a.userLock(userID)
 	defer release()
+	if reply, err := a.previousUpdate(ctx, userID); err != nil {
+		return "", nil, err
+	} else if reply != "" {
+		return reply, nil, nil
+	}
 	started := time.Now()
 	var llmTime, toolsTime time.Duration
 	var topicNames string
@@ -137,6 +143,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			"cached_tokens", usage.CachedTokens.Load(), "completion_tokens", usage.CompletionTokens.Load(),
 			"llm_attempts", usage.Attempts.Load(), "llm_failed_attempts", usage.FailedAttempts.Load(), "llm_429", usage.RateLimits.Load(), "llm_timeouts", usage.Timeouts.Load(), "llm_request_bytes", usage.RequestBytes.Load(), "llm_invalid_responses", usage.InvalidResponses.Load())
 	}()
+	ctx = context.WithValue(ctx, effectTurnKey{}, &effectTurn{})
 	ctx = withUserText(ctx, text)
 	ctx = withRepayMismatches(ctx)
 	now := a.now().In(a.location)
@@ -157,8 +164,8 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if direction, ok := debtDirectionStated(text, old.messages); ok {
 		ctx = withDebtDirection(ctx, direction)
 	}
-	topic, narrow := a.topicsFor(text, old.messages), a.topicsFor(text, recentTurns(old.messages))
-	if a.narrowTopics {
+	topic, narrow := a.topicsFor(text, routingHistory(text, old.messages)), a.topicsFor(text, recentTurns(old.messages))
+	if a.narrowTopics && len(routingHistory(text, old.messages)) > 0 && !pendingTopicQuestion(old.messages) {
 		topic = narrow
 	}
 	topic = photoTopics(ctx, topic)
@@ -195,14 +202,19 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	messages = append(messages, llm.Message{Role: "user", Content: text})
 	var steps, done []string
 	var createdDebts []int64
-	succeeded, failed, nudged := 0, 0, false
+	failed, nudged := 0, false
 	toolCalls := 0
 	for iteration := 0; iteration < maxIterations; iteration++ {
 		chatStarted := time.Now()
-		modelInput, err := modelMessages(messages)
+		tools := photoTools(ctx, a.tools(topic))
+		reserve := modelOutputReserveChars
+		if client, ok := a.client.(interface{ OutputLimit() int }); ok {
+			reserve = client.OutputLimit() * 2
+		}
+		modelInput, err := modelMessagesWithReserve(messages, tools, reserve)
 		var response llm.Message
 		if err == nil {
-			response, err = a.client.Chat(ctx, modelInput, photoTools(ctx, a.tools(topic)))
+			response, err = a.client.Chat(ctx, modelInput, tools)
 		}
 		llmTime += time.Since(chatStarted)
 		if err != nil {
@@ -220,7 +232,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 				}
 			}
 		}
-		if len(response.ToolCalls) == 0 && len(done) == 0 && succeeded == 0 && security.confirmationQuestion() == "" && claimsWrite(response.Content) {
+		if len(response.ToolCalls) == 0 && len(done) == 0 && security.confirmationQuestion() == "" && claimsWrite(response.Content) {
 			if nudged {
 				a.logger.Warn("модель снова сообщила о сохранении без вызова инструментов", "user_id", userID)
 				a.save(userID, forHistory(messages), now)
@@ -272,7 +284,6 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			done = append(done, strings.TrimSuffix(write, " за "+now.Format("2006-01-02")))
 		}
 		names, failures := toolTrace(response.ToolCalls, results)
-		succeeded += len(names) - len(failures)
 		failed += len(failures)
 		steps = append(steps, strings.Join(names, ","))
 		a.logger.Info("шаг агента", "user_id", userID, "step", iteration+1, "tools", names)

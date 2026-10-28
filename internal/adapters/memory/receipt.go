@@ -109,7 +109,7 @@ func (r *Repository) CommitReceipt(_ context.Context, id string, userID, revisio
 	result := domain.ReceiptResult{Debts: []domain.Debt{}}
 	if in := writes.Expense; in != nil {
 		r.nextID++
-		e := domain.Expense{ID: r.nextID, UserID: userID, Amount: in.Amount, Category: in.Category, SpentAt: domain.Date{Time: in.SpentAt}, Comment: in.Comment, CreatedAt: now, UpdatedAt: now}
+		e := domain.Expense{Source: in.Source, ID: r.nextID, UserID: userID, Amount: in.Amount, Category: in.Category, SpentAt: domain.Date{Time: in.SpentAt}, Comment: in.Comment, CreatedAt: now, UpdatedAt: now}
 		e.AccountID, e.AccountAmount = placement(in.AccountID, in.AccountAmount)
 		r.expenses[e.ID] = e
 		result.Expense = &e

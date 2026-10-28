@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"html"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +83,7 @@ func (h *Handler) rememberInvite(userID int64, invite pendingInvite) {
 	if h.invites == nil {
 		h.invites = map[int64]pendingInvite{}
 	}
+	h.pruneInvites(time.Now())
 	invite.until = time.Now().Add(inviteStepTTL)
 	h.invites[userID] = invite
 }
@@ -89,6 +91,7 @@ func (h *Handler) rememberInvite(userID int64, invite pendingInvite) {
 func (h *Handler) pendingInvite(userID int64) (pendingInvite, bool) {
 	h.invitesMu.Lock()
 	defer h.invitesMu.Unlock()
+	h.pruneInvites(time.Now())
 	invite, ok := h.invites[userID]
 	if ok && time.Now().After(invite.until) {
 		delete(h.invites, userID)
@@ -111,18 +114,45 @@ func (h *Handler) takeInvite(userID, debtID int64) bool {
 
 // inviteLock выстраивает шаги отправки одного пользователя по очереди, чтобы клавиатура внизу всегда
 // относилась к тому долгу, который бот запомнил.
-func (h *Handler) inviteLock(userID int64) *sync.Mutex {
+type inviteMutex struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (h *Handler) inviteLock(userID int64) func() {
 	h.invitesMu.Lock()
-	defer h.invitesMu.Unlock()
 	if h.inviteLocks == nil {
-		h.inviteLocks = map[int64]*sync.Mutex{}
+		h.inviteLocks = map[int64]*inviteMutex{}
 	}
-	lock, ok := h.inviteLocks[userID]
-	if !ok {
-		lock = &sync.Mutex{}
+	lock := h.inviteLocks[userID]
+	if lock == nil {
+		lock = &inviteMutex{}
 		h.inviteLocks[userID] = lock
 	}
-	return lock
+	lock.refs++
+	h.invitesMu.Unlock()
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		h.invitesMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(h.inviteLocks, userID)
+		}
+		h.invitesMu.Unlock()
+	}
+}
+
+func (h *Handler) pruneInvites(now time.Time) {
+	if now.Sub(h.invitesSwept) < time.Minute {
+		return
+	}
+	h.invitesSwept = now
+	for id, invite := range h.invites {
+		if !now.Before(invite.until) {
+			delete(h.invites, id)
+		}
+	}
 }
 
 func (h *Handler) forgetInvite(userID int64) {
@@ -135,7 +165,7 @@ func (h *Handler) forgetInvite(userID int64) {
 func (h *Handler) sendInviteStep(ctx context.Context, b *bot.Bot, chatID int64, invite pendingInvite) {
 	text, keyboard := invite.prompt, chooseKeyboard(invite)
 	if invite.listing {
-		text, keyboard = fmt.Sprintf(textRecentPartners, invite.title), partnersKeyboard(invite)
+		text, keyboard = recentPartnerChoicesText(invite), partnersKeyboard(invite)
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: keyboard}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
@@ -168,9 +198,8 @@ func partnersKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	userID := m.From.ID
 	text := strings.TrimSpace(m.Text)
-	lock := h.inviteLock(userID)
-	lock.Lock()
-	defer lock.Unlock()
+	release := h.inviteLock(userID)
+	defer release()
 	invite, ok := h.pendingInvite(userID)
 	if !ok {
 		// Кнопка от шага, который бот уже забыл (прошло 30 минут или бот перезапускался): не отдаём её ИИ.
@@ -233,4 +262,16 @@ func (h *Handler) retryInBatch(ctx context.Context, b *bot.Bot, chatID, userID, 
 	if batch.total > 1 {
 		h.offerInvite(ctx, b, chatID, userID, debtID, batch)
 	}
+}
+
+func recentPartnerChoicesText(invite pendingInvite) string {
+	text := fmt.Sprintf(textRecentPartners, invite.title)
+	for i, partner := range invite.partners {
+		label := partnerTitle(partner)
+		if i < len(invite.labels) {
+			label = invite.labels[i]
+		}
+		text += fmt.Sprintf("\n<a href=\"tg://user?id=%d\">%s</a>", partner.UserID, html.EscapeString(label))
+	}
+	return text
 }

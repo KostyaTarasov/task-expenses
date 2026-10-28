@@ -58,22 +58,10 @@ func withoutRepeats(text string) string {
 }
 
 func similarSentence(a, b string) bool {
-	stems := func(text string) map[string]bool {
-		out := map[string]bool{}
-		for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-			runes := []rune(word)
-			out[string(runes[:min(4, len(runes))])] = true
-		}
-		return out
+	normalize := func(text string) string {
+		return strings.Trim(strings.ToLower(strings.Join(strings.Fields(text), " ")), " .!?…")
 	}
-	first, second := stems(a), stems(b)
-	common := 0
-	for stem := range first {
-		if second[stem] {
-			common++
-		}
-	}
-	return common*10 >= 6*min(len(first), len(second)) && common > 0
+	return normalize(a) != "" && normalize(a) == normalize(b)
 }
 
 var reasoningRun = regexp.MustCompile(`[A-Za-z][a-z']+(?:\s+[A-Za-z]?[a-z']+){3,}`)
@@ -163,7 +151,7 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 		var result map[string]any
 		decoder := json.NewDecoder(strings.NewReader(results[i].Content))
 		decoder.UseNumber()
-		if decoder.Decode(&result) != nil || result["error"] != nil {
+		if decoder.Decode(&result) != nil || result["error"] != nil || result["needs_confirmation"] == true || result["needs_currency"] == true || result["needs_direction"] == true {
 			continue
 		}
 		records := []map[string]any{result}

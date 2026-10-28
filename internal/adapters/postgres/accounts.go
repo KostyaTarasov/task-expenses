@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -34,7 +35,7 @@ func accountError(err error, name string) error {
 }
 
 func (p *Store) CreateAccount(ctx context.Context, in domain.CreateAccount) (domain.Account, error) {
-	a, err := scanAccount(p.pool.QueryRow(ctx, `INSERT INTO accounts (user_id,name,currency,opening_balance,opening_rub,opening_untracked,opened_at)
+	a, err := scanAccount(p.db(ctx).QueryRow(ctx, `INSERT INTO accounts (user_id,name,currency,opening_balance,opening_rub,opening_untracked,opened_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+accountColumns, in.UserID, in.Name, in.Currency, in.OpeningBalance, in.OpeningRUB, in.OpeningUntracked, in.OpenedAt))
 	return a, accountError(err, in.Name)
 }
@@ -45,7 +46,7 @@ func (p *Store) GetAccount(ctx context.Context, id int64, userID *int64) (domain
 		query += ` AND user_id=$2`
 		args = append(args, *userID)
 	}
-	a, err := scanAccount(p.pool.QueryRow(ctx, query, args...))
+	a, err := scanAccount(p.db(ctx).QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Account{}, domain.ErrAccountNotFound
 	}
@@ -69,7 +70,7 @@ func (p *Store) ListAccounts(ctx context.Context, userID *int64) ([]domain.Accou
 		query += ` WHERE a.user_id=$1`
 		args = append(args, *userID)
 	}
-	rows, err := p.pool.Query(ctx, query+` ORDER BY a.user_id, a.archived, a.created_at, a.id`, args...)
+	rows, err := p.db(ctx).Query(ctx, query+` ORDER BY a.user_id, a.archived, a.created_at, a.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +127,7 @@ func (p *Store) UpdateAccount(ctx context.Context, id int64, userID *int64, in d
 		args = append(args, *userID)
 		where += fmt.Sprintf(" AND user_id=$%d", len(args))
 	}
-	a, err := scanAccount(p.pool.QueryRow(ctx, `UPDATE accounts SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING `+accountColumns, args...))
+	a, err := scanAccount(p.db(ctx).QueryRow(ctx, `UPDATE accounts SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING `+accountColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Account{}, domain.ErrAccountNotFound
 	}
@@ -143,7 +144,7 @@ func (p *Store) DeleteAccount(ctx context.Context, id int64, userID *int64) (dom
 		query += ` AND user_id=$2`
 		args = append(args, *userID)
 	}
-	a, err := scanAccount(p.pool.QueryRow(ctx, query+` RETURNING `+accountColumns, args...))
+	a, err := scanAccount(p.db(ctx).QueryRow(ctx, query+` RETURNING `+accountColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Account{}, domain.ErrAccountNotFound
 	}
@@ -181,11 +182,32 @@ func accountRef(id *int64) *int64 {
 
 // CreateTransfer записывает перевод и его курсовую разницу одной транзакцией.
 func (p *Store) CreateTransfer(ctx context.Context, in domain.NewTransfer) (domain.TransferResult, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.TransferResult{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if in.IdempotencyKey != "" {
+		tag, err := tx.Exec(ctx, `INSERT INTO transfer_requests(user_id,key,request_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, in.UserID, in.IdempotencyKey, in.RequestHash)
+		if err != nil {
+			return domain.TransferResult{}, err
+		}
+		if tag.RowsAffected() == 0 {
+			var hash string
+			var raw []byte
+			if err := tx.QueryRow(ctx, `SELECT request_hash,result FROM transfer_requests WHERE user_id=$1 AND key=$2`, in.UserID, in.IdempotencyKey).Scan(&hash, &raw); err != nil {
+				return domain.TransferResult{}, err
+			}
+			if hash != in.RequestHash {
+				return domain.TransferResult{}, fmt.Errorf("%w: этот перевод уже записан с другими данными; проверьте список переводов перед повтором", domain.ErrValidation)
+			}
+			var result domain.TransferResult
+			if err := json.Unmarshal(raw, &result); err != nil {
+				return domain.TransferResult{}, err
+			}
+			return result, nil
+		}
+	}
 	var rate *domain.Price
 	if in.Rate > 0 {
 		rate = &in.Rate
@@ -216,6 +238,15 @@ func (p *Store) CreateTransfer(ctx context.Context, in domain.NewTransfer) (doma
 	if result.Transfer, err = scanTransfer(tx.QueryRow(ctx, transferSelect+` WHERE t.id=$1`, id)); err != nil {
 		return domain.TransferResult{}, err
 	}
+	if in.IdempotencyKey != "" {
+		raw, err := json.Marshal(result)
+		if err != nil {
+			return domain.TransferResult{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE transfer_requests SET result=$3 WHERE user_id=$1 AND key=$2`, in.UserID, in.IdempotencyKey, raw); err != nil {
+			return domain.TransferResult{}, err
+		}
+	}
 	return result, tx.Commit(ctx)
 }
 
@@ -225,7 +256,7 @@ func (p *Store) ListTransfers(ctx context.Context, f domain.TransferFilter) (dom
 		where, args = ` WHERE t.user_id=$1`, append(args, *f.UserID)
 	}
 	list := domain.TransferList{Items: []domain.Transfer{}}
-	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM transfers t`+where, args...).Scan(&list.TotalCount); err != nil {
+	if err := p.db(ctx).QueryRow(ctx, `SELECT count(*) FROM transfers t`+where, args...).Scan(&list.TotalCount); err != nil {
 		return list, err
 	}
 	limit, offset := f.Limit, f.Offset
@@ -236,7 +267,7 @@ func (p *Store) ListTransfers(ctx context.Context, f domain.TransferFilter) (dom
 		offset = 0
 	}
 	args = append(args, limit, offset)
-	rows, err := p.pool.Query(ctx, transferSelect+where+fmt.Sprintf(` ORDER BY t.made_at DESC, t.id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args)), args...)
+	rows, err := p.db(ctx).Query(ctx, transferSelect+where+fmt.Sprintf(` ORDER BY t.made_at DESC, t.id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
 		return list, err
 	}
@@ -258,14 +289,14 @@ func (p *Store) DeleteTransfer(ctx context.Context, id int64, userID *int64) (do
 		query += ` AND t.user_id=$2`
 		args = append(args, *userID)
 	}
-	t, err := scanTransfer(p.pool.QueryRow(ctx, query, args...))
+	t, err := scanTransfer(p.db(ctx).QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Transfer{}, domain.ErrTransferNotFound
 	}
 	if err != nil {
 		return domain.Transfer{}, err
 	}
-	if _, err := p.pool.Exec(ctx, `DELETE FROM transfers WHERE id=$1`, id); err != nil {
+	if _, err := p.db(ctx).Exec(ctx, `DELETE FROM transfers WHERE id=$1`, id); err != nil {
 		return domain.Transfer{}, err
 	}
 	return t, nil

@@ -45,7 +45,7 @@ func (p *Store) CreateReceipt(ctx context.Context, d domain.ReceiptDraft, limit 
 	if err != nil {
 		return d, err
 	}
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return d, err
 	}
@@ -69,14 +69,14 @@ func (p *Store) CreateReceipt(ctx context.Context, d domain.ReceiptDraft, limit 
 	return d, nil
 }
 func (p *Store) GetReceipt(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
-	return scanReceipt(p.pool.QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE id=$1 AND user_id=$2`, id, userID))
+	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE id=$1 AND user_id=$2`, id, userID))
 }
 func (p *Store) UpdateReceipt(ctx context.Context, id string, userID, revision int64, in domain.ReceiptInput, now time.Time) (domain.ReceiptDraft, error) {
 	input, err := json.Marshal(in)
 	if err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	d, err := scanReceipt(p.pool.QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,revision=revision+1,updated_at=$5 WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND expires_at>$5 AND (collaboration IS NULL OR collaboration->>'state'='setup') RETURNING `+receiptColumns, id, userID, revision, input, now))
+	d, err := scanReceipt(p.db(ctx).QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,revision=revision+1,updated_at=$5 WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND expires_at>$5 AND (collaboration IS NULL OR collaboration->>'state'='setup') RETURNING `+receiptColumns, id, userID, revision, input, now))
 	if errors.Is(err, domain.ErrReceiptNotFound) {
 		current, getErr := p.GetReceipt(ctx, id, userID)
 		if getErr != nil {
@@ -90,7 +90,7 @@ func (p *Store) UpdateReceipt(ctx context.Context, id string, userID, revision i
 	return d, err
 }
 func (p *Store) CommitReceipt(ctx context.Context, id string, userID, revision int64, writes domain.ReceiptWrites, now time.Time) (domain.ReceiptResult, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.ReceiptResult{}, err
 	}
@@ -112,7 +112,7 @@ func (p *Store) CommitReceipt(ctx context.Context, id string, userID, revision i
 	if in := writes.Expense; in != nil {
 		account, amount := placement(in.AccountID, in.AccountAmount)
 		var e domain.Expense
-		e, err = scanExpense(tx.QueryRow(ctx, `INSERT INTO expenses(user_id,amount,category,spent_at,comment,account_id,account_amount) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING `+expenseColumns, userID, in.Amount, in.Category, in.SpentAt, in.Comment, account, amount))
+		e, err = scanExpense(tx.QueryRow(ctx, `INSERT INTO expenses(user_id,amount,category,spent_at,comment,account_id,account_amount,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+expenseColumns, userID, in.Amount, in.Category, in.SpentAt, in.Comment, account, amount, in.Source))
 		if err != nil {
 			return result, err
 		}

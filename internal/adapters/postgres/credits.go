@@ -20,7 +20,7 @@ func scanCredit(row pgx.Row) (domain.Credit, error) {
 }
 
 func (p *Store) CreateCredit(ctx context.Context, in domain.CreateCredit) (domain.Credit, error) {
-	return scanCredit(p.pool.QueryRow(ctx, `INSERT INTO credits (user_id,name,amount,due_day)
+	return scanCredit(p.db(ctx).QueryRow(ctx, `INSERT INTO credits (user_id,name,amount,due_day)
 		VALUES ($1,$2,$3,$4) RETURNING `+creditColumns, in.UserID, in.Name, in.Amount, in.DueDay))
 }
 
@@ -30,7 +30,7 @@ func (p *Store) ListCredits(ctx context.Context, userID int64, includeInactive b
 		query += ` AND active`
 	}
 	query += ` ORDER BY active DESC, due_day, id`
-	rows, err := p.pool.Query(ctx, query, userID)
+	rows, err := p.db(ctx).Query(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (p *Store) UpdateCredit(ctx context.Context, id, userID int64, in domain.Up
 	}
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id, userID)
-	credit, err := scanCredit(p.pool.QueryRow(ctx, `UPDATE credits SET `+strings.Join(sets, ", ")+
+	credit, err := scanCredit(p.db(ctx).QueryRow(ctx, `UPDATE credits SET `+strings.Join(sets, ", ")+
 		fmt.Sprintf(" WHERE id=$%d AND user_id=$%d RETURNING ", len(args)-1, len(args))+creditColumns, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Credit{}, domain.ErrCreditNotFound
@@ -79,7 +79,7 @@ func (p *Store) UpdateCredit(ctx context.Context, id, userID int64, in domain.Up
 
 // DeleteCredit удаляет график вместе с напоминаниями; записанные по нему расходы остаются.
 func (p *Store) DeleteCredit(ctx context.Context, id, userID int64) (domain.Credit, error) {
-	credit, err := scanCredit(p.pool.QueryRow(ctx, `DELETE FROM credits WHERE id=$1 AND user_id=$2 RETURNING `+creditColumns, id, userID))
+	credit, err := scanCredit(p.db(ctx).QueryRow(ctx, `DELETE FROM credits WHERE id=$1 AND user_id=$2 RETURNING `+creditColumns, id, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Credit{}, domain.ErrCreditNotFound
 	}
@@ -89,7 +89,7 @@ func (p *Store) DeleteCredit(ctx context.Context, id, userID int64) (domain.Cred
 // CreditRemindersDone — последний день, за который уже заведены платежи; нулевое время, если ещё ни одного.
 func (p *Store) CreditRemindersDone(ctx context.Context) (time.Time, error) {
 	var day time.Time
-	err := p.pool.QueryRow(ctx, `SELECT last_day FROM credit_reminder_state`).Scan(&day)
+	err := p.db(ctx).QueryRow(ctx, `SELECT last_day FROM credit_reminder_state`).Scan(&day)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, nil
 	}
@@ -102,7 +102,7 @@ func (p *Store) EnsureDueCreditPayments(ctx context.Context, days []time.Time, n
 	if len(days) == 0 {
 		return nil
 	}
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (p *Store) ClaimDueCreditPayments(ctx context.Context, from, today, now tim
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	rows, err := p.pool.Query(ctx, `WITH due AS (
+	rows, err := p.db(ctx).Query(ctx, `WITH due AS (
 		SELECT cp.id
 		FROM credit_payments cp JOIN credits c ON c.id=cp.credit_id
 		WHERE cp.due_at BETWEEN $4::date AND $1::date
@@ -174,7 +174,7 @@ func (p *Store) ClaimDueCreditPayments(ctx context.Context, from, today, now tim
 }
 
 func (p *Store) MarkCreditPaymentSent(ctx context.Context, id, userID int64) error {
-	tag, err := p.pool.Exec(ctx, `UPDATE credit_payments cp
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE credit_payments cp
 		SET status=CASE WHEN cp.status='sending' THEN 'sent' ELSE cp.status END,
 		    lease_until=NULL, updated_at=now()
 		FROM credits c
@@ -193,7 +193,7 @@ func (p *Store) RetryCreditPaymentReminder(ctx context.Context, id, userID int64
 	if failed {
 		status = string(domain.CreditPaymentFailed)
 	}
-	tag, err := p.pool.Exec(ctx, `UPDATE credit_payments cp
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE credit_payments cp
 		SET status=$3, next_attempt_at=$4, lease_until=NULL, updated_at=now()
 		FROM credits c
 		WHERE cp.id=$1 AND cp.credit_id=c.id AND c.user_id=$2 AND cp.status='sending'`, id, userID, status, retryAt)
@@ -202,7 +202,7 @@ func (p *Store) RetryCreditPaymentReminder(ctx context.Context, id, userID int64
 	}
 	if tag.RowsAffected() == 0 {
 		var paid bool
-		if err := p.pool.QueryRow(ctx, `SELECT EXISTS (
+		if err := p.db(ctx).QueryRow(ctx, `SELECT EXISTS (
 			SELECT 1 FROM credit_payments cp JOIN credits c ON c.id=cp.credit_id
 			WHERE cp.id=$1 AND c.user_id=$2 AND cp.status='paid')`, id, userID).Scan(&paid); err != nil {
 			return err
@@ -215,7 +215,7 @@ func (p *Store) RetryCreditPaymentReminder(ctx context.Context, id, userID int64
 }
 
 func (p *Store) ConfirmCreditPayment(ctx context.Context, id, userID int64) (domain.CreditPayment, domain.Expense, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.CreditPayment{}, domain.Expense{}, err
 	}

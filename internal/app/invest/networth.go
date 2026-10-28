@@ -42,13 +42,13 @@ func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, 
 	for _, position := range portfolio.Positions {
 		if position.ValueRUB == nil {
 			worth.Warning = "Для части активов нет котировок, они не учтены в итоге"
-			continue
-		}
-		worth.AssetsValue += *position.ValueRUB
-		if position.AssetType == domain.CryptoAsset {
-			worth.CryptoValue += *position.ValueRUB
 		} else {
-			worth.StocksValue += *position.ValueRUB
+			worth.AssetsValue += *position.ValueRUB
+			if position.AssetType == domain.CryptoAsset {
+				worth.CryptoValue += *position.ValueRUB
+			} else {
+				worth.StocksValue += *position.ValueRUB
+			}
 		}
 		for _, lot := range position.Lots {
 			if openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt.Time) {
@@ -57,6 +57,8 @@ func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, 
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
 				worth.InvestedInAssets += *cost
 				flows.add(ctx, lot.AccountID, -lot.Cost, string(lot.CostCurrency), -*cost, lot.BoughtAt.Time)
+			} else {
+				worth.Warning = "Для части покупок не удалось определить стоимость в рублях; свободные деньги и итог неполные"
 			}
 		}
 	}
@@ -65,9 +67,9 @@ func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, 
 		if deposit.ClosedAt == nil {
 			if deposit.ValueRUB == nil {
 				worth.Warning = "Для части вкладов нет курса валюты, они не учтены в итоге"
-				continue
+			} else {
+				worth.DepositsValue += *deposit.ValueRUB
 			}
-			worth.DepositsValue += *deposit.ValueRUB
 		}
 		cash := s.depositCash(ctx, deposit.Deposit, openings[deposit.UserID], deposit.OpenedAt.AddDate(0, 0, -1), today, flows)
 		worth.InvestedInDeposits += cash.invested

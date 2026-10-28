@@ -1,3 +1,5 @@
+import { entryAmount, entryDate, entryFields } from './entryPatch'
+import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, User } from './types'
@@ -44,7 +46,6 @@ const kinds: Record<EntryKind, KindConfig> = {
   },
 }
 
-const entryDate = (entry: Entry) => ('spent_at' in entry ? entry.spent_at : entry.received_at)
 
 type Props = { kind: EntryKind; users: User[]; today: string }
 
@@ -64,23 +65,31 @@ export function Entries({ kind, users, today }: Props) {
     [users],
   )
 
+  const beginRequest = useRequestGuard(kind + JSON.stringify(filters))
   const load = () => {
+    const current = beginRequest()
+    if (!current()) return
     setLoading(true)
     setError('')
     config.list(filters)
-      .then(setData)
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoading(false))
+      .then(response => { if (current()) setData(response) })
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(() => {
-    config.categories().then(response => setCategories(response.items)).catch((cause: Error) => setError(cause.message))
+    let active = true
+    config.categories().then(response => { if (active) setCategories(response.items) }).catch((cause: Error) => { if (active) setError(cause.message) })
+    return () => { active = false }
   }, [kind])
 
   useEffect(load, [filters, kind])
 
   useEffect(() => {
-    api.accounts(filters.user_id ?? '').then(response => setAccounts(response.items)).catch(() => setAccounts([]))
+    let active = true
+    setAccounts([])
+    api.accounts(filters.user_id ?? '').then(response => { if (active) setAccounts(response.items) }).catch(() => { if (active) setAccounts([]) })
+    return () => { active = false }
   }, [filters.user_id])
 
   const accountByID = useMemo(() => new Map(accounts.filter(account => account.id).map(account => [account.id, account])), [accounts])
@@ -248,58 +257,62 @@ type ModalProps = {
 
 function EntryAccount({ entry, account }: { entry: Entry; account?: AccountBalance }) {
   if (!entry.account_id || entry.account_amount === null) return null
-  const currency = account?.currency ?? 'RUB'
+  const currency = account?.currency
   return (
     <small className="entry-account">
-      {currency !== 'RUB' && `${formatMoney(entry.account_amount, currency)} · `}
+      {currency && currency !== 'RUB' && `${formatMoney(entry.account_amount, currency)} · `}
       {account?.name ?? 'другой счёт'}
     </small>
   )
 }
 
-// entryAmount — сумма записи в валюте выбранного счёта: в рублях для основного, в валюте счёта для её счёта.
-function entryAmount(entry: Entry | null, accountID: number) {
-  if (!entry) return ''
-  if (accountID === (entry.account_id ?? 0) && entry.account_amount !== null) return String(entry.account_amount)
-  return String(entry.amount)
-}
-
 function EntryModal({ config, users, categories, entry, today, onClose, onSaved, onError }: ModalProps) {
   const [form, setForm] = useState(() => (
     entry
-      ? { user_id: String(entry.user_id), amount: entryAmount(entry, entry.account_id ?? 0), category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
+      ? { user_id: String(entry.user_id), amount: entryAmount(entry), category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
       : { user_id: users[0] ? String(users[0].telegram_id) : '', amount: '', category: config.defaultCategory, date: today, comment: '', account_id: 0 }
   ))
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
+  const [accountOwner, setAccountOwner] = useState('')
+  const [accountError, setAccountError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (!form.user_id) return
-    api.accounts(form.user_id).then(response => setAccounts(response.items)).catch(() => setAccounts([]))
+    let active = true
+    setAccountOwner('')
+    setAccountError('')
+    if (form.user_id) api.accounts(form.user_id).then(response => {
+      if (active) { setAccounts(response.items); setAccountOwner(form.user_id) }
+    }).catch(() => { if (active) setAccountError('Не удалось загрузить счета. Закройте форму и попробуйте ещё раз.') })
+    return () => { active = false }
   }, [form.user_id])
 
   const options = accounts.filter(account => !account.archived || account.id === (entry?.account_id ?? 0))
-  const currency = accounts.find(account => account.id === form.account_id)?.currency ?? 'RUB'
+  const amountAccountID = entry ? (entry.account_id ?? 0) : form.account_id
+  const currency = amountAccountID === 0 ? 'RUB' : accounts.find(account => account.id === amountAccountID)?.currency
+  const selectedCurrency = form.account_id === 0 ? 'RUB' : accounts.find(account => account.id === form.account_id)?.currency
+  const ready = accountOwner === form.user_id && !!currency && !!selectedCurrency
 
-  const changeAccount = (value: string) => {
-    const accountID = Number(value)
-    const next = accounts.find(account => account.id === accountID)?.currency ?? 'RUB'
-    setForm({ ...form, account_id: accountID, amount: entry && next !== currency ? entryAmount(entry, accountID) : form.amount })
-  }
+  const changeAccount = (value: string) => setForm({ ...form, account_id: Number(value) })
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const fields: Record<string, unknown> = { amount: form.amount, currency, category: form.category, [config.dateKey]: form.date, comment: form.comment }
-    if (!entry || form.account_id !== (entry.account_id ?? 0)) fields.account_id = form.account_id
+    if (!ready || saving) return
+    const fields = entryFields(form, entry, config.dateKey, currency!)
+    if (entry && Object.keys(fields).length === 0) { onSaved(); return }
+    setSaving(true)
     const request = entry
       ? config.update(entry.id, fields)
       : config.create({ ...fields, user_id: Number(form.user_id) })
-    request.then(onSaved).catch((cause: Error) => onError(cause.message))
+    request.then(onSaved).catch((cause: Error) => onError(cause.message)).finally(() => setSaving(false))
   }
 
   return (
     <div className="overlay">
       <form className="modal" onSubmit={submit}>
         <h2>{entry ? `Изменить ${config.one}` : config.add}</h2>
+        {accountError && <p className="error">{accountError}</p>}
+        {!ready && !accountError && <p>Загрузка счетов…</p>}
         <label>
           Член семьи
           <select
@@ -323,7 +336,7 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
           </label>
         )}
         <label>
-          Сумма{currency !== 'RUB' && `, ${currency}`}
+          Сумма{currency && currency !== 'RUB' && `, ${currency}`}
           <input
             required
             inputMode="decimal"
@@ -332,6 +345,7 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
             placeholder="350.00"
           />
         </label>
+        {entry && ready && selectedCurrency !== currency && <p>Сумма указана в {currency}. При переносе на счёт в {selectedCurrency} она будет пересчитана по курсу на дату операции.</p>}
         <label>
           Категория
           <select value={form.category} onChange={event => setForm({ ...form, category: event.target.value })}>
@@ -348,7 +362,7 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
         </label>
         <div className="actions">
           <button className="text" type="button" onClick={onClose}>Отмена</button>
-          <button type="submit">Сохранить</button>
+          <button type="submit" disabled={!ready || saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
       </form>
     </div>

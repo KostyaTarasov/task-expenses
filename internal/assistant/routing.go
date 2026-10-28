@@ -572,3 +572,37 @@ func mentionsWhole(text string) bool {
 	}
 	return false
 }
+
+func routingHistory(text string, history []llm.Message) []llm.Message {
+	if len(history) == 0 {
+		return history
+	}
+	if pendingTopicQuestion(history) {
+		return history
+	}
+	lower := strings.ToLower(strings.TrimSpace(ownWords(text)))
+	if !strings.ContainsFunc(lower, unicode.IsDigit) {
+		return history
+	}
+	for _, stem := range []string{"исправ", "поправ", "последн", "вместо", "не ", "валют", "это было", "тот же", "ту же", "ранее", "вчерашн"} {
+		if strings.Contains(lower, stem) {
+			return history
+		}
+	}
+	for _, prefix := range []string{"кофе ", "такси ", "продукты ", "аптека ", "бензин ", "кино ", "зарплата ", "премия ", "купил ", "купила ", "потратил ", "потратила ", "запиши ", "добавь ", "мне должен ", "мне должна ", "мне должны "} {
+		if strings.HasPrefix(lower, prefix) {
+			return nil
+		}
+	}
+	return history
+}
+
+func pendingTopicQuestion(history []llm.Message) bool {
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == "assistant" && history[i].Content != "" {
+			last := strings.ToLower(history[i].Content)
+			return strings.Contains(last, "?") || strings.Contains(last, "уточните") || strings.Contains(last, "подтвердите")
+		}
+	}
+	return false
+}

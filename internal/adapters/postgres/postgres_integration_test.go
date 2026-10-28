@@ -4,11 +4,17 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestPostgresCRUDAndIsolation(t *testing.T) {
@@ -81,5 +87,316 @@ func TestPostgresGroceryCategoryStoresAndFiltersSeparately(t *testing.T) {
 	all, err := p.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
 	if err != nil || all.TotalCount != 3 || all.TotalAmount != 30000 {
 		t.Fatalf("other categories changed: %+v err=%v", all, err)
+	}
+}
+
+func TestAuditEffectTransactionsReplayAndRollback(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, user, "audit effects"); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	run := func(ctx context.Context) string {
+		calls.Add(1)
+		record, err := p.CreateExpense(ctx, domain.CreateExpense{UserID: user, Amount: 500, Category: domain.Food, SpentAt: time.Now()})
+		if err != nil {
+			t.Error(err)
+			return "error"
+		}
+		raw, err := json.Marshal(record)
+		if err != nil {
+			t.Error(err)
+		}
+		return string(raw)
+	}
+	results := make(chan string, 2)
+	var workers sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			result, err := p.ExecuteEffect(ctx, user, "same-update", 0, "same-command", run)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- result
+		}()
+	}
+	workers.Wait()
+	close(results)
+	previous := ""
+	for result := range results {
+		if previous != "" && result != previous {
+			t.Fatal("replay result changed")
+		}
+		previous = result
+	}
+	if calls.Load() != 1 {
+		t.Fatal("effect executed twice")
+	}
+	if _, err := p.ExecuteEffect(ctx, user, "same-update", 0, "different-command", run); err == nil {
+		t.Fatal("changed replay executed")
+	}
+	notified := false
+	_, err = p.ExecuteEffect(ctx, user, "rollback", 0, "command", func(ctx context.Context) string {
+		if _, err := p.CreateExpense(ctx, domain.CreateExpense{UserID: user, Amount: 700, Category: domain.Food, SpentAt: time.Now()}); err != nil {
+			t.Error(err)
+		}
+		domain.AfterCommit(ctx, func() { notified = true })
+		if _, err := p.db(ctx).Exec(ctx, `SELECT 1/0`); err == nil {
+			t.Error("expected database error")
+		}
+		return "failed"
+	})
+	if err == nil || notified {
+		t.Fatal("rolled-back command notified user")
+	}
+	list, err := p.ListExpenses(ctx, domain.ExpenseFilter{UserID: &user})
+	if err != nil || list.TotalCount != 1 || list.TotalAmount != 500 {
+		t.Fatalf("partial effect committed: %+v %v", list, err)
+	}
+}
+
+func TestAuditSourcePersistsAsExactMoney(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, user, "source"); err != nil {
+		t.Fatal(err)
+	}
+	source := &domain.OperationSource{Amount: 500, Currency: "GEL", Rate: 3000000000, Date: domain.Date{Time: time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC)}}
+	record, err := p.CreateExpense(ctx, domain.CreateExpense{UserID: user, Amount: 15000, Category: domain.Food, SpentAt: source.Date.Time, Source: source})
+	if err != nil || record.Source == nil || record.Source.Amount != 500 || record.Source.Rate != source.Rate {
+		t.Fatalf("source=%+v error=%v", record.Source, err)
+	}
+	comment := "changed"
+	if _, err := p.UpdateExpense(ctx, record.ID, &user, domain.UpdateExpense{Comment: &comment}); err != nil {
+		t.Fatal(err)
+	}
+	record, err = p.GetExpense(ctx, record.ID, &user)
+	if err != nil || record.Source == nil || record.Source.Amount != 500 {
+		t.Fatal("source changed with comment", err)
+	}
+}
+
+func TestAuditInboxSurvivesRestartAndSerializesEachUser(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	botID := time.Now().UnixNano()
+	updates := []domain.TelegramUpdate{{ID: 1, UserID: 7, Payload: []byte(`{"update_id":1}`)}, {ID: 2, UserID: 7, Payload: []byte(`{"update_id":2}`)}, {ID: 3, UserID: 7, Priority: 1, Payload: []byte(`{"update_id":3}`)}, {ID: 4, UserID: 8, Payload: []byte(`{"update_id":4}`)}}
+	if err := p.QueueUpdates(ctx, botID, updates, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.QueueUpdates(ctx, botID, updates, 5); err != nil {
+		t.Fatal(err)
+	}
+	if offset, err := p.PollOffset(ctx, botID); err != nil || offset != 5 {
+		t.Fatal(offset, err)
+	}
+	first, ok, err := p.ClaimUpdate(ctx, botID, 0)
+	if err != nil || !ok || first.ID != 1 {
+		t.Fatal(first, err)
+	}
+	second, ok, err := p.ClaimUpdate(ctx, botID, 0)
+	if err != nil || !ok || second.ID != 4 {
+		t.Fatal("same user processed concurrently", second, err)
+	}
+	fast, ok, err := p.ClaimUpdate(ctx, botID, 1)
+	if err != nil || !ok || fast.ID != 3 {
+		t.Fatal("menu blocked by AI", fast, err)
+	}
+	if err := p.RecoverUpdates(ctx, botID); err != nil {
+		t.Fatal(err)
+	}
+	replay, ok, err := p.ClaimUpdate(ctx, botID, 0)
+	if err != nil || !ok || replay.ID != 1 {
+		t.Fatal("pending update lost", replay, err)
+	}
+	if err := p.FinishUpdate(ctx, botID, 1); err != nil {
+		t.Fatal(err)
+	}
+	next, ok, err := p.ClaimUpdate(ctx, botID, 0)
+	if err != nil || !ok || next.ID != 2 {
+		t.Fatal(next, err)
+	}
+}
+
+func TestOperationSourceMigrationDoesNotTrustMalformedComments(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE expenses(id bigint,amount bigint,spent_at date,comment text); CREATE TEMP TABLE incomes(id bigint,amount bigint,received_at date,comment text);
+ INSERT INTO expenses VALUES(1,15000,'2026-10-28','кофе (5.00 GEL по курсу ЦБ 30)'),(2,15000,'2026-10-28','кофе (5.00 GEL по курсу ЦБ 20)'),(3,15000,'2026-10-28','без исходной суммы'),(4,15000,'2026-10-28','кофе (5.00 GEL по курсу ЦБ 30..)');`); err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../../migrations/032_operation_source.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, string(migration)); err != nil {
+		t.Fatal("unsafe migration", err)
+	}
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM expenses WHERE source IS NOT NULL`).Scan(&count); err != nil || count != 1 {
+		t.Fatal("guessed original amounts", count, err)
+	}
+	var source domain.OperationSource
+	if err := tx.QueryRow(ctx, `SELECT source FROM expenses WHERE id=1`).Scan(&source); err != nil || source.Amount != 500 || source.Currency != "GEL" || source.Rate != 3000000000 {
+		t.Fatalf("source=%+v error=%v", source, err)
+	}
+}
+
+func TestEffectAllowsParallelCapitalReadsOnOneTransaction(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, user, "parallel effect"); err != nil {
+		t.Fatal(err)
+	}
+	expenses := budget.New(p, time.UTC).WithAccounts(p)
+	investments := invest.New(p, nil, time.Minute, time.UTC).WithAccounts(expenses)
+	result, err := p.ExecuteEffect(ctx, user, "parallel-capital", 0, "capital", func(ctx context.Context) string {
+		if _, _, err := investments.CapitalForUser(ctx, user, expenses); err != nil {
+			t.Error(err)
+			return "failed"
+		}
+		return "ok"
+	})
+	if err != nil || result != "ok" {
+		t.Fatalf("parallel transaction failed: %s %v", result, err)
+	}
+}
+
+func TestRuntimeRoleHasDataAccessWithoutOwnership(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	var exists bool
+	if err := p.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_roles WHERE rolname='app_runtime')`).Scan(&exists); err != nil {
+		t.Fatal(err)
+	}
+	if !exists {
+		t.Skip("runtime role has not been provisioned")
+	}
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.User = "app_runtime"
+	cfg.ConnConfig.Password = "ci-only-runtime"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	runtime := &Store{pool: pool}
+	user := time.Now().UnixNano()
+	if err := runtime.UpsertUser(ctx, user, "runtime role"); err != nil {
+		t.Fatal(err)
+	}
+	var super, createRole, createDB bool
+	if err := pool.QueryRow(ctx, `SELECT rolsuper,rolcreaterole,rolcreatedb FROM pg_roles WHERE rolname=current_user`).Scan(&super, &createRole, &createDB); err != nil || super || createRole || createDB {
+		t.Fatal("excessive runtime privileges", err)
+	}
+	if _, err := runtime.CreateExpense(ctx, domain.CreateExpense{UserID: user, Amount: 500, Category: domain.Food, SpentAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `CREATE TABLE public.audit_unexpected_table(id bigint)`); err == nil {
+		t.Fatal("runtime can create tables")
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE expenses ADD COLUMN audit_unexpected_column text`); err == nil {
+		t.Fatal("runtime owns application tables")
+	}
+}
+
+func TestInboxFloodDoesNotBlockOtherPeopleOrHelp(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	botID := time.Now().UnixNano()
+	updates := []domain.TelegramUpdate{}
+	for i := int64(1); i <= 20; i++ {
+		updates = append(updates, domain.TelegramUpdate{ID: i, UserID: 7, Payload: []byte(`{"update_id":1}`)})
+	}
+	updates = append(updates, domain.TelegramUpdate{ID: 21, UserID: 8, Payload: []byte(`{}`)}, domain.TelegramUpdate{ID: 22, UserID: 7, Priority: 2, Payload: []byte(`{}`)})
+	if err := p.QueueUpdates(ctx, botID, updates, 23); err != nil {
+		t.Fatal(err)
+	}
+	var admitted, notices int
+	if err := p.pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE user_id=7 AND priority=0 AND NOT rejected),count(*) FILTER(WHERE rejected AND state='pending') FROM telegram_inbox WHERE bot_id=$1`, botID).Scan(&admitted, &notices); err != nil || admitted != 5 || notices != 1 {
+		t.Fatal("unbounded user queue", admitted, notices, err)
+	}
+	first, ok, err := p.ClaimUpdate(ctx, botID, 0)
+	if err != nil || !ok || first.UserID != 7 {
+		t.Fatal(first, err)
+	}
+	other, ok, err := p.ClaimUpdate(ctx, botID, 0)
+	if err != nil || !ok || other.UserID != 8 {
+		t.Fatal("other user blocked", other, err)
+	}
+	help, ok, err := p.ClaimUpdate(ctx, botID, 2)
+	if err != nil || !ok || help.ID != 22 {
+		t.Fatal("help blocked", help, err)
 	}
 }

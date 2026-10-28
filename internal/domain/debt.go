@@ -197,6 +197,8 @@ type CreateDebt struct {
 
 // UpdateDebt: AccountID меняет счёт только стороны пользователя; 0 — основной.
 type UpdateDebt struct {
+	Expected     *Debt
+	CancelInvite bool
 	Counterparty *string
 	PartnerLabel *string
 	Amount       *Money

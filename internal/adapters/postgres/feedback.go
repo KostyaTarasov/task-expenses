@@ -10,7 +10,7 @@ import (
 )
 
 func (p *Store) CreateFeedback(ctx context.Context, in domain.CreateFeedback, maxPerHour int) (domain.Feedback, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.Feedback{}, err
 	}
@@ -59,7 +59,7 @@ func (p *Store) CreateFeedback(ctx context.Context, in domain.CreateFeedback, ma
 
 func (p *Store) GetFeedback(ctx context.Context, id int64) (domain.Feedback, error) {
 	var item domain.Feedback
-	err := p.pool.QueryRow(ctx, `SELECT f.id,f.user_id,COALESCE(u.name,''),f.text,f.status,f.created_at,f.updated_at FROM feedback f JOIN users u ON u.telegram_id=f.user_id WHERE f.id=$1`, id).
+	err := p.db(ctx).QueryRow(ctx, `SELECT f.id,f.user_id,COALESCE(u.name,''),f.text,f.status,f.created_at,f.updated_at FROM feedback f JOIN users u ON u.telegram_id=f.user_id WHERE f.id=$1`, id).
 		Scan(&item.ID, &item.UserID, &item.UserName, &item.Text, &item.Status, &item.CreatedAt, &item.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Feedback{}, domain.ErrFeedbackNotFound
@@ -85,7 +85,7 @@ func (p *Store) attachFeedback(ctx context.Context, items []domain.Feedback) err
 		indexes[items[i].ID] = i
 		items[i].Attachments = []domain.FeedbackAttachment{}
 	}
-	rows, err := p.pool.Query(ctx, `SELECT id,feedback_id,content_type,octet_length(data) FROM feedback_attachments WHERE feedback_id=ANY($1) ORDER BY id`, ids)
+	rows, err := p.db(ctx).Query(ctx, `SELECT id,feedback_id,content_type,octet_length(data) FROM feedback_attachments WHERE feedback_id=ANY($1) ORDER BY id`, ids)
 	if err != nil {
 		return err
 	}
@@ -104,10 +104,10 @@ func (p *Store) attachFeedback(ctx context.Context, items []domain.Feedback) err
 
 func (p *Store) ListFeedback(ctx context.Context, limit, offset int, status string) (domain.FeedbackList, error) {
 	list := domain.FeedbackList{Items: []domain.Feedback{}}
-	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM feedback WHERE ($1='' OR status=$1)`, status).Scan(&list.TotalCount); err != nil {
+	if err := p.db(ctx).QueryRow(ctx, `SELECT count(*) FROM feedback WHERE ($1='' OR status=$1)`, status).Scan(&list.TotalCount); err != nil {
 		return list, err
 	}
-	rows, err := p.pool.Query(ctx, `SELECT f.id,f.user_id,COALESCE(u.name,''),f.text,f.status,f.created_at,f.updated_at FROM feedback f JOIN users u ON u.telegram_id=f.user_id WHERE ($1='' OR f.status=$1) ORDER BY f.created_at DESC,f.id DESC LIMIT $2 OFFSET $3`, status, limit, offset)
+	rows, err := p.db(ctx).Query(ctx, `SELECT f.id,f.user_id,COALESCE(u.name,''),f.text,f.status,f.created_at,f.updated_at FROM feedback f JOIN users u ON u.telegram_id=f.user_id WHERE ($1='' OR f.status=$1) ORDER BY f.created_at DESC,f.id DESC LIMIT $2 OFFSET $3`, status, limit, offset)
 	if err != nil {
 		return list, err
 	}
@@ -131,12 +131,12 @@ func (p *Store) ListFeedback(ctx context.Context, limit, offset int, status stri
 
 func (p *Store) CountNewFeedback(ctx context.Context) (int64, error) {
 	var count int64
-	err := p.pool.QueryRow(ctx, `SELECT count(*) FROM feedback WHERE status='new'`).Scan(&count)
+	err := p.db(ctx).QueryRow(ctx, `SELECT count(*) FROM feedback WHERE status='new'`).Scan(&count)
 	return count, err
 }
 
 func (p *Store) SetFeedbackStatus(ctx context.Context, id int64, status string) error {
-	result, err := p.pool.Exec(ctx, `UPDATE feedback SET status=$2,updated_at=now() WHERE id=$1`, id, status)
+	result, err := p.db(ctx).Exec(ctx, `UPDATE feedback SET status=$2,updated_at=now() WHERE id=$1`, id, status)
 	if err != nil {
 		return err
 	}
@@ -148,7 +148,7 @@ func (p *Store) SetFeedbackStatus(ctx context.Context, id int64, status string) 
 
 func (p *Store) FeedbackImage(ctx context.Context, feedbackID, imageID int64) (domain.FeedbackImage, error) {
 	var img domain.FeedbackImage
-	err := p.pool.QueryRow(ctx, `SELECT data,content_type FROM feedback_attachments WHERE feedback_id=$1 AND id=$2`, feedbackID, imageID).Scan(&img.Data, &img.ContentType)
+	err := p.db(ctx).QueryRow(ctx, `SELECT data,content_type FROM feedback_attachments WHERE feedback_id=$1 AND id=$2`, feedbackID, imageID).Scan(&img.Data, &img.ContentType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.FeedbackImage{}, domain.ErrFeedbackNotFound
 	}
@@ -157,7 +157,7 @@ func (p *Store) FeedbackImage(ctx context.Context, feedbackID, imageID int64) (d
 
 func (p *Store) FeedbackIntake(ctx context.Context, userID int64) (domain.FeedbackIntake, error) {
 	var state domain.FeedbackIntake
-	err := p.pool.QueryRow(ctx, `SELECT active,boundary_message_id FROM feedback_intake WHERE user_id=$1`, userID).Scan(&state.Active, &state.BoundaryID)
+	err := p.db(ctx).QueryRow(ctx, `SELECT active,boundary_message_id FROM feedback_intake WHERE user_id=$1`, userID).Scan(&state.Active, &state.BoundaryID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.FeedbackIntake{}, nil
 	}
@@ -165,7 +165,7 @@ func (p *Store) FeedbackIntake(ctx context.Context, userID int64) (domain.Feedba
 }
 
 func (p *Store) SetFeedbackIntake(ctx context.Context, userID int64, active bool, messageID int64) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO feedback_intake(user_id,active,boundary_message_id) VALUES($1,$2,$3)
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO feedback_intake(user_id,active,boundary_message_id) VALUES($1,$2,$3)
  ON CONFLICT(user_id) DO UPDATE SET
  active=CASE WHEN EXCLUDED.boundary_message_id>=feedback_intake.boundary_message_id THEN EXCLUDED.active ELSE feedback_intake.active END,
  boundary_message_id=GREATEST(feedback_intake.boundary_message_id,EXCLUDED.boundary_message_id),updated_at=now()`, userID, active, messageID)

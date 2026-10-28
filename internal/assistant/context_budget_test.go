@@ -11,7 +11,9 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -134,5 +136,56 @@ func TestDebtDetailsExposeBothDirectionsOfPaymentPagination(t *testing.T) {
 	}
 	if len(page.Payments) != 20 || page.Total != 32 || !page.More || page.Next != 20 {
 		t.Fatalf("first page=%+v", page)
+	}
+}
+
+func TestFullRequestBudgetIncludesToolSchemas(t *testing.T) {
+	messages := []llm.Message{{Role: "system", Content: "security"}, {Role: "user", Content: "покажи расходы"}}
+	tools := []llm.Tool{{Type: "function", Function: llm.ToolFunction{Name: "list_expenses", Description: strings.Repeat("я", maxModelContextChars)}}}
+	if _, err := modelMessages(messages, tools); err == nil {
+		t.Fatal("oversized schemas not counted")
+	}
+	a := New(&scriptedLLM{}, budget.New(memory.New(), time.UTC), time.UTC).WithDebts(debt.New(memory.New(), time.UTC)).WithInvestments(invest.New(nil, nil, time.Minute, time.UTC)).WithCredits(credit.New(nil, time.UTC))
+	prompt, err := systemPrompt(time.Now(), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages[0].Content = prompt + investmentsPrompt + depositsPrompt + assetsPrompt + debtsPrompt + creditsPrompt + accountsPrompt
+	if _, err = modelMessages(messages, a.tools(topics{deposits: true, assets: true, debts: true, credits: true, accounts: true})); err != nil {
+		t.Fatal("normal complete toolset no longer fits", err)
+	}
+}
+func TestSingleTurnHistoryIsStrictlyBoundedAndValid(t *testing.T) {
+	messages := []llm.Message{{Role: "user", Content: "кофе"}, {Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "a", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":5,"comment":"` + strings.Repeat("x", 10000) + `"}`}}}}, {Role: "tool", ToolCallID: "a", Content: `{"id":7,"amount":5,"currency":"GEL","user_id":17}`}}
+	got := compactHistory(messages, 600, 6000)
+	if historyChars(got) > 6000 || len(got) == 0 {
+		t.Fatalf("budget ignored: %d", historyChars(got))
+	}
+	if !strings.Contains(got[0].Content, `"id":7`) || !strings.Contains(got[0].Content, `"currency":"GEL"`) || strings.Contains(got[0].Content, "user_id") {
+		t.Fatalf("unsafe summary: %+v", got)
+	}
+	if !json.Valid([]byte(got[0].Content)) {
+		t.Fatal("truncated JSON")
+	}
+}
+
+func TestIndependentExpenseDoesNotCarryFinishedTopics(t *testing.T) {
+	history := []llm.Message{{Role: "user", Content: "кредит вклад акции долг перевод"}, {Role: "assistant", Content: "Все разделы показаны"}}
+	a := New(&scriptedLLM{}, budget.New(memory.New(), time.UTC), time.UTC).WithDebts(debt.New(memory.New(), time.UTC)).WithCredits(credit.New(nil, time.UTC)).WithInvestments(invest.New(nil, nil, time.Minute, time.UTC))
+	old := a.topicsFor("кофе 350", history)
+	current := a.topicsFor("кофе 350", routingHistory("кофе 350", history))
+	if current != (topics{}) {
+		t.Fatalf("finished topics retained: %+v", current)
+	}
+	full, _ := json.Marshal(a.tools(old))
+	narrow, _ := json.Marshal(a.tools(current))
+	t.Logf("schemas: %d -> %d bytes", len(full), len(narrow))
+	if len(narrow)*2 >= len(full) {
+		t.Fatalf("schema reduction absent: %d -> %d", len(full), len(narrow))
+	}
+	history = append(history, llm.Message{Role: "assistant", Content: "Какую сумму долга записать?"})
+	retained := a.topicsFor("5", routingHistory("5", history))
+	if !retained.debts {
+		t.Fatal("pending debt context lost")
 	}
 }

@@ -8,6 +8,12 @@ export type DepositEventKind = 'topup' | 'withdrawal' | 'rate' | 'correction' | 
 export type DebtDirection = 'owed_to_me' | 'i_owe'
 export type DebtStatus = 'personal' | 'pending' | 'confirmed' | 'rejected'
 export type CreditPaymentStatus = 'pending' | 'sending' | 'sent' | 'paid' | 'failed'
+export type OperationSource = {
+  amount: number
+  currency: string
+  rate: number
+  date: string
+}
 export type User = {
   telegram_id: number
   name: string
@@ -131,6 +137,7 @@ export type ReceiptCollaborationView = {
   participants: ReceiptParticipantView[]
 }
 export type Expense = {
+  source?: OperationSource | null
   id: number
   user_id: number
   amount: number
@@ -144,6 +151,7 @@ export type Expense = {
   updated_at: string
 }
 export type Income = {
+  source?: OperationSource | null
   id: number
   user_id: number
   amount: number

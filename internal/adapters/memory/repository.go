@@ -74,6 +74,7 @@ func (r *Repository) CreateExpense(_ context.Context, in domain.CreateExpense) (
 	r.nextID++
 	now := time.Now()
 	expense := domain.Expense{
+		Source:    in.Source,
 		ID:        r.nextID,
 		UserID:    in.UserID,
 		Amount:    in.Amount,
@@ -132,6 +133,9 @@ func (r *Repository) UpdateExpense(
 	if err != nil {
 		return domain.Expense{}, err
 	}
+	if update.Source != nil {
+		expense.Source = update.Source
+	}
 	if update.Amount != nil {
 		expense.Amount = *update.Amount
 	}
@@ -172,6 +176,7 @@ func (r *Repository) CreateIncome(_ context.Context, in domain.CreateIncome) (do
 	r.nextIncomeID++
 	now := time.Now()
 	income := domain.Income{
+		Source:     in.Source,
 		ID:         r.nextIncomeID,
 		UserID:     in.UserID,
 		Amount:     in.Amount,
@@ -229,6 +234,9 @@ func (r *Repository) UpdateIncome(
 	income, err := r.getIncome(id, userID)
 	if err != nil {
 		return domain.Income{}, err
+	}
+	if update.Source != nil {
+		income.Source = update.Source
 	}
 	if update.Amount != nil {
 		income.Amount = *update.Amount

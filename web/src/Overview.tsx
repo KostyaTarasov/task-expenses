@@ -1,3 +1,4 @@
+import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, downloadMonth } from './api'
 import { canShareFile, saveFile } from './download'
@@ -52,17 +53,21 @@ export function Overview({ users, today }: Props) {
     }
   }
 
+  const beginRequest = useRequestGuard(userID + ':' + month)
   const load = () => {
+    const current = beginRequest()
+    if (!current()) return
     setLoading(true)
     setError('')
     const { from, to } = monthRange(month)
     Promise.all([api.budget(userID, from, to), api.netWorth(userID)])
       .then(([budgetResponse, worthResponse]) => {
+        if (!current()) return
         setBudget(budgetResponse)
         setWorth(worthResponse)
       })
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoading(false))
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(() => setMonth(today.slice(0, 7)), [today])

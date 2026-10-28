@@ -141,7 +141,7 @@ func (s *Service) notifyParts(ctx context.Context, recipient int64, kind domain.
 	if len(parts) > 1 {
 		event.Parts = parts
 	}
-	_ = s.notifier.NotifyDebt(ctx, recipient, event)
+	domain.AfterCommit(ctx, func() { _ = s.notifier.NotifyDebt(ctx, recipient, event) })
 }
 
 // ConfirmPayments подтверждает сразу несколько возвратов одного человека; второй стороне уходит одно сообщение.

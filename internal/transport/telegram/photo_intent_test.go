@@ -408,3 +408,38 @@ func TestFeedbackModeHasPriorityOverOldPhotoButtons(t *testing.T) {
 		t.Fatal("old photo callback bypassed feedback guard")
 	}
 }
+
+func TestCompletedPhotoChoicesDoNotExhaustOtherUsers(t *testing.T) {
+	h := &Handler{photoChoices: newPhotoChoiceStore()}
+	for i := 0; i < maxPhotoChoices+5; i++ {
+		m := &models.Message{ID: i + 1, From: &models.User{ID: 1}, Chat: models.Chat{ID: 1}, Photo: []models.PhotoSize{{FileID: "test", Width: 100, Height: 100}}}
+		choice, fresh, err := h.newPhotoChoice(m)
+		if err != nil || !fresh {
+			t.Fatalf("completed photos consume quota: %v", err)
+		}
+		choice.mu.Lock()
+		choice.finished = true
+		h.clearPhotoAwaiting(choice)
+		choice.mu.Unlock()
+		if _, fresh, err := h.newPhotoChoice(m); err != nil || fresh {
+			t.Fatal("completed message replayed")
+		}
+	}
+	if len(h.photoChoices.choices) != 0 || len(h.photoChoices.awaiting) != 0 {
+		t.Fatal("completed payload retained")
+	}
+	m := &models.Message{ID: 1, From: &models.User{ID: 2}, Chat: models.Chat{ID: 2}, Photo: []models.PhotoSize{{FileID: "test", Width: 100, Height: 100}}}
+	if _, fresh, err := h.newPhotoChoice(m); err != nil || !fresh {
+		t.Fatal("other user blocked", err)
+	}
+	for i := 0; i < 4; i++ {
+		m.ID++
+		_, _, err := h.newPhotoChoice(m)
+		if i < 3 && err != nil {
+			t.Fatal(err)
+		}
+		if i == 3 && err == nil {
+			t.Fatal("per-user limit absent")
+		}
+	}
+}

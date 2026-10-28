@@ -1,4 +1,5 @@
 FROM golang:1.25-alpine AS go-build
+ARG APP_REVISION=unknown
 WORKDIR /src
 COPY go.mod go.sum* ./
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -7,7 +8,7 @@ COPY cmd ./cmd
 COPY internal ./internal
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/api ./cmd/api && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X github.com/KostyaTarasov/task-expenses/internal/transport/httpapi.BuildCommit=${APP_REVISION}" -o /out/api ./cmd/api && \
     CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/bot ./cmd/bot
 
 FROM alpine:3.21 AS api

@@ -5,7 +5,9 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -174,5 +176,62 @@ func TestOperationAccountsForHoldingsDepositsAndDebts(t *testing.T) {
 	cleared, err := p.UpdateDebt(ctx, debt.ID, lender, domain.UpdateDebt{AccountID: &main})
 	if err != nil || cleared.CreditorAccountID != nil || cleared.DebtorAccountID == nil {
 		t.Fatalf("debt = %+v, err = %v; only the lender's side moves to the main account", cleared, err)
+	}
+}
+
+func TestTransferIdempotencyIsScopedAndKeepsOneCashMovement(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	store, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	user := time.Now().UnixNano()
+	if err := store.UpsertUser(ctx, user, "idempotent transfer"); err != nil {
+		t.Fatal(err)
+	}
+	service := budget.New(store, time.UTC).WithAccounts(store)
+	account, err := service.CreateAccount(ctx, domain.CreateAccount{UserID: user, Name: "Test RUB", Currency: "RUB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := domain.CreateTransfer{IdempotencyKey: "same-form-submit", UserID: user, FromAccountID: 0, ToAccountID: account.ID, Amount: 10000, Fee: 100}
+	results := make(chan domain.TransferResult, 2)
+	var done sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			result, err := service.CreateTransfer(ctx, request)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- result
+		}()
+	}
+	done.Wait()
+	close(results)
+	var id int64
+	for result := range results {
+		if id != 0 && result.Transfer.ID != id {
+			t.Fatal("different transfers for one key")
+		}
+		id = result.Transfer.ID
+	}
+	list, err := store.ListTransfers(ctx, domain.TransferFilter{UserID: &user})
+	if err != nil || list.TotalCount != 1 {
+		t.Fatalf("duplicated transfer: %+v %v", list, err)
+	}
+	expenses, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &user})
+	if err != nil || expenses.TotalCount != 1 || expenses.TotalAmount != 100 {
+		t.Fatalf("fee repeated: %+v %v", expenses, err)
+	}
+	request.Amount = 20000
+	if _, err := service.CreateTransfer(ctx, request); !errors.Is(err, domain.ErrValidation) {
+		t.Fatal("different payload reused key", err)
 	}
 }

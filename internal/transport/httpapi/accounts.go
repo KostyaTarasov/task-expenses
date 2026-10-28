@@ -189,15 +189,16 @@ func (a *API) listTransfers(w http.ResponseWriter, r *http.Request) {
 // transferInput: from_account_id и to_account_id 0 или null — основной счёт; received или rate нужны,
 // только если валюты счетов разные.
 type transferInput struct {
-	UserID        int64           `json:"user_id"`
-	FromAccountID *int64          `json:"from_account_id"`
-	ToAccountID   *int64          `json:"to_account_id"`
-	Amount        json.RawMessage `json:"amount"`
-	Fee           json.RawMessage `json:"fee"`
-	Received      json.RawMessage `json:"received"`
-	Rate          json.RawMessage `json:"rate"`
-	MadeAt        *string         `json:"made_at"`
-	Comment       string          `json:"comment"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	UserID         int64           `json:"user_id"`
+	FromAccountID  *int64          `json:"from_account_id"`
+	ToAccountID    *int64          `json:"to_account_id"`
+	Amount         json.RawMessage `json:"amount"`
+	Fee            json.RawMessage `json:"fee"`
+	Received       json.RawMessage `json:"received"`
+	Rate           json.RawMessage `json:"rate"`
+	MadeAt         *string         `json:"made_at"`
+	Comment        string          `json:"comment"`
 }
 
 func (a *API) createTransfer(w http.ResponseWriter, r *http.Request) {
@@ -223,7 +224,7 @@ func (a *API) createTransfer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) transfer(input transferInput) (domain.CreateTransfer, error) {
-	in := domain.CreateTransfer{UserID: input.UserID, Comment: input.Comment}
+	in := domain.CreateTransfer{IdempotencyKey: input.IdempotencyKey, UserID: input.UserID, Comment: input.Comment}
 	if input.FromAccountID != nil {
 		in.FromAccountID = *input.FromAccountID
 	}
@@ -388,4 +389,24 @@ func (a *API) reconcileAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (a *API) moveHoldings(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		IDs       []int64 `json:"ids"`
+		AccountID *int64  `json:"account_id"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if input.AccountID == nil {
+		a.error(w, fmt.Errorf("%w: укажите счёт", domain.ErrValidation))
+		return
+	}
+	if err := a.investments.MoveHoldings(r.Context(), input.IDs, a.scope(r), *input.AccountID); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -58,6 +58,7 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /api/meta", a.meta)
 	mux.HandleFunc("GET /api/auth/login", a.login)
+	mux.HandleFunc("POST /api/auth/login/confirm", a.confirmLogin)
 	mux.HandleFunc("GET /api/auth/telegram", a.telegramBot)
 	mux.HandleFunc("GET /api/auth/me", a.me)
 	mux.HandleFunc("POST /api/auth/logout", a.logout)
@@ -84,6 +85,7 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("PUT /api/users/{id}/opening", a.setOpening)
 		mux.HandleFunc("DELETE /api/holdings/{id}", a.deleteHolding)
 		mux.HandleFunc("PATCH /api/holdings/{id}", a.moveHolding)
+		mux.HandleFunc("POST /api/holdings/move", a.moveHoldings)
 		mux.HandleFunc("PATCH /api/deposits/{id}", a.moveDeposit)
 		mux.HandleFunc("GET /api/deposits", a.deposits)
 		mux.HandleFunc("POST /api/deposits/{id}/close", a.closeDeposit)
@@ -129,7 +131,13 @@ func (a *API) handler() http.Handler {
 	}
 	return a.middleware(mux)
 }
-func (a *API) health(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
+
+var BuildCommit = "unknown"
+
+func (a *API) health(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("X-App-Commit", BuildCommit)
+	w.WriteHeader(http.StatusNoContent)
+}
 
 type metaResponse struct {
 	Today string `json:"today"`
@@ -623,7 +631,7 @@ func (a *API) middleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-ID", id)
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		start := time.Now()
-		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/login" && r.URL.Path != "/api/auth/telegram" {
+		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/login" && r.URL.Path != "/api/auth/login/confirm" && r.URL.Path != "/api/auth/telegram" {
 			viewer, extended, err := a.auth.Session(r.Context(), sessionToken(r))
 			if err == nil && extended {
 				a.setSessionCookie(sw, r, sessionToken(r))

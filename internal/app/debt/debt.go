@@ -454,14 +454,11 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 		}
 	}
 	in.Status = current.Status
+	in.Expected = &current
+	in.CancelInvite = current.Status == domain.DebtPending && material
 	updated, err := s.repo.UpdateDebt(ctx, id, userID, in)
 	if err != nil {
 		return domain.Debt{}, err
-	}
-	if current.Status == domain.DebtPending && material {
-		if updated, err = s.repo.SetDebtInvite(ctx, id, userID, domain.DebtInvite{}); err != nil {
-			return domain.Debt{}, err
-		}
 	}
 	if current.Status == domain.DebtConfirmed && material {
 		s.notify(ctx, updated, userID, domain.DebtChanged, nil)
@@ -694,7 +691,8 @@ func (s *Service) notify(ctx context.Context, d domain.Debt, actorID int64, kind
 	if s.notifier == nil || recipient == 0 {
 		return
 	}
-	_ = s.notifier.NotifyDebt(ctx, recipient, domain.DebtEvent{Kind: kind, Debt: s.view(ctx, d, recipient), Payment: payment})
+	event := domain.DebtEvent{Kind: kind, Debt: s.view(ctx, d, recipient), Payment: payment}
+	domain.AfterCommit(ctx, func() { _ = s.notifier.NotifyDebt(ctx, recipient, event) })
 }
 
 func (s *Service) view(ctx context.Context, d domain.Debt, userID int64) domain.Debt {

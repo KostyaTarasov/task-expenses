@@ -53,12 +53,12 @@ func main() {
 	rates := budget.SharedRates(quoteClient, cfg.Location)
 	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
-	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels).WithLogger(logger)
+	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithOutputLimit(cfg.LLMMaxOutputTokens).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels).WithLogger(logger)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
-	runner := assistant.New(chat, expenses, cfg.Location).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger).WithNarrowTopics(cfg.NarrowTopics)
+	runner := assistant.New(chat, expenses, cfg.Location).WithEffects(repo).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger).WithNarrowTopics(cfg.NarrowTopics)
 	var speech assistant.Transcriber
 	if cfg.LLMSpeechModel != "" {
 		speech = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMSpeechModel, cfg.LLMTimeout, 0).WithLogger(logger)
@@ -67,12 +67,10 @@ func main() {
 	if cfg.LLMVisionModel != "" {
 		vision = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMVisionModel, cfg.LLMTimeout, cfg.Temperature).WithLogger(logger)
 	}
-	// Обработчиков Telegram с запасом, а к ИИ одновременно идут только LLM_CONCURRENCY сообщений и не больше
-	// половины обработчиков ждут очереди: остальные всегда свободны, и кнопки с меню не ждут, пока ответит ИИ.
-	const workers = 64
+	const waitingForAI = 32
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
-		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, workers/2).WithFeedback(feedback.New(repo)).WithReceipts(receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location))
-	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithWorkers(workers))
+		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithReceipts(receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location))
+	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithNotAsyncHandlers())
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)
@@ -102,10 +100,11 @@ func main() {
 			logger.Warn("Telegram не подтвердил обновление меню команд бота", "scope", commandScope.name)
 		}
 	}
-	go remindDebts(ctx, debts, logger)
-	go remindCredits(ctx, credits, logger)
 	logger.Info("Бот запущен")
-	b.Start(ctx)
+	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }); err != nil {
+		logger.Error("бот остановлен", "error", err)
+	}
+
 }
 
 func remindCredits(ctx context.Context, credits *credit.Service, logger *slog.Logger) {

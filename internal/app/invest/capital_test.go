@@ -345,3 +345,15 @@ func BenchmarkCapitalForUserIndependentLoads(b *testing.B) {
 		})
 	}
 }
+
+func TestMissingValuationDoesNotRestoreSpentCash(t *testing.T) {
+	s, _, _, now := newTestInvestments()
+	user := int64(1)
+	start := now.AddDate(0, 0, -2)
+	openings := map[int64]domain.Opening{user: {UserID: user, Cash: 1000000, StartedAt: domain.Date{Time: start}, Set: true}}
+	portfolio := domain.Portfolio{Positions: []domain.Position{{AssetType: domain.CryptoAsset, CostCurrency: domain.RUB, Lots: []domain.Holding{{UserID: user, Cost: 100000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: *now}}}}}}
+	worth, _, err := s.netWorthPrepared(context.Background(), domain.Summary{}, nil, portfolio, nil, openings)
+	if err != nil || worth.FreeCash != 900000 || worth.InvestedInAssets != 100000 || worth.Warning == "" {
+		t.Fatalf("worth=%+v error=%v", worth, err)
+	}
+}

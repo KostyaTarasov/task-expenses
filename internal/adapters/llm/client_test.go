@@ -408,3 +408,22 @@ func TestOpenAITranscribeSendsAudioForm(t *testing.T) {
 		t.Fatalf("models = %q; want fallback after 429", models)
 	}
 }
+
+func TestOutputLimitRejectsTruncatedToolCommands(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var input request
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			t.Error(err)
+		}
+		if input.MaxTokens != 1024 {
+			t.Errorf("output limit=%d", input.MaxTokens)
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"length","message":{"role":"assistant","tool_calls":[{"id":"1","type":"function","function":{"name":"add_expense","arguments":"{\"amount\":5}"}}]}}]}`))
+	}))
+	defer server.Close()
+	client := NewOpenAI(server.URL, "test-key", "test-model", time.Second, 0).WithOutputLimit(1024)
+	message, err := client.Chat(context.Background(), []Message{{Role: "user", Content: "test"}}, nil)
+	if err == nil || len(message.ToolCalls) > 0 {
+		t.Fatal("truncated command reached agent")
+	}
+}

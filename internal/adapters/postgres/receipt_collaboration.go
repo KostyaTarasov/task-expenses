@@ -9,7 +9,7 @@ import (
 )
 
 func (p *Store) GetCollaborationReceipt(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
-	return scanReceipt(p.pool.QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE id=$1 AND collaboration IS NOT NULL AND (user_id=$2 OR collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`, id, userID))
+	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE id=$1 AND collaboration IS NOT NULL AND (user_id=$2 OR collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`, id, userID))
 }
 func (p *Store) SaveCollaborationReceipt(ctx context.Context, d domain.ReceiptDraft, revision int64, now time.Time) (domain.ReceiptDraft, error) {
 	input, err := json.Marshal(d.Input)
@@ -23,17 +23,17 @@ func (p *Store) SaveCollaborationReceipt(ctx context.Context, d domain.ReceiptDr
 			return d, err
 		}
 	}
-	updated, err := scanReceipt(p.pool.QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,collaboration=$5,expires_at=$6,revision=revision+1,updated_at=$7 WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND expires_at>$7 RETURNING `+receiptColumns, d.ID, d.UserID, revision, input, collaboration, d.ExpiresAt, now))
+	updated, err := scanReceipt(p.db(ctx).QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,collaboration=$5,expires_at=$6,revision=revision+1,updated_at=$7 WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND expires_at>$7 RETURNING `+receiptColumns, d.ID, d.UserID, revision, input, collaboration, d.ExpiresAt, now))
 	if err == domain.ErrReceiptNotFound {
 		return updated, domain.ErrReceiptStale
 	}
 	return updated, err
 }
 func (p *Store) ReceiptByContactRequest(ctx context.Context, owner int64, requestID int32) (domain.ReceiptDraft, error) {
-	return scanReceipt(p.pool.QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE user_id=$1 AND collaboration->>'request_id'=$2::int::text`, owner, requestID))
+	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE user_id=$1 AND collaboration->>'request_id'=$2::int::text`, owner, requestID))
 }
 func (p *Store) ListCollaborationReceipts(ctx context.Context, userID int64, now time.Time, limit int) ([]domain.ReceiptDraft, error) {
-	rows, err := p.pool.Query(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE status='draft' AND expires_at>$2 AND collaboration IS NOT NULL AND (user_id=$1 OR (collaboration->>'state'<>'setup' AND collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $1::bigint))))) ORDER BY updated_at DESC,id LIMIT $3`, userID, now, limit)
+	rows, err := p.db(ctx).Query(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE status='draft' AND expires_at>$2 AND collaboration IS NOT NULL AND (user_id=$1 OR (collaboration->>'state'<>'setup' AND collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $1::bigint))))) ORDER BY updated_at DESC,id LIMIT $3`, userID, now, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +50,6 @@ func (p *Store) ListCollaborationReceipts(ctx context.Context, userID int64, now
 }
 func (p *Store) ReceiptUserName(ctx context.Context, userID int64) (string, error) {
 	var name string
-	err := p.pool.QueryRow(ctx, `SELECT COALESCE((SELECT name FROM users WHERE telegram_id=$1),'')`, userID).Scan(&name)
+	err := p.db(ctx).QueryRow(ctx, `SELECT COALESCE((SELECT name FROM users WHERE telegram_id=$1),'')`, userID).Scan(&name)
 	return name, err
 }

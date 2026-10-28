@@ -1,0 +1,82 @@
+package assistant
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type EffectStore interface {
+	PreviousEffects(context.Context, int64, string) ([]string, error)
+	ExecuteEffect(context.Context, int64, string, int, string, func(context.Context) string) (string, error)
+}
+type effectTurn struct {
+	slot    int
+	blocked bool
+}
+type effectTurnKey struct{}
+
+func (a *Agent) WithEffects(store EffectStore) *Agent { a.effects = store; return a }
+func (a *Agent) persistentEffect(ctx context.Context, userID int64, fingerprint string, run func(context.Context) string) string {
+	update := domain.UpdateKey(ctx)
+	turn, _ := ctx.Value(effectTurnKey{}).(*effectTurn)
+	if a.effects == nil || update == "" || turn == nil {
+		return run(ctx)
+	}
+	if turn.blocked {
+		return toolError(fmt.Errorf("обработка остановлена: проверьте сохранённые записи перед повтором"))
+	}
+	slot := turn.slot
+	turn.slot++
+	hash := sha256.Sum256([]byte(fingerprint))
+	result, err := a.effects.ExecuteEffect(ctx, userID, update, slot, hex.EncodeToString(hash[:]), run)
+	if err != nil {
+		turn.blocked = true
+		return toolError(err)
+	}
+	return result
+}
+
+func (a *Agent) previousUpdate(ctx context.Context, userID int64) (string, error) {
+	if a.effects == nil || domain.UpdateKey(ctx) == "" {
+		return "", nil
+	}
+	results, err := a.effects.PreviousEffects(ctx, userID, domain.UpdateKey(ctx))
+	if err != nil {
+		return "", err
+	}
+	if len(results) == 0 {
+		return "", nil
+	}
+	var lines []string
+	for _, result := range results {
+		object := resultObject(result)
+		if object == nil || object["needs_confirmation"] == true || object["needs_currency"] == true {
+			continue
+		}
+		records := recordsIn(object)
+		if len(records) == 0 {
+			records = []map[string]any{object}
+		}
+		for _, record := range records {
+			line := describeWrite("Ранее выполнено", record)
+			runes := []rune(line)
+			if len(runes) > 180 {
+				line = string(runes[:180]) + "…"
+			}
+			lines = append(lines, line)
+		}
+	}
+	reply := "Это сообщение уже обрабатывалось. Повторные записи не создавал."
+	if len(lines) > 0 {
+		reply += "\n" + strings.Join(lines[:min(len(lines), 8)], "\n")
+	} else {
+		reply += " Сохранение по нему не подтверждено."
+	}
+	reply += "\nПроверьте записи. Если запрос был выполнен не полностью, пришлите только оставшуюся часть новым сообщением."
+	return withoutIDs(fixAmounts(humanize(reply))), nil
+}

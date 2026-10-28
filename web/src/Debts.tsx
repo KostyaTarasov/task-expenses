@@ -1,3 +1,4 @@
+import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import { AccountSelect } from './Accounts'
@@ -26,16 +27,20 @@ export function Debts({ users, today }: Props) {
     [users],
   )
 
+  const beginRequest = useRequestGuard(userID + ':' + closed)
   const load = () => {
+    const current = beginRequest()
+    if (!current()) return
     setLoading(true)
     setError('')
     Promise.all([api.debts(userID, closed), api.accounts(userID)])
       .then(([debtResponse, accountResponse]) => {
+        if (!current()) return
         setList(debtResponse)
         setAccounts(accountResponse.items)
       })
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoading(false))
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(load, [userID, closed])

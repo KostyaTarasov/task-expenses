@@ -17,7 +17,7 @@ DO $$
 DECLARE
 	hidden text;
 BEGIN
-	FOREACH hidden IN ARRAY ARRAY['auth_tokens', 'schema_migrations'] LOOP
+	FOREACH hidden IN ARRAY ARRAY['auth_tokens', 'schema_migrations', 'telegram_inbox', 'telegram_poll_state', 'assistant_effects', 'transfer_requests'] LOOP
 		IF to_regclass('public.' || hidden) IS NOT NULL THEN
 			EXECUTE format('REVOKE ALL ON %I FROM agent_rw', hidden);
 		END IF;

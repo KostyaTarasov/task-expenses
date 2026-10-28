@@ -2,6 +2,9 @@ package budget
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -373,7 +376,7 @@ func (s *Service) placeOperation(ctx context.Context, userID int64, requested *i
 // movedOperation пересчитывает счёт и сумму в его валюте, когда у операции меняется сумма или счёт.
 // original — новая сумма в валюте currency (nil, если сумма прежняя), rubles — сумма в рублях после
 // изменения. Возвращает 0 в качестве счёта, если операцию нужно перенести на основной.
-func (s *Service) movedOperation(ctx context.Context, owner int64, current, requested *int64, original *domain.Money, currency string, rubles domain.Money, comment string, date time.Time) (*int64, *domain.Money, error) {
+func (s *Service) movedOperation(ctx context.Context, owner int64, current, requested *int64, original *domain.Money, currency string, rubles domain.Money, source *domain.OperationSource, date time.Time) (*int64, *domain.Money, error) {
 	target := current
 	if requested != nil {
 		target = requested
@@ -405,8 +408,8 @@ func (s *Service) movedOperation(ctx context.Context, owner int64, current, requ
 	amount := rubles
 	if original != nil {
 		amount = *original
-	} else if _, noted, code := SplitRateNote(comment); code != "" {
-		amount, currency = noted, code
+	} else if source != nil {
+		amount, currency = source.Amount, source.Currency
 	} else {
 		currency = "RUB"
 	}
@@ -445,6 +448,15 @@ func (s *Service) transferAccount(ctx context.Context, userID, id int64) (domain
 // курсу ЦБ на день перевода, и разница записывается расходом «комиссии переводов» — или доходом
 // «прочее», если обмен вышел выгоднее курса ЦБ. Так свободные деньги уменьшаются ровно на потерю.
 func (s *Service) CreateTransfer(ctx context.Context, in domain.CreateTransfer) (domain.TransferResult, error) {
+	if len(in.IdempotencyKey) > 80 || strings.ContainsAny(in.IdempotencyKey, " \t\n\r") {
+		return domain.TransferResult{}, fmt.Errorf("%w: некорректный ключ операции", domain.ErrValidation)
+	}
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return domain.TransferResult{}, err
+	}
+	hash := sha256.Sum256(raw)
+	requestHash := hex.EncodeToString(hash[:])
 	if err := s.accountsEnabled(); err != nil {
 		return domain.TransferResult{}, err
 	}
@@ -460,7 +472,6 @@ func (s *Service) CreateTransfer(ctx context.Context, in domain.CreateTransfer) 
 	if in.FromAccountID == in.ToAccountID {
 		return domain.TransferResult{}, fmt.Errorf("%w: счёт списания и счёт зачисления совпадают", domain.ErrValidation)
 	}
-	var err error
 	if in.MadeAt, err = s.accountDate(in.MadeAt, "дата перевода"); err != nil {
 		return domain.TransferResult{}, err
 	}
@@ -496,7 +507,7 @@ func (s *Service) CreateTransfer(ctx context.Context, in domain.CreateTransfer) 
 		return domain.TransferResult{}, err
 	}
 	in.Comment = strings.TrimSpace(in.Comment)
-	transfer := domain.NewTransfer{CreateTransfer: in, FromRUB: fromRUB, ToRUB: toRUB}
+	transfer := domain.NewTransfer{RequestHash: requestHash, CreateTransfer: in, FromRUB: fromRUB, ToRUB: toRUB}
 	note := transferNote(from, to, in)
 	switch diff := fromRUB - toRUB; {
 	case diff > 0:

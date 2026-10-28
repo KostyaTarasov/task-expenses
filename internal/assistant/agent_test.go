@@ -716,7 +716,10 @@ func TestOpeningBalanceIsNotSavedAsIncome(t *testing.T) {
 
 func TestWithoutRepeatsDropsGluedDuplicate(t *testing.T) {
 	cases := map[string]string{
-		"Трату удалил.Трату удалена.":                "Трату удалил.",
+		"Иван должен 5$.Иван должен 5€.":             "Иван должен 5$. Иван должен 5€.",
+		"Трату удалил.Трату удалена.":                "Трату удалил. Трату удалена.",
+		"Иван должен 5 лари.Иван должен 10 лари.":    "Иван должен 5 лари. Иван должен 10 лари.",
+		"Иван должен 5 лари.Иван должен 5 лари.":     "Иван должен 5 лари.",
 		"Записал кофе 350 ₽.Записал такси 1200 ₽.":   "Записал кофе 350 ₽. Записал такси 1200 ₽.",
 		"Готово!Записал кофе.":                       "Готово! Записал кофе.",
 		"Ставка 16.5%, курс 31.89 ₽. Вклад записан.": "Ставка 16.5%, курс 31.89 ₽. Вклад записан.",
@@ -977,5 +980,23 @@ func TestRepliesDoNotShowIDs(t *testing.T) {
 		if got := withoutIDs(in); got != want {
 			t.Fatalf("withoutIDs(%q) = %q; want %q", in, got, want)
 		}
+	}
+}
+
+func TestSuccessfulReadDoesNotAuthorizeSavedClaim(t *testing.T) {
+	store := memory.New()
+	model := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "read", Function: llm.Function{Name: "list_expenses", Arguments: `{}`}}}},
+		{Role: "assistant", Content: "Записал кофе 5 рублей"},
+		{Role: "assistant", Content: "Записал кофе 5 рублей"},
+	}}
+	agent := New(model, budget.New(store, time.UTC), time.UTC)
+	reply, err := agent.Handle(context.Background(), 1, "кофе 5")
+	if err != nil || reply != replyNotSaved {
+		t.Fatalf("false success: %q %v", reply, err)
+	}
+	list, err := store.ListExpenses(context.Background(), domain.ExpenseFilter{})
+	if err != nil || list.TotalCount != 0 {
+		t.Fatal("unexpected expense")
 	}
 }

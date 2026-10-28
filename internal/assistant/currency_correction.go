@@ -143,20 +143,60 @@ func (a *Agent) correctCurrency(ctx context.Context, userID int64, text string, 
 	if id > 0 && currency != "" {
 		var value any
 		var err error
-		switch name {
-		case "update_expense":
-			value, err = a.expenses.Update(ctx, id, &userID, domain.UpdateExpense{Currency: currency})
-		case "update_income":
-			value, err = a.expenses.UpdateIncome(ctx, id, &userID, domain.UpdateIncome{Currency: currency})
-		case "update_debt":
-			if a.debts == nil {
-				return "", nil, false
+		fingerprint := fmt.Sprintf("currency:%s:%d:%s", name, id, currency)
+		stored := a.persistentEffect(ctx, userID, fingerprint, func(effectCtx context.Context) string {
+			ctx = effectCtx
+			switch name {
+			case "update_expense":
+				value, err = a.expenses.Update(ctx, id, &userID, domain.UpdateExpense{Currency: currency})
+			case "update_income":
+				value, err = a.expenses.UpdateIncome(ctx, id, &userID, domain.UpdateIncome{Currency: currency})
+			case "update_debt":
+				if a.debts == nil {
+					return toolError(fmt.Errorf("%w: долги недоступны", domain.ErrValidation))
+				}
+				var debt domain.Debt
+				debt, err = a.debts.Update(ctx, id, userID, domain.UpdateDebt{Currency: currency})
+				value = debt
+				if err == nil && debt.Status == domain.DebtPersonal {
+					debtIDs = []int64{debt.ID}
+				}
 			}
-			var debt domain.Debt
-			debt, err = a.debts.Update(ctx, id, userID, domain.UpdateDebt{Currency: currency})
-			value = debt
-			if err == nil && debt.Status == domain.DebtPersonal {
-				debtIDs = []int64{debt.ID}
+			if err != nil {
+				return encoded(map[string]any{"error": err.Error(), "validation": errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrDebtNotFound)})
+			}
+			return encoded(value)
+		})
+		if err == nil {
+			var failure struct {
+				Error      string `json:"error"`
+				Validation bool   `json:"validation"`
+			}
+			if decodeErr := json.Unmarshal([]byte(stored), &failure); decodeErr != nil {
+				err = decodeErr
+			} else if failure.Error != "" {
+				err = errors.New(failure.Error)
+				if failure.Validation {
+					err = fmt.Errorf("%w: %s", domain.ErrValidation, failure.Error)
+				}
+			} else {
+				switch name {
+				case "update_expense":
+					var record domain.Expense
+					err = json.Unmarshal([]byte(stored), &record)
+					value = record
+				case "update_income":
+					var record domain.Income
+					err = json.Unmarshal([]byte(stored), &record)
+					value = record
+				case "update_debt":
+					var record domain.Debt
+					err = json.Unmarshal([]byte(stored), &record)
+					value = record
+					if record.Status == domain.DebtPersonal {
+						debtIDs = []int64{record.ID}
+					}
+				}
 			}
 		}
 		if err != nil {

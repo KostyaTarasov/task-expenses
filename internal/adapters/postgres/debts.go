@@ -48,7 +48,7 @@ func (p *Store) CreateDebt(ctx context.Context, in domain.CreateDebt) (domain.De
 		creditorAccount, debtorAccount = nil, accountRef(in.AccountID)
 	}
 	var id int64
-	err := p.pool.QueryRow(ctx, `INSERT INTO debts (created_by,creditor_id,debtor_id,counterparty,currency,amount,lent_at,due_at,comment,creditor_account_id,debtor_account_id)
+	err := p.db(ctx).QueryRow(ctx, `INSERT INTO debts (created_by,creditor_id,debtor_id,counterparty,currency,amount,lent_at,due_at,comment,creditor_account_id,debtor_account_id)
 		VALUES ($1,$2,$3,$4,COALESCE(NULLIF($5,''),'RUB'),$6,$7,$8,$9,$10,$11) RETURNING id`, in.UserID, creditor, debtor, in.Counterparty, in.Currency, in.Amount, in.LentAt, in.DueAt, in.Comment, creditorAccount, debtorAccount).Scan(&id)
 	if err != nil {
 		return domain.Debt{}, err
@@ -69,7 +69,7 @@ func (p *Store) ListDebts(ctx context.Context, f domain.DebtFilter) ([]domain.De
 }
 
 func (p *Store) oneDebt(ctx context.Context, missing error, query string, args ...any) (domain.Debt, error) {
-	d, err := scanDebt(p.pool.QueryRow(ctx, query, args...))
+	d, err := scanDebt(p.db(ctx).QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Debt{}, missing
 	}
@@ -84,7 +84,7 @@ func (p *Store) oneDebt(ctx context.Context, missing error, query string, args .
 }
 
 func (p *Store) debts(ctx context.Context, query string, args ...any) ([]domain.Debt, error) {
-	rows, err := p.pool.Query(ctx, query, args...)
+	rows, err := p.db(ctx).Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func (p *Store) attachPayments(ctx context.Context, debts []domain.Debt) error {
 		index[d.ID] = i
 		debts[i].Payments = []domain.DebtPayment{}
 	}
-	rows, err := p.pool.Query(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments dp WHERE dp.debt_id = ANY($1) ORDER BY dp.paid_at, dp.id`, ids)
+	rows, err := p.db(ctx).Query(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments dp WHERE dp.debt_id = ANY($1) ORDER BY dp.paid_at, dp.id`, ids)
 	if err != nil {
 		return err
 	}
@@ -171,21 +171,29 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id, userID)
 	where := fmt.Sprintf("id=$%d AND (creditor_id=$%d OR debtor_id=$%d)", len(args)-1, len(args), len(args))
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.Debt{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var status domain.DebtStatus
-	err = tx.QueryRow(ctx, `SELECT d.status FROM debts d WHERE d.id=$1 AND `+debtParty+` FOR UPDATE`, id, userID).Scan(&status)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Debt{}, domain.ErrDebtNotFound
-	}
+	current, err := lockedDebt(ctx, tx, id, userID)
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	if in.Status != "" && status != in.Status {
+	if in.Expected != nil && !domain.SameDebtInviteState(current.ViewedBy(userID), *in.Expected) {
 		return domain.Debt{}, domain.ErrDebtChanged
+	}
+	if in.Status != "" && current.Status != in.Status {
+		return domain.Debt{}, domain.ErrDebtChanged
+	}
+	if in.Currency != "" && in.Currency != current.Currency && len(current.Payments) > 0 {
+		return domain.Debt{}, domain.ErrDebtChanged
+	}
+	if in.CancelInvite {
+		if current.CreatedBy != userID || current.Status != domain.DebtPending {
+			return domain.Debt{}, domain.ErrDebtChanged
+		}
+		sets = append(sets, "status='personal'", "invitee_id=NULL", "invite_hash=NULL", "invite_expires_at=NULL")
 	}
 	if in.Amount != nil {
 		var paid domain.Money
@@ -199,10 +207,14 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	if _, err := tx.Exec(ctx, `UPDATE debts SET `+strings.Join(sets, ", ")+` WHERE `+where, args...); err != nil {
 		return domain.Debt{}, err
 	}
+	updated, err := lockedDebt(ctx, tx, id, userID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return domain.Debt{}, err
 	}
-	return p.GetDebt(ctx, id, userID)
+	return updated, nil
 }
 
 // DeleteDebt удаляет долг, только пока у него статус status (пустой — любой): иначе ErrDebtChanged.
@@ -211,7 +223,7 @@ func (p *Store) DeleteDebt(ctx context.Context, id, userID int64, status domain.
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	tag, err := p.pool.Exec(ctx, `DELETE FROM debts WHERE id=$1 AND (creditor_id=$2 OR debtor_id=$2) AND ($3 = '' OR status=$3)`, id, userID, status)
+	tag, err := p.db(ctx).Exec(ctx, `DELETE FROM debts WHERE id=$1 AND (creditor_id=$2 OR debtor_id=$2) AND ($3 = '' OR status=$3)`, id, userID, status)
 	if err != nil {
 		return domain.Debt{}, err
 	}
@@ -222,7 +234,7 @@ func (p *Store) DeleteDebt(ctx context.Context, id, userID int64, status domain.
 }
 
 func (p *Store) AddDebtPayment(ctx context.Context, in domain.CreateDebtPayment) (domain.DebtPayment, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.DebtPayment{}, err
 	}
@@ -257,7 +269,7 @@ func (p *Store) AddDebtPayment(ctx context.Context, in domain.CreateDebtPayment)
 }
 
 func (p *Store) GetDebtPayment(ctx context.Context, id, userID int64) (domain.DebtPayment, error) {
-	payment, err := scanDebtPayment(p.pool.QueryRow(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments dp
+	payment, err := scanDebtPayment(p.db(ctx).QueryRow(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments dp
 		JOIN debts d ON d.id=dp.debt_id WHERE dp.id=$1 AND `+debtParty, id, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DebtPayment{}, domain.ErrPaymentNotFound
@@ -266,7 +278,7 @@ func (p *Store) GetDebtPayment(ctx context.Context, id, userID int64) (domain.De
 }
 
 func (p *Store) ConfirmDebtPayment(ctx context.Context, id, userID int64) (domain.DebtPayment, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.DebtPayment{}, err
 	}
@@ -292,7 +304,7 @@ func (p *Store) ConfirmDebtPayment(ctx context.Context, id, userID int64) (domai
 }
 
 func (p *Store) DeleteDebtPayment(ctx context.Context, id, userID int64, status domain.DebtStatus) (domain.DebtPayment, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.DebtPayment{}, err
 	}
@@ -320,7 +332,7 @@ func (p *Store) DeleteDebtPayment(ctx context.Context, id, userID int64, status 
 }
 
 func (p *Store) SetDebtInvite(ctx context.Context, id, creatorID int64, invite domain.DebtInvite) (domain.Debt, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.Debt{}, err
 	}
@@ -392,7 +404,7 @@ func (p *Store) ListDebtInvites(ctx context.Context, inviteeID int64) ([]domain.
 
 func (p *Store) AcceptDebtInvite(ctx context.Context, id, inviteeID int64, paidFor bool) (domain.Debt, error) {
 	var accepted int64
-	err := p.pool.QueryRow(ctx, `UPDATE debts SET creditor_id=COALESCE(creditor_id, $2), debtor_id=COALESCE(debtor_id, $2),
+	err := p.db(ctx).QueryRow(ctx, `UPDATE debts SET creditor_id=COALESCE(creditor_id, $2), debtor_id=COALESCE(debtor_id, $2),
 		debtor_paid_for=($3 AND debtor_id IS NULL),
 		status='confirmed', invitee_id=NULL, invite_hash=NULL, invite_expires_at=NULL, updated_at=now()
 		WHERE id=$1 AND invitee_id=$2 AND status='pending' RETURNING id`, id, inviteeID, paidFor).Scan(&accepted)
@@ -407,7 +419,7 @@ func (p *Store) AcceptDebtInvite(ctx context.Context, id, inviteeID int64, paidF
 
 func (p *Store) RejectDebtInvite(ctx context.Context, id, inviteeID int64) (domain.Debt, error) {
 	var creator int64
-	err := p.pool.QueryRow(ctx, `UPDATE debts SET status='rejected', invitee_id=NULL, invite_hash=NULL, invite_expires_at=NULL, updated_at=now()
+	err := p.db(ctx).QueryRow(ctx, `UPDATE debts SET status='rejected', invitee_id=NULL, invite_hash=NULL, invite_expires_at=NULL, updated_at=now()
 		WHERE id=$1 AND invitee_id=$2 AND status='pending' RETURNING created_by`, id, inviteeID).Scan(&creator)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Debt{}, domain.ErrInviteNotFound
@@ -419,13 +431,13 @@ func (p *Store) RejectDebtInvite(ctx context.Context, id, inviteeID int64) (doma
 }
 
 func (p *Store) AddDebtInviteEvent(ctx context.Context, creatorID, inviteeID int64, event domain.InviteEvent) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO debt_invite_events (creator_id, invitee_id, event) VALUES ($1,$2,$3)`, creatorID, inviteeID, event)
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO debt_invite_events (creator_id, invitee_id, event) VALUES ($1,$2,$3)`, creatorID, inviteeID, event)
 	return err
 }
 
 func (p *Store) CountDebtInviteEvents(ctx context.Context, f domain.InviteEventFilter) (int, error) {
 	var count int
-	err := p.pool.QueryRow(ctx, `SELECT count(*) FROM debt_invite_events
+	err := p.db(ctx).QueryRow(ctx, `SELECT count(*) FROM debt_invite_events
 		WHERE creator_id=$1 AND event=$2 AND created_at >= $3 AND ($4::bigint IS NULL OR invitee_id=$4)`,
 		f.CreatorID, f.Event, f.Since, f.InviteeID).Scan(&count)
 	return count, err
@@ -439,7 +451,7 @@ func (p *Store) DueDebts(ctx context.Context, today time.Time) ([]domain.Debt, e
 }
 
 func (p *Store) RemindedUsers(ctx context.Context, day time.Time) ([]int64, error) {
-	rows, err := p.pool.Query(ctx, `SELECT user_id FROM debt_reminders WHERE day=$1`, day)
+	rows, err := p.db(ctx).Query(ctx, `SELECT user_id FROM debt_reminders WHERE day=$1`, day)
 	if err != nil {
 		return nil, err
 	}
@@ -456,12 +468,12 @@ func (p *Store) RemindedUsers(ctx context.Context, day time.Time) ([]int64, erro
 }
 
 func (p *Store) MarkUserReminded(ctx context.Context, userID int64, day time.Time) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO debt_reminders (user_id, day) VALUES ($1,$2) ON CONFLICT DO NOTHING`, userID, day)
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO debt_reminders (user_id, day) VALUES ($1,$2) ON CONFLICT DO NOTHING`, userID, day)
 	return err
 }
 
 func (p *Store) ListDebtPartners(ctx context.Context, userID int64) ([]domain.DebtPartner, error) {
-	rows, err := p.pool.Query(ctx, `SELECT x.other_id, COALESCE(u.name, ''), max(x.at),
+	rows, err := p.db(ctx).Query(ctx, `SELECT x.other_id, COALESCE(u.name, ''), max(x.at),
 		COALESCE((array_agg(x.label ORDER BY x.at DESC, x.id DESC) FILTER (WHERE x.label <> ''))[1], '')
 		FROM (
 			SELECT d.id,
@@ -487,4 +499,27 @@ func (p *Store) ListDebtPartners(ctx context.Context, userID int64) ([]domain.De
 		partners = append(partners, partner)
 	}
 	return partners, rows.Err()
+}
+
+func lockedDebt(ctx context.Context, tx pgx.Tx, id, userID int64) (domain.Debt, error) {
+	d, err := scanDebt(tx.QueryRow(ctx, debtSelect+` WHERE d.id=$1 AND `+debtParty+` FOR UPDATE OF d`, id, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Debt{}, domain.ErrDebtNotFound
+	}
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	rows, err := tx.Query(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments dp WHERE dp.debt_id=$1 ORDER BY dp.paid_at,dp.id`, id)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		payment, err := scanDebtPayment(rows)
+		if err != nil {
+			return domain.Debt{}, err
+		}
+		d.Payments = append(d.Payments, payment)
+	}
+	return d, rows.Err()
 }

@@ -198,6 +198,7 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(data),
   }),
+  moveHoldings: (ids: number[], accountID: number) => request<void>('/holdings/move', { method: 'POST', body: JSON.stringify({ ids, account_id: accountID }) }),
   moveHolding: (id: number, accountID: number) => request<unknown>(`/holdings/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ account_id: accountID }),

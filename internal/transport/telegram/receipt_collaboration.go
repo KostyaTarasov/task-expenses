@@ -426,9 +426,8 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 		h.sendWithMenu(ctx, b, owner, textSectionUnavailable)
 		return
 	}
-	lock := h.inviteLock(owner)
-	lock.Lock()
-	defer lock.Unlock()
+	release := h.inviteLock(owner)
+	defer release()
 	draft, err := h.receipts.Get(ctx, receiptID, owner)
 	if err != nil || draft.Status != "committed" || draft.Collaboration == nil {
 		h.sendWithMenu(ctx, b, owner, "Сохранённый совместный чек недоступен.")

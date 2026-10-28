@@ -59,6 +59,7 @@ export type AccountPayload = {
   opening_untracked: boolean
 }
 export type TransferPayload = {
+  idempotency_key?: string
   user_id: number
   from_account_id: number
   to_account_id: number

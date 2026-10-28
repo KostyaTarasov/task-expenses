@@ -1,3 +1,4 @@
+import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { AccountSelect } from './Accounts'
@@ -29,17 +30,21 @@ export function Investments({ users, today }: Props) {
     [users],
   )
 
+  const beginRequest = useRequestGuard(userID)
   const load = () => {
+    const current = beginRequest()
+    if (!current()) return
     setLoading(true)
     setError('')
     Promise.all([api.portfolio(userID), api.deposits(userID), api.accounts(userID)])
       .then(([portfolioResponse, depositResponse, accountResponse]) => {
+        if (!current()) return
         setPortfolio(portfolioResponse)
         setDeposits(depositResponse.items)
         setAccounts(accountResponse.items)
       })
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoading(false))
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(load, [userID])
@@ -58,7 +63,7 @@ export function Investments({ users, today }: Props) {
 
   // Покупки одного актива переносятся на счёт все сразу.
   const movePosition = (position: Position, accountID: number) => {
-    Promise.all(position.lots.map(lot => api.moveHolding(lot.id, accountID))).then(load).catch((cause: Error) => setError(cause.message))
+    api.moveHoldings(position.lots.map(lot => lot.id), accountID).then(load).catch((cause: Error) => setError(cause.message))
   }
 
   const moveDeposit = (deposit: Deposit, accountID: number) => {

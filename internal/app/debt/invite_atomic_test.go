@@ -106,3 +106,73 @@ func TestParallelInvitesHaveOneRecipient(t *testing.T) {
 		t.Fatal("notification differs from stored recipient")
 	}
 }
+
+type interceptUpdateRepo struct {
+	Repository
+	before func()
+}
+
+func (r *interceptUpdateRepo) UpdateDebt(ctx context.Context, id, user int64, in domain.UpdateDebt) (domain.Debt, error) {
+	r.before()
+	return r.Repository.UpdateDebt(ctx, id, user, in)
+}
+
+func TestCurrencyUpdateCannotRaceRepaymentOrAcceptance(t *testing.T) {
+	ctx := context.Background()
+	for _, race := range []string{"payment", "accept"} {
+		t.Run(race, func(t *testing.T) {
+			s, _ := linkedService(t)
+			d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Иван", Amount: 500})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := s.repo
+			if race == "accept" {
+				if _, err = base.SetDebtInvite(ctx, d.ID, lender, domain.DebtInvite{InviteeID: func() *int64 { user := int64(borrower); return &user }()}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.repo = &interceptUpdateRepo{Repository: base, before: func() {
+				if race == "payment" {
+					_, err = base.AddDebtPayment(ctx, domain.CreateDebtPayment{UserID: lender, DebtID: d.ID, Amount: 100, Confirmed: true})
+				} else {
+					_, err = base.AcceptDebtInvite(ctx, d.ID, borrower, false)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}}
+			if _, err = s.Update(ctx, d.ID, lender, domain.UpdateDebt{Currency: "GEL"}); !errors.Is(err, domain.ErrDebtChanged) {
+				t.Fatalf("race allowed: %v", err)
+			}
+			current, err := base.GetDebt(ctx, d.ID, lender)
+			if err != nil || current.Currency != "RUB" {
+				t.Fatalf("changed historical currency: %+v %v", current, err)
+			}
+		})
+	}
+}
+
+func TestMaterialDebtEditInvalidatesPendingInviteInsideUpdate(t *testing.T) {
+	ctx := context.Background()
+	s, notifier := linkedService(t)
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Иван", Amount: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := int64(borrower)
+	if _, err = s.repo.SetDebtInvite(ctx, d.ID, lender, domain.DebtInvite{InviteeID: &target}); err != nil {
+		t.Fatal(err)
+	}
+	s.repo = &interceptInviteRepo{Repository: s.repo, before: func() { t.Fatal("separate invite cancellation called") }}
+	changed, err := s.Update(ctx, d.ID, lender, domain.UpdateDebt{Currency: "GEL"})
+	if err != nil || changed.Currency != "GEL" || changed.Status != domain.DebtPersonal || changed.InviteeID != nil {
+		t.Fatalf("debt=%+v error=%v", changed, err)
+	}
+	if _, err = s.repo.AcceptDebtInvite(ctx, d.ID, borrower, false); err == nil {
+		t.Fatal("old invite accepted new terms")
+	}
+	if len(notifier.sent) != 0 {
+		t.Fatal("unexpected notification")
+	}
+}

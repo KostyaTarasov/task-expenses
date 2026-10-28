@@ -51,6 +51,23 @@ type Price int64
 func (p Price) String() string               { return formatDecimal(int64(p)) }
 func (p Price) MarshalJSON() ([]byte, error) { return []byte(p.String()), nil }
 
+func (p *Price) UnmarshalJSON(raw []byte) error {
+	value, err := ParseDecimal(strings.Trim(strings.TrimSpace(string(raw)), "\""))
+	if err != nil {
+		return err
+	}
+	*p = Price(value)
+	return nil
+}
+func (q *Quantity) UnmarshalJSON(raw []byte) error {
+	value, err := ParseDecimal(strings.Trim(strings.TrimSpace(string(raw)), "\""))
+	if err != nil {
+		return err
+	}
+	*q = Quantity(value)
+	return nil
+}
+
 func ParseQuantityJSON(raw json.RawMessage) (Quantity, error) {
 	value, err := ParseDecimal(strings.Trim(strings.TrimSpace(string(raw)), "\""))
 	if err != nil {

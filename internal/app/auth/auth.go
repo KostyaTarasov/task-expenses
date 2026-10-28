@@ -115,3 +115,29 @@ func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
+
+func (a *Service) LoginUser(ctx context.Context, token string) (domain.Viewer, error) {
+	id, _, err := a.repo.TokenUser(ctx, hashToken(token), "login")
+	if err != nil {
+		return domain.Viewer{}, err
+	}
+	return a.viewer(id), nil
+}
+
+func (a *Service) PrepareLogin(ctx context.Context, token string) (string, domain.Viewer, error) {
+	id, err := a.repo.ConsumeToken(ctx, hashToken(token), "login")
+	if err != nil {
+		return "", domain.Viewer{}, err
+	}
+	ticket, err := a.issue(ctx, id, "login_confirmation", loginTokenTTL)
+	return ticket, a.viewer(id), err
+}
+
+func (a *Service) ConfirmLogin(ctx context.Context, ticket string) (string, domain.Viewer, error) {
+	id, err := a.repo.ConsumeToken(ctx, hashToken(ticket), "login_confirmation")
+	if err != nil {
+		return "", domain.Viewer{}, err
+	}
+	session, err := a.issue(ctx, id, "session", sessionTTL)
+	return session, a.viewer(id), err
+}

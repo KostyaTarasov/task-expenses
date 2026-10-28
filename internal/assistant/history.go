@@ -59,7 +59,7 @@ func compactHistory(messages []llm.Message, maxToolChars, maxChars int) []llm.Me
 			}
 		}
 		if next < 0 {
-			break
+			return boundedTurnSummary(compacted, maxChars)
 		}
 		compacted = compacted[next:]
 	}
@@ -121,7 +121,7 @@ var identityKeys = map[string]bool{
 	"warning": true, "needs_confirmation": true, "duplicate": true, "same_person": true, "deleted": true, "left": true, "total_count": true, "more": true, "next_offset": true, "offset": true, "limit": true,
 	"payments_total_count": true, "payments_more": true, "next_payment_offset": true, "summary_incomplete": true, "counts": true, "data": true, "payment_offset": true, "previous_payment_offset": true, "debt_id": true, "instruction": true, "next": true,
 	"active": true, "capitalization": true, "payout": true, "started_at": true, "deposited": true, "paid_interest": true, "expenses": true, "income": true, "expense": true, "needs_currency": true,
-	"asset_type": true, "type": true,
+	"asset_type": true, "type": true, "source": true, "rate": true,
 	"income_amount": true, "expense_amount": true, "saved": true, "total": true, "free_cash": true, "assets_value": true, "deposits_value": true, "invested_in_assets": true, "invested_in_deposits": true,
 }
 
@@ -183,4 +183,45 @@ func reduceSummary(value any, keep int) any {
 		}
 	}
 	return value
+}
+
+func boundedTurnSummary(messages []llm.Message, maxChars int) []llm.Message {
+	type action struct {
+		Name   string `json:"name"`
+		Result any    `json:"result"`
+	}
+	names := map[string]string{}
+	var actions []action
+	for _, message := range messages {
+		for _, call := range message.ToolCalls {
+			names[call.ID] = call.Function.Name
+		}
+		if message.Role != "tool" {
+			continue
+		}
+		decoder := json.NewDecoder(strings.NewReader(message.Content))
+		decoder.UseNumber()
+		var result any
+		if decoder.Decode(&result) == nil {
+			actions = append(actions, action{names[message.ToolCallID], identityOnly(result)})
+		}
+	}
+	for keep := 4; keep >= 0; keep-- {
+		for count := min(len(actions), 16); count >= 0; count-- {
+			selected := actions[len(actions)-count:]
+			snapshot := make([]action, len(selected))
+			for i, item := range selected {
+				snapshot[i] = action{item.Name, reduceSummary(item.Result, keep)}
+			}
+			raw, err := json.Marshal(map[string]any{"history_incomplete": true, "actions": snapshot, "instruction": "Часть истории опущена. Перед изменением уточните запись и проверьте её инструментом чтения"})
+			if err != nil {
+				continue
+			}
+			summary := []llm.Message{{Role: "assistant", Content: string(raw)}}
+			if historyChars(summary) <= maxChars {
+				return summary
+			}
+		}
+	}
+	return nil
 }

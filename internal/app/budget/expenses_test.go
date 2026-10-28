@@ -122,7 +122,7 @@ func TestCreateConvertsForeignCurrencyByDateRate(t *testing.T) {
 }
 
 func TestUpdateConvertsCurrencyAndReplacesRateNote(t *testing.T) {
-	r := &fakeRepo{existing: domain.Expense{ID: 1, UserID: 1, Amount: 877801, SpentAt: domain.Date{Time: time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)}, Comment: "подписка (85.00 USD по курсу ЦБ 103.2707)"}}
+	r := &fakeRepo{existing: domain.Expense{ID: 1, UserID: 1, Amount: 877801, SpentAt: domain.Date{Time: time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)}, Source: &domain.OperationSource{Amount: 8500, Currency: "USD", Rate: 10327070000}, Comment: "подписка (85.00 USD по курсу ЦБ 103.2707)"}}
 	s := New(r, time.UTC).WithRates(&fixedRates{})
 	amount := domain.Money(9000)
 	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Amount: &amount, Currency: "USD"}); err != nil {
@@ -191,5 +191,47 @@ func TestCreateAsksBeforeRepeatingSameExpense(t *testing.T) {
 	bus.AllowDuplicate = false
 	if _, err := s.Create(context.Background(), bus); err != nil {
 		t.Fatalf("repeat after window err = %v", err)
+	}
+}
+
+func TestCommentCannotChangeOriginalCurrencyAmount(t *testing.T) {
+	ctx := context.Background()
+	user := int64(17)
+	store := memory.New()
+	service := New(store, time.UTC).WithRates(&fixedRates{})
+	e, err := service.Create(ctx, domain.CreateExpense{UserID: user, Amount: 500, Currency: "GEL", Category: domain.Food})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment := "новое описание без курса"
+	e, err = service.Update(ctx, e.ID, &user, domain.UpdateExpense{Comment: &comment})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err = service.Update(ctx, e.ID, &user, domain.UpdateExpense{Currency: "USD"})
+	if err != nil || e.Source == nil || e.Source.Amount != 500 || e.Source.Currency != "USD" || e.Amount != 51635 {
+		t.Fatalf("expense=%+v error=%v", e, err)
+	}
+	income, err := service.CreateIncome(ctx, domain.CreateIncome{UserID: user, Amount: 500, Currency: "GEL", Category: domain.Salary})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.UpdateIncome(ctx, income.ID, &user, domain.UpdateIncome{Comment: &comment}); err != nil {
+		t.Fatal(err)
+	}
+	income, err = service.UpdateIncome(ctx, income.ID, &user, domain.UpdateIncome{Currency: "USD"})
+	if err != nil || income.Source == nil || income.Source.Amount != 500 || income.Amount != 51635 {
+		t.Fatalf("income=%+v error=%v", income, err)
+	}
+	legacy, err := store.CreateExpense(ctx, domain.CreateExpense{UserID: user, Amount: 15000, Category: domain.Food, SpentAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Update(ctx, legacy.ID, &user, domain.UpdateExpense{Currency: "USD"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown original amount accepted: %v", err)
+	}
+	got, err := store.GetExpense(ctx, legacy.ID, &user)
+	if err != nil || got.Amount != 15000 {
+		t.Fatal("legacy amount changed")
 	}
 }

@@ -87,8 +87,21 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 	if err != nil {
 		return domain.Debt{}, err
 	}
+	if in.Expected != nil && !domain.SameDebtInviteState(r.full(d).ViewedBy(userID), *in.Expected) {
+		return domain.Debt{}, domain.ErrDebtChanged
+	}
+	if in.Currency != "" && in.Currency != d.Currency && len(r.full(d).Payments) > 0 {
+		return domain.Debt{}, domain.ErrDebtChanged
+	}
 	if in.Status != "" && d.Status != in.Status {
 		return domain.Debt{}, domain.ErrDebtChanged
+	}
+	if in.CancelInvite {
+		if d.CreatedBy != userID || d.Status != domain.DebtPending {
+			return domain.Debt{}, domain.ErrDebtChanged
+		}
+		d.Status, d.InviteeID, d.InviteUntil = domain.DebtPersonal, nil, nil
+		delete(r.inviteHashes, id)
 	}
 	if in.Counterparty != nil {
 		d.Counterparty = *in.Counterparty

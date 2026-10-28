@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"time"
 )
 
@@ -168,57 +167,5 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 		}
 	}
 	*in = result
-	return nil
-}
-
-func (out *ReceiptResult) UnmarshalJSON(data []byte) error {
-	var raw any
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	if err := decoder.Decode(&raw); err != nil {
-		return err
-	}
-	moneyKeys := map[string]bool{"amount": true, "account_amount": true, "repaid": true, "awaiting_confirmation": true, "remaining": true, "remaining_rub": true}
-	var convert func(any) error
-	convert = func(value any) error {
-		switch item := value.(type) {
-		case map[string]any:
-			for key, v := range item {
-				if moneyKeys[key] && v != nil {
-					encoded, err := json.Marshal(v)
-					if err != nil {
-						return err
-					}
-					m, err := ParseMoneyOrZeroJSON(encoded)
-					if err != nil {
-						return err
-					}
-					item[key] = json.Number(strconv.FormatInt(int64(m), 10))
-				} else if err := convert(v); err != nil {
-					return err
-				}
-			}
-		case []any:
-			for _, v := range item {
-				if err := convert(v); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-	if err := convert(raw); err != nil {
-		return err
-	}
-	encoded, err := json.Marshal(raw)
-	if err != nil {
-		return err
-	}
-	type plain ReceiptResult
-	var decoded plain
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		return err
-	}
-	*out = ReceiptResult(decoded)
 	return nil
 }

@@ -464,3 +464,46 @@ func (s *Service) SetQuantity(ctx context.Context, userID int64, assetType domai
 	}
 	return result, nil
 }
+
+type holdingBatchRepository interface {
+	MoveHoldings(context.Context, []int64, int64, int64) error
+}
+
+func (s *Service) MoveHoldings(ctx context.Context, ids []int64, scope *int64, accountID int64) error {
+	if len(ids) == 0 || len(ids) > 1000 || accountID < 0 {
+		return fmt.Errorf("%w: некорректный список покупок или счёт", domain.ErrValidation)
+	}
+	selected := map[int64]bool{}
+	for _, id := range ids {
+		if id <= 0 || selected[id] {
+			return fmt.Errorf("%w: некорректный список покупок", domain.ErrValidation)
+		}
+		selected[id] = true
+	}
+	holdings, err := s.repo.ListHoldings(ctx, scope)
+	if err != nil {
+		return err
+	}
+	owner, found := int64(0), 0
+	for _, holding := range holdings {
+		if !selected[holding.ID] {
+			continue
+		}
+		if owner != 0 && owner != holding.UserID {
+			return fmt.Errorf("%w: покупки принадлежат разным пользователям", domain.ErrValidation)
+		}
+		owner = holding.UserID
+		found++
+	}
+	if found != len(ids) {
+		return domain.ErrHoldingNotFound
+	}
+	if _, err := s.movedAccount(ctx, owner, &accountID); err != nil {
+		return err
+	}
+	repo, ok := s.repo.(holdingBatchRepository)
+	if !ok {
+		return fmt.Errorf("%w: групповой перенос недоступен", domain.ErrValidation)
+	}
+	return repo.MoveHoldings(ctx, ids, owner, accountID)
+}

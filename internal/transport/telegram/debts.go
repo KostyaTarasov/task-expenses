@@ -137,9 +137,8 @@ func (h *Handler) offerInvites(ctx context.Context, b *bot.Bot, chatID, userID i
 	if len(ids) == 0 {
 		return
 	}
-	lock := h.inviteLock(userID)
-	lock.Lock()
-	defer lock.Unlock()
+	release := h.inviteLock(userID)
+	defer release()
 	h.offerInvite(ctx, b, chatID, userID, ids[0], inviteBatch{next: ids[1:], number: 1, total: len(ids)})
 }
 
@@ -238,9 +237,8 @@ func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d d
 }
 
 func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Message) {
-	lock := h.inviteLock(m.From.ID)
-	lock.Lock()
-	defer lock.Unlock()
+	release := h.inviteLock(m.From.ID)
+	defer release()
 	// Очередь продолжается, только если контакт выбран для того долга, который бот сейчас предлагал.
 	var batch inviteBatch
 	if invite, ok := h.pendingInvite(m.From.ID); ok && m.UsersShared != nil && invite.debtID == int64(m.UsersShared.RequestID) {

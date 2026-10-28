@@ -11,11 +11,68 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: expenses
+          POSTGRES_USER: expenses
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U expenses -d expenses"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    env:
+      DATABASE_URL: postgres://expenses:ci-only-password@127.0.0.1:5432/expenses?sslmode=disable
+      PGPASSWORD: ci-only-password
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Migrations
+        run: |
+          set -euo pipefail
+          for migration in migrations/*.up.sql; do
+            psql -h 127.0.0.1 -U expenses -d expenses -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql -h 127.0.0.1 -U expenses -d expenses -v ON_ERROR_STOP=1 -v runtime_password=ci-only-runtime -f deploy/runtime_role.sql
+      - name: Go checks
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
+          go test -race ./...
+          go test -tags=integration ./internal/adapters/postgres
+          go build ./cmd/api ./cmd/bot
+          make types
+          git diff --exit-code -- web/src/api-types.ts
+      - name: Web checks
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
   deploy:
+    needs: checks
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - name: Prepare SSH access
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -35,6 +92,16 @@ jobs:
           set -euo pipefail
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
             "$DEPLOY_USER@$DEPLOY_HOST"
+      - name: Verify deployed version
+        env:
+          HEALTH_URL: ${{ vars.PRODUCTION_HEALTH_URL }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          if [ -n "$HEALTH_URL" ]; then
+            bash deploy/verify-revision.sh "$EXPECTED_SHA" "$HEALTH_URL"
+          else
+            echo '::warning::PRODUCTION_HEALTH_URL не настроен: доступность и SHA работающего сервера не проверены'
+          fi
       - name: Remove key material
         if: always()
         run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts

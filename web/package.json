@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --experimental-transform-types --test test/*.test.mjs",
+    "test": "node --experimental-transform-types --experimental-test-isolation=none --test test/*.test.mjs",
     "build": "tsc --noEmit -p tsconfig.json && vite build"
   },
   "dependencies": {

@@ -43,11 +43,12 @@ type photoChoiceStore struct {
 	mu       sync.Mutex
 	choices  map[string]*photoChoice
 	messages map[string]string
+	seen     map[string]time.Time
 	awaiting map[int64]*photoChoice
 }
 
 func newPhotoChoiceStore() *photoChoiceStore {
-	return &photoChoiceStore{choices: make(map[string]*photoChoice), messages: make(map[string]string), awaiting: make(map[int64]*photoChoice)}
+	return &photoChoiceStore{choices: make(map[string]*photoChoice), messages: make(map[string]string), seen: make(map[string]time.Time), awaiting: make(map[int64]*photoChoice)}
 }
 
 func (h *Handler) WithReceipts(service *receipt.Service) *Handler {
@@ -60,6 +61,11 @@ func photoKey(m *models.Message) string {
 }
 
 func (s *photoChoiceStore) prune(now time.Time) {
+	for key, until := range s.seen {
+		if !now.Before(until) {
+			delete(s.seen, key)
+		}
+	}
 	for token, choice := range s.choices {
 		if !now.Before(choice.until) {
 			delete(s.choices, token)
@@ -78,6 +84,18 @@ func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) 
 	s.prune(time.Now())
 	if token := s.messages[photoKey(m)]; token != "" {
 		return s.choices[token], false, nil
+	}
+	if s.seen[photoKey(m)].After(time.Now()) {
+		return nil, false, nil
+	}
+	active := 0
+	for _, choice := range s.choices {
+		if choice.message.From.ID == m.From.ID {
+			active++
+		}
+	}
+	if active >= 4 {
+		return nil, false, fmt.Errorf("too many pending photos for user")
 	}
 	if len(s.choices) >= maxPhotoChoices {
 		return nil, false, fmt.Errorf("too many pending photos")
@@ -268,6 +286,22 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 func (h *Handler) clearPhotoAwaiting(choice *photoChoice) {
 	s := h.photoChoices
 	s.mu.Lock()
+	if choice.finished {
+		delete(s.choices, choice.token)
+		delete(s.messages, photoKey(&choice.message))
+		if len(s.seen) >= 4096 {
+			var oldest string
+			var until time.Time
+			for key, expiry := range s.seen {
+				if oldest == "" || expiry.Before(until) {
+					oldest, until = key, expiry
+				}
+			}
+			delete(s.seen, oldest)
+		}
+		s.seen[photoKey(&choice.message)] = choice.until
+	}
+
 	if s.awaiting[choice.message.From.ID] == choice {
 		delete(s.awaiting, choice.message.From.ID)
 	}

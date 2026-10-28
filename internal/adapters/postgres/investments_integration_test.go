@@ -140,3 +140,59 @@ func containsAsset(assets []domain.Asset, want domain.Asset) bool {
 	}
 	return false
 }
+
+func TestMoveHoldingsIsAtomicAcrossOwnersAndAccounts(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user, other := time.Now().UnixNano(), time.Now().UnixNano()+1
+	if err := p.UpsertUser(ctx, user, "batch owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.UpsertUser(ctx, other, "other owner"); err != nil {
+		t.Fatal(err)
+	}
+	account, err := p.CreateAccount(ctx, domain.CreateAccount{UserID: user, Name: "Batch", Currency: "RUB", OpenedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []int64{}
+	for _, owner := range []int64{user, user, other} {
+		record, err := p.CreateHolding(ctx, domain.CreateHolding{UserID: owner, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 100000000, Cost: 10000, CostCurrency: domain.RUB, BoughtAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, record.ID)
+	}
+	if err := p.MoveHoldings(ctx, ids, user, account.ID); err == nil {
+		t.Fatal("other owner's holding accepted")
+	}
+	holdings, err := p.ListHoldings(ctx, &user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, holding := range holdings {
+		if holding.AccountID != nil {
+			t.Fatal("partial movement")
+		}
+	}
+	if err := p.MoveHoldings(ctx, ids[:2], user, account.ID); err != nil {
+		t.Fatal(err)
+	}
+	holdings, err = p.ListHoldings(ctx, &user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, holding := range holdings {
+		if holding.AccountID == nil || *holding.AccountID != account.ID {
+			t.Fatal("missing batch movement")
+		}
+	}
+}
