@@ -45,7 +45,7 @@ func TestPostgresCRUDAndIsolation(t *testing.T) {
 	}
 }
 
-func TestPostgresHouseholdCategoryStoresAndFiltersSeparately(t *testing.T) {
+func TestPostgresGroceryCategoryStoresAndFiltersSeparately(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
 		t.Skip("DATABASE_URL is not set")
@@ -68,15 +68,15 @@ func TestPostgresHouseholdCategoryStoresAndFiltersSeparately(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	for _, category := range []domain.Category{domain.Food, domain.Housing, domain.Household} {
+	for _, category := range []domain.Category{domain.Food, domain.Housing, domain.Shopping} {
 		if _, err = p.CreateExpense(ctx, domain.CreateExpense{UserID: userID, Amount: 10000, Category: category, SpentAt: time.Now(), Comment: "Проверка"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	category := domain.Household
+	category := domain.Food
 	result, err := p.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID, Category: &category})
-	if err != nil || result.TotalCount != 1 || result.TotalAmount != 10000 || result.Items[0].Category != domain.Household {
-		t.Fatalf("household filter=%+v err=%v", result, err)
+	if err != nil || result.TotalCount != 1 || result.TotalAmount != 10000 || result.Items[0].Category != domain.Food {
+		t.Fatalf("grocery filter=%+v err=%v", result, err)
 	}
 	all, err := p.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
 	if err != nil || all.TotalCount != 3 || all.TotalAmount != 30000 {
