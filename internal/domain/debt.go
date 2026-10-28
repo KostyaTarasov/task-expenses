@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,19 +14,20 @@ import (
 const MaxDebtComment = 500
 
 var (
-	ErrDebtNotFound       = errors.New("долг не найден")
-	ErrPaymentNotFound    = errors.New("возврат долга не найден")
-	ErrInviteNotFound     = errors.New("приглашение не найдено или уже неактуально")
-	ErrDebtOverpaid       = errors.New("возврат больше остатка долга")
-	ErrDebtBelowRepaid    = errors.New("сумма долга меньше уже возвращённого")
-	ErrAlreadyInvited     = errors.New("запрос этому человеку уже отправлен и ждёт ответа")
-	ErrUnreachable        = errors.New("пользователь недоступен в Telegram")
-	ErrSettlementNotFound = errors.New("предложение изменить долги не найдено или уже обработано")
-	ErrSettlementPending  = errors.New("по этим долгам уже ждёт ответа другое предложение")
-	ErrSettlementStale    = errors.New("долги изменились после отправки предложения; предложите заново")
+	ErrDebtNotFound          = errors.New("долг не найден")
+	ErrPaymentNotFound       = errors.New("возврат долга не найден")
+	ErrInviteNotFound        = errors.New("приглашение не найдено или уже неактуально")
+	ErrDebtOverpaid          = errors.New("возврат больше остатка долга")
+	ErrDebtBelowRepaid       = errors.New("сумма долга меньше уже возвращённого")
+	ErrAlreadyInvited        = errors.New("запрос этому человеку уже отправлен и ждёт ответа")
+	ErrInviteRecipientLocked = fmt.Errorf("%w: получатель уже выбран — сначала отмените текущее приглашение в разделе «Долги»", ErrValidation)
+	ErrUnreachable           = errors.New("пользователь недоступен в Telegram")
+	ErrSettlementNotFound    = errors.New("предложение изменить долги не найдено или уже обработано")
+	ErrSettlementPending     = errors.New("по этим долгам уже ждёт ответа другое предложение")
+	ErrSettlementStale       = errors.New("долги изменились после отправки предложения; предложите заново")
 	// ErrDebtChanged — вторая сторона подтвердила или отклонила долг, пока пользователь его менял: правила
 	// изменения зависят от статуса, поэтому запись не меняется.
-	ErrDebtChanged = fmt.Errorf("%w: вторая сторона только что ответила на этот долг — посмотрите его ещё раз и повторите", ErrValidation)
+	ErrDebtChanged = fmt.Errorf("%w: долг изменился — откройте его ещё раз, проверьте условия и повторите действие", ErrValidation)
 )
 
 type PersonMatchError struct {
@@ -222,6 +224,7 @@ type CreateDebtPayment struct {
 }
 
 type DebtInvite struct {
+	Expected  *Debt
 	InviteeID *int64
 	Hash      string
 	ExpiresAt time.Time
@@ -555,4 +558,12 @@ func SplitShares(total Money, people int) (share, own Money, err error) {
 		return 0, 0, fmt.Errorf("%w: сумма слишком мала, чтобы поделить её на %d", ErrValidation, people)
 	}
 	return share, own, nil
+}
+
+func SameDebtInviteState(current, expected Debt) bool {
+	sameID := func(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+	sameDue := current.DueAt == nil && expected.DueAt == nil || current.DueAt != nil && expected.DueAt != nil && current.DueAt.Time.Equal(expected.DueAt.Time)
+	return current.ID == expected.ID && current.CreatedBy == expected.CreatedBy && current.Status == expected.Status && current.UpdatedAt.Equal(expected.UpdatedAt) && current.Amount == expected.Amount && current.Currency == expected.Currency && current.Counterparty == expected.Counterparty && current.Comment == expected.Comment && current.LentAt.Time.Equal(expected.LentAt.Time) && sameDue && sameID(current.InviteeID, expected.InviteeID) && sameID(current.CreditorID, expected.CreditorID) && sameID(current.DebtorID, expected.DebtorID) && sameID(current.CreditorAccountID, expected.CreditorAccountID) && sameID(current.DebtorAccountID, expected.DebtorAccountID) && slices.EqualFunc(current.Payments, expected.Payments, func(a, b DebtPayment) bool {
+		return a.ID == b.ID && a.Amount == b.Amount && a.Confirmed == b.Confirmed && a.Comment == b.Comment && a.PaidAt.Time.Equal(b.PaidAt.Time)
+	})
 }

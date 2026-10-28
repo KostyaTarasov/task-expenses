@@ -7,11 +7,92 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
+
+func TestPostgresInviteChecksSnapshotAndSerializesRecipients(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	owner := time.Now().UnixNano()
+	first, second := owner+1, owner+2
+	for _, id := range []int64{owner, first, second} {
+		if err = p.UpsertUser(ctx, id, "Получатель"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		if _, err := p.pool.Exec(ctx, `DELETE FROM debts WHERE created_by=$1`, owner); err != nil {
+			t.Error(err)
+		}
+		if _, err := p.pool.Exec(ctx, `DELETE FROM users WHERE telegram_id=ANY($1)`, []int64{owner, first, second}); err != nil {
+			t.Error(err)
+		}
+	}()
+	original, err := p.CreateDebt(ctx, domain.CreateDebt{UserID: owner, Direction: domain.OwedToMe, Counterparty: "Самвел", Amount: 1000, LentAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	amount := domain.Money(2000)
+	if _, err = p.UpdateDebt(ctx, original.ID, owner, domain.UpdateDebt{Amount: &amount}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.SetDebtInvite(ctx, original.ID, owner, domain.DebtInvite{Expected: &original, InviteeID: &first, Hash: "stale", ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, domain.ErrDebtChanged) {
+		t.Fatalf("stale amount was invited: %v", err)
+	}
+	current, err := p.GetDebt(ctx, original.ID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != domain.DebtPersonal || current.InviteeID != nil || current.Amount != amount {
+		t.Fatalf("stale operation changed debt: %+v", current)
+	}
+	var ready sync.WaitGroup
+	ready.Add(2)
+	type outcome struct {
+		target int64
+		err    error
+	}
+	results := make(chan outcome, 2)
+	for _, target := range []int64{first, second} {
+		go func(target int64) {
+			ready.Done()
+			ready.Wait()
+			_, err := p.SetDebtInvite(ctx, current.ID, owner, domain.DebtInvite{Expected: &current, InviteeID: &target, Hash: fmt.Sprint("atomic-", target), ExpiresAt: time.Now().Add(time.Hour)})
+			results <- outcome{target, err}
+		}(target)
+	}
+	var winner int64
+	for i := 0; i < 2; i++ {
+		result := <-results
+		if result.err == nil {
+			if winner != 0 {
+				t.Fatal("two recipients won")
+			}
+			winner = result.target
+		} else if !errors.Is(result.err, domain.ErrDebtChanged) {
+			t.Fatal(result.err)
+		}
+	}
+	stored, err := p.GetDebt(ctx, current.ID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winner == 0 || stored.InviteeID == nil || *stored.InviteeID != winner {
+		t.Fatalf("wrong stored recipient: winner=%d debt=%+v", winner, stored)
+	}
+}
 
 func TestPostgresDebtsScopedByParty(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")

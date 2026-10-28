@@ -1,0 +1,108 @@
+package debt
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type interceptInviteRepo struct {
+	Repository
+	before func()
+}
+
+func (r *interceptInviteRepo) SetDebtInvite(ctx context.Context, id, userID int64, in domain.DebtInvite) (domain.Debt, error) {
+	r.before()
+	return r.Repository.SetDebtInvite(ctx, id, userID, in)
+}
+
+func TestReceiptInviteRejectsChangesAtAtomicWriteBoundary(t *testing.T) {
+	ctx := context.Background()
+	for _, kind := range []string{"amount", "name", "comment", "recipient"} {
+		t.Run(kind, func(t *testing.T) {
+			s, notifier := linkedService(t)
+			d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Самвел", Amount: 1000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := s.repo
+			s.repo = &interceptInviteRepo{Repository: base, before: func() {
+				switch kind {
+				case "recipient":
+					target := stranger
+					_, err = base.SetDebtInvite(ctx, d.ID, lender, domain.DebtInvite{InviteeID: &target})
+				default:
+					update := domain.UpdateDebt{}
+					amount := domain.Money(2000)
+					name, comment := "Володя", "Новые условия"
+					if kind == "amount" {
+						update.Amount = &amount
+					}
+					if kind == "name" {
+						update.Counterparty = &name
+					}
+					if kind == "comment" {
+						update.Comment = &comment
+					}
+					_, err = base.UpdateDebt(ctx, d.ID, lender, update)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}}
+			if _, _, _, err = s.InviteReceiptDebt(ctx, d, lender, borrower); !errors.Is(err, domain.ErrDebtChanged) {
+				t.Fatalf("stale invitation accepted: %v", err)
+			}
+			if len(notifier.sent) != 0 {
+				t.Fatal("stale receipt produced notification")
+			}
+		})
+	}
+}
+
+func TestParallelInvitesHaveOneRecipient(t *testing.T) {
+	s, notifier := linkedService(t)
+	ctx := context.Background()
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Самвел", Amount: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ready sync.WaitGroup
+	ready.Add(2)
+	s.repo = &interceptInviteRepo{Repository: s.repo, before: func() { ready.Done(); ready.Wait() }}
+	results := make(chan error, 2)
+	var done sync.WaitGroup
+	for _, target := range []int64{borrower, stranger} {
+		done.Add(1)
+		go func(target int64) {
+			defer done.Done()
+			_, _, _, err := s.InviteReceiptDebt(ctx, d, lender, target)
+			results <- err
+		}(target)
+	}
+	done.Wait()
+	close(results)
+	successes, stale := 0, 0
+	for err := range results {
+		if err == nil {
+			successes++
+		} else if errors.Is(err, domain.ErrDebtChanged) {
+			stale++
+		} else {
+			t.Fatal(err)
+		}
+	}
+	if successes != 1 || stale != 1 || len(notifier.sent) != 1 {
+		t.Fatalf("inconsistent recipients: successes=%d stale=%d notifications=%d", successes, stale, len(notifier.sent))
+	}
+	current, err := s.Get(ctx, d.ID, lender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.InviteeID == nil || *current.InviteeID != notifier.sent[0].to {
+		t.Fatal("notification differs from stored recipient")
+	}
+}

@@ -39,6 +39,16 @@ func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (
 	return s.invite(ctx, id, userID, inviteeID, "", false)
 }
 
+func (s *Service) InviteReceiptDebt(ctx context.Context, expected domain.Debt, owner, inviteeID int64) (string, domain.Debt, bool, error) {
+	if owner <= 0 || expected.CreatedBy != owner || expected.Status != domain.DebtPersonal || expected.Direction != domain.OwedToMe || expected.Remaining != expected.Amount || inviteeID <= 0 || inviteeID == owner {
+		return "", domain.Debt{}, false, domain.ErrDebtChanged
+	}
+	if err := s.checkInviteLimits(ctx, owner, inviteeID); err != nil {
+		return "", domain.Debt{}, false, err
+	}
+	return s.sendInvite(ctx, expected, owner, inviteeID, "", false)
+}
+
 func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain.DebtPartner, error) {
 	current, err := s.inviting(ctx, id, userID)
 	if err != nil {
@@ -206,7 +216,7 @@ func (s *Service) Claim(ctx context.Context, token string, userID int64) (domain
 	if found.InviteeID != nil && *found.InviteeID != userID {
 		return domain.Debt{}, domain.ErrInviteNotFound
 	}
-	updated, err := s.repo.SetDebtInvite(ctx, found.ID, found.CreatedBy, domain.DebtInvite{InviteeID: &userID, Hash: hash, ExpiresAt: *found.InviteUntil})
+	updated, err := s.repo.SetDebtInvite(ctx, found.ID, found.CreatedBy, domain.DebtInvite{Expected: &found, InviteeID: &userID, Hash: hash, ExpiresAt: *found.InviteUntil})
 	if err != nil {
 		return domain.Debt{}, err
 	}
@@ -225,10 +235,11 @@ func (s *Service) DropDuplicate(ctx context.Context, id, userID int64) (domain.D
 }
 
 func (s *Service) CancelInvite(ctx context.Context, id, userID int64) (domain.Debt, error) {
-	if _, err := s.inviting(ctx, id, userID); err != nil {
+	current, err := s.inviting(ctx, id, userID)
+	if err != nil {
 		return domain.Debt{}, err
 	}
-	cancelled, err := s.repo.SetDebtInvite(ctx, id, userID, domain.DebtInvite{})
+	cancelled, err := s.repo.SetDebtInvite(ctx, id, userID, domain.DebtInvite{Expected: &current})
 	if err != nil {
 		return domain.Debt{}, err
 	}
@@ -325,7 +336,7 @@ func (s *Service) issueInvite(ctx context.Context, current domain.Debt, userID i
 		return "", domain.Debt{}, err
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	updated, err := s.repo.SetDebtInvite(ctx, current.ID, userID, domain.DebtInvite{InviteeID: inviteeID, Hash: hashToken(token), ExpiresAt: s.now().Add(inviteTTL), Fresh: fresh})
+	updated, err := s.repo.SetDebtInvite(ctx, current.ID, userID, domain.DebtInvite{Expected: &current, InviteeID: inviteeID, Hash: hashToken(token), ExpiresAt: s.now().Add(inviteTTL), Fresh: fresh})
 	if err != nil {
 		return "", domain.Debt{}, err
 	}
@@ -349,7 +360,8 @@ func (s *Service) nameShare(ctx context.Context, d domain.Debt, name string) dom
 	if err != nil {
 		return d
 	}
-	return renamed
+	d.Counterparty = renamed.Counterparty
+	return d
 }
 
 func hashToken(token string) string {

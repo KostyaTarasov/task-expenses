@@ -69,6 +69,9 @@ func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.Rece
 	if err != nil {
 		return d, err
 	}
+	if err := checkCollectionGeneration(ctx, d); err != nil {
+		return domain.ReceiptDraft{}, err
+	}
 	if d.Status != "committed" && !s.now().Before(d.ExpiresAt) {
 		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
 	}

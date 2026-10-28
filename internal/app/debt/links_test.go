@@ -247,6 +247,9 @@ func TestInviteUserSendsCardOrReportsLink(t *testing.T) {
 	if err != nil || delivered || token == "" || pending.Status != domain.DebtPending {
 		t.Fatalf("pending = %+v, delivered = %v, err = %v", pending, delivered, err)
 	}
+	if _, err := s.CancelInvite(ctx, d.ID, lender); err != nil {
+		t.Fatal(err)
+	}
 	if _, pending, delivered, err = s.InviteUser(ctx, d.ID, lender, borrower); err != nil || !delivered {
 		t.Fatalf("delivered = %v, err = %v", delivered, err)
 	}
@@ -493,6 +496,9 @@ func TestInviteLimitsStopSpam(t *testing.T) {
 	}
 	cards := len(notifier.sent)
 	for invitee := int64(100); invitee < 100+maxInvitesPerDay-2; invitee++ {
+		if _, err := s.CancelInvite(ctx, d.ID, lender); err != nil {
+			t.Fatal(err)
+		}
 		if _, _, delivered, err := s.InviteUser(ctx, d.ID, lender, invitee); err != nil || !delivered {
 			t.Fatalf("invite %d: delivered = %v, err = %v", invitee, delivered, err)
 		}

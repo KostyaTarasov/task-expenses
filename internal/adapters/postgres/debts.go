@@ -320,34 +320,66 @@ func (p *Store) DeleteDebtPayment(ctx context.Context, id, userID int64, status 
 }
 
 func (p *Store) SetDebtInvite(ctx context.Context, id, creatorID int64, invite domain.DebtInvite) (domain.Debt, error) {
-	var expires *time.Time
-	if invite.Hash != "" {
-		expires = &invite.ExpiresAt
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.Debt{}, err
 	}
-	var updated int64
-	err := p.pool.QueryRow(ctx, `UPDATE debts SET invitee_id=$3,
-		status=CASE WHEN $3::bigint IS NULL THEN 'personal' ELSE 'pending' END,
-		invite_hash=NULLIF($4, ''), invite_expires_at=$5, updated_at=now()
-		WHERE id=$1 AND created_by=$2 AND status <> 'confirmed'
-		AND (NOT $6 OR status <> 'pending' OR invitee_id IS DISTINCT FROM $3::bigint) RETURNING id`,
-		id, creatorID, invite.InviteeID, invite.Hash, expires, invite.Fresh).Scan(&updated)
-	if errors.Is(err, pgx.ErrNoRows) && invite.Fresh {
-		var invited bool
-		if err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM debts WHERE id=$1 AND created_by=$2 AND status='pending' AND invitee_id=$3::bigint)`,
-			id, creatorID, invite.InviteeID).Scan(&invited); err != nil {
-			return domain.Debt{}, err
-		}
-		if invited {
-			return domain.Debt{}, domain.ErrAlreadyInvited
-		}
-	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	current, err := scanDebt(tx.QueryRow(ctx, debtSelect+` WHERE d.id=$1 AND d.created_by=$2 AND (d.creditor_id=$2 OR d.debtor_id=$2) FOR UPDATE OF d`, id, creatorID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Debt{}, domain.ErrDebtNotFound
 	}
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	return p.GetDebt(ctx, updated, creatorID)
+	rows, err := tx.Query(ctx, `SELECT `+debtPaymentColumns+` FROM debt_payments dp WHERE dp.debt_id=$1 ORDER BY dp.paid_at,dp.id`, id)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	payments := []domain.DebtPayment{}
+	for rows.Next() {
+		payment, scanErr := scanDebtPayment(rows)
+		if scanErr != nil {
+			rows.Close()
+			return domain.Debt{}, scanErr
+		}
+		payments = append(payments, payment)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return domain.Debt{}, err
+	}
+	current.Payments = payments
+	if invite.Expected != nil && !domain.SameDebtInviteState(current, *invite.Expected) {
+		return domain.Debt{}, domain.ErrDebtChanged
+	}
+	if current.Status == domain.DebtConfirmed {
+		return domain.Debt{}, domain.ErrDebtNotFound
+	}
+	if current.Status == domain.DebtPending && current.InviteeID != nil && invite.InviteeID != nil {
+		if *current.InviteeID != *invite.InviteeID {
+			return domain.Debt{}, domain.ErrInviteRecipientLocked
+		}
+		if invite.Fresh {
+			return domain.Debt{}, domain.ErrAlreadyInvited
+		}
+	}
+	var expires *time.Time
+	if invite.Hash != "" {
+		expires = &invite.ExpiresAt
+	}
+	if _, err = tx.Exec(ctx, `UPDATE debts SET invitee_id=$3,status=CASE WHEN $3::bigint IS NULL THEN 'personal' ELSE 'pending' END,invite_hash=NULLIF($4,''),invite_expires_at=$5,updated_at=clock_timestamp() WHERE id=$1 AND created_by=$2`, id, creatorID, invite.InviteeID, invite.Hash, expires); err != nil {
+		return domain.Debt{}, err
+	}
+	updated, err := scanDebt(tx.QueryRow(ctx, debtSelect+` WHERE d.id=$1 AND d.created_by=$2`, id, creatorID))
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	updated.Payments = payments
+	if err = tx.Commit(ctx); err != nil {
+		return domain.Debt{}, err
+	}
+	return updated, nil
 }
 
 func (p *Store) FindDebtInvite(ctx context.Context, hash string) (domain.Debt, error) {

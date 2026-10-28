@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"strconv"
 	"strings"
@@ -88,12 +89,12 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	sharedCallback(f, 8, receiptCallback(view.ReceiptID, "send"))
+	sharedCallback(f, 8, collectionCallback(view, "send"))
 	if f.fake.sentTo("7") != 0 {
 		t.Fatal("outsider sent invitations")
 	}
-	sharedCallback(f, 42, receiptCallback(view.ReceiptID, "send"))
-	sharedCallback(f, 42, receiptCallback(view.ReceiptID, "send"))
+	sharedCallback(f, 42, collectionCallback(view, "send"))
+	sharedCallback(f, 42, collectionCallback(view, "send"))
 	if f.fake.sentTo("7") != 1 || f.fake.sentTo("9") != 0 {
 		t.Fatalf("invitation count=%d", f.fake.sentTo("7"))
 	}
@@ -176,17 +177,24 @@ func TestSharedReceiptFinalDebtsUseBoundRecipientsWithoutChoosingAgain(t *testin
 		t.Fatalf("commit result=%+v err=%v", result, err)
 	}
 	f.message(500, "/start receipt_"+view.ReceiptID, false)
-	f.fake.find(t, "sendMessage", "42", "получатели уже выбраны")
+	card := f.fake.find(t, "sendMessage", "42", "получатели уже выбраны")
+	var keyboard models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(card.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	if len(keyboard.InlineKeyboard) != 2 || len(keyboard.InlineKeyboard[0]) != 2 || keyboard.InlineKeyboard[0][1].URL != "tg://user?id=7" || keyboard.InlineKeyboard[1][1].URL != "tg://user?id=8" {
+		t.Fatalf("same-name profiles do not match recipients: %+v", keyboard)
+	}
 	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
 		t.Fatal("opening final receipt sent debts automatically")
 	}
-	sharedCallback(f, 9, receiptCallback(view.ReceiptID, "debt:1"))
-	sharedCallback(f, 42, receiptCallback(view.ReceiptID, "debt:1"))
-	sharedCallback(f, 42, receiptCallback(view.ReceiptID, "debt:1"))
+	sharedCallback(f, 9, collectionCallback(view, "debt:1"))
+	sharedCallback(f, 42, collectionCallback(view, "debt:1"))
+	sharedCallback(f, 42, collectionCallback(view, "debt:1"))
 	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 0 {
 		t.Fatalf("wrong recipient or duplicate delivery: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
 	}
-	sharedCallback(f, 42, receiptCallback(view.ReceiptID, "debt:2"))
+	sharedCallback(f, 42, collectionCallback(view, "debt:2"))
 	if f.fake.sentTo("8") != 1 {
 		t.Fatal("same-name participant lost their bound debt")
 	}

@@ -67,7 +67,7 @@ func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revi
 			ownerName = string(runes)
 		}
 	}
-	d.Collaboration = &domain.ReceiptCollaboration{OwnerName: ownerName, Mode: mode, State: "setup", RequestID: requestID, Members: []domain.ReceiptMember{{UserID: owner, Name: "Я", Version: 1, ItemIDs: []string{}}}}
+	d.Collaboration = &domain.ReceiptCollaboration{Generation: d.Revision + 1, OwnerName: ownerName, Mode: mode, State: "setup", RequestID: requestID, Members: []domain.ReceiptMember{{UserID: owner, Name: "Я", Version: 1, ItemIDs: []string{}}}}
 	d.Input.Participants = []string{"Я"}
 	d.Input.Allocations = map[string][]int{}
 	d.Input.Shares = nil
@@ -342,6 +342,9 @@ func (s *Service) collaborationDraft(ctx context.Context, id string, viewer int6
 	if d.Collaboration == nil {
 		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
 	}
+	if err := checkCollectionGeneration(ctx, d); err != nil {
+		return domain.ReceiptDraft{}, err
+	}
 	if d.Status != "committed" && !s.now().Before(d.ExpiresAt) {
 		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
 	}
@@ -412,7 +415,7 @@ func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptColla
 	if viewer != d.UserID && len(in.Participants) > 0 {
 		in.Participants[0] = name
 	}
-	view := domain.ReceiptCollaborationView{ReceiptID: d.ID, PayerName: name, Revision: d.Revision, Total: collaborationTotal(in), Mode: c.Mode, State: c.State, Owner: viewer == d.UserID, SelfSlot: slot, SelfVersion: c.Members[slot].Version, ExpiresAt: d.ExpiresAt, Input: in, Participants: []domain.ReceiptParticipantView{}}
+	view := domain.ReceiptCollaborationView{CallbackVersion: collectionGeneration(c), ReceiptID: d.ID, PayerName: name, Revision: d.Revision, Total: collaborationTotal(in), Mode: c.Mode, State: c.State, Owner: viewer == d.UserID, SelfSlot: slot, SelfVersion: c.Members[slot].Version, ExpiresAt: d.ExpiresAt, Input: in, Participants: []domain.ReceiptParticipantView{}}
 	if d.Status == "committed" {
 		view.State = "committed"
 	}
@@ -497,4 +500,22 @@ func (s *Service) ListCollaborations(ctx context.Context, userID int64) ([]domai
 		out = append(out, view)
 	}
 	return out, nil
+}
+
+type collectionGenerationKey struct{}
+
+func WithCollaborationGeneration(ctx context.Context, generation int64) context.Context {
+	return context.WithValue(ctx, collectionGenerationKey{}, generation)
+}
+func collectionGeneration(c *domain.ReceiptCollaboration) int64 {
+	if c.Generation != 0 {
+		return c.Generation
+	}
+	return int64(c.RequestID)
+}
+func checkCollectionGeneration(ctx context.Context, d domain.ReceiptDraft) error {
+	if generation, ok := ctx.Value(collectionGenerationKey{}).(int64); ok && (d.Collaboration == nil || collectionGeneration(d.Collaboration) != generation) {
+		return domain.ErrReceiptStale
+	}
+	return nil
 }

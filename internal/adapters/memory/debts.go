@@ -227,6 +227,12 @@ func (r *Repository) SetDebtInvite(_ context.Context, id, creatorID int64, invit
 	if !ok || d.CreatedBy != creatorID || d.Status == domain.DebtConfirmed {
 		return domain.Debt{}, domain.ErrDebtNotFound
 	}
+	if invite.Expected != nil && !domain.SameDebtInviteState(r.full(d), *invite.Expected) {
+		return domain.Debt{}, domain.ErrDebtChanged
+	}
+	if d.Status == domain.DebtPending && d.InviteeID != nil && invite.InviteeID != nil && *d.InviteeID != *invite.InviteeID {
+		return domain.Debt{}, domain.ErrInviteRecipientLocked
+	}
 	if invite.Fresh && d.Status == domain.DebtPending && d.InviteeID != nil && invite.InviteeID != nil && *d.InviteeID == *invite.InviteeID {
 		return domain.Debt{}, domain.ErrAlreadyInvited
 	}
