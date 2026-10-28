@@ -53,7 +53,7 @@ func TestHelpPreservesFeedbackDraftAndDoesNotSaveHelpAsFeedback(t *testing.T) {
 
 func TestHelpPagesAreShortAndRequestsAreExplicit(t *testing.T) {
 	for page, text := range helpPages {
-		if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 3500 || !strings.Contains(text, "<b>") {
+		if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 700 || !strings.Contains(text, "<b>") {
 			t.Fatalf("unreadable help page %s", page)
 		}
 	}
@@ -61,5 +61,27 @@ func TestHelpPagesAreShortAndRequestsAreExplicit(t *testing.T) {
 		if helpRequest(text) {
 			t.Fatalf("ordinary message swallowed as help: %q", text)
 		}
+	}
+}
+
+func TestHelpInlineLinksOpenTopicsWithoutDatabaseOrModel(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.handler.service = budget.New(nil, time.UTC)
+	f.handler.feedback = feedback.New(nil)
+	f.handler.WithBotUsername("family_bot")
+	f.message(1, 7, buttonHelp, false)
+	home := f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
+	if home.form["reply_markup"] != "" || !strings.Contains(home.form["text"], `<a href="https://t.me/family_bot?start=help_debts">`) {
+		t.Fatalf("help did not use inline links: %+v", home.form)
+	}
+	f.message(2, 7, "/start help_debts", false)
+	detail := f.fake.find(t, "sendMessage", "7", "Долги и совместные чеки")
+	if !strings.Contains(detail.form["text"], "start=help_home") {
+		t.Fatal("missing back link")
+	}
+	f.message(3, 7, "/help_invest", false)
+	f.fake.find(t, "sendMessage", "7", "Инвестиции и вклады")
+	if len(f.chat.asks) != 0 {
+		t.Fatal("help link called model")
 	}
 }

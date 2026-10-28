@@ -120,9 +120,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if m.Chat.Type != models.ChatTypePrivate {
 		return
 	}
-	if m.Text != "" && helpRequest(m.Text) {
+	if page, ok := helpPageFor(m.Text); m.Text != "" && ok {
 		h.clearPending(m.From.ID)
-		h.sendHelp(ctx, b, m.Chat.ID, "home")
+		h.sendHelp(ctx, b, m.Chat.ID, page)
 		return
 	}
 	if h.handleFeedback(ctx, b, m) {
