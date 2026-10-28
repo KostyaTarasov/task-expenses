@@ -50,12 +50,12 @@ export async function downloadMonth(month: string) {
     const body: ApiError = await response.json().catch(() => ({}))
     throw new HttpError(body.error?.message ?? `Ошибка ${response.status}`, response.status)
   }
-  const url = URL.createObjectURL(await response.blob())
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `budget-${month}.xlsx`
-  link.click()
-  URL.revokeObjectURL(url)
+  const blob = await response.blob()
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  if (blob.type.split(';')[0] !== type || blob.size === 0) {
+    throw new Error('Сервер не вернул Excel. Обновите панель и попробуйте ещё раз.')
+  }
+  return new File([blob], `budget-${month}.xlsx`, { type })
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {

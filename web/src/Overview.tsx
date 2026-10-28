@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, downloadMonth } from './api'
+import { canShareFile, saveFile } from './download'
 import { formatMoney } from './Entries'
 import type { Budget, NetWorth, Opening, User } from './types'
 
@@ -18,6 +19,38 @@ export function Overview({ users, today }: Props) {
   const [worth, setWorth] = useState<NetWorth>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const [exportFile, setExportFile] = useState<{ month: string; file: File }>()
+  const [exportHint, setExportHint] = useState('')
+
+  useEffect(() => {
+    setExportFile(undefined)
+    setExportHint('')
+  }, [month])
+
+  const exportMonth = async () => {
+    setError('')
+    setExporting(true)
+    try {
+      if (exportFile?.month === month) {
+        const result = await saveFile(exportFile.file)
+        if (result === 'shared') setExportHint('Чтобы оставить файл на устройстве, выберите сохранение в системном меню.')
+        return
+      }
+      const file = await downloadMonth(month)
+      if (canShareFile(file)) {
+        setExportFile({ month, file })
+        setExportHint('Файл готов. Нажмите «Сохранить Excel», затем «Сохранить в Файлы» или выберите приложение.')
+      } else {
+        await saveFile(file)
+        setExportHint('Если скачивание не началось, откройте панель в Safari или Chrome через меню браузера Telegram и повторите.')
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось скачать Excel. Попробуйте ещё раз.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const load = () => {
     setLoading(true)
@@ -51,24 +84,23 @@ export function Overview({ users, today }: Props) {
         )}
         <label>
           Месяц бюджета
-          <input type="month" required value={month} onChange={event => event.target.value && setMonth(event.target.value)} />
+          <input type="month" required value={month} disabled={exporting} onChange={event => event.target.value && setMonth(event.target.value)} />
         </label>
         <div className="actions push">
           <button className="text" onClick={load} disabled={loading}>Обновить</button>
           <button
             className="text"
             title="Таблица за выбранный месяц только с вашими записями"
-            onClick={() => {
-              setError('')
-              downloadMonth(month).catch((cause: Error) => setError(cause.message))
-            }}
+            disabled={exporting}
+            onClick={exportMonth}
           >
-            Скачать Excel
+            {exporting ? 'Подготовка…' : exportFile?.month === month ? 'Сохранить Excel' : 'Скачать Excel'}
           </button>
         </div>
       </section>
 
       {error && <p className="error">{error}</p>}
+      {exportHint && <p role="status">{exportHint}</p>}
       {worth?.warning && <p className="error">{worth.warning}</p>}
       {budget?.warning && <p className="error">{budget.warning}</p>}
       {loading && !worth ? <p>Загрузка…</p> : worth && budget && (
