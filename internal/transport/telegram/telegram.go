@@ -99,6 +99,9 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
 	started := time.Now()
 	if q := update.CallbackQuery; q != nil {
+		if h.handleHelpCallback(ctx, b, q) {
+			return
+		}
 		h.clearPending(q.From.ID)
 		if h.handlePhotoCallback(ctx, b, q) {
 			return
@@ -115,6 +118,11 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	m := update.Message
 	if m.Chat.Type != models.ChatTypePrivate {
+		return
+	}
+	if m.Text != "" && helpRequest(m.Text) {
+		h.clearPending(m.From.ID)
+		h.sendHelp(ctx, b, m.Chat.ID, "home")
 		return
 	}
 	if h.handleFeedback(ctx, b, m) {

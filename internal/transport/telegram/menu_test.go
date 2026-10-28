@@ -13,6 +13,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
@@ -39,6 +40,7 @@ func TestActionFor(t *testing.T) {
 		"💰 Всего денег":           actionCapital,
 		"🏦 Вклады":                actionDeposits,
 		"💼 Капитал":               actionWealth,
+		"💼 Финансы":               actionWealth,
 		"💼 Инвестиции":            actionWealth,
 		"/wealth":                 actionWealth,
 		"/investments":            actionWealth,
@@ -234,9 +236,8 @@ func TestMenuKeyboardLayout(t *testing.T) {
 	}
 	want := [][]string{
 		{buttonBudget, buttonWealth},
-		{buttonCredits, buttonDebts},
+		{buttonDebts, buttonHelp},
 		{buttonPanel, buttonFeedback},
-		{buttonHelp},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("keyboard = %q; want %q", got, want)
@@ -249,7 +250,7 @@ func TestMenuKeyboardLayout(t *testing.T) {
 		}
 		got = append(got, texts)
 	}
-	want = [][]string{{buttonCapital, buttonDeposits}, {buttonStocks, buttonCrypto}, {buttonBack}}
+	want = [][]string{{buttonCapital, buttonDeposits}, {buttonStocks, buttonCrypto}, {buttonCredits, buttonBack}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("wealth keyboard = %q; want %q", got, want)
 	}
@@ -270,12 +271,12 @@ func (depositsOnlyRepo) ListOpenings(context.Context, *int64) ([]domain.Opening,
 }
 
 func TestInWealth(t *testing.T) {
-	for _, action := range []menuAction{actionCapital, actionDeposits, actionStocks, actionCrypto} {
+	for _, action := range []menuAction{actionCapital, actionDeposits, actionStocks, actionCrypto, actionCredits} {
 		if !inWealth(action) {
 			t.Fatalf("%q must keep the «Капитал» submenu", action)
 		}
 	}
-	for _, action := range []menuAction{actionBudget, actionRecent, actionDebts, actionCredits, actionStart, actionBack, actionWealth} {
+	for _, action := range []menuAction{actionBudget, actionRecent, actionDebts, actionStart, actionBack, actionWealth} {
 		if inWealth(action) {
 			t.Fatalf("%q must not keep the «Капитал» submenu", action)
 		}
@@ -296,7 +297,7 @@ func TestWealthSubmenuStaysUntilBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(nil, budget.New(memory.New(), time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
+	handler := New(nil, budget.New(memory.New(), time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC)).WithCredits(credit.New(memory.New(), time.UTC))
 	press := func(text string) string {
 		markups = nil
 		handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
@@ -309,7 +310,7 @@ func TestWealthSubmenuStaysUntilBack(t *testing.T) {
 		}
 		return markups[0]
 	}
-	if markup := press(buttonWealth); !strings.Contains(markup, buttonCapital) || !strings.Contains(markup, buttonDeposits) || !strings.Contains(markup, buttonStocks) || !strings.Contains(markup, buttonCrypto) || !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
+	if markup := press(buttonWealth); !strings.Contains(markup, buttonCapital) || !strings.Contains(markup, buttonDeposits) || !strings.Contains(markup, buttonStocks) || !strings.Contains(markup, buttonCrypto) || !strings.Contains(markup, buttonCredits) || !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
 		t.Fatalf("«Капитал» did not open the submenu: %q", markup)
 	}
 	if markup := press(buttonCapital); !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
@@ -317,6 +318,9 @@ func TestWealthSubmenuStaysUntilBack(t *testing.T) {
 	}
 	if markup := press(buttonDeposits); !strings.Contains(markup, buttonBack) || strings.Contains(markup, buttonBudget) {
 		t.Fatalf("«Вклады» left the submenu: %q", markup)
+	}
+	if markup := press(buttonCredits); !strings.Contains(markup, buttonBack) || !strings.Contains(markup, buttonStocks) || strings.Contains(markup, buttonBudget) {
+		t.Fatalf("credits left finances menu: %q", markup)
 	}
 	if markup := press(buttonBack); !strings.Contains(markup, buttonWealth) || !strings.Contains(markup, buttonBudget) || strings.Contains(markup, buttonBack) {
 		t.Fatalf("«Назад» did not restore the main menu: %q", markup)

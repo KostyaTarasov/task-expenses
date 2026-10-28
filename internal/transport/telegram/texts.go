@@ -16,7 +16,7 @@ import (
 const (
 	buttonBudget   = "📊 Бюджет"
 	buttonCapital  = "💰 Всего"
-	buttonWealth   = "💼 Капитал"
+	buttonWealth   = "💼 Финансы"
 	buttonDeposits = "🏦 Вклады"
 	buttonStocks   = "📈 Акции"
 	buttonCrypto   = "💎 Крипта"
@@ -45,6 +45,7 @@ var legacyButtons = map[string]menuAction{
 	"❔":                actionStart,
 	"Помощь ❔":         actionStart,
 	"💼 Инвестиции":     actionWealth,
+	"💼 Капитал":        actionWealth,
 }
 
 //go:embed greeting.html
@@ -75,7 +76,7 @@ const (
 	textMenuFailed         = "Не удалось получить данные, попробуйте позже."
 	textMenuRestored       = "Выберите нужный раздел на клавиатуре ниже 👇"
 	textSectionUnavailable = "Раздел пока недоступен."
-	textWealthMenu         = "💼 <b>Капитал</b>\nВыберите раздел 👇"
+	textWealthMenu         = "💼 <b>Финансы</b>\nВыберите раздел 👇"
 	textWarning            = "⚠️ "
 
 	textPanelNotConfigured = "Веб-панель не настроена."

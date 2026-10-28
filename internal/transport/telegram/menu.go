@@ -55,9 +55,8 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonBudget}, {Text: buttonWealth}},
-			{{Text: buttonCredits}, {Text: buttonDebts}},
+			{{Text: buttonDebts}, {Text: buttonHelp}},
 			{{Text: buttonPanel}, {Text: buttonFeedback}},
-			{{Text: buttonHelp}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -86,7 +85,7 @@ func wealthKeyboard() models.ReplyKeyboardMarkup {
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonCapital}, {Text: buttonDeposits}},
 			{{Text: buttonStocks}, {Text: buttonCrypto}},
-			{{Text: buttonBack}},
+			{{Text: buttonCredits}, {Text: buttonBack}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -227,7 +226,7 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 
 // inWealth — разделы «Капитала»: после ответа остаётся его клавиатура.
 func inWealth(action menuAction) bool {
-	return action == actionCapital || action == actionDeposits || action == actionStocks || action == actionCrypto
+	return action == actionCapital || action == actionDeposits || action == actionStocks || action == actionCrypto || action == actionCredits
 }
 
 func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction) (string, error) {
