@@ -38,6 +38,7 @@ const (
 	Clothes        Category = "одежда и обувь"
 	Other          Category = "прочее и непредвиденное"
 	Housing        Category = "жильё и ЖКХ"
+	Household      Category = "товары для дома"
 	Shopping       Category = "покупки и хотелки"
 	Taxes          Category = "налоги"
 	Electronics    Category = "техника"
@@ -53,7 +54,7 @@ const (
 
 var Categories = []Category{
 	Food, Transport, FastFood, Cafes, Health, Personal, Entertainment, Cigarettes, Beauty, Telecom, Subscriptions, Gifts, Clothes,
-	Other, Housing, Shopping, Taxes, Electronics, Travel, Car, BusinessGoods, BusinessAds, TransferFees,
+	Other, Housing, Household, Shopping, Taxes, Electronics, Travel, Car, BusinessGoods, BusinessAds, TransferFees,
 	CreditCategory, BalanceCorrection,
 }
 
