@@ -38,7 +38,7 @@ var updateExpenseTool = tool{
 	spec: function("update_expense", "Изменить расход текущего пользователя", objectSchema(map[string]jsonSchema{
 		"id":       {Type: "integer"},
 		"amount":   {Type: "number", Description: "Сумма в валюте currency"},
-		"currency": {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), GEL для лари, USD, EUR…"},
+		"currency": {Type: "string", Description: "Исправить валюту (GEL, USD, EUR, RUB); без amount сохраняется исходное число"},
 		"category": {Type: "string", Enum: expenseCategories},
 		"spent_at": {Type: "string"},
 		"comment":  {Type: "string"},

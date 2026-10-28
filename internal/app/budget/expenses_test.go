@@ -139,8 +139,11 @@ func TestUpdateConvertsCurrencyAndReplacesRateNote(t *testing.T) {
 		t.Fatalf("rub update = %+v comment = %v", r.updated, r.updated.Comment)
 	}
 	comment := "ок"
-	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Currency: "USD", Comment: &comment}); !errors.Is(err, domain.ErrValidation) {
+	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Currency: "USD", Comment: &comment}); err != nil {
 		t.Fatalf("currency without amount err = %v", err)
+	}
+	if *r.updated.Amount != 877801 || r.updated.Comment == nil || *r.updated.Comment != "ок (85.00 USD по курсу ЦБ 103.2707)" {
+		t.Fatalf("currency correction lost original amount: %+v", r.updated)
 	}
 }
 

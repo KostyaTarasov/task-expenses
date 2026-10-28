@@ -405,6 +405,9 @@ func debtDirection(ctx context.Context) (domain.DebtDirection, bool) {
 
 // currencyStated — валюта, названная в этом сообщении, а если в нём нет суммы (ответ на уточнение) — в предыдущем.
 func currencyStated(text string, history []llm.Message) string {
+	if currency, correction := currencyFollowup(text); correction && currency != "" {
+		return currency
+	}
 	if currency := mentionedCurrency(text); currency != "" || strings.ContainsAny(text, "0123456789") {
 		return currency
 	}

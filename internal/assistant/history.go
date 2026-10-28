@@ -120,7 +120,7 @@ var identityKeys = map[string]bool{
 	"owed_to_me_rub": true, "i_owe_rub": true, "net_rub": true, "residual_amount": true, "residual_currency": true, "residual_direction": true, "additional_amount": true,
 	"warning": true, "needs_confirmation": true, "duplicate": true, "same_person": true, "deleted": true, "left": true, "total_count": true, "more": true, "next_offset": true, "offset": true, "limit": true,
 	"payments_total_count": true, "payments_more": true, "next_payment_offset": true, "summary_incomplete": true, "counts": true, "data": true, "payment_offset": true, "previous_payment_offset": true, "debt_id": true, "instruction": true, "next": true,
-	"active": true, "capitalization": true, "payout": true, "started_at": true, "deposited": true, "paid_interest": true, "expenses": true, "income": true, "expense": true,
+	"active": true, "capitalization": true, "payout": true, "started_at": true, "deposited": true, "paid_interest": true, "expenses": true, "income": true, "expense": true, "needs_currency": true,
 	"asset_type": true, "type": true,
 	"income_amount": true, "expense_amount": true, "saved": true, "total": true, "free_cash": true, "assets_value": true, "deposits_value": true, "invested_in_assets": true, "invested_in_deposits": true,
 }

@@ -111,6 +111,13 @@ func WithNote(comment, note string) string {
 	return comment + " (" + note + ")"
 }
 
+func originalAmount(rubles domain.Money, comment string) domain.Money {
+	if _, amount, currency := SplitRateNote(comment); currency != "" {
+		return amount
+	}
+	return rubles
+}
+
 func (s *Service) UpsertUser(ctx context.Context, id int64, name string) error {
 	if id <= 0 {
 		return fmt.Errorf("%w: требуется ID пользователя", domain.ErrValidation)
@@ -187,7 +194,7 @@ func (s *Service) Update(ctx context.Context, id int64, userID *int64, in domain
 	if id <= 0 {
 		return domain.Expense{}, fmt.Errorf("%w: некорректный ID расхода", domain.ErrValidation)
 	}
-	if in.Amount == nil && in.Category == nil && in.SpentAt == nil && in.Comment == nil && in.AccountID == nil {
+	if in.Amount == nil && in.Category == nil && in.SpentAt == nil && in.Comment == nil && in.AccountID == nil && strings.TrimSpace(in.Currency) == "" {
 		return domain.Expense{}, fmt.Errorf("%w: нужно указать хотя бы одно поле для изменения", domain.ErrValidation)
 	}
 	if in.Amount != nil && !in.Amount.Valid() {
@@ -203,15 +210,19 @@ func (s *Service) Update(ctx context.Context, id int64, userID *int64, in domain
 		date := DateOnly(*in.SpentAt, s.location)
 		in.SpentAt = &date
 	}
-	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
-		return domain.Expense{}, fmt.Errorf("%w: валюту можно указать только вместе с суммой", domain.ErrValidation)
-	}
 	current, err := s.repo.GetExpense(ctx, id, userID)
 	if err != nil {
 		return domain.Expense{}, err
 	}
 	if current.TransferID != nil {
 		return domain.Expense{}, errTransferLinked
+	}
+	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
+		amount := originalAmount(current.Amount, current.Comment)
+		if !amount.Valid() {
+			return domain.Expense{}, fmt.Errorf("%w: укажите исходную сумму для исправления валюты", domain.ErrValidation)
+		}
+		in.Amount = &amount
 	}
 	date, rubles, original := current.SpentAt.Time, current.Amount, in.Amount
 	if in.SpentAt != nil {
@@ -324,7 +335,7 @@ func (s *Service) UpdateIncome(ctx context.Context, id int64, userID *int64, in 
 	if id <= 0 {
 		return domain.Income{}, fmt.Errorf("%w: некорректный ID дохода", domain.ErrValidation)
 	}
-	if in.Amount == nil && in.Category == nil && in.ReceivedAt == nil && in.Comment == nil && in.AccountID == nil {
+	if in.Amount == nil && in.Category == nil && in.ReceivedAt == nil && in.Comment == nil && in.AccountID == nil && strings.TrimSpace(in.Currency) == "" {
 		return domain.Income{}, fmt.Errorf("%w: нужно указать хотя бы одно поле для изменения", domain.ErrValidation)
 	}
 	if in.Amount != nil && !in.Amount.Valid() {
@@ -340,15 +351,19 @@ func (s *Service) UpdateIncome(ctx context.Context, id int64, userID *int64, in 
 		date := DateOnly(*in.ReceivedAt, s.location)
 		in.ReceivedAt = &date
 	}
-	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
-		return domain.Income{}, fmt.Errorf("%w: валюту можно указать только вместе с суммой", domain.ErrValidation)
-	}
 	current, err := s.repo.GetIncome(ctx, id, userID)
 	if err != nil {
 		return domain.Income{}, err
 	}
 	if current.TransferID != nil {
 		return domain.Income{}, errTransferLinked
+	}
+	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
+		amount := originalAmount(current.Amount, current.Comment)
+		if !amount.Valid() {
+			return domain.Income{}, fmt.Errorf("%w: укажите исходную сумму для исправления валюты", domain.ErrValidation)
+		}
+		in.Amount = &amount
 	}
 	date, rubles, original := current.ReceivedAt.Time, current.Amount, in.Amount
 	if in.ReceivedAt != nil {

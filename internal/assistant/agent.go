@@ -148,6 +148,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	a.mu.Unlock()
 	ctx, security := a.beginSecurity(ctx, userID, text, now, epoch)
 	defer func() { a.saveSecurity(userID, security, a.now()) }()
+	if reply, debts, handled := a.correctCurrency(ctx, userID, text, old.messages, now); handled {
+		return reply, debts, nil
+	}
 	ctx = withDeletion(ctx, security.explicit)
 	ctx = withCurrency(ctx, currencyStated(text, old.messages))
 	ctx = withRecentText(ctx, recentUserText(text, old.messages))
