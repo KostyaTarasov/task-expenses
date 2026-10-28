@@ -400,3 +400,47 @@ func TestInboxFloodDoesNotBlockOtherPeopleOrHelp(t *testing.T) {
 		t.Fatal("help blocked", help, err)
 	}
 }
+
+func TestAcquireBotAcceptsNumericIDAndReleasesExclusiveLock(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	first, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	const botID int64 = 8965042426
+	release, _, err := first.AcquireBot(ctx, botID)
+	if err != nil {
+		t.Fatalf("numeric bot ID rejected: %v", err)
+	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	if unexpected, _, err := second.AcquireBot(ctx, botID); err == nil {
+		unexpected()
+		t.Fatal("second instance acquired the same bot lock")
+	}
+	other, _, err := second.AcquireBot(ctx, botID+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other()
+	release()
+	release = nil
+	next, _, err := second.AcquireBot(ctx, botID)
+	if err != nil {
+		t.Fatalf("released lock remains held: %v", err)
+	}
+	next()
+}

@@ -16,7 +16,7 @@ func (p *Store) AcquireBot(ctx context.Context, botID int64) (func(), <-chan err
 		return nil, nil, err
 	}
 	var locked bool
-	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended('telegram-bot:'||$1::text,0))`, botID).Scan(&locked); err != nil {
+	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended('telegram-bot:'||$1::bigint::text,0))`, botID).Scan(&locked); err != nil {
 		conn.Release()
 		return nil, nil, err
 	}
