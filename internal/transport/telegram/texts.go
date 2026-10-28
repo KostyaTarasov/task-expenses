@@ -25,6 +25,7 @@ const (
 	buttonDebts    = "🤝 Долги"
 	buttonCredits  = "💳 Кредиты"
 	buttonHelp     = "❔ Помощь"
+	buttonFeedback = "💡 Предложения"
 )
 
 var BotCommands = []models.BotCommand{

@@ -7,11 +7,12 @@ import { Accounts } from './Accounts'
 import { Entries } from './Entries'
 import { Investments } from './Investments'
 import { Overview } from './Overview'
+import { Feedback } from './Feedback'
 import { localDateString } from './date'
 import type { User, Viewer } from './types'
 import './style.css'
 
-type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'credits'
+type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'credits' | 'feedback'
 
 const tabs: { id: Tab; title: string }[] = [
   { id: 'overview', title: 'Обзор' },
@@ -21,6 +22,7 @@ const tabs: { id: Tab; title: string }[] = [
   { id: 'investments', title: 'Инвестиции и вклады' },
   { id: 'debts', title: 'Долги' },
   { id: 'credits', title: 'Кредиты' },
+  { id: 'feedback', title: 'Предложения' },
 ]
 
 function App() {
@@ -87,7 +89,7 @@ function App() {
       </header>
 
       <nav className="tabs">
-        {tabs.map(item => (
+        {tabs.filter(item => item.id !== 'feedback' || viewer?.admin).map(item => (
           <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>
             {item.title}
           </button>
@@ -105,6 +107,7 @@ function App() {
       {tab === 'investments' && <Investments users={users} today={today} />}
       {tab === 'debts' && <Debts users={users} today={today} />}
       {tab === 'credits' && <Credits users={users} />}
+      {tab === 'feedback' && viewer?.admin && <Feedback />}
     </main>
   )
 }

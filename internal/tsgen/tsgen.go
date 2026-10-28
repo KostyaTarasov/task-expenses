@@ -50,6 +50,9 @@ var unions = []union{
 var objects = []object{
 	{"User", typeOf[domain.User]()},
 	{"Viewer", typeOf[domain.Viewer]()},
+	{"FeedbackAttachment", typeOf[domain.FeedbackAttachment]()},
+	{"Feedback", typeOf[domain.Feedback]()},
+	{"FeedbackList", typeOf[domain.FeedbackList]()},
 	{"Expense", typeOf[domain.Expense]()},
 	{"Income", typeOf[domain.Income]()},
 	{"ExpenseList", typeOf[domain.ExpenseList]()},

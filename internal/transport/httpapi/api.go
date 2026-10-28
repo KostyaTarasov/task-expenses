@@ -17,6 +17,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -26,6 +27,7 @@ type API struct {
 	investments *invest.Service
 	debts       *debt.Service
 	credits     *credit.Service
+	feedback    *feedback.Service
 	auth        *auth.Service
 	logger      *slog.Logger
 	botUsername string
@@ -38,6 +40,14 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 	if len(creditServices) > 0 {
 		a.credits = creditServices[0]
 	}
+	return a.handler()
+}
+
+func NewWithFeedback(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service, botUsername string, credits *credit.Service, feedback *feedback.Service) http.Handler {
+	return (&API{service: s, investments: investments, debts: debts, logger: logger, auth: auth, botUsername: botUsername, credits: credits, feedback: feedback}).handler()
+}
+
+func (a *API) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /api/meta", a.meta)
@@ -60,7 +70,7 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 	mux.HandleFunc("PATCH /api/incomes/{id}", a.updateIncome)
 	mux.HandleFunc("DELETE /api/incomes/{id}", a.deleteIncome)
 	mux.HandleFunc("GET /api/export", a.export)
-	if investments != nil {
+	if a.investments != nil {
 		mux.HandleFunc("GET /api/portfolio", a.portfolio)
 		mux.HandleFunc("GET /api/net-worth", a.netWorth)
 		mux.HandleFunc("GET /api/budget", a.budget)
@@ -84,7 +94,7 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 		mux.HandleFunc("POST /api/transfers", a.createTransfer)
 		mux.HandleFunc("DELETE /api/transfers/{id}", a.deleteTransfer)
 	}
-	if debts != nil {
+	if a.debts != nil {
 		mux.HandleFunc("GET /api/debts", a.listDebts)
 		mux.HandleFunc("PATCH /api/debts/{id}", a.moveDebt)
 	}
@@ -92,6 +102,11 @@ func New(s *budget.Service, investments *invest.Service, debts *debt.Service, lo
 		mux.HandleFunc("GET /api/credits", a.listCredits)
 		mux.HandleFunc("POST /api/credits", a.createCredit)
 		mux.HandleFunc("PATCH /api/credits/{id}", a.updateCredit)
+	}
+	if a.feedback != nil {
+		mux.HandleFunc("GET /api/feedback", a.listFeedback)
+		mux.HandleFunc("PATCH /api/feedback/{id}", a.setFeedbackStatus)
+		mux.HandleFunc("GET /api/feedback/{id}/attachments/{attachmentID}", a.feedbackImage)
 	}
 	return a.middleware(mux)
 }
@@ -544,6 +559,10 @@ func (a *API) error(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "not_found"
 		message = "Перевод не найден"
+	} else if errors.Is(err, domain.ErrFeedbackNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Предложение не найдено"
 	} else if errors.Is(err, domain.ErrCreditNotFound) {
 		status = http.StatusNotFound
 		code = "not_found"

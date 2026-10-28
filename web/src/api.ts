@@ -13,6 +13,7 @@ import type {
   Expense,
   ExpenseList,
   ExpensePayload,
+  FeedbackList,
   Filters,
   Income,
   IncomeCategory,
@@ -68,6 +69,15 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 export const api = {
   me: () => request<Viewer>('/auth/me'),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  feedback: (status: string, limit: number, offset: number, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+    if (status) params.set('status', status)
+    return request<FeedbackList>(`/feedback?${params.toString()}`, { signal })
+  },
+  updateFeedback: (id: number, status: 'new' | 'reviewed') => request<void>(`/feedback/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  }),
   users: () => request<{ items: User[] }>('/users'),
   categories: () => request<{ items: Category[] }>('/categories'),
   incomeCategories: () => request<{ items: IncomeCategory[] }>('/income-categories'),

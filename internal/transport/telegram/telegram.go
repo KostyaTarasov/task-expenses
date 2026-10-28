@@ -15,6 +15,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/go-telegram/bot"
@@ -31,10 +32,13 @@ type Handler struct {
 	auth    *auth.Service
 	panel   string
 
-	investments *invest.Service
-	debts       *debt.Service
-	credits     *credit.Service
-	botUsername string
+	investments       *invest.Service
+	debts             *debt.Service
+	credits           *credit.Service
+	botUsername       string
+	feedback          *feedback.Service
+	feedbackDrafts    *feedbackState
+	feedbackDownloads chan struct{}
 
 	invitesMu   sync.Mutex
 	invites     map[int64]pendingInvite
@@ -101,6 +105,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	m := update.Message
 	if m.Chat.Type != models.ChatTypePrivate {
+		return
+	}
+	if h.handleFeedback(ctx, b, m) {
 		return
 	}
 	if token, ok := inviteToken(m.Text); ok {

@@ -17,6 +17,25 @@ export type Viewer = {
   user_id: number
   admin: boolean
 }
+export type FeedbackAttachment = {
+  id: number
+  content_type: string
+  size: number
+}
+export type Feedback = {
+  id: number
+  user_id: number
+  user_name: string
+  text: string
+  status: string
+  created_at: string
+  updated_at: string
+  attachments: FeedbackAttachment[]
+}
+export type FeedbackList = {
+  items: Feedback[]
+  total_count: number
+}
 export type Expense = {
   id: number
   user_id: number

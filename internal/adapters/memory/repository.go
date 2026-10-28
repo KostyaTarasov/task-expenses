@@ -9,27 +9,32 @@ import (
 )
 
 type Repository struct {
-	mu               sync.Mutex
-	nextID           int64
-	nextIncomeID     int64
-	nextDebtID       int64
-	nextPaymentID    int64
-	nextSettlementID int64
-	nextCreditID     int64
-	nextCreditPayID  int64
-	expenses         map[int64]domain.Expense
-	incomes          map[int64]domain.Income
-	debts            map[int64]domain.Debt
-	payments         map[int64]domain.DebtPayment
-	settlements      map[int64]domain.DebtSettlementRequest
-	credits          map[int64]domain.Credit
-	creditPayments   map[int64]domain.CreditPayment
-	creditPaymentKey map[string]int64
-	creditsDone      time.Time
-	inviteHashes     map[int64]string
-	names            map[int64]string
-	inviteEvents     []inviteEvent
-	reminded         map[string]map[int64]bool
+	nextFeedbackID      int64
+	nextFeedbackImageID int64
+	feedback            map[int64]memoryFeedback
+	feedbackImages      map[int64]memoryFeedbackImage
+	feedbackIntake      map[int64]domain.FeedbackIntake
+	mu                  sync.Mutex
+	nextID              int64
+	nextIncomeID        int64
+	nextDebtID          int64
+	nextPaymentID       int64
+	nextSettlementID    int64
+	nextCreditID        int64
+	nextCreditPayID     int64
+	expenses            map[int64]domain.Expense
+	incomes             map[int64]domain.Income
+	debts               map[int64]domain.Debt
+	payments            map[int64]domain.DebtPayment
+	settlements         map[int64]domain.DebtSettlementRequest
+	credits             map[int64]domain.Credit
+	creditPayments      map[int64]domain.CreditPayment
+	creditPaymentKey    map[string]int64
+	creditsDone         time.Time
+	inviteHashes        map[int64]string
+	names               map[int64]string
+	inviteEvents        []inviteEvent
+	reminded            map[string]map[int64]bool
 }
 
 type inviteEvent struct {

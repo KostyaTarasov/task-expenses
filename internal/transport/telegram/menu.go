@@ -31,6 +31,7 @@ const (
 	actionCredits   menuAction = "credits"
 	actionMenu      menuAction = "menu"
 	actionBack      menuAction = "back"
+	actionFeedback  menuAction = "feedback"
 )
 
 func (h *Handler) WithMenu(investments *invest.Service) *Handler {
@@ -54,6 +55,7 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 			{{Text: buttonBudget}, {Text: buttonWealth}},
 			{{Text: buttonCredits}, {Text: buttonDebts}},
 			{{Text: buttonPanel}, {Text: buttonHelp}},
+			{{Text: buttonFeedback}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -95,6 +97,8 @@ func actionFor(text string) menuAction {
 		return actionDebts
 	case buttonCredits:
 		return actionCredits
+	case buttonFeedback:
+		return actionFeedback
 	case buttonHelp:
 		return actionStart
 	case buttonBack:
@@ -140,6 +144,8 @@ func actionFor(text string) menuAction {
 		return actionDebts
 	case "credits":
 		return actionCredits
+	case "feedback":
+		return actionFeedback
 	}
 	return actionNone
 }

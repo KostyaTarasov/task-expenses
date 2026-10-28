@@ -1,0 +1,166 @@
+import { useEffect, useState } from 'react'
+import { api, HttpError } from './api'
+import type { Feedback as FeedbackEntry } from './types'
+
+const pageSize = 20
+type Status = '' | 'new' | 'reviewed'
+
+function displayDate(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? 'Дата неизвестна' : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function Screenshot({ feedbackID, imageID, number }: { feedbackID: number; imageID: number; number: number }) {
+  const [failed, setFailed] = useState(false)
+  const source = `/api/feedback/${feedbackID}/attachments/${imageID}`
+  return (
+    <figure className="feedback-screenshot">
+      {failed ? (
+        <p className="error">Не удалось загрузить скриншот. Закройте и снова откройте вложения, чтобы повторить.</p>
+      ) : (
+        <a href={source} target="_blank" rel="noreferrer">
+          <img src={source} loading="lazy" alt={`Скриншот ${number}`} onError={() => setFailed(true)} />
+        </a>
+      )}
+      <figcaption>Скриншот {number}{!failed && ' · Нажмите, чтобы открыть полностью'}</figcaption>
+    </figure>
+  )
+}
+
+function FeedbackCard({ item, saving, onStatus }: { item: FeedbackEntry; saving: boolean; onStatus: (item: FeedbackEntry) => void }) {
+  const [imagesOpen, setImagesOpen] = useState(false)
+  const attachments = item.attachments ?? []
+  return (
+    <article className="feedback-card">
+      <div className="feedback-card-heading">
+        <div>
+          <h3>{item.user_name || 'Без имени'}</h3>
+          <span className="hint">Telegram ID: {item.user_id} · <time dateTime={item.created_at}>{displayDate(item.created_at)}</time></span>
+        </div>
+        <span className={`feedback-status ${item.status === 'new' ? 'is-new' : ''}`}>
+          {item.status === 'new' ? 'Новое' : 'Просмотрено'}
+        </span>
+      </div>
+      <p className="feedback-text">{item.text}</p>
+      <div className="feedback-card-actions">
+        {attachments.length > 0 && (
+          <button className="text" onClick={() => setImagesOpen(open => !open)} aria-expanded={imagesOpen}>
+            {imagesOpen ? 'Скрыть скриншоты' : `Показать скриншоты (${attachments.length})`}
+          </button>
+        )}
+        <button className="text" onClick={() => onStatus(item)} disabled={saving}>
+          {saving ? 'Сохраняю…' : item.status === 'new' ? 'Отметить просмотренным' : 'Вернуть в новые'}
+        </button>
+      </div>
+      {imagesOpen && (
+        <div className="feedback-screenshots">
+          {attachments.map((attachment, index) => (
+            <Screenshot key={attachment.id} feedbackID={item.id} imageID={attachment.id} number={index + 1} />
+          ))}
+        </div>
+      )}
+    </article>
+  )
+}
+
+export function Feedback() {
+  const [status, setStatus] = useState<Status>('new')
+  const [page, setPage] = useState(0)
+  const [revision, setRevision] = useState(0)
+  const [items, setItems] = useState<FeedbackEntry[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [savingIDs, setSavingIDs] = useState<Set<number>>(() => new Set())
+  const [needLogin, setNeedLogin] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    api.feedback(status, pageSize, page * pageSize, controller.signal)
+      .then(response => {
+        if (controller.signal.aborted) return
+        if (page > 0 && page * pageSize >= response.total_count) {
+          setPage(Math.max(0, Math.ceil(response.total_count / pageSize) - 1))
+          return
+        }
+        setItems(response.items)
+        setTotal(response.total_count)
+      })
+      .catch((cause: Error) => {
+        if (controller.signal.aborted) return
+        if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
+        setError(cause.message)
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [status, page, revision])
+
+  const updateStatus = async (item: FeedbackEntry) => {
+    if (savingIDs.has(item.id)) return
+    setSavingIDs(current => new Set(current).add(item.id))
+    setActionError('')
+    try {
+      await api.updateFeedback(item.id, item.status === 'new' ? 'reviewed' : 'new')
+      setRevision(current => current + 1)
+    } catch (cause) {
+      if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
+      setActionError(cause instanceof Error ? cause.message : 'Не удалось изменить статус. Попробуйте ещё раз.')
+    } finally {
+      setSavingIDs(current => {
+        const next = new Set(current)
+        next.delete(item.id)
+        return next
+      })
+    }
+  }
+
+  if (needLogin) {
+    return <section className="section-title"><p className="error">Сессия завершилась. <a href="/api/auth/telegram">Откройте бота и получите ссылку для входа.</a></p></section>
+  }
+
+  return (
+    <section className="feedback-section section-title" aria-busy={loading}>
+      <h2>Предложения</h2>
+      <p className="hint">Идеи и сообщения об ошибках, отправленные через кнопку «💡 Предложения» в боте.</p>
+      <div className="filters feedback-filters">
+        <label>Показать
+          <select value={status} onChange={event => { setStatus(event.target.value as Status); setPage(0); setActionError('') }}>
+            <option value="new">Новые</option>
+            <option value="reviewed">Просмотренные</option>
+            <option value="">Все</option>
+          </select>
+        </label>
+        <button className="push" onClick={() => setRevision(current => current + 1)} disabled={loading}>Обновить</button>
+      </div>
+      {actionError && <p className="error" role="alert">{actionError}</p>}
+      {error && (
+        <div className="error" role="alert">
+          {error} <button className="text" onClick={() => setRevision(current => current + 1)}>Повторить</button>
+        </div>
+      )}
+      <div aria-live="polite">
+        {loading && <p className="notice">Загружаю предложения…</p>}
+        {!loading && !error && items.length === 0 && (
+          <p className="notice">{status === 'new' ? 'Новых предложений пока нет.' : status === 'reviewed' ? 'Просмотренных предложений пока нет.' : 'Предложений пока нет.'}</p>
+        )}
+      </div>
+      {!loading && !error && (
+        <div className="feedback-list">
+          {items.map(item => <FeedbackCard key={item.id} item={item} saving={savingIDs.has(item.id)} onStatus={updateStatus} />)}
+        </div>
+      )}
+      {!error && total > 0 && (
+        <footer>
+          <span className="hint">Всего: {total} · Страница {page + 1} из {Math.max(1, Math.ceil(total / pageSize))}</span>
+          <div>
+            <button className="text" disabled={loading || page === 0} onClick={() => setPage(current => current - 1)}>Назад</button>
+            <button className="text" disabled={loading || (page + 1) * pageSize >= total} onClick={() => setPage(current => current + 1)}>Далее</button>
+          </div>
+        </footer>
+      )}
+    </section>
+  )
+}

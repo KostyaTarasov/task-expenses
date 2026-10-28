@@ -57,6 +57,8 @@ func TestActionFor(t *testing.T) {
 		"/debts":                  actionDebts,
 		"💳 Кредиты":               actionCredits,
 		"/credits":                actionCredits,
+		buttonFeedback:            actionFeedback,
+		"/feedback":               actionFeedback,
 		"кофе 350":                actionNone,
 		"покажи бюджет":           actionNone,
 		"/unknown":                actionNone,
@@ -234,6 +236,7 @@ func TestMenuKeyboardLayout(t *testing.T) {
 		{buttonBudget, buttonWealth},
 		{buttonCredits, buttonDebts},
 		{buttonPanel, buttonHelp},
+		{buttonFeedback},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("keyboard = %q; want %q", got, want)
