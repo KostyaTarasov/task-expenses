@@ -190,6 +190,30 @@ func TestReceiptDecimalJSONUsesMoneyNotIntegerKopecks(t *testing.T) {
 	}
 }
 
+func TestReceiptOriginalNameSurvivesSaveAndJSON(t *testing.T) {
+	in := itemInput()
+	in.Items[0].OriginalName = "  ქათმის   სუპი  "
+	draft, err := New(memory.New()).Create(context.Background(), 1, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(draft.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again domain.ReceiptInput
+	if err := json.Unmarshal(data, &again); err != nil {
+		t.Fatal(err)
+	}
+	if again.Items[0].OriginalName != "ქათმის სუპი" || again.Items[0].Name != "Суп" || again.Items[0].Amount != 1000 {
+		t.Fatalf("item=%+v", again.Items[0])
+	}
+	in.Items[0].OriginalName = string([]byte{'x', 0})
+	if _, err := New(memory.New()).Create(context.Background(), 1, in); err == nil {
+		t.Fatal("accepted invalid original name")
+	}
+}
+
 func TestReceiptUsesApplicationTimezoneAtMidnight(t *testing.T) {
 	location, err := time.LoadLocation("Asia/Tbilisi")
 	if err != nil {
@@ -200,6 +224,18 @@ func TestReceiptUsesApplicationTimezoneAtMidnight(t *testing.T) {
 	draft, err := s.Create(context.Background(), 1, domain.ReceiptInput{})
 	if err != nil || draft.Input.Date.String() != "2026-10-28" {
 		t.Fatalf("date=%s err=%v", draft.Input.Date.String(), err)
+	}
+}
+
+func TestReceiptRejectsOversizedBilingualDraftBeforeStorage(t *testing.T) {
+	in := itemInput()
+	in.Items = nil
+	in.Allocations = nil
+	for i := 0; i < 60; i++ {
+		in.Items = append(in.Items, domain.ReceiptItem{ID: strings.Repeat("x", i+1), Name: strings.Repeat("🍲", 120), OriginalName: strings.Repeat("🥘", 120), Amount: 100})
+	}
+	if _, err := New(memory.New()).Create(context.Background(), 1, in); !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), "слишком большой чек") {
+		t.Fatalf("oversized receipt: %v", err)
 	}
 }
 func TestReceiptZeroOwnShareStillRequiresValidForeignCurrencyRate(t *testing.T) {

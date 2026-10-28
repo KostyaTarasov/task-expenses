@@ -49,6 +49,50 @@ func TestMediaReceiptExtractsOnlyDraftDataInOneCall(t *testing.T) {
 	}
 }
 
+func TestMediaReceiptPreservesTranslatedAndOriginalNamesInSameVisionCall(t *testing.T) {
+	for _, tc := range []struct {
+		language string
+		name     string
+		original string
+		wantName string
+		wantOrig string
+	}{
+		{"english", "Говяжий бургер", "Beef Burger", "Говяжий бургер", "Beef Burger"},
+		{"georgian", "Хинкали с сыром", "ხინკალი ყველით", "Хинкали с сыром", "ხინკალი ყველით"},
+		{"russian", "Салат", "", "Салат", ""},
+		{"duplicate original", "Салат", "Салат", "Салат", ""},
+		{"uncertain translation", "Chef's Special №7", "", "Chef's Special №7", ""},
+		{"only readable original", "", "საფირმო კერძი №7", "საფირმო კერძი №7", ""},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			item := map[string]any{"id": "1", "name": tc.name, "amount": domain.Money(1234)}
+			if tc.original != "" {
+				item["original_name"] = tc.original
+			}
+			encoded, err := json.Marshal(map[string]any{
+				"currency": "GEL", "date": "2026-10-27", "total": domain.Money(1234),
+				"items": []any{item}, "complete": true, "unreadable": false,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := &receiptVision{answer: llm.Message{Content: string(encoded)}}
+			got, err := NewMedia(nil, v).Receipt(context.Background(), []byte("jpeg"), "image/jpeg")
+			if err != nil || len(got.Input.Items) != 1 {
+				t.Fatalf("receipt = %+v, err = %v", got, err)
+			}
+			line := got.Input.Items[0]
+			if line.Name != tc.wantName || line.OriginalName != tc.wantOrig || line.Amount != 1234 ||
+				got.Input.Total != 1234 || got.Input.Currency != "GEL" || !got.Complete || !got.Input.NeedsReview {
+				t.Fatalf("receipt = %+v", got)
+			}
+			if len(v.messages) != 1 || len(v.tools[0]) != 0 || v.messages[0][0].Content != readReceiptPrompt {
+				t.Fatalf("translation added vision requests or tools: %+v, %+v", v.messages, v.tools)
+			}
+		})
+	}
+}
+
 func TestReceiptExtractionRequiresReviewForIncompleteOrInconsistentData(t *testing.T) {
 	for name, text := range map[string]string{
 		"reported incomplete": strings.Replace(receiptJSON, `"complete":true`, `"complete":false`, 1),
@@ -91,6 +135,10 @@ func TestReceiptExtractionRejectsMalformedMoneyJSONAndDuplicateCodes(t *testing.
 		"action injection":   strings.Replace(receiptJSON, `"complete":true`, `"action":"add_debt","complete":true`, 1),
 		"allocation injection": strings.Replace(receiptJSON, `"complete":true`,
 			`"participants":["Я","Самвел"],"allocations":{"1":[1]},"complete":true`, 1),
+		"too long original": strings.Replace(receiptJSON, `"name":"Хинкали"`,
+			`"name":"Хинкали","original_name":"`+strings.Repeat("ა", 121)+`"`, 1),
+		"original NUL": strings.Replace(receiptJSON, `"name":"Хинкали"`,
+			`"name":"Хинкали","original_name":"bad\u0000name"`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parseReceiptExtraction(text); !errors.Is(err, ErrReceiptExtraction) {
@@ -129,6 +177,32 @@ func TestReceiptExtractionPreservesLongReceiptWithoutSilentTruncation(t *testing
 	}
 	if _, err := parseReceiptExtraction(strings.Repeat(" ", maxReceiptJSON+1)); !errors.Is(err, ErrReceiptExtraction) {
 		t.Fatalf("oversized response accepted: %v", err)
+	}
+}
+
+func TestReceiptExtractionPreservesSixtyBilingualItems(t *testing.T) {
+	items := make([]domain.ReceiptItem, 0, maxReceiptItems)
+	for i := 1; i <= maxReceiptItems; i++ {
+		items = append(items, domain.ReceiptItem{
+			ID: fmt.Sprint(i), Name: strings.Repeat("Название блюда ", 8),
+			OriginalName: strings.Repeat("ორიგინალი ", 12), Amount: 123,
+		})
+	}
+	encoded, err := json.Marshal(map[string]any{
+		"currency": "GEL", "date": "", "total": domain.Money(maxReceiptItems * 123),
+		"items": items, "complete": true, "unreadable": false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(encoded) <= 12<<10 || len(encoded) > maxReceiptJSON {
+		t.Fatalf("bilingual receipt size = %d", len(encoded))
+	}
+	got, err := parseReceiptExtraction(string(encoded))
+	if err != nil || !got.Complete || len(got.Input.Items) != maxReceiptItems ||
+		got.Input.Items[maxReceiptItems-1].ID != fmt.Sprint(maxReceiptItems) ||
+		got.Input.Items[maxReceiptItems-1].OriginalName != strings.TrimSpace(items[maxReceiptItems-1].OriginalName) {
+		t.Fatalf("bilingual receipt truncated: %+v, err = %v", got, err)
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	maxReceiptJSON  = 12 << 10
+	maxReceiptJSON  = 48 << 10
 	maxReceiptItems = 60
 )
 
@@ -36,9 +36,10 @@ type ReceiptExtraction struct {
 }
 
 type receiptOCRItem struct {
-	ID     string          `json:"id"`
-	Name   string          `json:"name"`
-	Amount json.RawMessage `json:"amount"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	OriginalName string          `json:"original_name"`
+	Amount       json.RawMessage `json:"amount"`
 }
 
 type receiptOCRCharge struct {
@@ -124,7 +125,16 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 	var itemTotal domain.Money
 	for _, item := range raw.Items {
 		item.ID, item.Name = strings.TrimSpace(item.ID), strings.TrimSpace(item.Name)
-		if !receiptIDPattern.MatchString(item.ID) || seen[item.ID] || item.Name == "" || utf8.RuneCountInString(item.Name) > 120 || strings.ContainsRune(item.Name, 0) {
+		item.OriginalName = strings.TrimSpace(item.OriginalName)
+		if item.Name == "" && item.OriginalName != "" {
+			item.Name = item.OriginalName
+		}
+		if item.Name == item.OriginalName {
+			item.OriginalName = ""
+		}
+		if !receiptIDPattern.MatchString(item.ID) || seen[item.ID] || item.Name == "" ||
+			utf8.RuneCountInString(item.Name) > 120 || strings.ContainsRune(item.Name, 0) ||
+			utf8.RuneCountInString(item.OriginalName) > 120 || strings.ContainsRune(item.OriginalName, 0) {
 			return ReceiptExtraction{}, ErrReceiptExtraction
 		}
 		seen[item.ID] = true
@@ -136,7 +146,7 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 			result.Complete = false
 		}
 		itemTotal += amount
-		result.Input.Items = append(result.Input.Items, domain.ReceiptItem{ID: item.ID, Name: item.Name, Amount: amount})
+		result.Input.Items = append(result.Input.Items, domain.ReceiptItem{ID: item.ID, Name: item.Name, OriginalName: item.OriginalName, Amount: amount})
 	}
 	charge := func(raw *receiptOCRCharge) (domain.ReceiptCharge, error) {
 		value := domain.ReceiptCharge{Method: "proportional"}

@@ -18,9 +18,10 @@ var (
 )
 
 type ReceiptItem struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Amount Money  `json:"amount"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	OriginalName string `json:"original_name,omitempty"`
+	Amount       Money  `json:"amount"`
 }
 type ReceiptCharge struct {
 	Amount   Money   `json:"amount"`
@@ -86,9 +87,10 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 		Date     Date            `json:"date"`
 		Total    json.RawMessage `json:"total"`
 		Items    []struct {
-			ID     string          `json:"id"`
-			Name   string          `json:"name"`
-			Amount json.RawMessage `json:"amount"`
+			ID           string          `json:"id"`
+			Name         string          `json:"name"`
+			OriginalName string          `json:"original_name"`
+			Amount       json.RawMessage `json:"amount"`
 		} `json:"items"`
 		Participants []string         `json:"participants"`
 		Allocations  map[string][]int `json:"allocations"`
@@ -126,7 +128,7 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 		if err != nil {
 			return err
 		}
-		result.Items = append(result.Items, ReceiptItem{ID: item.ID, Name: item.Name, Amount: amount})
+		result.Items = append(result.Items, ReceiptItem{ID: item.ID, Name: item.Name, OriginalName: item.OriginalName, Amount: amount})
 	}
 	charge := func(raw rawCharge) (ReceiptCharge, error) {
 		c := ReceiptCharge{Included: raw.Included, Method: raw.Method}

@@ -39,6 +39,7 @@ export type FeedbackList = {
 export type ReceiptItem = {
   id: string
   name: string
+  original_name?: string
   amount: number
 }
 export type ReceiptCharge = {

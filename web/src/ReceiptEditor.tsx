@@ -191,6 +191,7 @@ export function ReceiptEditor({ id }: { id: string }) {
       </div>
       {mode === 'items' ? <>
         <p className="hint">Укажите полную стоимость каждой строки, а не цену за штуку. Несколько отмеченных людей делят эту строку поровну.</p>
+        {form.items.some(item => item.original_name) && <p className="hint">Названия переведены на русский при распознавании. Оригинал указан под каждой переведённой позицией; проверьте перевод и суммы по фото.</p>}
         <div className="receipt-lines">
           {form.items.map((item, index) => <div className="receipt-line" key={item.id}>
             <div className="receipt-fields">
@@ -202,6 +203,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 return { ...current, items: current.items.filter(line => line.id !== item.id), allocations }
               })}>Убрать позицию</button>
             </div>
+            {item.original_name && <p className="hint" style={{ overflowWrap: 'anywhere' }}>В чеке: <span lang="und">{item.original_name}</span></p>}
             <div className="receipt-assignees">
               {form.participants.map((name, person) => <label className="check" key={person}>
                 <input type="checkbox" checked={(form.allocations[item.id] ?? []).includes(person)} onChange={event => edit(current => ({ ...current, allocations: { ...current.allocations, [item.id]: event.target.checked ? [...(current.allocations[item.id] ?? []), person] : (current.allocations[item.id] ?? []).filter(value => value !== person) } }))} />{person === 0 ? 'Я' : name || `Участник ${person + 1}`}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -207,6 +208,13 @@ func normalize(in *domain.ReceiptInput, now time.Time) error {
 	for i, item := range in.Items {
 		item.ID = strings.TrimSpace(item.ID)
 		item.Name = strings.Join(strings.Fields(item.Name), " ")
+		item.OriginalName = strings.Join(strings.Fields(item.OriginalName), " ")
+		if !utf8.ValidString(item.OriginalName) || utf8.RuneCountInString(item.OriginalName) > 120 || strings.ContainsRune(item.OriginalName, 0) {
+			return invalid("проверьте оригинальное название позиции: максимум 120 символов")
+		}
+		if item.OriginalName == item.Name {
+			item.OriginalName = ""
+		}
 		if item.ID == "" || len(item.ID) > 64 || !utf8.ValidString(item.ID) || strings.ContainsRune(item.ID, 0) || seenIDs[item.ID] || item.Amount < 0 || item.Amount > MaxAmount || !utf8.ValidString(item.Name) || utf8.RuneCountInString(item.Name) > 120 || strings.ContainsRune(item.Name, 0) {
 			return invalid("проверьте название, сумму и уникальный код позиции")
 		}
@@ -261,6 +269,13 @@ func normalize(in *domain.ReceiptInput, now time.Time) error {
 				return invalid("недопустимая доля")
 			}
 		}
+	}
+	encoded, err := json.Marshal(in)
+	if err != nil {
+		return invalid("не удалось проверить данные чека")
+	}
+	if len(encoded) > 48<<10 {
+		return invalid("слишком большой чек: сократите длинные названия позиций")
 	}
 	return nil
 }
