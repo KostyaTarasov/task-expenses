@@ -9,7 +9,6 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
-	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
@@ -258,15 +257,7 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		text, _, err := h.budgetScreen(ctx, userID, false)
 		return text, err
 	case actionCapital:
-		summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID})
-		if err != nil {
-			return "", err
-		}
-		extras, err := h.service.AccountBalances(ctx, &userID)
-		if err != nil {
-			return "", err
-		}
-		worth, accounts, err := h.investments.Capital(ctx, userID, summary, extras)
+		worth, accounts, err := h.investments.CapitalForUser(ctx, userID, h.service)
 		if err != nil {
 			return "", err
 		}

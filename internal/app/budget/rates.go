@@ -2,6 +2,7 @@ package budget
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -19,17 +20,25 @@ type cachedRate struct {
 	expires time.Time
 }
 
+type rateFetch struct {
+	done  chan struct{}
+	rate  domain.Price
+	err   error
+	retry bool
+}
+
 type RateCache struct {
 	rates Rates
 	now   func() time.Time
 	today func() time.Time
 
-	mu    sync.Mutex
-	cache map[string]cachedRate
+	mu       sync.Mutex
+	cache    map[string]cachedRate
+	inFlight map[string]*rateFetch
 }
 
 func NewRateCache(rates Rates, now, today func() time.Time) *RateCache {
-	return &RateCache{rates: rates, now: now, today: today, cache: map[string]cachedRate{}}
+	return &RateCache{rates: rates, now: now, today: today, cache: map[string]cachedRate{}, inFlight: map[string]*rateFetch{}}
 }
 
 // SharedRates — один кэш курсов ЦБ на весь процесс: бюджет, долги и инвестиции берут курс из него, и курс на
@@ -50,22 +59,48 @@ func CacheFor(rates Rates, now, today func() time.Time) *RateCache {
 func (c *RateCache) Rate(ctx context.Context, currency string, date time.Time) (domain.Price, error) {
 	day := date.Format("2006-01-02")
 	key := currency + day
-	c.mu.Lock()
-	cached, ok := c.cache[key]
-	c.mu.Unlock()
-	if ok && (cached.expires.IsZero() || c.now().Before(cached.expires)) {
-		return cached.rate, nil
+	for {
+		c.mu.Lock()
+		cached, ok := c.cache[key]
+		if ok && (cached.expires.IsZero() || c.now().Before(cached.expires)) {
+			c.mu.Unlock()
+			return cached.rate, nil
+		}
+		if pending := c.inFlight[key]; pending != nil {
+			c.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-pending.done:
+				if err := ctx.Err(); err != nil {
+					return 0, err
+				}
+				if pending.retry {
+					continue
+				}
+				return pending.rate, pending.err
+			}
+		}
+		pending := &rateFetch{done: make(chan struct{})}
+		c.inFlight[key] = pending
+		c.mu.Unlock()
+
+		rate, err := c.rates.Rate(ctx, currency, date)
+		entry := cachedRate{rate: rate}
+		if day >= c.today().Format("2006-01-02") {
+			entry.expires = c.now().Add(todayRateTTL)
+		}
+		c.mu.Lock()
+		if err == nil {
+			c.cache[key] = entry
+		} else {
+			rate = 0
+		}
+		pending.rate, pending.err = rate, err
+		pending.retry = err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err())
+		delete(c.inFlight, key)
+		close(pending.done)
+		c.mu.Unlock()
+		return rate, err
 	}
-	rate, err := c.rates.Rate(ctx, currency, date)
-	if err != nil {
-		return 0, err
-	}
-	entry := cachedRate{rate: rate}
-	if day >= c.today().Format("2006-01-02") {
-		entry.expires = c.now().Add(todayRateTTL)
-	}
-	c.mu.Lock()
-	c.cache[key] = entry
-	c.mu.Unlock()
-	return rate, nil
 }
