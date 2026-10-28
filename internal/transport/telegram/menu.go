@@ -55,7 +55,7 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonBudget}, {Text: buttonWealth}},
-			{{Text: buttonDebts}, {Text: buttonHelp}},
+			{{Text: buttonHelp}, {Text: buttonDebts}},
 			{{Text: buttonPanel}, {Text: buttonFeedback}},
 		},
 		ResizeKeyboard: true,
