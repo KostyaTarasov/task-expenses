@@ -290,6 +290,13 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		for _, failure := range failures {
 			a.logger.Warn("инструмент вернул ошибку", "user_id", userID, "step", iteration+1, "tool", failure[0], "error", failure[1])
 		}
+		if iteration == 0 && len(done) == 1 && failed == 0 {
+			if reply := expenseReply(text, freshCalls, freshResults, now); reply != "" {
+				messages = append(messages, llm.Message{Role: "assistant", Content: reply})
+				a.save(userID, forHistory(messages), now)
+				return reply, createdDebts, nil
+			}
+		}
 	}
 	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
 	if len(done) > 0 {
