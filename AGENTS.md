@@ -12,3 +12,4 @@
 - Create commits as `KostyaTarasov <mixtmneon@gmail.com>`. Never mention AI assistants in commits, pull requests, code, or comments
 - Write commit messages in Russian, following the project's style (`Добавил…`, `Исправил…`, `Ускорил…`), without periods at the end of lines. For multiline commit messages, every line after the first must start with `- ` (hyphen followed by a space). Do not use blank lines or `•` or `*` bullet markers
 - Always respond in Russian, briefly and in a structured format
+- Never add comments to the code. Remove existing comments when modifying the affected code, without changing its behavior
