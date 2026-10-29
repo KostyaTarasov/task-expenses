@@ -683,11 +683,23 @@ func (r *memoryInvestments) AddDepositEvent(_ context.Context, in domain.CreateD
 	return domain.DepositEvent{}, domain.ErrDepositNotFound
 }
 
-func (r *memoryInvestments) DeleteDepositEvent(_ context.Context, id int64, _ *int64) (domain.DepositEvent, error) {
+func (r *memoryInvestments) DeleteDepositEvent(_ context.Context, id int64, userID *int64, validators ...func(domain.Deposit, domain.DepositEvent) error) (domain.DepositEvent, error) {
 	for i := range r.deposits {
+		if userID != nil && r.deposits[i].UserID != *userID {
+			continue
+		}
 		for j, e := range r.deposits[i].Events {
 			if e.ID == id {
-				r.deposits[i].Events = append(r.deposits[i].Events[:j], r.deposits[i].Events[j+1:]...)
+				events := append([]domain.DepositEvent(nil), r.deposits[i].Events[:j]...)
+				events = append(events, r.deposits[i].Events[j+1:]...)
+				current := r.deposits[i]
+				current.Events = events
+				for _, validate := range validators {
+					if err := validate(current, e); err != nil {
+						return domain.DepositEvent{}, err
+					}
+				}
+				r.deposits[i].Events = events
 				return e, nil
 			}
 		}

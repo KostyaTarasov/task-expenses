@@ -148,6 +148,12 @@ func TestAuditEffectTransactionsReplayAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
+	committedError := func(err error) string {
+		if err == nil {
+			return "saved: pending"
+		}
+		return "saved: " + err.Error()
+	}
 	run := func(ctx context.Context) string {
 		calls.Add(1)
 		record, err := p.CreateExpense(ctx, domain.CreateExpense{UserID: user, Amount: 500, Category: domain.Food, SpentAt: time.Now()})
@@ -167,7 +173,7 @@ func TestAuditEffectTransactionsReplayAndRollback(t *testing.T) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			result, err := p.ExecuteEffect(ctx, user, "same-update", 0, "same-command", run)
+			result, err := p.ExecuteEffect(ctx, user, "same-update", 0, "same-command", run, committedError)
 			if err != nil {
 				t.Error(err)
 			}
@@ -186,7 +192,7 @@ func TestAuditEffectTransactionsReplayAndRollback(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatal("effect executed twice")
 	}
-	if _, err := p.ExecuteEffect(ctx, user, "same-update", 0, "different-command", run); err == nil {
+	if _, err := p.ExecuteEffect(ctx, user, "same-update", 0, "different-command", run, committedError); err == nil {
 		t.Fatal("changed replay executed")
 	}
 	notified := false
@@ -194,14 +200,33 @@ func TestAuditEffectTransactionsReplayAndRollback(t *testing.T) {
 		if _, err := p.CreateExpense(ctx, domain.CreateExpense{UserID: user, Amount: 700, Category: domain.Food, SpentAt: time.Now()}); err != nil {
 			t.Error(err)
 		}
-		domain.AfterCommit(ctx, func() { notified = true })
+		if err := domain.AfterCommit(ctx, func() error { notified = true; return nil }); err != nil {
+			t.Error(err)
+		}
 		if _, err := p.db(ctx).Exec(ctx, `SELECT 1/0`); err == nil {
 			t.Error("expected database error")
 		}
 		return "failed"
-	})
+	}, committedError)
 	if err == nil || notified {
 		t.Fatal("rolled-back command notified user")
+	}
+	deliveryFailure := errors.New("delivery failed")
+	failureResult, err := p.ExecuteEffect(ctx, user, "notification", 0, "command", func(ctx context.Context) string {
+		if err := domain.AfterCommit(ctx, func() error { return deliveryFailure }); err != nil {
+			t.Error(err)
+		}
+		return "saved"
+	}, committedError)
+	if err != nil || failureResult != "saved: delivery failed" {
+		t.Fatalf("failed notification result = %q, err = %v", failureResult, err)
+	}
+	replayed, err := p.ExecuteEffect(ctx, user, "notification", 0, "command", func(context.Context) string {
+		t.Fatal("notification effect ran again")
+		return ""
+	}, committedError)
+	if err != nil || replayed != failureResult {
+		t.Fatalf("replayed notification result = %q, err = %v", replayed, err)
 	}
 	list, err := p.ListExpenses(ctx, domain.ExpenseFilter{UserID: &user})
 	if err != nil || list.TotalCount != 1 || list.TotalAmount != 500 {
@@ -350,7 +375,7 @@ func TestEffectAllowsParallelCapitalReadsOnOneTransaction(t *testing.T) {
 			return "failed"
 		}
 		return "ok"
-	})
+	}, func(err error) string { return err.Error() })
 	if err != nil || result != "ok" {
 		t.Fatalf("parallel transaction failed: %s %v", result, err)
 	}

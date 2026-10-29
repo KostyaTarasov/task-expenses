@@ -138,7 +138,6 @@ func (s *Service) RepayAll(ctx context.Context, in domain.RepayAll) (domain.Repa
 	return result, nil
 }
 
-// notifyParts — одно сообщение о нескольких возвратах; одиночный возврат уходит обычным событием.
 func (s *Service) notifyParts(ctx context.Context, recipient int64, kind domain.DebtEventKind, parts []domain.DebtEvent) error {
 	if s.notifier == nil || recipient == 0 || len(parts) == 0 {
 		return nil
@@ -147,9 +146,7 @@ func (s *Service) notifyParts(ctx context.Context, recipient int64, kind domain.
 	if len(parts) > 1 {
 		event.Parts = parts
 	}
-	var notifyErr error
-	domain.AfterCommit(ctx, func() { notifyErr = s.notifier.NotifyDebt(ctx, recipient, event) })
-	return notifyErr
+	return domain.AfterCommit(ctx, func() error { return s.notifier.NotifyDebt(ctx, recipient, event) })
 }
 
 // ConfirmPayments подтверждает сразу несколько возвратов одного человека; второй стороне уходит одно сообщение.

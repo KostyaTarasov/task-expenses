@@ -12,7 +12,7 @@ import (
 
 type EffectStore interface {
 	PreviousEffects(context.Context, int64, string) ([]string, error)
-	ExecuteEffect(context.Context, int64, string, int, string, func(context.Context) string) (string, error)
+	ExecuteEffect(context.Context, int64, string, int, string, func(context.Context) string, func(error) string) (string, error)
 }
 type effectTurn struct {
 	slot    int
@@ -33,9 +33,17 @@ func (a *Agent) persistentEffect(ctx context.Context, userID int64, fingerprint 
 	slot := turn.slot
 	turn.slot++
 	hash := sha256.Sum256([]byte(fingerprint))
-	result, err := a.effects.ExecuteEffect(ctx, userID, update, slot, hex.EncodeToString(hash[:]), run)
+	result, err := a.effects.ExecuteEffect(ctx, userID, update, slot, hex.EncodeToString(hash[:]), run, func(deliveryErr error) string {
+		if deliveryErr == nil {
+			return encoded(map[string]any{"saved": true, "warning": "Действие сохранено; доставка уведомления пока не подтверждена", "action": "Не повторяй запись. Сообщи пользователю, что статус уведомления второй стороне пока неизвестен."})
+		}
+		return toolError(fmt.Errorf("%w: %w", domain.ErrSavedButUndelivered, deliveryErr))
+	})
 	if err != nil {
 		turn.blocked = true
+		if result != "" {
+			return result
+		}
 		return toolError(err)
 	}
 	return result

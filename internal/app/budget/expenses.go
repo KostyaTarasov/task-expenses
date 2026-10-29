@@ -80,8 +80,11 @@ func SplitRateNote(comment string) (string, domain.Money, string) {
 }
 
 func foreignOriginal(source *domain.OperationSource, comment string) (domain.Money, string) {
-	if source != nil && source.Currency != "" && source.Currency != "RUB" && source.Amount.Valid() {
-		return source.Amount, source.Currency
+	if source != nil {
+		if source.Currency != "" && source.Currency != "RUB" && source.Amount.Valid() {
+			return source.Amount, source.Currency
+		}
+		return 0, ""
 	}
 	_, amount, currency := SplitRateNote(comment)
 	return amount, currency

@@ -88,9 +88,6 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 	return cash
 }
 
-// AddDepositEvent записывает пополнение, снятие или новую ставку вклада. Проценты до даты операции
-// остаются прежними, после — считаются на новую сумму или по новой ставке; деньги пополнения списываются
-// со счёта вклада, снятые — приходят на него.
 func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEvent) (domain.DepositView, error) {
 	if !in.Kind.Valid() {
 		return domain.DepositView{}, fmt.Errorf("%w: операция по вкладу — topup, withdrawal, rate, correction, capitalize или pay_out", domain.ErrValidation)
@@ -151,15 +148,7 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 		if in.Kind != domain.DepositWithdrawal && in.Kind != domain.DepositCorrection {
 			return nil
 		}
-		for _, event := range current.Events {
-			if !event.HappenedAt.Before(in.HappenedAt) && current.StateAt(event.HappenedAt.Time).Balance < 0 {
-				return fmt.Errorf("%w: операция делает остаток вклада отрицательным на %s", domain.ErrValidation, event.HappenedAt.Format(domain.DateLayout))
-			}
-		}
-		if current.StateAt(s.today()).Balance < 0 {
-			return fmt.Errorf("%w: операция делает остаток вклада отрицательным", domain.ErrValidation)
-		}
-		return nil
+		return s.checkDepositBalance(current, in.HappenedAt)
 	}
 	if _, err := s.repo.AddDepositEvent(ctx, in, validate); err != nil {
 		return domain.DepositView{}, err
@@ -193,12 +182,25 @@ func (s *Service) ReconcileDeposit(ctx context.Context, userID, depositID int64,
 	return result, nil
 }
 
-// DeleteDepositEvent удаляет ошибочную операцию по вкладу.
 func (s *Service) DeleteDepositEvent(ctx context.Context, id int64, userID *int64) (domain.DepositEvent, error) {
 	if id <= 0 {
 		return domain.DepositEvent{}, fmt.Errorf("%w: некорректный ID операции", domain.ErrValidation)
 	}
-	return s.repo.DeleteDepositEvent(ctx, id, userID)
+	return s.repo.DeleteDepositEvent(ctx, id, userID, func(current domain.Deposit, removed domain.DepositEvent) error {
+		return s.checkDepositBalance(current, removed.HappenedAt.Time)
+	})
+}
+
+func (s *Service) checkDepositBalance(current domain.Deposit, from time.Time) error {
+	for _, event := range current.Events {
+		if !event.HappenedAt.Before(from) && current.StateAt(event.HappenedAt.Time).Balance < 0 {
+			return fmt.Errorf("%w: операция делает остаток вклада отрицательным на %s", domain.ErrValidation, event.HappenedAt.Format(domain.DateLayout))
+		}
+	}
+	if current.StateAt(s.today()).Balance < 0 {
+		return fmt.Errorf("%w: операция делает остаток вклада отрицательным", domain.ErrValidation)
+	}
+	return nil
 }
 
 func (s *Service) userDeposit(ctx context.Context, userID, id int64) (domain.Deposit, error) {

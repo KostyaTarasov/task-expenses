@@ -891,7 +891,7 @@ func TestDepositToolsRecordOperationsAndBalance(t *testing.T) {
 	}
 }
 
-func (r *agentInvestRepo) DeleteDepositEvent(context.Context, int64, *int64) (domain.DepositEvent, error) {
+func (r *agentInvestRepo) DeleteDepositEvent(context.Context, int64, *int64, ...func(domain.Deposit, domain.DepositEvent) error) (domain.DepositEvent, error) {
 	return domain.DepositEvent{}, domain.ErrDepositNotFound
 }
 

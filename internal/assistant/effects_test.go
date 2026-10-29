@@ -15,7 +15,7 @@ import (
 type recordedEffect struct{ fingerprint, result string }
 type testEffects struct{ results map[string]recordedEffect }
 
-func (s *testEffects) ExecuteEffect(ctx context.Context, user int64, update string, slot int, fingerprint string, run func(context.Context) string) (string, error) {
+func (s *testEffects) ExecuteEffect(ctx context.Context, user int64, update string, slot int, fingerprint string, run func(context.Context) string, _ func(error) string) (string, error) {
 	key := fmt.Sprintf("%d:%s:%d", user, update, slot)
 	if previous, ok := s.results[key]; ok {
 		if previous.fingerprint != fingerprint {

@@ -130,6 +130,14 @@ func TestChangingForeignOperationDateRecalculatesRubles(t *testing.T) {
 	if err != nil || income.Amount != 20000 || !strings.Contains(income.Comment, "1.00 USD по курсу ЦБ 200") {
 		t.Fatalf("income = %+v, err = %v", income, err)
 	}
+	rubles, err := s.Create(ctx, domain.CreateExpense{UserID: 1, Amount: 50000, Currency: "RUB", Category: domain.Other, SpentAt: first, Comment: "книга 1.00 USD по курсу ЦБ 100"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rubles, err = s.Update(ctx, rubles.ID, ptrInt64(1), domain.UpdateExpense{SpentAt: &second})
+	if err != nil || rubles.Amount != 50000 || rubles.Source.Currency != "RUB" {
+		t.Fatalf("ruble expense = %+v, err = %v", rubles, err)
+	}
 }
 
 func ptrInt64(v int64) *int64 { return &v }

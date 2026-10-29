@@ -165,6 +165,26 @@ func TestBackdatedWithdrawalCannotOverdrawLaterBalance(t *testing.T) {
 	}
 }
 
+func TestDeletingDepositTopUpCannotOverdrawLaterWithdrawal(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	userID := int64(1)
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: userID, Principal: 10000, RateBP: 100, OpenedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly}}
+	topUp, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: userID, DepositID: 1, Kind: domain.DepositTopUp, Amount: 5000, HappenedAt: time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: userID, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 12000, HappenedAt: time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteDepositEvent(ctx, topUp.Events[0].ID, &userID); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("delete top-up err = %v", err)
+	}
+	if len(repo.deposits[0].Events) != 2 || repo.deposits[0].StateAt(s.today()).Balance < 0 {
+		t.Fatalf("events changed after rejected deletion: %+v", repo.deposits[0].Events)
+	}
+}
+
 func TestReconcileDepositChangesOnlyItsValue(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	ctx := context.Background()

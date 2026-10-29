@@ -137,9 +137,7 @@ func (s *Service) notifySettlement(ctx context.Context, request domain.DebtSettl
 	if s.notifier == nil || recipient <= 0 {
 		return nil
 	}
-	var notifyErr error
-	domain.AfterCommit(ctx, func() {
-		notifyErr = s.notifier.NotifyDebt(ctx, recipient, domain.DebtEvent{Kind: kind, Settlement: &request})
+	return domain.AfterCommit(ctx, func() error {
+		return s.notifier.NotifyDebt(ctx, recipient, domain.DebtEvent{Kind: kind, Settlement: &request})
 	})
-	return notifyErr
 }

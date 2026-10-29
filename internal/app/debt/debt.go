@@ -711,9 +711,7 @@ func (s *Service) notify(ctx context.Context, d domain.Debt, actorID int64, kind
 		return nil
 	}
 	event := domain.DebtEvent{Kind: kind, Debt: s.view(ctx, d, recipient), Payment: payment}
-	var notifyErr error
-	domain.AfterCommit(ctx, func() { notifyErr = s.notifier.NotifyDebt(ctx, recipient, event) })
-	return notifyErr
+	return domain.AfterCommit(ctx, func() error { return s.notifier.NotifyDebt(ctx, recipient, event) })
 }
 
 func savedButUndelivered(err error) error {

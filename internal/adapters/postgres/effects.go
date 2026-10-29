@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/jackc/pgx/v5"
@@ -74,7 +75,7 @@ func (r *serialRows) Next() bool {
 	return next
 }
 
-func (p *Store) ExecuteEffect(ctx context.Context, userID int64, update string, slot int, fingerprint string, run func(context.Context) string) (string, error) {
+func (p *Store) ExecuteEffect(ctx context.Context, userID int64, update string, slot int, fingerprint string, run func(context.Context) string, committedError func(error) string) (string, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -94,17 +95,32 @@ func (p *Store) ExecuteEffect(ctx context.Context, userID int64, update string, 
 		}
 		return result, nil
 	}
-	callbacks := []func(){}
+	callbacks := []func() error{}
 	effectCtx := domain.WithCommitCallbacks(context.WithValue(ctx, transactionKey{}, &serialTransaction{tx: tx}), &callbacks)
 	result := run(effectCtx)
-	if _, err := tx.Exec(ctx, `UPDATE assistant_effects SET result=$4 WHERE user_id=$1 AND update_key=$2 AND slot=$3`, userID, update, slot, result); err != nil {
+	stored := result
+	if len(callbacks) > 0 {
+		stored = committedError(nil)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE assistant_effects SET result=$4 WHERE user_id=$1 AND update_key=$2 AND slot=$3`, userID, update, slot, stored); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
+	var deliveryErr error
 	for _, callback := range callbacks {
-		callback()
+		deliveryErr = errors.Join(deliveryErr, callback())
+	}
+	if len(callbacks) > 0 {
+		if deliveryErr != nil {
+			result = committedError(deliveryErr)
+		}
+		updateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, err := p.pool.Exec(updateCtx, `UPDATE assistant_effects SET result=$4 WHERE user_id=$1 AND update_key=$2 AND slot=$3`, userID, update, slot, result); err != nil {
+			return stored, err
+		}
 	}
 	return result, nil
 }

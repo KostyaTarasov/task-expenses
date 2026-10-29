@@ -27,7 +27,7 @@ func (p *Store) Atomic(ctx context.Context, run func(context.Context) error) (er
 			err = errors.Join(err, rollbackErr)
 		}
 	}()
-	callbacks := []func(){}
+	callbacks := []func() error{}
 	txCtx := domain.WithCommitCallbacks(context.WithValue(ctx, transactionKey{}, &serialTransaction{tx: tx}), &callbacks)
 	if err := run(txCtx); err != nil {
 		return err
@@ -36,9 +36,9 @@ func (p *Store) Atomic(ctx context.Context, run func(context.Context) error) (er
 		return err
 	}
 	for _, callback := range callbacks {
-		callback()
+		err = errors.Join(err, callback())
 	}
-	return nil
+	return err
 }
 
 func Open(ctx context.Context, url string) (*Store, error) {

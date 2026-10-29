@@ -9,8 +9,46 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
+
+func TestDeletingDepositEventKeepsNonnegativeBalance(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, user, "deposit deletion"); err != nil {
+		t.Fatal(err)
+	}
+	opened := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	deposit, err := p.CreateDeposit(ctx, domain.CreateDeposit{UserID: user, Bank: "Т-Банк", Principal: 10000, Currency: "RUB", RateBP: 100, OpenedAt: opened, Payout: domain.PayoutMonthly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := invest.New(p, nil, time.Minute, time.UTC)
+	topUp, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: user, DepositID: deposit.ID, Kind: domain.DepositTopUp, Amount: 5000, HappenedAt: opened.AddDate(0, 0, 5)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: user, DepositID: deposit.ID, Kind: domain.DepositWithdrawal, Amount: 12000, HappenedAt: opened.AddDate(0, 0, 6)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteDepositEvent(ctx, topUp.Events[0].ID, &user); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("top-up deletion err = %v", err)
+	}
+	deposits, err := p.ListDeposits(ctx, &user)
+	if err != nil || len(deposits) != 1 || len(deposits[0].Events) != 2 {
+		t.Fatalf("events after rejected deletion = %+v, err = %v", deposits, err)
+	}
+}
 
 func TestDepositEvents(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
