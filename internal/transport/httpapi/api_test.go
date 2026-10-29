@@ -25,6 +25,15 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestSavedNotificationFailureIsVisible(t *testing.T) {
+	a := &API{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	w := httptest.NewRecorder()
+	a.error(w, domain.ErrSavedButUndelivered)
+	if w.Code != http.StatusBadGateway || !bytes.Contains(w.Body.Bytes(), []byte("saved_notification_failed")) || !bytes.Contains(w.Body.Bytes(), []byte("не повторяйте")) {
+		t.Fatalf("response = %d %s", w.Code, w.Body.String())
+	}
+}
+
 type repo struct{ entries map[int64]domain.Expense }
 
 func (r *repo) UpsertUser(context.Context, int64, string) error { return nil }

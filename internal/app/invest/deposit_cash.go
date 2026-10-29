@@ -69,7 +69,11 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 		paidUntil = deposit.ClosedAt.Time
 	}
 	if after(paidUntil, lower) {
-		move(&cash.paidOut, 1, deposit.StateAt(paidUntil).PaidInterest-deposit.StateAt(lower).PaidInterest, paidUntil)
+		for _, payout := range deposit.PaidPayouts(paidUntil) {
+			if after(payout.Day, lower) {
+				move(&cash.paidOut, 1, payout.Amount, payout.Day)
+			}
+		}
 	}
 	if deposit.ClosedAt != nil && inWindow(deposit.ClosedAt.Time) {
 		closed := deposit.StateAt(deposit.ClosedAt.Time)
@@ -111,18 +115,13 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 	if in.HappenedAt.Before(deposit.OpenedAt.Time) {
 		return domain.DepositView{}, fmt.Errorf("%w: вклад открыт %s, операция не может быть раньше", domain.ErrValidation, deposit.OpenedAt.Format(domain.DateLayout))
 	}
-	if maturity := deposit.MaturityAt(); maturity != nil && in.HappenedAt.After(*maturity) {
+	if maturity := deposit.MaturityAt(); maturity != nil && !in.HappenedAt.Before(*maturity) {
 		return domain.DepositView{}, fmt.Errorf("%w: срок вклада закончился %s — закройте его или откройте новый", domain.ErrValidation, maturity.Format(domain.DateLayout))
 	}
 	switch in.Kind {
 	case domain.DepositTopUp, domain.DepositWithdrawal:
 		if !in.Amount.Valid() {
 			return domain.DepositView{}, fmt.Errorf("%w: сумма операции должна быть больше нуля", domain.ErrValidation)
-		}
-		if in.Kind == domain.DepositWithdrawal {
-			if balance := deposit.StateAt(in.HappenedAt).Balance; in.Amount > balance {
-				return domain.DepositView{}, fmt.Errorf("%w: на вкладе %s %s, снять больше нельзя — для закрытия вклада закройте его целиком", domain.ErrValidation, balance, deposit.Currency)
-			}
 		}
 		in.RateBP = 0
 	case domain.DepositRateChange:
@@ -138,7 +137,31 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 		}
 		in.RateBP = 0
 	}
-	if _, err := s.repo.AddDepositEvent(ctx, in); err != nil {
+	validate := func(current domain.Deposit) error {
+		if current.ClosedAt != nil {
+			return fmt.Errorf("%w: вклад уже закрыт", domain.ErrValidation)
+		}
+		if in.HappenedAt.Before(current.OpenedAt.Time) {
+			return fmt.Errorf("%w: операция раньше открытия вклада", domain.ErrValidation)
+		}
+		if maturity := current.MaturityAt(); maturity != nil && !in.HappenedAt.Before(*maturity) {
+			return fmt.Errorf("%w: срок вклада закончился %s — закройте его или откройте новый", domain.ErrValidation, maturity.Format(domain.DateLayout))
+		}
+		current.Events = append(current.Events, domain.DepositEvent{Kind: in.Kind, Amount: in.Amount, RateBP: in.RateBP, HappenedAt: domain.Date{Time: in.HappenedAt}})
+		if in.Kind != domain.DepositWithdrawal && in.Kind != domain.DepositCorrection {
+			return nil
+		}
+		for _, event := range current.Events {
+			if !event.HappenedAt.Before(in.HappenedAt) && current.StateAt(event.HappenedAt.Time).Balance < 0 {
+				return fmt.Errorf("%w: операция делает остаток вклада отрицательным на %s", domain.ErrValidation, event.HappenedAt.Format(domain.DateLayout))
+			}
+		}
+		if current.StateAt(s.today()).Balance < 0 {
+			return fmt.Errorf("%w: операция делает остаток вклада отрицательным", domain.ErrValidation)
+		}
+		return nil
+	}
+	if _, err := s.repo.AddDepositEvent(ctx, in, validate); err != nil {
 		return domain.DepositView{}, err
 	}
 	updated, err := s.userDeposit(ctx, in.UserID, in.DepositID)

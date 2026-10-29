@@ -101,6 +101,15 @@ func New(repo Repository, location *time.Location) *Service {
 	return &Service{repo: repo, location: location, now: time.Now}
 }
 
+func (s *Service) atomic(ctx context.Context, run func(context.Context) error) error {
+	if repo, ok := s.repo.(interface {
+		Atomic(context.Context, func(context.Context) error) error
+	}); ok {
+		return repo.Atomic(ctx, run)
+	}
+	return run(ctx)
+}
+
 func (s *Service) WithRates(rates budget.Rates) *Service {
 	s.rates = budget.CacheFor(rates, func() time.Time { return s.now() }, s.today)
 	return s
@@ -461,7 +470,9 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 		return domain.Debt{}, err
 	}
 	if current.Status == domain.DebtConfirmed && material {
-		s.notify(ctx, updated, userID, domain.DebtChanged, nil)
+		if err := s.notify(ctx, updated, userID, domain.DebtChanged, nil); err != nil {
+			return domain.Debt{}, savedButUndelivered(err)
+		}
 	}
 	return s.view(ctx, updated, userID), nil
 }
@@ -500,7 +511,9 @@ func (s *Service) Delete(ctx context.Context, id, userID int64) (domain.Debt, er
 		return domain.Debt{}, err
 	}
 	if current.Status == domain.DebtConfirmed {
-		s.notify(ctx, deleted, userID, domain.DebtForgiven, nil)
+		if err := s.notify(ctx, deleted, userID, domain.DebtForgiven, nil); err != nil {
+			return domain.Debt{}, savedButUndelivered(err)
+		}
 	}
 	return s.view(ctx, deleted, userID), nil
 }
@@ -562,7 +575,9 @@ func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domai
 		if payment.Confirmed {
 			kind = domain.PaymentAdded
 		}
-		s.notify(ctx, updated, in.UserID, kind, &payment)
+		if err := s.notify(ctx, updated, in.UserID, kind, &payment); err != nil {
+			return domain.DebtPayment{}, domain.Debt{}, savedButUndelivered(err)
+		}
 	}
 	return payment, s.view(ctx, updated, in.UserID), nil
 }
@@ -601,7 +616,9 @@ func (s *Service) ConfirmPayment(ctx context.Context, id, userID int64) (domain.
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	s.notify(ctx, updated, userID, domain.PaymentConfirmed, &payment)
+	if err := s.notify(ctx, updated, userID, domain.PaymentConfirmed, &payment); err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, savedButUndelivered(err)
+	}
 	return payment, s.view(ctx, updated, userID), nil
 }
 
@@ -663,7 +680,9 @@ func (s *Service) removePayment(ctx context.Context, payment domain.DebtPayment,
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
 	if current.Status == domain.DebtConfirmed {
-		s.notify(ctx, updated, userID, kind, &removed)
+		if err := s.notify(ctx, updated, userID, kind, &removed); err != nil {
+			return domain.DebtPayment{}, domain.Debt{}, savedButUndelivered(err)
+		}
 	}
 	return removed, s.view(ctx, updated, userID), nil
 }
@@ -686,13 +705,19 @@ func (s *Service) payment(ctx context.Context, id, userID int64) (domain.DebtPay
 	return payment, current, nil
 }
 
-func (s *Service) notify(ctx context.Context, d domain.Debt, actorID int64, kind domain.DebtEventKind, payment *domain.DebtPayment) {
+func (s *Service) notify(ctx context.Context, d domain.Debt, actorID int64, kind domain.DebtEventKind, payment *domain.DebtPayment) error {
 	recipient := d.Other(actorID)
 	if s.notifier == nil || recipient == 0 {
-		return
+		return nil
 	}
 	event := domain.DebtEvent{Kind: kind, Debt: s.view(ctx, d, recipient), Payment: payment}
-	domain.AfterCommit(ctx, func() { _ = s.notifier.NotifyDebt(ctx, recipient, event) })
+	var notifyErr error
+	domain.AfterCommit(ctx, func() { notifyErr = s.notifier.NotifyDebt(ctx, recipient, event) })
+	return notifyErr
+}
+
+func savedButUndelivered(err error) error {
+	return fmt.Errorf("%w; не повторяйте действие: %w", domain.ErrSavedButUndelivered, err)
 }
 
 func (s *Service) view(ctx context.Context, d domain.Debt, userID int64) domain.Debt {

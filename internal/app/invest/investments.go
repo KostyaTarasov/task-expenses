@@ -23,7 +23,7 @@ type Repository interface {
 	ListDeposits(context.Context, *int64) ([]domain.Deposit, error)
 	CloseDeposit(context.Context, int64, *int64, time.Time) (domain.Deposit, error)
 	UpdateDeposit(context.Context, int64, *int64, domain.UpdateDeposit) (domain.Deposit, error)
-	AddDepositEvent(context.Context, domain.CreateDepositEvent) (domain.DepositEvent, error)
+	AddDepositEvent(context.Context, domain.CreateDepositEvent, ...func(domain.Deposit) error) (domain.DepositEvent, error)
 	DeleteDepositEvent(context.Context, int64, *int64) (domain.DepositEvent, error)
 	ListOpenings(context.Context, *int64) ([]domain.Opening, error)
 	SetOpening(context.Context, domain.Opening) (domain.Opening, error)

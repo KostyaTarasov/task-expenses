@@ -566,6 +566,10 @@ func (a *API) error(w http.ResponseWriter, err error) {
 		status = http.StatusGone
 		code = "expired"
 		message = err.Error()
+	} else if errors.Is(err, domain.ErrSavedButUndelivered) {
+		status = http.StatusBadGateway
+		code = "saved_notification_failed"
+		message = domain.ErrSavedButUndelivered.Error() + "; не повторяйте действие"
 	} else if errors.Is(err, domain.ErrValidation) {
 		status = http.StatusBadRequest
 		code = "validation"

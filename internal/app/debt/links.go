@@ -284,7 +284,9 @@ func (s *Service) Accept(ctx context.Context, id, userID int64, paidFor bool) (d
 			return domain.Debt{}, err
 		}
 	}
-	s.notify(ctx, accepted, userID, domain.DebtAccepted, nil)
+	if err := s.notify(ctx, accepted, userID, domain.DebtAccepted, nil); err != nil {
+		return domain.Debt{}, savedButUndelivered(err)
+	}
 	return s.view(ctx, accepted, userID), nil
 }
 
@@ -311,7 +313,9 @@ func (s *Service) Reject(ctx context.Context, id, userID int64) (domain.Debt, er
 		return domain.Debt{}, err
 	}
 	if s.notifier != nil {
-		_ = s.notifier.NotifyDebt(ctx, rejected.CreatedBy, domain.DebtEvent{Kind: domain.DebtRejected, Debt: s.view(ctx, rejected, rejected.CreatedBy)})
+		if err := s.notifier.NotifyDebt(ctx, rejected.CreatedBy, domain.DebtEvent{Kind: domain.DebtRejected, Debt: s.view(ctx, rejected, rejected.CreatedBy)}); err != nil {
+			return domain.Debt{}, savedButUndelivered(err)
+		}
 	}
 	return s.view(ctx, rejected, userID), nil
 }

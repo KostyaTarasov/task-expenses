@@ -38,6 +38,22 @@ func New(repo Repository, location *time.Location) *Service {
 	return &Service{repo: repo, location: location, now: time.Now}
 }
 
+func (s *Service) Atomic(ctx context.Context, run func(context.Context) error) error {
+	if repo, ok := s.repo.(interface {
+		Atomic(context.Context, func(context.Context) error) error
+	}); ok {
+		return repo.Atomic(ctx, run)
+	}
+	return run(ctx)
+}
+
+func (s *Service) Transactional() bool {
+	_, ok := s.repo.(interface {
+		Atomic(context.Context, func(context.Context) error) error
+	})
+	return ok
+}
+
 func (s *Service) WithRates(rates Rates) *Service {
 	s.rates = CacheFor(rates, func() time.Time { return s.now() }, s.today)
 	return s
@@ -61,6 +77,14 @@ func SplitRateNote(comment string) (string, domain.Money, string) {
 		return comment, 0, ""
 	}
 	return strings.TrimSpace(strings.TrimSuffix(comment, match[0])), amount, match[2]
+}
+
+func foreignOriginal(source *domain.OperationSource, comment string) (domain.Money, string) {
+	if source != nil && source.Currency != "" && source.Currency != "RUB" && source.Amount.Valid() {
+		return source.Amount, source.Currency
+	}
+	_, amount, currency := SplitRateNote(comment)
+	return amount, currency
 }
 
 func (s *Service) toRubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, string, error) {
@@ -240,6 +264,11 @@ func (s *Service) Update(ctx context.Context, id int64, userID *int64, in domain
 	if current.TransferID != nil {
 		return domain.Expense{}, errTransferLinked
 	}
+	if in.Amount == nil && in.SpentAt != nil && strings.TrimSpace(in.Currency) == "" {
+		if amount, currency := foreignOriginal(current.Source, current.Comment); currency != "" {
+			in.Amount, in.Currency = &amount, currency
+		}
+	}
 	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
 		amount := originalAmount(current.Source)
 		if !amount.Valid() {
@@ -388,6 +417,11 @@ func (s *Service) UpdateIncome(ctx context.Context, id int64, userID *int64, in 
 	}
 	if current.TransferID != nil {
 		return domain.Income{}, errTransferLinked
+	}
+	if in.Amount == nil && in.ReceivedAt != nil && strings.TrimSpace(in.Currency) == "" {
+		if amount, currency := foreignOriginal(current.Source, current.Comment); currency != "" {
+			in.Amount, in.Currency = &amount, currency
+		}
 	}
 	if in.Amount == nil && strings.TrimSpace(in.Currency) != "" {
 		amount := originalAmount(current.Source)

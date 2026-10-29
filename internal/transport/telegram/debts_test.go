@@ -27,6 +27,13 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
+func TestSavedNotificationFailureIsShownToUser(t *testing.T) {
+	message := (&Handler{}).userError(domain.ErrSavedButUndelivered, 1)
+	if !strings.Contains(message, "сохранено") || !strings.Contains(message, "не повторяйте") {
+		t.Fatalf("message = %q", message)
+	}
+}
+
 func TestFormatDebtsSplitsDirections(t *testing.T) {
 	today := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
 	soon := domain.Date{Time: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}

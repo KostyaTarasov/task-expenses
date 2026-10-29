@@ -666,9 +666,14 @@ func TestClosingTrackedDepositReturnsPrincipalExactlyOnce(t *testing.T) {
 	}
 }
 
-func (r *memoryInvestments) AddDepositEvent(_ context.Context, in domain.CreateDepositEvent) (domain.DepositEvent, error) {
+func (r *memoryInvestments) AddDepositEvent(_ context.Context, in domain.CreateDepositEvent, validators ...func(domain.Deposit) error) (domain.DepositEvent, error) {
 	for i := range r.deposits {
 		if r.deposits[i].ID == in.DepositID && r.deposits[i].UserID == in.UserID {
+			for _, validate := range validators {
+				if err := validate(r.deposits[i]); err != nil {
+					return domain.DepositEvent{}, err
+				}
+			}
 			r.events++
 			e := domain.DepositEvent{ID: r.events, DepositID: in.DepositID, Kind: in.Kind, Amount: in.Amount, RateBP: in.RateBP, HappenedAt: domain.Date{Time: in.HappenedAt}}
 			r.deposits[i].Events = append(r.deposits[i].Events, e)

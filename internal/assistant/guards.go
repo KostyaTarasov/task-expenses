@@ -154,6 +154,10 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 		if decoder.Decode(&result) != nil || result["error"] != nil || result["needs_confirmation"] == true || result["needs_currency"] == true || result["needs_direction"] == true {
 			continue
 		}
+		if warning, ok := result["warning"].(string); ok && result["saved"] == true {
+			done = append(done, warning)
+			continue
+		}
 		records := []map[string]any{result}
 		if items, ok := result["items"].([]any); ok {
 			records = records[:0]

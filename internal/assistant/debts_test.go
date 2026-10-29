@@ -180,6 +180,16 @@ func TestDeletingSharedDebtAsksFirst(t *testing.T) {
 	}
 }
 
+func TestSavedNotificationFailureIsCountedAsCompletedWrite(t *testing.T) {
+	result := toolError(fmt.Errorf("%w: telegram unavailable", domain.ErrSavedButUndelivered))
+	if !strings.Contains(result, `"saved":true`) || strings.Contains(result, `"error"`) {
+		t.Fatalf("tool result = %s", result)
+	}
+	if done := completedWrites([]llm.ToolCall{{Function: llm.Function{Name: "update_debt"}}}, []llm.Message{{Content: result}}); len(done) != 1 || !strings.Contains(done[0], "уведомление") {
+		t.Fatalf("completed writes = %v", done)
+	}
+}
+
 func TestSameNameAsksWhichPersonBeforeSendingAnything(t *testing.T) {
 	debts, shared := linkedDebts(t)
 	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)

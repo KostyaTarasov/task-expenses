@@ -470,9 +470,9 @@ func (d Deposit) StateAt(asOf time.Time) DepositState {
 		asOf = d.ClosedAt.Time
 	}
 	asOf = time.Date(asOf.Year(), asOf.Month(), asOf.Day(), 0, 0, 0, 0, d.OpenedAt.Location())
-	state := d.walk(asOf)
+	state := d.walk(asOf, nil)
 	if maturity := d.MaturityAt(); maturity != nil {
-		final := d.walk(*maturity)
+		final := d.walk(*maturity, nil)
 		expected := final.Balance - final.Deposited + final.PaidInterest
 		state.ExpectedInterest = &expected
 		state.MaturityAt = &Date{*maturity}
@@ -491,7 +491,24 @@ func (d Deposit) sortedEvents() []DepositEvent {
 	return events
 }
 
-func (d Deposit) walk(asOf time.Time) DepositState {
+func (d Deposit) PaidPayouts(asOf time.Time) []DepositPayout {
+	if d.ClosedAt != nil && asOf.After(d.ClosedAt.Time) {
+		asOf = d.ClosedAt.Time
+	}
+	asOf = time.Date(asOf.Year(), asOf.Month(), asOf.Day(), 0, 0, 0, 0, d.OpenedAt.Location())
+	var payouts []DepositPayout
+	d.walk(asOf, func(day time.Time, amount Money) {
+		payouts = append(payouts, DepositPayout{Day: day, Amount: amount})
+	})
+	return payouts
+}
+
+type DepositPayout struct {
+	Day    time.Time
+	Amount Money
+}
+
+func (d Deposit) walk(asOf time.Time, paid func(time.Time, Money)) DepositState {
 	state := DepositState{Balance: d.Principal, Deposited: d.Principal}
 	rate := d.RateBP
 	capitalize := d.Capitalization
@@ -559,8 +576,15 @@ func (d Deposit) walk(asOf time.Time) DepositState {
 			state.Balance += earned
 		} else {
 			state.PaidInterest += earned
+			if paid != nil && earned != 0 {
+				paid(end, earned)
+			}
 		}
 		if maturity != nil && !end.Before(*maturity) {
+			for next < len(events) && events[next].HappenedAt.Equal(end) {
+				apply(events[next])
+				next++
+			}
 			state.Matured = true
 			state.RateBP = rate
 			return state

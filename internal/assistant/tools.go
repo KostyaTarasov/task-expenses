@@ -211,6 +211,9 @@ func writeError(err error) string {
 }
 
 func toolError(err error) string {
+	if errors.Is(err, domain.ErrSavedButUndelivered) {
+		return encoded(map[string]any{"saved": true, "warning": err.Error(), "action": "Действие уже выполнено. Сообщи пользователю, что уведомление второй стороне не доставлено; не повторяй запись."})
+	}
 	b, _ := json.Marshal(map[string]string{"error": err.Error()})
 	return string(b)
 }

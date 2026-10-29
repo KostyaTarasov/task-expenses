@@ -106,6 +106,21 @@ func confirmedDebt(t *testing.T, s *Service) domain.Debt {
 	return d
 }
 
+func TestNotificationFailureReportsSavedChange(t *testing.T) {
+	s, notifier := linkedService(t)
+	d := confirmedDebt(t, s)
+	notifier.fail[borrower] = true
+	amount := domain.Money(400000)
+	_, err := s.Update(context.Background(), d.ID, lender, domain.UpdateDebt{Amount: &amount})
+	if !errors.Is(err, domain.ErrSavedButUndelivered) {
+		t.Fatalf("notification failure = %v", err)
+	}
+	updated, getErr := s.Get(context.Background(), d.ID, lender)
+	if getErr != nil || updated.Amount != amount {
+		t.Fatalf("saved debt = %+v, err = %v", updated, getErr)
+	}
+}
+
 // share подтверждает долги от имени второй стороны: в списки и суммы попадают только подтверждённые.
 func share(t *testing.T, s *Service, partner int64, debts ...domain.Debt) {
 	t.Helper()

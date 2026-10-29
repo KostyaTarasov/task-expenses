@@ -246,15 +246,55 @@ func (p *Store) depositWithEvents(ctx context.Context, d domain.Deposit, err err
 	return list[0], nil
 }
 
-// AddDepositEvent записывает операцию по вкладу пользователя.
-func (p *Store) AddDepositEvent(ctx context.Context, in domain.CreateDepositEvent) (domain.DepositEvent, error) {
-	e, err := scanDepositEvent(p.db(ctx).QueryRow(ctx, `INSERT INTO deposit_events (deposit_id, kind, amount, rate_bp, happened_at)
-		SELECT id, $3, $4, $5, $6 FROM deposits WHERE id=$1 AND user_id=$2 RETURNING `+depositEventColumns,
-		in.DepositID, in.UserID, in.Kind, in.Amount, in.RateBP, in.HappenedAt))
+func (p *Store) AddDepositEvent(ctx context.Context, in domain.CreateDepositEvent, validators ...func(domain.Deposit) error) (event domain.DepositEvent, err error) {
+	tx, err := p.db(ctx).Begin(ctx)
+	if err != nil {
+		return domain.DepositEvent{}, err
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+	deposit, err := scanDeposit(tx.QueryRow(ctx, `SELECT `+depositColumns+` FROM deposits WHERE id=$1 AND user_id=$2 FOR UPDATE`, in.DepositID, in.UserID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DepositEvent{}, domain.ErrDepositNotFound
 	}
-	return e, err
+	if err != nil {
+		return domain.DepositEvent{}, err
+	}
+	if deposit.ClosedAt != nil {
+		return domain.DepositEvent{}, fmt.Errorf("%w: вклад уже закрыт", domain.ErrValidation)
+	}
+	rows, err := tx.Query(ctx, `SELECT `+depositEventColumns+` FROM deposit_events WHERE deposit_id=$1 ORDER BY happened_at,id`, in.DepositID)
+	if err != nil {
+		return domain.DepositEvent{}, err
+	}
+	for rows.Next() {
+		item, scanErr := scanDepositEvent(rows)
+		if scanErr != nil {
+			rows.Close()
+			return domain.DepositEvent{}, scanErr
+		}
+		deposit.Events = append(deposit.Events, item)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return domain.DepositEvent{}, err
+	}
+	for _, validate := range validators {
+		if err := validate(deposit); err != nil {
+			return domain.DepositEvent{}, err
+		}
+	}
+	event, err = scanDepositEvent(tx.QueryRow(ctx, `INSERT INTO deposit_events (deposit_id, kind, amount, rate_bp, happened_at)
+		VALUES ($1,$2,$3,$4,$5) RETURNING `+depositEventColumns,
+		in.DepositID, in.Kind, in.Amount, in.RateBP, in.HappenedAt))
+	if err != nil {
+		return domain.DepositEvent{}, err
+	}
+	return event, tx.Commit(ctx)
 }
 
 func (p *Store) DeleteDepositEvent(ctx context.Context, id int64, userID *int64) (domain.DepositEvent, error) {

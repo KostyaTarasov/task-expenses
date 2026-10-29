@@ -214,22 +214,31 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: own, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
-	if err != nil {
-		return writeError(err)
-	}
-	result := splitBillResult{Expense: e, People: in.People, Shares: shares, OwnShare: own, Currency: in.Currency}
+	result := splitBillResult{People: in.People, Shares: shares, OwnShare: own, Currency: in.Currency}
 	separate := false
 	// Доли называются «Участник N», пока их не отправят: после отправки долг называется по тому, кто его
 	// получил, поэтому порядок выбора людей не важен и имена не перепутаются.
-	for i := 1; i < in.People; i++ {
-		d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(i), Amount: shares[i-1], Currency: in.Currency, LentAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: &separate, AccountID: account})
+	err = a.expenses.Atomic(ctx, func(txCtx context.Context) error {
+		e, err := a.expenses.Create(txCtx, domain.CreateExpense{UserID: userID, Amount: own, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 		if err != nil {
-			a.undoSplit(ctx, userID, e.ID, result.Debts)
-			return writeError(err)
+			return err
 		}
-		result.Debts = append(result.Debts, d)
-		result.Currency = d.Currency
+		result.Expense = e
+		for i := 1; i < in.People; i++ {
+			d, err := a.debts.Create(txCtx, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(i), Amount: shares[i-1], Currency: in.Currency, LentAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: &separate, AccountID: account})
+			if err != nil {
+				return err
+			}
+			result.Debts = append(result.Debts, d)
+			result.Currency = d.Currency
+		}
+		return nil
+	})
+	if err != nil {
+		if !a.expenses.Transactional() && result.Expense.ID != 0 {
+			a.undoSplit(ctx, userID, result.Expense.ID, result.Debts)
+		}
+		return writeError(err)
 	}
 	result.Next = splitNext
 	return encoded(result)

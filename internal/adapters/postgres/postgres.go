@@ -14,6 +14,33 @@ import (
 
 type Store struct{ pool *pgxpool.Pool }
 
+func (p *Store) Atomic(ctx context.Context, run func(context.Context) error) (err error) {
+	if _, ok := ctx.Value(transactionKey{}).(*serialTransaction); ok {
+		return run(ctx)
+	}
+	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+	callbacks := []func(){}
+	txCtx := domain.WithCommitCallbacks(context.WithValue(ctx, transactionKey{}, &serialTransaction{tx: tx}), &callbacks)
+	if err := run(txCtx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	for _, callback := range callbacks {
+		callback()
+	}
+	return nil
+}
+
 func Open(ctx context.Context, url string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
@@ -149,12 +176,16 @@ func buildWhere(f domain.ExpenseFilter) (string, []any) {
 		add("spent_at <= $%d", *f.To)
 	}
 	if strings.TrimSpace(f.Query) != "" {
-		add("comment ILIKE $%d", "%"+strings.TrimSpace(f.Query)+"%")
+		add("comment ILIKE $%d", "%"+escapeSearch(f.Query)+"%")
 	}
 	if len(conditions) == 0 {
 		return "", args
 	}
 	return " WHERE " + strings.Join(conditions, " AND "), args
+}
+
+func escapeSearch(query string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimSpace(query))
 }
 
 func (p *Store) UpdateExpense(ctx context.Context, id int64, userID *int64, in domain.UpdateExpense) (domain.Expense, error) {
@@ -284,7 +315,7 @@ func buildIncomeWhere(f domain.IncomeFilter) (string, []any) {
 		add("received_at <= $%d", *f.To)
 	}
 	if strings.TrimSpace(f.Query) != "" {
-		add("comment ILIKE $%d", "%"+strings.TrimSpace(f.Query)+"%")
+		add("comment ILIKE $%d", "%"+escapeSearch(f.Query)+"%")
 	}
 	if len(conditions) == 0 {
 		return "", args

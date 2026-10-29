@@ -613,13 +613,13 @@ func TestMentionedCurrency(t *testing.T) {
 	cases := map[string]string{
 		"ещё есть вклад в bank of Georgia на 3000 лари под 8.85 процента": "GEL",
 		"на карте у меня 211,32 лари":                                     "GEL",
-		"1 лари за воду":                   "GEL",
-		"потратил 85 долларов на подписку": "USD",
-		"купил эфира на 50000 рублей":      "RUB",
-		"подписка 20€":                     "EUR",
-		"кофе 350":                         "",
-		"500 рублей и 10 долларов чаевых":  "",
-		"встретил Ларису, кофе 300":        "",
+		"1 лари за воду":                                                  "GEL",
+		"потратил 85 долларов на подписку":                                "USD",
+		"купил эфира на 50000 рублей":                                     "RUB",
+		"подписка 20€":                                                    "EUR",
+		"кофе 350":                                                        "",
+		"500 рублей и 10 долларов чаевых":                                 "",
+		"встретил Ларису, кофе 300":                                       "",
 	}
 	for text, want := range cases {
 		if got := mentionedCurrency(text); got != want {
@@ -835,9 +835,14 @@ func TestSetAccountBalanceReconcilesMainAccount(t *testing.T) {
 	}
 }
 
-func (r *agentInvestRepo) AddDepositEvent(_ context.Context, in domain.CreateDepositEvent) (domain.DepositEvent, error) {
+func (r *agentInvestRepo) AddDepositEvent(_ context.Context, in domain.CreateDepositEvent, validators ...func(domain.Deposit) error) (domain.DepositEvent, error) {
 	for i := range r.deposits {
 		if r.deposits[i].ID == in.DepositID {
+			for _, validate := range validators {
+				if err := validate(r.deposits[i]); err != nil {
+					return domain.DepositEvent{}, err
+				}
+			}
 			event := domain.DepositEvent{ID: int64(len(r.deposits[i].Events) + 1), DepositID: in.DepositID, Kind: in.Kind, Amount: in.Amount, RateBP: in.RateBP, HappenedAt: domain.Date{Time: in.HappenedAt}}
 			r.deposits[i].Events = append(r.deposits[i].Events, event)
 			return event, nil

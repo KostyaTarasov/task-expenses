@@ -3,6 +3,7 @@ package budget
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -97,6 +98,41 @@ func (f *fixedRates) Rate(_ context.Context, currency string, date time.Time) (d
 	f.dates = append(f.dates, currency+" "+date.Format("2006-01-02"))
 	return 10327070000, nil // 103.2707 ₽ за доллар
 }
+
+type datedRates struct{}
+
+func (datedRates) Rate(_ context.Context, _ string, day time.Time) (domain.Price, error) {
+	if day.Day() == 18 {
+		return 10000000000, nil
+	}
+	return 20000000000, nil
+}
+
+func TestChangingForeignOperationDateRecalculatesRubles(t *testing.T) {
+	store := memory.New()
+	s := New(store, time.UTC).WithRates(datedRates{})
+	ctx := context.Background()
+	first := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
+	second := first.AddDate(0, 0, 1)
+	expense, err := s.Create(ctx, domain.CreateExpense{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Other, SpentAt: first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expense, err = s.Update(ctx, expense.ID, ptrInt64(1), domain.UpdateExpense{SpentAt: &second})
+	if err != nil || expense.Amount != 20000 || !strings.Contains(expense.Comment, "1.00 USD по курсу ЦБ 200") {
+		t.Fatalf("expense = %+v, err = %v", expense, err)
+	}
+	income, err := s.CreateIncome(ctx, domain.CreateIncome{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Salary, ReceivedAt: first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	income, err = s.UpdateIncome(ctx, income.ID, ptrInt64(1), domain.UpdateIncome{ReceivedAt: &second})
+	if err != nil || income.Amount != 20000 || !strings.Contains(income.Comment, "1.00 USD по курсу ЦБ 200") {
+		t.Fatalf("income = %+v, err = %v", income, err)
+	}
+}
+
+func ptrInt64(v int64) *int64 { return &v }
 
 func TestCreateConvertsForeignCurrencyByDateRate(t *testing.T) {
 	r := &fakeRepo{}

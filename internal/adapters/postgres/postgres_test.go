@@ -38,3 +38,13 @@ func TestBuildWhereOmitsEmptyFilters(t *testing.T) {
 		t.Fatalf("where = %q, args = %#v; want no conditions", where, args)
 	}
 }
+
+func TestSearchEscapesLikeWildcardsForExpensesAndIncomes(t *testing.T) {
+	query := `50%_\`
+	want := `%50\%\_\\%`
+	_, expenseArgs := buildWhere(domain.ExpenseFilter{Query: query})
+	_, incomeArgs := buildIncomeWhere(domain.IncomeFilter{Query: query})
+	if expenseArgs[0] != want || incomeArgs[0] != want {
+		t.Fatalf("expense query = %q, income query = %q; want %q", expenseArgs[0], incomeArgs[0], want)
+	}
+}

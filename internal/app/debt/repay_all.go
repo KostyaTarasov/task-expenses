@@ -2,6 +2,7 @@ package debt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -12,9 +13,6 @@ import (
 // maxBatchPayments — сколько возвратов самое большее подтверждается или отклоняется одной кнопкой.
 const maxBatchPayments = 20
 
-// RepayAll распределяет возврат по долгам человека в одну сторону и одной валюте, от старых к новым:
-// «Володя вернул 54,38» закрывает его долги по очереди, «вернул 5» уменьшает самый старый. Больше
-// общего остатка вернуть нельзя. Если какой-то возврат не записался, уже записанные удаляются.
 func (s *Service) RepayAll(ctx context.Context, in domain.RepayAll) (domain.RepayAllResult, error) {
 	anchor, err := s.Get(ctx, in.DebtID, in.UserID)
 	if err != nil {
@@ -71,9 +69,7 @@ func (s *Service) RepayAll(ctx context.Context, in domain.RepayAll) (domain.Repa
 	if in.Comment, err = note(in.Comment); err != nil {
 		return domain.RepayAllResult{}, err
 	}
-	// Сначала раскладываем и проверяем всё, потом пишем: так ошибка в середине почти невозможна.
 	var parts []domain.CreateDebtPayment
-	var targets []domain.Debt
 	left := amount
 	for _, d := range debts {
 		if left == 0 {
@@ -88,106 +84,142 @@ func (s *Service) RepayAll(ctx context.Context, in domain.RepayAll) (domain.Repa
 		if err := s.checkDuplicatePayment(d, payment); err != nil {
 			return domain.RepayAllResult{}, err
 		}
-		parts, targets = append(parts, payment), append(targets, d)
+		parts = append(parts, payment)
 	}
 	result := domain.RepayAllResult{Counterparty: anchor.Counterparty, Amount: amount, Currency: anchor.Currency, Left: total - amount}
 	var created []domain.DebtPayment
-	for _, part := range parts {
-		payment, err := s.repo.AddDebtPayment(ctx, part)
-		if err != nil {
-			s.undoPayments(ctx, created, targets, in.UserID)
-			return domain.RepayAllResult{}, err
-		}
-		payment.Currency = anchor.Currency
-		created = append(created, payment)
-	}
 	var notices []domain.DebtEvent
 	recipient := anchor.Other(in.UserID)
-	for _, payment := range created {
-		updated, err := s.repo.GetDebt(ctx, payment.DebtID, in.UserID)
-		if err != nil {
-			return domain.RepayAllResult{}, err
+	err = s.atomic(ctx, func(txCtx context.Context) error {
+		for _, part := range parts {
+			payment, err := s.repo.AddDebtPayment(txCtx, part)
+			if err != nil {
+				return err
+			}
+			payment.Currency = anchor.Currency
+			created = append(created, payment)
 		}
-		result.Payments = append(result.Payments, payment)
-		result.Debts = append(result.Debts, s.view(ctx, updated, in.UserID))
-		result.AwaitingConfirmation = result.AwaitingConfirmation || !payment.Confirmed
-		if recipient != 0 {
-			payment := payment
-			notices = append(notices, domain.DebtEvent{Debt: s.view(ctx, updated, recipient), Payment: &payment})
+		for _, payment := range created {
+			updated, err := s.repo.GetDebt(txCtx, payment.DebtID, in.UserID)
+			if err != nil {
+				return err
+			}
+			result.Payments = append(result.Payments, payment)
+			result.Debts = append(result.Debts, s.view(txCtx, updated, in.UserID))
+			result.AwaitingConfirmation = result.AwaitingConfirmation || !payment.Confirmed
+			if recipient != 0 {
+				payment := payment
+				notices = append(notices, domain.DebtEvent{Debt: s.view(txCtx, updated, recipient), Payment: &payment})
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		if _, transactional := s.repo.(interface {
+			Atomic(context.Context, func(context.Context) error) error
+		}); !transactional {
+			for i, payment := range created {
+				if _, undoErr := s.repo.DeleteDebtPayment(context.WithoutCancel(ctx), payment.ID, in.UserID, parts[i].Status); undoErr != nil {
+					err = errors.Join(err, fmt.Errorf("не удалось отменить возврат %d: %w", payment.ID, undoErr))
+				}
+			}
+		}
+		return domain.RepayAllResult{}, err
 	}
 	if len(notices) > 0 {
 		kind := domain.PaymentAdded
 		if result.AwaitingConfirmation {
 			kind = domain.PaymentProposed
 		}
-		s.notifyParts(ctx, recipient, kind, notices)
+		if err := s.notifyParts(ctx, recipient, kind, notices); err != nil {
+			return domain.RepayAllResult{}, savedButUndelivered(err)
+		}
 	}
 	return result, nil
 }
 
-func (s *Service) undoPayments(ctx context.Context, created []domain.DebtPayment, targets []domain.Debt, userID int64) {
-	for i, payment := range created {
-		_, _ = s.repo.DeleteDebtPayment(ctx, payment.ID, userID, targets[i].Status)
-	}
-}
-
 // notifyParts — одно сообщение о нескольких возвратах; одиночный возврат уходит обычным событием.
-func (s *Service) notifyParts(ctx context.Context, recipient int64, kind domain.DebtEventKind, parts []domain.DebtEvent) {
+func (s *Service) notifyParts(ctx context.Context, recipient int64, kind domain.DebtEventKind, parts []domain.DebtEvent) error {
 	if s.notifier == nil || recipient == 0 || len(parts) == 0 {
-		return
+		return nil
 	}
 	event := domain.DebtEvent{Kind: kind, Debt: parts[0].Debt, Payment: parts[0].Payment}
 	if len(parts) > 1 {
 		event.Parts = parts
 	}
-	domain.AfterCommit(ctx, func() { _ = s.notifier.NotifyDebt(ctx, recipient, event) })
+	var notifyErr error
+	domain.AfterCommit(ctx, func() { notifyErr = s.notifier.NotifyDebt(ctx, recipient, event) })
+	return notifyErr
 }
 
 // ConfirmPayments подтверждает сразу несколько возвратов одного человека; второй стороне уходит одно сообщение.
 // Сначала проверяются все возвраты: если хоть один подтвердить нельзя, не подтверждается ни один.
 func (s *Service) ConfirmPayments(ctx context.Context, ids []int64, userID int64) ([]domain.DebtPayment, error) {
-	payments, debts, err := s.batchPayments(ctx, ids, userID, "подтвердить")
+	var confirmed []domain.DebtPayment
+	var notices []domain.DebtEvent
+	var recipient int64
+	err := s.atomic(ctx, func(txCtx context.Context) error {
+		payments, debts, err := s.batchPayments(txCtx, ids, userID, "подтвердить")
+		if err != nil {
+			return err
+		}
+		recipient = debts[0].Other(userID)
+		for i, payment := range payments {
+			done, err := s.repo.ConfirmDebtPayment(txCtx, payment.ID, userID)
+			if err != nil {
+				return err
+			}
+			done.Currency = debts[i].Currency
+			confirmed = append(confirmed, done)
+			updated, err := s.repo.GetDebt(txCtx, done.DebtID, userID)
+			if err != nil {
+				return err
+			}
+			notices = append(notices, domain.DebtEvent{Debt: s.view(txCtx, updated, recipient), Payment: &confirmed[len(confirmed)-1]})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	var confirmed []domain.DebtPayment
-	var notices []domain.DebtEvent
-	for i, payment := range payments {
-		done, err := s.repo.ConfirmDebtPayment(ctx, payment.ID, userID)
-		if err != nil {
-			return confirmed, err
-		}
-		done.Currency = debts[i].Currency
-		confirmed = append(confirmed, done)
-		if updated, err := s.repo.GetDebt(ctx, done.DebtID, userID); err == nil {
-			notices = append(notices, domain.DebtEvent{Debt: s.view(ctx, updated, debts[i].Other(userID)), Payment: &confirmed[len(confirmed)-1]})
-		}
+	if err := s.notifyParts(ctx, recipient, domain.PaymentConfirmed, notices); err != nil {
+		return nil, savedButUndelivered(err)
 	}
-	s.notifyParts(ctx, debts[0].Other(userID), domain.PaymentConfirmed, notices)
 	return confirmed, nil
 }
 
 // RejectPayments отклоняет сразу несколько возвратов одного человека, как ConfirmPayments.
 func (s *Service) RejectPayments(ctx context.Context, ids []int64, userID int64) ([]domain.DebtPayment, error) {
-	payments, debts, err := s.batchPayments(ctx, ids, userID, "отклонить")
+	var rejected []domain.DebtPayment
+	var notices []domain.DebtEvent
+	var recipient int64
+	err := s.atomic(ctx, func(txCtx context.Context) error {
+		payments, debts, err := s.batchPayments(txCtx, ids, userID, "отклонить")
+		if err != nil {
+			return err
+		}
+		recipient = debts[0].Other(userID)
+		for i, payment := range payments {
+			removed, err := s.repo.DeleteDebtPayment(txCtx, payment.ID, userID, debts[i].Status)
+			if err != nil {
+				return err
+			}
+			removed.Currency = debts[i].Currency
+			rejected = append(rejected, removed)
+			updated, err := s.repo.GetDebt(txCtx, removed.DebtID, userID)
+			if err != nil {
+				return err
+			}
+			notices = append(notices, domain.DebtEvent{Debt: s.view(txCtx, updated, recipient), Payment: &rejected[len(rejected)-1]})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	var rejected []domain.DebtPayment
-	var notices []domain.DebtEvent
-	for i, payment := range payments {
-		removed, err := s.repo.DeleteDebtPayment(ctx, payment.ID, userID, debts[i].Status)
-		if err != nil {
-			return rejected, err
-		}
-		removed.Currency = debts[i].Currency
-		rejected = append(rejected, removed)
-		if updated, err := s.repo.GetDebt(ctx, removed.DebtID, userID); err == nil {
-			notices = append(notices, domain.DebtEvent{Debt: s.view(ctx, updated, debts[i].Other(userID)), Payment: &rejected[len(rejected)-1]})
-		}
+	if err := s.notifyParts(ctx, recipient, domain.PaymentRejected, notices); err != nil {
+		return nil, savedButUndelivered(err)
 	}
-	s.notifyParts(ctx, debts[0].Other(userID), domain.PaymentRejected, notices)
 	return rejected, nil
 }
 

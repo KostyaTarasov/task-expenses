@@ -184,6 +184,16 @@ func TestDepositEventsApplyFromTheirDate(t *testing.T) {
 	}
 }
 
+func TestExistingDepositEventOnMaturityDateIsIncluded(t *testing.T) {
+	month := 1
+	maturity := date(2026, 2, 1)
+	d := Deposit{Principal: 10000, RateBP: 0, OpenedAt: Date{Time: date(2026, 1, 1)}, TermMonths: &month, Payout: PayoutAtEnd,
+		Events: []DepositEvent{{Kind: DepositTopUp, Amount: 5000, HappenedAt: Date{Time: maturity}}}}
+	if state := d.StateAt(maturity); state.Balance != 15000 {
+		t.Fatalf("balance at maturity = %s", state.Balance)
+	}
+}
+
 func TestDepositEventOnPayoutDateCountsFromNextPeriod(t *testing.T) {
 	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly, Capitalization: true,
 		Events: []DepositEvent{{Kind: DepositTopUp, Amount: 5000000, HappenedAt: Date{Time: date(2026, 2, 15)}}}}

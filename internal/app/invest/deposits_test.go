@@ -9,6 +9,32 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+type dailyPayoutRates struct{}
+
+func (dailyPayoutRates) Rate(_ context.Context, _ string, day time.Time) (domain.Price, error) {
+	return domain.Price(day.Day() * 10000000000), nil
+}
+
+func TestPaidDepositInterestUsesEachPayoutDateRate(t *testing.T) {
+	s, _, _, _ := newTestInvestments()
+	s.WithRates(dailyPayoutRates{})
+	opened := time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)
+	upper := opened.AddDate(0, 0, 3)
+	deposit := domain.Deposit{Principal: 10000000, Currency: "USD", RateBP: 3650, OpenedAt: domain.Date{Time: opened}, Payout: domain.PayoutDaily}
+	cash := s.depositCash(context.Background(), deposit, domain.Opening{}, opened, upper, s.newAccountFlows(nil))
+	var want domain.Money
+	for _, payout := range deposit.PaidPayouts(upper) {
+		rate, err := (dailyPayoutRates{}).Rate(context.Background(), "USD", payout.Day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want += domain.ConvertAt(payout.Amount, rate)
+	}
+	if cash.paidOut != want || want == 0 {
+		t.Fatalf("paid out = %s; want %s", cash.paidOut, want)
+	}
+}
+
 func TestClosingPreStartCapitalizedDepositKeepsCapital(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	ctx := context.Background()
@@ -96,6 +122,7 @@ func TestAddDepositEventValidates(t *testing.T) {
 		{ID: 1, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly},
 		{ID: 2, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, ClosedAt: &closedAt},
 		{ID: 3, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutAtEnd, TermMonths: &term},
+		{ID: 4, UserID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 9, 19, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutAtEnd, TermMonths: &term},
 	}
 	for name, tc := range map[string]struct {
 		in   domain.CreateDepositEvent
@@ -104,6 +131,7 @@ func TestAddDepositEventValidates(t *testing.T) {
 		"foreign deposit":   {domain.CreateDepositEvent{UserID: 2, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrDepositNotFound},
 		"closed":            {domain.CreateDepositEvent{UserID: 1, DepositID: 2, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrValidation},
 		"matured":           {domain.CreateDepositEvent{UserID: 1, DepositID: 3, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrValidation},
+		"maturity day":      {domain.CreateDepositEvent{UserID: 1, DepositID: 4, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
 		"future":            {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
 		"before opening":    {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
 		"too large":         {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 10000001}, domain.ErrValidation},
@@ -117,6 +145,23 @@ func TestAddDepositEventValidates(t *testing.T) {
 	}
 	if len(repo.deposits[0].Events) != 0 {
 		t.Fatalf("rejected operations were saved: %+v", repo.deposits[0].Events)
+	}
+}
+
+func TestBackdatedWithdrawalCannotOverdrawLaterBalance(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000, RateBP: 100, OpenedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly}}
+	later := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
+	if _, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 7000, HappenedAt: later}); err != nil {
+		t.Fatal(err)
+	}
+	earlier := later.AddDate(0, 0, -2)
+	if _, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 5000, HappenedAt: earlier}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("backdated withdrawal err = %v", err)
+	}
+	if len(repo.deposits[0].Events) != 1 {
+		t.Fatalf("rejected withdrawal was saved: %+v", repo.deposits[0].Events)
 	}
 }
 

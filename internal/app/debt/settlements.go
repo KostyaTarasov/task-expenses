@@ -99,7 +99,9 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 	request = request.ViewedBy(userID)
 	proposal := request.ViewedBy(otherID)
 	proposal.Debts = s.viewAll(ctx, append(append([]domain.Debt(nil), owed...), owe...), otherID)
-	s.notifySettlement(ctx, proposal, otherID, domain.SettlementProposed)
+	if err := s.notifySettlement(ctx, proposal, otherID, domain.SettlementProposed); err != nil {
+		return domain.DebtSettlementRequest{}, savedButUndelivered(err)
+	}
 	return request, nil
 }
 
@@ -125,13 +127,19 @@ func (s *Service) RespondSettlement(ctx context.Context, id, userID int64, accep
 	}
 	viewer := request.ViewedBy(userID)
 	recipient := request.CreatorID
-	s.notifySettlement(ctx, request.ViewedBy(recipient), recipient, kind)
+	if err := s.notifySettlement(ctx, request.ViewedBy(recipient), recipient, kind); err != nil {
+		return domain.DebtSettlementRequest{}, savedButUndelivered(err)
+	}
 	return viewer, nil
 }
 
-func (s *Service) notifySettlement(ctx context.Context, request domain.DebtSettlementRequest, recipient int64, kind domain.DebtEventKind) {
+func (s *Service) notifySettlement(ctx context.Context, request domain.DebtSettlementRequest, recipient int64, kind domain.DebtEventKind) error {
 	if s.notifier == nil || recipient <= 0 {
-		return
+		return nil
 	}
-	_ = s.notifier.NotifyDebt(ctx, recipient, domain.DebtEvent{Kind: kind, Settlement: &request})
+	var notifyErr error
+	domain.AfterCommit(ctx, func() {
+		notifyErr = s.notifier.NotifyDebt(ctx, recipient, domain.DebtEvent{Kind: kind, Settlement: &request})
+	})
+	return notifyErr
 }

@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,47 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func TestAtomicRollsBackExpenseAndDebt(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	p, err := Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx := context.Background()
+	user := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, user, "atomic test"); err != nil {
+		t.Fatal(err)
+	}
+	var expenseID int64
+	stop := errors.New("rollback")
+	err = p.Atomic(ctx, func(txCtx context.Context) error {
+		expense, err := p.CreateExpense(txCtx, domain.CreateExpense{UserID: user, Amount: 100, Category: domain.Food, SpentAt: time.Now()})
+		if err != nil {
+			return err
+		}
+		expenseID = expense.ID
+		_, err = p.CreateDebt(txCtx, domain.CreateDebt{UserID: user, Direction: domain.OwedToMe, Counterparty: "test", Amount: 100, LentAt: time.Now()})
+		if err != nil {
+			return err
+		}
+		return stop
+	})
+	if !errors.Is(err, stop) {
+		t.Fatalf("transaction err = %v", err)
+	}
+	if _, err := p.GetExpense(ctx, expenseID, &user); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expense survived rollback: %v", err)
+	}
+	debts, err := p.ListDebts(ctx, domain.DebtFilter{UserID: user, IncludeClosed: true})
+	if err != nil || len(debts) != 0 {
+		t.Fatalf("debts survived rollback: %+v, err = %v", debts, err)
+	}
+}
 
 func TestPostgresCRUDAndIsolation(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
