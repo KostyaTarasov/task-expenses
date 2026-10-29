@@ -200,12 +200,20 @@ func (s *Service) Portfolio(ctx context.Context, userID *int64) (domain.Portfoli
 	return s.portfolio(ctx, userID, true)
 }
 
-// portfolio без refresh использует только сохранённые цены и не ходит во внешние API.
 func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (domain.Portfolio, error) {
 	if userID != nil && *userID <= 0 {
 		return domain.Portfolio{}, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
 	}
+	started := time.Now()
+	var holdingsDuration, refreshDuration, pricesDuration, valuationDuration, costDuration time.Duration
+	if refresh && s.logger != nil {
+		defer func() {
+			s.logger.Info("этапы портфеля", "holdings_ms", holdingsDuration.Milliseconds(), "refresh_ms", refreshDuration.Milliseconds(), "prices_ms", pricesDuration.Milliseconds(), "valuation_ms", valuationDuration.Milliseconds(), "cost_ms", costDuration.Milliseconds(), "total_ms", time.Since(started).Milliseconds())
+		}()
+	}
+	stageStarted := time.Now()
 	holdings, err := s.repo.ListHoldings(ctx, userID)
+	holdingsDuration = time.Since(stageStarted)
 	if err != nil {
 		return domain.Portfolio{}, err
 	}
@@ -214,9 +222,11 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 		return portfolio, nil
 	}
 	if refresh {
+		stageStarted = time.Now()
 		if err := s.refreshPrices(ctx); err != nil {
 			portfolio.Warning = "Не удалось обновить часть котировок, показаны последние сохранённые цены"
 		}
+		refreshDuration = time.Since(stageStarted)
 	}
 	assets := []domain.Asset{}
 	seen := map[domain.Asset]bool{}
@@ -227,10 +237,13 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 			assets = append(assets, asset)
 		}
 	}
+	stageStarted = time.Now()
 	prices, err := s.repo.ListPrices(ctx, assets)
+	pricesDuration = time.Since(stageStarted)
 	if err != nil {
 		return domain.Portfolio{}, err
 	}
+	stageStarted = time.Now()
 	type priceKey struct {
 		asset    domain.Asset
 		currency domain.Currency
@@ -272,7 +285,9 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 			position.PriceRUB, position.ValueRUB = &price.Price, &value
 			portfolio.TotalValueRUB += value
 		}
+		costStarted := time.Now()
 		position.CostRUB = s.positionCostRUB(ctx, *position)
+		costDuration += time.Since(costStarted)
 	}
 	sort.SliceStable(portfolio.Positions, func(a, b int) bool {
 		left, right := portfolio.Positions[a], portfolio.Positions[b]
@@ -284,6 +299,7 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 		}
 		return left.Ticker < right.Ticker
 	})
+	valuationDuration = time.Since(stageStarted)
 	return portfolio, nil
 }
 

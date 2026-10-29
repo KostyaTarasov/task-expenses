@@ -225,7 +225,7 @@ func TestPortfolioRefreshesAllUsersInOneBatch(t *testing.T) {
 	if len(quotes.calls) != 2 {
 		t.Fatalf("stale prices were not refreshed: %v", quotes.calls)
 	}
-	for _, field := range []string{"stale_ms=", "fetch_ms=", "save_ms=", "assets=2", "skipped=true"} {
+	for _, field := range []string{"stale_ms=", "fetch_ms=", "save_ms=", "assets=2", "skipped=true", "holdings_ms=", "refresh_ms=", "prices_ms=", "valuation_ms=", "cost_ms="} {
 		if !strings.Contains(logs.String(), field) {
 			t.Errorf("refresh log has no %s: %s", field, logs.String())
 		}
