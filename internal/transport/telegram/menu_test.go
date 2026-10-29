@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,32 @@ import (
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
+
+type menuHTTPClient func(*http.Request) (*http.Response, error)
+
+func (f menuHTTPClient) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestKeyboardMessageRetriesGoAwayInSameChat(t *testing.T) {
+	var chats []string
+	client, err := bot.New("123:test", bot.WithSkipGetMe(), bot.WithHTTPClient(time.Second, menuHTTPClient(func(r *http.Request) (*http.Response, error) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatal(err)
+		}
+		chats = append(chats, r.FormValue("chat_id"))
+		if len(chats) == 1 {
+			return nil, errors.New("http2: Transport received Server's graceful shutdown GOAWAY")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true,"result":{}}`)), Header: make(http.Header)}, nil
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler.sendKeyboardMessage(context.Background(), client, 42, "Всего", "", wealthKeyboard())
+	if !reflect.DeepEqual(chats, []string{"42", "42"}) {
+		t.Fatalf("отправки в чаты %v, ожидался повтор в том же чате", chats)
+	}
+}
 
 func TestActionFor(t *testing.T) {
 	cases := map[string]menuAction{

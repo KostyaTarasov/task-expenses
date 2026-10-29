@@ -292,8 +292,6 @@ func (h *Handler) sendMenuMessage(ctx context.Context, b *bot.Bot, chatID int64,
 	h.sendKeyboardMessage(ctx, b, chatID, text, mode, h.menuKeyboard(ctx, chatID))
 }
 
-// sendKeyboardMessage отправляет ответ и оставляет внизу keyboard; длинный текст режется на части,
-// клавиатура прикрепляется к последней.
 func (h *Handler) sendKeyboardMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode, keyboard models.ReplyKeyboardMarkup) {
 	for len(text) > 0 {
 		part, rest := nextMessageChunk(text)
@@ -304,7 +302,12 @@ func (h *Handler) sendKeyboardMessage(ctx context.Context, b *bot.Bot, chatID in
 		if rest == "" && h.investments != nil {
 			params.ReplyMarkup = keyboard
 		}
-		if _, err := b.SendMessage(ctx, params); err != nil {
+		_, err := b.SendMessage(ctx, params)
+		if err != nil && ctx.Err() == nil && strings.Contains(err.Error(), "GOAWAY") {
+			h.logger.Warn("повтор отправки сообщения после разрыва HTTP/2")
+			_, err = b.SendMessage(ctx, params)
+		}
+		if err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 			return
 		}
