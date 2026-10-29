@@ -54,7 +54,7 @@ func main() {
 	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithOutputLimit(cfg.LLMMaxOutputTokens).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels).WithLogger(logger)
-	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithAccounts(expenses)
+	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithAccounts(expenses).WithLogger(logger)
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)

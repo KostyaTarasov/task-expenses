@@ -71,6 +71,7 @@ func (c *Client) WithLogger(logger *slog.Logger) *Client {
 
 // Fetch возвращает найденные цены; отсутствующие тикеры просто не попадают в результат.
 func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
+	started := time.Now()
 	var crypto, stocks []string
 	for _, asset := range assets {
 		switch asset.Type {
@@ -84,10 +85,13 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 	// медленного, а не сумму. Внутри провайдера пачки идут по очереди, как и раньше.
 	var cryptoPrices, stockPrices []domain.AssetPrice
 	var cryptoErrs, stockErrs []error
+	var cryptoDuration, stockDuration time.Duration
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
+		start := time.Now()
+		defer func() { cryptoDuration = time.Since(start) }()
 		for _, batch := range chunks(crypto) {
 			found, err := c.fetchCrypto(ctx, batch)
 			cryptoPrices = append(cryptoPrices, found...)
@@ -98,6 +102,8 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 	}()
 	go func() {
 		defer wg.Done()
+		start := time.Now()
+		defer func() { stockDuration = time.Since(start) }()
 		for _, batch := range chunks(stocks) {
 			found, err := c.fetchStocks(ctx, batch)
 			stockPrices = append(stockPrices, found...)
@@ -107,6 +113,7 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 		}
 	}()
 	wg.Wait()
+	c.logger.Info("загрузка котировок", "crypto_ms", cryptoDuration.Milliseconds(), "stocks_ms", stockDuration.Milliseconds(), "crypto_assets", len(crypto), "stock_assets", len(stocks), "total_ms", time.Since(started).Milliseconds())
 	return append(cryptoPrices, stockPrices...), errors.Join(append(cryptoErrs, stockErrs...)...)
 }
 
@@ -121,6 +128,13 @@ var coinGeckoIDs = map[string][]string{
 // fetchCrypto спрашивает цены по тикерам, а тикеры, которых в ответе нет, ищет поиском CoinGecko и спрашивает
 // по найденному id: так находятся переименованные и малоизвестные монеты, которых нет в списке выше.
 func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.AssetPrice, error) {
+	started := time.Now()
+	var symbolsDuration, knownDuration, searchDuration, foundDuration time.Duration
+	if len(tickers) > 0 {
+		defer func() {
+			c.logger.Info("этапы CoinGecko", "symbols_ms", symbolsDuration.Milliseconds(), "known_ids_ms", knownDuration.Milliseconds(), "search_ms", searchDuration.Milliseconds(), "found_ids_ms", foundDuration.Milliseconds(), "total_ms", time.Since(started).Milliseconds(), "assets", len(tickers))
+		}()
+	}
 	bySymbol := map[string]string{}
 	var symbols []string
 	var lookups []coinLookup
@@ -133,11 +147,15 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 		bySymbol[key] = ticker
 		symbols = append(symbols, key)
 	}
+	stageStarted := time.Now()
 	prices, err := c.fetchCoinGecko(ctx, "symbols", symbols, bySymbol)
+	symbolsDuration = time.Since(stageStarted)
 	if err != nil {
 		return prices, err
 	}
+	stageStarted = time.Now()
 	found, err := c.fetchByIDs(ctx, lookups)
+	knownDuration = time.Since(stageStarted)
 	prices = append(prices, found...)
 	if err != nil {
 		return prices, err
@@ -148,6 +166,7 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 		priced[price.Ticker] = true
 	}
 	lookups = lookups[:0]
+	stageStarted = time.Now()
 	for _, ticker := range tickers {
 		if priced[ticker] || len(lookups) == maxCoinSearches || c.searched(ticker) {
 			continue
@@ -162,7 +181,10 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 			lookups = append(lookups, coinLookup{ticker: ticker, ids: []string{id}})
 		}
 	}
+	searchDuration = time.Since(stageStarted)
+	stageStarted = time.Now()
 	found, err = c.fetchByIDs(ctx, lookups)
+	foundDuration = time.Since(stageStarted)
 	return append(prices, found...), err
 }
 

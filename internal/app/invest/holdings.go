@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -340,26 +341,46 @@ func (s *Service) currentPrice(ctx context.Context, asset domain.Asset, currency
 // refreshPrices обновляет разом все устаревшие котировки всех пользователей. Мьютекс не даёт
 // параллельным запросам дублировать обращения к API, а minRefreshInterval защищает от повторов
 // при недоступном провайдере или несуществующем тикере.
-func (s *Service) refreshPrices(ctx context.Context) error {
+func (s *Service) refreshPrices(ctx context.Context) (resultErr error) {
 	if s.quotes == nil {
 		return nil
 	}
+	started := time.Now()
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
+	wait := time.Since(started)
+	var staleDuration, fetchDuration, saveDuration time.Duration
+	var staleCount, priceCount int
+	skipped := false
+	if s.logger != nil {
+		defer func() {
+			s.logger.Info("обновление котировок", "wait_ms", wait.Milliseconds(), "stale_ms", staleDuration.Milliseconds(), "fetch_ms", fetchDuration.Milliseconds(), "save_ms", saveDuration.Milliseconds(), "assets", staleCount, "prices", priceCount, "skipped", skipped, "total_ms", time.Since(started).Milliseconds(), "error", resultErr)
+		}()
+	}
 	now := s.now()
 	if now.Sub(s.lastAttempt) < minRefreshInterval {
+		skipped = true
 		return nil
 	}
+	staleStarted := time.Now()
 	stale, err := s.repo.StaleAssets(ctx, now.Add(-s.priceTTL))
+	staleDuration = time.Since(staleStarted)
+	staleCount = len(stale)
 	if err != nil || len(stale) == 0 {
 		return err
 	}
 	s.lastAttempt = now
+	fetchStarted := time.Now()
 	fetched, fetchErr := s.quotes.Fetch(ctx, stale)
+	fetchDuration = time.Since(fetchStarted)
+	priceCount = len(fetched)
 	if len(fetched) > 0 {
+		saveStarted := time.Now()
 		if err := s.repo.UpsertPrices(ctx, fetched); err != nil {
+			saveDuration = time.Since(saveStarted)
 			return errors.Join(fetchErr, err)
 		}
+		saveDuration = time.Since(saveStarted)
 	}
 	return fetchErr
 }

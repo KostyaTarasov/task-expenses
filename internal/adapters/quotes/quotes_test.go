@@ -198,7 +198,7 @@ func TestFetchFindsUnknownCoinsBySearchOnce(t *testing.T) {
 	if searches.Load() != 2 {
 		t.Fatalf("searches = %d; want one per unknown ticker, remembered afterwards", searches.Load())
 	}
-	for _, part := range []string{`msg="монета найдена поиском CoinGecko" ticker=NEWCOIN coin_id=newcoin market_cap_rank=150`, `msg="монета не найдена поиском CoinGecko" ticker=NOPE`} {
+	for _, part := range []string{`msg="монета найдена поиском CoinGecko" ticker=NEWCOIN coin_id=newcoin market_cap_rank=150`, `msg="монета не найдена поиском CoinGecko" ticker=NOPE`, `msg="этапы CoinGecko" symbols_ms=`, `search_ms=`, `msg="загрузка котировок" crypto_ms=`} {
 		if !strings.Contains(logs.String(), part) {
 			t.Errorf("log has no %q:\n%s", part, logs.String())
 		}

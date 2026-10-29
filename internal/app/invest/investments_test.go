@@ -3,6 +3,8 @@ package invest
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,6 +186,8 @@ func TestCreateHoldingDerivesQuantityFromCurrentPrice(t *testing.T) {
 
 func TestPortfolioRefreshesAllUsersInOneBatch(t *testing.T) {
 	s, repo, quotes, now := newTestInvestments()
+	var logs strings.Builder
+	s.WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
 	for _, h := range []domain.Holding{
 		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD},
 		{ID: 2, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 80000, CostCurrency: domain.USD},
@@ -220,6 +224,11 @@ func TestPortfolioRefreshesAllUsersInOneBatch(t *testing.T) {
 	}
 	if len(quotes.calls) != 2 {
 		t.Fatalf("stale prices were not refreshed: %v", quotes.calls)
+	}
+	for _, field := range []string{"stale_ms=", "fetch_ms=", "save_ms=", "assets=2", "skipped=true"} {
+		if !strings.Contains(logs.String(), field) {
+			t.Errorf("refresh log has no %s: %s", field, logs.String())
+		}
 	}
 }
 

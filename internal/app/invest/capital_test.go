@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -71,6 +73,8 @@ func (r *capitalTestInputs) ListOpenings(ctx context.Context, user *int64) ([]do
 
 func TestCapitalForUserLoadsFiveIndependentInputsTogetherAndKeepsScope(t *testing.T) {
 	s, base, _, _ := newTestInvestments()
+	var logs strings.Builder
+	s.WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
 	started := make(chan int, 5)
 	release := make(chan struct{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -104,6 +108,11 @@ func TestCapitalForUserLoadsFiveIndependentInputsTogetherAndKeepsScope(t *testin
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	for _, field := range []string{"summary_ms=", "accounts_ms=", "portfolio_ms=", "deposits_ms=", "openings_ms=", "calculation_ms=", "total_ms="} {
+		if !strings.Contains(logs.String(), field) {
+			t.Errorf("capital log has no %s: %s", field, logs.String())
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

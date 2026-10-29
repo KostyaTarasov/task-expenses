@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"log/slog"
 	"regexp"
 	"sync"
 	"time"
@@ -48,6 +49,7 @@ type Service struct {
 	rates       *budget.RateCache
 	debts       Debts
 	accounts    AccountPicker
+	logger      *slog.Logger
 }
 
 // AccountPicker выбирает счёт операции: явно указанный (0 — основной), иначе единственный счёт в валюте
@@ -96,6 +98,11 @@ var tickerPattern = regexp.MustCompile(`^[A-Z0-9]{1,15}$`)
 
 func New(repo Repository, quotes Quotes, priceTTL time.Duration, location *time.Location) *Service {
 	return &Service{repo: repo, quotes: quotes, priceTTL: priceTTL, now: time.Now, location: location}
+}
+
+func (s *Service) WithLogger(logger *slog.Logger) *Service {
+	s.logger = logger
+	return s
 }
 
 func (s *Service) WithRates(rates budget.Rates) *Service {
