@@ -66,12 +66,10 @@ export function Overview({ users, today }: Props) {
     setLoading(true)
     setError('')
     const { from, to } = monthRange(month)
-    Promise.all([api.budget(userID, from, to), api.netWorth(userID)])
-      .then(([budgetResponse, worthResponse]) => {
-        if (!current()) return
-        setBudget(budgetResponse)
-        setWorth(worthResponse)
-      })
+    Promise.all([
+      api.budget(userID, from, to).then(response => { if (current()) setBudget(response) }),
+      api.netWorth(userID).then(response => { if (current()) setWorth(response) }),
+    ])
       .catch((cause: Error) => { if (current()) setError(cause.message) })
       .finally(() => { if (current()) setLoading(false) })
   }
@@ -114,7 +112,8 @@ export function Overview({ users, today }: Props) {
       {exportHint && <p role="status">{exportHint}</p>}
       {worth?.warning && <p className="error">{worth.warning}</p>}
       {budget?.warning && <p className="error">{budget.warning}</p>}
-      {loading && !worth ? <p>Загрузка…</p> : worth && budget && (
+      {loading && !budget && <p>Загрузка…</p>}
+      {budget && (
         <>
           <h2>Бюджет за месяц</h2>
           <section className="cards">
@@ -143,6 +142,11 @@ export function Overview({ users, today }: Props) {
             </div>
           </section>
 
+        </>
+      )}
+      {loading && budget && !worth && <p>Считаю «Всего денег»…</p>}
+      {worth && (
+        <>
           <h2 className="section-title">Всего денег</h2>
           <section className="total-card">
             <span>Всего денег</span>

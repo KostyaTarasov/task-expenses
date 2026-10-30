@@ -85,6 +85,7 @@ func addedReaction(update *models.MessageReactionUpdated, emoji string) bool {
 }
 
 func (h *Handler) handleReaction(ctx context.Context, b *bot.Bot, update *models.MessageReactionUpdated) {
+	h.logger.Info("реакция на сообщение", "chat_id", update.Chat.ID, "message_id", update.MessageID, "thumbs_down", addedReaction(update, undoReaction))
 	if update.User == nil || update.Chat.Type != models.ChatTypePrivate || update.User.ID != update.Chat.ID || !addedReaction(update, undoReaction) {
 		return
 	}
