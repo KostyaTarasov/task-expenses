@@ -110,6 +110,11 @@ func (a *API) commitReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, result)
 }
+
+type telegramLinkResponse struct {
+	Link string `json:"link"`
+}
+
 func (a *API) receiptTelegram(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {
@@ -129,5 +134,9 @@ func (a *API) receiptTelegram(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link := url.URL{Scheme: "https", Host: "t.me", Path: a.botUsername, RawQuery: url.Values{"start": {"receipt_" + id}}.Encode()}
+	if r.Header.Get("Accept") == "application/json" {
+		writeJSON(w, http.StatusOK, telegramLinkResponse{Link: link.String()})
+		return
+	}
 	http.Redirect(w, r, link.String(), http.StatusSeeOther)
 }

@@ -92,6 +92,7 @@ export const api = {
     method: 'PATCH',
     body: JSON.stringify({ status }),
   }),
+  receiptTelegram: (id: string) => request<{ link: string }>(`/receipts/${encodeURIComponent(id)}/telegram`, { headers: { Accept: 'application/json' } }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
   startSharedReceipt: (id: string, revision: number, mode: SharedReceiptMode) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/start`, {

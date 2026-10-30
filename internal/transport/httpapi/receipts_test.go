@@ -79,6 +79,14 @@ func TestReceiptAPIOwnershipDecimalsRevisionReviewAndSafeRedirect(t *testing.T) 
 	if w = request("GET", path+"/telegram", "", member); w.Code != 303 || w.Header().Get("Location") != "https://t.me/family_bot?start=receipt_"+draft.ID {
 		t.Fatalf("bot redirect=%d %q", w.Code, w.Header().Get("Location"))
 	}
+	linkRequest := httptest.NewRequest("GET", path+"/telegram", nil)
+	linkRequest.Header.Set("Accept", "application/json")
+	linkRequest.AddCookie(member)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, linkRequest)
+	if w.Code != 200 || w.Body.String() != `{"link":"https://t.me/family_bot?start=receipt_`+draft.ID+`"}`+"\n" {
+		t.Fatalf("bot link=%d %s", w.Code, w.Body.String())
+	}
 	for _, next := range []string{"https://evil.example", "//evil.example", "/#receipt=not-a-receipt", "/#receipt=" + draft.ID + "/evil"} {
 		token, err := auth.IssueLogin(context.Background(), 2)
 		if err != nil {

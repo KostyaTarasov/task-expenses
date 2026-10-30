@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
+import { openReceiptInBot } from './telegram'
 import type { ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
 
 type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
@@ -164,7 +165,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       <h3>Отдельные долги</h3>
       <ul className="receipt-result-list">{result.debts.map(debt => <li key={debt.id}><strong>{debt.counterparty}: {displayMoney(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
       <p>Откройте бота и выберите получателя для каждого долга. Суммы появятся в общих долгах после подтверждения этих людей.</p>
-      <a className="login-button" href={`/api/receipts/${encodeURIComponent(id)}/telegram`}>Отправить долги в Telegram</a>
+      <a className="login-button" href={`/api/receipts/${encodeURIComponent(id)}/telegram`} onClick={event => openReceiptInBot(event, id)}>Отправить долги в Telegram</a>
     </>}
     <p><a href="#">Вернуться в панель</a></p>
   </section>

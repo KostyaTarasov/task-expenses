@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
 import { ReceiptEditor } from './ReceiptEditor'
+import { openReceiptInBot } from './telegram'
 import type { ReceiptPreview, ReceiptResult, SharedReceiptView } from './types'
 
 const money = (amount: number, currency: string) => `${amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
@@ -98,7 +99,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     <p>{result.expense ? `Ваш расход: ${money(result.expense.amount, 'RUB')}` : 'Вашей доли нет — расход для вас не создан.'}</p>
     <ul className="receipt-result-list">{(result.debts ?? []).map(debt => <li key={debt.id}><strong>{debt.counterparty}: {money(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
     <p>Новые долги остаются отдельными и требуют подтверждения получателей.</p>
-    <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`}>Отправить долги в Telegram</a>
+    <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Отправить долги в Telegram</a>
     <p><a href="#">Вернуться в панель</a></p>
   </section>
 
@@ -117,7 +118,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
       <h3>Подготовка приглашений</h3>
       <p>{input.needs_review ? 'Сначала проверьте распознанные позиции, валюту и сборы.' : 'Чек проверен. Выберите участников в Telegram, затем отправьте приглашения.'}</p>
       <div className="receipt-actions"><button disabled={busy} onClick={() => setEditing(true)}>Проверить и исправить чек</button>
-        <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`}>Выбрать участников в Telegram</a></div>
+        <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Выбрать участников в Telegram</a></div>
       <p className="hint">До отправки приглашений участники не получают сообщений. После отправки цены и состав участников фиксируются.</p>
     </section>}
 
