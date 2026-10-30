@@ -61,16 +61,10 @@ func (h *Handler) sendBudget(ctx context.Context, b *bot.Bot, chatID, userID int
 		return
 	}
 	if len(rows) == 0 {
-		if !h.sendRichReport(ctx, b, chatID, text, h.menuKeyboard(ctx, chatID)) {
-			h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, h.menuKeyboard(ctx, chatID))
-		}
+		h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, h.menuKeyboard(ctx, chatID))
 		return
 	}
-	markup := models.InlineKeyboardMarkup{InlineKeyboard: rows}
-	if h.sendRichReport(ctx, b, chatID, text, markup) {
-		return
-	}
-	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: markup}
+	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}
 	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
@@ -90,14 +84,10 @@ func (h *Handler) toggleBudget(ctx context.Context, b *bot.Bot, q *models.Callba
 		h.logger.Error("не удалось обновить бюджет", "error", err, "user_id", q.From.ID)
 		return
 	}
-	params := &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, RichMessage: &models.InputRichMessage{HTML: richReport(text)}}
+	params := &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: models.ParseModeHTML}
 	if len(rows) > 0 {
 		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: rows}
 	}
-	if _, err := b.EditMessageText(requestCtx, params); err == nil {
-		return
-	}
-	params.RichMessage, params.Text, params.ParseMode = nil, text, models.ParseModeHTML
 	if _, err := b.EditMessageText(requestCtx, params); err != nil {
 		h.logger.Warn("не удалось обновить бюджет", "error", err)
 	}

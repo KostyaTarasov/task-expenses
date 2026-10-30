@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"fmt"
-	"html"
 	"strings"
 	"time"
 
@@ -230,9 +229,6 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	mode := models.ParseMode("")
 	if action != actionCapital {
 		mode = models.ParseModeHTML
-	}
-	if action == actionCapital && h.investments != nil && h.sendRichReport(ctx, b, chatID, html.EscapeString(text), wealthKeyboard()) {
-		return
 	}
 	if h.investments != nil && inWealth(action) {
 		h.sendKeyboardMessage(ctx, b, chatID, text, mode, wealthKeyboard())
