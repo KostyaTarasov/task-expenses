@@ -193,8 +193,6 @@ func partnersKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{Keyboard: append(rows, []models.KeyboardButton{{Text: buttonBack}}), ResizeKeyboard: true}
 }
 
-// inviteStep обрабатывает нажатия внизу во время отправки долга. Возвращает false, если сообщение не
-// относится к шагу: тогда шаг забывается и сообщение обрабатывается как обычно.
 func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	userID := m.From.ID
 	text := strings.TrimSpace(m.Text)
@@ -245,8 +243,44 @@ func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message)
 			return true
 		}
 	}
-	h.forgetInvite(userID)
 	return false
+}
+
+func (h *Handler) pendingDebtTerms(ctx context.Context, userID int64) (pendingInvite, string) {
+	invite, ok := h.pendingInvite(userID)
+	if !ok || h.debts == nil {
+		return pendingInvite{}, ""
+	}
+	d, err := h.debts.Get(ctx, invite.debtID, userID)
+	if err != nil {
+		return pendingInvite{}, ""
+	}
+	return invite, debtTerms(d)
+}
+
+func (h *Handler) reofferChangedInvite(ctx context.Context, b *bot.Bot, chatID, userID int64, invite pendingInvite, terms string) {
+	if invite.debtID == 0 {
+		return
+	}
+	release := h.inviteLock(userID)
+	defer release()
+	if current, ok := h.pendingInvite(userID); !ok || current.debtID != invite.debtID {
+		return
+	}
+	d, err := h.debts.Get(ctx, invite.debtID, userID)
+	if err != nil || d.Status != domain.DebtPersonal || debtTerms(d) == terms {
+		h.forgetInvite(userID)
+		return
+	}
+	h.offerInvite(ctx, b, chatID, userID, invite.debtID, invite.batch)
+}
+
+func debtTerms(d domain.Debt) string {
+	due := ""
+	if d.DueAt != nil {
+		due = d.DueAt.String()
+	}
+	return fmt.Sprint(d.Amount, d.Currency, d.Counterparty, d.Comment, d.LentAt.String(), due)
 }
 
 // continueBatch предлагает следующий долг очереди. Вызывающий держит inviteLock пользователя.

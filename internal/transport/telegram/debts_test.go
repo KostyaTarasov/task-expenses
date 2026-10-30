@@ -1266,3 +1266,51 @@ func TestRecentPartnerProfilesMatchUniqueButtons(t *testing.T) {
 		t.Fatal("unescaped contact label")
 	}
 }
+
+type scriptedLLM struct {
+	replies []llm.Message
+}
+
+func (s *scriptedLLM) Chat(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
+	reply := s.replies[0]
+	s.replies = s.replies[1:]
+	return reply, nil
+}
+
+func TestCorrectedDebtShowsRecipientChoiceAgain(t *testing.T) {
+	d := newDebtBot(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	client := &scriptedLLM{replies: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Костя","amount":80}`}}}},
+		{Role: "assistant", Content: "Записал долг."},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "2", Function: llm.Function{Name: "update_debt", Arguments: `{"id":1,"amount":60}`}}}},
+		{Role: "assistant", Content: "Исправил долг."},
+		{Role: "assistant", Content: "Понял."},
+	}}
+	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC).WithDebts(d.debts)
+	d.handler = New(runner, budget.New(d.store, time.UTC), logger).WithDebts(d.debts).WithBotUsername("@family_bot")
+
+	d.message(1, "Костя должен 80 рублей", nil)
+	d.fake.find(t, "sendMessage", "1", "80 ₽")
+	d.fake.reset()
+	d.message(1, "ой, не 80, а 60", nil)
+	d.fake.find(t, "sendMessage", "1", "Исправил долг.")
+	d.fake.find(t, "sendMessage", "1", "60 ₽")
+	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
+	if invite, ok := d.handler.pendingInvite(1); !ok || invite.debtID != 1 {
+		t.Fatal("corrected debt must stay ready to send")
+	}
+
+	d.fake.reset()
+	d.message(1, "как дела", nil)
+	if _, ok := d.handler.pendingInvite(1); ok {
+		t.Fatal("unrelated message must close the recipient choice")
+	}
+	d.fake.mu.Lock()
+	defer d.fake.mu.Unlock()
+	for _, call := range d.fake.calls {
+		if strings.Contains(call.form["reply_markup"], "request_users") {
+			t.Fatal("unrelated message offered the debt again")
+		}
+	}
+}

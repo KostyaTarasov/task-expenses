@@ -198,6 +198,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	if action := actionFor(m.Text); action != actionNone {
 		h.clearPending(m.From.ID)
+		h.forgetInvite(m.From.ID)
 		h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
 		return
 	}
@@ -262,6 +263,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			return
 		}
 	}
+	invite, terms := h.pendingDebtTerms(requestCtx, m.From.ID)
 	agentStarted := time.Now()
 	answer, createdDebts, err := h.agent.HandleWithEffects(requestCtx, m.From.ID, text)
 	thinking = time.Since(agentStarted)
@@ -280,6 +282,9 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		reply += "\n\n" + textPhotoNotice
 	}
 	h.sendWithMenu(ctx, b, m.Chat.ID, reply)
+	if len(createdDebts) == 0 {
+		h.reofferChangedInvite(requestCtx, b, m.Chat.ID, m.From.ID, invite, terms)
+	}
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
 }
 
