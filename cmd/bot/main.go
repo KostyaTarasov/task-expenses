@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -68,7 +69,7 @@ func main() {
 		vision = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMVisionModel, cfg.LLMTimeout, cfg.Temperature).WithLogger(logger)
 	}
 	const waitingForAI = 32
-	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
+	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
 		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithReceipts(receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location))
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithNotAsyncHandlers())
 	if err != nil {
@@ -100,8 +101,12 @@ func main() {
 			logger.Warn("Telegram не подтвердил обновление меню команд бота", "scope", commandScope.name)
 		}
 	}
-	if _, err := b.SetChatMenuButton(ctx, &bot.SetChatMenuButtonParams{MenuButton: models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}}); err != nil {
-		logger.Warn("не удалось вернуть кнопку меню команд", "error", err)
+	var menuButton models.InputMenuButton = models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}
+	if strings.HasPrefix(cfg.PanelURL, "https://") {
+		menuButton = models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: telegramadapter.PanelButton, WebApp: models.WebAppInfo{URL: cfg.PanelURL + "/"}}
+	}
+	if _, err := b.SetChatMenuButton(ctx, &bot.SetChatMenuButtonParams{MenuButton: menuButton}); err != nil {
+		logger.Warn("не удалось установить кнопку меню", "error", err)
 	}
 	logger.Info("Бот запущен")
 	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }); err != nil {

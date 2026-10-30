@@ -22,7 +22,6 @@ const (
 	loginTokenTTL         = 5 * time.Minute
 	webAppDataTTL         = time.Hour
 	webAppClockSkew       = time.Minute
-	panelKeyTTL           = 30 * 24 * time.Hour
 	sessionTTL            = 30 * 24 * time.Hour
 	sessionExtendInterval = 24 * time.Hour
 )
@@ -61,46 +60,6 @@ func (a *Service) WebAppLogin(ctx context.Context, initData string) (string, dom
 		return "", domain.Viewer{}, err
 	}
 	return session, a.viewer(userID), nil
-}
-
-func (a *Service) PanelKey(userID int64) (string, error) {
-	if a.botToken == "" || userID <= 0 {
-		return "", domain.ErrUnauthorized
-	}
-	payload := strconv.FormatInt(userID, 10) + "." + strconv.FormatInt(a.now().Add(panelKeyTTL).Unix(), 10)
-	return payload + "." + a.panelKeySignature(payload), nil
-}
-
-func (a *Service) PanelKeyLogin(ctx context.Context, key string) (string, domain.Viewer, error) {
-	parts := strings.Split(key, ".")
-	if a.botToken == "" || len(parts) != 3 {
-		return "", domain.Viewer{}, domain.ErrUnauthorized
-	}
-	payload := parts[0] + "." + parts[1]
-	if !hmac.Equal([]byte(parts[2]), []byte(a.panelKeySignature(payload))) {
-		return "", domain.Viewer{}, domain.ErrUnauthorized
-	}
-	userID, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || userID <= 0 {
-		return "", domain.Viewer{}, domain.ErrUnauthorized
-	}
-	expires, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil || !a.now().Before(time.Unix(expires, 0)) {
-		return "", domain.Viewer{}, domain.ErrUnauthorized
-	}
-	session, err := a.issue(ctx, userID, "session", sessionTTL)
-	if err != nil {
-		return "", domain.Viewer{}, err
-	}
-	return session, a.viewer(userID), nil
-}
-
-func (a *Service) panelKeySignature(payload string) string {
-	secret := hmac.New(sha256.New, []byte("PanelKey"))
-	secret.Write([]byte(a.botToken))
-	mac := hmac.New(sha256.New, secret.Sum(nil))
-	mac.Write([]byte(payload))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func (a *Service) webAppUser(initData string) (int64, error) {

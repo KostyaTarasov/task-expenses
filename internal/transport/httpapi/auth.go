@@ -96,7 +96,6 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 
 type webAppLoginInput struct {
 	InitData string `json:"init_data"`
-	Key      string `json:"key"`
 }
 
 type webAppLoginResponse struct {
@@ -117,16 +116,12 @@ func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	login := a.auth.WebAppLogin
-	if input.InitData == "" {
-		login, input.InitData = a.auth.PanelKeyLogin, input.Key
-	}
 	current, _, currentErr := a.auth.Session(r.Context(), sessionToken(r))
 	if currentErr != nil && !errors.Is(currentErr, domain.ErrUnauthorized) {
 		a.error(w, currentErr)
 		return
 	}
-	session, viewer, err := login(r.Context(), input.InitData)
+	session, viewer, err := a.auth.WebAppLogin(r.Context(), input.InitData)
 	if err != nil {
 		a.error(w, err)
 		return

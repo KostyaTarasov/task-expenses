@@ -419,62 +419,21 @@ func TestWebAppLoginAcceptsOnlySignedFreshInitData(t *testing.T) {
 		}
 	}
 }
-
-func TestPanelKeyLoginAcceptsOnlyOwnFreshKey(t *testing.T) {
-	service := auth.New(&memoryTokens{}, nil).WithBotToken("123:secret")
-	handler := New(budget.New(&scopedRepo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "")
-	key, err := service.PanelKey(2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := auth.New(&memoryTokens{}, nil).WithBotToken("456:other").PanelKey(2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parts := strings.Split(key, ".")
-	expired := strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
-	for name, test := range map[string]struct {
-		key    string
-		status int
-	}{
-		"valid":        {key, http.StatusOK},
-		"other user":   {"1." + parts[1] + "." + parts[2], http.StatusUnauthorized},
-		"extended":     {parts[0] + "." + expired + "." + parts[2], http.StatusUnauthorized},
-		"other bot":    {other, http.StatusUnauthorized},
-		"no signature": {parts[0] + "." + parts[1], http.StatusUnauthorized},
-		"empty":        {"", http.StatusUnauthorized},
-	} {
-		body, _ := json.Marshal(map[string]string{"key": test.key})
-		login := httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body)))
-		login.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, login)
-		if w.Code != test.status {
-			t.Fatalf("%s: status %d; want %d", name, w.Code, test.status)
-		}
-	}
-	if _, err := auth.New(&memoryTokens{}, nil).PanelKey(2); err == nil {
-		t.Fatal("key issued without bot token")
-	}
-}
-
-func TestPanelKeyDoesNotSwapExistingSession(t *testing.T) {
+func TestWebAppLoginDoesNotSwapExistingSession(t *testing.T) {
 	service := auth.New(&memoryTokens{}, nil).WithBotToken("123:secret")
 	handler := New(budget.New(&scopedRepo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "")
 	cookie := loginAs(t, handler, service, 2)
-	for userID, want := range map[int64]int{1: http.StatusForbidden, 2: http.StatusOK} {
-		key, err := service.PanelKey(userID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, _ := json.Marshal(map[string]string{"key": key})
+	fresh := strconv.FormatInt(time.Now().Unix(), 10)
+	for userID, want := range map[string]int{"1": http.StatusForbidden, "2": http.StatusOK} {
+		initData := signedInitData("123:secret", url.Values{"auth_date": {fresh}, "user": {`{"id":` + userID + `}`}})
+		body, _ := json.Marshal(map[string]string{"init_data": initData})
 		login := httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body)))
 		login.Header.Set("Content-Type", "application/json")
 		login.AddCookie(cookie)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, login)
 		if w.Code != want {
-			t.Fatalf("user %d: status %d; want %d", userID, w.Code, want)
+			t.Fatalf("user %s: status %d; want %d", userID, w.Code, want)
 		}
 		if want == http.StatusForbidden && len(w.Result().Cookies()) != 0 {
 			t.Fatal("foreign login replaced session cookie")

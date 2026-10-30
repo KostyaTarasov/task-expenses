@@ -14,10 +14,8 @@ import type { User, Viewer } from './types'
 import './style.css'
 
 const telegramInitData = new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData')
-const launchQuery = new URLSearchParams(window.location.search)
-const panelKey = launchQuery.get('key')
-if (telegramInitData || panelKey) {
-  const receipt = launchQuery.get('receipt')
+if (telegramInitData) {
+  const receipt = new URLSearchParams(window.location.search).get('receipt')
   window.history.replaceState(null, '', window.location.pathname + (receipt ? `#receipt=${encodeURIComponent(receipt)}` : ''))
 }
 
@@ -62,7 +60,7 @@ function App() {
   }, [viewer?.admin, refreshFeedbackCount])
 
   useEffect(() => {
-    ;(telegramInitData ? api.webAppLogin({ init_data: telegramInitData }) : panelKey ? api.webAppLogin({ key: panelKey }) : Promise.resolve())
+    ;(telegramInitData ? api.webAppLogin(telegramInitData) : Promise.resolve())
       .then(() => Promise.all([api.me(), api.users(), api.meta()]))
       .then(([me, userResponse, metaResponse]) => {
         setViewer(me)

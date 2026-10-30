@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -57,7 +56,7 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonBudget}, {Text: buttonWealth}},
 			{{Text: buttonHelp}, {Text: buttonDebts}},
-			{{Text: buttonPanel}, {Text: buttonFeedback}},
+			{{Text: buttonFeedback}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -66,11 +65,6 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 
 func (h *Handler) menuKeyboard(ctx context.Context, userID int64) models.ReplyKeyboardMarkup {
 	keyboard := menuKeyboard()
-	if app := h.panelApp(); app != "" && h.auth != nil {
-		if key, err := h.auth.PanelKey(userID); err == nil {
-			keyboard.Keyboard[2][0].WebApp = &models.WebAppInfo{URL: app + "?" + url.Values{"key": {key}}.Encode()}
-		}
-	}
 	if !h.auth.IsAdmin(userID) || h.feedback == nil {
 		return keyboard
 	}
@@ -81,7 +75,7 @@ func (h *Handler) menuKeyboard(ctx context.Context, userID int64) models.ReplyKe
 		h.logger.Warn("не удалось обновить счётчик предложений", "error", err)
 		return keyboard
 	}
-	keyboard.Keyboard[2][1].Text = fmt.Sprintf("%s (%d)", buttonFeedback, count)
+	keyboard.Keyboard[2][0].Text = fmt.Sprintf("%s (%d)", buttonFeedback, count)
 	return keyboard
 }
 
