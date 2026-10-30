@@ -47,6 +47,9 @@ type Handler struct {
 	invites      map[int64]pendingInvite
 	inviteLocks  map[int64]*inviteMutex
 	invitesSwept time.Time
+
+	undoMu sync.Mutex
+	undo   map[int64]map[int]undoEntry
 }
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {
@@ -110,7 +113,14 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
 	started := time.Now()
+	if update.MessageReaction != nil {
+		h.handleReaction(ctx, b, update.MessageReaction)
+		return
+	}
 	if q := update.CallbackQuery; q != nil {
+		if h.handleUndoCallback(ctx, b, q) {
+			return
+		}
 		if h.handleHelpCallback(ctx, b, q) {
 			return
 		}
@@ -264,8 +274,9 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		}
 	}
 	invite, terms := h.pendingDebtTerms(requestCtx, m.From.ID)
+	agentCtx, created := assistant.WithCreatedEntries(requestCtx)
 	agentStarted := time.Now()
-	answer, createdDebts, err := h.agent.HandleWithEffects(requestCtx, m.From.ID, text)
+	answer, createdDebts, err := h.agent.HandleWithEffects(agentCtx, m.From.ID, text)
 	thinking = time.Since(agentStarted)
 	release()
 	if err != nil {
@@ -281,7 +292,9 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	case file != nil:
 		reply += "\n\n" + textPhotoNotice
 	}
-	h.sendWithMenu(ctx, b, m.Chat.ID, reply)
+	sent := h.sendWithMenu(ctx, b, m.Chat.ID, reply)
+	expenses, incomes := created.IDs()
+	h.rememberUndo(m.Chat.ID, sent, expenses, incomes)
 	if len(createdDebts) == 0 {
 		h.reofferChangedInvite(requestCtx, b, m.Chat.ID, m.From.ID, invite, terms)
 	}
@@ -299,19 +312,19 @@ func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, chatID int64, err
 	}
 }
 
-func (h *Handler) sendWithMenu(ctx context.Context, b *bot.Bot, chatID int64, text string) {
-	h.sendMenuMessage(ctx, b, chatID, text, "")
+func (h *Handler) sendWithMenu(ctx context.Context, b *bot.Bot, chatID int64, text string) []int {
+	return h.sendMenuMessage(ctx, b, chatID, text, "")
 }
 
-func (h *Handler) sendMenuMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode) {
+func (h *Handler) sendMenuMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode) []int {
 	if h.investments == nil && mode == "" {
-		h.send(ctx, b, chatID, text)
-		return
+		return h.send(ctx, b, chatID, text)
 	}
-	h.sendKeyboardMessage(ctx, b, chatID, text, mode, h.menuKeyboard(ctx, chatID))
+	return h.sendKeyboardMessage(ctx, b, chatID, text, mode, h.menuKeyboard(ctx, chatID))
 }
 
-func (h *Handler) sendKeyboardMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode, keyboard models.ReplyKeyboardMarkup) {
+func (h *Handler) sendKeyboardMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode, keyboard models.ReplyKeyboardMarkup) []int {
+	var ids []int
 	for len(text) > 0 {
 		part, rest := nextMessageChunk(text)
 		if mode != "" {
@@ -321,28 +334,34 @@ func (h *Handler) sendKeyboardMessage(ctx context.Context, b *bot.Bot, chatID in
 		if rest == "" && h.investments != nil {
 			params.ReplyMarkup = keyboard
 		}
-		_, err := b.SendMessage(ctx, params)
+		sent, err := b.SendMessage(ctx, params)
 		if err != nil && ctx.Err() == nil && strings.Contains(err.Error(), "GOAWAY") {
 			h.logger.Warn("повтор отправки сообщения после разрыва HTTP/2")
-			_, err = b.SendMessage(ctx, params)
+			sent, err = b.SendMessage(ctx, params)
 		}
 		if err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
-			return
+			return ids
 		}
+		ids = append(ids, sent.ID)
 		text = rest
 	}
+	return ids
 }
 
-func (h *Handler) send(ctx context.Context, b *bot.Bot, chatID int64, text string) {
+func (h *Handler) send(ctx context.Context, b *bot.Bot, chatID int64, text string) []int {
+	var ids []int
 	for len(text) > 0 {
 		part, rest := nextMessageChunk(text)
-		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: part}); err != nil {
+		sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: part})
+		if err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
-			return
+			return ids
 		}
+		ids = append(ids, sent.ID)
 		text = rest
 	}
+	return ids
 }
 
 func nextMessageChunk(text string) (string, string) {

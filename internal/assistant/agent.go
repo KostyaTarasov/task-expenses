@@ -280,6 +280,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		toolsTime += time.Since(toolsStarted)
 		messages = append(messages, results...)
 		createdDebts = append(createdDebts, successfulDebtIDs(freshCalls, freshResults)...)
+		recordCreatedEntries(ctx, freshCalls, freshResults)
 		for _, write := range completedWrites(freshCalls, freshResults) {
 			done = append(done, strings.TrimSuffix(write, " за "+now.Format("2006-01-02")))
 		}

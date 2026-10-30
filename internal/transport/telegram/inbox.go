@@ -222,6 +222,9 @@ func (h *Handler) pollInbox(ctx context.Context, botID int64, token string, stor
 	return nil
 }
 func inboxRoute(update *models.Update) (int64, int) {
+	if r := update.MessageReaction; r != nil && r.User != nil {
+		return r.User.ID, 1
+	}
 	if update.CallbackQuery != nil {
 		priority := 1
 		if strings.HasPrefix(update.CallbackQuery.Data, "help:") {
@@ -248,7 +251,7 @@ func fetchUpdates(ctx context.Context, client *http.Client, endpoint, token stri
 		Timeout int      `json:"timeout"`
 		Limit   int      `json:"limit"`
 		Allowed []string `json:"allowed_updates"`
-	}{offset, 25, 100, []string{"message", "callback_query"}})
+	}{offset, 25, 100, []string{"message", "callback_query", "message_reaction"}})
 	if err != nil {
 		return nil, err
 	}

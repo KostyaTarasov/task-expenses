@@ -265,6 +265,7 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, telegramCall{method: method, form: form})
+	messageID := len(f.calls)
 	blocked := method == "sendMessage" && f.forbidden[form["chat_id"]]
 	down := method == "sendMessage" && f.broken[form["chat_id"]]
 	f.mu.Unlock()
@@ -278,6 +279,8 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":500,"description":"Internal Server Error"}`))
 	case method == "answerCallbackQuery":
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	case method == "sendMessage":
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, messageID)
 	default:
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
 	}
@@ -1313,4 +1316,56 @@ func TestCorrectedDebtShowsRecipientChoiceAgain(t *testing.T) {
 			t.Fatal("unrelated message offered the debt again")
 		}
 	}
+}
+
+func TestThumbsDownUndoesOnlyEntriesFromThatReply(t *testing.T) {
+	d := newDebtBot(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	client := &scriptedLLM{replies: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":120,"category":"продукты","comment":"хлеб"}`}}}},
+		{Role: "assistant", Content: "Записал хлеб."},
+	}}
+	expenses := budget.New(d.store, time.UTC)
+	runner := assistant.New(client, expenses, time.UTC).WithDebts(d.debts)
+	d.handler = New(runner, expenses, logger).WithDebts(d.debts).WithBotUsername("@family_bot")
+	d.message(1, "хлеб 120", nil)
+	reply := d.fake.find(t, "sendMessage", "1", "Записал хлеб.")
+	d.fake.mu.Lock()
+	replyID := 0
+	for i, call := range d.fake.calls {
+		if call.method == reply.method && call.form["text"] == reply.form["text"] {
+			replyID = i + 1
+		}
+	}
+	d.fake.mu.Unlock()
+	thumbsDown := []models.ReactionType{{Type: models.ReactionTypeTypeEmoji, ReactionTypeEmoji: &models.ReactionTypeEmoji{Type: models.ReactionTypeTypeEmoji, Emoji: "👎"}}}
+	react := func(from int64) {
+		d.handler.Handle(context.Background(), d.client, &models.Update{MessageReaction: &models.MessageReactionUpdated{
+			Chat: models.Chat{ID: 1, Type: models.ChatTypePrivate}, MessageID: replyID, User: &models.User{ID: from}, NewReaction: thumbsDown,
+		}})
+	}
+	d.fake.reset()
+	react(2)
+	if d.fake.sentTo("1") != 0 {
+		t.Fatal("stranger reaction offered undo")
+	}
+	react(1)
+	d.fake.find(t, "sendMessage", "1", "«хлеб»")
+	ask := d.fake.find(t, "sendMessage", "1", fmt.Sprintf(`"callback_data":"undo:%d"`, replyID))
+	if !strings.Contains(ask.form["reply_markup"], `"style":"danger"`) {
+		t.Fatalf("undo button is not marked as dangerous: %s", ask.form["reply_markup"])
+	}
+	userID := int64(1)
+	if list, err := d.store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: &userID}); err != nil || list.TotalCount != 1 {
+		t.Fatalf("reaction deleted before confirmation: %+v %v", list, err)
+	}
+	d.handler.Handle(context.Background(), d.client, &models.Update{CallbackQuery: &models.CallbackQuery{ID: "undo", From: models.User{ID: 1}, Data: fmt.Sprintf("undo:%d", replyID),
+		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: 99, Chat: models.Chat{ID: 1, Type: models.ChatTypePrivate}}}}})
+	d.fake.find(t, "editMessageText", "1", "↩️ Отменил")
+	if list, err := d.store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: &userID}); err != nil || list.TotalCount != 0 {
+		t.Fatalf("expense not undone: %+v %v", list, err)
+	}
+	d.handler.Handle(context.Background(), d.client, &models.Update{CallbackQuery: &models.CallbackQuery{ID: "again", From: models.User{ID: 1}, Data: fmt.Sprintf("undo:%d", replyID),
+		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: 99, Chat: models.Chat{ID: 1, Type: models.ChatTypePrivate}}}}})
+	d.fake.find(t, "answerCallbackQuery", "", "Отменить уже нельзя")
 }
