@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react'
+import { hapticSelection } from './telegram'
 
 export type Range = 7 | 30 | 365 | 0
 
@@ -59,7 +60,9 @@ export function Plot({ series, active, onActive, legend, from, to }: { series: S
   const pick = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-    onActive(Math.min(count - 1, Math.floor(ratio * count)))
+    const index = Math.min(count - 1, Math.floor(ratio * count))
+    if (index !== active) hapticSelection()
+    onActive(index)
   }
   return (
     <>
