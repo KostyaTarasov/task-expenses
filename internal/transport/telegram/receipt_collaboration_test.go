@@ -78,6 +78,11 @@ func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testin
 	f.message(101, "/receipts", false)
 	f.fake.find(t, "sendMessage", "42", first.ReceiptID)
 	f.fake.find(t, "sendMessage", "42", second.ReceiptID)
+	before := f.fake.sentTo("42")
+	f.message(102, buttonReceipts, false)
+	if f.fake.sentTo("42") != before+1 || f.chat.calls != 0 {
+		t.Fatal("receipts button did not list receipts without the model")
+	}
 }
 
 func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) {

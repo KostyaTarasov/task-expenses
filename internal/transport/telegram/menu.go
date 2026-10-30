@@ -55,8 +55,8 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonBudget}, {Text: buttonWealth}},
-			{{Text: buttonHelp}, {Text: buttonDebts}},
-			{{Text: buttonFeedback}},
+			{{Text: buttonDebts}, {Text: buttonReceipts}},
+			{{Text: buttonHelp}, {Text: buttonFeedback}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -75,7 +75,7 @@ func (h *Handler) menuKeyboard(ctx context.Context, userID int64) models.ReplyKe
 		h.logger.Warn("не удалось обновить счётчик предложений", "error", err)
 		return keyboard
 	}
-	keyboard.Keyboard[2][0].Text = fmt.Sprintf("%s (%d)", buttonFeedback, count)
+	keyboard.Keyboard[2][1].Text = fmt.Sprintf("%s (%d)", buttonFeedback, count)
 	return keyboard
 }
 

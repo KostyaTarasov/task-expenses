@@ -18,7 +18,7 @@ const receiptCollaborationPrefix = "rc:"
 const receiptBoundPrefix = "r:"
 
 func (h *Handler) receiptListCommand(ctx context.Context, b *bot.Bot, m *models.Message) bool {
-	if strings.SplitN(strings.ToLower(strings.TrimSpace(m.Text)), "@", 2)[0] != "/receipts" {
+	if text := strings.TrimSpace(m.Text); text != buttonReceipts && strings.SplitN(strings.ToLower(text), "@", 2)[0] != "/receipts" {
 		return false
 	}
 	h.clearPending(m.From.ID)
