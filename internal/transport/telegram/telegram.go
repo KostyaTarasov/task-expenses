@@ -78,15 +78,26 @@ func (h *Handler) panelLink(ctx context.Context, userID int64) (string, string) 
 	return textPanelTitle, h.panel + "/api/auth/login?token=" + token
 }
 
-func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, link string) {
+func (h *Handler) panelApp() string {
+	if !strings.HasPrefix(h.panel, "https://") {
+		return ""
+	}
+	return h.panel + "/"
+}
+
+func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, link, app string) {
 	if link == "" {
 		h.send(ctx, b, chatID, text)
 		return
 	}
+	buttons := [][]models.InlineKeyboardButton{{{Text: textPanelButton, URL: link}}}
+	if app != "" {
+		buttons = [][]models.InlineKeyboardButton{{{Text: textPanelButton, WebApp: &models.WebAppInfo{URL: app}}}, {{Text: textPanelBrowserButton, URL: link}}}
+	}
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{
 		ChatID:      chatID,
 		Text:        text,
-		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: textPanelButton, URL: link}}}},
+		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: buttons},
 	})
 	if err != nil {
 		h.logger.Warn("Telegram не принял кнопку со ссылкой, отправляю текстом", "error", err)

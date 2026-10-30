@@ -113,7 +113,7 @@ func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
 	handler := New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	link := "http://34.59.137.125:8080/api/auth/login?token=abc"
 
-	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link)
+	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link, "")
 	if len(texts) != 2 || !strings.Contains(markups[0], `"url":"`+link+`"`) || !strings.Contains(markups[0], "Открыть панель") || !strings.HasSuffix(texts[1], link) {
 		t.Fatalf("markups = %q, texts = %q; want button first, then text fallback", markups, texts)
 	}
@@ -122,9 +122,15 @@ func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
 	}
 
 	markups, texts, reject = nil, nil, false
-	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link)
+	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link, "")
 	if len(texts) != 1 || texts[0] != "Ссылка для входа" || !strings.Contains(markups[0], link) {
 		t.Fatalf("markups = %q, texts = %q; want a single message with the button", markups, texts)
+	}
+
+	markups, texts = nil, nil
+	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link, "https://budget.example/")
+	if len(texts) != 1 || !strings.Contains(markups[0], `"web_app":{"url":"https://budget.example/"}`) || !strings.Contains(markups[0], `"url":"`+link+`"`) {
+		t.Fatalf("markups = %q; want mini app button and browser link", markups)
 	}
 }
 

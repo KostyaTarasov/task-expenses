@@ -526,7 +526,7 @@ func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.M
 		return
 	}
 	link := h.panel + "/api/auth/login?" + url.Values{"token": []string{token}, "next": []string{"/#receipt=" + id}}.Encode()
-	h.sendPanel(ctx, b, m.Chat.ID, text, link)
+	h.sendPanel(ctx, b, m.Chat.ID, text, link, "")
 }
 
 func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Message, id string) {

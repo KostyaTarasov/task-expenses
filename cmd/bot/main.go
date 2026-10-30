@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -101,10 +100,8 @@ func main() {
 			logger.Warn("Telegram не подтвердил обновление меню команд бота", "scope", commandScope.name)
 		}
 	}
-	if strings.HasPrefix(cfg.PanelURL, "https://") {
-		if _, err := b.SetChatMenuButton(ctx, &bot.SetChatMenuButtonParams{MenuButton: models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: "Бюджет", WebApp: models.WebAppInfo{URL: cfg.PanelURL + "/"}}}); err != nil {
-			logger.Warn("не удалось установить кнопку мини-приложения", "error", err)
-		}
+	if _, err := b.SetChatMenuButton(ctx, &bot.SetChatMenuButtonParams{MenuButton: models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}}); err != nil {
+		logger.Warn("не удалось вернуть кнопку меню команд", "error", err)
 	}
 	logger.Info("Бот запущен")
 	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }); err != nil {

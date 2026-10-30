@@ -176,7 +176,7 @@ func actionFor(text string) menuAction {
 func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, action menuAction) {
 	if action == actionPanel {
 		text, link := h.panelLink(ctx, userID)
-		h.sendPanel(ctx, b, chatID, text, link)
+		h.sendPanel(ctx, b, chatID, text, link, h.panelApp())
 		return
 	}
 	if action == actionDebts {
