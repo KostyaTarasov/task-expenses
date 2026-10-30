@@ -499,3 +499,61 @@ func (p *Store) MoveHoldings(ctx context.Context, ids []int64, userID, accountID
 	}
 	return tx.Commit(ctx)
 }
+
+func (p *Store) DailyPriceRanges(ctx context.Context) ([]domain.DailyPriceRange, error) {
+	rows, err := p.db(ctx).Query(ctx, `SELECT asset_type, ticker, currency, min(day), max(day) FROM asset_price_history GROUP BY asset_type, ticker, currency`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ranges := []domain.DailyPriceRange{}
+	for rows.Next() {
+		var r domain.DailyPriceRange
+		if err := rows.Scan(&r.Type, &r.Ticker, &r.Currency, &r.First, &r.Last); err != nil {
+			return nil, err
+		}
+		ranges = append(ranges, r)
+	}
+	return ranges, rows.Err()
+}
+
+func (p *Store) UpsertDailyPrices(ctx context.Context, prices []domain.DailyPrice) error {
+	types, tickers, currencies, days, values := []string{}, []string{}, []string{}, []time.Time{}, []int64{}
+	for _, price := range prices {
+		types = append(types, string(price.Type))
+		tickers = append(tickers, price.Ticker)
+		currencies = append(currencies, string(price.Currency))
+		days = append(days, price.Day.Time)
+		values = append(values, int64(price.Price))
+	}
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO asset_price_history (asset_type, ticker, currency, day, price)
+		SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::date[], $5::bigint[])
+		ON CONFLICT (asset_type, ticker, currency, day) DO UPDATE SET price=EXCLUDED.price`,
+		types, tickers, currencies, days, values)
+	return err
+}
+
+func (p *Store) ListDailyPrices(ctx context.Context, assets []domain.Asset, currency domain.Currency, from time.Time) ([]domain.DailyPrice, error) {
+	types, tickers := make([]string, 0, len(assets)), make([]string, 0, len(assets))
+	for _, asset := range assets {
+		types = append(types, string(asset.Type))
+		tickers = append(tickers, asset.Ticker)
+	}
+	rows, err := p.db(ctx).Query(ctx, `SELECT h.asset_type, h.ticker, h.currency, h.day, h.price
+		FROM asset_price_history h JOIN unnest($1::text[], $2::text[]) AS a(asset_type, ticker)
+		ON h.asset_type=a.asset_type AND h.ticker=a.ticker
+		WHERE h.currency=$3 AND h.day >= $4 ORDER BY h.day`, types, tickers, currency, from)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	prices := []domain.DailyPrice{}
+	for rows.Next() {
+		var price domain.DailyPrice
+		if err := rows.Scan(&price.Type, &price.Ticker, &price.Currency, &price.Day, &price.Price); err != nil {
+			return nil, err
+		}
+		prices = append(prices, price)
+	}
+	return prices, rows.Err()
+}

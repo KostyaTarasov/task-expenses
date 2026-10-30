@@ -69,6 +69,26 @@ func (a *API) portfolio(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (a *API) portfolioHistory(w http.ResponseWriter, r *http.Request) {
+	input, err := a.parseListParameters(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	query := r.URL.Query()
+	filter := domain.Asset{Type: domain.AssetType(query.Get("type")), Ticker: strings.ToUpper(strings.TrimSpace(query.Get("ticker")))}
+	currency := domain.Currency(query.Get("currency"))
+	if currency == "" {
+		currency = domain.RUB
+	}
+	result, err := a.investments.PortfolioHistory(r.Context(), input.UserID, filter, currency)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (a *API) deleteHolding(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

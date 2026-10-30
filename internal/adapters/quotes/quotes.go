@@ -31,6 +31,7 @@ type Client struct {
 	coinGeckoURL string
 	moexURL      string
 	cbrURL       string
+	binanceURL   string
 	client       *http.Client
 	logger       *slog.Logger
 
@@ -57,6 +58,7 @@ func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 		coinGeckoURL: strings.TrimRight(coinGeckoURL, "/"),
 		moexURL:      strings.TrimRight(moexURL, "/"),
 		cbrURL:       DefaultCBRURL,
+		binanceURL:   DefaultBinanceURL,
 		client:       &http.Client{Timeout: timeout},
 		coins:        map[string]foundCoin{},
 		logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),

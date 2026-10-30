@@ -1,0 +1,116 @@
+package invest
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type memoryHistory struct{ prices []domain.DailyPrice }
+
+func (m *memoryHistory) DailyPriceRanges(context.Context) ([]domain.DailyPriceRange, error) {
+	ranges := map[[3]string]*domain.DailyPriceRange{}
+	var out []domain.DailyPriceRange
+	for _, p := range m.prices {
+		key := [3]string{string(p.Type), p.Ticker, string(p.Currency)}
+		r := ranges[key]
+		if r == nil {
+			r = &domain.DailyPriceRange{Asset: p.Asset, Currency: p.Currency, First: p.Day, Last: p.Day}
+			ranges[key] = r
+		}
+		if p.Day.Before(r.First.Time) {
+			r.First = p.Day
+		}
+		if p.Day.After(r.Last.Time) {
+			r.Last = p.Day
+		}
+	}
+	for _, r := range ranges {
+		out = append(out, *r)
+	}
+	return out, nil
+}
+
+func (m *memoryHistory) UpsertDailyPrices(_ context.Context, prices []domain.DailyPrice) error {
+	m.prices = append(m.prices, prices...)
+	return nil
+}
+
+func (m *memoryHistory) ListDailyPrices(_ context.Context, assets []domain.Asset, currency domain.Currency, from time.Time) ([]domain.DailyPrice, error) {
+	var out []domain.DailyPrice
+	for day := from; !day.After(from.AddDate(0, 1, 0)); day = day.AddDate(0, 0, 1) {
+		for _, p := range m.prices {
+			if p.Currency == currency && p.Day.Equal(day) {
+				for _, asset := range assets {
+					if asset == p.Asset {
+						out = append(out, p)
+					}
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+type fakeHistorySource struct {
+	calls  int
+	prices map[string]domain.Price
+}
+
+func (f *fakeHistorySource) History(_ context.Context, asset domain.Asset, from, to time.Time) ([]domain.DailyPrice, error) {
+	f.calls++
+	var out []domain.DailyPrice
+	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
+		out = append(out, domain.DailyPrice{Asset: asset, Currency: nativeCurrency(asset), Day: domain.Date{Time: day}, Price: f.prices[asset.Ticker]})
+	}
+	return out, nil
+}
+
+func TestPortfolioHistoryValuesHeldLotsByDailyPrices(t *testing.T) {
+	s, repo, _, now := newTestInvestments()
+	*now = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	s.WithRates(&fixedRates{})
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
+	btc, sber := domain.Asset{Type: domain.CryptoAsset, Ticker: "BTC"}, domain.Asset{Type: domain.StockAsset, Ticker: "SBER"}
+	repo.holdings = []domain.Holding{
+		{ID: 1, UserID: 1, AssetType: btc.Type, Ticker: btc.Ticker, Quantity: 50000000, Cost: 3000000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: day(27)}},
+		{ID: 2, UserID: 1, AssetType: sber.Type, Ticker: sber.Ticker, Quantity: 1000000000, Cost: 300000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: day(28)}},
+		{ID: 3, UserID: 2, AssetType: btc.Type, Ticker: btc.Ticker, Quantity: 100000000, Cost: 1, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: day(1)}},
+	}
+	history := &memoryHistory{}
+	source := &fakeHistorySource{prices: map[string]domain.Price{"BTC": 6000000000000, "SBER": 30000000000}}
+	s.WithPriceHistory(history, source)
+	ctx := context.Background()
+	if err := s.SyncPriceHistory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls := source.calls
+	if err := s.SyncPriceHistory(ctx); err != nil || source.calls != calls {
+		t.Fatalf("second sync must not ask the source again: %d -> %d, %v", calls, source.calls, err)
+	}
+	repo.prices = map[domain.Asset]map[domain.Currency]domain.AssetPrice{btc: {domain.USD: {Asset: btc, Currency: domain.USD, Price: 7000000000000}}}
+
+	user := int64(1)
+	rub, err := s.PortfolioHistory(ctx, &user, domain.Asset{}, domain.RUB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rub.Points) != 4 || rub.Points[0].Date.String() != "2026-10-27" || rub.Points[3].Date.String() != "2026-10-30" || rub.Points[3].Value != rub.Points[2].Value {
+		t.Fatalf("rub points = %+v", rub.Points)
+	}
+	if rub.Points[0].Value != 309812100 || rub.Points[0].Invested != 309812100 || rub.Points[1].Value != 309812100+300000 || rub.Points[1].Invested != 309812100+300000 {
+		t.Fatalf("rub values = %+v", rub.Points)
+	}
+	usd, err := s.PortfolioHistory(ctx, &user, btc, domain.USD)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(usd.Points) != 4 || usd.Points[3].Date.String() != "2026-10-30" || usd.Points[3].Value != 3500000 || usd.Points[3].Invested != 3000000 || usd.Points[0].Value != 3000000 {
+		t.Fatalf("usd points = %+v", usd.Points)
+	}
+	if _, err := s.PortfolioHistory(ctx, &user, domain.Asset{}, "EUR"); err == nil {
+		t.Fatal("unknown currency accepted")
+	}
+}

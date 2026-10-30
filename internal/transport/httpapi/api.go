@@ -86,6 +86,7 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("POST /api/export/telegram", a.exportToTelegram)
 	if a.investments != nil {
 		mux.HandleFunc("GET /api/portfolio", a.portfolio)
+		mux.HandleFunc("GET /api/portfolio/history", a.portfolioHistory)
 		mux.HandleFunc("GET /api/net-worth", a.netWorth)
 		mux.HandleFunc("GET /api/budget", a.budget)
 		mux.HandleFunc("GET /api/openings", a.openings)

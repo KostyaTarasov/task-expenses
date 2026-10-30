@@ -215,6 +215,16 @@ export type Portfolio = {
   total_value_rub: number
   warning?: string
 }
+export type PortfolioPoint = {
+  date: string
+  value: number
+  invested: number
+}
+export type PortfolioHistory = {
+  currency: AssetCurrency
+  points: PortfolioPoint[]
+  warning?: string
+}
 export type DepositEvent = {
   id: number
   deposit_id: number

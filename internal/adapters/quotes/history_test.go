@@ -1,0 +1,66 @@
+package quotes
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestHistoryUsesBinanceAndFallsBackToCoinGeckoAndReadsMOEXPages(t *testing.T) {
+	day := func(s string) time.Time {
+		parsed, err := time.Parse(domain.DateLayout, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/klines") && r.URL.Query().Get("symbol") == "BTCUSDT":
+			start := day("2024-12-12").UnixMilli()
+			fmt.Fprintf(w, `[[%d,"1","2","0.5","100000.5","9"],[%d,"1","2","0.5","101000.25","9"]]`, start, start+86400000)
+		case strings.HasSuffix(r.URL.Path, "/klines"):
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"code":-1121,"msg":"Invalid symbol."}`)
+		case r.URL.Path == "/search":
+			fmt.Fprint(w, `{"coins":[{"id":"tesla-xstock","name":"Tesla xStock","symbol":"TSLAX","market_cap_rank":900}]}`)
+		case r.URL.Path == "/coins/tesla-xstock/market_chart":
+			fmt.Fprintf(w, `{"prices":[[%d,410.1],[%d,412.2],[%d,413.3]]}`, day("2026-10-23").UnixMilli(), day("2026-10-24").UnixMilli(), day("2026-10-24").UnixMilli()+3600000)
+		case strings.Contains(r.URL.Path, "/securities/SBER.json"):
+			if r.URL.Query().Get("start") == "0" {
+				rows := make([]string, moexPage)
+				for i := range rows {
+					rows[i] = fmt.Sprintf(`["%s", %d.5]`, day("2024-06-14").AddDate(0, 0, i).Format(domain.DateLayout), 300+i)
+				}
+				rows[1] = `["2024-06-15", null]`
+				fmt.Fprintf(w, `{"history":{"data":[%s]}}`, strings.Join(rows, ","))
+				return
+			}
+			fmt.Fprint(w, `{"history":{"data":[["2024-09-22", 250.1]]}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, 5*time.Second).WithBinance(server.URL)
+	ctx := context.Background()
+
+	btc, err := client.History(ctx, domain.Asset{Type: domain.CryptoAsset, Ticker: "BTC"}, day("2024-12-12"), day("2024-12-13"))
+	if err != nil || len(btc) != 2 || btc[1].Price != 10100025000000 || btc[1].Currency != domain.USD || btc[1].Day.String() != "2024-12-13" {
+		t.Fatalf("binance = %+v, %v", btc, err)
+	}
+	tsla, err := client.History(ctx, domain.Asset{Type: domain.CryptoAsset, Ticker: "TSLAX"}, day("2026-10-23"), day("2026-10-24"))
+	if err != nil || len(tsla) != 2 || tsla[1].Price != 41330000000 {
+		t.Fatalf("coingecko = %+v, %v", tsla, err)
+	}
+	sber, err := client.History(ctx, domain.Asset{Type: domain.StockAsset, Ticker: "SBER"}, day("2024-06-14"), day("2024-09-22"))
+	if err != nil || len(sber) != moexPage || sber[0].Price != 30050000000 || sber[len(sber)-1].Day.String() != "2024-09-22" || sber[0].Currency != domain.RUB {
+		t.Fatalf("moex = %d %+v, %v", len(sber), sber[len(sber)-1], err)
+	}
+}

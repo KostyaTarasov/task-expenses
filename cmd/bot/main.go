@@ -55,7 +55,7 @@ func main() {
 	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithOutputLimit(cfg.LLMMaxOutputTokens).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels).WithLogger(logger)
-	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithAccounts(expenses).WithLogger(logger)
+	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithAccounts(expenses).WithLogger(logger).WithPriceHistory(repo, quoteClient)
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
@@ -109,7 +109,7 @@ func main() {
 		logger.Warn("не удалось установить кнопку меню", "error", err)
 	}
 	logger.Info("Бот запущен")
-	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }); err != nil {
+	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }); err != nil {
 		logger.Error("бот остановлен", "error", err)
 	}
 
@@ -124,6 +124,21 @@ func remindCredits(ctx context.Context, credits *credit.Service, logger *slog.Lo
 			logger.Error("не удалось отправить напоминания о кредитах", "error", err)
 		} else if sent > 0 {
 			logger.Info("отправлены напоминания о кредитах", "payments", sent)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func syncPriceHistory(ctx context.Context, investments *invest.Service, logger *slog.Logger) {
+	ticker := time.NewTicker(3 * time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := investments.SyncPriceHistory(ctx); err != nil {
+			logger.Warn("история цен загружена не полностью, повторю позже", "error", err)
 		}
 		select {
 		case <-ctx.Done():

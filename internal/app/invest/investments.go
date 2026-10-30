@@ -50,6 +50,9 @@ type Service struct {
 	debts       Debts
 	accounts    AccountPicker
 	logger      *slog.Logger
+
+	history       PriceHistoryRepository
+	historySource PriceHistorySource
 }
 
 // AccountPicker выбирает счёт операции: явно указанный (0 — основной), иначе единственный счёт в валюте

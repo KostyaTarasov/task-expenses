@@ -175,6 +175,48 @@ func Convert(amount Money, from, to Price) Money {
 	return Money(n.Int64())
 }
 
+type DailyPrice struct {
+	Asset
+	Currency Currency
+	Day      Date
+	Price    Price
+}
+
+type DailyPriceRange struct {
+	Asset
+	Currency    Currency
+	First, Last Date
+}
+
+type PortfolioHistory struct {
+	Currency Currency         `json:"currency"`
+	Points   []PortfolioPoint `json:"points"`
+	Warning  string           `json:"warning,omitempty"`
+}
+
+type PortfolioPoint struct {
+	Date     Date  `json:"date"`
+	Value    Money `json:"value"`
+	Invested Money `json:"invested"`
+}
+
+func ConvertPrice(price, rate Price) Price {
+	return Price(ConvertAt(Money(price), rate))
+}
+
+func DivideAt(amount Money, rate Price) Money {
+	if rate <= 0 {
+		return 0
+	}
+	n := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(decimalFactor))
+	n.Add(n, big.NewInt(int64(rate)/2))
+	n.Quo(n, big.NewInt(int64(rate)))
+	if !n.IsInt64() {
+		return Money(math.MaxInt64)
+	}
+	return Money(n.Int64())
+}
+
 func ConvertAt(amount Money, rate Price) Money {
 	n := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(int64(rate)))
 	n.Add(n, big.NewInt(decimalFactor/2))

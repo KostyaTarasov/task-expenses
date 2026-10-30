@@ -59,7 +59,7 @@ func main() {
 	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo)
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
-	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithDebts(debts).WithAccounts(expenses)
+	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithDebts(debts).WithAccounts(expenses).WithPriceHistory(repo, quoteClient)
 	handler := http.NewServeMux()
 	var options []httpapi.Option
 	if cfg.TelegramToken != "" {
