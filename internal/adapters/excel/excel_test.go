@@ -1,8 +1,10 @@
 package excel
 
 import (
+	"archive/zip"
 	"bytes"
 	"image/png"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +35,7 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	}
 	defer f.Close()
 	const sheet = "Октябрь 2026"
-	if sheets := f.GetSheetList(); len(sheets) != 2 || sheets[0] != sheet || sheets[1] != pieSheetName {
+	if sheets := f.GetSheetList(); len(sheets) != 1 || sheets[0] != sheet {
 		t.Fatalf("sheets = %v", sheets)
 	}
 	raw := excelize.Options{RawCellValue: true}
@@ -92,13 +94,10 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if share := cell("C" + itoa(structure+1)); !strings.HasPrefix(share, "0.54") {
 		t.Fatalf("share of food = %q; want about 54%%", share)
 	}
-	if pictures, err := f.GetPictures(sheet, "E"+itoa(structure)); err != nil || len(pictures) != 0 {
-		t.Fatalf("month sheet must not carry the picture: %d %v", len(pictures), err)
+	if !bytes.Contains(drawing(t, file), []byte(`<a:off x="`)) || bytes.Contains(drawing(t, file), []byte(`<a:off x="0" y="0">`)) {
+		t.Fatalf("picture must carry its sheet position for viewers that ignore the cell anchor: %s", drawing(t, file))
 	}
-	if label, err := f.GetCellValue(pieSheetName, "A"+itoa(pieLegendRow+1)); err != nil || label != "Продукты" {
-		t.Fatalf("legend under the picture = %q %v", label, err)
-	}
-	pictures, err := f.GetPictures(pieSheetName, "A1")
+	pictures, err := f.GetPictures(sheet, "E"+itoa(structure))
 	if err != nil || len(pictures) != 1 || pictures[0].Extension != ".png" {
 		t.Fatalf("pie picture = %d %v", len(pictures), err)
 	}
@@ -112,6 +111,30 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if _, _, _, a := pie.At(1, 1).RGBA(); a != 0 {
 		t.Fatal("pie picture corner must stay transparent")
 	}
+}
+
+func drawing(t *testing.T, file []byte) []byte {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range archive.File {
+		if entry.Name == "xl/drawings/drawing1.xml" {
+			reader, err := entry.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			content, err := io.ReadAll(reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return content
+		}
+	}
+	t.Fatal("no drawing")
+	return nil
 }
 
 func itoa(n int) string {

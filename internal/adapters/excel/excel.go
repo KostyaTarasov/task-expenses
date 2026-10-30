@@ -1,8 +1,12 @@
 package excel
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
+	"io"
 	"sort"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -120,8 +124,9 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	var x, y int64
 	if len(values) > 0 {
-		if err := b.pieSheet(expenses); err != nil {
+		if x, y, err = b.picture(next, values); err != nil {
 			return nil, err
 		}
 	}
@@ -136,7 +141,89 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return buffer.Bytes(), nil
+	return placePicture(buffer.Bytes(), x, y)
+}
+
+const (
+	pieColumn   = 5
+	emuPerPixel = 9525
+	emuPerPoint = 12700
+)
+
+func (b builder) picture(row int, values []float64) (int64, int64, error) {
+	picture, err := piePNG(values, pieSize)
+	if err != nil {
+		return 0, 0, err
+	}
+	cell, err := excelize.CoordinatesToCellName(pieColumn, row)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := b.f.AddPictureFromBytes(b.sheet, cell, &excelize.Picture{
+		Extension: ".png", File: picture,
+		Format: &excelize.GraphicOptions{ScaleX: 0.5, ScaleY: 0.5, Positioning: "oneCell"},
+	}); err != nil {
+		return 0, 0, err
+	}
+	var x, y int64
+	for column := 1; column < pieColumn; column++ {
+		name, err := excelize.ColumnNumberToName(column)
+		if err != nil {
+			return 0, 0, err
+		}
+		width, err := b.f.GetColWidth(b.sheet, name)
+		if err != nil {
+			return 0, 0, err
+		}
+		x += int64(width*7+5) * emuPerPixel
+	}
+	for r := 1; r < row; r++ {
+		height, err := b.f.GetRowHeight(b.sheet, r)
+		if err != nil {
+			return 0, 0, err
+		}
+		y += int64(height * emuPerPoint)
+	}
+	return x, y, nil
+}
+
+func placePicture(file []byte, x, y int64) ([]byte, error) {
+	if x == 0 && y == 0 {
+		return file, nil
+	}
+	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	writer := zip.NewWriter(&out)
+	for _, entry := range archive.File {
+		reader, err := entry.Open()
+		if err != nil {
+			return nil, err
+		}
+		content, err := io.ReadAll(reader)
+		if closeErr := reader.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(entry.Name, "xl/drawings/drawing") {
+			content = bytes.Replace(content, []byte(`<a:off x="0" y="0">`), []byte(fmt.Sprintf(`<a:off x="%d" y="%d">`, x, y)), 1)
+		}
+		target, err := writer.Create(entry.Name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := target.Write(content); err != nil {
+			return nil, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 type builder struct {
@@ -236,34 +323,6 @@ func (b builder) block(start int, lines []line, colors palette) (int, error) {
 }
 
 const chartTitle = "Структура расходов"
-
-const (
-	pieSheetName = "Диаграмма"
-	pieLegendRow = 24
-)
-
-func (b builder) pieSheet(expenses []line) error {
-	if _, err := b.f.NewSheet(pieSheetName); err != nil {
-		return err
-	}
-	pie := b
-	pie.sheet = pieSheetName
-	values, err := pie.chart(pieLegendRow, expenses)
-	if err != nil {
-		return err
-	}
-	if err := b.f.SetColWidth(pieSheetName, "A", "A", 30); err != nil {
-		return err
-	}
-	picture, err := piePNG(values, pieSize)
-	if err != nil {
-		return err
-	}
-	return b.f.AddPictureFromBytes(pieSheetName, "A1", &excelize.Picture{
-		Extension: ".png", File: picture,
-		Format: &excelize.GraphicOptions{ScaleX: 0.5, ScaleY: 0.5, Positioning: "oneCell"},
-	})
-}
 
 func (b builder) chart(start int, expenses []line) ([]float64, error) {
 	heading, err := b.style("D9D9D9", "000000", true, "")
