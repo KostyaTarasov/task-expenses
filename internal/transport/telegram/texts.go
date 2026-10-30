@@ -83,7 +83,6 @@ const (
 	textPanelLinkFailed    = "Не удалось подготовить ссылку, попробуйте позже."
 	textPanelTitle         = "🌐 Вход в веб-панель"
 	textPanelButton        = "Открыть панель"
-	textPanelBrowserButton = "🌐 Открыть в браузере"
 
 	textBudgetTitle      = "За %s:"
 	textBudgetEarned     = "💰 Получено: "

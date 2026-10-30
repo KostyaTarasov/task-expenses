@@ -204,7 +204,7 @@ func TestTelegramBotLinkStartsPanelLogin(t *testing.T) {
 	)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/telegram", nil))
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://t.me/family_expense_diary_bot?start=panel" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://t.me/family_expense_diary_bot?start=web" {
 		t.Fatalf("status %d location %q", w.Code, w.Header().Get("Location"))
 	}
 }

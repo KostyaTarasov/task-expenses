@@ -23,7 +23,7 @@ func (a *API) telegramBot(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?login=telegram-unavailable", http.StatusSeeOther)
 		return
 	}
-	start := "panel"
+	start := "web"
 	if id := r.URL.Query().Get("receipt"); receipt.ValidID(id) {
 		start = "receipt_" + id
 	}

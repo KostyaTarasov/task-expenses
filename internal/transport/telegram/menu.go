@@ -27,6 +27,7 @@ const (
 	actionDeposits  menuAction = "deposits"
 	actionWealth    menuAction = "wealth"
 	actionPanel     menuAction = "panel"
+	actionWebPanel  menuAction = "web_panel"
 	actionDebts     menuAction = "debts"
 	actionCredits   menuAction = "credits"
 	actionMenu      menuAction = "menu"
@@ -138,6 +139,9 @@ func actionFor(text string) menuAction {
 		if len(fields) > 1 && fields[1] == "panel" {
 			return actionPanel
 		}
+		if len(fields) > 1 && fields[1] == "web" {
+			return actionWebPanel
+		}
 		return actionStart
 	case "help":
 		return actionStart
@@ -174,9 +178,13 @@ func actionFor(text string) menuAction {
 }
 
 func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, action menuAction) {
-	if action == actionPanel {
+	if action == actionPanel || action == actionWebPanel {
 		text, link := h.panelLink(ctx, userID)
-		h.sendPanel(ctx, b, chatID, text, link, h.panelApp())
+		app := h.panelApp()
+		if action == actionWebPanel {
+			app = ""
+		}
+		h.sendPanel(ctx, b, chatID, text, link, app)
 		return
 	}
 	if action == actionDebts {

@@ -129,8 +129,8 @@ func TestSendPanelUsesButtonAndFallsBackToText(t *testing.T) {
 
 	markups, texts = nil, nil
 	handler.sendPanel(context.Background(), client, 1, "Ссылка для входа", link, "https://budget.example/")
-	if len(texts) != 1 || !strings.Contains(markups[0], `"web_app":{"url":"https://budget.example/"}`) || !strings.Contains(markups[0], `"url":"`+link+`"`) {
-		t.Fatalf("markups = %q; want mini app button and browser link", markups)
+	if len(texts) != 1 || !strings.Contains(markups[0], `"web_app":{"url":"https://budget.example/"}`) || strings.Contains(markups[0], link) {
+		t.Fatalf("markups = %q; want only the mini app button", markups)
 	}
 }
 

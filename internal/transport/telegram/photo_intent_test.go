@@ -266,11 +266,10 @@ func TestReceiptPhotoCreatesOnlyDraftAndPreservesEditorRedirect(t *testing.T) {
 	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
 		t.Fatalf("receipt calls=%d/%d/%d", f.files.Load(), f.vision.calls, f.chat.calls)
 	}
-	call := f.fake.find(t, "sendMessage", "42", "next=")
+	call := f.fake.find(t, "sendMessage", "42", "?receipt=")
 	if strings.Contains(call.form["reply_markup"], "private-file-id") {
 		t.Fatal("file identifier leaked to browser")
 	}
-	_ = call
 	if rows, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true}); err != nil || len(rows) != 0 {
 		t.Fatalf("OCR wrote debts: %+v %v", rows, err)
 	}
@@ -308,21 +307,19 @@ func TestReceiptManualFallbackDoesNotNeedLLM(t *testing.T) {
 func TestReceiptLoginNextUsesOnlyOwnedDraft(t *testing.T) {
 	f := newPhotoBot(t)
 	f.message(1, "/receipt", false)
-	call := f.fake.find(t, "sendMessage", "42", "next=")
-	var link string
-	for _, part := range strings.Split(call.form["reply_markup"], `"url":"`)[1:] {
-		link = strings.SplitN(part, `"`, 2)[0]
-		break
+	call := f.fake.find(t, "sendMessage", "42", "?receipt=")
+	parts := strings.SplitN(call.form["reply_markup"], `"web_app":{"url":"`, 2)
+	if len(parts) != 2 {
+		t.Fatalf("no mini app button: %s", call.form["reply_markup"])
 	}
-	u, err := url.Parse(strings.ReplaceAll(link, `\u0026`, "&"))
+	u, err := url.Parse(strings.SplitN(parts[1], `"`, 2)[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := u.Query().Get("next")
-	if !strings.HasPrefix(next, "/#receipt=") {
-		t.Fatalf("next=%q", next)
+	id := u.Query().Get("receipt")
+	if u.Host != "panel.example" || id == "" {
+		t.Fatalf("mini app url %q", u)
 	}
-	id := strings.TrimPrefix(next, "/#receipt=")
 	if _, err := f.h.receipts.Get(context.Background(), id, 42); err != nil {
 		t.Fatal(err)
 	}

@@ -108,14 +108,14 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 	for _, user := range []int64{7, 8} {
 		f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 200, From: &models.User{ID: user, FirstName: "Получатель"}, Chat: models.Chat{ID: user, Type: models.ChatTypePrivate}, Text: "/start receipt_" + view.ReceiptID}})
 	}
-	f.fake.find(t, "sendMessage", "7", "next=")
-	if !loginRepo.issued[7] || loginRepo.issued[8] {
-		t.Fatal("new participant was not saved before login, or outsider received login")
+	f.fake.find(t, "sendMessage", "7", "?receipt="+view.ReceiptID)
+	if loginRepo.issued[8] {
+		t.Fatal("outsider received login")
 	}
 	f.fake.mu.Lock()
 	defer f.fake.mu.Unlock()
 	for _, call := range f.fake.calls {
-		if call.method == "sendMessage" && call.form["chat_id"] == "8" && strings.Contains(call.form["reply_markup"], "next=") {
+		if call.method == "sendMessage" && call.form["chat_id"] == "8" && strings.Contains(call.form["reply_markup"], "receipt=") {
 			t.Fatal("outsider received login to shared receipt")
 		}
 	}

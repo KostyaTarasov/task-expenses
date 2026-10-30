@@ -75,17 +75,34 @@ func (h *Handler) receiptEditorLink(ctx context.Context, userID int64, id string
 	return h.panel + "/api/auth/login?" + url.Values{"token": {token}, "next": {"/#receipt=" + id}}.Encode(), nil
 }
 
+func (h *Handler) receiptApp(id string) string {
+	app := h.panelApp()
+	if app == "" {
+		return ""
+	}
+	return app + "?" + url.Values{"receipt": {id}}.Encode()
+}
+
+func (h *Handler) receiptEditorButton(ctx context.Context, userID int64, id string) (models.InlineKeyboardButton, error) {
+	if app := h.receiptApp(id); app != "" && h.auth != nil {
+		return models.InlineKeyboardButton{WebApp: &models.WebAppInfo{URL: app}}, nil
+	}
+	link, err := h.receiptEditorLink(ctx, userID, id)
+	return models.InlineKeyboardButton{URL: link}, err
+}
+
 func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Message, draft domain.ReceiptDraft, text string) {
-	link, err := h.receiptEditorLink(ctx, m.From.ID, draft.ID)
+	editor, err := h.receiptEditorButton(ctx, m.From.ID, draft.ID)
 	if err != nil {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек создан, но редактор пока не удалось открыть. Попробуйте позже.")
 		return
 	}
+	editor.Text = "Распределю сам"
 	revision := strconv.FormatInt(draft.Revision, 36)
 	rows := [][]models.InlineKeyboardButton{
 		{{Text: "Поровну", CallbackData: receiptCallback(draft.ID, "mode:equal:"+revision)}, {Text: "Каждый выбирает своё", CallbackData: receiptCallback(draft.ID, "mode:items:"+revision)}},
 		{{Text: "Каждый укажет сумму", CallbackData: receiptCallback(draft.ID, "mode:amounts:"+revision)}},
-		{{Text: "Распределю сам", URL: link}},
+		{editor},
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text + "\n\nКак разделить чек? Сначала выберите способ, затем людей. Перед отправкой участникам проверьте позиции и суммы в редакторе.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось предложить способ разделения чека", "error", err)
@@ -121,7 +138,7 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 		h.sendSharedReceiptDebts(ctx, b, chatID, userID, draft)
 		return
 	}
-	link, err := h.receiptEditorLink(ctx, userID, view.ReceiptID)
+	editor, err := h.receiptEditorButton(ctx, userID, view.ReceiptID)
 	if err != nil {
 		h.sendWithMenu(ctx, b, chatID, "Не удалось открыть чек. Попробуйте позже нажать его кнопку ещё раз.")
 		return
@@ -133,7 +150,8 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 	var rows [][]models.InlineKeyboardButton
 	if !view.Owner {
 		text += "\nВыберите свои блюда или укажите сумму в редакторе. Ответ относится только к этому чеку. Обычные сообщения и другие долги можно отправлять как всегда."
-		rows = append(rows, []models.InlineKeyboardButton{{Text: "Выбрать своё", URL: link}})
+		editor.Text = "Выбрать своё"
+		rows = append(rows, []models.InlineKeyboardButton{editor})
 	} else {
 		people, peopleErr := h.receipts.Recipients(ctx, view.ReceiptID, userID)
 		if peopleErr != nil {
@@ -156,16 +174,19 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 		if view.State == "setup" {
 			text += "\n\nДобавьте людей, проверьте суммы и сборы в редакторе. Затем отправьте приглашения. Ничего ещё не отправлено и долги не созданы."
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Недавние", CallbackData: collectionCallback(view, "recent")}, {Text: "Из контактов", CallbackData: collectionCallback(view, "contacts")}})
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Проверить чек", URL: link}})
+			editor.Text = "Проверить чек"
+			rows = append(rows, []models.InlineKeyboardButton{editor})
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
 		} else if view.State == "collecting" {
 			text += "\n\nОтветить можно позже. У каждого чека своя карточка; бот продолжает работать как обычно. После ответов откройте редактор и проверьте итог."
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Выбрать своё и проверить ответы", URL: link}})
+			editor.Text = "Выбрать своё и проверить ответы"
+			rows = append(rows, []models.InlineKeyboardButton{editor})
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить приглашения", CallbackData: collectionCallback(view, "send")}})
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Повторить приглашение одному", CallbackData: collectionCallback(view, "resends")}})
 		} else {
 			text += "\n\nСбор ответов завершён. Проверьте итоговые доли и подтвердите сохранение в редакторе."
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Проверить итог", URL: link}})
+			editor.Text = "Проверить итог"
+			rows = append(rows, []models.InlineKeyboardButton{editor})
 		}
 		rows = append(rows, []models.InlineKeyboardButton{{Text: "Обновить ответы", CallbackData: collectionCallback(view, "open")}})
 	}

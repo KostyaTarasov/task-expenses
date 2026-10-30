@@ -90,14 +90,14 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 		h.send(ctx, b, chatID, text)
 		return
 	}
-	buttons := [][]models.InlineKeyboardButton{{{Text: textPanelButton, URL: link}}}
+	button := models.InlineKeyboardButton{Text: textPanelButton, URL: link}
 	if app != "" {
-		buttons = [][]models.InlineKeyboardButton{{{Text: textPanelButton, WebApp: &models.WebAppInfo{URL: app}}}, {{Text: textPanelBrowserButton, URL: link}}}
+		button = models.InlineKeyboardButton{Text: textPanelButton, WebApp: &models.WebAppInfo{URL: app}}
 	}
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{
 		ChatID:      chatID,
 		Text:        text,
-		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: buttons},
+		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{button}}},
 	})
 	if err != nil {
 		h.logger.Warn("Telegram не принял кнопку со ссылкой, отправляю текстом", "error", err)

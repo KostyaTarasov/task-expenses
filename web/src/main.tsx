@@ -14,7 +14,10 @@ import type { User, Viewer } from './types'
 import './style.css'
 
 const telegramInitData = new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData')
-if (telegramInitData) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+if (telegramInitData) {
+  const receipt = new URLSearchParams(window.location.search).get('receipt')
+  window.history.replaceState(null, '', window.location.pathname + (receipt ? `#receipt=${encodeURIComponent(receipt)}` : ''))
+}
 
 type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'credits' | 'feedback'
 
