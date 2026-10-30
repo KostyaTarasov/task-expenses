@@ -112,6 +112,9 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if !strings.Contains(chart, "<pieChart>") || strings.Contains(chart, "view3D") || strings.Contains(chart, "<f>Расходы</f>") {
 		t.Fatalf("pie chart must be flat with a cell reference as its name: %.300s", chart)
 	}
+	if !strings.Contains(chart, `<pt idx="0"><v>Продукты</v></pt>`) || !strings.Contains(chart, `<numCache><formatCode>General</formatCode><ptCount val="2"></ptCount><pt idx="0"><v>1175.00</v></pt>`) || !strings.Contains(chart, `<v>Структура расходов</v>`) {
+		t.Fatalf("pie chart must carry cached labels and values for viewers that do not recalculate: %s", chart)
+	}
 }
 
 func itoa(n int) string {
