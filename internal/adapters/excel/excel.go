@@ -116,8 +116,14 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 		}
 		next += 2
 	}
-	if err := b.chart(next, expenses); err != nil {
+	values, err := b.chart(next, expenses)
+	if err != nil {
 		return nil, err
+	}
+	if len(values) > 0 {
+		if err := b.pieSheet(expenses); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := f.SetPanes(sheet, &excelize.Panes{Freeze: true, XSplit: 1, YSplit: 1, TopLeftCell: "B2", ActivePane: "bottomRight"}); err != nil {
@@ -231,18 +237,46 @@ func (b builder) block(start int, lines []line, colors palette) (int, error) {
 
 const chartTitle = "Структура расходов"
 
-func (b builder) chart(start int, expenses []line) error {
-	heading, err := b.style("D9D9D9", "000000", true, "")
+const (
+	pieSheetName = "Диаграмма"
+	pieLegendRow = 24
+)
+
+func (b builder) pieSheet(expenses []line) error {
+	if _, err := b.f.NewSheet(pieSheetName); err != nil {
+		return err
+	}
+	pie := b
+	pie.sheet = pieSheetName
+	values, err := pie.chart(pieLegendRow, expenses)
 	if err != nil {
 		return err
 	}
+	if err := b.f.SetColWidth(pieSheetName, "A", "A", 30); err != nil {
+		return err
+	}
+	picture, err := piePNG(values, pieSize)
+	if err != nil {
+		return err
+	}
+	return b.f.AddPictureFromBytes(pieSheetName, "A1", &excelize.Picture{
+		Extension: ".png", File: picture,
+		Format: &excelize.GraphicOptions{ScaleX: 0.5, ScaleY: 0.5, Positioning: "oneCell"},
+	})
+}
+
+func (b builder) chart(start int, expenses []line) ([]float64, error) {
+	heading, err := b.style("D9D9D9", "000000", true, "")
+	if err != nil {
+		return nil, err
+	}
 	for column, text := range []string{chartTitle, "Сумма", "Доля"} {
 		if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("%c%d", 'A'+column, start), text); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := b.f.SetCellStyle(b.sheet, fmt.Sprintf("A%d", start), fmt.Sprintf("C%d", start), heading); err != nil {
-		return err
+		return nil, err
 	}
 	var slices []line
 	var spent domain.Money
@@ -253,7 +287,7 @@ func (b builder) chart(start int, expenses []line) error {
 		}
 	}
 	if len(slices) == 0 {
-		return b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", start+1), "Расходов за месяц нет")
+		return nil, b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", start+1), "Расходов за месяц нет")
 	}
 	sort.SliceStable(slices, func(i, j int) bool { return sum(slices[i].values) > sum(slices[j].values) })
 	values := make([]float64, len(slices))
@@ -262,40 +296,33 @@ func (b builder) chart(start int, expenses []line) error {
 		color := pieColors[i%len(pieColors)]
 		marker, err := b.style(color, contrastFont(color), true, "")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		amount, err := b.style("FFFFFF", "000000", false, "#,##0")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		share, err := b.style("FFFFFF", "000000", false, "0.0%")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		values[i] = float64(sum(l.values))
 		if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", row), l.label); err != nil {
-			return err
+			return nil, err
 		}
 		if err := b.f.SetCellDefault(b.sheet, fmt.Sprintf("B%d", row), sum(l.values).String()); err != nil {
-			return err
+			return nil, err
 		}
 		if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("C%d", row), values[i]/float64(spent)); err != nil {
-			return err
+			return nil, err
 		}
 		for cell, style := range map[string]int{"A": marker, "B": amount, "C": share} {
 			if err := b.f.SetCellStyle(b.sheet, fmt.Sprintf("%s%d", cell, row), fmt.Sprintf("%s%d", cell, row), style); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	picture, err := piePNG(values, pieSize)
-	if err != nil {
-		return err
-	}
-	return b.f.AddPictureFromBytes(b.sheet, fmt.Sprintf("E%d", start), &excelize.Picture{
-		Extension: ".png", File: picture,
-		Format: &excelize.GraphicOptions{ScaleX: 0.5, ScaleY: 0.5, Positioning: "oneCell"},
-	})
+	return values, nil
 }
 
 func column(number int) string {

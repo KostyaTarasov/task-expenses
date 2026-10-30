@@ -33,7 +33,7 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	}
 	defer f.Close()
 	const sheet = "Октябрь 2026"
-	if sheets := f.GetSheetList(); len(sheets) != 1 || sheets[0] != sheet {
+	if sheets := f.GetSheetList(); len(sheets) != 2 || sheets[0] != sheet || sheets[1] != pieSheetName {
 		t.Fatalf("sheets = %v", sheets)
 	}
 	raw := excelize.Options{RawCellValue: true}
@@ -92,7 +92,13 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if share := cell("C" + itoa(structure+1)); !strings.HasPrefix(share, "0.54") {
 		t.Fatalf("share of food = %q; want about 54%%", share)
 	}
-	pictures, err := f.GetPictures(sheet, "E"+itoa(structure))
+	if pictures, err := f.GetPictures(sheet, "E"+itoa(structure)); err != nil || len(pictures) != 0 {
+		t.Fatalf("month sheet must not carry the picture: %d %v", len(pictures), err)
+	}
+	if label, err := f.GetCellValue(pieSheetName, "A"+itoa(pieLegendRow+1)); err != nil || label != "Продукты" {
+		t.Fatalf("legend under the picture = %q %v", label, err)
+	}
+	pictures, err := f.GetPictures(pieSheetName, "A1")
 	if err != nil || len(pictures) != 1 || pictures[0].Extension != ".png" {
 		t.Fatalf("pie picture = %d %v", len(pictures), err)
 	}
