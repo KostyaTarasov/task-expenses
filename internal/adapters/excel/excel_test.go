@@ -1,9 +1,8 @@
 package excel
 
 import (
-	"archive/zip"
 	"bytes"
-	"io"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -90,30 +89,22 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if cell("A"+itoa(structure+1)) != "Продукты" || cell("A"+itoa(structure+2)) != "Транспорт" || cell("A"+itoa(structure+3)) != "" {
 		t.Fatalf("chart data: %q %q %q", cell("A"+itoa(structure+1)), cell("A"+itoa(structure+2)), cell("A"+itoa(structure+3)))
 	}
-	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
+	if share := cell("C" + itoa(structure+1)); !strings.HasPrefix(share, "0.54") {
+		t.Fatalf("share of food = %q; want about 54%%", share)
+	}
+	pictures, err := f.GetPictures(sheet, "E"+itoa(structure))
+	if err != nil || len(pictures) != 1 || pictures[0].Extension != ".png" {
+		t.Fatalf("pie picture = %d %v", len(pictures), err)
+	}
+	pie, err := png.Decode(bytes.NewReader(pictures[0].File))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var chart string
-	for _, entry := range archive.File {
-		if entry.Name == "xl/charts/chart1.xml" {
-			reader, err := entry.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			content, err := io.ReadAll(reader)
-			reader.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
-			chart = string(content)
-		}
+	if _, _, _, a := pie.At(pie.Bounds().Dx()/2+50, pie.Bounds().Dy()/2+50).RGBA(); a == 0 {
+		t.Fatal("pie picture is empty inside the circle")
 	}
-	if !strings.Contains(chart, "<pieChart>") || strings.Contains(chart, "view3D") || strings.Contains(chart, "<f>Расходы</f>") {
-		t.Fatalf("pie chart must be flat with a cell reference as its name: %.300s", chart)
-	}
-	if !strings.Contains(chart, `<pt idx="0"><v>Продукты</v></pt>`) || !strings.Contains(chart, `<numCache><formatCode>General</formatCode><ptCount val="2"></ptCount><pt idx="0"><v>1175.00</v></pt>`) || !strings.Contains(chart, `<v>Структура расходов</v>`) {
-		t.Fatalf("pie chart must carry cached labels and values for viewers that do not recalculate: %s", chart)
+	if _, _, _, a := pie.At(1, 1).RGBA(); a != 0 {
+		t.Fatal("pie picture corner must stay transparent")
 	}
 }
 

@@ -1,13 +1,8 @@
 package excel
 
 import (
-	"archive/zip"
-	"bytes"
-	"encoding/xml"
 	"fmt"
-	"io"
-	"regexp"
-	"strings"
+	"sort"
 	"unicode"
 	"unicode/utf8"
 
@@ -121,8 +116,7 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 		}
 		next += 2
 	}
-	slices, err := b.chart(next, expenses)
-	if err != nil {
+	if err := b.chart(next, expenses); err != nil {
 		return nil, err
 	}
 
@@ -136,72 +130,7 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return flatCharts(buffer.Bytes(), slices)
-}
-
-var chart3D = regexp.MustCompile(`<view3D>.*?</view3D>|<floor>.*?</floor>|<sideWall>.*?</sideWall>|<backWall>.*?</backWall>`)
-
-type slice struct {
-	label string
-	value domain.Money
-}
-
-var (
-	chartName     = regexp.MustCompile(`(<tx><strRef><f>[^<]*</f>)(</strRef></tx>)`)
-	chartLabels   = regexp.MustCompile(`(<cat><strRef><f>[^<]*</f>)(</strRef></cat>)`)
-	chartNumCache = regexp.MustCompile(`<numCache><formatCode></formatCode></numCache>`)
-)
-
-func chartCaches(content []byte, slices []slice) []byte {
-	var labels, values strings.Builder
-	count := fmt.Sprintf(`<ptCount val="%d"></ptCount>`, len(slices))
-	for i, s := range slices {
-		var escaped bytes.Buffer
-		if err := xml.EscapeText(&escaped, []byte(s.label)); err != nil {
-			return content
-		}
-		fmt.Fprintf(&labels, `<pt idx="%d"><v>%s</v></pt>`, i, escaped.String())
-		fmt.Fprintf(&values, `<pt idx="%d"><v>%s</v></pt>`, i, s.value.String())
-	}
-	content = chartName.ReplaceAll(content, []byte(`${1}<strCache><ptCount val="1"></ptCount><pt idx="0"><v>`+chartTitle+`</v></pt></strCache>${2}`))
-	content = chartLabels.ReplaceAll(content, []byte(`${1}<strCache>`+count+labels.String()+`</strCache>${2}`))
-	return chartNumCache.ReplaceAll(content, []byte(`<numCache><formatCode>General</formatCode>`+count+values.String()+`</numCache>`))
-}
-
-func flatCharts(file []byte, slices []slice) ([]byte, error) {
-	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
-	if err != nil {
-		return nil, err
-	}
-	var out bytes.Buffer
-	writer := zip.NewWriter(&out)
-	for _, entry := range archive.File {
-		reader, err := entry.Open()
-		if err != nil {
-			return nil, err
-		}
-		content, err := io.ReadAll(reader)
-		if closeErr := reader.Close(); err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			return nil, err
-		}
-		if strings.HasPrefix(entry.Name, "xl/charts/chart") {
-			content = chartCaches(chart3D.ReplaceAll(content, nil), slices)
-		}
-		target, err := writer.Create(entry.Name)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := target.Write(content); err != nil {
-			return nil, err
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return buffer.Bytes(), nil
 }
 
 type builder struct {
@@ -302,57 +231,70 @@ func (b builder) block(start int, lines []line, colors palette) (int, error) {
 
 const chartTitle = "Структура расходов"
 
-func (b builder) chart(start int, expenses []line) ([]slice, error) {
+func (b builder) chart(start int, expenses []line) error {
 	heading, err := b.style("D9D9D9", "000000", true, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	amount, err := b.style("FFFFFF", "000000", false, "#,##0")
-	if err != nil {
-		return nil, err
-	}
-	if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", start), chartTitle); err != nil {
-		return nil, err
-	}
-	if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("B%d", start), "Сумма"); err != nil {
-		return nil, err
-	}
-	if err := b.f.SetCellStyle(b.sheet, fmt.Sprintf("A%d", start), fmt.Sprintf("B%d", start), heading); err != nil {
-		return nil, err
-	}
-	row := start
-	var slices []slice
-	for _, l := range expenses {
-		if l.invested || sum(l.values) == 0 {
-			continue
+	for column, text := range []string{chartTitle, "Сумма", "Доля"} {
+		if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("%c%d", 'A'+column, start), text); err != nil {
+			return err
 		}
-		row++
-		slices = append(slices, slice{label: l.label, value: sum(l.values)})
+	}
+	if err := b.f.SetCellStyle(b.sheet, fmt.Sprintf("A%d", start), fmt.Sprintf("C%d", start), heading); err != nil {
+		return err
+	}
+	var slices []line
+	var spent domain.Money
+	for _, l := range expenses {
+		if !l.invested && sum(l.values) > 0 {
+			slices = append(slices, l)
+			spent += sum(l.values)
+		}
+	}
+	if len(slices) == 0 {
+		return b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", start+1), "Расходов за месяц нет")
+	}
+	sort.SliceStable(slices, func(i, j int) bool { return sum(slices[i].values) > sum(slices[j].values) })
+	values := make([]float64, len(slices))
+	for i, l := range slices {
+		row := start + 1 + i
+		color := pieColors[i%len(pieColors)]
+		marker, err := b.style(color, contrastFont(color), true, "")
+		if err != nil {
+			return err
+		}
+		amount, err := b.style("FFFFFF", "000000", false, "#,##0")
+		if err != nil {
+			return err
+		}
+		share, err := b.style("FFFFFF", "000000", false, "0.0%")
+		if err != nil {
+			return err
+		}
+		values[i] = float64(sum(l.values))
 		if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", row), l.label); err != nil {
-			return nil, err
+			return err
 		}
 		if err := b.f.SetCellDefault(b.sheet, fmt.Sprintf("B%d", row), sum(l.values).String()); err != nil {
-			return nil, err
+			return err
 		}
-		if err := b.f.SetCellStyle(b.sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("B%d", row), amount); err != nil {
-			return nil, err
+		if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("C%d", row), values[i]/float64(spent)); err != nil {
+			return err
+		}
+		for cell, style := range map[string]int{"A": marker, "B": amount, "C": share} {
+			if err := b.f.SetCellStyle(b.sheet, fmt.Sprintf("%s%d", cell, row), fmt.Sprintf("%s%d", cell, row), style); err != nil {
+				return err
+			}
 		}
 	}
-	if row == start {
-		return nil, b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", row+1), "Расходов за месяц нет")
+	picture, err := piePNG(values, pieSize)
+	if err != nil {
+		return err
 	}
-	ref := "'" + strings.ReplaceAll(b.sheet, "'", "''") + "'!"
-	return slices, b.f.AddChart(b.sheet, fmt.Sprintf("D%d", start), &excelize.Chart{
-		Type: excelize.Pie,
-		Series: []excelize.ChartSeries{{
-			Name:       fmt.Sprintf("%s$A$%d", ref, start),
-			Categories: fmt.Sprintf("%s$A$%d:$A$%d", ref, start+1, row),
-			Values:     fmt.Sprintf("%s$B$%d:$B$%d", ref, start+1, row),
-		}},
-		Title:     excelize.ChartTitle{Paragraph: []excelize.RichTextRun{{Text: chartTitle}}},
-		PlotArea:  excelize.ChartPlotArea{ShowPercent: true, ShowLeaderLines: true},
-		Legend:    excelize.ChartLegend{Position: "right"},
-		Dimension: excelize.ChartDimension{Width: 720, Height: 420},
+	return b.f.AddPictureFromBytes(b.sheet, fmt.Sprintf("E%d", start), &excelize.Picture{
+		Extension: ".png", File: picture,
+		Format: &excelize.GraphicOptions{ScaleX: 0.5, ScaleY: 0.5, Positioning: "oneCell"},
 	})
 }
 
