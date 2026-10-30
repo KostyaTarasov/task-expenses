@@ -10,15 +10,14 @@ import { Overview } from './Overview'
 import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
-import { postTelegramEvent, telegramInitData } from './telegram'
+import { setupTelegram, telegramInitData } from './telegram'
 import type { User, Viewer } from './types'
 import './style.css'
 
 if (telegramInitData) {
   const receipt = new URLSearchParams(window.location.search).get('receipt')
   window.history.replaceState(null, '', window.location.pathname + (receipt ? `#receipt=${encodeURIComponent(receipt)}` : ''))
-  postTelegramEvent('web_app_ready')
-  postTelegramEvent('web_app_expand')
+  setupTelegram()
 }
 
 type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'credits' | 'feedback'
