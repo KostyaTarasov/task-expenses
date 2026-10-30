@@ -57,7 +57,12 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
     <section className="chart">
       <div className="chart-controls">
         <select value={option.key} onChange={event => setSelection(event.target.value)}>
-          {options.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+          <optgroup label="Сколько у меня денег">
+            {options.filter(item => item.key in totals).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+          </optgroup>
+          <optgroup label="Цена за 1 штуку">
+            {options.filter(item => !(item.key in totals)).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+          </optgroup>
         </select>
         {option.crypto && (
           <div className="segmented">
