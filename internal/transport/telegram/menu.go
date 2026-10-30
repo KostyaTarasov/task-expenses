@@ -178,6 +178,11 @@ func actionFor(text string) menuAction {
 }
 
 func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, action menuAction) {
+	if app := h.panelApp(); app != "" && (action == actionStart || action == actionMenu) {
+		if _, err := b.SetChatMenuButton(ctx, &bot.SetChatMenuButtonParams{ChatID: chatID, MenuButton: models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: PanelButton, WebApp: models.WebAppInfo{URL: app}}}); err != nil {
+			h.logger.Warn("не удалось поставить кнопку веб-панели в чате", "error", err, "chat_id", chatID)
+		}
+	}
 	if action == actionPanel || action == actionWebPanel {
 		text, link := h.panelLink(ctx, userID)
 		app := h.panelApp()

@@ -13,6 +13,12 @@ type WebApp = {
   showConfirm: (message: string, callback: (ok: boolean) => void) => void
   colorScheme: 'light' | 'dark'
   BackButton: { show: () => void; hide: () => void; onClick: (callback: () => void) => void; offClick: (callback: () => void) => void }
+  enableClosingConfirmation: () => void
+  disableClosingConfirmation: () => void
+  addToHomeScreen: () => void
+  checkHomeScreenStatus: (callback: (status: string) => void) => void
+  onEvent: (event: string, callback: () => void) => void
+  CloudStorage: { getItem: (key: string, callback: (error: string | null, value?: string) => void) => void; setItem: (key: string, value: string) => void }
 }
 
 export const telegramInitData = new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData')
@@ -30,6 +36,50 @@ export function setupTelegram() {
   }
   if (webApp.isVersionAtLeast('7.7')) webApp.disableVerticalSwipes()
   if ((webApp.platform === 'ios' || webApp.platform === 'android') && webApp.isVersionAtLeast('8.0')) webApp.requestFullscreen()
+  if (webApp.isVersionAtLeast('6.2')) {
+    const forms = '.modal, .receipt-form'
+    document.addEventListener('input', event => {
+      if (event.target instanceof Element && event.target.closest(forms)) webApp.enableClosingConfirmation()
+    })
+    new MutationObserver(() => {
+      if (!document.querySelector(forms)) webApp.disableClosingConfirmation()
+    }).observe(document.body, { childList: true, subtree: true })
+  }
+}
+
+export function watchHomeScreen(callback: (canAdd: boolean) => void) {
+  if (!webApp || !telegramInitData || !webApp.isVersionAtLeast('8.0')) return
+  webApp.checkHomeScreenStatus(status => callback(status === 'missed'))
+  webApp.onEvent('homeScreenAdded', () => callback(false))
+}
+
+export function addToHomeScreen() {
+  webApp?.addToHomeScreen()
+}
+
+export function loadSetting(key: string, callback: (value: string) => void) {
+  if (webApp && telegramInitData && webApp.isVersionAtLeast('6.9')) {
+    webApp.CloudStorage.getItem(key, (error, value) => { if (!error && value) callback(value) })
+    return
+  }
+  try {
+    const value = window.localStorage.getItem(key)
+    if (value) callback(value)
+  } catch {
+    return
+  }
+}
+
+export function saveSetting(key: string, value: string) {
+  if (webApp && telegramInitData && webApp.isVersionAtLeast('6.9')) {
+    webApp.CloudStorage.setItem(key, value)
+    return
+  }
+  try {
+    window.localStorage.setItem(key, value)
+  } catch {
+    return
+  }
 }
 
 export function confirmAction(message: string): Promise<boolean> {

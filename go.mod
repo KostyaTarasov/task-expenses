@@ -3,7 +3,7 @@ module github.com/KostyaTarasov/task-expenses
 go 1.25.0
 
 require (
-	github.com/go-telegram/bot v1.18.0
+	github.com/go-telegram/bot v1.27.0
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/xuri/excelize/v2 v2.11.0
 	gopkg.in/yaml.v3 v3.0.1

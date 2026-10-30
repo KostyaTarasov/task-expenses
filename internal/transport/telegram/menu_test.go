@@ -696,3 +696,16 @@ func TestBudgetButtonsToggleEntries(t *testing.T) {
 		t.Fatalf("edited message = %q; want the entries and a hide button", edited)
 	}
 }
+
+func TestStartPinsWebPanelButtonInChat(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, "/start", false)
+	f.fake.mu.Lock()
+	defer f.fake.mu.Unlock()
+	for _, call := range f.fake.calls {
+		if call.method == "setChatMenuButton" && call.form["chat_id"] == "42" && strings.Contains(call.form["menu_button"], `"url":"https://panel.example/"`) {
+			return
+		}
+	}
+	t.Fatalf("no web panel menu button: %+v", f.fake.calls)
+}

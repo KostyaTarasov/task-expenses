@@ -11,7 +11,7 @@ import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { Receipts } from './Receipts'
 import { localDateString } from './date'
-import { setupTelegram, showBackButton, telegramInitData } from './telegram'
+import { addToHomeScreen, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './style.css'
 
@@ -41,6 +41,20 @@ function App() {
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('overview')
+  const [canAddToHome, setCanAddToHome] = useState(false)
+
+  useEffect(() => {
+    loadSetting('tab', value => {
+      const saved = tabs.find(item => item.id === value && item.id !== 'feedback')
+      if (saved) setTab(saved.id)
+    })
+    watchHomeScreen(setCanAddToHome)
+  }, [])
+
+  const selectTab = (id: Tab) => {
+    setTab(id)
+    saveSetting('tab', id)
+  }
 
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [needLogin, setNeedLogin] = useState(false)
@@ -113,6 +127,7 @@ function App() {
         {viewer && (
           <div className="viewer">
             <span>{viewer.admin ? 'Администратор' : users.find(user => user.telegram_id === viewer.user_id)?.name}</span>
+            {canAddToHome && <button className="text" onClick={addToHomeScreen}>📲 На экран «Домой»</button>}
             <button className="text" onClick={logout}>Выйти</button>
           </div>
         )}
@@ -120,7 +135,7 @@ function App() {
 
       {!receiptID && <nav className="tabs">
         {tabs.filter(item => item.id !== 'feedback' || viewer?.admin).map(item => (
-          <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>
+          <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => selectTab(item.id)}>
             {item.title}
             {item.id === 'feedback' && newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
           </button>
