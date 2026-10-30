@@ -27,7 +27,8 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
   const currency = option.crypto && usd ? 'USD' : 'RUB'
   const [history, setHistory] = useState<PortfolioHistory>()
   const [error, setError] = useState('')
-  const { range, setRange, shown, active, setActive, selected } = useRange(history?.points)
+  const total = option.key === '' || option.key.endsWith(':')
+  const { range, setRange, shown, active, setActive, selected } = useRange(history?.points, total)
 
   useEffect(() => {
     const [type = '', ticker = ''] = option.key.split(':')
@@ -72,12 +73,14 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
             </span>
           </div>
           <Plot
-            series={[{ values: shown.map(p => p.value), className: 'chart-bar', bars: true }, { values: shown.map(p => p.invested), className: 'chart-dashed' }]}
+            series={[
+              total ? { values: shown.map(p => p.value), className: 'chart-bar', bars: true } : { values: shown.map(p => p.value), className: 'chart-line', area: true, dot: true },
+              { values: shown.map(p => p.invested), className: 'chart-dashed' },
+            ]}
             active={active}
             onActive={setActive}
-            legend="▮ стоимость · - - вложено"
-            from={first.date}
-            to={shown[shown.length - 1].date}
+            legend={`${total ? '▮' : '—'} стоимость · - - вложено`}
+            dates={shown.map(p => p.date)}
           />
         </>
       )}

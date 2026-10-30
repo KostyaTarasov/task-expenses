@@ -21,18 +21,18 @@ export const chartDay = (date: string) => {
 export const chartPercent = (part: number, whole: number) =>
   whole ? `${part >= 0 ? '+' : '−'}${Math.abs((part / whole) * 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %` : ''
 
-export function useRange<T>(points: T[] | undefined) {
+export function useRange<T>(points: T[] | undefined, bars: boolean) {
   const [range, setRange] = useState<Range>(30)
   const [active, setActive] = useState<number | null>(null)
   const shown = useMemo(() => {
     const all = points ?? []
     const period = range ? all.slice(-range) : all
-    if (period.length <= maxBars) return period
+    if (!bars || period.length <= maxBars) return period
     const size = Math.ceil(period.length / maxBars)
     const buckets: T[] = []
     for (let end = period.length; end > 0; end -= size) buckets.unshift(period[end - 1])
     return buckets
-  }, [points, range])
+  }, [points, range, bars])
   useEffect(() => setActive(null), [shown])
   return { range, setRange, shown, active, setActive, selected: shown[active ?? shown.length - 1] }
 }
@@ -45,51 +45,67 @@ export function RangeSwitch({ range, onChange }: { range: Range; onChange: (rang
   )
 }
 
-type Series = { values: number[]; className: string; bars?: boolean }
+type Series = { values: number[]; className: string; bars?: boolean; area?: boolean; dot?: boolean }
 
-export function Plot({ series, active, onActive, legend, from, to }: { series: Series[]; active: number | null; onActive: (index: number | null) => void; legend: string; from: string; to: string }) {
-  const count = series[0]?.values.length ?? 0
+export function Plot({ series, active, onActive, legend, dates }: { series: Series[]; active: number | null; onActive: (index: number | null) => void; legend: string; dates: string[] }) {
+  const count = dates.length
+  const bars = series.some(item => item.bars)
   const all = series.flatMap(item => item.values)
-  const low = Math.min(0, ...all)
-  const high = Math.max(0, ...all)
+  const low = bars ? Math.min(0, ...all) : Math.min(...all)
+  const high = bars ? Math.max(0, ...all) : Math.max(...all)
   const slot = width / Math.max(count, 1)
-  const x = (i: number) => i * slot + slot / 2
-  const y = (v: number) => height - 4 - ((v - low) / (high - low || 1)) * (height - 8)
+  const x = (i: number) => (bars ? i * slot + slot / 2 : count < 2 ? width / 2 : (i / (count - 1)) * width)
+  const y = (v: number) => height - 6 - ((v - low) / (high - low || 1)) * (height - 12)
   const bar = Math.max(1, slot * 0.7)
   const line = (values: number[]) => values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
   const pick = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-    const index = Math.min(count - 1, Math.floor(ratio * count))
+    const index = bars ? Math.min(count - 1, Math.floor(ratio * count)) : Math.round(ratio * (count - 1))
     if (index !== active) hapticSelection()
     onActive(index)
   }
+  const dotted = series.find(item => item.dot)
+  const point = active ?? count - 1
+  const left = (x(point) / width) * 100
+  const top = dotted ? (y(dotted.values[point]) / height) * 100 : 0
   return (
     <>
-      <svg
-        className="chart-plot"
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event) }}
-        onPointerMove={pick}
-        onPointerLeave={event => { if (event.pointerType === 'mouse') onActive(null) }}
-      >
-        {series.filter(item => item.bars).flatMap(item => item.values.map((v, i) => (
-          <rect
-            key={`${item.className}-${i}`}
-            className={`${item.className}${v < 0 ? ' negative' : ''}${active !== null && active !== i ? ' dim' : ''}`}
-            x={x(i) - bar / 2}
-            y={Math.min(y(v), y(0))}
-            width={bar}
-            height={Math.max(1, Math.abs(y(0) - y(v)))}
-          />
-        )))}
-        {series.filter(item => !item.bars).map(item => <path key={item.className} className={item.className} d={line(item.values)} vectorEffect="non-scaling-stroke" />)}
-      </svg>
+      <div className="chart-frame">
+        <svg
+          className="chart-plot"
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="none"
+          onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event) }}
+          onPointerMove={pick}
+          onPointerLeave={event => { if (event.pointerType === 'mouse') onActive(null) }}
+        >
+          {series.filter(item => item.area).map(item => <path key={`${item.className}-area`} className="chart-area" d={`${line(item.values)}L${x(count - 1)},${height}L${x(0)},${height}Z`} />)}
+          {series.filter(item => item.bars).flatMap(item => item.values.map((v, i) => (
+            <rect
+              key={`${item.className}-${i}`}
+              className={`${item.className}${v < 0 ? ' negative' : ''}${active !== null && active !== i ? ' dim' : ''}`}
+              x={x(i) - bar / 2}
+              y={Math.min(y(v), y(0))}
+              width={bar}
+              height={Math.max(1, Math.abs(y(0) - y(v)))}
+            />
+          )))}
+          {series.filter(item => !item.bars).map(item => <path key={item.className} className={item.className} d={line(item.values)} vectorEffect="non-scaling-stroke" />)}
+        </svg>
+        {dotted && count > 0 && (
+          <>
+            <span className="chart-dot" style={{ left: `${left}%`, top: `${top}%` }} />
+            <span className={`chart-dot-date${top < 20 ? ' below' : ''}`} style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%` }}>
+              {chartDay(dates[point]).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
+            </span>
+          </>
+        )}
+      </div>
       <div className="chart-axis hint">
-        <span>{chartDay(from).toLocaleDateString('ru-RU')}</span>
+        <span>{count ? chartDay(dates[0]).toLocaleDateString('ru-RU') : ''}</span>
         <span>{legend}</span>
-        <span>{chartDay(to).toLocaleDateString('ru-RU')}</span>
+        <span>{count ? chartDay(dates[count - 1]).toLocaleDateString('ru-RU') : ''}</span>
       </div>
     </>
   )

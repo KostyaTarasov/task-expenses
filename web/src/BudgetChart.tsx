@@ -7,7 +7,7 @@ import type { BudgetHistory } from './types'
 export function BudgetChart({ userID }: { userID: string }) {
   const [history, setHistory] = useState<BudgetHistory>()
   const [error, setError] = useState('')
-  const { range, setRange, shown, active, setActive, selected } = useRange(history?.points)
+  const { range, setRange, shown, active, setActive, selected } = useRange(history?.points, true)
 
   useEffect(() => {
     let current = true
@@ -40,8 +40,7 @@ export function BudgetChart({ userID }: { userID: string }) {
             active={active}
             onActive={setActive}
             legend="накоплено = получено − потрачено"
-            from={first.date}
-            to={shown[shown.length - 1].date}
+            dates={shown.map(p => p.date)}
           />
         </>
       )}

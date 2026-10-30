@@ -107,8 +107,13 @@ export function saveSetting(key: string, value: string) {
   }
 }
 
+let lastHaptic = 0
+
 export function hapticSelection() {
-  if (webApp && telegramInitData && webApp.isVersionAtLeast('6.1')) webApp.HapticFeedback.selectionChanged()
+  const now = Date.now()
+  if (!webApp || !telegramInitData || !webApp.isVersionAtLeast('6.1') || now - lastHaptic < 35) return
+  lastHaptic = now
+  webApp.HapticFeedback.selectionChanged()
 }
 
 export function confirmAction(message: string): Promise<boolean> {
