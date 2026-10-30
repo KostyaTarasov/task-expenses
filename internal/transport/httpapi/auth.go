@@ -121,9 +121,22 @@ func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
 	if input.InitData == "" {
 		login, input.InitData = a.auth.PanelKeyLogin, input.Key
 	}
-	session, _, err := login(r.Context(), input.InitData)
+	current, _, currentErr := a.auth.Session(r.Context(), sessionToken(r))
+	if currentErr != nil && !errors.Is(currentErr, domain.ErrUnauthorized) {
+		a.error(w, currentErr)
+		return
+	}
+	session, viewer, err := login(r.Context(), input.InitData)
 	if err != nil {
 		a.error(w, err)
+		return
+	}
+	if currentErr == nil && current.UserID != viewer.UserID {
+		if err := a.auth.Logout(r.Context(), session); err != nil {
+			a.error(w, err)
+			return
+		}
+		a.error(w, fmt.Errorf("%w: вы уже вошли в другой аккаунт, сначала выйдите из него", domain.ErrForbidden))
 		return
 	}
 	a.setSessionCookie(w, r, session)

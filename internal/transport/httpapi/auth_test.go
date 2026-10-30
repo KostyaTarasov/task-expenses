@@ -457,3 +457,27 @@ func TestPanelKeyLoginAcceptsOnlyOwnFreshKey(t *testing.T) {
 		t.Fatal("key issued without bot token")
 	}
 }
+
+func TestPanelKeyDoesNotSwapExistingSession(t *testing.T) {
+	service := auth.New(&memoryTokens{}, nil).WithBotToken("123:secret")
+	handler := New(budget.New(&scopedRepo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "")
+	cookie := loginAs(t, handler, service, 2)
+	for userID, want := range map[int64]int{1: http.StatusForbidden, 2: http.StatusOK} {
+		key, err := service.PanelKey(userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]string{"key": key})
+		login := httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body)))
+		login.Header.Set("Content-Type", "application/json")
+		login.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, login)
+		if w.Code != want {
+			t.Fatalf("user %d: status %d; want %d", userID, w.Code, want)
+		}
+		if want == http.StatusForbidden && len(w.Result().Cookies()) != 0 {
+			t.Fatal("foreign login replaced session cookie")
+		}
+	}
+}
