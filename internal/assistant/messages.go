@@ -38,6 +38,7 @@ var internalNames = map[string]string{
 	"update_credit":            "изменение кредита",
 	"delete_credit":            "удаление кредита",
 	"list_debts":               "список долгов",
+	"send_debt":                "выбор получателя долга",
 	"repay_debt":               "возврат долга",
 	"update_debt":              "изменение долга",
 	"delete_debt":              "удаление долга",

@@ -264,6 +264,7 @@ type DebtList struct {
 	Items              []Debt                  `json:"items"`
 	Invites            []Debt                  `json:"invites"`
 	Outgoing           []Debt                  `json:"outgoing"`
+	Unsent             []Debt                  `json:"unsent"`
 	Settlements        []DebtSettlement        `json:"settlements"`
 	SettlementRequests []DebtSettlementRequest `json:"settlement_requests"`
 	OwedToMe           Money                   `json:"owed_to_me_rub"`

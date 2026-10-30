@@ -261,6 +261,7 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 		Items:              make([]domain.Debt, 0, len(debts)),
 		Invites:            make([]domain.Debt, 0, len(invites)),
 		Outgoing:           make([]domain.Debt, 0),
+		Unsent:             make([]domain.Debt, 0),
 		Settlements:        make([]domain.DebtSettlement, 0),
 		SettlementRequests: make([]domain.DebtSettlementRequest, 0, len(requests)),
 	}
@@ -275,10 +276,11 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 	now := s.now()
 	for _, d := range debts {
 		d = s.view(ctx, d, f.UserID)
-		// Долг входит в список и суммы только после подтверждения второй стороной; неотправленные черновики скрыты.
 		if d.Status != domain.DebtConfirmed {
 			if d.Awaiting(now) {
 				list.Outgoing = append(list.Outgoing, d)
+			} else if d.Status == domain.DebtPersonal && d.CreatedBy == f.UserID {
+				list.Unsent = append(list.Unsent, d)
 			}
 			continue
 		}

@@ -678,11 +678,14 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	d.message(1, "/debts", nil)
 	d.fake.find(t, "sendMessage", "1", callback(cbDebtCancel, created.ID, true))
 	d.press(1, callback(cbDebtCancel, created.ID, true))
-	d.fake.find(t, "editMessageText", "1", textDebtsEmpty)
+	d.fake.find(t, "editMessageText", "1", callback(cbDebtLink, created.ID, true))
 	got, err := d.debts.Get(ctx, created.ID, 1)
 	if err != nil || got.Status != domain.DebtPersonal {
 		t.Fatalf("debt = %+v, err = %v", got, err)
 	}
+	d.fake.reset()
+	d.press(1, callback(cbDebtLink, created.ID, true))
+	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
 }
 
 func TestLongDebtsScreenIsSplit(t *testing.T) {

@@ -829,6 +829,9 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			{Style: "danger", Text: buttonPaymentReject, CallbackData: reject},
 		})
 	}
+	for _, d := range list.Unsent {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtSendUnsent, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtLink, d.ID, true)}})
+	}
 	// Отправленные долги показываются только кнопками отмены, чтобы не повторять их текстом.
 	for _, d := range list.Outgoing {
 		format := buttonDebtCancel
@@ -841,7 +844,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 }
 
 func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
-	if len(list.Items) == 0 && len(list.Invites) == 0 && len(list.Outgoing) == 0 && len(list.SettlementRequests) == 0 {
+	if len(list.Items) == 0 && len(list.Invites) == 0 && len(list.Outgoing) == 0 && len(list.Unsent) == 0 && len(list.SettlementRequests) == 0 {
 		return textDebtsEmpty
 	}
 	lines := []string{textDebtsTitle}
@@ -909,6 +912,9 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 		}
 	}
 	lines = append(lines, "", textDebtsHint)
+	if len(list.Unsent) > 0 {
+		lines = append(lines, "", textDebtsUnsent)
+	}
 	// Подпись стоит последней, прямо над кнопками отправленных долгов.
 	if len(list.Outgoing) > 0 {
 		caption := textDebtsOutgoing

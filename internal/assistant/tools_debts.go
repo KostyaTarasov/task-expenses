@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -90,6 +91,47 @@ var deleteDebtTool = tool{
 		"confirm": {Type: "boolean", Description: "true только после того, как пользователь подтвердил удаление общего долга, который видит и второй человек"},
 	}, "id")),
 	run: (*Agent).deleteDebt,
+}
+
+var sendDebtTool = tool{
+	spec: function("send_debt", "Снова показать кнопки выбора, кому отправить сохранённый, но ещё не отправленный долг: id бери из unsent в list_debts", objectSchema(map[string]jsonSchema{
+		"id": {Type: "integer"},
+	}, "id")),
+	run: (*Agent).sendDebt,
+}
+
+func offeredDebtIDs(calls []llm.ToolCall, results []llm.Message) []int64 {
+	var ids []int64
+	for i, call := range calls {
+		if call.Function.Name != "send_debt" || i >= len(results) {
+			continue
+		}
+		var result struct {
+			ID     int64             `json:"id"`
+			Status domain.DebtStatus `json:"status"`
+		}
+		if json.Unmarshal([]byte(results[i].Content), &result) == nil && result.ID > 0 && result.Status == domain.DebtPersonal {
+			ids = append(ids, result.ID)
+		}
+	}
+	return ids
+}
+
+func (a *Agent) sendDebt(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	d, err := a.debts.Get(ctx, in.ID, userID)
+	if err != nil {
+		return toolError(err)
+	}
+	if d.Status != domain.DebtPersonal || d.CreatedBy != userID {
+		return toolError(fmt.Errorf("%w: этот долг уже отправлен или его записал другой человек", domain.ErrValidation))
+	}
+	return encoded(d)
 }
 
 var deleteDebtPaymentTool = tool{
