@@ -11,7 +11,7 @@ import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { Receipts } from './Receipts'
 import { localDateString } from './date'
-import { setupTelegram, telegramInitData } from './telegram'
+import { setupTelegram, showBackButton, telegramInitData } from './telegram'
 import type { User, Viewer } from './types'
 import './style.css'
 
@@ -56,6 +56,8 @@ function App() {
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
   }, [])
+
+  useEffect(() => receiptID ? showBackButton(() => { window.location.hash = '' }) : undefined, [receiptID])
 
   useEffect(() => {
     if (viewer?.admin) refreshFeedbackCount()

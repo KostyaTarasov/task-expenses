@@ -440,3 +440,44 @@ func TestWebAppLoginDoesNotSwapExistingSession(t *testing.T) {
 		}
 	}
 }
+
+func TestExportToTelegramSendsOnlyToViewerChat(t *testing.T) {
+	store := &scopedRepo{repo: repo{entries: map[int64]domain.Expense{}}}
+	auth := auth.New(&memoryTokens{}, nil)
+	var chats []int64
+	var names []string
+	send := func(_ context.Context, chatID int64, name string, data []byte) error {
+		if len(data) == 0 {
+			t.Fatal("empty workbook")
+		}
+		chats, names = append(chats, chatID), append(names, name)
+		return nil
+	}
+	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "", nil, nil, nil, WithDocumentSender(send))
+	post := func(cookie *http.Cookie) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/export/telegram?month=2026-01", nil)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := post(nil); code != http.StatusUnauthorized {
+		t.Fatalf("anonymous export: %d", code)
+	}
+	if code := post(loginAs(t, handler, auth, 2)); code != http.StatusNoContent {
+		t.Fatalf("export: %d", code)
+	}
+	if len(chats) != 1 || chats[0] != 2 || names[0] != "budget-2026-01.xlsx" {
+		t.Fatalf("sent to %v as %v", chats, names)
+	}
+	withoutSender := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
+	r := httptest.NewRequest(http.MethodPost, "/api/export/telegram?month=2026-01", nil)
+	r.AddCookie(loginAs(t, withoutSender, auth, 2))
+	w := httptest.NewRecorder()
+	withoutSender.ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("export without sender: %d", w.Code)
+	}
+}

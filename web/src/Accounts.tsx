@@ -2,6 +2,7 @@ import { OperationKey } from './operationKey'
 import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
+import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
@@ -51,14 +52,14 @@ export function Accounts({ users, today }: Props) {
     api.updateAccount(account.id, { archived: value }).then(load).catch((cause: Error) => setError(cause.message))
   }
 
-  const remove = (account: AccountBalance) => {
-    if (!window.confirm(`Удалить счёт «${account.name}»? Удалить можно только счёт без операций.`)) return
+  const remove = async (account: AccountBalance) => {
+    if (!await confirmAction(`Удалить счёт «${account.name}»? Удалить можно только счёт без операций.`)) return
     api.removeAccount(account.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
-  const removeTransfer = (transfer: Transfer) => {
+  const removeTransfer = async (transfer: Transfer) => {
     const hint = transfer.loss ? ' Курсовая разница по нему тоже удалится.' : ''
-    if (!window.confirm(`Удалить перевод ${transfer.from_name} → ${transfer.to_name} от ${transfer.made_at}?${hint}`)) return
+    if (!await confirmAction(`Удалить перевод ${transfer.from_name} → ${transfer.to_name} от ${transfer.made_at}?${hint}`)) return
     api.removeTransfer(transfer.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 

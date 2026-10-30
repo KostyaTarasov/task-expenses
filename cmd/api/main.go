@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	"github.com/KostyaTarasov/task-expenses/internal/transport/httpapi"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 )
 
 func main() {
@@ -58,7 +61,19 @@ func main() {
 	credits := credit.New(repo, cfg.Location)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithDebts(debts).WithAccounts(expenses)
 	handler := http.NewServeMux()
-	handler.Handle("/", httpapi.NewWithReceipts(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.TelegramBotUsername, credits, feedback.New(repo), receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location)))
+	var options []httpapi.Option
+	if cfg.TelegramToken != "" {
+		telegram, err := bot.New(cfg.TelegramToken, bot.WithSkipGetMe())
+		if err != nil {
+			logger.Error("не удалось подготовить отправку файлов в Telegram", "error", err)
+			os.Exit(1)
+		}
+		options = append(options, httpapi.WithDocumentSender(func(ctx context.Context, chatID int64, name string, data []byte) error {
+			_, err := telegram.SendDocument(ctx, &bot.SendDocumentParams{ChatID: chatID, Document: &models.InputFileUpload{Filename: name, Data: bytes.NewReader(data)}})
+			return err
+		}))
+	}
+	handler.Handle("/", httpapi.NewWithReceipts(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.TelegramBotUsername, credits, feedback.New(repo), receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location), options...))
 	handler.Handle("/api/admin/", adminHandler(ctx, cfg, logger))
 	// Таймауты не дают медленным соединениям держать сервер; запись — с запасом на выгрузку в Excel с котировками.
 	server := &http.Server{

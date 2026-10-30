@@ -2,6 +2,7 @@ import { entryAmount, entryDate, entryFields } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
+import { confirmAction } from './telegram'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, User } from './types'
 
 const perPage = 10
@@ -98,8 +99,8 @@ export function Entries({ kind, users, today }: Props) {
     setFilters(current => ({ ...current, [key]: value, offset: '0' }))
   }
 
-  const remove = (entry: Entry) => {
-    if (!window.confirm(`Удалить ${config.one} «${entry.comment || entry.category}»?`)) return
+  const remove = async (entry: Entry) => {
+    if (!await confirmAction(`Удалить ${config.one} «${entry.comment || entry.category}»?`)) return
     config.remove(entry.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 

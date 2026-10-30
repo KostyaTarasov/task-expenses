@@ -24,16 +24,17 @@ import (
 )
 
 type API struct {
-	service     *budget.Service
-	investments *invest.Service
-	debts       *debt.Service
-	credits     *credit.Service
-	feedback    *feedback.Service
-	receipts    *receipt.Service
-	auth        *auth.Service
-	logger      *slog.Logger
-	botUsername string
-	requestID   atomic.Uint64
+	service      *budget.Service
+	investments  *invest.Service
+	debts        *debt.Service
+	credits      *credit.Service
+	feedback     *feedback.Service
+	receipts     *receipt.Service
+	auth         *auth.Service
+	logger       *slog.Logger
+	botUsername  string
+	sendDocument DocumentSender
+	requestID    atomic.Uint64
 }
 
 // New собирает HTTP API; investments может быть nil, тогда маршруты инвестиций не регистрируются.
@@ -49,8 +50,12 @@ func NewWithFeedback(s *budget.Service, investments *invest.Service, debts *debt
 	return (&API{service: s, investments: investments, debts: debts, logger: logger, auth: auth, botUsername: botUsername, credits: credits, feedback: feedback}).handler()
 }
 
-func NewWithReceipts(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service, botUsername string, credits *credit.Service, feedbackService *feedback.Service, receipts *receipt.Service) http.Handler {
-	return (&API{service: s, investments: investments, debts: debts, logger: logger, auth: auth, botUsername: botUsername, credits: credits, feedback: feedbackService, receipts: receipts}).handler()
+func NewWithReceipts(s *budget.Service, investments *invest.Service, debts *debt.Service, logger *slog.Logger, auth *auth.Service, botUsername string, credits *credit.Service, feedbackService *feedback.Service, receipts *receipt.Service, options ...Option) http.Handler {
+	a := &API{service: s, investments: investments, debts: debts, logger: logger, auth: auth, botUsername: botUsername, credits: credits, feedback: feedbackService, receipts: receipts}
+	for _, option := range options {
+		option(a)
+	}
+	return a.handler()
 }
 
 func (a *API) handler() http.Handler {
@@ -78,6 +83,7 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("PATCH /api/incomes/{id}", a.updateIncome)
 	mux.HandleFunc("DELETE /api/incomes/{id}", a.deleteIncome)
 	mux.HandleFunc("GET /api/export", a.export)
+	mux.HandleFunc("POST /api/export/telegram", a.exportToTelegram)
 	if a.investments != nil {
 		mux.HandleFunc("GET /api/portfolio", a.portfolio)
 		mux.HandleFunc("GET /api/net-worth", a.netWorth)

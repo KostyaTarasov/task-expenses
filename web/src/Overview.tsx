@@ -2,6 +2,7 @@ import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, downloadMonth } from './api'
 import { canShareFile, saveFile } from './download'
+import { telegramInitData } from './telegram'
 import { formatMoney } from './Entries'
 import type { Budget, NetWorth, Opening, User } from './types'
 
@@ -33,6 +34,11 @@ export function Overview({ users, today }: Props) {
     setError('')
     setExporting(true)
     try {
+      if (telegramInitData) {
+        await api.sendMonthToTelegram(month)
+        setExportHint('Файл отправлен в чат с ботом — откройте его там, чтобы сохранить или переслать.')
+        return
+      }
       if (exportFile?.month === month) {
         const result = await saveFile(exportFile.file)
         if (result === 'shared') setExportHint('Чтобы оставить файл на устройстве, выберите сохранение в системном меню.')

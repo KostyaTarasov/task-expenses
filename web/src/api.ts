@@ -78,6 +78,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   me: () => request<Viewer>('/auth/me'),
+  sendMonthToTelegram: (month: string) => request<void>(`/export/telegram?month=${encodeURIComponent(month)}`, { method: 'POST' }),
   webAppLogin: (initData: string) =>
     request<{ session: string }>('/auth/webapp', { method: 'POST', body: JSON.stringify({ init_data: initData }) }).then(response => {
       session = response.session

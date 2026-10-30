@@ -1,6 +1,7 @@
 import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
+import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
 import { formatMoney } from './Entries'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
@@ -49,15 +50,15 @@ export function Investments({ users, today }: Props) {
 
   useEffect(load, [userID])
 
-  const removeLot = (position: Position) => {
+  const removeLot = async (position: Position) => {
     const lot = position.lots[position.lots.length - 1]
     const hint = position.lots.length > 1 ? ` (последняя из ${position.lots.length} покупок)` : ''
-    if (!window.confirm(`Удалить покупку ${position.ticker} от ${lot.bought_at}${hint}?`)) return
+    if (!await confirmAction(`Удалить покупку ${position.ticker} от ${lot.bought_at}${hint}?`)) return
     api.removeHolding(lot.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
-  const closeDeposit = (deposit: Deposit) => {
-    if (!window.confirm(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}» и вернуть его в свободные деньги?`)) return
+  const closeDeposit = async (deposit: Deposit) => {
+    if (!await confirmAction(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}» и вернуть его в свободные деньги?`)) return
     api.closeDeposit(deposit.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
@@ -288,8 +289,8 @@ function DepositModal({ deposit, today, onClose, onSaved, onError }: DepositModa
     }
   }
 
-  const removeEvent = (id: number) => {
-    if (!window.confirm('Удалить операцию по вкладу?')) return
+  const removeEvent = async (id: number) => {
+    if (!await confirmAction('Удалить операцию по вкладу?')) return
     api.removeDepositOperation(id)
       .then(() => setEvents(events.filter(item => item.id !== id)))
       .catch((cause: Error) => onError(cause.message))
