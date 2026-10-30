@@ -13,6 +13,7 @@ type WebApp = {
   showConfirm: (message: string, callback: (ok: boolean) => void) => void
   colorScheme: 'light' | 'dark'
   BackButton: { show: () => void; hide: () => void; onClick: (callback: () => void) => void; offClick: (callback: () => void) => void }
+  MainButton: { setText: (text: string) => void; show: () => void; hide: () => void; enable: () => void; disable: () => void; onClick: (callback: () => void) => void }
   enableClosingConfirmation: () => void
   disableClosingConfirmation: () => void
   addToHomeScreen: () => void
@@ -45,6 +46,29 @@ export function setupTelegram() {
       if (!document.querySelector(forms)) webApp.disableClosingConfirmation()
     }).observe(document.body, { childList: true, subtree: true })
   }
+  watchMainButton(webApp)
+}
+
+function watchMainButton(app: WebApp) {
+  let submit: HTMLButtonElement | null = null
+  let shown = ''
+  app.MainButton.onClick(() => submit?.form?.requestSubmit(submit))
+  const sync = () => {
+    submit = document.querySelector<HTMLButtonElement>('form.modal button[type="submit"]')
+    const state = submit ? `${submit.textContent ?? ''}|${submit.disabled}` : ''
+    if (state === shown) return
+    shown = state
+    document.documentElement.classList.toggle('tg-main-button', !!submit)
+    if (!submit) {
+      app.MainButton.hide()
+      return
+    }
+    app.MainButton.setText(submit.textContent || 'Сохранить')
+    if (submit.disabled) app.MainButton.disable()
+    else app.MainButton.enable()
+    app.MainButton.show()
+  }
+  new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled'] })
 }
 
 export function watchHomeScreen(callback: (canAdd: boolean) => void) {
