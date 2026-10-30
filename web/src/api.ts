@@ -44,8 +44,12 @@ export class HttpError extends Error {
   }
 }
 
+let session = ''
+
+const authHeaders = (): Record<string, string> => (session ? { Authorization: `Bearer ${session}` } : {})
+
 export async function downloadMonth(month: string) {
-  const response = await fetch(`/api/export?month=${encodeURIComponent(month)}`)
+  const response = await fetch(`/api/export?month=${encodeURIComponent(month)}`, { headers: authHeaders() })
   if (!response.ok) {
     const body: ApiError = await response.json().catch(() => ({}))
     throw new HttpError(body.error?.message ?? `Ошибка ${response.status}`, response.status)
@@ -60,8 +64,8 @@ export async function downloadMonth(month: string) {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
     ...options,
+    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(options?.headers ?? {}) },
   })
 
   if (!response.ok) {
@@ -74,6 +78,10 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   me: () => request<Viewer>('/auth/me'),
+  webAppLogin: (initData: string) =>
+    request<{ session: string }>('/auth/webapp', { method: 'POST', body: JSON.stringify({ init_data: initData }) }).then(response => {
+      session = response.session
+    }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   feedback: (status: string, limit: number, offset: number, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })

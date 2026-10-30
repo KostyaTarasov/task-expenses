@@ -78,7 +78,7 @@ test('desktop attaches a named download and keeps its URL alive until the browse
 test('export fetch uses the authenticated same-origin endpoint and preserves the filename', async t => {
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, '/api/export?month=2026-10')
-    assert.equal(options, undefined)
+    assert.deepEqual(options, { headers: {} })
     return new Response(file, { headers: { 'Content-Type': type } })
   })
   const result = await downloadMonth('2026-10')

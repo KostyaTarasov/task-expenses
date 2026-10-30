@@ -2,11 +2,16 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +20,7 @@ import (
 
 const (
 	loginTokenTTL         = 5 * time.Minute
+	webAppDataTTL         = 24 * time.Hour
 	sessionTTL            = 30 * 24 * time.Hour
 	sessionExtendInterval = 24 * time.Hour
 )
@@ -28,13 +34,64 @@ type Repository interface {
 }
 
 type Service struct {
-	repo   Repository
-	admins map[int64]struct{}
-	now    func() time.Time
+	repo     Repository
+	admins   map[int64]struct{}
+	now      func() time.Time
+	botToken string
 }
 
 func New(repo Repository, admins map[int64]struct{}) *Service {
 	return &Service{repo: repo, admins: admins, now: time.Now}
+}
+
+func (a *Service) WithBotToken(token string) *Service {
+	a.botToken = token
+	return a
+}
+
+func (a *Service) WebAppLogin(ctx context.Context, initData string) (string, domain.Viewer, error) {
+	userID, err := a.webAppUser(initData)
+	if err != nil {
+		return "", domain.Viewer{}, err
+	}
+	session, err := a.issue(ctx, userID, "session", sessionTTL)
+	if err != nil {
+		return "", domain.Viewer{}, err
+	}
+	return session, a.viewer(userID), nil
+}
+
+func (a *Service) webAppUser(initData string) (int64, error) {
+	values, err := url.ParseQuery(initData)
+	if a.botToken == "" || err != nil {
+		return 0, domain.ErrUnauthorized
+	}
+	hash := values.Get("hash")
+	values.Del("hash")
+	lines := make([]string, 0, len(values))
+	for key := range values {
+		lines = append(lines, key+"="+values.Get(key))
+	}
+	sort.Strings(lines)
+	secret := hmac.New(sha256.New, []byte("WebAppData"))
+	secret.Write([]byte(a.botToken))
+	mac := hmac.New(sha256.New, secret.Sum(nil))
+	mac.Write([]byte(strings.Join(lines, "\n")))
+	expected := hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(hash), []byte(expected)) {
+		return 0, domain.ErrUnauthorized
+	}
+	authDate, err := strconv.ParseInt(values.Get("auth_date"), 10, 64)
+	if err != nil || a.now().Sub(time.Unix(authDate, 0)) > webAppDataTTL {
+		return 0, domain.ErrUnauthorized
+	}
+	var user struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(values.Get("user")), &user); err != nil || user.ID <= 0 {
+		return 0, domain.ErrUnauthorized
+	}
+	return user.ID, nil
 }
 
 func (a *Service) SessionTTL() time.Duration { return sessionTTL }

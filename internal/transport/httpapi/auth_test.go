@@ -2,12 +2,17 @@ package httpapi
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -344,5 +349,58 @@ func TestDifferentAccountLinkRequiresBrowserConfirmation(t *testing.T) {
 	}
 	if w := confirm(nonce); w.Code != http.StatusUnauthorized {
 		t.Fatalf("confirmation replayed: %d", w.Code)
+	}
+}
+
+func signedInitData(token string, values url.Values) string {
+	lines := []string{}
+	for key := range values {
+		lines = append(lines, key+"="+values.Get(key))
+	}
+	sort.Strings(lines)
+	secret := hmac.New(sha256.New, []byte("WebAppData"))
+	secret.Write([]byte(token))
+	mac := hmac.New(sha256.New, secret.Sum(nil))
+	mac.Write([]byte(strings.Join(lines, "\n")))
+	values.Set("hash", hex.EncodeToString(mac.Sum(nil)))
+	return values.Encode()
+}
+
+func TestWebAppLoginAcceptsOnlySignedFreshInitData(t *testing.T) {
+	auth := auth.New(&memoryTokens{}, nil).WithBotToken("123:secret")
+	handler := New(budget.New(&scopedRepo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
+	fresh := strconv.FormatInt(time.Now().Unix(), 10)
+	valid := signedInitData("123:secret", url.Values{"auth_date": {fresh}, "user": {`{"id":2,"first_name":"Лена"}`}})
+	for name, test := range map[string]struct {
+		initData string
+		status   int
+	}{
+		"valid":     {valid, http.StatusOK},
+		"tampered":  {strings.Replace(valid, "%3A2%2C", "%3A1%2C", 1), http.StatusUnauthorized},
+		"other bot": {signedInitData("456:other", url.Values{"auth_date": {fresh}, "user": {`{"id":2}`}}), http.StatusUnauthorized},
+		"expired":   {signedInitData("123:secret", url.Values{"auth_date": {strconv.FormatInt(time.Now().Add(-25*time.Hour).Unix(), 10)}, "user": {`{"id":2}`}}), http.StatusUnauthorized},
+		"no user":   {signedInitData("123:secret", url.Values{"auth_date": {fresh}}), http.StatusUnauthorized},
+	} {
+		body, _ := json.Marshal(map[string]string{"init_data": test.initData})
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body))))
+		if w.Code != test.status {
+			t.Fatalf("%s: status %d; want %d: %s", name, w.Code, test.status, w.Body.String())
+		}
+		if test.status != http.StatusOK {
+			continue
+		}
+		var response struct{ Session string }
+		if err := json.NewDecoder(w.Body).Decode(&response); err != nil || response.Session == "" {
+			t.Fatalf("no session: %v", err)
+		}
+		me := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+		me.Header.Set("Authorization", "Bearer "+response.Session)
+		w = httptest.NewRecorder()
+		handler.ServeHTTP(w, me)
+		var viewer domain.Viewer
+		if err := json.NewDecoder(w.Body).Decode(&viewer); err != nil || viewer.UserID != 2 || viewer.Admin {
+			t.Fatalf("viewer %+v err %v", viewer, err)
+		}
 	}
 }

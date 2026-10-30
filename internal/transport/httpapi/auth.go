@@ -39,6 +39,9 @@ func (a *API) telegramBot(w http.ResponseWriter, r *http.Request) {
 type viewerKey struct{}
 
 func sessionToken(r *http.Request) string {
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return token
+	}
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return ""
@@ -89,6 +92,34 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	}
 	a.setSessionCookie(w, r, session)
 	http.Redirect(w, r, receiptNext(r.URL.Query().Get("next")), http.StatusSeeOther)
+}
+
+type webAppLoginInput struct {
+	InitData string `json:"init_data"`
+}
+
+type webAppLoginResponse struct {
+	Session string `json:"session"`
+}
+
+func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
+	if a.auth == nil {
+		a.error(w, domain.ErrUnauthorized)
+		return
+	}
+	var input webAppLoginInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	session, _, err := a.auth.WebAppLogin(r.Context(), input.InitData)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	a.setSessionCookie(w, r, session)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, webAppLoginResponse{Session: session})
 }
 
 func (a *API) setSessionCookie(w http.ResponseWriter, r *http.Request, session string) {

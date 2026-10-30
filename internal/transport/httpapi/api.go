@@ -59,6 +59,7 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("GET /api/meta", a.meta)
 	mux.HandleFunc("GET /api/auth/login", a.login)
 	mux.HandleFunc("POST /api/auth/login/confirm", a.confirmLogin)
+	mux.HandleFunc("POST /api/auth/webapp", a.webAppLogin)
 	mux.HandleFunc("GET /api/auth/telegram", a.telegramBot)
 	mux.HandleFunc("GET /api/auth/me", a.me)
 	mux.HandleFunc("POST /api/auth/logout", a.logout)
@@ -635,7 +636,7 @@ func (a *API) middleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-ID", id)
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		start := time.Now()
-		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/login" && r.URL.Path != "/api/auth/login/confirm" && r.URL.Path != "/api/auth/telegram" {
+		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/login" && r.URL.Path != "/api/auth/login/confirm" && r.URL.Path != "/api/auth/telegram" && r.URL.Path != "/api/auth/webapp" {
 			viewer, extended, err := a.auth.Session(r.Context(), sessionToken(r))
 			if err == nil && extended {
 				a.setSessionCookie(sw, r, sessionToken(r))

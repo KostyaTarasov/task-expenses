@@ -13,6 +13,9 @@ import { localDateString } from './date'
 import type { User, Viewer } from './types'
 import './style.css'
 
+const telegramInitData = new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData')
+if (telegramInitData) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+
 type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'credits' | 'feedback'
 
 const tabs: { id: Tab; title: string }[] = [
@@ -54,7 +57,8 @@ function App() {
   }, [viewer?.admin, refreshFeedbackCount])
 
   useEffect(() => {
-    Promise.all([api.me(), api.users(), api.meta()])
+    ;(telegramInitData ? api.webAppLogin(telegramInitData) : Promise.resolve())
+      .then(() => Promise.all([api.me(), api.users(), api.meta()]))
       .then(([me, userResponse, metaResponse]) => {
         setViewer(me)
         setUsers(userResponse.items)

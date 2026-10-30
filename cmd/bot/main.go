@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -98,6 +99,11 @@ func main() {
 			logger.Warn("не удалось обновить меню команд бота", "scope", commandScope.name, "error", err)
 		} else if !updated {
 			logger.Warn("Telegram не подтвердил обновление меню команд бота", "scope", commandScope.name)
+		}
+	}
+	if strings.HasPrefix(cfg.PanelURL, "https://") {
+		if _, err := b.SetChatMenuButton(ctx, &bot.SetChatMenuButtonParams{MenuButton: models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: "Бюджет", WebApp: models.WebAppInfo{URL: cfg.PanelURL + "/"}}}); err != nil {
+			logger.Warn("не удалось установить кнопку мини-приложения", "error", err)
 		}
 	}
 	logger.Info("Бот запущен")
