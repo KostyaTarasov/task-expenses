@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
-import { formatMoney } from './Entries'
+import { formatMoney, formatPrice } from './Entries'
 import { PortfolioChart } from './PortfolioChart'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
@@ -366,10 +366,6 @@ function DepositModal({ deposit, today, onClose, onSaved, onError }: DepositModa
       </form>
     </div>
   )
-}
-
-function formatPrice(value: number, currency: string) {
-  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumSignificantDigits: 8 }).format(value)
 }
 
 function formatProfit(profit: number, cost: number, currency: string) {

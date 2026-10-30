@@ -219,6 +219,7 @@ export type PortfolioPoint = {
   date: string
   value: number
   invested: number
+  price?: number
 }
 export type PortfolioHistory = {
   currency: AssetCurrency

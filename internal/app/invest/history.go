@@ -275,6 +275,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 		}
 		complete := true
 		var value domain.Money
+		var unit domain.Price
 		for asset, held := range quantity {
 			prices := series[asset]
 			for position[asset] < len(prices) && !utcDay(prices[position[asset]].Day.Time).After(day) {
@@ -296,9 +297,13 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 				break
 			}
 			value += domain.Value(held, price)
+			unit = price
+		}
+		if filter.Ticker == "" || len(quantity) != 1 {
+			unit = 0
 		}
 		if complete {
-			result.Points = append(result.Points, domain.PortfolioPoint{Date: domain.Date{Time: day}, Value: value, Invested: invested})
+			result.Points = append(result.Points, domain.PortfolioPoint{Date: domain.Date{Time: day}, Value: value, Invested: invested, Price: unit})
 		}
 	}
 	if len(result.Points) == 0 {

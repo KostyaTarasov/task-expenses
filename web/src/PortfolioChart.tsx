@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import { chartDay, chartPercent, Plot, RangeSwitch, useRange } from './Chart'
-import { formatMoney } from './Entries'
+import { formatMoney, formatPrice } from './Entries'
 import type { PortfolioHistory, Position } from './types'
 
 type Option = { key: string; title: string; crypto: boolean }
@@ -67,6 +67,7 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
           <div className="chart-head">
             <span className="hint">{chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
             <strong>{formatMoney(selected.value, currency)}</strong>
+            {selected.price !== undefined && <span className="hint">1 {option.key.split(':')[1]} = {formatPrice(selected.price, currency)}</span>}
             <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change)} {chartPercent(change, first.value)} за период</span>
             <span className="hint">
               Вложено {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)} {chartPercent(profit, selected.invested)}</span>

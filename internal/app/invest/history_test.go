@@ -129,7 +129,7 @@ func TestPortfolioHistoryValuesHeldLotsByDailyPrices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(usd.Points) != 4 || usd.Points[3].Date.String() != "2026-10-30" || usd.Points[3].Value != 3500000 || usd.Points[3].Invested != 3000000 || usd.Points[0].Value != 3000000 {
+	if len(usd.Points) != 4 || usd.Points[3].Date.String() != "2026-10-30" || usd.Points[3].Value != 3500000 || usd.Points[3].Invested != 3000000 || usd.Points[0].Value != 3000000 || usd.Points[3].Price != 7000000000000 || rub.Points[3].Price != 0 {
 		t.Fatalf("usd points = %+v", usd.Points)
 	}
 	if _, err := s.PortfolioHistory(ctx, &user, domain.Asset{}, "EUR"); err == nil {

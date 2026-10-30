@@ -372,6 +372,10 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
 
 export const accountLabel = (account: Pick<AccountBalance, 'name' | 'currency'>) => `${account.name} · ${account.currency}`
 
+export function formatPrice(value: number, currency: string) {
+  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumSignificantDigits: 8 }).format(value)
+}
+
 export function formatMoney(value: number, currency = 'RUB') {
   return new Intl.NumberFormat('ru-RU', { style: 'currency', currency }).format(value)
 }

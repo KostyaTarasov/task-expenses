@@ -198,6 +198,7 @@ type PortfolioPoint struct {
 	Date     Date  `json:"date"`
 	Value    Money `json:"value"`
 	Invested Money `json:"invested"`
+	Price    Price `json:"price,omitempty"`
 }
 
 type BudgetHistory struct {
