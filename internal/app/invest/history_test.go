@@ -114,3 +114,29 @@ func TestPortfolioHistoryValuesHeldLotsByDailyPrices(t *testing.T) {
 		t.Fatal("unknown currency accepted")
 	}
 }
+
+func TestSyncPriceHistoryResumesRublesWithoutRefetchingDollars(t *testing.T) {
+	s, repo, _, now := newTestInvestments()
+	*now = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	s.WithRates(&fixedRates{})
+	btc := domain.Asset{Type: domain.CryptoAsset, Ticker: "BTC"}
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: btc.Type, Ticker: btc.Ticker, Quantity: 1, Cost: 1, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)}}}
+	history := &memoryHistory{}
+	for d := 27; d <= 29; d++ {
+		history.prices = append(history.prices, domain.DailyPrice{Asset: btc, Currency: domain.USD, Day: domain.Date{Time: time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC)}, Price: 100000000})
+	}
+	source := &fakeHistorySource{}
+	s.WithPriceHistory(history, source)
+	if err := s.SyncPriceHistory(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rubles := 0
+	for _, price := range history.prices {
+		if price.Currency == domain.RUB {
+			rubles++
+		}
+	}
+	if source.calls != 0 || rubles != 3 {
+		t.Fatalf("source calls = %d, ruble prices = %d", source.calls, rubles)
+	}
+}

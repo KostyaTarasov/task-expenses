@@ -56,11 +56,9 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ranges := map[domain.Asset]domain.DailyPriceRange{}
+	ranges := map[rangeKey]domain.DailyPriceRange{}
 	for _, r := range saved {
-		if r.Currency == nativeCurrency(r.Asset) {
-			ranges[r.Asset] = r
-		}
+		ranges[rangeKey{r.Asset, r.Currency}] = r
 	}
 	assets := make([]domain.Asset, 0, len(first))
 	for asset := range first {
@@ -72,33 +70,74 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 	yesterday := utcDay(s.today()).AddDate(0, 0, -1)
 	var errs []error
 	for _, asset := range assets {
-		windows := [][2]time.Time{{first[asset], yesterday}}
-		if r, ok := ranges[asset]; ok {
-			windows = [][2]time.Time{{utcDay(r.Last.Time).AddDate(0, 0, 1), yesterday}}
-			if first[asset].Before(utcDay(r.First.Time)) {
-				windows = append(windows, [2]time.Time{first[asset], utcDay(r.First.Time).AddDate(0, 0, -1)})
-			}
+		native := nativeCurrency(asset)
+		load := func(from, to time.Time) ([]domain.DailyPrice, error) {
+			return s.historySource.History(ctx, asset, from, to)
 		}
-		for _, window := range windows {
-			if window[0].After(window[1]) {
-				continue
-			}
-			prices, err := s.historySource.History(ctx, asset, window[0], window[1])
+		if err := s.syncWindows(ctx, asset, native, first[asset], yesterday, ranges, 0, load); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", asset.Ticker, err))
+		}
+		if native != domain.USD {
+			continue
+		}
+		convert := func(from, to time.Time) ([]domain.DailyPrice, error) {
+			usd, err := s.history.ListDailyPrices(ctx, []domain.Asset{asset}, domain.USD, from)
 			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", asset.Ticker, err))
+				return nil, err
 			}
-			if len(prices) == 0 {
-				continue
+			var window []domain.DailyPrice
+			for _, price := range usd {
+				if !utcDay(price.Day.Time).After(to) {
+					window = append(window, price)
+				}
 			}
-			if nativeCurrency(asset) == domain.USD {
-				prices = append(prices, s.rublePrices(ctx, prices)...)
+			return s.rublePrices(ctx, window), ctx.Err()
+		}
+		if err := s.syncWindows(ctx, asset, domain.RUB, first[asset], yesterday, ranges, rubleChunkDays, convert); err != nil {
+			errs = append(errs, fmt.Errorf("%s в рублях: %w", asset.Ticker, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+type rangeKey struct {
+	asset    domain.Asset
+	currency domain.Currency
+}
+
+const rubleChunkDays = 30
+
+func (s *Service) syncWindows(ctx context.Context, asset domain.Asset, currency domain.Currency, start, end time.Time, ranges map[rangeKey]domain.DailyPriceRange, chunk int, load func(from, to time.Time) ([]domain.DailyPrice, error)) error {
+	windows := [][2]time.Time{{start, end}}
+	if r, ok := ranges[rangeKey{asset, currency}]; ok {
+		windows = [][2]time.Time{{utcDay(r.Last.Time).AddDate(0, 0, 1), end}}
+		if start.Before(utcDay(r.First.Time)) {
+			windows = append(windows, [2]time.Time{start, utcDay(r.First.Time).AddDate(0, 0, -1)})
+		}
+	}
+	var errs []error
+	for _, window := range windows {
+		for from := window[0]; !from.After(window[1]); {
+			to := window[1]
+			if chunk > 0 && from.AddDate(0, 0, chunk-1).Before(to) {
+				to = from.AddDate(0, 0, chunk-1)
 			}
-			if err := s.history.UpsertDailyPrices(ctx, prices); err != nil {
-				return err
+			prices, err := load(from, to)
+			if err != nil {
+				errs = append(errs, err)
 			}
-			if s.logger != nil {
-				s.logger.Info("сохранена история цен", "asset", asset.Ticker, "from", window[0].Format(domain.DateLayout), "to", window[1].Format(domain.DateLayout), "prices", len(prices))
+			if len(prices) > 0 {
+				if saveErr := s.history.UpsertDailyPrices(ctx, prices); saveErr != nil {
+					return saveErr
+				}
+				if s.logger != nil {
+					s.logger.Info("сохранена история цен", "asset", asset.Ticker, "currency", currency, "from", from.Format(domain.DateLayout), "to", to.Format(domain.DateLayout), "prices", len(prices))
+				}
 			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			from = to.AddDate(0, 0, 1)
 		}
 	}
 	return errors.Join(errs...)
