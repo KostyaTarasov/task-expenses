@@ -17,6 +17,11 @@ const telegramInitData = new URLSearchParams(window.location.hash.slice(1)).get(
 if (telegramInitData) {
   const receipt = new URLSearchParams(window.location.search).get('receipt')
   window.history.replaceState(null, '', window.location.pathname + (receipt ? `#receipt=${encodeURIComponent(receipt)}` : ''))
+  const proxy = (window as { TelegramWebviewProxy?: { postEvent: (event: string, data: string) => void } }).TelegramWebviewProxy
+  for (const event of ['web_app_ready', 'web_app_expand']) {
+    if (proxy) proxy.postEvent(event, '')
+    else if (window.parent !== window) window.parent.postMessage(JSON.stringify({ eventType: event, eventData: '' }), 'https://web.telegram.org')
+  }
 }
 
 type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'credits' | 'feedback'
