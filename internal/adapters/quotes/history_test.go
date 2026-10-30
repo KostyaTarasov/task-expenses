@@ -64,3 +64,23 @@ func TestHistoryUsesBinanceAndFallsBackToCoinGeckoAndReadsMOEXPages(t *testing.T
 		t.Fatalf("moex = %d %+v, %v", len(sber), sber[len(sber)-1], err)
 	}
 }
+
+func TestRateHistoryReadsCBRDynamicInOneRequest(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Query().Get("VAL_NM_RQ") != "R01235" || r.URL.Query().Get("date_req1") != "12/12/2024" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml; charset=windows-1251")
+		fmt.Fprint(w, `<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01235" DateRange1="12.12.2024" DateRange2="14.12.2024" name="Foreign Currency Market Dynamic"><Record Date="12.12.2024" Id="R01235"><Nominal>1</Nominal><Value>103,3837</Value></Record><Record Date="14.12.2024" Id="R01235"><Nominal>1</Nominal><Value>104,5</Value></Record></ValCurs>`)
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, 5*time.Second).WithCBRDynamic(server.URL)
+	from := time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)
+	rates, err := client.RateHistory(context.Background(), domain.Asset{Type: "fx", Ticker: "USD"}, from, from.AddDate(0, 0, 2))
+	if err != nil || requests != 1 || len(rates) != 2 || rates[0].Price != 10338370000 || rates[1].Day.String() != "2024-12-14" || rates[0].Currency != domain.RUB {
+		t.Fatalf("rates = %+v, requests = %d, err = %v", rates, requests, err)
+	}
+}

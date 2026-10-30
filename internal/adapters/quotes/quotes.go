@@ -28,17 +28,21 @@ const (
 )
 
 type Client struct {
-	coinGeckoURL string
-	moexURL      string
-	cbrURL       string
-	binanceURL   string
-	client       *http.Client
-	logger       *slog.Logger
+	coinGeckoURL  string
+	moexURL       string
+	cbrURL        string
+	binanceURL    string
+	cbrDynamicURL string
+	client        *http.Client
+	logger        *slog.Logger
 
 	// coins — id монет CoinGecko, найденные поиском для тикеров, которых нет в ответе по тикеру; пустой id —
 	// поиск ничего не нашёл. Найденное помнится coinSearchTTL, чтобы не искать при каждом открытии портфеля.
 	coinsMu sync.Mutex
 	coins   map[string]foundCoin
+
+	historyMu     sync.Mutex
+	lastCoinGecko time.Time
 }
 
 type foundCoin struct {
@@ -55,13 +59,14 @@ const (
 
 func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 	return &Client{
-		coinGeckoURL: strings.TrimRight(coinGeckoURL, "/"),
-		moexURL:      strings.TrimRight(moexURL, "/"),
-		cbrURL:       DefaultCBRURL,
-		binanceURL:   DefaultBinanceURL,
-		client:       &http.Client{Timeout: timeout},
-		coins:        map[string]foundCoin{},
-		logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		coinGeckoURL:  strings.TrimRight(coinGeckoURL, "/"),
+		moexURL:       strings.TrimRight(moexURL, "/"),
+		cbrURL:        DefaultCBRURL,
+		binanceURL:    DefaultBinanceURL,
+		cbrDynamicURL: DefaultCBRDynamicURL,
+		client:        &http.Client{Timeout: timeout},
+		coins:         map[string]foundCoin{},
+		logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }
 

@@ -3,10 +3,14 @@ package quotes
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -15,6 +19,7 @@ import (
 const (
 	DefaultBinanceURL = "https://data-api.binance.vision/api/v3"
 	maxCoinGeckoDays  = 365
+	coinGeckoPause    = 15 * time.Second
 	binanceLimit      = 1000
 	moexPage          = 100
 )
@@ -92,6 +97,17 @@ func (c *Client) binanceHistory(ctx context.Context, asset domain.Asset, from, t
 }
 
 func (c *Client) coinGeckoHistory(ctx context.Context, asset domain.Asset, from, to time.Time) ([]domain.DailyPrice, error) {
+	c.historyMu.Lock()
+	wait := coinGeckoPause - time.Since(c.lastCoinGecko)
+	c.lastCoinGecko = time.Now().Add(max(wait, 0))
+	c.historyMu.Unlock()
+	if wait > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+	}
 	ids := c.coinIDs(asset.Ticker)
 	if len(ids) == 0 {
 		id, err := c.searchCoin(ctx, asset.Ticker)
@@ -185,4 +201,86 @@ func (c *Client) moexHistory(ctx context.Context, asset domain.Asset, from, to t
 
 func dailyPrice(asset domain.Asset, currency domain.Currency, day time.Time, value int64) domain.DailyPrice {
 	return domain.DailyPrice{Asset: asset, Currency: currency, Day: domain.Date{Time: time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)}, Price: domain.Price(value)}
+}
+
+const (
+	DefaultCBRDynamicURL = "https://www.cbr.ru/scripts/XML_dynamic.asp"
+	cbrUSDCode           = "R01235"
+	rateFallbackDays     = 30
+)
+
+func (c *Client) WithCBRDynamic(dynamicURL string) *Client {
+	c.cbrDynamicURL = dynamicURL
+	return c
+}
+
+func (c *Client) RateHistory(ctx context.Context, asset domain.Asset, from, to time.Time) ([]domain.DailyPrice, error) {
+	if to.Before(from) {
+		return nil, nil
+	}
+	rates, err := c.cbrDynamic(ctx, asset, from, to)
+	if err == nil {
+		return rates, nil
+	}
+	c.logger.Warn("ЦБ не отдал курсы за период, беру по одному дню", "error", err)
+	for day := from; !day.After(to) && !day.After(from.AddDate(0, 0, rateFallbackDays-1)); day = day.AddDate(0, 0, 1) {
+		rate, dayErr := c.Rate(ctx, asset.Ticker, day)
+		if dayErr != nil {
+			return rates, dayErr
+		}
+		rates = append(rates, dailyPrice(asset, domain.RUB, day, int64(rate)))
+	}
+	if to.After(from.AddDate(0, 0, rateFallbackDays-1)) {
+		return rates, fmt.Errorf("ЦБ: курсы загружаются по %d дней за раз", rateFallbackDays)
+	}
+	return rates, nil
+}
+
+func (c *Client) cbrDynamic(ctx context.Context, asset domain.Asset, from, to time.Time) ([]domain.DailyPrice, error) {
+	if c.cbrDynamicURL == "" || asset.Ticker != string(domain.USD) {
+		return nil, errNoHistory
+	}
+	query := url.Values{"date_req1": {from.Format("02/01/2006")}, "date_req2": {to.Format("02/01/2006")}, "VAL_NM_RQ": {cbrUSDCode}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cbrDynamicURL+"?"+query.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := c.client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
+		return nil, fmt.Errorf("HTTP %d", response.StatusCode)
+	}
+	var body struct {
+		Records []struct {
+			Date    string `xml:"Date,attr"`
+			Nominal string `xml:"Nominal"`
+			Value   string `xml:"Value"`
+		} `xml:"Record"`
+	}
+	decoder := xml.NewDecoder(io.LimitReader(response.Body, 1<<20))
+	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
+	if err := decoder.Decode(&body); err != nil {
+		return nil, err
+	}
+	rates := make([]domain.DailyPrice, 0, len(body.Records))
+	for _, record := range body.Records {
+		day, err := time.Parse("02.01.2006", record.Date)
+		if err != nil {
+			return nil, err
+		}
+		value, err := domain.ParseDecimal(record.Value)
+		if err != nil {
+			return nil, err
+		}
+		nominal, err := strconv.ParseInt(strings.TrimSpace(record.Nominal), 10, 64)
+		if err != nil || nominal <= 0 {
+			return nil, fmt.Errorf("некорректный номинал %q", record.Nominal)
+		}
+		rates = append(rates, dailyPrice(asset, domain.RUB, day, value/nominal))
+	}
+	return rates, nil
 }

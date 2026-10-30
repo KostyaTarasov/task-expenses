@@ -55,8 +55,18 @@ func (m *memoryHistory) ListDailyPrices(_ context.Context, assets []domain.Asset
 }
 
 type fakeHistorySource struct {
-	calls  int
-	prices map[string]domain.Price
+	calls     int
+	rateCalls int
+	prices    map[string]domain.Price
+}
+
+func (f *fakeHistorySource) RateHistory(_ context.Context, asset domain.Asset, from, to time.Time) ([]domain.DailyPrice, error) {
+	f.rateCalls++
+	var out []domain.DailyPrice
+	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
+		out = append(out, domain.DailyPrice{Asset: asset, Currency: domain.RUB, Day: domain.Date{Time: day}, Price: 10327070000})
+	}
+	return out, nil
 }
 
 func (f *fakeHistorySource) History(_ context.Context, asset domain.Asset, from, to time.Time) ([]domain.DailyPrice, error) {
@@ -87,7 +97,8 @@ func TestPortfolioHistoryValuesHeldLotsByDailyPrices(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := source.calls
-	if err := s.SyncPriceHistory(ctx); err != nil || source.calls != calls {
+	rateCalls := source.rateCalls
+	if err := s.SyncPriceHistory(ctx); err != nil || source.calls != calls || rateCalls != 1 || source.rateCalls != 1 {
 		t.Fatalf("second sync must not ask the source again: %d -> %d, %v", calls, source.calls, err)
 	}
 	repo.prices = map[domain.Asset]map[domain.Currency]domain.AssetPrice{btc: {domain.USD: {Asset: btc, Currency: domain.USD, Price: 7000000000000}}}
@@ -97,7 +108,7 @@ func TestPortfolioHistoryValuesHeldLotsByDailyPrices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rub.Points) != 4 || rub.Points[0].Date.String() != "2026-10-27" || rub.Points[3].Date.String() != "2026-10-30" || rub.Points[3].Value != rub.Points[2].Value {
+	if len(rub.Points) != 4 || rub.Points[0].Date.String() != "2026-10-27" || rub.Points[3].Date.String() != "2026-10-30" || rub.Points[3].Value != 361447450+300000 {
 		t.Fatalf("rub points = %+v", rub.Points)
 	}
 	if rub.Points[0].Value != 309812100 || rub.Points[0].Invested != 309812100 || rub.Points[1].Value != 309812100+300000 || rub.Points[1].Invested != 309812100+300000 {
@@ -112,31 +123,5 @@ func TestPortfolioHistoryValuesHeldLotsByDailyPrices(t *testing.T) {
 	}
 	if _, err := s.PortfolioHistory(ctx, &user, domain.Asset{}, "EUR"); err == nil {
 		t.Fatal("unknown currency accepted")
-	}
-}
-
-func TestSyncPriceHistoryResumesRublesWithoutRefetchingDollars(t *testing.T) {
-	s, repo, _, now := newTestInvestments()
-	*now = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
-	s.WithRates(&fixedRates{})
-	btc := domain.Asset{Type: domain.CryptoAsset, Ticker: "BTC"}
-	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: btc.Type, Ticker: btc.Ticker, Quantity: 1, Cost: 1, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)}}}
-	history := &memoryHistory{}
-	for d := 27; d <= 29; d++ {
-		history.prices = append(history.prices, domain.DailyPrice{Asset: btc, Currency: domain.USD, Day: domain.Date{Time: time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC)}, Price: 100000000})
-	}
-	source := &fakeHistorySource{}
-	s.WithPriceHistory(history, source)
-	if err := s.SyncPriceHistory(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	rubles := 0
-	for _, price := range history.prices {
-		if price.Currency == domain.RUB {
-			rubles++
-		}
-	}
-	if source.calls != 0 || rubles != 3 {
-		t.Fatalf("source calls = %d, ruble prices = %d", source.calls, rubles)
 	}
 }

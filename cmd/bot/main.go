@@ -134,16 +134,18 @@ func remindCredits(ctx context.Context, credits *credit.Service, logger *slog.Lo
 }
 
 func syncPriceHistory(ctx context.Context, investments *invest.Service, logger *slog.Logger) {
-	ticker := time.NewTicker(3 * time.Hour)
-	defer ticker.Stop()
 	for {
+		wait := 3 * time.Hour
 		if err := investments.SyncPriceHistory(ctx); err != nil {
-			logger.Warn("история цен загружена не полностью, повторю позже", "error", err)
+			wait = 20 * time.Minute
+			logger.Warn("история цен загружена не полностью, повторю позже", "error", err, "retry_in", wait.String())
 		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
 }
