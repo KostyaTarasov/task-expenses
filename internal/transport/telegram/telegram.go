@@ -124,6 +124,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleReceiptCollaborationCallback(ctx, b, q) {
 			return
 		}
+		if h.handleNewReceiptCallback(ctx, b, q) {
+			return
+		}
 		h.handleCallback(ctx, b, q)
 		h.logger.Info("нажатие кнопки обработано", "user_id", q.From.ID, "data", q.Data, "ms", time.Since(started).Milliseconds())
 		return

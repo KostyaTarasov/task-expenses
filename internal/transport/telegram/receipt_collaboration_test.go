@@ -126,6 +126,18 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 	}
 }
 
+func TestReceiptsButtonExplainsNewReceiptAndStartsManualEditor(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, buttonReceipts, false)
+	f.fake.find(t, "sendMessage", "42", "пришлите фото чека")
+	f.fake.find(t, "sendMessage", "42", receiptNewCallback)
+	sharedCallback(f, 42, receiptNewCallback)
+	f.fake.find(t, "sendMessage", "42", "Распределю сам")
+	if f.chat.calls != 0 || f.vision.calls != 0 {
+		t.Fatal("manual receipt invoked models")
+	}
+}
+
 func TestSharedReceiptCallbackLengthsFitTelegram(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	for _, action := range []string{"mode:amounts:" + strconv.FormatInt(math.MaxInt64, 36), "add:" + strconv.FormatInt(math.MaxInt64, 10), "resend:9", "contacts", "send"} {
