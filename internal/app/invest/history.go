@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -70,14 +71,15 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 	yesterday := utcDay(s.today()).AddDate(0, 0, -1)
 	var errs []error
 	for _, asset := range assets {
-		native := nativeCurrency(asset)
 		load := func(from, to time.Time) ([]domain.DailyPrice, error) {
 			return s.historySource.History(ctx, asset, from, to)
 		}
-		if err := s.syncWindows(ctx, asset, native, first[asset], yesterday, ranges, 0, load); err != nil {
+		if err := s.syncWindows(ctx, asset, nativeCurrency(asset), first[asset], yesterday, ranges, 0, load); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", asset.Ticker, err))
 		}
-		if native != domain.USD {
+	}
+	for _, asset := range assets {
+		if nativeCurrency(asset) != domain.USD {
 			continue
 		}
 		convert := func(from, to time.Time) ([]domain.DailyPrice, error) {
@@ -91,7 +93,7 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 					window = append(window, price)
 				}
 			}
-			return s.rublePrices(ctx, window), ctx.Err()
+			return s.rublePrices(ctx, window)
 		}
 		if err := s.syncWindows(ctx, asset, domain.RUB, first[asset], yesterday, ranges, rubleChunkDays, convert); err != nil {
 			errs = append(errs, fmt.Errorf("%s в рублях: %w", asset.Ticker, err))
@@ -137,25 +139,52 @@ func (s *Service) syncWindows(ctx context.Context, asset domain.Asset, currency 
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if err != nil && chunk > 0 {
+				return errors.Join(errs...)
+			}
 			from = to.AddDate(0, 0, 1)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func (s *Service) rublePrices(ctx context.Context, prices []domain.DailyPrice) []domain.DailyPrice {
+const rateWorkers = 5
+
+func (s *Service) rublePrices(ctx context.Context, prices []domain.DailyPrice) ([]domain.DailyPrice, error) {
 	if s.rates == nil {
-		return nil
+		return nil, nil
 	}
+	converted := make([]*domain.DailyPrice, len(prices))
+	failures := make([]error, len(prices))
+	slots := make(chan struct{}, rateWorkers)
+	var wg sync.WaitGroup
+	for i, price := range prices {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			rate, err := s.rates.Rate(ctx, string(domain.USD), price.Day.Time)
+			if err != nil {
+				failures[i] = err
+				return
+			}
+			converted[i] = &domain.DailyPrice{Asset: price.Asset, Currency: domain.RUB, Day: price.Day, Price: domain.ConvertPrice(price.Price, rate)}
+		}()
+	}
+	wg.Wait()
 	rubles := make([]domain.DailyPrice, 0, len(prices))
-	for _, price := range prices {
-		rate, err := s.rates.Rate(ctx, string(domain.USD), price.Day.Time)
-		if err != nil {
-			continue
+	var failed []error
+	for i, price := range converted {
+		if price != nil {
+			rubles = append(rubles, *price)
+		} else if failures[i] != nil {
+			failed = append(failed, failures[i])
 		}
-		rubles = append(rubles, domain.DailyPrice{Asset: price.Asset, Currency: domain.RUB, Day: price.Day, Price: domain.ConvertPrice(price.Price, rate)})
 	}
-	return rubles
+	if len(failed) > 0 {
+		return rubles, fmt.Errorf("нет курса ЦБ для %d из %d дней: %w", len(failed), len(prices), failed[0])
+	}
+	return rubles, ctx.Err()
 }
 
 func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter domain.Asset, currency domain.Currency) (domain.PortfolioHistory, error) {
