@@ -6,6 +6,8 @@ import type { PortfolioHistory, PortfolioPoint, Position } from './types'
 
 type Option = { key: string; title: string; crypto: boolean }
 
+const totals: Record<string, string> = { '': 'Всего в портфеле', 'crypto:': 'Всего в крипте', 'stock:': 'Всего в акциях' }
+
 export function PortfolioChart({ userID, positions }: { userID: string; positions: Position[] }) {
   const options = useMemo(() => {
     const list: Option[] = [{ key: '', title: 'Весь портфель', crypto: positions.every(p => p.asset_type === 'crypto') }]
@@ -69,8 +71,7 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
         <>
           <div className="chart-head">
             <span className="hint">
-              {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
-              {total ? '' : ` · цена 1 ${ticker}`}
+              {totals[option.key] ?? `Цена за 1 ${ticker}`} на {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
             </span>
             <strong>{show(metric(selected))}</strong>
             <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change, show)} {chartPercent(change, metric(first))} за период</span>
