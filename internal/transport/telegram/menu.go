@@ -196,6 +196,7 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 			h.send(ctx, b, chatID, textSectionUnavailable)
 			return
 		}
+		go h.investments.CapitalForUser(ctx, userID, h.service)
 		h.sendKeyboardMessage(ctx, b, chatID, textWealthMenu, models.ParseModeHTML, wealthKeyboard())
 		return
 	}

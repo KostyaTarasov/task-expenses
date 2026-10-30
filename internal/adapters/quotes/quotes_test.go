@@ -112,6 +112,27 @@ func TestFetchAsksProvidersAtTheSameTime(t *testing.T) {
 	}
 }
 
+func TestFetchAsksSymbolsAndKnownIDsAtTheSameTime(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		if r.URL.Query().Get("ids") != "" {
+			_, _ = w.Write([]byte(`{"the-open-network":{"usd":1.5,"rub":125}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":7400000}}`))
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, 5*time.Second)
+	started := time.Now()
+	prices, err := client.Fetch(context.Background(), []domain.Asset{{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "GRAM"}})
+	if elapsed := time.Since(started); elapsed > 550*time.Millisecond {
+		t.Fatalf("symbols and ids were asked one after another: %v", elapsed)
+	}
+	if err != nil || len(prices) != 4 {
+		t.Fatalf("prices = %+v, err = %v", prices, err)
+	}
+}
+
 func TestFetchAsksRenamedCoinsByID(t *testing.T) {
 	for _, c := range []struct {
 		name, ids, search string

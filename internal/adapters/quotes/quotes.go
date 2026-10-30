@@ -147,17 +147,22 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 		bySymbol[key] = ticker
 		symbols = append(symbols, key)
 	}
+	var found []domain.AssetPrice
+	var foundErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		start := time.Now()
+		found, foundErr = c.fetchByIDs(ctx, lookups)
+		knownDuration = time.Since(start)
+	}()
 	stageStarted := time.Now()
 	prices, err := c.fetchCoinGecko(ctx, "symbols", symbols, bySymbol)
 	symbolsDuration = time.Since(stageStarted)
-	if err != nil {
-		return prices, err
-	}
-	stageStarted = time.Now()
-	found, err := c.fetchByIDs(ctx, lookups)
-	knownDuration = time.Since(stageStarted)
+	wg.Wait()
 	prices = append(prices, found...)
-	if err != nil {
+	if err := errors.Join(err, foundErr); err != nil {
 		return prices, err
 	}
 	// Всё, что не нашлось ни по тикеру, ни по известным id, ищем поиском.
