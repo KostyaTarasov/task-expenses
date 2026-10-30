@@ -28,6 +28,7 @@ import type {
   NetWorth,
   Opening,
   Portfolio,
+  PortfolioHistory,
   Summary,
   Reconciliation,
   TransferList,
@@ -172,6 +173,13 @@ export const api = {
     body: JSON.stringify(data),
   }),
   netWorth: (userID: string) => request<NetWorth>(`/net-worth${userID ? `?user_id=${userID}` : ''}`),
+  portfolioHistory: (userID: string, type: string, ticker: string, currency: string) => {
+    const params = new URLSearchParams({ currency })
+    if (userID) params.set('user_id', userID)
+    if (type) params.set('type', type)
+    if (ticker) params.set('ticker', ticker)
+    return request<PortfolioHistory>(`/portfolio/history?${params}`)
+  },
   portfolio: (userID: string) => request<Portfolio>(`/portfolio${userID ? `?user_id=${userID}` : ''}`),
   removeHolding: (id: number) => request<void>(`/holdings/${id}`, { method: 'DELETE' }),
   deposits: (userID: string) => request<{ items: Deposit[] }>(`/deposits${userID ? `?user_id=${userID}` : ''}`),

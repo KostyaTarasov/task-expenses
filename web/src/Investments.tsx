@@ -4,6 +4,7 @@ import { api } from './api'
 import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
 import { formatMoney } from './Entries'
+import { PortfolioChart } from './PortfolioChart'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
 type Props = { users: User[]; today: string }
@@ -102,6 +103,7 @@ export function Investments({ users, today }: Props) {
       {loading && !portfolio ? <p>Загрузка…</p> : (
         <>
           <h2>Крипта и акции</h2>
+          {!!portfolio?.positions.length && <PortfolioChart userID={userID} positions={portfolio.positions} />}
           {!portfolio?.positions.length ? (
             <p className="empty">Активов пока нет. Напишите боту, например: «купил эфира на 580 долларов».</p>
           ) : (
