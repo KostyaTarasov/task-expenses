@@ -667,7 +667,7 @@ func TestBudgetButtonsToggleEntries(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err == nil {
 			method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-			calls[method] = r.FormValue("text") + "|" + r.FormValue("reply_markup")
+			calls[method] = r.FormValue("text") + strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(r.FormValue("rich_message")) + "|" + r.FormValue("reply_markup")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
@@ -685,7 +685,7 @@ func TestBudgetButtonsToggleEntries(t *testing.T) {
 	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
 		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
 	}})
-	if sent := calls["sendMessage"]; strings.Contains(sent, "<pre>") || !strings.Contains(sent, cbBudgetShow) {
+	if sent := calls["sendRichMessage"]; strings.Contains(sent, "<pre>") || !strings.Contains(sent, cbBudgetShow) || !strings.Contains(sent, "<table") {
 		t.Fatalf("budget message = %q; want entries hidden behind a button", sent)
 	}
 	handler.Handle(context.Background(), client, &models.Update{CallbackQuery: &models.CallbackQuery{
