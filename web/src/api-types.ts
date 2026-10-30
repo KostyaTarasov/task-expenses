@@ -225,6 +225,15 @@ export type PortfolioHistory = {
   points: PortfolioPoint[]
   warning?: string
 }
+export type BudgetPoint = {
+  date: string
+  income: number
+  expense: number
+  saved: number
+}
+export type BudgetHistory = {
+  points: BudgetPoint[]
+}
 export type DepositEvent = {
   id: number
   deposit_id: number

@@ -200,6 +200,17 @@ type PortfolioPoint struct {
 	Invested Money `json:"invested"`
 }
 
+type BudgetHistory struct {
+	Points []BudgetPoint `json:"points"`
+}
+
+type BudgetPoint struct {
+	Date    Date  `json:"date"`
+	Income  Money `json:"income"`
+	Expense Money `json:"expense"`
+	Saved   Money `json:"saved"`
+}
+
 func ConvertPrice(price, rate Price) Price {
 	return Price(ConvertAt(Money(price), rate))
 }

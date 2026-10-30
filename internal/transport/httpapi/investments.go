@@ -69,6 +69,20 @@ func (a *API) portfolio(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (a *API) budgetHistory(w http.ResponseWriter, r *http.Request) {
+	input, err := a.parseListParameters(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	result, err := a.service.DailyHistory(r.Context(), input.UserID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (a *API) portfolioHistory(w http.ResponseWriter, r *http.Request) {
 	input, err := a.parseListParameters(r)
 	if err != nil {

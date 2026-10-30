@@ -72,6 +72,7 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("GET /api/income-categories", a.incomeCategories)
 	mux.HandleFunc("GET /api/users", a.users)
 	mux.HandleFunc("GET /api/summary", a.summary)
+	mux.HandleFunc("GET /api/budget/history", a.budgetHistory)
 	mux.HandleFunc("GET /api/expenses", a.list)
 	mux.HandleFunc("POST /api/expenses", a.create)
 	mux.HandleFunc("GET /api/expenses/{id}", a.get)

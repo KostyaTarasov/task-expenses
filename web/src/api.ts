@@ -4,6 +4,7 @@ import type {
   AccountList,
   AccountPayload,
   Budget,
+  BudgetHistory,
   Category,
   CreditResponse,
   DebtList,
@@ -173,6 +174,7 @@ export const api = {
     body: JSON.stringify(data),
   }),
   netWorth: (userID: string) => request<NetWorth>(`/net-worth${userID ? `?user_id=${userID}` : ''}`),
+  budgetHistory: (userID: string) => request<BudgetHistory>(`/budget/history${userID ? `?user_id=${userID}` : ''}`),
   portfolioHistory: (userID: string, type: string, ticker: string, currency: string) => {
     const params = new URLSearchParams({ currency })
     if (userID) params.set('user_id', userID)

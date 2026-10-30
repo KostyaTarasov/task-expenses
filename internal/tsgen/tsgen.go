@@ -75,6 +75,8 @@ var objects = []object{
 	{"Portfolio", typeOf[domain.Portfolio]()},
 	{"PortfolioPoint", typeOf[domain.PortfolioPoint]()},
 	{"PortfolioHistory", typeOf[domain.PortfolioHistory]()},
+	{"BudgetPoint", typeOf[domain.BudgetPoint]()},
+	{"BudgetHistory", typeOf[domain.BudgetHistory]()},
 	{"DepositEvent", typeOf[domain.DepositEvent]()},
 	{"Deposit", typeOf[httpapi.DepositResponse]()},
 	{"DepositReconciliation", typeOf[domain.DepositReconciliation]()},
