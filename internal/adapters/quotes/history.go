@@ -206,7 +206,7 @@ func dailyPrice(asset domain.Asset, currency domain.Currency, day time.Time, val
 const (
 	DefaultCBRDynamicURL = "https://www.cbr.ru/scripts/XML_dynamic.asp"
 	cbrUSDCode           = "R01235"
-	rateFallbackDays     = 30
+	rateFallbackDays     = 120
 )
 
 func (c *Client) WithCBRDynamic(dynamicURL string) *Client {
