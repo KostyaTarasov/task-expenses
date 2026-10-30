@@ -378,12 +378,16 @@ func TestWebAppLoginAcceptsOnlySignedFreshInitData(t *testing.T) {
 		"valid":     {valid, http.StatusOK},
 		"tampered":  {strings.Replace(valid, "%3A2%2C", "%3A1%2C", 1), http.StatusUnauthorized},
 		"other bot": {signedInitData("456:other", url.Values{"auth_date": {fresh}, "user": {`{"id":2}`}}), http.StatusUnauthorized},
-		"expired":   {signedInitData("123:secret", url.Values{"auth_date": {strconv.FormatInt(time.Now().Add(-25*time.Hour).Unix(), 10)}, "user": {`{"id":2}`}}), http.StatusUnauthorized},
+		"expired":   {signedInitData("123:secret", url.Values{"auth_date": {strconv.FormatInt(time.Now().Add(-2*time.Hour).Unix(), 10)}, "user": {`{"id":2}`}}), http.StatusUnauthorized},
 		"no user":   {signedInitData("123:secret", url.Values{"auth_date": {fresh}}), http.StatusUnauthorized},
+		"future":    {signedInitData("123:secret", url.Values{"auth_date": {strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)}, "user": {`{"id":2}`}}), http.StatusUnauthorized},
+		"duplicate": {valid + "&user=%7B%22id%22%3A1%7D", http.StatusUnauthorized},
 	} {
 		body, _ := json.Marshal(map[string]string{"init_data": test.initData})
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body))))
+		login := httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body)))
+		login.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(w, login)
 		if w.Code != test.status {
 			t.Fatalf("%s: status %d; want %d: %s", name, w.Code, test.status, w.Body.String())
 		}
@@ -401,6 +405,17 @@ func TestWebAppLoginAcceptsOnlySignedFreshInitData(t *testing.T) {
 		var viewer domain.Viewer
 		if err := json.NewDecoder(w.Body).Decode(&viewer); err != nil || viewer.UserID != 2 || viewer.Admin {
 			t.Fatalf("viewer %+v err %v", viewer, err)
+		}
+	}
+	for name, header := range map[string][2]string{"plain text": {"text/plain", ""}, "cross-site": {"application/json", "cross-site"}} {
+		body, _ := json.Marshal(map[string]string{"init_data": valid})
+		login := httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body)))
+		login.Header.Set("Content-Type", header[0])
+		login.Header.Set("Sec-Fetch-Site", header[1])
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, login)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("%s: status %d; want 403", name, w.Code)
 		}
 	}
 }

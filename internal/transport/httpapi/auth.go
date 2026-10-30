@@ -107,6 +107,10 @@ func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
 		a.error(w, domain.ErrUnauthorized)
 		return
 	}
+	if r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		a.error(w, domain.ErrForbidden)
+		return
+	}
 	var input webAppLoginInput
 	if err := decode(w, r, &input); err != nil {
 		a.error(w, err)

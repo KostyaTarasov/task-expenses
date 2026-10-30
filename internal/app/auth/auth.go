@@ -20,7 +20,8 @@ import (
 
 const (
 	loginTokenTTL         = 5 * time.Minute
-	webAppDataTTL         = 24 * time.Hour
+	webAppDataTTL         = time.Hour
+	webAppClockSkew       = time.Minute
 	sessionTTL            = 30 * 24 * time.Hour
 	sessionExtendInterval = 24 * time.Hour
 )
@@ -69,8 +70,11 @@ func (a *Service) webAppUser(initData string) (int64, error) {
 	hash := values.Get("hash")
 	values.Del("hash")
 	lines := make([]string, 0, len(values))
-	for key := range values {
-		lines = append(lines, key+"="+values.Get(key))
+	for key, list := range values {
+		if len(list) != 1 {
+			return 0, domain.ErrUnauthorized
+		}
+		lines = append(lines, key+"="+list[0])
 	}
 	sort.Strings(lines)
 	secret := hmac.New(sha256.New, []byte("WebAppData"))
@@ -82,7 +86,8 @@ func (a *Service) webAppUser(initData string) (int64, error) {
 		return 0, domain.ErrUnauthorized
 	}
 	authDate, err := strconv.ParseInt(values.Get("auth_date"), 10, 64)
-	if err != nil || a.now().Sub(time.Unix(authDate, 0)) > webAppDataTTL {
+	age := a.now().Sub(time.Unix(authDate, 0))
+	if err != nil || age > webAppDataTTL || age < -webAppClockSkew {
 		return 0, domain.ErrUnauthorized
 	}
 	var user struct {
