@@ -213,6 +213,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	current := map[domain.Asset]domain.Price{}
 	position := map[domain.Asset]int{}
 	var rate domain.Price
+	var rateDay time.Time
 	ratePosition := 0
 	var invested domain.Money
 	next := 0
@@ -223,8 +224,12 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 			next++
 		}
 		for ratePosition < len(rates) && !utcDay(rates[ratePosition].Day.Time).After(day) {
-			rate = rates[ratePosition].Price
+			rate, rateDay = rates[ratePosition].Price, utcDay(rates[ratePosition].Day.Time)
 			ratePosition++
+		}
+		dayRate := rate
+		if rateDay.AddDate(0, 0, rateLead).Before(day) {
+			dayRate = 0
 		}
 		complete := true
 		var value domain.Money
@@ -240,7 +245,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 					native, known = live, true
 				}
 			}
-			price, ok := convertPrice(native, known, nativeCurrency(asset), currency, rate)
+			price, ok := convertPrice(native, known, nativeCurrency(asset), currency, dayRate)
 			if live, found := livePrice[asset]; found && day.Equal(today) {
 				price, ok = live, true
 			}

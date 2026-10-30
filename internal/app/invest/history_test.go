@@ -125,3 +125,25 @@ func TestPortfolioHistoryValuesHeldLotsByDailyPrices(t *testing.T) {
 		t.Fatal("unknown currency accepted")
 	}
 }
+
+func TestPortfolioHistorySkipsDaysWithStaleRate(t *testing.T) {
+	s, repo, _, now := newTestInvestments()
+	*now = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	s.WithRates(&fixedRates{})
+	day := func(d int) domain.Date { return domain.Date{Time: time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC)} }
+	btc := domain.Asset{Type: domain.CryptoAsset, Ticker: "BTC"}
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: btc.Type, Ticker: btc.Ticker, Quantity: 100000000, Cost: 100, CostCurrency: domain.USD, BoughtAt: day(1)}}
+	history := &memoryHistory{prices: []domain.DailyPrice{{Asset: usdRate, Currency: domain.RUB, Day: day(1), Price: 10000000000}}}
+	for d := 1; d <= 29; d++ {
+		history.prices = append(history.prices, domain.DailyPrice{Asset: btc, Currency: domain.USD, Day: day(d), Price: 100000000})
+	}
+	s.WithPriceHistory(history, &fakeHistorySource{})
+	user := int64(1)
+	rub, err := s.PortfolioHistory(context.Background(), &user, btc, domain.RUB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rub.Points) != 11 || rub.Points[10].Date.String() != "2026-10-11" || rub.Points[0].Value != 10000 {
+		t.Fatalf("rub points = %+v", rub.Points)
+	}
+}
