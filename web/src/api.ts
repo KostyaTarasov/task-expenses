@@ -93,6 +93,9 @@ export const api = {
     body: JSON.stringify({ status }),
   }),
   receiptTelegram: (id: string) => request<{ link: string }>(`/receipts/${encodeURIComponent(id)}/telegram`, { headers: { Accept: 'application/json' } }),
+  sharedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts'),
+  createReceipt: (input: { currency: string; date: string; total: string; participants: string[]; needs_review: boolean }) =>
+    request<ReceiptDraft>('/receipts', { method: 'POST', body: JSON.stringify(input) }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
   startSharedReceipt: (id: string, revision: number, mode: SharedReceiptMode) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/start`, {

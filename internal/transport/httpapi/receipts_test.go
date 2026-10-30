@@ -39,6 +39,12 @@ func TestReceiptAPIOwnershipDecimalsRevisionReviewAndSafeRedirect(t *testing.T) 
 	if w := request("POST", "/api/receipts", input, nil); w.Code != 401 {
 		t.Fatalf("anonymous=%d", w.Code)
 	}
+	if w := request("GET", "/api/receipts", "", member); w.Code != 200 || w.Body.String() != `{"items":[]}`+"\n" {
+		t.Fatalf("list=%d %s", w.Code, w.Body.String())
+	}
+	if w := request("POST", "/api/receipts", `{"currency":"RUB","date":"2026-10-28","total":"0","participants":["Я"],"needs_review":true}`, member); w.Code != 201 {
+		t.Fatalf("blank=%d %s", w.Code, w.Body.String())
+	}
 	w := request("POST", "/api/receipts", input, member)
 	if w.Code != 201 {
 		t.Fatalf("create=%d %s", w.Code, w.Body.String())

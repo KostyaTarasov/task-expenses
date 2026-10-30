@@ -9,6 +9,7 @@ import { Investments } from './Investments'
 import { Overview } from './Overview'
 import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
+import { Receipts } from './Receipts'
 import { localDateString } from './date'
 import { setupTelegram, telegramInitData } from './telegram'
 import type { User, Viewer } from './types'
@@ -20,7 +21,7 @@ if (telegramInitData) {
   setupTelegram()
 }
 
-type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'credits' | 'feedback'
+type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'feedback'
 
 const tabs: { id: Tab; title: string }[] = [
   { id: 'overview', title: 'Обзор' },
@@ -29,6 +30,7 @@ const tabs: { id: Tab; title: string }[] = [
   { id: 'accounts', title: 'Счета' },
   { id: 'investments', title: 'Инвестиции и вклады' },
   { id: 'debts', title: 'Долги' },
+  { id: 'receipts', title: 'Чеки' },
   { id: 'credits', title: 'Кредиты' },
   { id: 'feedback', title: 'Предложения' },
 ]
@@ -135,6 +137,7 @@ function App() {
         {tab === 'accounts' && <Accounts users={users} today={today} />}
         {tab === 'investments' && <Investments users={users} today={today} />}
         {tab === 'debts' && <Debts users={users} today={today} />}
+        {tab === 'receipts' && <Receipts today={today} />}
         {tab === 'credits' && <Credits users={users} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </>}

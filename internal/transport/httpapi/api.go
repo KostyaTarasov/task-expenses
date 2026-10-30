@@ -118,6 +118,7 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("GET /api/feedback/{id}/attachments/{attachmentID}", a.feedbackImage)
 	}
 	if a.receipts != nil {
+		mux.HandleFunc("GET /api/receipts", a.listReceipts)
 		mux.HandleFunc("POST /api/receipts", a.createReceipt)
 		mux.HandleFunc("GET /api/receipts/{id}", a.getReceipt)
 		mux.HandleFunc("PUT /api/receipts/{id}", a.updateReceipt)

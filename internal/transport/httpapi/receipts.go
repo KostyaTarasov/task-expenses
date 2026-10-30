@@ -18,6 +18,22 @@ func (a *API) receiptOwner(w http.ResponseWriter, r *http.Request) (int64, bool)
 	}
 	return viewer.UserID, true
 }
+func (a *API) listReceipts(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	views, err := a.receipts.ListCollaborations(r.Context(), userID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if views == nil {
+		views = []domain.ReceiptCollaborationView{}
+	}
+	writeJSON(w, http.StatusOK, itemsResponse[[]domain.ReceiptCollaborationView]{Items: views})
+}
+
 func (a *API) createReceipt(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {
