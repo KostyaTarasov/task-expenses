@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -277,7 +276,7 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case down:
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":500,"description":"Internal Server Error"}`))
-	case method == "answerCallbackQuery":
+	case method == "answerCallbackQuery" || method == "answerInlineQuery":
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 	case method == "sendMessage":
 		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, messageID)
@@ -475,9 +474,21 @@ func TestUnreachableContactGetsLinkAndNotOtherMessages(t *testing.T) {
 	}
 	d.message(1, "", &models.UsersShared{RequestID: int(created.ID), Users: []models.SharedUser{{UserID: 2}}})
 	d.fake.find(t, "sendMessage", "1", "Вася пока не пользуется ботом")
-	share := d.fake.find(t, "sendMessage", "1", shareLinkPrefix)
-	if !strings.Contains(share.form["reply_markup"], buttonInviteShare) || !strings.Contains(share.form["reply_markup"], shareEscape("с меня 3 000 ₽")) {
+	share := d.fake.find(t, "sendMessage", "1", `"switch_inline_query_chosen_chat":{"query":"debt_`)
+	if !strings.Contains(share.form["reply_markup"], buttonInviteShare) {
 		t.Fatalf("share button = %q", share.form["reply_markup"])
+	}
+	query := strings.SplitN(strings.SplitN(share.form["reply_markup"], `"query":"`, 2)[1], `"`, 2)[0]
+	inline := func(from int64) string {
+		d.fake.reset()
+		d.handler.Handle(context.Background(), d.client, &models.Update{InlineQuery: &models.InlineQuery{ID: "q", From: &models.User{ID: from}, Query: query}})
+		return d.fake.find(t, "answerInlineQuery", "", "").form["results"]
+	}
+	if card := inline(1); !strings.Contains(card, "с меня 3 000 ₽") || !strings.Contains(card, "https://t.me/family_bot?start="+query) || !strings.Contains(card, textCardOpen) {
+		t.Fatalf("invite card = %s", card)
+	}
+	if card := inline(3); card != "[]" {
+		t.Fatalf("stranger got invite card: %s", card)
 	}
 	if d.fake.sentTo("3") != 0 {
 		t.Fatal("message sent to an unrelated user")
@@ -824,9 +835,6 @@ func TestShareTextFromSenderSide(t *testing.T) {
 	}
 }
 
-// shareLinkPrefix — начало кнопки «📤 Отправить приглашение» со ссылкой на подтверждение долга.
-const shareLinkPrefix = "https://t.me/share/url?url=https%3A%2F%2Ft.me%2Ffamily_bot%3Fstart%3Ddebt_"
-
 func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
 	rows := debtsKeyboard(domain.DebtList{
 		Items:    []domain.Debt{{ID: 2, CreatedBy: 1, Status: domain.DebtConfirmed, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"}},
@@ -924,22 +932,6 @@ func TestInviteStepIsTakenOnce(t *testing.T) {
 	d.handler.rememberInvite(1, newPendingInvite(8, "", "", nil))
 	if d.handler.takeInvite(1, 7) {
 		t.Fatal("step of another debt must not be taken")
-	}
-}
-
-func TestShareURLKeepsSpacesAndPluses(t *testing.T) {
-	text := "Вася + Петя должны 5 000 ₽"
-	got := shareURL("https://t.me/family_bot?start=debt_abc", text)
-	raw := got[strings.Index(got, "&text=")+len("&text="):]
-	if strings.Contains(raw, "+") || !strings.Contains(raw, "%20") || !strings.Contains(raw, "%2B") {
-		t.Fatalf("text param = %q", raw)
-	}
-	parsed, err := url.Parse(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if parsed.Query().Get("text") != text || parsed.Query().Get("url") != "https://t.me/family_bot?start=debt_abc" {
-		t.Fatalf("decoded = %v", parsed.Query())
 	}
 }
 

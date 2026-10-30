@@ -622,7 +622,7 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 		return true
 	}
 	h.logger.Warn("не удалось доставить приглашение в совместный чек", "error", err, "receipt_id", view.ReceiptID, "user_id", person.UserID)
-	rows := [][]models.InlineKeyboardButton{{{Text: "Передать приглашение", URL: shareURL(link, "Приглашаю разделить чек. Открой его в боте и выбери своё.")}}, {{Text: "Повторить только этому участнику", CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
+	rows := [][]models.InlineKeyboardButton{{shareButton("Передать приглашение", receiptInvitePrefix+view.ReceiptID)}, {{Text: "Повторить только этому участнику", CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: "Не удалось доставить приглашение участнику «" + person.Name + "». Передайте ему ссылку: открыть её сможет только выбранный человек.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", err)
 	}

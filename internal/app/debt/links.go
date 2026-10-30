@@ -197,6 +197,21 @@ func (s *Service) checkInviteLimits(ctx context.Context, userID, inviteeID int64
 	return nil
 }
 
+func (s *Service) OwnInvite(ctx context.Context, token string, userID int64) (domain.Debt, error) {
+	token = strings.TrimSpace(token)
+	if token == "" || userID <= 0 {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	found, err := s.repo.FindDebtInvite(ctx, hashToken(token))
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	if found.CreatedBy != userID || found.Status == domain.DebtConfirmed || found.InviteUntil == nil || !s.now().Before(*found.InviteUntil) {
+		return domain.Debt{}, domain.ErrInviteNotFound
+	}
+	return s.view(ctx, found, userID), nil
+}
+
 func (s *Service) Claim(ctx context.Context, token string, userID int64) (domain.Debt, error) {
 	token = strings.TrimSpace(token)
 	if token == "" || userID <= 0 {

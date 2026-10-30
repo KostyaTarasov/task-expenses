@@ -113,6 +113,10 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
 	started := time.Now()
+	if update.InlineQuery != nil {
+		h.handleInlineQuery(ctx, b, update.InlineQuery)
+		return
+	}
 	if update.MessageReaction != nil {
 		h.handleReaction(ctx, b, update.MessageReaction)
 		return

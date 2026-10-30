@@ -7,7 +7,6 @@ import (
 	"html"
 	"log/slog"
 	"math"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -165,9 +164,8 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 	partners = fresh
 	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
 	pick := debtID <= math.MaxInt32
-	link := h.inviteLink(token)
 	if !pick {
-		h.offerInline(ctx, b, chatID, d, link, partners)
+		h.offerInline(ctx, b, chatID, d, token, partners)
 		h.continueBatch(ctx, b, chatID, userID, batch, 0)
 		return
 	}
@@ -196,7 +194,8 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 
 // offerInline — запасной путь для долгов, чей id не помещается в кнопку контактов: недавние и ссылка
 // приходят кнопками в сообщении, поэтому несколько таких долгов друг другу не мешают.
-func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d domain.Debt, link string, partners []domain.DebtPartner) {
+func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d domain.Debt, token string, partners []domain.DebtPartner) {
+	link := h.inviteLink(token)
 	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
 	if link == "" && len(partners) == 0 {
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
@@ -209,7 +208,7 @@ func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d d
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonQuickSend, partnerTitle(partner)), CallbackData: sendCallback(debtID, partner.UserID)}})
 	}
 	if link != "" {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonInviteShare, URL: shareURL(link, shareText(d))}})
+		rows = append(rows, []models.InlineKeyboardButton{shareButton(buttonInviteShare, invitePrefix+token)})
 	}
 	if len(rows) > 0 {
 		header := fmt.Sprintf(textInviteShareTitle, name, sum)
@@ -277,7 +276,7 @@ func (h *Handler) reportInvite(ctx context.Context, b *bot.Bot, chatID int64, to
 	// Первое сообщение возвращает основное меню, второе несёт кнопку: у одного сообщения не может быть обеих клавиатур.
 	h.sendMenuMessage(ctx, b, chatID, text, models.ParseModeHTML)
 	params := &bot.SendMessageParams{ChatID: chatID, Text: textInviteShare, ReplyMarkup: models.InlineKeyboardMarkup{
-		InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: buttonInviteShare, URL: shareURL(link, shareText(d))}}},
+		InlineKeyboard: [][]models.InlineKeyboardButton{{shareButton(buttonInviteShare, invitePrefix+token)}},
 	}}
 	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
@@ -295,15 +294,6 @@ func shareText(d domain.Debt) string {
 		format = textShareIOwe
 	}
 	return fmt.Sprintf(format, debtAmount(d.Remaining, d.Currency), due)
-}
-
-// shareURL открывает в Telegram выбор чата с готовым сообщением: ссылка и текст.
-func shareURL(link, text string) string {
-	return "https://t.me/share/url?url=" + shareEscape(link) + "&text=" + shareEscape(text)
-}
-
-func shareEscape(value string) string {
-	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
 }
 
 func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, message *models.Message, debtID, partnerID int64) {
