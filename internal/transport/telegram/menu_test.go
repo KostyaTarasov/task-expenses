@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
@@ -694,5 +696,24 @@ func TestBudgetButtonsToggleEntries(t *testing.T) {
 	}})
 	if edited := calls["editMessageText"]; !strings.Contains(edited, "<pre>") || !strings.Contains(edited, "кофе") || !strings.Contains(edited, cbBudgetHide) {
 		t.Fatalf("edited message = %q; want the entries and a hide button", edited)
+	}
+}
+
+func TestMenuKeyboardOpensOwnPanelInMiniApp(t *testing.T) {
+	service := auth.New(nil, nil).WithBotToken("123:secret")
+	h := (&Handler{}).WithPanel(service, "https://panel.example")
+	button := h.menuKeyboard(context.Background(), 42).Keyboard[2][0]
+	if button.Text != buttonPanel || button.WebApp == nil {
+		t.Fatalf("panel button %+v", button)
+	}
+	u, err := url.Parse(button.WebApp.URL)
+	if err != nil || u.Host != "panel.example" || !strings.HasPrefix(u.Query().Get("key"), "42.") {
+		t.Fatalf("mini app url %q", button.WebApp.URL)
+	}
+	if _, _, err := service.PanelKeyLogin(context.Background(), u.Query().Get("key")+"x"); err == nil {
+		t.Fatal("tampered key accepted")
+	}
+	if button := (&Handler{}).WithPanel(service, "http://panel.example").menuKeyboard(context.Background(), 42).Keyboard[2][0]; button.WebApp != nil {
+		t.Fatal("mini app button without https")
 	}
 }

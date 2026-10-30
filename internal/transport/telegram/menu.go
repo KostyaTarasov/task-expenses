@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -65,6 +66,11 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 
 func (h *Handler) menuKeyboard(ctx context.Context, userID int64) models.ReplyKeyboardMarkup {
 	keyboard := menuKeyboard()
+	if app := h.panelApp(); app != "" && h.auth != nil {
+		if key, err := h.auth.PanelKey(userID); err == nil {
+			keyboard.Keyboard[2][0].WebApp = &models.WebAppInfo{URL: app + "?" + url.Values{"key": {key}}.Encode()}
+		}
+	}
 	if !h.auth.IsAdmin(userID) || h.feedback == nil {
 		return keyboard
 	}
