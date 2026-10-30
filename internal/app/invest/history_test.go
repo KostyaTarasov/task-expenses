@@ -147,3 +147,21 @@ func TestPortfolioHistorySkipsDaysWithStaleRate(t *testing.T) {
 		t.Fatalf("rub points = %+v", rub.Points)
 	}
 }
+
+func TestSyncPriceHistoryRejectsHistoryOfAnotherCoin(t *testing.T) {
+	s, repo, _, now := newTestInvestments()
+	*now = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	meme := domain.Asset{Type: domain.CryptoAsset, Ticker: "BITCOIN"}
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: meme.Type, Ticker: meme.Ticker, Quantity: 1, Cost: 1, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)}}}
+	repo.prices = map[domain.Asset]map[domain.Currency]domain.AssetPrice{meme: {domain.USD: {Asset: meme, Currency: domain.USD, Price: 1385657}}}
+	history := &memoryHistory{}
+	s.WithPriceHistory(history, &fakeHistorySource{prices: map[string]domain.Price{"BITCOIN": 8015409000000}})
+	if err := s.SyncPriceHistory(context.Background()); err == nil {
+		t.Fatal("history of another coin accepted")
+	}
+	for _, price := range history.prices {
+		if price.Asset == meme {
+			t.Fatalf("saved foreign history: %+v", price)
+		}
+	}
+}

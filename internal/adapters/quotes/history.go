@@ -24,7 +24,7 @@ const (
 	moexPage          = 100
 )
 
-var binanceSymbols = map[string]string{"GRAM": "TONUSDT", "TON": "TONUSDT", "BITCOIN": "BTCUSDT"}
+var binanceSymbols = map[string]string{"GRAM": "TONUSDT", "TON": "TONUSDT"}
 
 var errNoHistory = errors.New("история цен не найдена")
 

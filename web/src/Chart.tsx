@@ -10,6 +10,7 @@ const ranges: { days: Range; title: string }[] = [
 ]
 const width = 600
 const height = 220
+const maxBars = 40
 
 export const chartDay = (date: string) => {
   const [year, month, dayOfMonth] = date.split('-').map(Number)
@@ -24,7 +25,12 @@ export function useRange<T>(points: T[] | undefined) {
   const [active, setActive] = useState<number | null>(null)
   const shown = useMemo(() => {
     const all = points ?? []
-    return range ? all.slice(-range - 1) : all
+    const period = range ? all.slice(-range) : all
+    if (period.length <= maxBars) return period
+    const size = Math.ceil(period.length / maxBars)
+    const buckets: T[] = []
+    for (let end = period.length; end > 0; end -= size) buckets.unshift(period[end - 1])
+    return buckets
   }, [points, range])
   useEffect(() => setActive(null), [shown])
   return { range, setRange, shown, active, setActive, selected: shown[active ?? shown.length - 1] }
@@ -38,20 +44,22 @@ export function RangeSwitch({ range, onChange }: { range: Range; onChange: (rang
   )
 }
 
-type Series = { values: number[]; className: string; area?: boolean }
+type Series = { values: number[]; className: string; bars?: boolean }
 
 export function Plot({ series, active, onActive, legend, from, to }: { series: Series[]; active: number | null; onActive: (index: number | null) => void; legend: string; from: string; to: string }) {
   const count = series[0]?.values.length ?? 0
   const all = series.flatMap(item => item.values)
-  const low = Math.min(...all)
-  const high = Math.max(...all)
-  const x = (i: number) => (count < 2 ? width / 2 : (i / (count - 1)) * width)
-  const y = (v: number) => height - 8 - ((v - low) / (high - low || 1)) * (height - 16)
+  const low = Math.min(0, ...all)
+  const high = Math.max(0, ...all)
+  const slot = width / Math.max(count, 1)
+  const x = (i: number) => i * slot + slot / 2
+  const y = (v: number) => height - 4 - ((v - low) / (high - low || 1)) * (height - 8)
+  const bar = Math.max(1, slot * 0.7)
   const line = (values: number[]) => values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
   const pick = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-    onActive(Math.round(ratio * (count - 1)))
+    onActive(Math.min(count - 1, Math.floor(ratio * count)))
   }
   return (
     <>
@@ -63,9 +71,17 @@ export function Plot({ series, active, onActive, legend, from, to }: { series: S
         onPointerMove={pick}
         onPointerLeave={event => { if (event.pointerType === 'mouse') onActive(null) }}
       >
-        {series.filter(item => item.area).map(item => <path key={`${item.className}-area`} className="chart-area" d={`${line(item.values)}L${x(count - 1)},${height}L${x(0)},${height}Z`} />)}
-        {series.map(item => <path key={item.className} className={item.className} d={line(item.values)} vectorEffect="non-scaling-stroke" />)}
-        {active !== null && <line className="chart-cursor" x1={x(active)} x2={x(active)} y1={0} y2={height} vectorEffect="non-scaling-stroke" />}
+        {series.filter(item => item.bars).flatMap(item => item.values.map((v, i) => (
+          <rect
+            key={`${item.className}-${i}`}
+            className={`${item.className}${v < 0 ? ' negative' : ''}${active !== null && active !== i ? ' dim' : ''}`}
+            x={x(i) - bar / 2}
+            y={Math.min(y(v), y(0))}
+            width={bar}
+            height={Math.max(1, Math.abs(y(0) - y(v)))}
+          />
+        )))}
+        {series.filter(item => !item.bars).map(item => <path key={item.className} className={item.className} d={line(item.values)} vectorEffect="non-scaling-stroke" />)}
       </svg>
       <div className="chart-axis hint">
         <span>{chartDay(from).toLocaleDateString('ru-RU')}</span>

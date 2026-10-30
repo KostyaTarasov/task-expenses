@@ -93,15 +93,35 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 		return assets[i].Type+domain.AssetType(assets[i].Ticker) < assets[j].Type+domain.AssetType(assets[j].Ticker)
 	})
 	yesterday := today.AddDate(0, 0, -1)
+	live, err := s.repo.ListPrices(ctx, assets)
+	if err != nil {
+		return err
+	}
+	current := map[domain.Asset]domain.Price{}
+	for _, price := range live {
+		if price.Currency == nativeCurrency(price.Asset) {
+			current[price.Asset] = price.Price
+		}
+	}
 	for _, asset := range assets {
 		load := func(from, to time.Time) ([]domain.DailyPrice, error) {
-			return s.historySource.History(ctx, asset, from, to)
+			prices, err := s.historySource.History(ctx, asset, from, to)
+			if now, ok := current[asset]; ok && len(prices) > 0 && mismatched(prices[len(prices)-1].Price, now) {
+				return nil, fmt.Errorf("история не совпадает с текущей ценой: %s против %s, похоже, это другая монета с тем же тикером", prices[len(prices)-1].Price, now)
+			}
+			return prices, err
 		}
 		if err := s.syncWindows(ctx, asset, nativeCurrency(asset), first[asset], yesterday, ranges, load); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", asset.Ticker, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+const maxHistoryJump = 10
+
+func mismatched(history, current domain.Price) bool {
+	return history > 0 && current > 0 && (history > current*maxHistoryJump || current > history*maxHistoryJump)
 }
 
 func (s *Service) syncWindows(ctx context.Context, asset domain.Asset, currency domain.Currency, start, end time.Time, ranges map[rangeKey]domain.DailyPriceRange, load func(from, to time.Time) ([]domain.DailyPrice, error)) error {

@@ -72,10 +72,10 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
             </span>
           </div>
           <Plot
-            series={[{ values: shown.map(p => p.invested), className: 'chart-dashed' }, { values: shown.map(p => p.value), className: 'chart-line', area: true }]}
+            series={[{ values: shown.map(p => p.value), className: 'chart-bar', bars: true }, { values: shown.map(p => p.invested), className: 'chart-dashed' }]}
             active={active}
             onActive={setActive}
-            legend="— стоимость · - - вложено"
+            legend="▮ стоимость · - - вложено"
             from={first.date}
             to={shown[shown.length - 1].date}
           />

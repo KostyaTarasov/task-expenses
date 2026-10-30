@@ -36,7 +36,7 @@ export function BudgetChart({ userID }: { userID: string }) {
             <span className="hint">В этот день: получено {formatMoney(selected.income)}, потрачено {formatMoney(selected.expense)}</span>
           </div>
           <Plot
-            series={[{ values: shown.map(p => p.saved), className: 'chart-line', area: true }]}
+            series={[{ values: shown.map(p => p.saved), className: 'chart-bar', bars: true }]}
             active={active}
             onActive={setActive}
             legend="накоплено = получено − потрачено"
