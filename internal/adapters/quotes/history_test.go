@@ -65,6 +65,27 @@ func TestHistoryUsesBinanceAndFallsBackToCoinGeckoAndReadsMOEXPages(t *testing.T
 	}
 }
 
+func TestRateHistorySkipsDaysWithoutPublishedRates(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/dynamic":
+			w.WriteHeader(http.StatusForbidden)
+		case "/archive/2025/01/09/daily_json.js":
+			_, _ = w.Write([]byte(`{"Valute":{"USD":{"Nominal":1,"Value":101.6797}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, 5*time.Second).WithCBRDynamic(server.URL + "/dynamic")
+	client.cbrURL = server.URL
+	from := time.Date(2025, 1, 8, 0, 0, 0, 0, time.UTC)
+	rates, err := client.RateHistory(context.Background(), domain.Asset{Type: "fx", Ticker: "USD"}, from, from.AddDate(0, 0, 1))
+	if err != nil || len(rates) != 1 || rates[0].Day.String() != "2025-01-09" || rates[0].Price != 10167970000 {
+		t.Fatalf("rates = %+v, err = %v", rates, err)
+	}
+}
+
 func TestRateHistoryReadsCBRDynamicInOneRequest(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

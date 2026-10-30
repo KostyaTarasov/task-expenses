@@ -56,7 +56,7 @@ export function Plot({ series, active, onActive, legend, dates }: { series: Seri
   const slot = width / Math.max(count, 1)
   const x = (i: number) => (bars ? i * slot + slot / 2 : count < 2 ? width / 2 : (i / (count - 1)) * width)
   const y = (v: number) => height - 6 - ((v - low) / (high - low || 1)) * (height - 12)
-  const bar = Math.max(1, slot * 0.7)
+  const bar = Math.max(1, Math.min(slot * 0.7, 48))
   const line = (values: number[]) => values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
   const pick = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()

@@ -225,6 +225,9 @@ func (c *Client) RateHistory(ctx context.Context, asset domain.Asset, from, to t
 	c.logger.Warn("ЦБ не отдал курсы за период, беру по одному дню", "error", err)
 	for day := from; !day.After(to) && !day.After(from.AddDate(0, 0, rateFallbackDays-1)); day = day.AddDate(0, 0, 1) {
 		rate, dayErr := c.Rate(ctx, asset.Ticker, day)
+		if errors.Is(dayErr, errNoRates) {
+			continue
+		}
 		if dayErr != nil {
 			return rates, dayErr
 		}
