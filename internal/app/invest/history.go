@@ -14,6 +14,7 @@ type PriceHistoryRepository interface {
 	DailyPriceRanges(context.Context) ([]domain.DailyPriceRange, error)
 	UpsertDailyPrices(context.Context, []domain.DailyPrice) error
 	ListDailyPrices(context.Context, []domain.Asset, domain.Currency, time.Time) ([]domain.DailyPrice, error)
+	DeleteDailyPrices(context.Context, domain.Asset) error
 }
 
 type PriceHistorySource interface {
@@ -104,6 +105,9 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 		}
 	}
 	for _, asset := range assets {
+		if err := s.dropForeignHistory(ctx, asset, current[asset], ranges); err != nil {
+			return err
+		}
 		load := func(from, to time.Time) ([]domain.DailyPrice, error) {
 			prices, err := s.historySource.History(ctx, asset, from, to)
 			if now, ok := current[asset]; ok && len(prices) > 0 && mismatched(prices[len(prices)-1].Price, now) {
@@ -116,6 +120,24 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s *Service) dropForeignHistory(ctx context.Context, asset domain.Asset, current domain.Price, ranges map[rangeKey]domain.DailyPriceRange) error {
+	native := nativeCurrency(asset)
+	saved, ok := ranges[rangeKey{asset, native}]
+	if !ok || current <= 0 {
+		return nil
+	}
+	last, err := s.history.ListDailyPrices(ctx, []domain.Asset{asset}, native, utcDay(saved.Last.Time))
+	if err != nil || len(last) == 0 || !mismatched(last[len(last)-1].Price, current) {
+		return err
+	}
+	if s.logger != nil {
+		s.logger.Warn("сохранённая история не совпадает с текущей ценой, загружаю заново", "asset", asset.Ticker, "saved", last[len(last)-1].Price.String(), "current", current.String())
+	}
+	delete(ranges, rangeKey{asset, native})
+	delete(ranges, rangeKey{asset, domain.RUB})
+	return s.history.DeleteDailyPrices(ctx, asset)
 }
 
 const maxHistoryJump = 10

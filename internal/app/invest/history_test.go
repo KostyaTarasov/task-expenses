@@ -33,6 +33,17 @@ func (m *memoryHistory) DailyPriceRanges(context.Context) ([]domain.DailyPriceRa
 	return out, nil
 }
 
+func (m *memoryHistory) DeleteDailyPrices(_ context.Context, asset domain.Asset) error {
+	kept := m.prices[:0]
+	for _, p := range m.prices {
+		if p.Asset != asset {
+			kept = append(kept, p)
+		}
+	}
+	m.prices = kept
+	return nil
+}
+
 func (m *memoryHistory) UpsertDailyPrices(_ context.Context, prices []domain.DailyPrice) error {
 	m.prices = append(m.prices, prices...)
 	return nil
@@ -154,14 +165,28 @@ func TestSyncPriceHistoryRejectsHistoryOfAnotherCoin(t *testing.T) {
 	meme := domain.Asset{Type: domain.CryptoAsset, Ticker: "BITCOIN"}
 	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: meme.Type, Ticker: meme.Ticker, Quantity: 1, Cost: 1, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)}}}
 	repo.prices = map[domain.Asset]map[domain.Currency]domain.AssetPrice{meme: {domain.USD: {Asset: meme, Currency: domain.USD, Price: 1385657}}}
-	history := &memoryHistory{}
-	s.WithPriceHistory(history, &fakeHistorySource{prices: map[string]domain.Price{"BITCOIN": 8015409000000}})
+	history := &memoryHistory{prices: []domain.DailyPrice{{Asset: meme, Currency: domain.USD, Day: domain.Date{Time: time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC)}, Price: 8015409000000}}}
+	source := &fakeHistorySource{prices: map[string]domain.Price{"BITCOIN": 8015409000000}}
+	s.WithPriceHistory(history, source)
 	if err := s.SyncPriceHistory(context.Background()); err == nil {
 		t.Fatal("history of another coin accepted")
 	}
 	for _, price := range history.prices {
 		if price.Asset == meme {
-			t.Fatalf("saved foreign history: %+v", price)
+			t.Fatalf("foreign history kept: %+v", price)
 		}
+	}
+	source.prices["BITCOIN"] = 1400000
+	if err := s.SyncPriceHistory(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := 0
+	for _, price := range history.prices {
+		if price.Asset == meme {
+			reloaded++
+		}
+	}
+	if reloaded != 3 {
+		t.Fatalf("history not reloaded from the first purchase: %d prices", reloaded)
 	}
 }
