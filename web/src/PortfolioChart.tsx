@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import { chartDay, chartPercent, Plot, RangeSwitch, useRange } from './Chart'
 import { formatMoney, formatPrice } from './Entries'
-import type { PortfolioHistory, Position } from './types'
+import type { PortfolioHistory, PortfolioPoint, Position } from './types'
 
 type Option = { key: string; title: string; crypto: boolean }
 
@@ -44,9 +44,12 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
   if (!history) return <p>Загрузка графика…</p>
 
   const first = shown[0]
-  const change = selected && first ? selected.value - first.value : 0
+  const ticker = option.key.split(':')[1]
+  const metric = (point: PortfolioPoint) => (total ? point.value : point.price ?? 0)
+  const show = (value: number) => (total ? formatMoney(value, currency) : formatPrice(value, currency))
+  const change = selected && first ? metric(selected) - metric(first) : 0
   const profit = selected ? selected.value - selected.invested : 0
-  const signed = (value: number) => `${value >= 0 ? '+' : '−'}${formatMoney(Math.abs(value), currency)}`
+  const signed = (value: number, format = (amount: number) => formatMoney(amount, currency)) => `${value >= 0 ? '+' : '−'}${format(Math.abs(value))}`
 
   return (
     <section className="chart">
@@ -65,22 +68,24 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
       {selected && (
         <>
           <div className="chart-head">
-            <span className="hint">{chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
-            <strong>{formatMoney(selected.value, currency)}</strong>
-            {selected.price !== undefined && <span className="hint">1 {option.key.split(':')[1]} = {formatPrice(selected.price, currency)}</span>}
-            <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change)} {chartPercent(change, first.value)} за период</span>
             <span className="hint">
-              Вложено {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)} {chartPercent(profit, selected.invested)}</span>
+              {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
+              {total ? '' : ` · цена 1 ${ticker}`}
+            </span>
+            <strong>{show(metric(selected))}</strong>
+            <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change, show)} {chartPercent(change, metric(first))} за период</span>
+            <span className="hint">
+              {total ? 'Вложено' : `У меня ${formatMoney(selected.value, currency)} · вложено`} {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)} {chartPercent(profit, selected.invested)}</span>
             </span>
           </div>
           <Plot
             series={[
-              total ? { values: shown.map(p => p.value), className: 'chart-bar', bars: true } : { values: shown.map(p => p.value), className: 'chart-line', area: true, dot: true },
-              { values: shown.map(p => p.invested), className: 'chart-dashed' },
+              total ? { values: shown.map(p => p.value), className: 'chart-bar', bars: true } : { values: shown.map(metric), className: 'chart-line', area: true, dot: true },
+              { values: shown.map(p => (total ? p.invested : p.value ? (p.invested * (p.price ?? 0)) / p.value : 0)), className: 'chart-dashed' },
             ]}
             active={active}
             onActive={setActive}
-            legend={`${total ? '▮' : '—'} стоимость · - - вложено`}
+            legend={total ? '▮ стоимость · - - вложено' : '— цена · - - средняя покупка'}
             dates={shown.map(p => p.date)}
           />
         </>
