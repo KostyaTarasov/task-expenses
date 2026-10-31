@@ -101,6 +101,7 @@ export function Entries({ kind, users, today }: Props) {
 
   const remove = async (entry: Entry) => {
     if (!await confirmAction(`Удалить ${config.one} «${entry.comment || entry.category}»?`)) return
+    setModalOpen(false)
     config.remove(entry.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
@@ -158,46 +159,29 @@ export function Entries({ kind, users, today }: Props) {
       ) : (
         <>
           <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Дата</th>
-                  <th>Член семьи</th>
-                  <th>Категория</th>
-                  <th>Сумма</th>
-                  <th>Комментарий</th>
-                  <th></th>
-                </tr>
-              </thead>
+            <table className="compact wrap">
               <tbody>
                 {data.items.map(entry => (
-                  <tr key={entry.id}>
-                    <td>{entryDate(entry)}</td>
-                    <td>{names.get(entry.user_id) ?? entry.user_id}</td>
-                    <td><span className="tag">{entry.category}</span></td>
+                  <tr
+                    key={entry.id}
+                    className={entry.transfer_id ? '' : 'clickable'}
+                    onClick={() => {
+                      if (entry.transfer_id) return
+                      setEditing(entry)
+                      setModalOpen(true)
+                    }}
+                  >
                     <td>
-                      {formatMoney(entry.amount)}
+                      <span className="tag">{entry.category}</span>
+                      <small className="sub">{entryDate(entry)} · {names.get(entry.user_id) ?? entry.user_id}</small>
+                      {entry.comment && <small className="sub">{entry.comment}</small>}
+                      {entry.transfer_id && <small className="sub" title="Курсовая разница меняется вместе с переводом во вкладке «Счета»">из перевода</small>}
+                    </td>
+                    <td className="num">
+                      <strong>{formatMoney(entry.amount)}</strong>
                       <EntryAccount entry={entry} account={entry.account_id ? accountByID.get(entry.account_id) : undefined} />
                     </td>
-                    <td>{entry.comment || '—'}</td>
-                    <td>
-                      {entry.transfer_id ? (
-                        <span className="tag" title="Курсовая разница меняется вместе с переводом во вкладке «Счета»">из перевода</span>
-                      ) : (
-                        <>
-                          <button
-                            className="text"
-                            onClick={() => {
-                              setEditing(entry)
-                              setModalOpen(true)
-                            }}
-                          >
-                            Изменить
-                          </button>
-                          <button className="text danger" onClick={() => remove(entry)}>Удалить</button>
-                        </>
-                      )}
-                    </td>
+                    <td className="chevron">{!entry.transfer_id && '›'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -239,6 +223,7 @@ export function Entries({ kind, users, today }: Props) {
             load()
           }}
           onError={setError}
+          onRemove={remove}
         />
       )}
     </>
@@ -254,6 +239,7 @@ type ModalProps = {
   onClose: () => void
   onSaved: () => void
   onError: (message: string) => void
+  onRemove: (entry: Entry) => void
 }
 
 function EntryAccount({ entry, account }: { entry: Entry; account?: AccountBalance }) {
@@ -267,7 +253,7 @@ function EntryAccount({ entry, account }: { entry: Entry; account?: AccountBalan
   )
 }
 
-function EntryModal({ config, users, categories, entry, today, onClose, onSaved, onError }: ModalProps) {
+function EntryModal({ config, users, categories, entry, today, onClose, onSaved, onError, onRemove }: ModalProps) {
   const [form, setForm] = useState(() => (
     entry
       ? { user_id: String(entry.user_id), amount: entryAmount(entry), category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
@@ -362,6 +348,7 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
           <input value={form.comment} onChange={event => setForm({ ...form, comment: event.target.value })} />
         </label>
         <div className="actions">
+          {entry && <button className="text danger" type="button" onClick={() => onRemove(entry)}>Удалить</button>}
           <button className="text" type="button" onClick={onClose}>Отмена</button>
           <button type="submit" disabled={!ready || saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
