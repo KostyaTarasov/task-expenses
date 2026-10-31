@@ -43,7 +43,7 @@ export function Investments({ users, today }: Props) {
       .then(([portfolioResponse, depositResponse, accountResponse]) => {
         if (!current()) return
         setPortfolio(portfolioResponse)
-        setDeposits(depositResponse.items)
+        setDeposits(depositResponse.items.filter(deposit => !deposit.closed_at))
         setAccounts(accountResponse.items)
       })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
@@ -195,12 +195,10 @@ export function Investments({ users, today }: Props) {
                           {deposit.expected_interest === null ? '—' : formatMoney(deposit.expected_interest, deposit.currency)}
                           <small className="sub">выплачено {formatMoney(deposit.paid_interest, deposit.currency)}</small>
                           <small className="sub">начислено {formatMoney(deposit.accrued_interest, deposit.currency)}</small>
-                          {!deposit.closed_at && (deposit.matured || deposit.next_payout_at) && <small className="sub">{deposit.matured ? 'срок истёк' : `выплата ${deposit.next_payout_at}`}</small>}
+                          {(deposit.matured || deposit.next_payout_at) && <small className="sub">{deposit.matured ? 'срок истёк' : `выплата ${deposit.next_payout_at}`}</small>}
                         </td>
                         <td>
-                          {deposit.closed_at
-                            ? <span className="tag">закрыт {deposit.closed_at}</span>
-                            : <button className="text" onClick={() => { setNotice(''); setEditing(deposit) }}>Изменить</button>}
+                          <button className="text" onClick={() => { setNotice(''); setEditing(deposit) }}>Изменить</button>
                         </td>
                       </tr>
                     ))}
