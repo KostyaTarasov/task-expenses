@@ -19,7 +19,7 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
       const key = `${p.asset_type}:${p.ticker}`
       if (seen.has(key)) continue
       seen.add(key)
-      list.push({ key, title: `${p.ticker} · ${p.asset_type === 'crypto' ? 'крипта' : 'акция'}`, crypto: p.asset_type === 'crypto' })
+      list.push({ key, title: p.ticker, crypto: p.asset_type === 'crypto' })
     }
     return list
   }, [positions])
@@ -60,9 +60,14 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
           <optgroup label="Сколько у меня денег">
             {options.filter(item => item.key in totals).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
           </optgroup>
-          <optgroup label="Цена за 1 штуку">
-            {options.filter(item => !(item.key in totals)).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
-          </optgroup>
+          {([['crypto:', 'Крипта · цена за 1 шт.'], ['stock:', 'Акции · цена за 1 шт.']] as const).map(([prefix, label]) => {
+            const items = options.filter(item => !(item.key in totals) && item.key.startsWith(prefix))
+            return !!items.length && (
+              <optgroup key={prefix} label={label}>
+                {items.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+              </optgroup>
+            )
+          })}
         </select>
         {option.crypto && (
           <div className="segmented">
