@@ -109,45 +109,53 @@ export function Investments({ users, today }: Props) {
             {!portfolio?.positions.length ? (
               <p className="empty">Активов пока нет. Напишите боту, например: «купил эфира на 580 долларов».</p>
             ) : (
-              <div className="table-wrap">
-                <table className="compact">
-                  <thead>
-                    <tr>
-                      <th>Актив</th>
-                      <th>Стоимость</th>
-                      <th>Прибыль</th>
-                      <th>Счёт</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {portfolio.positions.map(position => (
-                      <tr key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`}>
-                        <td>
-                          <strong>{position.ticker}</strong>{' '}
-                          <span className="tag">{position.asset_type === 'crypto' ? 'крипта' : 'акция'}</span>
-                          <small className="sub" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
-                            {position.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} × {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
-                          </small>
-                          {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
-                        </td>
-                        <td>
-                          {position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}
-                          <small className="sub">вложено {formatMoney(position.cost, position.cost_currency)}</small>
-                          {position.cost_currency !== 'RUB' && position.value_rub !== null && <small className="sub">{formatMoney(position.value_rub, 'RUB')}</small>}
-                        </td>
-                        <td className={position.profit === null ? '' : position.profit >= 0 ? 'profit' : 'loss'}>
-                          {position.profit === null ? '—' : `${position.profit > 0 ? '+' : ''}${formatMoney(position.profit, position.cost_currency)}`}
-                          {position.profit !== null && !!position.cost && <small className="sub">{position.profit > 0 ? '+' : ''}{((position.profit / position.cost) * 100).toFixed(1)}%</small>}
-                        </td>
-                        <td>
-                          <AccountSelect accounts={accounts} userID={position.user_id} value={positionAccount(position)} onChange={id => movePosition(position, id)} />
-                          <button className="text danger" onClick={() => removeLot(position)}>Удалить</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              ([['crypto', 'Крипта'], ['stock', 'Акции']] as const).map(([type, title]) => {
+                const list = portfolio.positions.filter(position => position.asset_type === type)
+                return !!list.length && (
+                  <div key={type}>
+                    <h3 className="subgroup">{title}</h3>
+                    <div className="table-wrap">
+                      <table className="compact">
+                        <thead>
+                          <tr>
+                            <th>Актив</th>
+                            <th>Стоимость</th>
+                            <th>Прибыль</th>
+                            <th>Счёт</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {list.map(position => (
+                            <tr key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`}>
+                              <td>
+                                <strong>{position.ticker}</strong>
+                                <small className="sub price" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
+                                  {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)} за шт.
+                                </small>
+                                <small className="sub">{position.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} шт.</small>
+                                {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
+                              </td>
+                              <td>
+                                {position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}
+                                <small className="sub">вложено {formatMoney(position.cost, position.cost_currency)}</small>
+                                {position.cost_currency !== 'RUB' && position.value_rub !== null && <small className="sub">{formatMoney(position.value_rub, 'RUB')}</small>}
+                              </td>
+                              <td className={position.profit === null ? '' : position.profit >= 0 ? 'profit' : 'loss'}>
+                                {position.profit === null ? '—' : `${position.profit > 0 ? '+' : ''}${formatMoney(position.profit, position.cost_currency)}`}
+                                {position.profit !== null && !!position.cost && <small className="sub">{position.profit > 0 ? '+' : ''}{((position.profit / position.cost) * 100).toFixed(1)}%</small>}
+                              </td>
+                              <td>
+                                <AccountSelect accounts={accounts} userID={position.user_id} value={positionAccount(position)} onChange={id => movePosition(position, id)} />
+                                <button className="text danger" onClick={() => removeLot(position)}>Удалить</button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                  </div>
+                  </div>
+                )
+              })
             )}
             {!!portfolio?.positions.length && (
               <footer><strong>Стоимость портфеля: {formatMoney(portfolio.total_value_rub, 'RUB')}</strong></footer>

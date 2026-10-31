@@ -98,3 +98,4 @@ main { padding-top: calc(44px + var(--tg-safe-area-inset-top, 0px) + var(--tg-co
 .group.deposits { --group-color: #1d5fc4; }
 .profit small.sub, .loss small.sub { color: inherit; }
 @media (max-width: 640px) { table.compact thead { display: none; } table.compact tr { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 12px; padding: 12px; border-bottom: 1px solid var(--tg-theme-section-separator-color, #edf0ee); } table.compact td { padding: 0; border: 0; white-space: normal; } table.compact td:not(:first-child) { text-align: right; } table.compact td:last-child { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 8px; } }
+.subgroup { margin: 20px 0 8px; } td small.sub.price { color: var(--tg-theme-text-color, #15251f); font-size: 14px; margin-top: 2px; }
