@@ -14,6 +14,7 @@ import (
 var (
 	ErrHoldingNotFound = errors.New("актив не найден")
 	ErrDepositNotFound = errors.New("вклад не найден")
+	ErrSaleNotFound    = errors.New("продажа не найдена")
 )
 
 // DecimalScale — масштаб количества и цены: 1 единица = 1e-8 (как сатоши).
@@ -199,6 +200,7 @@ type PortfolioPoint struct {
 	Value    Money `json:"value"`
 	Invested Money `json:"invested"`
 	Price    Price `json:"price,omitempty"`
+	Realized Money `json:"realized"`
 }
 
 type BudgetHistory struct {
@@ -283,6 +285,36 @@ type UpdateHolding struct {
 	AccountID    *int64
 }
 
+type HoldingSale struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	AssetType AssetType `json:"asset_type"`
+	Ticker    string    `json:"ticker"`
+	Quantity  Quantity  `json:"quantity"`
+	Proceeds  Money     `json:"proceeds"`
+	Currency  Currency  `json:"currency"`
+	SoldAt    Date      `json:"sold_at"`
+	Comment   string    `json:"comment"`
+	AccountID *int64    `json:"account_id"`
+	CreatedAt time.Time `json:"created_at"`
+	Basis     Money     `json:"basis"`
+	Profit    Money     `json:"profit"`
+}
+
+type CreateHoldingSale struct {
+	UserID         int64
+	AssetType      AssetType
+	Ticker         string
+	Quantity       Quantity
+	Share          Quantity
+	Proceeds       Money
+	Currency       Currency
+	SoldAt         time.Time
+	Comment        string
+	AllowDuplicate bool
+	AccountID      *int64
+}
+
 // HoldingReconciliation — итог сверки количества актива: сколько было и сколько стало по всем покупкам.
 type HoldingReconciliation struct {
 	AssetType AssetType `json:"asset_type"`
@@ -304,28 +336,34 @@ type AssetPrice struct {
 	UpdatedAt time.Time
 }
 
-// Position — все покупки одного актива пользователя в одной валюте.
 type Position struct {
-	UserID         int64      `json:"user_id"`
-	AssetType      AssetType  `json:"asset_type"`
-	Ticker         string     `json:"ticker"`
-	Quantity       Quantity   `json:"quantity"`
-	Cost           Money      `json:"cost"`
-	CostCurrency   Currency   `json:"cost_currency"`
-	CostRUB        *Money     `json:"cost_rub"`
-	Price          *Price     `json:"price"`
-	PriceRUB       *Price     `json:"price_rub"`
-	Value          *Money     `json:"value"`
-	Profit         *Money     `json:"profit"`
-	ValueRUB       *Money     `json:"value_rub"`
-	PriceUpdatedAt *time.Time `json:"price_updated_at"`
-	Lots           []Holding  `json:"lots"`
+	UserID         int64         `json:"user_id"`
+	AssetType      AssetType     `json:"asset_type"`
+	Ticker         string        `json:"ticker"`
+	Quantity       Quantity      `json:"quantity"`
+	Cost           Money         `json:"cost"`
+	CostCurrency   Currency      `json:"cost_currency"`
+	CostRUB        *Money        `json:"cost_rub"`
+	Price          *Price        `json:"price"`
+	PriceRUB       *Price        `json:"price_rub"`
+	Value          *Money        `json:"value"`
+	Profit         *Money        `json:"profit"`
+	ValueRUB       *Money        `json:"value_rub"`
+	PriceUpdatedAt *time.Time    `json:"price_updated_at"`
+	Lots           []Holding     `json:"lots"`
+	Sales          []HoldingSale `json:"sales"`
+	Realized       Money         `json:"realized"`
 }
 
 type Portfolio struct {
 	Positions     []Position `json:"positions"`
+	Closed        []Position `json:"closed"`
 	TotalValueRUB Money      `json:"total_value_rub"`
 	Warning       string     `json:"warning,omitempty"`
+}
+
+func (p Portfolio) All() []Position {
+	return append(append([]Position{}, p.Positions...), p.Closed...)
 }
 
 // Opening — деньги на руках к началу учёта. Вклады и активы с датой раньше StartedAt
@@ -344,10 +382,6 @@ func (o Opening) Before(date time.Time) bool {
 	return date.Format("2006-01-02") < o.StartedAt.Format("2006-01-02")
 }
 
-// Budget — движение денег за период. Saved = доходы − расходы: всё, что осталось от заработанного;
-// из этого InvestedIn* ушло в активы и вклады, а FreeCash осталось деньгами на руках. InvestedInAssets —
-// сумма InvestedInCrypto и InvestedInStocks. Has* — есть ли у пользователя крипта, акции и вклады вообще,
-// хоть бы и купленные или открытые до периода.
 type Budget struct {
 	IncomeAmount       Money  `json:"income_amount"`
 	ExpenseAmount      Money  `json:"expense_amount"`
@@ -358,6 +392,7 @@ type Budget struct {
 	InvestedInDeposits Money  `json:"invested_in_deposits"`
 	DepositReturned    Money  `json:"deposit_returned"`
 	DepositPaidOut     Money  `json:"deposit_paid_out"`
+	AssetsSold         Money  `json:"assets_sold"`
 	FreeCash           Money  `json:"free_cash"`
 	HasCrypto          bool   `json:"has_crypto"`
 	HasStocks          bool   `json:"has_stocks"`
@@ -365,10 +400,6 @@ type Budget struct {
 	Warning            string `json:"warning,omitempty"`
 }
 
-// NetWorth — капитал на сегодня. Вложения во вклады и активы после начала учёта считаются взятыми
-// из стартовых денег и баланса доходов и расходов, поэтому вычитаются из свободных денег,
-// а выплаченные на карту после начала учёта проценты прибавляются. OpeningCash включает стартовые
-// остатки дополнительных счетов, Revaluation — переоценку валютных счетов к курсу ЦБ на сегодня.
 type NetWorth struct {
 	OpeningCash        Money  `json:"opening_cash"`
 	IncomeAmount       Money  `json:"income_amount"`
@@ -377,6 +408,7 @@ type NetWorth struct {
 	InvestedInDeposits Money  `json:"invested_in_deposits"`
 	DepositReturned    Money  `json:"deposit_returned"`
 	DepositPaidOut     Money  `json:"deposit_paid_out"`
+	AssetsSold         Money  `json:"assets_sold"`
 	Revaluation        Money  `json:"revaluation"`
 	FreeCash           Money  `json:"free_cash"`
 	AssetsValue        Money  `json:"assets_value"`

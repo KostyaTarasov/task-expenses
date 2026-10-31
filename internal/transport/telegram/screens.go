@@ -38,6 +38,9 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	if b.DepositReturned != 0 {
 		invested = append(invested, textBudgetReturned+budgetIncome(b.DepositReturned))
 	}
+	if b.AssetsSold != 0 {
+		invested = append(invested, textBudgetSold+budgetIncome(b.AssetsSold))
+	}
 	if len(invested) > 0 {
 		lines = append(append(lines, ""), invested...)
 	}

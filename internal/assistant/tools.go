@@ -61,7 +61,7 @@ func investmentTools() []tool {
 }
 
 func assetTools() []tool {
-	return []tool{getNetWorthTool, addHoldingTool, getPortfolioTool, setOpeningTool, updateHoldingTool, setHoldingQuantityTool, deleteHoldingTool}
+	return []tool{getNetWorthTool, addHoldingTool, getPortfolioTool, setOpeningTool, updateHoldingTool, setHoldingQuantityTool, deleteHoldingTool, sellHoldingTool, deleteHoldingSaleTool}
 }
 
 func depositTools() []tool {

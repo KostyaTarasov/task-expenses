@@ -85,7 +85,7 @@ func (s *Service) monthFlows(ctx context.Context, userID int64, start, end time.
 		return err
 	}
 	opening := openings[userID]
-	for _, position := range portfolio.Positions {
+	for _, position := range portfolio.All() {
 		for _, lot := range position.Lots {
 			if !inMonth(lot.BoughtAt.Time) || opening.Owned(lot.PreStart, lot.BoughtAt.Time) {
 				continue

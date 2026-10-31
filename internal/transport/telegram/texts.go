@@ -109,6 +109,7 @@ const (
 	textBudgetToDeposits = "🏦 Вложено во вклады: "
 	textBudgetInterest   = "💹 Проценты по вкладам: "
 	textBudgetReturned   = "↩️ Возвращено со вкладов: "
+	textBudgetSold       = "💱 Продано активов: "
 
 	textWorthTitle    = "💰 Всего денег: "
 	textWorthCash     = "Деньги на руках: "

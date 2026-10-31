@@ -95,6 +95,8 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("DELETE /api/holdings/{id}", a.deleteHolding)
 		mux.HandleFunc("PATCH /api/holdings/{id}", a.moveHolding)
 		mux.HandleFunc("POST /api/holdings/move", a.moveHoldings)
+		mux.HandleFunc("POST /api/holdings/sales", a.sellHolding)
+		mux.HandleFunc("DELETE /api/holding-sales/{id}", a.deleteHoldingSale)
 		mux.HandleFunc("PATCH /api/deposits/{id}", a.moveDeposit)
 		mux.HandleFunc("GET /api/deposits", a.deposits)
 		mux.HandleFunc("POST /api/deposits/{id}/close", a.closeDeposit)
@@ -604,6 +606,10 @@ func (a *API) error(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "not_found"
 		message = "Актив не найден"
+	} else if errors.Is(err, domain.ErrSaleNotFound) {
+		status = http.StatusNotFound
+		code = "not_found"
+		message = "Продажа не найдена"
 	} else if errors.Is(err, domain.ErrDepositNotFound) {
 		status = http.StatusNotFound
 		code = "not_found"

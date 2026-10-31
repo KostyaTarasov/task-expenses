@@ -511,3 +511,49 @@ func TestAcquireBotAcceptsNumericIDAndReleasesExclusiveLock(t *testing.T) {
 	}
 	next()
 }
+
+func TestHoldingSalesStoreScopeAndKeepAccount(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	p, err := Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx := context.Background()
+	user, other := time.Now().UnixNano(), time.Now().UnixNano()+1
+	for _, id := range []int64{user, other} {
+		if err := p.UpsertUser(ctx, id, "sales"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	account, err := p.CreateAccount(ctx, domain.CreateAccount{UserID: user, Name: "Биржа", Currency: "USD", OpenedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
+	sale, err := p.CreateHoldingSale(ctx, domain.CreateHoldingSale{UserID: user, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 10000000, Proceeds: 30000, Currency: domain.USD, SoldAt: day, AccountID: &account.ID})
+	if err != nil || sale.ID == 0 || sale.AccountID == nil || *sale.AccountID != account.ID || !sale.SoldAt.Equal(day) {
+		t.Fatalf("sale=%+v err=%v", sale, err)
+	}
+	if mine, err := p.ListHoldingSales(ctx, &user); err != nil || len(mine) != 1 || mine[0].Proceeds != 30000 {
+		t.Fatalf("own sales=%+v err=%v", mine, err)
+	}
+	if theirs, err := p.ListHoldingSales(ctx, &other); err != nil || len(theirs) != 0 {
+		t.Fatalf("other user sees sales=%+v err=%v", theirs, err)
+	}
+	if _, err := p.DeleteAccount(ctx, account.ID, &user); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("account with a sale must not be deleted: %v", err)
+	}
+	if _, err := p.DeleteHoldingSale(ctx, sale.ID, &other); !errors.Is(err, domain.ErrSaleNotFound) {
+		t.Fatalf("other user deleted a sale: %v", err)
+	}
+	if _, err := p.DeleteHoldingSale(ctx, sale.ID, &user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DeleteHoldingSale(ctx, sale.ID, &user); !errors.Is(err, domain.ErrSaleNotFound) {
+		t.Fatalf("second delete: %v", err)
+	}
+}

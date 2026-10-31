@@ -59,6 +59,11 @@ export function Investments({ users, today }: Props) {
     api.removeHolding(lot.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
+  const removeSale = async (id: number) => {
+    if (!await confirmAction('Удалить продажу? Деньги от неё уйдут из свободных, а проданное вернётся в портфель.')) return
+    api.removeSale(id).then(load).catch((cause: Error) => setError(cause.message))
+  }
+
   const closeDeposit = async (deposit: Deposit) => {
     if (!await confirmAction(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}» и вернуть его в свободные деньги?`)) return
     api.closeDeposit(deposit.id).then(load).catch((cause: Error) => setError(cause.message))
@@ -107,7 +112,7 @@ export function Investments({ users, today }: Props) {
           <section>
             <h2>Крипта и акции</h2>
             {!!portfolio?.positions.length && <PortfolioChart userID={userID} positions={portfolio.positions} />}
-            {!portfolio?.positions.length ? (
+            {!portfolio?.positions.length && !portfolio?.closed.length ? (
               <p className="empty">Активов пока нет. Напишите боту, например: «купил эфира на 580 долларов».</p>
             ) : (
               ([['crypto', 'Крипта'], ['stock', 'Акции']] as const).map(([type, title]) => {
@@ -147,6 +152,32 @@ export function Investments({ users, today }: Props) {
                   </div>
                 )
               })
+            )}
+            {!!portfolio?.closed.length && (
+              <div>
+                <h3 className="subgroup sold">
+                  <span>Продано</span>
+                  <span>прибыль от продаж</span>
+                </h3>
+                <div className="table-wrap">
+                  <table className="compact">
+                    <tbody>
+                      {portfolio.closed.map(position => (
+                        <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
+                          <td>
+                            <strong>{position.ticker}</strong>
+                            {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
+                          </td>
+                          <td className="num">
+                            <strong className={position.realized >= 0 ? 'profit' : 'loss'}>{signedMoney(position.realized, position.cost_currency)}</strong>
+                          </td>
+                          <td className="chevron">›</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             )}
             {!!portfolio?.positions.length && (
               <footer><strong>Стоимость портфеля: {formatMoney(portfolio.total_value_rub, 'RUB')}</strong></footer>
@@ -198,15 +229,35 @@ export function Investments({ users, today }: Props) {
               ['Стоимость', editingPosition.value === null ? '—' : formatMoney(editingPosition.value, editingPosition.cost_currency)],
               ...(editingPosition.cost_currency !== 'RUB' && editingPosition.value_rub !== null ? [['В рублях', formatMoney(editingPosition.value_rub, 'RUB')] as [string, string]] : []),
               ['Покупок', String(editingPosition.lots.length)],
+              ...(editingPosition.sales.length ? [['Прибыль от продаж', signedMoney(editingPosition.realized, editingPosition.cost_currency)] as [string, string]] : []),
             ]} />
             <label>
               Счёт
               <AccountSelect accounts={accounts} userID={editingPosition.user_id} value={positionAccount(editingPosition)} onChange={id => { setEditingPosition(undefined); movePosition(editingPosition, id) }} />
             </label>
+            {editingPosition.quantity > 0 && (
+              <SaleForm position={editingPosition} today={today} onSaved={() => { setEditingPosition(undefined); load() }} />
+            )}
+            {!!editingPosition.sales.length && (
+              <div>
+                <p className="hint">Продажи</p>
+                {editingPosition.sales.map(sale => (
+                  <div className="actions" key={sale.id}>
+                    <span>
+                      {sale.sold_at} · {sale.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} шт. за {formatMoney(sale.proceeds, sale.currency)} ·{' '}
+                      <span className={sale.profit >= 0 ? 'profit' : 'loss'}>{signedMoney(sale.profit, sale.currency)}</span>
+                    </span>
+                    <button className="text danger" onClick={() => { setEditingPosition(undefined); removeSale(sale.id) }}>Удалить</button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="actions">
-              <button className="text danger" onClick={() => { setEditingPosition(undefined); removeLot(editingPosition) }}>
-                {editingPosition.lots.length > 1 ? 'Удалить последнюю покупку' : 'Удалить'}
-              </button>
+              {!!editingPosition.lots.length && (
+                <button className="text danger" onClick={() => { setEditingPosition(undefined); removeLot(editingPosition) }}>
+                  {editingPosition.lots.length > 1 ? 'Удалить последнюю покупку' : 'Удалить'}
+                </button>
+              )}
               <button className="text" onClick={() => setEditingPosition(undefined)}>Готово</button>
             </div>
           </div>
@@ -371,6 +422,51 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
         </div>
       </form>
     </div>
+  )
+}
+
+function SaleForm({ position, today, onSaved }: { position: Position; today: string; onSaved: () => void }) {
+  const [quantity, setQuantity] = useState('')
+  const [proceeds, setProceeds] = useState('')
+  const [date, setDate] = useState(today)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await api.sellHolding({ user_id: position.user_id, asset_type: position.asset_type, ticker: position.ticker, currency: position.cost_currency, quantity, proceeds: proceeds || undefined, sold_at: date })
+      onSaved()
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <p className="hint">Продать</p>
+      <label>
+        Сколько продано, шт.
+        <span className="actions">
+          <input required inputMode="decimal" value={quantity} onChange={event => setQuantity(event.target.value)} />
+          <button className="text" type="button" onClick={() => setQuantity(position.quantity.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 8 }))}>Всё</button>
+        </span>
+      </label>
+      <label>
+        Получено, {position.cost_currency}
+        <input inputMode="decimal" required={date !== today} placeholder={date === today ? 'по текущей цене' : ''} value={proceeds} onChange={event => setProceeds(event.target.value)} />
+      </label>
+      <label>
+        Дата продажи
+        <input required type="date" max={today} value={date} onChange={event => setDate(event.target.value)} />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <button type="submit" disabled={busy}>Записать продажу</button>
+    </form>
   )
 }
 

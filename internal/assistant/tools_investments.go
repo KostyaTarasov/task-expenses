@@ -88,6 +88,29 @@ var deleteHoldingTool = tool{
 	run: (*Agent).deleteHolding,
 }
 
+var sellHoldingTool = tool{
+	spec: function("sell_holding", "Записать продажу криптовалюты или акций: «продал 0,1 ETH за 300 $», «продал половину эфира», «продал весь биток». Деньги от продажи приходят на счёт, прибыль считается по средней цене покупки; покупки не удаляй и не меняй", objectSchema(map[string]jsonSchema{
+		"ticker":            {Type: "string", Description: "Тикер латиницей"},
+		"asset_type":        {Type: "string", Enum: assetTypes},
+		"quantity":          {Type: "number", Description: "Сколько монет или акций продано, если названо"},
+		"share":             {Type: "number", Description: "Доля проданного от того, что было, вместо quantity: 0.5 — половина, 1 — всё"},
+		"proceeds":          {Type: "number", Description: "Сколько получено за проданное всего в валюте currency; если не названо и продажа сегодня, не передавай — посчитается по текущей цене"},
+		"currency":          {Type: "string", Enum: holdingCurrencies, Description: "Валюта proceeds; сам не конвертируй"},
+		"sold_at":           {Type: "string", Description: "Дата продажи YYYY-MM-DD; не передавай, если пользователь её не назвал, — будет сегодня"},
+		"comment":           {Type: "string"},
+		"account":           {Type: "string", Description: "Счёт или карта, куда пришли деньги, только если пользователь назвал; иначе не передавай — выберется по валюте"},
+		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
+	}, "ticker")),
+	run: (*Agent).sellHolding,
+}
+
+var deleteHoldingSaleTool = tool{
+	spec: function("delete_holding_sale", "Удалить ошибочную продажу актива текущего пользователя", objectSchema(map[string]jsonSchema{
+		"id": {Type: "integer", Description: "ID продажи из sales в get_portfolio"},
+	}, "id")),
+	run: (*Agent).deleteHoldingSale,
+}
+
 var addDepositTool = tool{
 	spec: function("add_deposit", "Открыть вклад", objectSchema(map[string]jsonSchema{
 		"amount":              {Type: "number", Description: "Сумма вклада в рублях"},
@@ -308,6 +331,71 @@ func (a *Agent) deleteHolding(ctx context.Context, userID int64, raw string) str
 		return toolError(err)
 	}
 	return encoded(map[string]any{"deleted": true, "holding": holding})
+}
+
+func (a *Agent) sellHolding(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		Ticker           string           `json:"ticker"`
+		AssetType        domain.AssetType `json:"asset_type"`
+		Quantity         json.RawMessage  `json:"quantity"`
+		Share            json.RawMessage  `json:"share"`
+		Proceeds         json.RawMessage  `json:"proceeds"`
+		Currency         domain.Currency  `json:"currency"`
+		SoldAt           *string          `json:"sold_at"`
+		Comment          string           `json:"comment"`
+		Account          string           `json:"account"`
+		ConfirmDuplicate bool             `json:"confirm_duplicate"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	sale := domain.CreateHoldingSale{UserID: userID, Ticker: in.Ticker, AssetType: in.AssetType, Currency: in.Currency, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate}
+	var err error
+	if len(in.Quantity) > 0 && string(in.Quantity) != "null" {
+		if sale.Quantity, err = domain.ParseQuantityJSON(in.Quantity); err != nil {
+			return toolError(err)
+		}
+	}
+	if len(in.Share) > 0 && string(in.Share) != "null" {
+		if sale.Share, err = domain.ParseQuantityJSON(in.Share); err != nil {
+			return toolError(err)
+		}
+	}
+	if len(in.Proceeds) > 0 && string(in.Proceeds) != "null" {
+		if sale.Proceeds, err = domain.ParseMoneyJSON(in.Proceeds); err != nil {
+			return toolError(err)
+		}
+	}
+	if sale.Currency == "" && sale.Proceeds > 0 {
+		if currency := domain.Currency(mentionedCurrency(userText(ctx))); currency.Valid() {
+			sale.Currency = currency
+		}
+	}
+	if sale.SoldAt, err = parseToolDate(in.SoldAt, a.expenses); err != nil {
+		return toolError(err)
+	}
+	if sale.AccountID, err = a.accountID(ctx, userID, in.Account); err != nil {
+		return toolError(err)
+	}
+	result, err := a.investments.SellHolding(ctx, sale)
+	if err != nil {
+		return writeError(err)
+	}
+	return encoded(result)
+}
+
+func (a *Agent) deleteHoldingSale(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	sale, err := a.investments.DeleteHoldingSale(ctx, in.ID, &userID)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"deleted": true, "sale": sale})
 }
 
 func (a *Agent) listDeposits(ctx context.Context, userID int64, _ string) string {

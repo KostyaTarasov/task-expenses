@@ -116,6 +116,68 @@ func (a *API) deleteHolding(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type holdingSaleInput struct {
+	UserID    int64            `json:"user_id"`
+	AssetType domain.AssetType `json:"asset_type"`
+	Ticker    string           `json:"ticker"`
+	Currency  domain.Currency  `json:"currency"`
+	Quantity  json.RawMessage  `json:"quantity"`
+	Proceeds  json.RawMessage  `json:"proceeds"`
+	SoldAt    *string          `json:"sold_at"`
+	AccountID *int64           `json:"account_id"`
+	Comment   string           `json:"comment"`
+}
+
+func (a *API) sellHolding(w http.ResponseWriter, r *http.Request) {
+	var input holdingSaleInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	in := domain.CreateHoldingSale{UserID: input.UserID, AssetType: input.AssetType, Ticker: input.Ticker, Currency: input.Currency, AccountID: input.AccountID, Comment: input.Comment}
+	if self := a.scope(r); self != nil {
+		in.UserID = *self
+	}
+	var err error
+	if raw := strings.TrimSpace(string(input.Quantity)); raw != "" && raw != "null" {
+		if in.Quantity, err = domain.ParseQuantityJSON(input.Quantity); err != nil {
+			a.error(w, err)
+			return
+		}
+	}
+	if in.Proceeds, err = optionalMoney(input.Proceeds); err != nil {
+		a.error(w, err)
+		return
+	}
+	date, err := a.optionalDate(input.SoldAt)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if date != nil {
+		in.SoldAt = *date
+	}
+	sale, err := a.investments.SellHolding(r.Context(), in)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, sale)
+}
+
+func (a *API) deleteHoldingSale(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if _, err = a.investments.DeleteHoldingSale(r.Context(), id, a.scope(r)); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *API) deposits(w http.ResponseWriter, r *http.Request) {
 	input, err := a.parseListParameters(r)
 	if err != nil {

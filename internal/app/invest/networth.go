@@ -50,6 +50,8 @@ func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, 
 				worth.StocksValue += *position.ValueRUB
 			}
 		}
+	}
+	for _, position := range portfolio.All() {
 		for _, lot := range position.Lots {
 			if openings[lot.UserID].Owned(lot.PreStart, lot.BoughtAt.Time) {
 				continue
@@ -59,6 +61,17 @@ func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, 
 				flows.add(ctx, lot.AccountID, -lot.Cost, string(lot.CostCurrency), -*cost, lot.BoughtAt.Time)
 			} else {
 				worth.Warning = "Для части покупок не удалось определить стоимость в рублях; свободные деньги и итог неполные"
+			}
+		}
+		for _, sale := range position.Sales {
+			if openings[sale.UserID].Before(sale.SoldAt.Time) {
+				continue
+			}
+			if proceeds := s.saleRUB(ctx, position, sale); proceeds != nil {
+				worth.AssetsSold += *proceeds
+				flows.add(ctx, sale.AccountID, sale.Proceeds, string(sale.Currency), *proceeds, sale.SoldAt.Time)
+			} else {
+				worth.Warning = "Для части продаж не удалось определить сумму в рублях; свободные деньги и итог неполные"
 			}
 		}
 	}
@@ -114,7 +127,7 @@ func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, 
 		}
 		worth.Revaluation += *account.ValueRUB - account.BookedRUB
 	}
-	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositReturned + worth.DepositPaidOut + worth.DebtsCashShift + worth.Revaluation
+	worth.FreeCash = worth.OpeningCash + worth.IncomeAmount - worth.ExpenseAmount - worth.InvestedInAssets - worth.InvestedInDeposits + worth.DepositReturned + worth.DepositPaidOut + worth.AssetsSold + worth.DebtsCashShift + worth.Revaluation
 	worth.Total = worth.FreeCash + worth.AssetsValue + worth.DepositsValue + worth.DebtsOwedToMe - worth.DebtsIOwe
 	return worth, accounts, nil
 }

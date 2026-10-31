@@ -139,6 +139,7 @@ export function Overview({ users, today }: Props) {
               <strong>{formatMoney(budget.invested_in_assets + budget.invested_in_deposits)}</strong>
               <small>
                 акции {formatMoney(budget.invested_in_stocks)}, крипта {formatMoney(budget.invested_in_crypto)}, вклады {formatMoney(budget.invested_in_deposits)}
+                {budget.assets_sold > 0 && `; продано активов на ${formatMoney(budget.assets_sold)}`}
               </small>
             </div>
           </section>
@@ -163,7 +164,7 @@ export function Overview({ users, today }: Props) {
             <div className="card">
               <span>Крипта и акции сейчас</span>
               <strong>{formatMoney(worth.assets_value)}</strong>
-              <Delta value={worth.assets_value - worth.invested_in_assets} />
+              <Delta value={worth.assets_value + worth.assets_sold - worth.invested_in_assets} />
             </div>
             <div className="card">
               <span>Вклады</span>
@@ -178,6 +179,7 @@ export function Overview({ users, today }: Props) {
                 <tr><td>Доходы за всё время</td><td>{formatMoney(worth.income_amount)}</td></tr>
                 <tr><td>Расходы за всё время</td><td>− {formatMoney(worth.expense_amount)}</td></tr>
                 <tr><td>Вложено в крипту и акции (в рублях на день покупки)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
+                {worth.assets_sold > 0 && <tr><td>Получено от продажи крипты и акций</td><td>+ {formatMoney(worth.assets_sold)}</td></tr>}
                 <tr><td>Вложено во вклады</td><td>− {formatMoney(worth.invested_in_deposits)}</td></tr>
                 {worth.deposit_returned > 0 && <tr><td>Возвращено со вкладов: снятия и тело при закрытии</td><td>+ {formatMoney(worth.deposit_returned)}</td></tr>}
                 <tr><td>Выплачено процентов и получено при закрытии вкладов</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>

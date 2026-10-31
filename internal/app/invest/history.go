@@ -202,6 +202,25 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	if len(lots) == 0 {
 		return result, nil
 	}
+	allSales, err := s.listSales(ctx, userID)
+	if err != nil {
+		return result, err
+	}
+	var sales []domain.HoldingSale
+	for _, sale := range allSales {
+		if (filter.Type == "" || sale.AssetType == filter.Type) && (filter.Ticker == "" || sale.Ticker == filter.Ticker) {
+			sales = append(sales, sale)
+		}
+	}
+	sort.SliceStable(sales, func(i, j int) bool { return sales[i].SoldAt.Before(sales[j].SoldAt.Time) })
+	proceeds := make([]domain.Money, len(sales))
+	for i, sale := range sales {
+		amount, ok := s.amountIn(ctx, sale.Proceeds, sale.Currency, sale.SoldAt.Time, currency)
+		if !ok {
+			result.Warning = "Для части продаж нет курса ЦБ на день продажи, полученное посчитано по сегодняшнему курсу"
+		}
+		proceeds[i] = amount
+	}
 	sort.SliceStable(lots, func(i, j int) bool { return lots[i].BoughtAt.Before(lots[j].BoughtAt.Time) })
 	start, today := utcDay(lots[0].BoughtAt.Time), utcDay(s.today())
 	seen := map[domain.Asset]bool{}
@@ -257,13 +276,29 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	var rate domain.Price
 	var rateDay time.Time
 	ratePosition := 0
-	var invested domain.Money
-	next := 0
+	var invested, realized domain.Money
+	assetCost := map[domain.Asset]domain.Money{}
+	next, nextSale := 0, 0
 	for day := start; !day.After(today); day = day.AddDate(0, 0, 1) {
 		for next < len(lots) && !utcDay(lots[next].BoughtAt.Time).After(day) {
-			quantity[domain.Asset{Type: lots[next].AssetType, Ticker: lots[next].Ticker}] += lots[next].Quantity
+			asset := domain.Asset{Type: lots[next].AssetType, Ticker: lots[next].Ticker}
+			quantity[asset] += lots[next].Quantity
+			assetCost[asset] += costs[next]
 			invested += costs[next]
 			next++
+		}
+		for nextSale < len(sales) && !utcDay(sales[nextSale].SoldAt.Time).After(day) {
+			sale := sales[nextSale]
+			asset := domain.Asset{Type: sale.AssetType, Ticker: sale.Ticker}
+			held, basis := quantity[asset], assetCost[asset]
+			if sale.Quantity < held {
+				basis = domain.Money(mulDiv(int64(basis), int64(sale.Quantity), int64(held)))
+			}
+			quantity[asset] -= min(sale.Quantity, held)
+			assetCost[asset] -= basis
+			invested -= basis
+			realized += proceeds[nextSale] - basis
+			nextSale++
 		}
 		for ratePosition < len(rates) && !utcDay(rates[ratePosition].Day.Time).After(day) {
 			rate, rateDay = rates[ratePosition].Price, utcDay(rates[ratePosition].Day.Time)
@@ -303,7 +338,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 			unit = 0
 		}
 		if complete {
-			result.Points = append(result.Points, domain.PortfolioPoint{Date: domain.Date{Time: day}, Value: value, Invested: invested, Price: unit})
+			result.Points = append(result.Points, domain.PortfolioPoint{Date: domain.Date{Time: day}, Value: value, Invested: invested, Price: unit, Realized: realized})
 		}
 	}
 	if len(result.Points) == 0 {
@@ -328,22 +363,26 @@ func convertPrice(price domain.Price, known bool, from, to domain.Currency, rate
 }
 
 func (s *Service) costIn(ctx context.Context, lot domain.Holding, currency domain.Currency) (domain.Money, bool) {
-	if lot.CostCurrency == currency {
-		return lot.Cost, true
+	return s.amountIn(ctx, lot.Cost, lot.CostCurrency, lot.BoughtAt.Time, currency)
+}
+
+func (s *Service) amountIn(ctx context.Context, amount domain.Money, from domain.Currency, date time.Time, currency domain.Currency) (domain.Money, bool) {
+	if from == currency {
+		return amount, true
 	}
 	if s.rates == nil {
-		return lot.Cost, false
+		return amount, false
 	}
 	exact := true
-	rate, err := s.rates.Rate(ctx, string(domain.USD), lot.BoughtAt.Time)
+	rate, err := s.rates.Rate(ctx, string(domain.USD), date)
 	if err != nil {
 		exact = false
 		if rate, err = s.rates.Rate(ctx, string(domain.USD), s.today()); err != nil {
-			return lot.Cost, false
+			return amount, false
 		}
 	}
 	if currency == domain.RUB {
-		return domain.ConvertAt(lot.Cost, rate), exact
+		return domain.ConvertAt(amount, rate), exact
 	}
-	return domain.DivideAt(lot.Cost, rate), exact
+	return domain.DivideAt(amount, rate), exact
 }

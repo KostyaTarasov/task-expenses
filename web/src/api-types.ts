@@ -194,6 +194,21 @@ export type Holding = {
   created_at: string
   updated_at: string
 }
+export type HoldingSale = {
+  id: number
+  user_id: number
+  asset_type: AssetType
+  ticker: string
+  quantity: number
+  proceeds: number
+  currency: AssetCurrency
+  sold_at: string
+  comment: string
+  account_id: number | null
+  created_at: string
+  basis: number
+  profit: number
+}
 export type Position = {
   user_id: number
   asset_type: AssetType
@@ -209,9 +224,12 @@ export type Position = {
   value_rub: number | null
   price_updated_at: string | null
   lots: Holding[]
+  sales: HoldingSale[]
+  realized: number
 }
 export type Portfolio = {
   positions: Position[]
+  closed: Position[]
   total_value_rub: number
   warning?: string
 }
@@ -220,6 +238,7 @@ export type PortfolioPoint = {
   value: number
   invested: number
   price?: number
+  realized: number
 }
 export type PortfolioHistory = {
   currency: AssetCurrency
@@ -293,6 +312,7 @@ export type Budget = {
   invested_in_deposits: number
   deposit_returned: number
   deposit_paid_out: number
+  assets_sold: number
   free_cash: number
   has_crypto: boolean
   has_stocks: boolean
@@ -307,6 +327,7 @@ export type NetWorth = {
   invested_in_deposits: number
   deposit_returned: number
   deposit_paid_out: number
+  assets_sold: number
   revaluation: number
   free_cash: number
   assets_value: number

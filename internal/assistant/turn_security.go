@@ -79,7 +79,7 @@ func deletionToolsFor(text string) map[string]bool {
 	text = normalizedSelection(text)
 	tools := map[string]bool{}
 	for _, item := range []struct{ stem, tool string }{
-		{"кредит", "delete_credit"}, {"расход", "delete_expense"}, {"трат", "delete_expense"}, {"кофе", "delete_expense"}, {"доход", "delete_income"}, {"зарплат", "delete_income"}, {"долг", "delete_debt"}, {"возврат", "delete_debt_payment"}, {"вклад", "delete_deposit"}, {"операци", "delete_deposit_operation"}, {"акци", "delete_holding"}, {"крипт", "delete_holding"}, {"перевод", "delete_transfer"},
+		{"кредит", "delete_credit"}, {"расход", "delete_expense"}, {"трат", "delete_expense"}, {"кофе", "delete_expense"}, {"доход", "delete_income"}, {"зарплат", "delete_income"}, {"долг", "delete_debt"}, {"возврат", "delete_debt_payment"}, {"вклад", "delete_deposit"}, {"операци", "delete_deposit_operation"}, {"акци", "delete_holding"}, {"крипт", "delete_holding"}, {"продаж", "delete_holding_sale"}, {"перевод", "delete_transfer"},
 	} {
 		if strings.Contains(text, item.stem) {
 			tools[item.tool] = true
@@ -340,7 +340,7 @@ func (s *turnSecurity) observe(call llm.ToolCall, result string) {
 			}
 		}
 	}
-	created := map[string]string{"add_expense": "delete_expense", "add_income": "delete_income", "add_debt": "delete_debt", "add_credit": "delete_credit", "add_holding": "delete_holding", "add_deposit": "delete_deposit", "add_transfer": "delete_transfer"}
+	created := map[string]string{"add_expense": "delete_expense", "add_income": "delete_income", "add_debt": "delete_debt", "add_credit": "delete_credit", "add_holding": "delete_holding", "sell_holding": "delete_holding_sale", "add_deposit": "delete_deposit", "add_transfer": "delete_transfer"}
 	if tool := created[call.Function.Name]; tool != "" {
 		for _, record := range recordsIn(object) {
 			s.next.effects[tool+":"+recordID(record)] = true

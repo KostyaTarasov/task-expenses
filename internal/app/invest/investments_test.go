@@ -15,6 +15,7 @@ type memoryInvestments struct {
 	events   int64
 	openings []domain.Opening
 	holdings []domain.Holding
+	sales    []domain.HoldingSale
 	deposits []domain.Deposit
 	prices   map[domain.Asset]map[domain.Currency]domain.AssetPrice
 }

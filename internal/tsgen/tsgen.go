@@ -71,6 +71,7 @@ var objects = []object{
 	{"IncomeList", typeOf[domain.IncomeList]()},
 	{"Summary", typeOf[domain.Summary]()},
 	{"Holding", typeOf[domain.Holding]()},
+	{"HoldingSale", typeOf[domain.HoldingSale]()},
 	{"Position", typeOf[domain.Position]()},
 	{"Portfolio", typeOf[domain.Portfolio]()},
 	{"PortfolioPoint", typeOf[domain.PortfolioPoint]()},

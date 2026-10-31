@@ -9,7 +9,6 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-// Budget считает, куда ушли деньги за период; summary — доходы и расходы за тот же период.
 func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time, summary domain.Summary) (domain.Budget, error) {
 	if from != nil && !budget.ValidDate(*from) || to != nil && !budget.ValidDate(*to) {
 		return domain.Budget{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
@@ -31,7 +30,7 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 		return domain.Budget{}, err
 	}
 	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, HasDeposits: len(deposits) > 0}
-	for _, position := range portfolio.Positions {
+	for _, position := range portfolio.All() {
 		invested := &budget.InvestedInStocks
 		budget.HasStocks = budget.HasStocks || position.AssetType == domain.StockAsset
 		if position.AssetType == domain.CryptoAsset {
@@ -47,6 +46,16 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 				*invested += *cost
 			} else {
 				budget.Warning = "Для части валютных покупок нет курса, они не учтены во вложениях"
+			}
+		}
+		for _, sale := range position.Sales {
+			if !inPeriod(sale.SoldAt.Time) || openings[sale.UserID].Before(sale.SoldAt.Time) {
+				continue
+			}
+			if proceeds := s.saleRUB(ctx, position, sale); proceeds != nil {
+				budget.AssetsSold += *proceeds
+			} else {
+				budget.Warning = "Для части валютных продаж нет курса, они не учтены в свободных деньгах"
 			}
 		}
 	}
@@ -68,6 +77,6 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 		}
 	}
 	budget.Saved = budget.IncomeAmount - budget.ExpenseAmount
-	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositReturned + budget.DepositPaidOut
+	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositReturned + budget.DepositPaidOut + budget.AssetsSold
 	return budget, nil
 }

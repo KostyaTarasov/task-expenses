@@ -185,12 +185,32 @@ func (s *Service) UpdateHolding(ctx context.Context, id int64, userID *int64, in
 			return domain.Holding{}, err
 		}
 	}
+	if in.Quantity != nil || in.BoughtAt != nil || in.CostCurrency != nil || in.Cost != nil {
+		err := s.checkLotChange(ctx, id, userID, func(lot *domain.Holding) bool {
+			if in.Quantity != nil {
+				lot.Quantity = *in.Quantity
+			}
+			if in.BoughtAt != nil {
+				lot.BoughtAt = domain.Date{Time: *in.BoughtAt}
+			}
+			if in.CostCurrency != nil {
+				lot.CostCurrency = *in.CostCurrency
+			}
+			return true
+		})
+		if err != nil {
+			return domain.Holding{}, err
+		}
+	}
 	return s.repo.UpdateHolding(ctx, id, userID, in)
 }
 
 func (s *Service) DeleteHolding(ctx context.Context, id int64, userID *int64) (domain.Holding, error) {
 	if id <= 0 {
 		return domain.Holding{}, fmt.Errorf("%w: некорректный ID актива", domain.ErrValidation)
+	}
+	if err := s.checkLotChange(ctx, id, userID, func(*domain.Holding) bool { return false }); err != nil {
+		return domain.Holding{}, err
 	}
 	return s.repo.DeleteHolding(ctx, id, userID)
 }
@@ -217,8 +237,12 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 	if err != nil {
 		return domain.Portfolio{}, err
 	}
-	portfolio := domain.Portfolio{Positions: []domain.Position{}}
-	if len(holdings) == 0 {
+	sales, err := s.listSales(ctx, userID)
+	if err != nil {
+		return domain.Portfolio{}, err
+	}
+	portfolio := domain.Portfolio{Positions: []domain.Position{}, Closed: []domain.Position{}}
+	if len(holdings) == 0 && len(sales) == 0 {
 		return portfolio, nil
 	}
 	if refresh {
@@ -230,8 +254,8 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 	}
 	assets := []domain.Asset{}
 	seen := map[domain.Asset]bool{}
-	for _, holding := range holdings {
-		asset := domain.Asset{Type: holding.AssetType, Ticker: holding.Ticker}
+	for _, key := range append(lotKeys(holdings), saleKeys(sales)...) {
+		asset := key.asset
 		if !seen[asset] {
 			seen[asset] = true
 			assets = append(assets, asset)
@@ -252,27 +276,35 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 	for _, price := range prices {
 		priceBy[priceKey{price.Asset, price.Currency}] = price
 	}
-	type positionKey struct {
-		userID   int64
-		asset    domain.Asset
-		currency domain.Currency
-	}
 	index := map[positionKey]int{}
-	for _, holding := range holdings {
-		key := positionKey{holding.UserID, domain.Asset{Type: holding.AssetType, Ticker: holding.Ticker}, holding.CostCurrency}
+	var positions []domain.Position
+	at := func(key positionKey) *domain.Position {
 		i, ok := index[key]
 		if !ok {
-			i = len(portfolio.Positions)
+			i = len(positions)
 			index[key] = i
-			portfolio.Positions = append(portfolio.Positions, domain.Position{UserID: holding.UserID, AssetType: holding.AssetType, Ticker: holding.Ticker, CostCurrency: holding.CostCurrency})
+			positions = append(positions, domain.Position{UserID: key.userID, AssetType: key.asset.Type, Ticker: key.asset.Ticker, CostCurrency: key.currency, Lots: []domain.Holding{}, Sales: []domain.HoldingSale{}})
 		}
-		position := &portfolio.Positions[i]
-		position.Quantity += holding.Quantity
-		position.Cost += holding.Cost
+		return &positions[i]
+	}
+	for _, holding := range holdings {
+		position := at(lotKey(holding))
 		position.Lots = append(position.Lots, holding)
 	}
-	for i := range portfolio.Positions {
-		position := &portfolio.Positions[i]
+	for _, sale := range sales {
+		position := at(saleKey(sale))
+		position.Sales = append(position.Sales, sale)
+	}
+	for i := range positions {
+		position := &positions[i]
+		result := applySales(position.Lots, position.Sales)
+		if result.err != nil {
+			portfolio.Warning = "Продано больше, чем куплено: проверьте покупки и продажи " + position.Ticker
+		}
+		position.Quantity, position.Cost, position.Realized = result.quantity, result.cost, result.realized
+		if len(position.Sales) > 0 {
+			position.Sales = result.sales
+		}
 		asset := domain.Asset{Type: position.AssetType, Ticker: position.Ticker}
 		if price, ok := priceBy[priceKey{asset, position.CostCurrency}]; ok {
 			value := domain.Value(position.Quantity, price.Price)
@@ -289,16 +321,25 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 		position.CostRUB = s.positionCostRUB(ctx, *position)
 		costDuration += time.Since(costStarted)
 	}
-	sort.SliceStable(portfolio.Positions, func(a, b int) bool {
-		left, right := portfolio.Positions[a], portfolio.Positions[b]
-		if left.UserID != right.UserID {
-			return left.UserID < right.UserID
+	for _, position := range positions {
+		if position.Quantity > 0 {
+			portfolio.Positions = append(portfolio.Positions, position)
+		} else {
+			portfolio.Closed = append(portfolio.Closed, position)
 		}
-		if left.AssetType != right.AssetType {
-			return left.AssetType < right.AssetType
-		}
-		return left.Ticker < right.Ticker
-	})
+	}
+	for _, list := range [][]domain.Position{portfolio.Positions, portfolio.Closed} {
+		sort.SliceStable(list, func(a, b int) bool {
+			left, right := list[a], list[b]
+			if left.UserID != right.UserID {
+				return left.UserID < right.UserID
+			}
+			if left.AssetType != right.AssetType {
+				return left.AssetType < right.AssetType
+			}
+			return left.Ticker < right.Ticker
+		})
+	}
 	valuationDuration = time.Since(stageStarted)
 	return portfolio, nil
 }
@@ -402,23 +443,25 @@ func (s *Service) refreshPrices(ctx context.Context) (resultErr error) {
 }
 
 func (s *Service) lotCostRUB(ctx context.Context, position domain.Position, lot domain.Holding) *domain.Money {
-	if lot.CostCurrency != domain.RUB && s.rates != nil {
-		if rate, err := s.rates.Rate(ctx, string(lot.CostCurrency), lot.BoughtAt.Time); err == nil {
-			converted := domain.ConvertAt(lot.Cost, rate)
-			return &converted
-		}
-	}
-	return costRUB(position, lot.Cost)
+	return s.amountRUB(ctx, position, lot.Cost, lot.CostCurrency, lot.BoughtAt)
+}
+
+func (s *Service) saleRUB(ctx context.Context, position domain.Position, sale domain.HoldingSale) *domain.Money {
+	return s.amountRUB(ctx, position, sale.Proceeds, sale.Currency, sale.SoldAt)
 }
 
 func (s *Service) positionCostRUB(ctx context.Context, position domain.Position) *domain.Money {
-	var total domain.Money
+	var total, bought domain.Money
 	for _, lot := range position.Lots {
 		cost := s.lotCostRUB(ctx, position, lot)
 		if cost == nil {
 			return nil
 		}
 		total += *cost
+		bought += lot.Cost
+	}
+	if bought != position.Cost {
+		total = domain.Money(mulDiv(int64(total), int64(position.Cost), int64(bought)))
 	}
 	return &total
 }
@@ -435,10 +478,6 @@ func costRUB(position domain.Position, cost domain.Money) *domain.Money {
 	return &converted
 }
 
-// SetQuantity приводит количество актива к фактическому («у меня сейчас 0,25 ETH»). Сколько за него
-// заплачено, не меняется: разница — комиссии сети, стейкинг, ошибка при записи — уходит в прибыль или
-// убыток и не трогает деньги на счетах. Количество делится между покупками пропорционально, поэтому даты
-// и суммы покупок сохраняются. Количество можно назвать и текущей стоимостью в currency.
 func (s *Service) SetQuantity(ctx context.Context, userID int64, assetType domain.AssetType, ticker string, quantity domain.Quantity, currentValue domain.Money, currency domain.Currency) (domain.HoldingReconciliation, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
 	holdings, err := s.repo.ListHoldings(ctx, &userID)
@@ -462,7 +501,17 @@ func (s *Service) SetQuantity(ctx context.Context, userID int64, assetType domai
 		}
 		return lots[i].ID < lots[j].ID
 	})
-	result := domain.HoldingReconciliation{AssetType: lots[0].AssetType, Ticker: ticker, Before: total, Lots: len(lots)}
+	sales, err := s.listSales(ctx, &userID)
+	if err != nil {
+		return domain.HoldingReconciliation{}, err
+	}
+	var sold domain.Quantity
+	for _, sale := range sales {
+		if sale.Ticker == ticker && (assetType == "" || sale.AssetType == assetType) {
+			sold += sale.Quantity
+		}
+	}
+	result := domain.HoldingReconciliation{AssetType: lots[0].AssetType, Ticker: ticker, Before: total - sold, Lots: len(lots)}
 	if quantity <= 0 && currentValue > 0 {
 		if currency == "" {
 			currency = lots[0].CostCurrency
@@ -474,24 +523,40 @@ func (s *Service) SetQuantity(ctx context.Context, userID int64, assetType domai
 		quantity = domain.QuantityFor(currentValue, price)
 	}
 	if quantity <= 0 {
-		return domain.HoldingReconciliation{}, fmt.Errorf("%w: количество должно быть больше нуля; если актив продан целиком, удали его покупки", domain.ErrValidation)
+		return domain.HoldingReconciliation{}, fmt.Errorf("%w: количество должно быть больше нуля; если актив продан целиком, запиши продажу", domain.ErrValidation)
 	}
 	result.After = quantity
-	if quantity == total {
+	target := quantity + sold
+	if target == total {
 		return result, nil
 	}
 	shares := make([]domain.Quantity, len(lots))
-	rest := quantity
+	rest := target
 	for i, lot := range lots[:len(lots)-1] {
-		share := new(big.Int).Mul(big.NewInt(int64(lot.Quantity)), big.NewInt(int64(quantity)))
+		share := new(big.Int).Mul(big.NewInt(int64(lot.Quantity)), big.NewInt(int64(target)))
 		shares[i] = domain.Quantity(share.Quo(share, big.NewInt(int64(total))).Int64())
 		rest -= shares[i]
 	}
 	shares[len(lots)-1] = rest
+	updated := map[int64]domain.Quantity{}
 	for i, lot := range lots {
 		if shares[i] <= 0 {
 			return domain.HoldingReconciliation{}, fmt.Errorf("%w: количество слишком мало, чтобы разделить его между %d покупками; удали лишние покупки", domain.ErrValidation, len(lots))
 		}
+		updated[lot.ID] = shares[i]
+	}
+	if len(sales) > 0 {
+		changed := append([]domain.Holding{}, holdings...)
+		for i := range changed {
+			if share, ok := updated[changed[i].ID]; ok {
+				changed[i].Quantity = share
+			}
+		}
+		if err := checkSales(changed, sales); err != nil {
+			return domain.HoldingReconciliation{}, err
+		}
+	}
+	for i, lot := range lots {
 		if shares[i] == lot.Quantity {
 			continue
 		}

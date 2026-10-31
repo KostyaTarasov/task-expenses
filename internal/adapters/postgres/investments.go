@@ -98,6 +98,55 @@ func (p *Store) DeleteHolding(ctx context.Context, id int64, userID *int64) (dom
 	return h, err
 }
 
+const saleColumns = `id, user_id, asset_type, ticker, quantity, proceeds, currency, sold_at, comment, account_id, created_at`
+
+func scanSale(row pgx.Row) (domain.HoldingSale, error) {
+	var sale domain.HoldingSale
+	err := row.Scan(&sale.ID, &sale.UserID, &sale.AssetType, &sale.Ticker, &sale.Quantity, &sale.Proceeds, &sale.Currency, &sale.SoldAt, &sale.Comment, &sale.AccountID, &sale.CreatedAt)
+	return sale, err
+}
+
+func (p *Store) CreateHoldingSale(ctx context.Context, in domain.CreateHoldingSale) (domain.HoldingSale, error) {
+	return scanSale(p.db(ctx).QueryRow(ctx, `INSERT INTO holding_sales (user_id,asset_type,ticker,quantity,proceeds,currency,sold_at,comment,account_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+saleColumns,
+		in.UserID, in.AssetType, in.Ticker, in.Quantity, in.Proceeds, in.Currency, in.SoldAt, in.Comment, accountRef(in.AccountID)))
+}
+
+func (p *Store) ListHoldingSales(ctx context.Context, userID *int64) ([]domain.HoldingSale, error) {
+	query, args := `SELECT `+saleColumns+` FROM holding_sales`, []any{}
+	if userID != nil {
+		query += ` WHERE user_id=$1`
+		args = append(args, *userID)
+	}
+	rows, err := p.db(ctx).Query(ctx, query+` ORDER BY user_id, asset_type, ticker, sold_at, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sales := []domain.HoldingSale{}
+	for rows.Next() {
+		sale, err := scanSale(rows)
+		if err != nil {
+			return nil, err
+		}
+		sales = append(sales, sale)
+	}
+	return sales, rows.Err()
+}
+
+func (p *Store) DeleteHoldingSale(ctx context.Context, id int64, userID *int64) (domain.HoldingSale, error) {
+	query, args := `DELETE FROM holding_sales WHERE id=$1`, []any{id}
+	if userID != nil {
+		query += ` AND user_id=$2`
+		args = append(args, *userID)
+	}
+	sale, err := scanSale(p.db(ctx).QueryRow(ctx, query+` RETURNING `+saleColumns, args...))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.HoldingSale{}, domain.ErrSaleNotFound
+	}
+	return sale, err
+}
+
 // StaleAssets возвращает активы из портфелей всех пользователей, у которых нет рублёвой цены
 // или она старше staleBefore. Рублёвая цена есть и у крипты, и у акций.
 func (p *Store) StaleAssets(ctx context.Context, staleBefore time.Time) ([]domain.Asset, error) {

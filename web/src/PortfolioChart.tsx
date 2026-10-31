@@ -49,10 +49,11 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
   const ticker = option.key.split(':')[1]
   const metric = (point: PortfolioPoint) => (total ? point.value : point.price ?? 0)
   const show = (value: number) => (total ? formatMoney(value, currency) : formatPrice(value, currency))
-  const gain = (point: PortfolioPoint) => (total ? point.value - point.invested : metric(point))
+  const gain = (point: PortfolioPoint) => (total ? point.value - point.invested + point.realized : metric(point))
   const change = selected && first ? gain(selected) - gain(first) : 0
-  const base = selected && first ? metric(first) + (total ? selected.invested - first.invested : 0) : 0
-  const profit = selected ? selected.value - selected.invested : 0
+  const added = selected && first ? selected.invested - first.invested - (selected.realized - first.realized) : 0
+  const base = first ? metric(first) + (total ? Math.max(0, added) : 0) : 0
+  const profit = selected ? selected.value - selected.invested + selected.realized : 0
   const signed = (value: number, format = (amount: number) => formatMoney(amount, currency)) => `${value >= 0 ? '+' : '−'}${format(Math.abs(value))}`
 
   return (
