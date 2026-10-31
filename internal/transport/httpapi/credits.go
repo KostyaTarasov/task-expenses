@@ -11,6 +11,11 @@ import (
 type CreditResponse struct {
 	UserID int64 `json:"user_id"`
 	domain.Credit
+	NextDueAt domain.Date `json:"next_due_at"`
+}
+
+func (a *API) creditResponse(userID int64, credit domain.Credit) CreditResponse {
+	return CreditResponse{UserID: userID, Credit: credit, NextDueAt: domain.Date{Time: credit.NextDueAt(a.service.Today())}}
 }
 
 type creditInput struct {
@@ -48,7 +53,7 @@ func (a *API) listCredits(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, item := range credits {
-			result.Items = append(result.Items, CreditResponse{UserID: userID, Credit: item})
+			result.Items = append(result.Items, a.creditResponse(userID, item))
 		}
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -80,7 +85,7 @@ func (a *API) createCredit(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, CreditResponse{UserID: userID, Credit: item})
+	writeJSON(w, http.StatusCreated, a.creditResponse(userID, item))
 }
 
 func (a *API) updateCredit(w http.ResponseWriter, r *http.Request) {
@@ -116,5 +121,5 @@ func (a *API) updateCredit(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, CreditResponse{UserID: userID, Credit: item})
+	writeJSON(w, http.StatusOK, a.creditResponse(userID, item))
 }

@@ -4,6 +4,7 @@ import { api, HttpError, setFamilyView } from './api'
 import { Debts } from './Debts'
 import { Credits } from './Credits'
 import { Accounts } from './Accounts'
+import { Calendar } from './Calendar'
 import { Entries } from './Entries'
 import { Investments } from './Investments'
 import { Overview } from './Overview'
@@ -22,7 +23,7 @@ if (inTelegram) {
   setupTelegram()
 }
 
-type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'feedback'
+type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'calendar' | 'feedback'
 
 const tabs: { id: Tab; title: string }[] = [
   { id: 'overview', title: 'Обзор' },
@@ -33,6 +34,7 @@ const tabs: { id: Tab; title: string }[] = [
   { id: 'debts', title: 'Долги' },
   { id: 'receipts', title: 'Чеки' },
   { id: 'credits', title: 'Кредиты' },
+  { id: 'calendar', title: 'Календарь' },
   { id: 'feedback', title: 'Предложения' },
 ]
 
@@ -178,6 +180,7 @@ function App() {
         {tab === 'debts' && <Debts users={users} today={today} />}
         {tab === 'receipts' && <Receipts today={today} />}
         {tab === 'credits' && <Credits users={users} />}
+        {tab === 'calendar' && <Calendar users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}
     </main>

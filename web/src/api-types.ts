@@ -525,4 +525,5 @@ export type CreditResponse = {
   active: boolean
   created_at: string
   updated_at: string
+  next_due_at: string
 }

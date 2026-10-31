@@ -50,12 +50,13 @@ func TestCreditsAPIIsScopedAndSupportsManagingSchedules(t *testing.T) {
 		t.Fatalf("create status=%d body=%s", created.Code, created.Body.String())
 	}
 	type creditResponse struct {
-		UserID int64       `json:"user_id"`
-		ID     int64       `json:"id"`
-		Name   string      `json:"name"`
-		Amount json.Number `json:"amount"`
-		DueDay int         `json:"due_day"`
-		Active bool        `json:"active"`
+		UserID    int64       `json:"user_id"`
+		ID        int64       `json:"id"`
+		Name      string      `json:"name"`
+		Amount    json.Number `json:"amount"`
+		DueDay    int         `json:"due_day"`
+		Active    bool        `json:"active"`
+		NextDueAt string      `json:"next_due_at"`
 	}
 	var response creditResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &response); err != nil {
@@ -64,6 +65,9 @@ func TestCreditsAPIIsScopedAndSupportsManagingSchedules(t *testing.T) {
 	amount, err := strconv.ParseFloat(response.Amount.String(), 64)
 	if err != nil || response.UserID != 2 || response.Name != "Ипотека" || amount != 35000 || response.DueDay != 31 {
 		t.Fatalf("created response = %+v", response)
+	}
+	if want := (domain.Credit{DueDay: 31}).NextDueAt(budget.DateOnly(time.Now(), time.UTC)).Format(domain.DateLayout); response.NextDueAt != want {
+		t.Fatalf("next_due_at = %q, want %q", response.NextDueAt, want)
 	}
 
 	listed := request(http.MethodGet, "/api/credits?user_id=1", "", member)
