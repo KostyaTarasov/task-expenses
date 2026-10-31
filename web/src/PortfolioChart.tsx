@@ -49,7 +49,9 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
   const ticker = option.key.split(':')[1]
   const metric = (point: PortfolioPoint) => (total ? point.value : point.price ?? 0)
   const show = (value: number) => (total ? formatMoney(value, currency) : formatPrice(value, currency))
-  const change = selected && first ? metric(selected) - metric(first) : 0
+  const gain = (point: PortfolioPoint) => (total ? point.value - point.invested : metric(point))
+  const change = selected && first ? gain(selected) - gain(first) : 0
+  const base = selected && first ? metric(first) + (total ? selected.invested - first.invested : 0) : 0
   const profit = selected ? selected.value - selected.invested : 0
   const signed = (value: number, format = (amount: number) => formatMoney(amount, currency)) => `${value >= 0 ? '+' : '−'}${format(Math.abs(value))}`
 
@@ -84,7 +86,7 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
               {totals[option.key] ?? `Цена за 1 ${ticker}`} на {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
             </span>
             <strong>{show(metric(selected))}</strong>
-            <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change, show)} {chartPercent(change, metric(first))} за период</span>
+            <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change, show)} {chartPercent(change, base)} {total ? 'доход за период' : 'за период'}</span>
             <span className="hint">
               {total ? 'Вложено' : `У меня ${formatMoney(selected.value, currency)} · вложено`} {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)} {chartPercent(profit, selected.invested)}</span>
             </span>
