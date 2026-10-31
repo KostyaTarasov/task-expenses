@@ -104,7 +104,7 @@ export function Investments({ users, today }: Props) {
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
       {loading && !portfolio ? <p>Загрузка…</p> : (
         <>
-          <section className="group assets">
+          <section>
             <h2>Крипта и акции</h2>
             {!!portfolio?.positions.length && <PortfolioChart userID={userID} positions={portfolio.positions} />}
             {!portfolio?.positions.length ? (
@@ -114,40 +114,31 @@ export function Investments({ users, today }: Props) {
                 const list = portfolio.positions.filter(position => position.asset_type === type)
                 return !!list.length && (
                   <div key={type}>
-                    <h3 className="subgroup">{title}</h3>
+                    <h3 className={`subgroup ${type}`}>
+                      <span>{title}</span>
+                      <span>{formatMoney(list.reduce((sum, position) => sum + (position.value_rub ?? 0), 0), 'RUB')}</span>
+                    </h3>
                     <div className="table-wrap">
                       <table className="compact">
-                        <thead>
-                          <tr>
-                            <th>Актив</th>
-                            <th>Стоимость</th>
-                            <th>Прибыль</th>
-                            <th></th>
-                          </tr>
-                        </thead>
                         <tbody>
                           {list.map(position => (
-                            <tr key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`}>
+                            <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
                               <td>
                                 <strong>{position.ticker}</strong>
-                                <small className="sub price" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
-                                  {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)} за шт.
+                                <small className="sub" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
+                                  {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
                                 </small>
-                                <small className="sub">{position.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} шт.</small>
                                 {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
                               </td>
-                              <td>
-                                {position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}
-                                <small className="sub">вложено {formatMoney(position.cost, position.cost_currency)}</small>
-                                {position.cost_currency !== 'RUB' && position.value_rub !== null && <small className="sub">{formatMoney(position.value_rub, 'RUB')}</small>}
+                              <td className="num">
+                                <strong>{position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}</strong>
+                                {position.profit !== null && (
+                                  <small className={`sub ${position.profit >= 0 ? 'profit' : 'loss'}`}>
+                                    {signedMoney(position.profit, position.cost_currency)}{!!position.cost && ` · ${signedPercent(position.profit, position.cost)}`}
+                                  </small>
+                                )}
                               </td>
-                              <td className={position.profit === null ? '' : position.profit >= 0 ? 'profit' : 'loss'}>
-                                {position.profit === null ? '—' : `${position.profit > 0 ? '+' : ''}${formatMoney(position.profit, position.cost_currency)}`}
-                                {position.profit !== null && !!position.cost && <small className="sub">{position.profit > 0 ? '+' : ''}{((position.profit / position.cost) * 100).toFixed(1)}%</small>}
-                              </td>
-                              <td>
-                                <button className="text" onClick={() => setEditingPosition(position)}>Изменить</button>
-                              </td>
+                              <td className="chevron">›</td>
                             </tr>
                           ))}
                         </tbody>
@@ -161,53 +152,36 @@ export function Investments({ users, today }: Props) {
               <footer><strong>Стоимость портфеля: {formatMoney(portfolio.total_value_rub, 'RUB')}</strong></footer>
             )}
           </section>
-          <section className="group deposits">
-            <h2>Вклады</h2>
+          <section className="section-title">
+            <h3 className="subgroup deposits">
+              <span>Вклады</span>
+              {!!deposits.length && <span>{formatMoney(depositTotal, 'RUB')}</span>}
+            </h3>
             {!deposits.length ? (
               <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев, выплата ежемесячно».</p>
             ) : (
               <div className="table-wrap">
                 <table className="compact">
-                  <thead>
-                    <tr>
-                      <th>Вклад</th>
-                      <th>Сумма</th>
-                      <th>Доход за срок</th>
-                      <th></th>
-                    </tr>
-                  </thead>
                   <tbody>
                     {deposits.map(deposit => (
-                      <tr key={deposit.id}>
+                      <tr className="clickable" key={deposit.id} onClick={() => { setNotice(''); setEditing(deposit) }}>
                         <td>
                           <strong>{deposit.bank || 'Вклад'}</strong>
                           <small className="sub">
-                            {(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {payoutLabels[deposit.payout]}{deposit.capitalization && ' · капитализация'}
+                            {(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {deposit.matured ? 'срок истёк' : deposit.maturity_at ? `до ${deposit.maturity_at}` : 'бессрочно'}
                           </small>
-                          <small className="sub">{deposit.opened_at} — {deposit.maturity_at ?? 'бессрочно'}</small>
                           {family && <small className="sub">{names.get(deposit.user_id) ?? deposit.user_id}</small>}
                         </td>
-                        <td>
-                          {formatMoney(deposit.balance, deposit.currency)}
-                          {deposit.value_rub !== null && <small className="sub">{formatMoney(deposit.value_rub, 'RUB')} с процентами</small>}
+                        <td className="num">
+                          <strong>{formatMoney(deposit.balance, deposit.currency)}</strong>
+                          {deposit.expected_interest !== null && <small className="sub profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}
                         </td>
-                        <td>
-                          {deposit.expected_interest === null ? '—' : formatMoney(deposit.expected_interest, deposit.currency)}
-                          <small className="sub">выплачено {formatMoney(deposit.paid_interest, deposit.currency)}</small>
-                          <small className="sub">начислено {formatMoney(deposit.accrued_interest, deposit.currency)}</small>
-                          {(deposit.matured || deposit.next_payout_at) && <small className="sub">{deposit.matured ? 'срок истёк' : `выплата ${deposit.next_payout_at}`}</small>}
-                        </td>
-                        <td>
-                          <button className="text" onClick={() => { setNotice(''); setEditing(deposit) }}>Изменить</button>
-                        </td>
+                        <td className="chevron">›</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )}
-            {!!deposits.length && (
-              <footer><strong>На вкладах с начисленными процентами: {formatMoney(depositTotal, 'RUB')}</strong></footer>
             )}
           </section>
           {notice && <p className="notice-ok">{notice}</p>}
@@ -217,6 +191,14 @@ export function Investments({ users, today }: Props) {
         <div className="overlay">
           <div className="modal">
             <h2>{editingPosition.ticker}</h2>
+            <Details rows={[
+              ['Цена за 1 шт.', editingPosition.price === null ? '—' : formatPrice(editingPosition.price, editingPosition.cost_currency)],
+              ['Количество', editingPosition.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })],
+              ['Вложено', formatMoney(editingPosition.cost, editingPosition.cost_currency)],
+              ['Стоимость', editingPosition.value === null ? '—' : formatMoney(editingPosition.value, editingPosition.cost_currency)],
+              ...(editingPosition.cost_currency !== 'RUB' && editingPosition.value_rub !== null ? [['В рублях', formatMoney(editingPosition.value_rub, 'RUB')] as [string, string]] : []),
+              ['Покупок', String(editingPosition.lots.length)],
+            ]} />
             <label>
               Счёт
               <AccountSelect accounts={accounts} userID={editingPosition.user_id} value={positionAccount(editingPosition)} onChange={id => { setEditingPosition(undefined); movePosition(editingPosition, id) }} />
@@ -312,6 +294,15 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
     <div className="overlay">
       <form className="modal" onSubmit={submit}>
         <h2>Вклад «{title}»</h2>
+        <Details rows={[
+          ['Ставка', `${(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%`],
+          ['Проценты', `${payoutLabels[deposit.payout]}${deposit.capitalization ? ', с капитализацией' : ''}`],
+          ['Срок', `${deposit.opened_at} — ${deposit.maturity_at ?? 'бессрочно'}`],
+          ['Выплачено', formatMoney(deposit.paid_interest, deposit.currency)],
+          ['Начислено', formatMoney(deposit.accrued_interest, deposit.currency)],
+          ...(deposit.next_payout_at && !deposit.matured ? [['Следующая выплата', deposit.next_payout_at] as [string, string]] : []),
+          ...(deposit.value_rub !== null ? [['В рублях с процентами', formatMoney(deposit.value_rub, 'RUB')] as [string, string]] : []),
+        ]} />
         <label>
           Счёт
           <AccountSelect accounts={accounts} userID={deposit.user_id} value={deposit.account_id ?? 0} onChange={onMove} />
@@ -382,3 +373,15 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
     </div>
   )
 }
+
+function Details({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className="details">
+      {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>
+  )
+}
+
+const signedMoney = (value: number, currency: string) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatMoney(Math.abs(value), currency)}`
+
+const signedPercent = (value: number, base: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs((value / base) * 100).toFixed(1).replace('.', ',')}%`
