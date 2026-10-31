@@ -152,7 +152,7 @@ export function Investments({ users, today }: Props) {
                           ))}
                         </tbody>
                       </table>
-                  </div>
+                    </div>
                   </div>
                 )
               })
