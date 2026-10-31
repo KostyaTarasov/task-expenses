@@ -88,8 +88,9 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
             </span>
             <strong>{show(metric(selected))}</strong>
             <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change, show)} {chartPercent(change, base)} {total ? 'доход за период' : 'за период'}</span>
+            {!total && <span className="hint">У меня {formatMoney(selected.value, currency)}</span>}
             <span className="hint">
-              {total ? 'Вложено' : `У меня ${formatMoney(selected.value, currency)} · вложено`} {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)} {chartPercent(profit, selected.invested)}</span>
+              Вложено {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)} {chartPercent(profit, selected.invested)}</span>
             </span>
           </div>
           <Plot

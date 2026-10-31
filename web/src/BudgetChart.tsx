@@ -30,10 +30,10 @@ export function BudgetChart({ userID }: { userID: string }) {
       {selected && (
         <>
           <div className="chart-head">
-            <span className="hint">{chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+            <span className="hint">Накоплено на {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
             <strong className={selected.saved < 0 ? 'loss' : ''}>{formatMoney(selected.saved)}</strong>
-            <span className="hint">накоплено с начала учёта · <span className={change >= 0 ? 'profit' : 'loss'}>{change >= 0 ? '+' : '−'}{formatMoney(Math.abs(change))} за период</span></span>
-            <span className="hint">В этот день: получено {formatMoney(selected.income)}, потрачено {formatMoney(selected.expense)}</span>
+            <span className={change >= 0 ? 'profit' : 'loss'}>{change >= 0 ? '+' : '−'}{formatMoney(Math.abs(change))} за период</span>
+            <span className="hint">За день: <span className="profit">+{formatMoney(selected.income)}</span> · <span className="loss">−{formatMoney(selected.expense)}</span></span>
           </div>
           <Plot
             series={[{ values: shown.map(p => p.saved), className: 'chart-bar', bars: true }]}
