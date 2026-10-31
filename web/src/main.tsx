@@ -11,6 +11,7 @@ import { Overview } from './Overview'
 import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { Receipts } from './Receipts'
+import { YearReport } from './YearReport'
 import { localDateString } from './date'
 import { useRequestGuard } from './useRequestGuard'
 import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
@@ -23,7 +24,7 @@ if (inTelegram) {
   setupTelegram()
 }
 
-type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'calendar' | 'feedback'
+type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'calendar' | 'year' | 'feedback'
 
 const tabs: { id: Tab; title: string }[] = [
   { id: 'overview', title: 'Обзор' },
@@ -35,6 +36,7 @@ const tabs: { id: Tab; title: string }[] = [
   { id: 'receipts', title: 'Чеки' },
   { id: 'credits', title: 'Кредиты' },
   { id: 'calendar', title: 'Календарь' },
+  { id: 'year', title: 'Итоги года' },
   { id: 'feedback', title: 'Предложения' },
 ]
 
@@ -181,6 +183,7 @@ function App() {
         {tab === 'receipts' && <Receipts today={today} />}
         {tab === 'credits' && <Credits users={users} />}
         {tab === 'calendar' && <Calendar users={users} today={today} />}
+        {tab === 'year' && <YearReport users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}
     </main>

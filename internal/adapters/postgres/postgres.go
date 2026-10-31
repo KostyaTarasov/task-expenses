@@ -387,6 +387,27 @@ func (p *Store) Summary(ctx context.Context, f domain.SummaryFilter) (domain.Sum
 	return summary, nil
 }
 
+func (p *Store) CategoryTotals(ctx context.Context, f domain.SummaryFilter) ([]domain.CategoryTotal, error) {
+	incomeWhere, incomeArgs := buildSummaryWhere(f, "received_at", 0)
+	expenseWhere, expenseArgs := buildSummaryWhere(f, "spent_at", len(incomeArgs))
+	rows, err := p.db(ctx).Query(ctx, `SELECT true, date_trunc('month', received_at)::date, category, sum(amount) FROM incomes`+incomeWhere+` GROUP BY 2, 3
+		UNION ALL
+		SELECT false, date_trunc('month', spent_at)::date, category, sum(amount) FROM expenses`+expenseWhere+` GROUP BY 2, 3`, append(incomeArgs, expenseArgs...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	totals := []domain.CategoryTotal{}
+	for rows.Next() {
+		var total domain.CategoryTotal
+		if err := rows.Scan(&total.Income, &total.Month, &total.Category, &total.Amount); err != nil {
+			return nil, err
+		}
+		totals = append(totals, total)
+	}
+	return totals, rows.Err()
+}
+
 func buildSummaryWhere(f domain.SummaryFilter, dateColumn string, offset int) (string, []any) {
 	conditions, args := []string{}, []any{}
 	add := func(condition string, value any) {

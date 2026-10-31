@@ -36,6 +36,7 @@ import type {
   TransferPayload,
   TransferResult,
   User,
+  YearReport,
 } from './types'
 
 type ApiError = { error?: { message?: string } }
@@ -183,6 +184,11 @@ export const api = {
   }),
   netWorth: (userID: string) => request<NetWorth>(`/net-worth${userID ? `?user_id=${userID}` : ''}`),
   budgetHistory: (userID: string) => request<BudgetHistory>(`/budget/history${userID ? `?user_id=${userID}` : ''}`),
+  yearReport: (userID: string, year: number) => {
+    const params = new URLSearchParams({ year: String(year) })
+    if (userID) params.set('user_id', userID)
+    return request<YearReport>(`/report/year?${params.toString()}`)
+  },
   portfolioHistory: (userID: string, type: string, ticker: string, currency: string) => {
     const params = new URLSearchParams({ currency })
     if (userID) params.set('user_id', userID)

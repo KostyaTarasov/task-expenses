@@ -300,6 +300,35 @@ func (r *Repository) Summary(_ context.Context, filter domain.SummaryFilter) (do
 	return summary, nil
 }
 
+func (r *Repository) CategoryTotals(_ context.Context, filter domain.SummaryFilter) ([]domain.CategoryTotal, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	type key struct {
+		income   bool
+		month    time.Time
+		category string
+	}
+	sums := map[key]domain.Money{}
+	add := func(userID int64, date time.Time, income bool, category string, amount domain.Money) {
+		if filter.UserID != nil && userID != *filter.UserID || filter.From != nil && date.Before(*filter.From) || filter.To != nil && date.After(*filter.To) {
+			return
+		}
+		sums[key{income, time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC), category}] += amount
+	}
+	for _, income := range r.incomes {
+		add(income.UserID, income.ReceivedAt.Time, true, string(income.Category), income.Amount)
+	}
+	for _, expense := range r.expenses {
+		add(expense.UserID, expense.SpentAt.Time, false, string(expense.Category), expense.Amount)
+	}
+	totals := make([]domain.CategoryTotal, 0, len(sums))
+	for k, amount := range sums {
+		totals = append(totals, domain.CategoryTotal{Month: k.month, Income: k.income, Category: k.category, Amount: amount})
+	}
+	return totals, nil
+}
+
 // placement — счёт операции и сумма в его валюте; основной счёт хранится как nil.
 func placement(accountID *int64, amount domain.Money) (*int64, *domain.Money) {
 	if accountID == nil || *accountID == 0 {

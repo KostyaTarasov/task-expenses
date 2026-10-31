@@ -73,6 +73,7 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("GET /api/users", a.users)
 	mux.HandleFunc("GET /api/summary", a.summary)
 	mux.HandleFunc("GET /api/budget/history", a.budgetHistory)
+	mux.HandleFunc("GET /api/report/year", a.yearReport)
 	mux.HandleFunc("GET /api/expenses", a.list)
 	mux.HandleFunc("POST /api/expenses", a.create)
 	mux.HandleFunc("GET /api/expenses/{id}", a.get)
@@ -535,6 +536,25 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := a.service.Summary(r.Context(), domain.SummaryFilter{UserID: input.UserID, From: input.From, To: input.To})
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (a *API) yearReport(w http.ResponseWriter, r *http.Request) {
+	input, err := a.parseListParameters(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	year, err := strconv.Atoi(r.URL.Query().Get("year"))
+	if err != nil {
+		a.error(w, fmt.Errorf("%w: некорректный год", domain.ErrValidation))
+		return
+	}
+	result, err := a.service.YearReport(r.Context(), input.UserID, year)
 	if err != nil {
 		a.error(w, err)
 		return

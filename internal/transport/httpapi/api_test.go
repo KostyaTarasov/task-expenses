@@ -97,6 +97,9 @@ func (r *repo) DeleteIncome(context.Context, int64, *int64) (domain.Income, erro
 func (r *repo) Summary(context.Context, domain.SummaryFilter) (domain.Summary, error) {
 	return domain.Summary{}, nil
 }
+func (r *repo) CategoryTotals(context.Context, domain.SummaryFilter) ([]domain.CategoryTotal, error) {
+	return nil, nil
+}
 func (r *repo) ListUsers(context.Context) ([]domain.User, error) { return []domain.User{}, nil }
 func testAPI() http.Handler {
 	return New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "")

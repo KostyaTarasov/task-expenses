@@ -255,6 +255,27 @@ export type BudgetPoint = {
 export type BudgetHistory = {
   points: BudgetPoint[]
 }
+export type CategoryAmount = {
+  category: string
+  amount: number
+}
+export type MonthTotals = {
+  month: string
+  income: number
+  expense: number
+  saved: number
+  incomes: CategoryAmount[]
+  expenses: CategoryAmount[]
+}
+export type YearReport = {
+  year: number
+  income: number
+  expense: number
+  saved: number
+  incomes: CategoryAmount[]
+  expenses: CategoryAmount[]
+  months: MonthTotals[]
+}
 export type DepositEvent = {
   id: number
   deposit_id: number

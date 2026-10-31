@@ -557,3 +557,72 @@ func TestHoldingSalesStoreScopeAndKeepAccount(t *testing.T) {
 		t.Fatalf("second delete: %v", err)
 	}
 }
+
+func TestCategoryTotalsGroupByMonthAndMatchSummary(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	p, err := Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx := context.Background()
+	user := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, user, "totals test"); err != nil {
+		t.Fatal(err)
+	}
+	day := func(month time.Month, d int) time.Time { return time.Date(2025, month, d, 0, 0, 0, 0, time.UTC) }
+	for _, e := range []domain.CreateExpense{
+		{UserID: user, Amount: 10050, Category: domain.Food, SpentAt: day(time.January, 31)},
+		{UserID: user, Amount: 5000, Category: domain.Food, SpentAt: day(time.January, 1)},
+		{UserID: user, Amount: 20000, Category: domain.Transport, SpentAt: day(time.February, 1)},
+		{UserID: user, Amount: 777, Category: domain.Food, SpentAt: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)},
+	} {
+		if _, err := p.CreateExpense(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.CreateIncome(ctx, domain.CreateIncome{UserID: user, Amount: 1500000, Category: domain.Salary, ReceivedAt: day(time.February, 10)}); err != nil {
+		t.Fatal(err)
+	}
+	from, to := day(time.January, 1), day(time.December, 31)
+	filter := domain.SummaryFilter{UserID: &user, From: &from, To: &to}
+	totals, err := p.CategoryTotals(ctx, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type key struct {
+		income   bool
+		month    string
+		category string
+	}
+	got := map[key]domain.Money{}
+	var income, expense domain.Money
+	for _, total := range totals {
+		got[key{total.Income, total.Month.Format("2006-01-02"), total.Category}] = total.Amount
+		if total.Income {
+			income += total.Amount
+		} else {
+			expense += total.Amount
+		}
+	}
+	want := map[key]domain.Money{
+		{false, "2025-01-01", string(domain.Food)}:      15050,
+		{false, "2025-02-01", string(domain.Transport)}: 20000,
+		{true, "2025-02-01", string(domain.Salary)}:     1500000,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("totals = %+v", got)
+	}
+	for k, amount := range want {
+		if got[k] != amount {
+			t.Fatalf("totals = %+v", got)
+		}
+	}
+	summary, err := p.Summary(ctx, filter)
+	if err != nil || summary.IncomeAmount != income || summary.ExpenseAmount != expense {
+		t.Fatalf("summary = %+v, totals income %s expense %s, err = %v", summary, income, expense, err)
+	}
+}

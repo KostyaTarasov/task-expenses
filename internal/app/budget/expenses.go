@@ -23,6 +23,7 @@ type Repository interface {
 	UpdateIncome(context.Context, int64, *int64, domain.UpdateIncome) (domain.Income, error)
 	DeleteIncome(context.Context, int64, *int64) (domain.Income, error)
 	Summary(context.Context, domain.SummaryFilter) (domain.Summary, error)
+	CategoryTotals(context.Context, domain.SummaryFilter) ([]domain.CategoryTotal, error)
 	ListUsers(context.Context) ([]domain.User, error)
 }
 
