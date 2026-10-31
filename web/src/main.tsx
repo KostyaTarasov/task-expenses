@@ -40,6 +40,14 @@ const tabs: { id: Tab; title: string }[] = [
   { id: 'feedback', title: 'Предложения' },
 ]
 
+const groups: { title: string; tabs: Tab[] }[] = [
+  { title: 'Обзор', tabs: ['overview', 'calendar', 'year'] },
+  { title: 'Операции', tabs: ['expenses', 'incomes', 'receipts'] },
+  { title: 'Капитал', tabs: ['accounts', 'investments'] },
+  { title: 'Долги', tabs: ['debts', 'credits'] },
+  { title: 'Предложения', tabs: ['feedback'] },
+]
+
 function App() {
   const [users, setUsers] = useState<User[]>([])
   const [today, setToday] = useState(() => localDateString(new Date()))
@@ -60,6 +68,7 @@ function App() {
     setTab(id)
     saveSetting('tab', id)
   }
+  const section = groups.find(group => group.tabs.includes(tab)) ?? groups[0]
 
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [needLogin, setNeedLogin] = useState(false)
@@ -160,11 +169,16 @@ function App() {
       </header>
 
       {!receiptID && <nav className="tabs">
-        {tabs.filter(item => item.id !== 'feedback' || viewer?.admin).map(item => (
-          <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => selectTab(item.id)}>
-            {item.title}
-            {item.id === 'feedback' && newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
+        {groups.filter(group => group.tabs[0] !== 'feedback' || viewer?.admin).map(group => (
+          <button key={group.title} className={group === section ? 'active' : ''} onClick={() => selectTab(group.tabs[0])}>
+            {group.title}
+            {group.tabs[0] === 'feedback' && newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
           </button>
+        ))}
+      </nav>}
+      {!receiptID && section.tabs.length > 1 && <nav className="segmented subtabs">
+        {section.tabs.map(id => (
+          <button key={id} className={tab === id ? 'active' : ''} onClick={() => selectTab(id)}>{tabs.find(item => item.id === id)?.title}</button>
         ))}
       </nav>}
 
