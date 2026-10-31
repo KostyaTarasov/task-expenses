@@ -14,7 +14,7 @@ type WebApp = {
   colorScheme: 'light' | 'dark'
   BackButton: { show: () => void; hide: () => void; onClick: (callback: () => void) => void; offClick: (callback: () => void) => void }
   MainButton: { setText: (text: string) => void; show: () => void; hide: () => void; enable: () => void; disable: () => void; onClick: (callback: () => void) => void }
-  HapticFeedback: { selectionChanged: () => void }
+  HapticFeedback: { impactOccurred: (style: 'light') => void }
   enableClosingConfirmation: () => void
   disableClosingConfirmation: () => void
   addToHomeScreen: () => void
@@ -113,7 +113,7 @@ export function hapticSelection() {
   const now = Date.now()
   if (!webApp || !telegramInitData || !webApp.isVersionAtLeast('6.1') || now - lastHaptic < 35) return
   lastHaptic = now
-  webApp.HapticFeedback.selectionChanged()
+  webApp.HapticFeedback.impactOccurred('light')
 }
 
 export function confirmAction(message: string): Promise<boolean> {
