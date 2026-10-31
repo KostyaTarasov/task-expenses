@@ -26,6 +26,7 @@ export function Investments({ users, today }: Props) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<Deposit>()
+  const [editingPosition, setEditingPosition] = useState<Position>()
 
   const names = useMemo(
     () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
@@ -121,7 +122,7 @@ export function Investments({ users, today }: Props) {
                             <th>Актив</th>
                             <th>Стоимость</th>
                             <th>Прибыль</th>
-                            <th>Счёт</th>
+                            <th></th>
                           </tr>
                         </thead>
                         <tbody>
@@ -145,8 +146,7 @@ export function Investments({ users, today }: Props) {
                                 {position.profit !== null && !!position.cost && <small className="sub">{position.profit > 0 ? '+' : ''}{((position.profit / position.cost) * 100).toFixed(1)}%</small>}
                               </td>
                               <td>
-                                <AccountSelect accounts={accounts} userID={position.user_id} value={positionAccount(position)} onChange={id => movePosition(position, id)} />
-                                <button className="text danger" onClick={() => removeLot(position)}>Удалить</button>
+                                <button className="text" onClick={() => setEditingPosition(position)}>Изменить</button>
                               </td>
                             </tr>
                           ))}
@@ -173,7 +173,7 @@ export function Investments({ users, today }: Props) {
                       <th>Вклад</th>
                       <th>Сумма</th>
                       <th>Доход за срок</th>
-                      <th>Счёт</th>
+                      <th></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -198,15 +198,9 @@ export function Investments({ users, today }: Props) {
                           {!deposit.closed_at && (deposit.matured || deposit.next_payout_at) && <small className="sub">{deposit.matured ? 'срок истёк' : `выплата ${deposit.next_payout_at}`}</small>}
                         </td>
                         <td>
-                          <AccountSelect accounts={accounts} userID={deposit.user_id} value={deposit.account_id ?? 0} onChange={id => moveDeposit(deposit, id)} />
                           {deposit.closed_at
                             ? <span className="tag">закрыт {deposit.closed_at}</span>
-                            : (
-                              <span>
-                                <button className="text" onClick={() => { setNotice(''); setEditing(deposit) }}>Изменить</button>
-                                <button className="text danger" onClick={() => closeDeposit(deposit)}>Закрыть</button>
-                              </span>
-                            )}
+                            : <button className="text" onClick={() => { setNotice(''); setEditing(deposit) }}>Изменить</button>}
                         </td>
                       </tr>
                     ))}
@@ -221,10 +215,30 @@ export function Investments({ users, today }: Props) {
           {notice && <p className="notice-ok">{notice}</p>}
         </>
       )}
+      {editingPosition && (
+        <div className="overlay">
+          <div className="modal">
+            <h2>{editingPosition.ticker}</h2>
+            <label>
+              Счёт
+              <AccountSelect accounts={accounts} userID={editingPosition.user_id} value={positionAccount(editingPosition)} onChange={id => { setEditingPosition(undefined); movePosition(editingPosition, id) }} />
+            </label>
+            <div className="actions">
+              <button className="text danger" onClick={() => { setEditingPosition(undefined); removeLot(editingPosition) }}>
+                {editingPosition.lots.length > 1 ? 'Удалить последнюю покупку' : 'Удалить'}
+              </button>
+              <button className="text" onClick={() => setEditingPosition(undefined)}>Готово</button>
+            </div>
+          </div>
+        </div>
+      )}
       {editing && (
         <DepositModal
           deposit={editing}
           today={today}
+          accounts={accounts}
+          onMove={id => { setEditing(undefined); moveDeposit(editing, id) }}
+          onCloseDeposit={() => { setEditing(undefined); closeDeposit(editing) }}
           onClose={() => {
             setEditing(undefined)
             load()
@@ -253,14 +267,15 @@ const operationLabels: Record<DepositEventKind, string> = {
 type DepositModalProps = {
   deposit: Deposit
   today: string
+  accounts: AccountBalance[]
+  onMove: (accountID: number) => void
+  onCloseDeposit: () => void
   onClose: () => void
   onSaved: (message: string) => void
   onError: (message: string) => void
 }
 
-// DepositModal меняет вклад с даты операции: пополнение и снятие двигают деньги со счёта вклада, новая
-// ставка действует дальше, прошлые проценты не пересчитываются. Остаток просто подгоняется под банк.
-function DepositModal({ deposit, today, onClose, onSaved, onError }: DepositModalProps) {
+function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClose, onSaved, onError }: DepositModalProps) {
   const [kind, setKind] = useState<DepositEventKind>('correction')
   const [balance, setBalance] = useState(deposit.balance.toFixed(2))
   const [amount, setAmount] = useState('')
@@ -299,6 +314,10 @@ function DepositModal({ deposit, today, onClose, onSaved, onError }: DepositModa
     <div className="overlay">
       <form className="modal" onSubmit={submit}>
         <h2>Вклад «{title}»</h2>
+        <label>
+          Счёт
+          <AccountSelect accounts={accounts} userID={deposit.user_id} value={deposit.account_id ?? 0} onChange={onMove} />
+        </label>
         <div className="segmented">
           {(['correction', 'topup', 'withdrawal', 'rate'] as const).map(item => (
             <label className="check" key={item}>
@@ -357,6 +376,7 @@ function DepositModal({ deposit, today, onClose, onSaved, onError }: DepositModa
           </div>
         )}
         <div className="actions">
+          <button className="text danger" type="button" onClick={onCloseDeposit}>Закрыть вклад</button>
           <button className="text" type="button" onClick={onClose}>Отмена</button>
           <button type="submit">Сохранить</button>
         </div>
