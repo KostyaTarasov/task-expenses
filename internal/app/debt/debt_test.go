@@ -814,3 +814,44 @@ func TestMergedDebtCommentListsWhatWasMerged(t *testing.T) {
 		t.Fatalf("comment = %q; want %q", list.Items[0].Comment, want)
 	}
 }
+
+func TestSettlementKeepsEachSideNameWhenAnchorCreatedByOther(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo, time.UTC)
+	for id, name := range map[int64]string{1: "Константин", 2: "Some_well_boy"} {
+		if err := repo.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(creator, invitee int64, direction domain.DebtDirection, label string, amount domain.Money) domain.Debt {
+		d, err := s.Create(ctx, domain.CreateDebt{UserID: creator, Direction: direction, Counterparty: label, Amount: amount})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.SetDebtInvite(ctx, d.ID, creator, domain.DebtInvite{InviteeID: &invitee}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.AcceptDebtInvite(ctx, d.ID, invitee, false); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	link(1, 2, domain.OwedToMe, "Самвел", 10000)
+	anchor := link(2, 1, domain.OwedToMe, "Костя", 4000)
+	request, err := s.RequestSettlement(ctx, anchor.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RespondSettlement(ctx, request.ID, 2, true); err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.List(ctx, domain.DebtFilter{UserID: 2})
+	if err != nil || len(other.Items) != 1 || other.Items[0].Counterparty != "Костя" {
+		t.Fatalf("other side sees residual as %+v, err = %v; want «Костя»", other.Items, err)
+	}
+	mine, err := s.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil || len(mine.Items) != 1 || mine.Items[0].Counterparty == "Константин" {
+		t.Fatalf("creator sees residual as %+v, err = %v", mine.Items, err)
+	}
+}

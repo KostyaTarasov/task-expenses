@@ -463,24 +463,33 @@ func SettlementComment(parts []SettlementPart) string {
 	sort.SliceStable(parts, func(i, j int) bool { return parts[i].Plus && !parts[j].Plus })
 	text := "🧮 объединено:"
 	for i, part := range parts {
-		item := MoneyText(part.Amount, part.Currency)
-		if comment := strings.TrimSpace(part.Comment); strings.HasPrefix(comment, "🧮") {
-			item += " (объединённый)"
+		amount := MoneyText(part.Amount, part.Currency)
+		item, short := amount, amount
+		comment := strings.TrimSpace(part.Comment)
+		if strings.HasPrefix(comment, "🧮") {
+			short += " (объединённый)"
+			item = short
+			if inner := strings.TrimSpace(strings.TrimPrefix(comment, "🧮 объединено:")); inner != "" && !strings.HasPrefix(inner, "🧮") {
+				item = amount + " (" + inner + ")"
+			}
 		} else if comment != "" {
 			item += " " + comment
+			short = item
 		}
+		prefix := " "
 		switch {
 		case !part.Plus:
-			item = " − " + item
+			prefix = " − "
 		case i > 0:
-			item = " + " + item
-		default:
-			item = " " + item
+			prefix = " + "
 		}
-		if len([]rune(text+item)) > MaxDebtComment-20 {
+		if len([]rune(text+prefix+item)) > MaxDebtComment-20 {
+			item = short
+		}
+		if len([]rune(text+prefix+item)) > MaxDebtComment-20 {
 			return text + fmt.Sprintf(" … и ещё %d", len(parts)-i)
 		}
-		text += item
+		text += prefix + item
 	}
 	if len(parts) == 0 {
 		return SettlementResidualComment

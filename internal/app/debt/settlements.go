@@ -12,10 +12,11 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 	if anchorID <= 0 || userID <= 0 {
 		return domain.DebtSettlementRequest{}, fmt.Errorf("%w: некорректный долг или пользователь", domain.ErrValidation)
 	}
-	anchor, err := s.Get(ctx, anchorID, userID)
+	raw, err := s.repo.GetDebt(ctx, anchorID, userID)
 	if err != nil {
 		return domain.DebtSettlementRequest{}, err
 	}
+	anchor := s.view(ctx, raw, userID)
 	otherID := anchor.Other(userID)
 	if anchor.Status != domain.DebtConfirmed || anchor.Remaining <= 0 || otherID <= 0 {
 		return domain.DebtSettlementRequest{}, fmt.Errorf("%w: взаимозачёт доступен только по подтверждённым долгам между пользователями", domain.ErrValidation)
@@ -85,8 +86,8 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 	if residualSigned < 0 {
 		residualDirection = domain.IOwe
 	}
-	creatorView := anchor.ViewedBy(userID)
-	otherView := anchor.ViewedBy(otherID)
+	creatorView := raw.ViewedBy(userID)
+	otherView := raw.ViewedBy(otherID)
 	request, err := s.repo.CreateDebtSettlement(ctx, domain.DebtSettlementRequest{
 		CreatorID: userID, CounterpartyID: otherID, CreatorName: otherView.Counterparty,
 		CounterpartyName: creatorView.Counterparty, NetRUB: netRUB,

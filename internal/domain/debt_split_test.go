@@ -88,3 +88,27 @@ func TestSettlementCommentListsParts(t *testing.T) {
 		t.Fatalf("long comment = %d runes: %q", len([]rune(got)), got)
 	}
 }
+
+func TestSettlementCommentKeepsCompositionOfMergedDebt(t *testing.T) {
+	first := "🧮 объединено: 22,31 ₾ + 16,25 ₾ за чизкейк − 5,33 ₾ за такси до квиза; + 9 ₾ долг за ресторан; + 19,33 ₾ за хинкали; + 5 ₾"
+	second := SettlementComment([]SettlementPart{
+		{Amount: 6656, Currency: "GEL", Comment: first, Plus: true},
+		{Amount: 937, Currency: "GEL", Comment: "такси", Plus: true},
+		{Amount: 1600, Currency: "GEL", Comment: "завтрак"},
+	})
+	want := "🧮 объединено: 66,56 ₾ (22,31 ₾ + 16,25 ₾ за чизкейк − 5,33 ₾ за такси до квиза; + 9 ₾ долг за ресторан; + 19,33 ₾ за хинкали; + 5 ₾) + 9,37 ₾ такси − 16 ₾ завтрак"
+	if second != want {
+		t.Fatalf("got %q; want %q", second, want)
+	}
+	third := SettlementComment([]SettlementPart{{Amount: 7082, Currency: "GEL", Comment: second, Plus: true}, {Amount: 400, Currency: "GEL", Comment: "по 4 лари"}})
+	if !strings.Contains(third, "за хинкали") || !strings.Contains(third, "такси − 16 ₾ завтрак) − 4 ₾ по 4 лари") {
+		t.Fatalf("third merge lost composition: %q", third)
+	}
+	long := SettlementComment([]SettlementPart{{Amount: 100, Currency: "GEL", Comment: "🧮 объединено: " + strings.Repeat("x", MaxDebtComment), Plus: true}, {Amount: 50, Currency: "GEL", Comment: "чай"}})
+	if long != "🧮 объединено: 1 ₾ (объединённый) − 0,50 ₾ чай" {
+		t.Fatalf("too long composition = %q", long)
+	}
+	if got := SettlementComment([]SettlementPart{{Amount: 100, Currency: "GEL", Comment: SettlementResidualComment, Plus: true}}); got != "🧮 объединено: 1 ₾ (объединённый)" {
+		t.Fatalf("residual without composition = %q", got)
+	}
+}
