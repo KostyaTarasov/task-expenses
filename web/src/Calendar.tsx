@@ -111,7 +111,7 @@ export function Calendar({ users, today }: Props) {
 
   const rows = (list: Event[]) => (
     <div className="table-wrap">
-      <table className="compact">
+      <table className="compact wrap">
         <tbody>
           {list.map(event => (
             <tr key={event.key}>
