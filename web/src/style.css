@@ -21,6 +21,7 @@
 .opening { margin-top: 36px; }
 .hint.pad { padding: 0 14px; }
 .viewer { display: flex; align-items: center; gap: 8px; color: var(--tg-theme-hint-color, #69766f); }
+.viewer .segmented { flex-wrap: nowrap; white-space: nowrap; }
 .login { max-width: 460px; margin: 80px auto; background: var(--tg-theme-section-bg-color, white); border: 1px solid var(--tg-theme-section-separator-color, #e2e8e3); border-radius: 12px; padding: 28px; line-height: 1.5; }
 .filters label.check { display: flex; align-items: center; gap: 8px; align-self: end; }
 .filters label.check input { min-width: 0; }

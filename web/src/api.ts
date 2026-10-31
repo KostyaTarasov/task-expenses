@@ -47,8 +47,16 @@ export class HttpError extends Error {
 }
 
 let session = ''
+let familyView = false
 
-const authHeaders = (): Record<string, string> => (session ? { Authorization: `Bearer ${session}` } : {})
+export const setFamilyView = (value: boolean) => {
+  familyView = value
+}
+
+const authHeaders = (): Record<string, string> => ({
+  ...(session ? { Authorization: `Bearer ${session}` } : {}),
+  ...(familyView ? { 'X-Family-View': '1' } : {}),
+})
 
 export async function downloadMonth(month: string) {
   const response = await fetch(`/api/export?month=${encodeURIComponent(month)}`, { headers: authHeaders() })

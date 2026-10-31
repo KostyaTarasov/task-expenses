@@ -92,7 +92,14 @@ func TestCreditsAPIIsScopedAndSupportsManagingSchedules(t *testing.T) {
 	}
 
 	admin := loginAs(t, handler, authentication, 1)
-	foreignUpdate := request(http.MethodPatch, "/api/credits/1", `{"user_id":2,"active":true}`, admin)
+	if own := request(http.MethodPatch, "/api/credits/1", `{"user_id":2,"active":true}`, admin); own.Code != http.StatusNotFound {
+		t.Fatalf("admin own update status=%d body=%s", own.Code, own.Body.String())
+	}
+	family := httptest.NewRequest(http.MethodPatch, "/api/credits/1", bytes.NewBufferString(`{"user_id":2,"active":true}`))
+	family.AddCookie(admin)
+	family.Header.Set(familyViewHeader, "1")
+	foreignUpdate := httptest.NewRecorder()
+	handler.ServeHTTP(foreignUpdate, family)
 	if foreignUpdate.Code != http.StatusOK {
 		t.Fatalf("admin update status=%d body=%s", foreignUpdate.Code, foreignUpdate.Body.String())
 	}

@@ -54,10 +54,13 @@ func TestDebtsEndpointIsScopedToViewer(t *testing.T) {
 		OwedToMe json.Number `json:"owed_to_me_rub"`
 		IOwe     json.Number `json:"i_owe_rub"`
 	}
-	get := func(path string, cookie *http.Cookie) listed {
+	get := func(path string, cookie *http.Cookie, family ...bool) listed {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.AddCookie(cookie)
+		if len(family) > 0 && family[0] {
+			r.Header.Set(familyViewHeader, "1")
+		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != http.StatusOK {
@@ -74,7 +77,13 @@ func TestDebtsEndpointIsScopedToViewer(t *testing.T) {
 		t.Fatalf("member list = %+v", list)
 	}
 	admin := loginAs(t, handler, auth, 1)
-	if list := get("/api/debts?user_id=2", admin); len(list.Items) != 1 || list.Items[0].Counterparty != "Петя" {
+	if list := get("/api/debts?user_id=2", admin); len(list.Items) != 1 || list.Items[0].Counterparty != "Вася" {
+		t.Fatalf("admin own filtered list = %+v", list)
+	}
+	if list := get("/api/debts?user_id=1", member, true); len(list.Items) != 1 || list.Items[0].Counterparty != "Петя" {
+		t.Fatalf("member family list = %+v", list)
+	}
+	if list := get("/api/debts?user_id=2", admin, true); len(list.Items) != 1 || list.Items[0].Counterparty != "Петя" {
 		t.Fatalf("admin filtered list = %+v", list)
 	}
 	if list := get("/api/debts", admin); len(list.Items) != 1 || list.Items[0].Counterparty != "Вася" || list.OwedToMe != "5000.00" {

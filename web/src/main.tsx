@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, HttpError } from './api'
+import { api, HttpError, setFamilyView } from './api'
 import { Debts } from './Debts'
 import { Credits } from './Credits'
 import { Accounts } from './Accounts'
@@ -11,6 +11,7 @@ import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { Receipts } from './Receipts'
 import { localDateString } from './date'
+import { useRequestGuard } from './useRequestGuard'
 import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './style.css'
@@ -60,6 +61,21 @@ function App() {
   const [needLogin, setNeedLogin] = useState(false)
   const [receiptID, setReceiptID] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('receipt'))
   const [newFeedback, setNewFeedback] = useState<number | null>(null)
+  const [family, setFamily] = useState(false)
+  const beginUsersRequest = useRequestGuard(family ? 'family' : 'own')
+
+  const showFamily = (value: boolean) => {
+    setFamilyView(value)
+    setFamily(value)
+  }
+
+  useEffect(() => {
+    if (!viewer?.admin) return
+    const current = beginUsersRequest()
+    api.users()
+      .then(response => { if (current()) setUsers(response.items) })
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+  }, [beginUsersRequest])
 
   const refreshFeedbackCount = useCallback(() => {
     api.feedback('new', 1, 0).then(response => setNewFeedback(response.total_count)).catch(() => setNewFeedback(null))
@@ -127,6 +143,12 @@ function App() {
         {viewer && (
           <div className="viewer">
             <span>{viewer.admin ? 'Администратор' : users.find(user => user.telegram_id === viewer.user_id)?.name}</span>
+            {viewer.admin && viewer.user_id > 0 && (
+              <div className="segmented" role="group" aria-label="Чьи данные показывать">
+                <button className={family ? '' : 'active'} aria-pressed={!family} onClick={() => showFamily(false)}>Мои</button>
+                <button className={family ? 'active' : ''} aria-pressed={family} onClick={() => showFamily(true)}>Вся семья</button>
+              </div>
+            )}
             {canAddToHome && <button className="text" onClick={addToHomeScreen}>📲 На экран «Домой»</button>}
             <button className="text" onClick={logout}>Выйти</button>
           </div>
@@ -148,7 +170,7 @@ function App() {
       )}
 
       {receiptID && viewer && <ReceiptRoute key={receiptID} id={receiptID} />}
-      {!receiptID && <>
+      {!receiptID && <Fragment key={family ? 'family' : 'own'}>
         {tab === 'overview' && <Overview users={users} today={today} />}
         {(tab === 'expenses' || tab === 'incomes') && <Entries key={tab} kind={tab} users={users} today={today} />}
         {tab === 'accounts' && <Accounts users={users} today={today} />}
@@ -157,7 +179,7 @@ function App() {
         {tab === 'receipts' && <Receipts today={today} />}
         {tab === 'credits' && <Credits users={users} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
-      </>}
+      </Fragment>}
     </main>
   )
 }

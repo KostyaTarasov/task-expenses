@@ -131,15 +131,46 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 	}
 
 	member := loginAs(t, handler, auth, 2)
-	request := func(method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	send := func(method, path string, cookie *http.Cookie, family bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, nil)
 		r.AddCookie(cookie)
+		if family {
+			r.Header.Set(familyViewHeader, "1")
+		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
 	}
+	request := func(method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		return send(method, path, cookie, false)
+	}
+	family := func(method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		return send(method, path, cookie, true)
+	}
+	userIDs := func(w *httptest.ResponseRecorder) []int64 {
+		var users struct {
+			Items []domain.User `json:"items"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &users); err != nil {
+			t.Fatalf("users = %s", w.Body.String())
+		}
+		ids := []int64{}
+		for _, user := range users.Items {
+			ids = append(ids, user.TelegramID)
+		}
+		return ids
+	}
 	if w := request(http.MethodGet, "/api/expenses?user_id=1", member); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 2 {
 		t.Fatalf("member list status %d filter %+v", w.Code, store.lastFilter.UserID)
+	}
+	if w := family(http.MethodGet, "/api/expenses", member); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 2 {
+		t.Fatalf("member family list status %d filter %+v", w.Code, store.lastFilter.UserID)
+	}
+	if w := family(http.MethodGet, "/api/expenses/1", member); w.Code != http.StatusNotFound {
+		t.Fatalf("member family read other's expense: %d", w.Code)
+	}
+	if ids := userIDs(family(http.MethodGet, "/api/users", member)); len(ids) != 1 || ids[0] != 2 {
+		t.Fatalf("member family users = %v", ids)
 	}
 	if w := request(http.MethodGet, "/api/expenses/1", member); w.Code != http.StatusNotFound {
 		t.Fatalf("member read other's expense: %d", w.Code)
@@ -159,14 +190,29 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 	}
 
 	admin := loginAs(t, handler, auth, 1)
-	if w := request(http.MethodGet, "/api/expenses?user_id=2", admin); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 2 {
+	if w := request(http.MethodGet, "/api/expenses?user_id=2", admin); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 1 {
+		t.Fatalf("admin own filter %+v", store.lastFilter.UserID)
+	}
+	if w := request(http.MethodGet, "/api/expenses", admin); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 1 {
+		t.Fatalf("admin own all filter %+v", store.lastFilter.UserID)
+	}
+	if w := request(http.MethodGet, "/api/expenses/2", admin); w.Code != http.StatusNotFound {
+		t.Fatalf("admin own read other's expense: %d", w.Code)
+	}
+	if ids := userIDs(request(http.MethodGet, "/api/users", admin)); len(ids) != 1 || ids[0] != 1 {
+		t.Fatalf("admin own users = %v", ids)
+	}
+	if w := family(http.MethodGet, "/api/expenses?user_id=2", admin); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 2 {
 		t.Fatalf("admin filter %+v", store.lastFilter.UserID)
 	}
-	if w := request(http.MethodGet, "/api/expenses", admin); w.Code != http.StatusOK || store.lastFilter.UserID != nil {
+	if w := family(http.MethodGet, "/api/expenses", admin); w.Code != http.StatusOK || store.lastFilter.UserID != nil {
 		t.Fatalf("admin all filter %+v", store.lastFilter.UserID)
 	}
-	if w := request(http.MethodGet, "/api/expenses/2", admin); w.Code != http.StatusOK {
+	if w := family(http.MethodGet, "/api/expenses/2", admin); w.Code != http.StatusOK {
 		t.Fatalf("admin read: %d", w.Code)
+	}
+	if ids := userIDs(family(http.MethodGet, "/api/users", admin)); len(ids) < 2 {
+		t.Fatalf("admin family users = %v", ids)
 	}
 
 	if w := request(http.MethodPost, "/api/auth/logout", member); w.Code != http.StatusNoContent {
