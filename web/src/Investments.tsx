@@ -122,7 +122,7 @@ export function Investments({ users, today }: Props) {
                       <table className="compact">
                         <tbody>
                           {list.map(position => (
-                            <tr key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`}>
+                            <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
                               <td>
                                 <strong>{position.ticker}</strong>
                                 <small className="sub" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
@@ -138,7 +138,7 @@ export function Investments({ users, today }: Props) {
                                   </small>
                                 )}
                               </td>
-                              <td className="edit"><button className="text" onClick={() => setEditingPosition(position)}>Изменить</button></td>
+                              <td className="chevron">›</td>
                             </tr>
                           ))}
                         </tbody>
@@ -164,7 +164,7 @@ export function Investments({ users, today }: Props) {
                 <table className="compact">
                   <tbody>
                     {deposits.map(deposit => (
-                      <tr key={deposit.id}>
+                      <tr className="clickable" key={deposit.id} onClick={() => { setNotice(''); setEditing(deposit) }}>
                         <td>
                           <strong>{deposit.bank || 'Вклад'}</strong>
                           <small className="sub">
@@ -176,7 +176,7 @@ export function Investments({ users, today }: Props) {
                           <strong>{formatMoney(deposit.balance, deposit.currency)}</strong>
                           {deposit.expected_interest !== null && <small className="sub profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}
                         </td>
-                        <td className="edit"><button className="text" onClick={() => { setNotice(''); setEditing(deposit) }}>Изменить</button></td>
+                        <td className="chevron">›</td>
                       </tr>
                     ))}
                   </tbody>
