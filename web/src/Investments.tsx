@@ -5,6 +5,7 @@ import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
 import { formatMoney, formatPrice } from './Entries'
 import { PortfolioChart } from './PortfolioChart'
+import { chartDay } from './Chart'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
 type Props = { users: User[]; today: string }
@@ -43,7 +44,7 @@ export function Investments({ users, today }: Props) {
       .then(([portfolioResponse, depositResponse, accountResponse]) => {
         if (!current()) return
         setPortfolio(portfolioResponse)
-        setDeposits(depositResponse.items.filter(deposit => !deposit.closed_at))
+        setDeposits(depositResponse.items.filter(deposit => !deposit.closed_at).sort((a, b) => (a.maturity_at ?? '9999').localeCompare(b.maturity_at ?? '9999')))
         setAccounts(accountResponse.items)
       })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
@@ -55,7 +56,7 @@ export function Investments({ users, today }: Props) {
   const removeLot = async (position: Position) => {
     const lot = position.lots[position.lots.length - 1]
     const hint = position.lots.length > 1 ? ` (последняя из ${position.lots.length} покупок)` : ''
-    if (!await confirmAction(`Удалить покупку ${position.ticker} от ${lot.bought_at}${hint}?`)) return
+    if (!await confirmAction(`Удалить покупку ${position.ticker} от ${shownDate(lot.bought_at)}${hint}?`)) return
     api.removeHolding(lot.id).then(load).catch((cause: Error) => setError(cause.message))
   }
 
@@ -199,7 +200,7 @@ export function Investments({ users, today }: Props) {
                         <td>
                           <strong>{deposit.bank || 'Вклад'}</strong>
                           <small className="sub">
-                            {(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {deposit.matured ? 'срок истёк' : deposit.maturity_at ? `до ${deposit.maturity_at}` : 'бессрочно'}
+                            {(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {deposit.matured ? 'срок истёк' : deposit.maturity_at ? `до ${shownDate(deposit.maturity_at)}` : 'бессрочно'}
                           </small>
                           {family && <small className="sub">{names.get(deposit.user_id) ?? deposit.user_id}</small>}
                         </td>
@@ -244,7 +245,7 @@ export function Investments({ users, today }: Props) {
                 {editingPosition.sales.map(sale => (
                   <div className="actions" key={sale.id}>
                     <span>
-                      {sale.sold_at} · {sale.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} шт. за {formatMoney(sale.proceeds, sale.currency)} ·{' '}
+                      {shownDate(sale.sold_at)} · {sale.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} шт. за {formatMoney(sale.proceeds, sale.currency)} ·{' '}
                       <span className={sale.profit >= 0 ? 'profit' : 'loss'}>{signedMoney(sale.profit, sale.currency)}</span>
                     </span>
                     <button className="text danger" onClick={() => { setEditingPosition(undefined); removeSale(sale.id) }}>Удалить</button>
@@ -348,10 +349,10 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
         <Details rows={[
           ['Ставка', `${(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%`],
           ['Проценты', `${payoutLabels[deposit.payout]}${deposit.capitalization ? ', с капитализацией' : ''}`],
-          ['Срок', `${deposit.opened_at} — ${deposit.maturity_at ?? 'бессрочно'}`],
+          ['Срок', `${shownDate(deposit.opened_at)} — ${deposit.maturity_at ? shownDate(deposit.maturity_at) : 'бессрочно'}`],
           ['Выплачено', formatMoney(deposit.paid_interest, deposit.currency)],
           ['Начислено', formatMoney(deposit.accrued_interest, deposit.currency)],
-          ...(deposit.next_payout_at && !deposit.matured ? [['Следующая выплата', deposit.next_payout_at] as [string, string]] : []),
+          ...(deposit.next_payout_at && !deposit.matured ? [['Следующая выплата', shownDate(deposit.next_payout_at)] as [string, string]] : []),
           ...(deposit.value_rub !== null ? [['В рублях с процентами', formatMoney(deposit.value_rub, 'RUB')] as [string, string]] : []),
         ]} />
         <label>
@@ -407,7 +408,7 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
             {events.map(item => (
               <div className="actions" key={item.id}>
                 <span>
-                  {item.happened_at} · {operationLabels[item.kind]}{' '}
+                  {shownDate(item.happened_at)} · {operationLabels[item.kind]}{' '}
                   {item.kind === 'rate' ? `${item.rate_bp / 100}%` : item.kind === 'capitalize' || item.kind === 'pay_out' ? '' : formatMoney(item.amount, deposit.currency)}
                 </span>
                 <button className="text danger" type="button" onClick={() => removeEvent(item.id)}>Удалить</button>
@@ -481,3 +482,5 @@ function Details({ rows }: { rows: [string, string][] }) {
 const signedMoney = (value: number, currency: string) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatMoney(Math.abs(value), currency)}`
 
 const signedPercent = (value: number, base: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs((value / base) * 100).toFixed(1).replace('.', ',')}%`
+
+const shownDate = (date: string) => chartDay(date).toLocaleDateString('ru-RU')
