@@ -18,8 +18,12 @@ export const chartDay = (date: string) => {
   return new Date(year, month - 1, dayOfMonth)
 }
 
-export const chartPercent = (part: number, whole: number) =>
-  whole ? `${part >= 0 ? '+' : '−'}${Math.abs((part / whole) * 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %` : ''
+export const periodTitles: Record<Range, string> = { 7: 'за неделю', 30: 'за месяц', 365: 'за год', 0: 'за всё время' }
+
+export function Badge({ part, whole }: { part: number; whole: number }) {
+  if (!whole) return null
+  return <span className={`chart-badge ${part >= 0 ? 'profit' : 'loss'}`}>{part >= 0 ? '↑' : '↓'}{Math.abs((part / whole) * 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</span>
+}
 
 export function useRange<T>(points: T[] | undefined, bars: boolean) {
   const [range, setRange] = useState<Range>(30)

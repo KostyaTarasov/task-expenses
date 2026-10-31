@@ -276,7 +276,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	var rate domain.Price
 	var rateDay time.Time
 	ratePosition := 0
-	var invested, realized domain.Money
+	var invested, realized, sold domain.Money
 	assetCost := map[domain.Asset]domain.Money{}
 	next, nextSale := 0, 0
 	for day := start; !day.After(today); day = day.AddDate(0, 0, 1) {
@@ -298,6 +298,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 			assetCost[asset] -= basis
 			invested -= basis
 			realized += proceeds[nextSale] - basis
+			sold += proceeds[nextSale]
 			nextSale++
 		}
 		for ratePosition < len(rates) && !utcDay(rates[ratePosition].Day.Time).After(day) {
@@ -338,7 +339,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 			unit = 0
 		}
 		if complete {
-			result.Points = append(result.Points, domain.PortfolioPoint{Date: domain.Date{Time: day}, Value: value, Invested: invested, Price: unit, Realized: realized})
+			result.Points = append(result.Points, domain.PortfolioPoint{Date: domain.Date{Time: day}, Value: value, Invested: invested, Price: unit, Realized: realized, Sold: sold})
 		}
 	}
 	if len(result.Points) == 0 {

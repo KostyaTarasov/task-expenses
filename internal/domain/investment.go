@@ -201,6 +201,7 @@ type PortfolioPoint struct {
 	Invested Money `json:"invested"`
 	Price    Price `json:"price,omitempty"`
 	Realized Money `json:"realized"`
+	Sold     Money `json:"sold"`
 }
 
 type BudgetHistory struct {

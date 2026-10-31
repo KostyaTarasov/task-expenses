@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import { chartDay, Plot, RangeSwitch, useRange } from './Chart'
+import { chartDay, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
 import { formatMoney } from './Entries'
 import type { BudgetHistory } from './types'
 
@@ -32,7 +32,7 @@ export function BudgetChart({ userID }: { userID: string }) {
           <div className="chart-head">
             <span className="hint">Накоплено на {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
             <strong className={selected.saved < 0 ? 'loss' : ''}>{formatMoney(selected.saved)}</strong>
-            <span className={change >= 0 ? 'profit' : 'loss'}>{change >= 0 ? '+' : '−'}{formatMoney(Math.abs(change))} за период</span>
+            <span className={change >= 0 ? 'profit' : 'loss'}>{change >= 0 ? '+' : '−'}{formatMoney(Math.abs(change))} {periodTitles[range]}</span>
             <span className="hint">За день: <span className="profit">+{formatMoney(selected.income)}</span> · <span className="loss">−{formatMoney(selected.expense)}</span></span>
           </div>
           <Plot

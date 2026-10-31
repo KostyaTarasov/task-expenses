@@ -131,7 +131,7 @@ func TestPortfolioHistoryCountsSaleProfit(t *testing.T) {
 	if first.Value != 300000 || first.Invested != 200000 || first.Realized != 0 {
 		t.Fatalf("first=%+v", first)
 	}
-	if last.Value != 150000 || last.Invested != 100000 || last.Realized != 80000 {
+	if last.Value != 150000 || last.Invested != 100000 || last.Realized != 80000 || last.Sold != 180000 {
 		t.Fatalf("last=%+v", last)
 	}
 }

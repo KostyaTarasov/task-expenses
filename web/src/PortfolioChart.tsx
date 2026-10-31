@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
-import { chartDay, chartPercent, Plot, RangeSwitch, useRange } from './Chart'
+import { Badge, chartDay, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
 import { formatMoney, formatPrice } from './Entries'
 import type { PortfolioHistory, PortfolioPoint, Position } from './types'
 
@@ -54,6 +54,11 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
   const added = selected && first ? selected.invested - first.invested - (selected.realized - first.realized) : 0
   const base = first ? metric(first) + (total ? Math.max(0, added) : 0) : 0
   const profit = selected ? selected.value - selected.invested + selected.realized : 0
+  const sold = selected && first ? selected.sold - first.sold : 0
+  const realized = selected && first ? selected.realized - first.realized : 0
+  const bought = selected && first ? selected.invested - first.invested + sold - realized : 0
+  const unrealized = selected && first ? selected.value - selected.invested - (first.value - first.invested) : 0
+  const working = first ? first.value + Math.max(0, added) : 0
   const signed = (value: number, format = (amount: number) => formatMoney(amount, currency)) => `${value >= 0 ? '+' : '−'}${format(Math.abs(value))}`
 
   return (
@@ -87,10 +92,10 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
               {totals[option.key] ?? `Цена за 1 ${ticker}`} на {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
             </span>
             <strong>{show(metric(selected))}</strong>
-            <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change, show)} {chartPercent(change, base)} {total ? 'доход за период' : 'за период'}</span>
+            <span><Badge part={change} whole={base} /> <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change, show)}</span> <span className="hint">{periodTitles[range]}</span></span>
             {!total && <span className="hint">У меня {formatMoney(selected.value, currency)}</span>}
             <span className="hint">
-              Вложено {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)} {chartPercent(profit, selected.invested)}</span>
+              Вложено {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)}</span> <Badge part={profit} whole={selected.invested} />
             </span>
           </div>
           <Plot
@@ -106,6 +111,26 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
         </>
       )}
       <RangeSwitch range={range} onChange={setRange} />
+      {selected && first && (
+        <div>
+          <p className="hint">Доходность {periodTitles[range]}</p>
+          <table className="compact">
+            <tbody>
+              <tr><td>Докуплено<small className="sub">новые покупки</small></td><td className="num">{signed(bought)}</td></tr>
+              <tr><td>Продано<small className="sub">получено от продаж</small></td><td className="num">{signed(-sold)}</td></tr>
+              <tr>
+                <td>Прибыль от продаж<small className="sub">закрытые сделки</small></td>
+                <td className="num"><span className={realized >= 0 ? 'profit' : 'loss'}>{signed(realized)}</span><small className="sub"><Badge part={realized} whole={working} /></small></td>
+              </tr>
+              <tr>
+                <td>Переоценка<small className="sub">рост или падение того, что держу</small></td>
+                <td className="num"><span className={unrealized >= 0 ? 'profit' : 'loss'}>{signed(unrealized)}</span><small className="sub"><Badge part={unrealized} whole={working} /></small></td>
+              </tr>
+              <tr><td><strong>Итого доход</strong></td><td className="num"><strong className={realized + unrealized >= 0 ? 'profit' : 'loss'}>{signed(realized + unrealized)}</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   )
 }
