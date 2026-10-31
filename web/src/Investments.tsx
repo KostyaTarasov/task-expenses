@@ -192,28 +192,35 @@ export function Investments({ users, today }: Props) {
             {!deposits.length ? (
               <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев, выплата ежемесячно».</p>
             ) : (
-              <div className="table-wrap">
-                <table className="compact">
-                  <tbody>
-                    {deposits.map(deposit => (
-                      <tr className="clickable" key={deposit.id} onClick={() => { setNotice(''); setEditing(deposit) }}>
-                        <td>
-                          <strong>{deposit.bank || 'Вклад'}</strong>
-                          <small className="sub">
-                            {(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {deposit.matured ? 'срок истёк' : deposit.maturity_at ? `до ${shownDate(deposit.maturity_at)}` : 'бессрочно'}
-                          </small>
-                          {family && <small className="sub">{names.get(deposit.user_id) ?? deposit.user_id}</small>}
-                        </td>
-                        <td className="num">
-                          <strong>{formatMoney(deposit.balance, deposit.currency)}</strong>
-                          {deposit.expected_interest !== null && <small className="sub profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}
-                        </td>
-                        <td className="chevron">›</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => !!list.length && (
+                <div key={title}>
+                  <p className="hint group-title">
+                    <span>{title}</span>
+                    <span>{formatMoney(list.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0), 'RUB')}</span>
+                  </p>
+                  <div className="table-wrap">
+                    <table className="compact">
+                      <tbody>
+                        {list.map(deposit => (
+                          <tr className="clickable" key={deposit.id} onClick={() => { setNotice(''); setEditing(deposit) }}>
+                            <td>
+                              <strong>{deposit.bank || 'Вклад'}</strong>
+                              <small className="sub">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {term(deposit, today)}</small>
+                              {deposit.matured && <small className="sub due">срок истёк — можно забрать</small>}
+                              {family && <small className="sub">{names.get(deposit.user_id) ?? deposit.user_id}</small>}
+                            </td>
+                            <td className="num">
+                              <strong>{formatMoney(deposit.balance, deposit.currency)}</strong>
+                              {deposit.expected_interest !== null && <small className="sub profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}
+                            </td>
+                            <td className="chevron">›</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))
             )}
           </section>
           {notice && <p className="notice-ok">{notice}</p>}
@@ -484,3 +491,9 @@ const signedMoney = (value: number, currency: string) => `${value > 0 ? '+' : va
 const signedPercent = (value: number, base: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs((value / base) * 100).toFixed(1).replace('.', ',')}%`
 
 const shownDate = (date: string) => chartDay(date).toLocaleDateString('ru-RU')
+
+const term = (deposit: Deposit, today: string) => {
+  if (!deposit.maturity_at) return 'без срока'
+  const days = Math.round((chartDay(deposit.maturity_at).getTime() - chartDay(today).getTime()) / 86_400_000)
+  return days > 0 ? `до ${shownDate(deposit.maturity_at)}, через ${days} дн.` : `закончился ${shownDate(deposit.maturity_at)}`
+}
