@@ -11,11 +11,11 @@ import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { Receipts } from './Receipts'
 import { localDateString } from './date'
-import { addToHomeScreen, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
+import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './style.css'
 
-if (telegramInitData) {
+if (inTelegram) {
   const receipt = new URLSearchParams(window.location.search).get('receipt')
   window.history.replaceState(null, '', window.location.pathname + (receipt ? `#receipt=${encodeURIComponent(receipt)}` : ''))
   setupTelegram()

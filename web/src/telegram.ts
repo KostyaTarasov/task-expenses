@@ -1,6 +1,7 @@
 import { api } from './api'
 
 type WebApp = {
+  initData: string
   platform: string
   isVersionAtLeast: (version: string) => boolean
   ready: () => void
@@ -23,12 +24,14 @@ type WebApp = {
   CloudStorage: { getItem: (key: string, callback: (error: string | null, value?: string) => void) => void; setItem: (key: string, value: string) => void }
 }
 
-export const telegramInitData = new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData')
-
 const webApp = (window as { Telegram?: { WebApp?: WebApp } }).Telegram?.WebApp
 
+export const telegramInitData = new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData')
+
+export const inTelegram = !!(telegramInitData || webApp?.initData)
+
 export function setupTelegram() {
-  if (!webApp || !telegramInitData) return
+  if (!webApp || !inTelegram) return
   webApp.ready()
   webApp.expand()
   document.documentElement.style.colorScheme = webApp.colorScheme
@@ -73,7 +76,7 @@ function watchMainButton(app: WebApp) {
 }
 
 export function watchHomeScreen(callback: (canAdd: boolean) => void) {
-  if (!webApp || !telegramInitData || !webApp.isVersionAtLeast('8.0')) return
+  if (!webApp || !inTelegram || !webApp.isVersionAtLeast('8.0')) return
   webApp.checkHomeScreenStatus(status => callback(status === 'missed'))
   webApp.onEvent('homeScreenAdded', () => callback(false))
 }
@@ -83,7 +86,7 @@ export function addToHomeScreen() {
 }
 
 export function loadSetting(key: string, callback: (value: string) => void) {
-  if (webApp && telegramInitData && webApp.isVersionAtLeast('6.9')) {
+  if (webApp && inTelegram && webApp.isVersionAtLeast('6.9')) {
     webApp.CloudStorage.getItem(key, (error, value) => { if (!error && value) callback(value) })
     return
   }
@@ -96,7 +99,7 @@ export function loadSetting(key: string, callback: (value: string) => void) {
 }
 
 export function saveSetting(key: string, value: string) {
-  if (webApp && telegramInitData && webApp.isVersionAtLeast('6.9')) {
+  if (webApp && inTelegram && webApp.isVersionAtLeast('6.9')) {
     webApp.CloudStorage.setItem(key, value)
     return
   }
@@ -111,18 +114,18 @@ let lastHaptic = 0
 
 export function hapticSelection() {
   const now = Date.now()
-  if (!webApp || !telegramInitData || !webApp.isVersionAtLeast('6.1') || now - lastHaptic < 35) return
+  if (!webApp || !inTelegram || !webApp.isVersionAtLeast('6.1') || now - lastHaptic < 35) return
   lastHaptic = now
   webApp.HapticFeedback.impactOccurred('light')
 }
 
 export function confirmAction(message: string): Promise<boolean> {
-  if (webApp && telegramInitData && webApp.isVersionAtLeast('6.2')) return new Promise(resolve => webApp.showConfirm(message, resolve))
+  if (webApp && inTelegram && webApp.isVersionAtLeast('6.2')) return new Promise(resolve => webApp.showConfirm(message, resolve))
   return Promise.resolve(window.confirm(message))
 }
 
 export function showBackButton(onBack: () => void) {
-  if (!webApp || !telegramInitData || !webApp.isVersionAtLeast('6.1')) return undefined
+  if (!webApp || !inTelegram || !webApp.isVersionAtLeast('6.1')) return undefined
   webApp.BackButton.onClick(onBack)
   webApp.BackButton.show()
   return () => {
@@ -132,7 +135,7 @@ export function showBackButton(onBack: () => void) {
 }
 
 export function openReceiptInBot(event: { preventDefault: () => void }, id: string) {
-  if (!webApp || !telegramInitData) return
+  if (!webApp || !inTelegram) return
   event.preventDefault()
   api.receiptTelegram(id)
     .then(({ link }) => webApp.openTelegramLink(link))
