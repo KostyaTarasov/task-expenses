@@ -35,6 +35,7 @@ services:
         condition: service_healthy
 
   api:
+    image: ghcr.io/kostyatarasov/task-expenses-api:${APP_REVISION:-local}
     build:
       context: .
       target: api
@@ -60,6 +61,7 @@ services:
         condition: service_completed_successfully
 
   bot:
+    image: ghcr.io/kostyatarasov/task-expenses-bot:${APP_REVISION:-local}
     build:
       context: .
       target: bot
@@ -97,6 +99,7 @@ services:
         condition: service_completed_successfully
 
   web:
+    image: ghcr.io/kostyatarasov/task-expenses-web:${APP_REVISION:-local}
     build:
       context: .
       target: web

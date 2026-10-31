@@ -64,11 +64,85 @@ jobs:
           npm ci
           npm test
           npm run build
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push api
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: api
+          push: true
+          provenance: false
+          build-args: APP_REVISION=${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: ghcr.io/kostyatarasov/task-expenses-api:${{ github.sha }}
+          cache-from: type=gha,scope=go
+          cache-to: type=gha,scope=go,mode=max
+      - name: Build and push bot
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: bot
+          push: true
+          provenance: false
+          build-args: APP_REVISION=${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: ghcr.io/kostyatarasov/task-expenses-bot:${{ github.sha }}
+          cache-from: type=gha,scope=go
+      - name: Build and push web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: web
+          push: true
+          provenance: false
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: ghcr.io/kostyatarasov/task-expenses-web:${{ github.sha }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+      - name: Remove old images
+        continue-on-error: true
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: task-expenses-api
+          package-type: container
+          min-versions-to-keep: 10
+      - name: Remove old bot images
+        continue-on-error: true
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: task-expenses-bot
+          package-type: container
+          min-versions-to-keep: 10
+      - name: Remove old web images
+        continue-on-error: true
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: task-expenses-web
+          package-type: container
+          min-versions-to-keep: 10
   deploy:
-    needs: checks
+    needs: [checks, images]
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,9 +162,10 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
+          printf '%s\n%s\n' "$GITHUB_SHA" "$REGISTRY_TOKEN" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
             "$DEPLOY_USER@$DEPLOY_HOST"
       - name: Verify deployed version
         env:
