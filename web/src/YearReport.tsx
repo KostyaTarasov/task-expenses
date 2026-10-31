@@ -3,7 +3,7 @@ import { api } from './api'
 import { chartDay } from './Chart'
 import { formatMoney } from './Entries'
 import { useRequestGuard } from './useRequestGuard'
-import type { CategoryAmount, User, YearReport as Report } from './types'
+import type { CategoryAmount, MonthTotals, User, YearReport as Report } from './types'
 
 type Props = { users: User[]; today: string }
 
@@ -35,6 +35,26 @@ function Categories({ title, items, total }: { title: string; items: CategoryAmo
           </tbody>
         </table>
       </div>
+    </div>
+  )
+}
+
+function YearCard({ report, months }: { report: Report; months: MonthTotals[] }) {
+  const active = months.filter(item => item.income || item.expense)
+  const costliest = active.reduce<MonthTotals | null>((best, item) => (!best || item.expense > best.expense ? item : best), null)
+  const top = report.expenses[0]
+  const facts = [
+    report.income > 0 && report.saved > 0 && `Отложено ${share(report.saved, report.income)} дохода`,
+    top && `Больше всего ушло на «${top.category}» — ${formatMoney(top.amount)}, ${share(top.amount, report.expense)} трат`,
+    costliest && costliest.expense > 0 && `Самый дорогой месяц — ${monthName(costliest.month).toLowerCase()}: ${formatMoney(costliest.expense)}`,
+    active.length > 0 && report.expense > 0 && `В среднем ${formatMoney(report.expense / active.length)} трат в месяц с записями`,
+  ].filter(Boolean)
+  return (
+    <div className="total-card year-card">
+      <span>Мой {report.year} год</span>
+      <strong>{signed(report.saved)}</strong>
+      <span>накоплено: получено {formatMoney(report.income)}, потрачено {formatMoney(report.expense)}</span>
+      {facts.length > 0 && <ul>{facts.map(fact => <li key={String(fact)}>{fact}</li>)}</ul>}
     </div>
   )
 }
@@ -100,15 +120,7 @@ export function YearReport({ users, today }: Props) {
         <p className="empty">За {year} год записей нет.</p>
       ) : (
         <>
-          <div className="cards">
-            <div className="card"><span>Получено за {year}</span><strong>{formatMoney(shown.income)}</strong></div>
-            <div className="card"><span>Потрачено за {year}</span><strong>{formatMoney(shown.expense)}</strong></div>
-            <div className="card">
-              <span>Накоплено за {year}</span>
-              <strong className={shown.saved < 0 ? 'loss' : 'profit'}>{signed(shown.saved)}</strong>
-              <small>получено − потрачено</small>
-            </div>
-          </div>
+          <YearCard report={shown} months={months} />
 
           <h2 className="section-title">По месяцам</h2>
           <p className="hint">Нажмите на месяц, чтобы увидеть его категории. Суммы совпадают с «Бюджетом за месяц» на вкладке «Обзор».</p>
