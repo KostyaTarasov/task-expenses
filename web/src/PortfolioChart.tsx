@@ -112,7 +112,7 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
       )}
       <RangeSwitch range={range} onChange={setRange} />
       {selected && first && (
-        <div>
+        <div className="breakdown">
           <p className="hint">Доходность {periodTitles[range]}</p>
           <table className="compact">
             <tbody>
