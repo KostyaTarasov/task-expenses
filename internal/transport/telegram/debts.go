@@ -319,7 +319,7 @@ func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQ
 
 func partnerTitle(partner domain.DebtPartner) string {
 	name := strings.TrimSpace(partner.Name)
-	label := strings.TrimSpace(partner.LastLabel)
+	label := strings.TrimSpace(partner.Label)
 	switch {
 	case label == "" && name == "":
 		return strconv.FormatInt(partner.UserID, 10)

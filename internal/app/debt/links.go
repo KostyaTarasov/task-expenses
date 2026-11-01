@@ -123,7 +123,7 @@ func (s *Service) SendToPartner(ctx context.Context, id, userID, partnerID int64
 	}
 	for _, partner := range partners {
 		if partner.UserID == partnerID && partnerID != userID {
-			name := partner.LastLabel
+			name := partner.Label
 			if name == "" || domain.IsSplitPlaceholder(name) {
 				name = partner.Name
 			}

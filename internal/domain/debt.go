@@ -235,10 +235,10 @@ type DebtInvite struct {
 }
 
 type DebtPartner struct {
-	UserID    int64
-	Name      string
-	LastLabel string
-	LastAt    time.Time
+	UserID int64
+	Name   string
+	Label  string
+	LastAt time.Time
 }
 
 type InviteEvent string

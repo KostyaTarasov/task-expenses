@@ -474,14 +474,16 @@ func (p *Store) MarkUserReminded(ctx context.Context, userID int64, day time.Tim
 
 func (p *Store) ListDebtPartners(ctx context.Context, userID int64) ([]domain.DebtPartner, error) {
 	rows, err := p.db(ctx).Query(ctx, `SELECT x.other_id, COALESCE(u.name, ''), max(x.at),
-		COALESCE((array_agg(x.label ORDER BY x.at DESC, x.id DESC) FILTER (WHERE x.label <> ''))[1], '')
+		COALESCE((array_agg(x.label ORDER BY x.uses DESC, x.at DESC, x.id DESC) FILTER (WHERE x.label <> ''))[1], '')
 		FROM (
+			SELECT y.*, count(*) OVER (PARTITION BY y.other_id, y.label) AS uses FROM (
 			SELECT d.id,
 				GREATEST(d.updated_at, COALESCE((SELECT max(dp.created_at) FROM debt_payments dp WHERE dp.debt_id = d.id), d.updated_at)) AS at,
 				CASE WHEN d.creditor_id = $1 THEN d.debtor_id ELSE d.creditor_id END AS other_id,
 				CASE WHEN d.created_by = $1 THEN d.counterparty ELSE d.partner_label END AS label
 			FROM debts d
 			WHERE (d.creditor_id = $1 OR d.debtor_id = $1) AND d.status = 'confirmed'
+			) y
 		) x
 		JOIN users u ON u.telegram_id = x.other_id
 		WHERE x.other_id <> $1
@@ -493,7 +495,7 @@ func (p *Store) ListDebtPartners(ctx context.Context, userID int64) ([]domain.De
 	partners := []domain.DebtPartner{}
 	for rows.Next() {
 		var partner domain.DebtPartner
-		if err := rows.Scan(&partner.UserID, &partner.Name, &partner.LastAt, &partner.LastLabel); err != nil {
+		if err := rows.Scan(&partner.UserID, &partner.Name, &partner.LastAt, &partner.Label); err != nil {
 			return nil, err
 		}
 		partners = append(partners, partner)

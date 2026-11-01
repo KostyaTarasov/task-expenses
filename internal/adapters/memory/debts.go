@@ -666,7 +666,8 @@ func (r *Repository) ListDebtPartners(_ context.Context, userID int64) ([]domain
 	defer r.mu.Unlock()
 
 	byUser := map[int64]*domain.DebtPartner{}
-	lastLabelAt := map[int64]time.Time{}
+	uses := map[int64]map[string]int{}
+	labelAt := map[int64]map[string]time.Time{}
 	for _, d := range r.debts {
 		if d.Status != domain.DebtConfirmed || !party(d, userID) {
 			continue
@@ -693,12 +694,27 @@ func (r *Repository) ListDebtPartners(_ context.Context, userID int64) ([]domain
 		if d.CreatedBy == userID {
 			label = d.Counterparty
 		}
-		if label != "" && (partner.LastLabel == "" || at.After(lastLabelAt[other])) {
-			partner.LastLabel, lastLabelAt[other] = label, at
+		if label != "" {
+			if uses[other] == nil {
+				uses[other] = map[string]int{}
+			}
+			uses[other][label]++
+			if at.After(labelAt[other][label]) {
+				if labelAt[other] == nil {
+					labelAt[other] = map[string]time.Time{}
+				}
+				labelAt[other][label] = at
+			}
 		}
 	}
 	partners := make([]domain.DebtPartner, 0, len(byUser))
-	for _, partner := range byUser {
+	for other, partner := range byUser {
+		for label, count := range uses[other] {
+			best := uses[other][partner.Label]
+			if count > best || count == best && labelAt[other][label].After(labelAt[other][partner.Label]) {
+				partner.Label = label
+			}
+		}
 		partners = append(partners, *partner)
 	}
 	return partners, nil

@@ -329,7 +329,7 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 			found = true
 			name := partner.Name
 			if name == "" {
-				name = partner.LastLabel
+				name = partner.Label
 			}
 			view, err = h.receipts.AddCollaborationParticipant(requestCtx, id, q.From.ID, view.Revision, partnerID, name)
 			break

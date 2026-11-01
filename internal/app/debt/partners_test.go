@@ -69,7 +69,7 @@ func TestQuickPartnersAreTheFiveMostRecent(t *testing.T) {
 		}
 	}
 	partners, err := s.QuickPartners(ctx, own.ID, lender)
-	if err != nil || partners[0].Name != "Аня" || partners[0].LastLabel != "Аня" {
+	if err != nil || partners[0].Name != "Аня" || partners[0].Label != "Аня" {
 		t.Fatalf("first partner = %+v, err = %v", partners, err)
 	}
 }
@@ -156,5 +156,34 @@ func TestSendToPartnerOnlyToKnownPeopleAndOnce(t *testing.T) {
 	}
 	if _, _, _, err := s.SendToPartner(ctx, own.ID, borrower, 10); !errors.Is(err, domain.ErrValidation) && !errors.Is(err, domain.ErrDebtNotFound) {
 		t.Fatalf("someone else's debt sent: %v", err)
+	}
+}
+
+func TestSendToPartnerNamesShareByMostUsedLabel(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkedService(t)
+	partner := int64(20)
+	if err := s.repo.(*memory.Repository).UpsertUser(ctx, partner, "Saribekyan"); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"Сарибекян", "Сарибекян", "Сыр Пикен"} {
+		d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: label, Amount: 1000, AllowDuplicate: true, SamePerson: samePerson(true)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := s.InviteUser(ctx, d.ID, lender, partner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Accept(ctx, d.ID, partner, false); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	share, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(1), Amount: 500, AllowDuplicate: true, SamePerson: samePerson(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, sent, _, err := s.SendToPartner(ctx, share.ID, lender, partner); err != nil || sent.Counterparty != "Сарибекян" {
+		t.Fatalf("share named %q, err = %v; want the most used name", sent.Counterparty, err)
 	}
 }
