@@ -514,7 +514,7 @@ func (h *Handler) offerDuplicates(ctx context.Context, b *bot.Bot, chatID, userI
 	rows := make([][]models.InlineKeyboardButton, 0, len(similar)+1)
 	for _, d := range similar {
 		names = append(names, "«"+html.EscapeString(d.Counterparty)+" — "+html.EscapeString(debtSum(d))+"»")
-		rows = append(rows, []models.InlineKeyboardButton{{Style: "danger", Text: fmt.Sprintf(buttonDuplicateDrop, d.Counterparty+" — "+debtSum(d)), CallbackData: callback(cbDebtDrop, d.ID, false)}})
+		rows = append(rows, []models.InlineKeyboardButton{{Style: "danger", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDuplicateDrop, name+" — "+debtSum(d)) }), CallbackData: callback(cbDebtDrop, d.ID, false)}})
 	}
 	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonDuplicateKeep, CallbackData: callback(cbDebtKeep, id, false)}})
 	text := fmt.Sprintf(textDuplicateFound, strings.Join(names, ", "))
@@ -754,7 +754,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	for _, d := range list.Invites {
 		if d.Direction == domain.IOwe {
 			rows = append(rows,
-				[]models.InlineKeyboardButton{{Style: "success", Text: fmt.Sprintf(buttonDebtBorrowed, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtAccept, d.ID, true)}},
+				[]models.InlineKeyboardButton{{Style: "success", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtBorrowed, name, debtSum(d)) }), CallbackData: callback(cbDebtAccept, d.ID, true)}},
 				[]models.InlineKeyboardButton{
 					{Style: "success", Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, true)},
 					{Style: "danger", Text: buttonCardNotOwe, CallbackData: callback(cbDebtReject, d.ID, true)},
@@ -762,7 +762,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			continue
 		}
 		rows = append(rows, []models.InlineKeyboardButton{
-			{Style: "success", Text: fmt.Sprintf(buttonDebtAccept, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtAccept, d.ID, true)},
+			{Style: "success", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtAccept, name, debtSum(d)) }), CallbackData: callback(cbDebtAccept, d.ID, true)},
 			{Style: "danger", Text: buttonDebtReject, CallbackData: callback(cbDebtReject, d.ID, true)},
 		})
 	}
@@ -793,7 +793,9 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			group.ids = append(group.ids, payment.ID)
 			group.total += payment.Amount
 			group.rows = append(group.rows, []models.InlineKeyboardButton{
-				{Style: "success", Text: fmt.Sprintf(buttonPaymentAccept, d.Counterparty, debtAmount(payment.Amount, d.Currency)), CallbackData: callback(cbPaymentAccept, payment.ID, true)},
+				{Style: "success", Text: fitName(d.Counterparty, func(name string) string {
+					return fmt.Sprintf(buttonPaymentAccept, name, debtAmount(payment.Amount, d.Currency))
+				}), CallbackData: callback(cbPaymentAccept, payment.ID, true)},
 				{Style: "danger", Text: buttonPaymentReject, CallbackData: callback(cbPaymentReject, payment.ID, true)},
 			})
 		}
@@ -806,12 +808,14 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			continue
 		}
 		rows = append(rows, []models.InlineKeyboardButton{
-			{Style: "success", Text: fmt.Sprintf(buttonPaymentsListOK, group.name, debtAmount(group.total, group.currency)), CallbackData: accept},
+			{Style: "success", Text: fitName(group.name, func(name string) string {
+				return fmt.Sprintf(buttonPaymentsListOK, name, debtAmount(group.total, group.currency))
+			}), CallbackData: accept},
 			{Style: "danger", Text: buttonPaymentReject, CallbackData: reject},
 		})
 	}
 	for _, d := range list.Unsent {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtSendUnsent, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtLink, d.ID, true)}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtSendUnsent, name, debtSum(d)) }), CallbackData: callback(cbDebtLink, d.ID, true)}})
 	}
 	// Отправленные долги показываются только кнопками отмены, чтобы не повторять их текстом.
 	for _, d := range list.Outgoing {
@@ -819,7 +823,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 		if linkOnly(d) {
 			format = buttonDebtLinkCancel
 		}
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(format, debtAmount(d.Remaining, d.Currency), d.Counterparty), CallbackData: callback(cbDebtCancel, d.ID, true)}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(format, debtAmount(d.Remaining, d.Currency), name) }), CallbackData: callback(cbDebtCancel, d.ID, true)}})
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }
@@ -1447,4 +1451,19 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+const (
+	maxButtonRunes = 34
+	minButtonName  = 4
+)
+
+func fitName(name string, build func(string) string) string {
+	text := build(name)
+	short := []rune(strings.TrimSpace(name))
+	for len([]rune(text)) > maxButtonRunes && len(short) > minButtonName {
+		short = short[:len(short)-1]
+		text = build(strings.TrimSpace(string(short)) + "…")
+	}
+	return text
 }

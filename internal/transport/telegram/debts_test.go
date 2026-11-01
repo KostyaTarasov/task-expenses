@@ -1364,3 +1364,16 @@ func TestThumbsDownUndoesOnlyEntriesFromThatReply(t *testing.T) {
 		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: 99, Chat: models.Chat{ID: 1, Type: models.ChatTypePrivate}}}}})
 	d.fake.find(t, "answerCallbackQuery", "", "Отменить уже нельзя")
 }
+
+func TestDebtButtonsShortenNameButKeepAmount(t *testing.T) {
+	d := domain.Debt{ID: 5, Direction: domain.IOwe, Counterparty: "Some_well_boy", Currency: "GEL", Amount: 6167, Remaining: 6167}
+	rows := debtsKeyboard(domain.DebtList{Invites: []domain.Debt{d}}, 1)
+	got := rows[0][0].Text
+	if !strings.HasPrefix(got, "✅ Дали деньги: Some_") || !strings.HasSuffix(got, "61,67 ₾") || !strings.Contains(got, "…") || len([]rune(got)) > maxButtonRunes {
+		t.Fatalf("button = %q", got)
+	}
+	d.Counterparty = "Самвел"
+	if got := debtsKeyboard(domain.DebtList{Invites: []domain.Debt{d}}, 1)[0][0].Text; got != "✅ Дали деньги: Самвел, 61,67 ₾" {
+		t.Fatalf("short name changed: %q", got)
+	}
+}
