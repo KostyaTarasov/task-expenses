@@ -618,11 +618,9 @@ func callback(action string, id int64, fromList bool) string {
 func inviteButtons(d domain.Debt) models.InlineKeyboardMarkup {
 	if d.Direction == domain.IOwe {
 		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-			{
-				{Text: buttonCardBorrowed, CallbackData: callback(cbDebtAccept, d.ID, false)},
-				{Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, false)},
-			},
-			{{Style: "danger", Text: buttonCardReject, CallbackData: callback(cbDebtReject, d.ID, false)}},
+			{{Style: "success", Text: buttonCardBorrowed, CallbackData: callback(cbDebtAccept, d.ID, false)}},
+			{{Style: "success", Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, false)}},
+			{{Style: "danger", Text: buttonCardNotOwe, CallbackData: callback(cbDebtReject, d.ID, false)}},
 		}}
 	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
@@ -756,10 +754,10 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	for _, d := range list.Invites {
 		if d.Direction == domain.IOwe {
 			rows = append(rows,
-				[]models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonDebtBorrowed, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtAccept, d.ID, true)}},
+				[]models.InlineKeyboardButton{{Style: "success", Text: fmt.Sprintf(buttonDebtBorrowed, d.Counterparty, debtSum(d)), CallbackData: callback(cbDebtAccept, d.ID, true)}},
 				[]models.InlineKeyboardButton{
-					{Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, true)},
-					{Style: "danger", Text: buttonDebtReject, CallbackData: callback(cbDebtReject, d.ID, true)},
+					{Style: "success", Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, true)},
+					{Style: "danger", Text: buttonCardNotOwe, CallbackData: callback(cbDebtReject, d.ID, true)},
 				})
 			continue
 		}

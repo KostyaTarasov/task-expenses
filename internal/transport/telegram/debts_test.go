@@ -946,7 +946,7 @@ func TestInviteButtonsAskDebtorHowMoneyCame(t *testing.T) {
 		return got
 	}
 	owe := data(inviteButtons(domain.Debt{ID: 7, Direction: domain.IOwe}))
-	if strings.Join(owe, " ") != "💵 Взял в долг=debt_accept:7 🧾 Заплатили за меня=debt_paid:7 ✖️ Отклонить=debt_reject:7" {
+	if strings.Join(owe, " ") != "✅ Да, мне дали деньги=debt_accept:7 ✅ Да, за меня заплатили=debt_paid:7 ✖️ Я не должен=debt_reject:7" {
 		t.Fatalf("debtor buttons = %v", owe)
 	}
 	owed := data(inviteButtons(domain.Debt{ID: 8, Direction: domain.OwedToMe}))
