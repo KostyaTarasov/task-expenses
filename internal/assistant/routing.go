@@ -107,8 +107,13 @@ func mentionsCredits(text string) bool {
 	return false
 }
 
+var splitPeople = regexp.MustCompile(`на\s+\d+\s*(?:-?(?:х|ых|ерых)(?:$|[^а-яё])|человек|чел(?:$|[^а-яё])|персон|людей|друз)|(?:^|[^а-яё])в(?:двоём|двоем|троём|троем|четвером|пятером|шестером|семером|восьмером|девятером|десятером)(?:$|[^а-яё])`)
+
 func mentionsDebts(text string) bool {
 	lower := strings.ToLower(text)
+	if splitPeople.MatchString(lower) {
+		return true
+	}
 	for _, stem := range debtStems {
 		if strings.Contains(lower, stem) {
 			return true

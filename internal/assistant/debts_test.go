@@ -742,3 +742,16 @@ func TestRepeatedAmountMismatchAsksTheUser(t *testing.T) {
 		t.Fatal("without a tracker nothing is repeated")
 	}
 }
+
+func TestSplitWithNumberOfPeopleGetsDebtTools(t *testing.T) {
+	for _, text := range []string{"11.2 лари вышло на такси на 5 человек", "ужин 60 лари на 4-х", "такси 20 на 3 чел", "сходили впятером в кафе, 100 лари", "пицца на 6 персон 45 лари"} {
+		if !mentionsDebts(text) {
+			t.Fatalf("%q must offer splitting the bill", text)
+		}
+	}
+	for _, text := range []string{"такси 11 лари", "отель на 5 дней 300 лари", "кофе на 2 часа работы"} {
+		if mentionsDebts(text) {
+			t.Fatalf("%q is not a split bill", text)
+		}
+	}
+}
