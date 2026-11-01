@@ -273,7 +273,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       <p>Всего к оплате: <strong>{displayMoney(preview.value.total, form.currency)}</strong></p>
       <ul className="receipt-result-list">{preview.value.shares.map((share, index) => <li key={index}><strong>{index === 0 ? 'Моя доля' : share.name}: {displayMoney(share.amount, form.currency)}</strong><p className="hint">{share.comment}</p></li>)}</ul>
       <label className="check"><input type="checkbox" checked={reviewed} disabled={busy} onChange={event => setReviewed(event.target.checked)} />Итог верен. Создать расход на мою долю и отдельные долги остальным</label>
-      <p className="hint">Старые долги не объединяются. Новые долги нужно будет отправить людям в Telegram и получить их подтверждение.</p>
+      <p className="hint">Новые долги нужно будет отправить людям в Telegram и получить их подтверждение. После подтверждения долги в обе стороны в одной валюте объединятся в один на разницу.</p>
       <button disabled={busy || !reviewed || dirty || preview.revision !== draft.revision} onClick={commit}>{busy ? 'Сохраняю…' : 'Сохранить расчёт'}</button>
     </section>}
   </section>

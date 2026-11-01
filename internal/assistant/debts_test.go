@@ -255,10 +255,11 @@ func TestAddingDebtsForTwoKnownPeopleDoesNotMergeOrAddModelCalls(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, _, err := debts.InviteUser(ctx, d.ID, 1, in.partner); err != nil {
+		partner := in.partner
+		if _, err := store.SetDebtInvite(ctx, d.ID, 1, domain.DebtInvite{InviteeID: &partner}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := debts.Accept(ctx, d.ID, in.partner, false); err != nil {
+		if _, err := store.AcceptDebtInvite(ctx, d.ID, in.partner, false); err != nil {
 			t.Fatal(err)
 		}
 	}

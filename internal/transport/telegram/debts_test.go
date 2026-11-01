@@ -140,7 +140,7 @@ func TestDebtsKeyboardIncludesSettlementActions(t *testing.T) {
 		}
 	}
 	want := []string{
-		"settle_accept:21:list", "settle_reject:21:list", "settle_propose:17:list",
+		"settle_accept:21:list", "settle_reject:21:list",
 	}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("settlement buttons = %v; want %v", got, want)
@@ -1133,7 +1133,7 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 		"👤 <b>Saribekyan</b> · вам должны\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: 28,76 ₾ (891,56 ₽)</b>",
 		"👤 <b>Some_well_boy</b>\n• Самвел — вам 22,31 ₾",
 		"• Самвел — вы должны 5,33 ₾",
-		"<b>Итого: вам должны 33,23 ₾</b>\n" + textPersonCanSettle[1:],
+		"<b>Итого: вам должны 33,23 ₾</b>",
 		"👤 <b>Имран</b> · вам должны\n• 8,35 ₾ (258,85 ₽)\n\n",
 	} {
 		if !strings.Contains(text, want) {
@@ -1143,8 +1143,8 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	if strings.Count(text, "Итого") != 2 {
 		t.Fatalf("totals only for people with several positions: %s", text)
 	}
-	if rows := debtsKeyboard(list, me); len(rows) != 1 || rows[0][0].Text != "🧮 Объединить долги с Some_well_boy в один" {
-		t.Fatalf("rows = %+v", rows)
+	if rows := debtsKeyboard(list, me); len(rows) != 0 {
+		t.Fatalf("merge button must not be shown: %+v", rows)
 	}
 
 	card, _ := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &domain.DebtSettlementRequest{
@@ -1363,4 +1363,17 @@ func TestThumbsDownUndoesOnlyEntriesFromThatReply(t *testing.T) {
 	d.handler.Handle(context.Background(), d.client, &models.Update{CallbackQuery: &models.CallbackQuery{ID: "again", From: models.User{ID: 1}, Data: fmt.Sprintf("undo:%d", replyID),
 		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: 99, Chat: models.Chat{ID: 1, Type: models.ChatTypePrivate}}}}})
 	d.fake.find(t, "answerCallbackQuery", "", "Отменить уже нельзя")
+}
+
+func TestAutoSettlementNoticeListsDebtsAndResult(t *testing.T) {
+	request := domain.DebtSettlementRequest{Counterparty: "Самвел", ResidualAmount: 1700, ResidualCurrency: "GEL", ResidualDirection: domain.OwedToMe,
+		Debts: []domain.Debt{
+			{Direction: domain.OwedToMe, Amount: 2231, Remaining: 2231, Currency: "GEL"},
+			{Direction: domain.IOwe, Amount: 531, Remaining: 531, Currency: "GEL"},
+		}}
+	text, markup := debtEvent(domain.DebtEvent{Kind: domain.SettlementAuto, Settlement: &request})
+	if markup != nil || !strings.Contains(text, "Долги с Самвел объединены в один") || !strings.Contains(text, "вам должны: 22,31 ₾") ||
+		!strings.Contains(text, "вы должны: 5,31 ₾") || !strings.HasSuffix(text, "Итог: вам должны 17 ₾.") {
+		t.Fatalf("notice = %q, markup = %v", text, markup)
+	}
 }

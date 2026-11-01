@@ -373,6 +373,7 @@ const (
 	SettlementProposed DebtEventKind = "settlement_proposed"
 	SettlementAccepted DebtEventKind = "settlement_accepted"
 	SettlementRejected DebtEventKind = "settlement_rejected"
+	SettlementAuto     DebtEventKind = "settlement_auto"
 )
 
 type DebtEvent struct {

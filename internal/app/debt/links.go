@@ -302,6 +302,9 @@ func (s *Service) Accept(ctx context.Context, id, userID int64, paidFor bool) (d
 	if err := s.notify(ctx, accepted, userID, domain.DebtAccepted, nil); err != nil {
 		return domain.Debt{}, savedButUndelivered(err)
 	}
+	if err := s.autoSettleWith(ctx, userID, accepted.Other(userID)); err != nil {
+		return domain.Debt{}, savedButUndelivered(err)
+	}
 	return s.view(ctx, accepted, userID), nil
 }
 

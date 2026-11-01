@@ -753,13 +753,6 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			rows = append(rows, settlementButtons(request, true))
 		}
 	}
-	for _, settlement := range list.Settlements {
-		if settlement.CanPropose {
-			rows = append(rows, []models.InlineKeyboardButton{{
-				Text: fmt.Sprintf(buttonSettlementPropose, settlement.Counterparty), CallbackData: callback(cbSettlementPropose, settlement.AnchorDebtID, true),
-			}})
-		}
-	}
 	for _, d := range list.Invites {
 		if d.Direction == domain.IOwe {
 			rows = append(rows,
@@ -1037,6 +1030,17 @@ func absMoney(m domain.Money) domain.Money {
 	return m
 }
 
+func settlementResult(request domain.DebtSettlementRequest) string {
+	if request.ResidualAmount == 0 {
+		return textSettlementResultEven
+	}
+	amount := html.EscapeString(debtAmount(request.ResidualAmount, request.ResidualCurrency))
+	if request.ResidualDirection == domain.OwedToMe {
+		return fmt.Sprintf(textSettlementResultOwed, amount)
+	}
+	return fmt.Sprintf(textSettlementResultOwe, amount)
+}
+
 func settlementOutcome(request domain.DebtSettlementRequest) string {
 	if request.Kind == "balance" || request.ResidualCurrency != "" {
 		if request.ResidualAmount == 0 {
@@ -1078,12 +1082,6 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 		}
 		groups[key] = append(groups[key], d)
 	}
-	canSettle := map[string]bool{}
-	for _, settlement := range list.Settlements {
-		if settlement.CanPropose && settlement.OtherUserID != 0 {
-			canSettle["user:"+strconv.FormatInt(settlement.OtherUserID, 10)] = true
-		}
-	}
 	var lines []string
 	for _, key := range order {
 		debts := groups[key]
@@ -1110,11 +1108,7 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 			lines = append(lines, personLine(d, name, mixed, today))
 		}
 		if len(debts) > 1 {
-			total := personTotal(owed, owe)
-			if canSettle[key] {
-				total += textPersonCanSettle
-			}
-			lines = append(lines, total)
+			lines = append(lines, personTotal(owed, owe))
 		}
 	}
 	return lines
@@ -1257,6 +1251,8 @@ func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
 				return fmt.Sprintf(textSettlementIncreaseProposed, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), inlineRow(settlementButtons(*request, false))
 			}
 			return fmt.Sprintf(textSettlementProposed, name, settlementParts(*request), settlementOutcome(*request)), inlineRow(settlementButtons(*request, false))
+		case domain.SettlementAuto:
+			return fmt.Sprintf(textSettlementAuto, name, settlementParts(*request), settlementResult(*request)), nil
 		case domain.SettlementAccepted:
 			if request.Kind == "increase" {
 				return fmt.Sprintf(textSettlementIncreaseAccepted, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), nil

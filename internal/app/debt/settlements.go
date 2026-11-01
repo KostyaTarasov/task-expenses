@@ -2,6 +2,7 @@ package debt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -9,29 +10,97 @@ import (
 )
 
 func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64) (domain.DebtSettlementRequest, error) {
+	draft, debts, _, err := s.prepareSettlement(ctx, anchorID, userID)
+	if err != nil {
+		return domain.DebtSettlementRequest{}, err
+	}
+	request, err := s.repo.CreateDebtSettlement(ctx, draft)
+	if err != nil {
+		return domain.DebtSettlementRequest{}, err
+	}
+	otherID := request.CounterpartyID
+	request = request.ViewedBy(userID)
+	proposal := request.ViewedBy(otherID)
+	proposal.Debts = s.viewAll(ctx, debts, otherID)
+	if err := s.notifySettlement(ctx, proposal, otherID, domain.SettlementProposed); err != nil {
+		return domain.DebtSettlementRequest{}, savedButUndelivered(err)
+	}
+	return request, nil
+}
+
+func (s *Service) autoSettleWith(ctx context.Context, userID, otherID int64) error {
+	if userID <= 0 || otherID <= 0 {
+		return nil
+	}
+	debts, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		return err
+	}
+	for _, raw := range debts {
+		d := s.view(ctx, raw, userID)
+		if d.Status == domain.DebtConfirmed && d.Remaining > 0 && d.Other(userID) == otherID {
+			return s.autoSettle(ctx, d.ID, userID)
+		}
+	}
+	return nil
+}
+
+func (s *Service) autoSettle(ctx context.Context, anchorID, userID int64) error {
+	draft, debts, sameCurrency, err := s.prepareSettlement(ctx, anchorID, userID)
+	if errors.Is(err, domain.ErrValidation) || err == nil && !sameCurrency {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	request, err := s.repo.CreateDebtSettlement(ctx, draft)
+	if errors.Is(err, domain.ErrSettlementPending) || errors.Is(err, domain.ErrSettlementStale) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	request, err = s.repo.RespondDebtSettlement(ctx, request.ID, request.CounterpartyID, true)
+	if errors.Is(err, domain.ErrSettlementStale) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, recipient := range []int64{request.CreatorID, request.CounterpartyID} {
+		notice := request.ViewedBy(recipient)
+		notice.Debts = s.viewAll(ctx, debts, recipient)
+		if err := s.notifySettlement(ctx, notice, recipient, domain.SettlementAuto); err != nil {
+			return savedButUndelivered(err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) prepareSettlement(ctx context.Context, anchorID, userID int64) (domain.DebtSettlementRequest, []domain.Debt, bool, error) {
 	if anchorID <= 0 || userID <= 0 {
-		return domain.DebtSettlementRequest{}, fmt.Errorf("%w: некорректный долг или пользователь", domain.ErrValidation)
+		return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: некорректный долг или пользователь", domain.ErrValidation)
 	}
 	raw, err := s.repo.GetDebt(ctx, anchorID, userID)
 	if err != nil {
-		return domain.DebtSettlementRequest{}, err
+		return domain.DebtSettlementRequest{}, nil, false, err
 	}
 	anchor := s.view(ctx, raw, userID)
 	otherID := anchor.Other(userID)
 	if anchor.Status != domain.DebtConfirmed || anchor.Remaining <= 0 || otherID <= 0 {
-		return domain.DebtSettlementRequest{}, fmt.Errorf("%w: взаимозачёт доступен только по подтверждённым долгам между пользователями", domain.ErrValidation)
+		return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: взаимозачёт доступен только по подтверждённым долгам между пользователями", domain.ErrValidation)
 	}
 	debts, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: userID})
 	if err != nil {
-		return domain.DebtSettlementRequest{}, err
+		return domain.DebtSettlementRequest{}, nil, false, err
 	}
 	invites, err := s.repo.ListDebtInvites(ctx, userID)
 	if err != nil {
-		return domain.DebtSettlementRequest{}, err
+		return domain.DebtSettlementRequest{}, nil, false, err
 	}
 	for _, invite := range invites {
 		if invite.CreatedBy == otherID && invite.Status == domain.DebtPending {
-			return domain.DebtSettlementRequest{}, fmt.Errorf("%w: сначала подтвердите или отклоните приглашение в долг от этого человека", domain.ErrValidation)
+			return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: сначала подтвердите или отклоните приглашение в долг от этого человека", domain.ErrValidation)
 		}
 	}
 	var owed, owe []domain.Debt
@@ -43,10 +112,10 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 			continue
 		}
 		if d.Status != domain.DebtConfirmed || d.Unconfirmed != 0 {
-			return domain.DebtSettlementRequest{}, fmt.Errorf("%w: сначала дождитесь подтверждения всех долгов и возвратов с этим человеком", domain.ErrValidation)
+			return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: сначала дождитесь подтверждения всех долгов и возвратов с этим человеком", domain.ErrValidation)
 		}
 		if d.RemainingRUB == nil {
-			return domain.DebtSettlementRequest{}, fmt.Errorf("%w: для взаимозачёта не хватает курса %s", domain.ErrValidation, d.Currency)
+			return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: для взаимозачёта не хватает курса %s", domain.ErrValidation, d.Currency)
 		}
 		if d.Direction == domain.OwedToMe {
 			owed = append(owed, d)
@@ -55,7 +124,7 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 		}
 	}
 	if len(owed) == 0 || len(owe) == 0 {
-		return domain.DebtSettlementRequest{}, fmt.Errorf("%w: нет подтверждённых встречных долгов для взаимозачёта", domain.ErrValidation)
+		return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: нет подтверждённых встречных долгов для взаимозачёта", domain.ErrValidation)
 	}
 	items := make([]domain.DebtSettlementItem, 0, len(owed)+len(owe))
 	sameCurrency := true
@@ -88,22 +157,12 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 	}
 	creatorView := raw.ViewedBy(userID)
 	otherView := raw.ViewedBy(otherID)
-	request, err := s.repo.CreateDebtSettlement(ctx, domain.DebtSettlementRequest{
+	return domain.DebtSettlementRequest{
 		CreatorID: userID, CounterpartyID: otherID, CreatorName: otherView.Counterparty,
 		CounterpartyName: creatorView.Counterparty, NetRUB: netRUB,
 		ResidualAmount: residualAmount, ResidualCurrency: residualCurrency, ResidualDirection: residualDirection,
 		DebtCount: len(items), RateDate: domain.Date{Time: s.today()}, Items: items,
-	})
-	if err != nil {
-		return domain.DebtSettlementRequest{}, err
-	}
-	request = request.ViewedBy(userID)
-	proposal := request.ViewedBy(otherID)
-	proposal.Debts = s.viewAll(ctx, append(append([]domain.Debt(nil), owed...), owe...), otherID)
-	if err := s.notifySettlement(ctx, proposal, otherID, domain.SettlementProposed); err != nil {
-		return domain.DebtSettlementRequest{}, savedButUndelivered(err)
-	}
-	return request, nil
+	}, append(append([]domain.Debt(nil), owed...), owe...), sameCurrency, nil
 }
 
 func (s *Service) viewAll(ctx context.Context, debts []domain.Debt, userID int64) []domain.Debt {

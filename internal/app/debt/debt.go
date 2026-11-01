@@ -621,6 +621,9 @@ func (s *Service) ConfirmPayment(ctx context.Context, id, userID int64) (domain.
 	if err := s.notify(ctx, updated, userID, domain.PaymentConfirmed, &payment); err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, savedButUndelivered(err)
 	}
+	if err := s.autoSettleWith(ctx, userID, updated.Other(userID)); err != nil {
+		return domain.DebtPayment{}, domain.Debt{}, savedButUndelivered(err)
+	}
 	return payment, s.view(ctx, updated, userID), nil
 }
 

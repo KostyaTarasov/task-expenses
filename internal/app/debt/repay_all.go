@@ -182,6 +182,9 @@ func (s *Service) ConfirmPayments(ctx context.Context, ids []int64, userID int64
 	if err := s.notifyParts(ctx, recipient, domain.PaymentConfirmed, notices); err != nil {
 		return nil, savedButUndelivered(err)
 	}
+	if err := s.autoSettleWith(ctx, userID, recipient); err != nil {
+		return nil, savedButUndelivered(err)
+	}
 	return confirmed, nil
 }
 
