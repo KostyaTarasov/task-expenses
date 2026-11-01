@@ -46,7 +46,7 @@ func (s *Service) autoSettleWith(ctx context.Context, userID, otherID int64) err
 }
 
 func (s *Service) autoSettle(ctx context.Context, anchorID, userID int64) error {
-	draft, debts, sameCurrency, err := s.prepareSettlement(ctx, anchorID, userID)
+	draft, _, sameCurrency, err := s.prepareSettlement(ctx, anchorID, userID)
 	if errors.Is(err, domain.ErrValidation) || err == nil && !sameCurrency {
 		return nil
 	}
@@ -60,19 +60,8 @@ func (s *Service) autoSettle(ctx context.Context, anchorID, userID int64) error 
 	if err != nil {
 		return err
 	}
-	request, err = s.repo.RespondDebtSettlement(ctx, request.ID, request.CounterpartyID, true)
-	if errors.Is(err, domain.ErrSettlementStale) {
-		return nil
-	}
-	if err != nil {
+	if _, err := s.repo.RespondDebtSettlement(ctx, request.ID, request.CounterpartyID, true); err != nil && !errors.Is(err, domain.ErrSettlementStale) {
 		return err
-	}
-	for _, recipient := range []int64{request.CreatorID, request.CounterpartyID} {
-		notice := request.ViewedBy(recipient)
-		notice.Debts = s.viewAll(ctx, debts, recipient)
-		if err := s.notifySettlement(ctx, notice, recipient, domain.SettlementAuto); err != nil {
-			return savedButUndelivered(err)
-		}
 	}
 	return nil
 }

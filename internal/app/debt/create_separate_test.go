@@ -133,14 +133,10 @@ func TestCreateSamePersonAlwaysInvitesToSeparateDebt(t *testing.T) {
 					after.Items[0].Direction == domain.OwedToMe != (net > 0) || !strings.Contains(after.Items[0].Comment, "за такси") {
 					t.Fatalf("opposite debts were not merged automatically: %+v", after.Items)
 				}
-				notified := map[int64]bool{}
 				for _, sent := range notifier.sent {
-					if sent.event.Kind == domain.SettlementAuto && sent.event.Settlement != nil && len(sent.event.Settlement.Debts) == len(old)+1 {
-						notified[sent.to] = true
+					if sent.event.Settlement != nil {
+						t.Fatalf("merge must be silent: %+v", notifier.sent)
 					}
-				}
-				if !notified[lender] || !notified[borrower] {
-					t.Fatalf("both sides must get the merge notice: %+v", notifier.sent)
 				}
 				return
 			}

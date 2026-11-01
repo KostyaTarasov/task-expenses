@@ -1364,16 +1364,3 @@ func TestThumbsDownUndoesOnlyEntriesFromThatReply(t *testing.T) {
 		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: 99, Chat: models.Chat{ID: 1, Type: models.ChatTypePrivate}}}}})
 	d.fake.find(t, "answerCallbackQuery", "", "Отменить уже нельзя")
 }
-
-func TestAutoSettlementNoticeListsDebtsAndResult(t *testing.T) {
-	request := domain.DebtSettlementRequest{Counterparty: "Самвел", ResidualAmount: 1700, ResidualCurrency: "GEL", ResidualDirection: domain.OwedToMe,
-		Debts: []domain.Debt{
-			{Direction: domain.OwedToMe, Amount: 2231, Remaining: 2231, Currency: "GEL"},
-			{Direction: domain.IOwe, Amount: 531, Remaining: 531, Currency: "GEL"},
-		}}
-	text, markup := debtEvent(domain.DebtEvent{Kind: domain.SettlementAuto, Settlement: &request})
-	if markup != nil || !strings.Contains(text, "Долги с Самвел объединены в один") || !strings.Contains(text, "вам должны: 22,31 ₾") ||
-		!strings.Contains(text, "вы должны: 5,31 ₾") || !strings.HasSuffix(text, "Итог: вам должны 17 ₾.") {
-		t.Fatalf("notice = %q, markup = %v", text, markup)
-	}
-}
