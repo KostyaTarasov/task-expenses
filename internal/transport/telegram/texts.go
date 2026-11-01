@@ -211,7 +211,7 @@ const (
 	buttonIncreaseReject    = "✖️ Не добавлять"
 	buttonDebtAccept        = "✅ %s, %s"
 	buttonDebtReject        = "✖️ Отклонить"
-	buttonDebtBorrowed      = "✅ %s, %s — мне дали деньги"
+	buttonDebtBorrowed      = "✅ Дали деньги: %s, %s"
 	buttonPaymentAccept     = "✅ Возврат %s: %s"
 	buttonPaymentReject     = "✖️ Не было"
 	buttonPickContact       = "👤 Из контактов"
