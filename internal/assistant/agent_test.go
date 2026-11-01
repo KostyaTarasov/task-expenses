@@ -395,6 +395,7 @@ func TestSystemPromptForbidsToolNames(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "покупка воды, если явно не сказано, что это коммунальный платёж, — продукты") ||
 		!strings.Contains(prompt, "оплата счёта за водоснабжение — жильё и ЖКХ") ||
+		!strings.Contains(prompt, "бар, паб, клуб, алкоголь и коктейли в баре — личное") || strings.Contains(prompt, "ресторан, бар") ||
 		!strings.Contains(prompt, "Если пользователь назвал лари или знак ₾, это валюта GEL") {
 		t.Fatal("system prompt does not explain water categorization and lari currency")
 	}
