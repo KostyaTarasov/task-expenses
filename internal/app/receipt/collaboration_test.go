@@ -294,7 +294,7 @@ func TestCollaborativeReceiptPayerNameComesFromScopedUserAndPersists(t *testing.
 	}
 }
 
-func TestCollaborativeReceiptTellsOwnerAboutEachFirstAnswer(t *testing.T) {
+func TestCollaborativeReceiptNotifiesOwnerOnlyWhenEveryoneAnswered(t *testing.T) {
 	ctx := context.Background()
 	for _, order := range [][]int64{{1, 2}, {2, 1}} {
 		s, _, view := collaborativeFixture(t, "items")
@@ -308,12 +308,12 @@ func TestCollaborativeReceiptTellsOwnerAboutEachFirstAnswer(t *testing.T) {
 		if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 2, []string{"2"}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if len(answers) != 1 || answers[0].Owner != 1 || answers[0].ReceiptID != view.ReceiptID || answers[0].Name != "Вася" || answers[0].Total != 2 {
-			t.Fatalf("order %v: answers = %+v; want one notice about Вася", order, answers)
+		want := 1
+		if order[1] == 1 {
+			want = 0
 		}
-		waiting := strings.Join(answers[0].Waiting, ",")
-		if order[0] == 1 && (answers[0].Answered != 2 || waiting != "") || order[0] == 2 && (answers[0].Answered != 1 || waiting != "вы") {
-			t.Fatalf("order %v: answered %d, waiting %q", order, answers[0].Answered, waiting)
+		if len(answers) != want || want == 1 && (answers[0].Owner != 1 || answers[0].ReceiptID != view.ReceiptID || answers[0].Name != "Вася") {
+			t.Fatalf("order %v: answers = %+v; want %d notice to the owner", order, answers, want)
 		}
 	}
 }

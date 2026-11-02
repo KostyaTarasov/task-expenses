@@ -208,7 +208,7 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
 		} else if view.State == "collecting" {
-			text += "\n\nКогда кто-то ответит, я сразу пришлю сообщение, а когда ответят все — кнопку проверить итог. Бот продолжает работать как обычно."
+			text += "\n\nКогда ответят все, я пришлю сообщение с кнопкой «Проверить итог». Бот продолжает работать как обычно."
 			editor.Text = "Выбрать своё и проверить ответы"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			if unsent > 0 {
@@ -718,7 +718,7 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 			sent++
 		}
 	}
-	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf("Чек №%s: отправлено новых приглашений — %d. Можно пользоваться ботом как обычно; о каждом ответе я пришлю сообщение.", view.ReceiptID[len(view.ReceiptID)-6:], sent))
+	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf("Чек №%s: отправлено новых приглашений — %d. Можно пользоваться ботом как обычно; когда ответят все, я пришлю сообщение.", view.ReceiptID[len(view.ReceiptID)-6:], sent))
 	h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
 }
 

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -78,16 +77,10 @@ func main() {
 		}))
 		if cfg.TelegramBotUsername != "" {
 			receipts.WithAnswered(func(ctx context.Context, answer domain.ReceiptAnswer) {
-				number := answer.ReceiptID[len(answer.ReceiptID)-6:]
-				text := fmt.Sprintf("🧾 Чек №%s: ответил(а) %s. Ответили %d из %d, ждём: %s.", number, answer.Name, answer.Answered, answer.Total, strings.Join(answer.Waiting, ", "))
-				button := "Открыть чек"
-				if len(answer.Waiting) == 0 {
-					text = fmt.Sprintf("🧾 Чек №%s: ответил(а) %s. Все участники ответили — проверьте итог и сохраните его.", number, answer.Name)
-					button = "Проверить итог"
-				}
+				text := fmt.Sprintf("🧾 Чек №%s: все участники ответили, последним — %s. Проверьте итог и сохраните его.", answer.ReceiptID[len(answer.ReceiptID)-6:], answer.Name)
 				open := "https://t.me/" + cfg.TelegramBotUsername + "?start=receipt_" + answer.ReceiptID
 				_, err := telegram.SendMessage(ctx, &bot.SendMessageParams{ChatID: answer.Owner, Text: text,
-					ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: button, URL: open}}}}})
+					ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Проверить итог", URL: open}}}}})
 				if err != nil {
 					logger.Warn("не удалось сообщить об ответе по чеку", "user_id", answer.Owner, "error", err)
 				}
