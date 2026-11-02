@@ -171,6 +171,10 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 	}
 	// Кому отправить, выбирается кнопками внизу: недавние — сразу в бот, из контактов — в бот, если
 	// человек им пользуется, а иначе бот предложит приглашение ссылкой.
+	matched := namedPartner(partners, d.Counterparty)
+	if matched > 0 {
+		partners = append([]domain.DebtPartner{partners[matched]}, append(partners[:matched:matched], partners[matched+1:]...)...)
+	}
 	if len(partners) > maxRecentPartners {
 		partners = partners[:maxRecentPartners]
 	}
@@ -188,6 +192,7 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 	// В вопросе над недавними только сумма: имя из записи легко спутать с подписью кнопки.
 	invite := newPendingInvite(debtID, sum, prompt, partners)
 	invite.batch = batch
+	invite.listing = matched >= 0
 	h.rememberInvite(userID, invite)
 	h.sendInviteStep(ctx, b, chatID, invite)
 }
@@ -1466,4 +1471,22 @@ func fitName(name string, build func(string) string) string {
 		text = build(strings.TrimSpace(string(short)) + "…")
 	}
 	return text
+}
+
+func namedPartner(partners []domain.DebtPartner, name string) int {
+	want := normalizeTitle(name)
+	if want == "" || domain.IsSplitPlaceholder(strings.TrimSpace(name)) {
+		return -1
+	}
+	found := -1
+	for i, partner := range partners {
+		if normalizeTitle(partner.Label) != want && normalizeTitle(partner.Name) != want {
+			continue
+		}
+		if found >= 0 {
+			return -1
+		}
+		found = i
+	}
+	return found
 }

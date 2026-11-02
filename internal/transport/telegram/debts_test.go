@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -1388,5 +1389,50 @@ func TestMergedDebtAloneShowsTotal(t *testing.T) {
 	text := formatDebts(domain.DebtList{Items: []domain.Debt{merged, single}}, me, time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC))
 	if !strings.Contains(text, "такси до биржи\n<b>Итого: 69,65 ₾</b>") || strings.Count(text, "Итого") != 1 {
 		t.Fatalf("text = %s", text)
+	}
+}
+
+func TestShareNamedLikeRecentPartnerOpensListWithHimFirst(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	for id, name := range map[int64]string{2: "Some_well_boy", 3: "Вася"} {
+		if err := d.store.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, partner := range []struct {
+		id    int64
+		label string
+	}{{2, "Самвел"}, {3, "Вася"}} {
+		separate := false
+		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: partner.label, Amount: 100, SamePerson: &separate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := d.debts.InviteUser(ctx, created.ID, 1, partner.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.debts.Accept(ctx, created.ID, partner.id, false); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	separate := false
+	share, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Самвел", Amount: 500, SamePerson: &separate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.handler.offerInvites(ctx, d.client, 1, 1, []int64{share.ID})
+	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 5 ₽?")
+	var keyboard models.ReplyKeyboardMarkup
+	if err := json.Unmarshal([]byte(list.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	if len(keyboard.Keyboard) < 3 || !strings.Contains(keyboard.Keyboard[0][0].Text, "Самвел") || keyboard.Keyboard[len(keyboard.Keyboard)-1][0].Text != buttonBack {
+		t.Fatalf("keyboard = %+v", keyboard.Keyboard)
+	}
+	if d.fake.sentTo("2") != 0 {
+		t.Fatal("share was sent without a tap")
 	}
 }
