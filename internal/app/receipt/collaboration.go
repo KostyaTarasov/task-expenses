@@ -637,11 +637,19 @@ func guestInput(d domain.ReceiptDraft, final bool) (domain.ReceiptInput, error) 
 			}
 			in.Shares = append(in.Shares, value)
 		}
-		if final && owner >= 0 && !d.Collaboration.Members[owner].Submitted {
-			if others > total {
-				return in, invalid(fmt.Sprintf("участники указали %s %s, а итог чека %s %s", others, in.Currency, total, in.Currency))
+		if final && owner >= 0 {
+			in.Shares[owner] = 0
+			surplus := others - total
+			switch {
+			case surplus <= 0:
+				in.Shares[owner] = total - others
+			case surplus*10 <= total && in.Tip.Included:
+				in.Total += surplus
+			case surplus*10 <= total:
+				in.Tip.Amount += surplus
+			default:
+				return in, invalid(fmt.Sprintf("участники указали %s %s, а итог чека %s %s — проверьте, нет ли опечатки", others, in.Currency, total, in.Currency))
 			}
-			in.Shares[owner] = total - others
 		}
 	default:
 		return in, invalid("долги сразу формируются только для ответов участников")

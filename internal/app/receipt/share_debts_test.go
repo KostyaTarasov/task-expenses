@@ -141,3 +141,24 @@ func TestItemAnswersRecalculateSharedItemsAndPayerKeepsUnclaimed(t *testing.T) {
 		t.Fatalf("payer must keep the unclaimed tea: %+v", *answers)
 	}
 }
+
+func TestPayerNeedNotAnswerAndSmallOverpaymentIsAccepted(t *testing.T) {
+	ctx := context.Background()
+	s, repo, view, answers := sharedWithDebts(t, "amounts", domain.ReceiptInput{Currency: "RUB", Total: 5000})
+	amount := func(v domain.Money) *domain.Money { return &v }
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, nil, amount(3000)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 3, 1, nil, amount(2100)); err != nil {
+		t.Fatal(err)
+	}
+	if len(*answers) != 1 || (*answers)[0].Problem != "" || (*answers)[0].Result == nil || (*answers)[0].Result.Expense != nil || len((*answers)[0].Result.Debts) != 2 {
+		t.Fatalf("answers = %+v; want saved without payer expense", *answers)
+	}
+	if saved, err := s.Get(ctx, view.ReceiptID, 1); err != nil || saved.Status != "committed" {
+		t.Fatalf("receipt = %+v, err = %v", saved, err)
+	}
+	if len(owed(t, repo, 2)) != 1 || owed(t, repo, 3)[0].Amount != 2100 {
+		t.Fatal("answers must stay as entered")
+	}
+}

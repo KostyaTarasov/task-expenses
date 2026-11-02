@@ -192,8 +192,12 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 				}
 			}
 			name := html.EscapeString(participant.Name)
-			if _, guest := bySlot[participant.Slot]; guest && participant.Status != "submitted" {
+			_, guest := bySlot[participant.Slot]
+			if guest && participant.Status != "submitted" {
 				waiting++
+			}
+			if !guest && view.Mode != "equal" && participant.Status != "submitted" {
+				status = "плательщик, отвечать не обязательно"
 			}
 			if person, ok := bySlot[participant.Slot]; ok {
 				name = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, person.UserID, name)
