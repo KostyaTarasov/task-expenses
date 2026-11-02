@@ -295,3 +295,28 @@ func TestEqualReceiptSplitsInBotAfterConfirmationOnly(t *testing.T) {
 		t.Fatal("equal split called the model")
 	}
 }
+
+func TestSharedReceiptCardLinksNamesAndHasNoExtraButtons(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.WithPanel(auth.New(&receiptLoginRepo{store: f.store, issued: map[int64]bool{}}, nil), "https://panel.example")
+	view := sharedReceipt(t, f)
+	view, err := f.h.receipts.AddCollaborationParticipant(context.Background(), view.ReceiptID, 42, view.Revision, 7, "Самвел <3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedCallback(f, 42, collectionCallback(view, "send"))
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	card := f.fake.find(t, "sendMessage", "42", `<a href="tg://user?id=7">Самвел &lt;3</a> — ждём ответа`)
+	if card.form["parse_mode"] != "HTML" {
+		t.Fatalf("card is not HTML: %+v", card.form)
+	}
+	for _, unwanted := range []string{"Профиль", "Обновить ответы", "Отправить приглашения"} {
+		if strings.Contains(card.form["reply_markup"], unwanted) {
+			t.Fatalf("card still has %q: %s", unwanted, card.form["reply_markup"])
+		}
+	}
+	if !strings.Contains(card.form["reply_markup"], "Напомнить участнику") {
+		t.Fatalf("reminder button lost: %s", card.form["reply_markup"])
+	}
+}

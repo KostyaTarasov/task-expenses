@@ -43,7 +43,17 @@ type ReceiptCollaborationView struct {
 	Participants    []ReceiptParticipantView `json:"participants"`
 }
 type ReceiptRecipient struct {
-	UserID int64
-	Name   string
-	Slot   int
+	UserID   int64
+	Name     string
+	Slot     int
+	Notified bool
+}
+
+type ReceiptAnswer struct {
+	Owner     int64
+	ReceiptID string
+	Name      string
+	Answered  int
+	Total     int
+	Waiting   []string
 }

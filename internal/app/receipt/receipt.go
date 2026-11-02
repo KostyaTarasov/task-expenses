@@ -36,7 +36,7 @@ type Service struct {
 	accounts AccountPicker
 	rates    budget.Rates
 	location *time.Location
-	answered func(ctx context.Context, owner int64, receiptID string)
+	answered func(ctx context.Context, answer domain.ReceiptAnswer)
 }
 
 func New(repo Repository) *Service { return &Service{repo: repo, now: time.Now, location: time.UTC} }
@@ -49,7 +49,7 @@ func (s *Service) WithLocation(location *time.Location) *Service {
 func (s *Service) WithAccounts(accounts AccountPicker) *Service { s.accounts = accounts; return s }
 func (s *Service) WithRates(rates budget.Rates) *Service        { s.rates = rates; return s }
 
-func (s *Service) WithAllAnswered(notify func(ctx context.Context, owner int64, receiptID string)) *Service {
+func (s *Service) WithAnswered(notify func(ctx context.Context, answer domain.ReceiptAnswer)) *Service {
 	s.answered = notify
 	return s
 }

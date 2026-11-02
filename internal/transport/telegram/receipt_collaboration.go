@@ -160,9 +160,9 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 		h.sendWithMenu(ctx, b, chatID, "Не удалось открыть чек. Попробуйте позже нажать его кнопку ещё раз.")
 		return
 	}
-	text := fmt.Sprintf("🧾 Чек №%s · %s · %s %s", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
+	text := html.EscapeString(fmt.Sprintf("🧾 Чек №%s · %s · %s %s", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency))
 	if view.PayerName != "" {
-		text += "\nОплатил: " + view.PayerName
+		text += "\nОплатил: " + html.EscapeString(view.PayerName)
 	}
 	var rows [][]models.InlineKeyboardButton
 	if !view.Owner {
@@ -175,8 +175,13 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			h.sendWithMenu(ctx, b, chatID, h.userError(peopleErr, userID))
 			return
 		}
+		bySlot := map[int]domain.ReceiptRecipient{}
+		unsent := 0
 		for _, person := range people {
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Профиль: " + person.Name, URL: "tg://user?id=" + strconv.FormatInt(person.UserID, 10)}})
+			bySlot[person.Slot] = person
+			if !person.Notified {
+				unsent++
+			}
 		}
 		for _, participant := range view.Participants {
 			status := "ждём ответа"
@@ -186,7 +191,11 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 					status = "доля рассчитана"
 				}
 			}
-			text += "\n• " + participant.Name + " — " + status
+			name := html.EscapeString(participant.Name)
+			if person, ok := bySlot[participant.Slot]; ok {
+				name = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, person.UserID, name)
+			}
+			text += "\n• " + name + " — " + status
 		}
 		if view.State == "setup" {
 			text += "\n\nДобавьте людей, проверьте суммы и сборы в редакторе. Затем отправьте приглашения. Ничего ещё не отправлено и долги не созданы."
@@ -199,19 +208,20 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
 		} else if view.State == "collecting" {
-			text += "\n\nОтветить можно позже. У каждого чека своя карточка; бот продолжает работать как обычно. После ответов откройте редактор и проверьте итог."
+			text += "\n\nКогда кто-то ответит, я сразу пришлю сообщение, а когда ответят все — кнопку проверить итог. Бот продолжает работать как обычно."
 			editor.Text = "Выбрать своё и проверить ответы"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить приглашения", CallbackData: collectionCallback(view, "send")}})
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Повторить приглашение одному", CallbackData: collectionCallback(view, "resends")}})
+			if unsent > 0 {
+				rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf("📨 Отправить приглашения, кому ещё не ушли (%d)", unsent), CallbackData: collectionCallback(view, "send")}})
+			}
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "🔁 Напомнить участнику", CallbackData: collectionCallback(view, "resends")}})
 		} else {
 			text += "\n\nСбор ответов завершён. Проверьте итоговые доли и подтвердите сохранение в редакторе."
 			editor.Text = "Проверить итог"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 		}
-		rows = append(rows, []models.InlineKeyboardButton{{Text: "Обновить ответы", CallbackData: collectionCallback(view, "open")}})
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось открыть совместный чек", "error", err)
 	}
 }
@@ -444,7 +454,7 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		for _, person := range recipients {
 			rows = append(rows, []models.InlineKeyboardButton{{Text: person.Name, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}})
 		}
-		if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Кому повторить приглашение в чек №" + id[len(id)-6:] + "? Будет отправлено одно сообщение только выбранному человеку.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+		if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Кому напомнить про чек №" + id[len(id)-6:] + "? Приглашение придёт ещё раз только выбранному человеку.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 			h.logger.Warn("не удалось предложить повторное приглашение", "error", err)
 		}
 	default:
@@ -708,7 +718,7 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 			sent++
 		}
 	}
-	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf("Чек №%s: отправлено новых приглашений — %d. Можно пользоваться ботом как обычно; ответы смотрите по кнопке «Обновить ответы» или команде /receipts.", view.ReceiptID[len(view.ReceiptID)-6:], sent))
+	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf("Чек №%s: отправлено новых приглашений — %d. Можно пользоваться ботом как обычно; о каждом ответе я пришлю сообщение.", view.ReceiptID[len(view.ReceiptID)-6:], sent))
 	h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
 }
 

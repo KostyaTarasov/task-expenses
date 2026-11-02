@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/KostyaTarasov/task-expenses/internal/transport/httpapi"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -74,13 +77,19 @@ func main() {
 			return err
 		}))
 		if cfg.TelegramBotUsername != "" {
-			receipts.WithAllAnswered(func(ctx context.Context, owner int64, receiptID string) {
-				open := "https://t.me/" + cfg.TelegramBotUsername + "?start=receipt_" + receiptID
-				_, err := telegram.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner,
-					Text:        "🧾 Все участники ответили по чеку №" + receiptID[len(receiptID)-6:] + ". Проверьте итог и сохраните его.",
-					ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Проверить итог", URL: open}}}}})
+			receipts.WithAnswered(func(ctx context.Context, answer domain.ReceiptAnswer) {
+				number := answer.ReceiptID[len(answer.ReceiptID)-6:]
+				text := fmt.Sprintf("🧾 Чек №%s: ответил(а) %s. Ответили %d из %d, ждём: %s.", number, answer.Name, answer.Answered, answer.Total, strings.Join(answer.Waiting, ", "))
+				button := "Открыть чек"
+				if len(answer.Waiting) == 0 {
+					text = fmt.Sprintf("🧾 Чек №%s: ответил(а) %s. Все участники ответили — проверьте итог и сохраните его.", number, answer.Name)
+					button = "Проверить итог"
+				}
+				open := "https://t.me/" + cfg.TelegramBotUsername + "?start=receipt_" + answer.ReceiptID
+				_, err := telegram.SendMessage(ctx, &bot.SendMessageParams{ChatID: answer.Owner, Text: text,
+					ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: button, URL: open}}}}})
 				if err != nil {
-					logger.Warn("не удалось сообщить, что все ответили по чеку", "user_id", owner, "error", err)
+					logger.Warn("не удалось сообщить об ответе по чеку", "user_id", answer.Owner, "error", err)
 				}
 			})
 		}

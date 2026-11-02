@@ -205,15 +205,15 @@ func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, ve
 		if member.Version != version {
 			return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
 		}
-		completes := !member.Submitted && viewer != d.UserID && othersSubmitted(d.Collaboration, slot)
+		first := !member.Submitted && viewer != d.UserID
 		member.ItemIDs, member.Amount, member.Submitted = ids, amountText, true
 		member.Version++
 		view, err := s.saveCollaboration(ctx, d, d.Revision, viewer)
 		if errors.Is(err, domain.ErrReceiptStale) {
 			continue
 		}
-		if err == nil && completes && s.answered != nil {
-			s.answered(ctx, d.UserID, d.ID)
+		if err == nil && first && s.answered != nil {
+			s.answered(ctx, answerOf(d, slot))
 		}
 		return view, err
 	}
@@ -286,7 +286,7 @@ func (s *Service) Recipients(ctx context.Context, id string, owner int64) ([]dom
 	out := []domain.ReceiptRecipient{}
 	for i, m := range d.Collaboration.Members {
 		if m.UserID != owner {
-			out = append(out, domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Slot: i})
+			out = append(out, domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Slot: i, Notified: m.Notified})
 		}
 	}
 	return out, nil
@@ -508,13 +508,19 @@ func checkCollectionGeneration(ctx context.Context, d domain.ReceiptDraft) error
 	return nil
 }
 
-func othersSubmitted(c *domain.ReceiptCollaboration, slot int) bool {
-	for i, member := range c.Members {
-		if i != slot && !member.Submitted {
-			return false
+func answerOf(d domain.ReceiptDraft, slot int) domain.ReceiptAnswer {
+	answer := domain.ReceiptAnswer{Owner: d.UserID, ReceiptID: d.ID, Name: d.Collaboration.Members[slot].Name, Total: len(d.Collaboration.Members)}
+	for _, member := range d.Collaboration.Members {
+		switch {
+		case member.Submitted:
+			answer.Answered++
+		case member.UserID == d.UserID:
+			answer.Waiting = append(answer.Waiting, "вы")
+		default:
+			answer.Waiting = append(answer.Waiting, member.Name)
 		}
 	}
-	return true
+	return answer
 }
 
 func equalShares(in domain.ReceiptInput) []domain.Money {
