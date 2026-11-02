@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
@@ -104,9 +105,10 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 		},
 		Complete: *raw.Complete, Unreadable: *raw.Unreadable,
 	}
-	if result.Input.Currency == "" {
-		result.Complete = false
-	} else if !receiptCurrency.MatchString(result.Input.Currency) {
+	if code, ok := currencySigns[result.Input.Currency]; ok {
+		result.Input.Currency = code
+	}
+	if result.Input.Currency != "" && !receiptCurrency.MatchString(result.Input.Currency) {
 		return ReceiptExtraction{}, ErrReceiptExtraction
 	}
 	if raw.Date != "" {
@@ -176,6 +178,12 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 		return ReceiptExtraction{}, err
 	}
 	result.Input.Discount = domain.ReceiptDiscount{Amount: discount.Amount, Included: discount.Included}
+	if result.Input.Currency == "" && georgianReceipt(result.Input.Items) {
+		result.Input.Currency = "GEL"
+	}
+	if result.Input.Currency == "" {
+		result.Complete = false
+	}
 	if result.Input.Service.Included {
 		itemTotal += result.Input.Service.Amount
 	}
@@ -263,4 +271,17 @@ func receiptJSONUnique(text string) error {
 		return ErrReceiptExtraction
 	}
 	return nil
+}
+
+var currencySigns = map[string]string{"₾": "GEL", "ЛАРИ": "GEL", "ლარი": "GEL", "₽": "RUB", "РУБ": "RUB", "$": "USD", "€": "EUR"}
+
+func georgianReceipt(items []domain.ReceiptItem) bool {
+	for _, item := range items {
+		for _, text := range []string{item.Name, item.OriginalName} {
+			if strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Georgian, r) }) {
+				return true
+			}
+		}
+	}
+	return false
 }

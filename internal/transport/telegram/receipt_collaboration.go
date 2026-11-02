@@ -195,7 +195,7 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 				rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: "⚡ Разделить поровну сейчас", CallbackData: collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36))}})
 			}
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Недавние", CallbackData: collectionCallback(view, "recent")}, {Text: "Из контактов", CallbackData: collectionCallback(view, "contacts")}})
-			editor.Text = "Проверить чек"
+			editor.Text = "✏️ Позиции и суммы"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
 		} else if view.State == "collecting" {

@@ -43,7 +43,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   const self = view.participants.find(person => person.slot === view.self_slot)
   const [selected, setSelected] = useState<string[]>(self?.item_ids ?? [])
   const [amount, setAmount] = useState(self?.amount?.toFixed(2) ?? '')
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(initial.owner && initial.state === 'setup' && initial.input.needs_review)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [needLogin, setNeedLogin] = useState(false)
@@ -90,7 +90,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     setPreview(await api.previewReceipt(view.receipt_id, view.revision))
   })
   if (needLogin) return <p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(view.receipt_id)}`}>Получить новую ссылку через бота</a></p>
-  if (editing && view.owner && view.state === 'setup') return <ReceiptEditor id={view.receipt_id} sharedSetup collaborationMode={view.mode} onSharedChange={refresh} />
+  if (editing && view.owner && view.state === 'setup') return <ReceiptEditor id={view.receipt_id} sharedSetup collaborationMode={view.mode} onSharedChange={refresh} onBack={() => setEditing(false)} />
   if (result) return <section className="receipt-editor section-title">
     <h2>Расчёт сохранён</h2>
     <p>{result.expense ? `Ваш расход: ${money(result.expense.amount, 'RUB')}` : 'Вашей доли нет — расход для вас не создан.'}</p>
@@ -114,7 +114,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     {view.state === 'setup' && view.owner && <section className="receipt-review">
       <h3>Подготовка приглашений</h3>
       <p>{input.needs_review ? 'Сначала проверьте распознанные позиции, валюту и сборы.' : 'Чек проверен. Выберите участников в Telegram, затем отправьте приглашения.'}</p>
-      <div className="receipt-actions"><button disabled={busy} onClick={() => setEditing(true)}>Проверить и исправить чек</button>
+      <div className="receipt-actions"><button disabled={busy} onClick={() => setEditing(true)}>✏️ Изменить позиции и суммы</button>
         <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Выбрать участников в Telegram</a></div>
       <p className="hint">До отправки приглашений участники не получают сообщений. После отправки цены и состав участников фиксируются.</p>
     </section>}

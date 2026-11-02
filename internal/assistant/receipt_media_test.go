@@ -231,3 +231,30 @@ func TestMediaReceiptErrorsDoNotRetryOrExecuteTools(t *testing.T) {
 		t.Fatalf("unavailable vision: %v", err)
 	}
 }
+
+func TestReceiptCurrencyComesFromReceiptSignsOnly(t *testing.T) {
+	extract := func(currency, original string) ReceiptExtraction {
+		t.Helper()
+		item := `{"id":"1","name":"Хинкали","amount":10}`
+		if original != "" {
+			item = `{"id":"1","name":"Хинкали","original_name":"` + original + `","amount":10}`
+		}
+		got, err := parseReceiptExtraction(`{"currency":"` + currency + `","date":"","total":10,"items":[` + item + `],"service":null,"tip":null,"discount":null,"complete":true,"unreadable":false}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := extract("", "ხინკალი"); got.Input.Currency != "GEL" || !got.Complete {
+		t.Fatalf("georgian receipt = %q, complete = %v", got.Input.Currency, got.Complete)
+	}
+	if got := extract("₾", ""); got.Input.Currency != "GEL" {
+		t.Fatalf("lari sign = %q", got.Input.Currency)
+	}
+	if got := extract("", "Khinkali"); got.Input.Currency != "" || got.Complete {
+		t.Fatalf("no signs must stay empty and need review: %q, complete = %v", got.Input.Currency, got.Complete)
+	}
+	if got := extract("USD", "ხინკალი"); got.Input.Currency != "USD" {
+		t.Fatalf("printed currency was replaced: %q", got.Input.Currency)
+	}
+}

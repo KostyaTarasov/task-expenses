@@ -18,11 +18,15 @@ function chargeForm(charge: ReceiptInput['service']): ReceiptChargePayload {
   }
 }
 
+const blankItem = () => ({ id: crypto.randomUUID(), name: '', amount: '0.00' })
+const isBlankItem = (item: { name: string; amount: string }) => !item.name.trim() && !(Number(item.amount.replace(',', '.')) > 0)
+
 function formFrom(input: ReceiptInput): Form {
   const participants = input.participants?.length ? input.participants : ['Я']
+  const items = (input.items ?? []).map(item => ({ ...item, amount: moneyText(item.amount) }))
   return {
     currency: input.currency || 'RUB', date: input.date, total: moneyText(input.total),
-    items: (input.items ?? []).map(item => ({ ...item, amount: moneyText(item.amount) })),
+    items: items.length || input.shares?.length ? items : [blankItem()],
     participants, allocations: input.allocations ?? {},
     service: chargeForm(input.service), tip: chargeForm(input.tip),
     discount: { amount: moneyText(input.discount.amount), included: input.discount.included },
@@ -56,7 +60,7 @@ function ChargeEditor({ title, value, participants, onChange, fixedDistribution 
   </fieldset>
 }
 
-export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSharedChange }: { id: string; sharedSetup?: boolean; collaborationMode?: SharedReceiptMode; onSharedChange?: () => void }) {
+export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSharedChange, onBack }: { id: string; sharedSetup?: boolean; collaborationMode?: SharedReceiptMode; onSharedChange?: () => void; onBack?: () => void }) {
   const [draft, setDraft] = useState<ReceiptDraft | null>(null)
   const [form, setForm] = useState<Form | null>(null)
   const [mode, setMode] = useState<Mode>('items')
@@ -106,7 +110,10 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     if (!current || !draft) return null
     if (!dirty && current === form) return draft
     const { manualShares, ...input } = current
-    const response = await api.saveReceipt(id, draft.revision, { ...input, ...(mode === 'shares' ? { shares: manualShares } : {}) })
+    const blank = new Set(input.items.filter(isBlankItem).map(item => item.id))
+    const items = input.items.filter(item => !blank.has(item.id))
+    const allocations = Object.fromEntries(Object.entries(input.allocations).filter(([itemID]) => !blank.has(itemID)))
+    const response = await api.saveReceipt(id, draft.revision, { ...input, items, allocations, ...(mode === 'shares' ? { shares: manualShares } : {}) })
     setDraft(response)
     setForm(formFrom(response.input))
     setDirty(false)
@@ -167,7 +174,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   </section>
 
   return <section className="receipt-editor section-title" aria-busy={busy}>
-    {sharedSetup ? <button className="text" onClick={onSharedChange}>← К совместному чеку</button> : <a href="#">← В панель</a>}
+    {sharedSetup ? <button className="text" onClick={onBack ?? onSharedChange}>← К совместному чеку</button> : <a href="#">← В панель</a>}
     <h2>{sharedSetup ? 'Проверить чек перед приглашением' : 'Разделить чек'}</h2>
     <p className="hint">{sharedSetup ? 'Сверьте позиции, валюту, дату, сервис и чаевые. После отправки приглашений изменить эти данные можно будет только после отмены сбора.' : 'Проверьте распознанные суммы, укажите, кто что ел, и отдельно распределите сервис и чаевые. До финального подтверждения расходы и долги не создаются.'}</p>
     <p className="hint">Черновик доступен до {new Date(draft.expires_at).toLocaleString()}.</p>
@@ -197,12 +204,13 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       </div>
       </>}
       {sharedSetup || mode === 'items' ? <>
-        <p className="hint">Укажите полную стоимость каждой строки, а не цену за штуку. Несколько отмеченных людей делят эту строку поровну.</p>
+        <h3>Позиции чека</h3>
+        <p className="hint">Название и полная стоимость строки, а не цена за штуку. Несколько отмеченных людей делят строку поровну.</p>
         {form.items.some(item => item.original_name) && <p className="hint">Названия переведены на русский при распознавании. Оригинал указан под каждой переведённой позицией; проверьте перевод и суммы по фото.</p>}
         <div className="receipt-lines">
           {form.items.map((item, index) => <div className="receipt-line" key={item.id}>
             <div className="receipt-fields">
-              <label>Позиция {index + 1}<input value={item.name} maxLength={120} onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, name: event.target.value } : line) }))} /></label>
+              <label>Позиция {index + 1}<input value={item.name} maxLength={120} placeholder="Например, хинкали" onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, name: event.target.value } : line) }))} /></label>
               <label>Стоимость строки<input inputMode="decimal" value={item.amount} onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, amount: event.target.value } : line) }))} /></label>
               <button className="text danger" onClick={() => edit(current => {
                 const allocations = { ...current.allocations }
@@ -219,7 +227,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
             {!sharedSetup && !(form.allocations[item.id] ?? []).length && <p className="hint receipt-warning">Выберите, кому относится эта позиция.</p>}
           </div>)}
         </div>
-        <button className="text" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, { id: crypto.randomUUID(), name: '', amount: '0.00' }] }))}>+ Добавить позицию</button>
+        <button className="receipt-add" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, blankItem()] }))}>+ Добавить позицию</button>
       </> : <>
         <p className="hint">Укажите окончательную сумму на каждого: уже с его долей чаевых, сервиса и скидки. Их сумма должна совпасть с оплатой. Ваша доля может быть нулевой.</p>
         <div className="receipt-custom-shares">{form.participants.map((name, index) => <label key={index}>{index === 0 ? 'Моя итоговая доля' : name || `Участник ${index + 1}`}<input inputMode="decimal" value={form.manualShares[index] ?? '0.00'} onChange={event => edit(current => ({ ...current, manualShares: current.participants.map((_, i) => i === index ? event.target.value : current.manualShares[i] ?? '0.00') }))} /></label>)}</div>

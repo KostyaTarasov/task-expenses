@@ -66,6 +66,7 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 13px; }
 .receipt-line, .receipt-charge { padding: 16px; background: var(--tg-theme-section-bg-color, white); border: 1px solid var(--tg-theme-section-separator-color, #dce5df); border-radius: 10px; min-width: 0; }
 .receipt-line .receipt-fields label:first-child { flex: 2; }
 .receipt-line .receipt-fields label:nth-child(2) { max-width: 170px; }
+.receipt-add { display: block; width: 100%; margin-top: 12px; background: transparent; color: #157347; border: 2px dashed #9cc9b0; padding: 12px; font-weight: 600; }
 .receipt-assignees { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 16px; }
 .receipt-assignees label { overflow-wrap: anywhere; }
 .receipt-warning { color: #8c5600; margin-bottom: 0; }
