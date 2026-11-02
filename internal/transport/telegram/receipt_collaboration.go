@@ -116,7 +116,8 @@ func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Me
 	editor.Text = "Распределю сам"
 	revision := strconv.FormatInt(draft.Revision, 36)
 	rows := [][]models.InlineKeyboardButton{
-		{{Text: "Поровну", CallbackData: receiptCallback(draft.ID, "mode:equal:"+revision)}, {Text: "Каждый выбирает своё", CallbackData: receiptCallback(draft.ID, "mode:items:"+revision)}},
+		{{Text: "Поровну", CallbackData: receiptCallback(draft.ID, "mode:equal:"+revision)}},
+		{{Text: "Каждый выбирает своё", CallbackData: receiptCallback(draft.ID, "mode:items:"+revision)}},
 		{{Text: "Каждый укажет сумму", CallbackData: receiptCallback(draft.ID, "mode:amounts:"+revision)}},
 		{editor},
 	}
