@@ -1098,7 +1098,7 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 		for _, d := range debts {
 			lines = append(lines, personLine(d, name, mixed, today))
 		}
-		if len(debts) > 1 {
+		if len(debts) > 1 || debts[0].SettlementID != nil {
 			lines = append(lines, personTotal(owed, owe))
 		}
 	}

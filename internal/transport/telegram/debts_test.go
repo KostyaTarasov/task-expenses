@@ -1377,3 +1377,16 @@ func TestDebtButtonsShortenNameButKeepAmount(t *testing.T) {
 		t.Fatalf("short name changed: %q", got)
 	}
 }
+
+func TestMergedDebtAloneShowsTotal(t *testing.T) {
+	me, maksim, imran := int64(1), int64(5), int64(6)
+	settlement := int64(9)
+	merged := domain.Debt{ID: 1, CreatedBy: maksim, CreditorID: &maksim, DebtorID: &me, SettlementID: &settlement, Status: domain.DebtConfirmed, Direction: domain.IOwe,
+		Counterparty: "Maksim", Currency: "GEL", Amount: 6965, Remaining: 6965, Comment: "🧮 объединено: 61,67 ₾ за группу ребят + 10,50 ₾ − 2,52 ₾ такси до биржи"}
+	single := domain.Debt{ID: 2, CreatedBy: me, CreditorID: &me, DebtorID: &imran, Status: domain.DebtConfirmed, Direction: domain.OwedToMe,
+		Counterparty: "Имран", Currency: "GEL", Amount: 252, Remaining: 252}
+	text := formatDebts(domain.DebtList{Items: []domain.Debt{merged, single}}, me, time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC))
+	if !strings.Contains(text, "такси до биржи\n<b>Итого: 69,65 ₾</b>") || strings.Count(text, "Итого") != 1 {
+		t.Fatalf("text = %s", text)
+	}
+}
