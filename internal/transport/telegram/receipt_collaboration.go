@@ -208,7 +208,7 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
 		} else if view.State == "collecting" {
-			text += "\n\nКогда ответят все, я пришлю сообщение с кнопкой «Проверить итог». Бот продолжает работать как обычно."
+			text += "\n\nДолг каждого записывается сразу после его ответа. Когда ответят все, чек сохранится сам, а я пришлю итог. Бот продолжает работать как обычно."
 			editor.Text = "Выбрать своё и проверить ответы"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			if unsent > 0 {
@@ -491,6 +491,7 @@ func (h *Handler) sendSharedReceiptDebts(ctx context.Context, b *bot.Bot, chatID
 	}
 	text := "🧾 Чек сохранён. Получатели уже выбраны: отправьте долги всем сразу или по одному."
 	var rows [][]models.InlineKeyboardButton
+	var recorded []string
 	unsent := 0
 	for _, person := range people {
 		debt, ok := sharedReceiptDebt(draft, person)
@@ -500,11 +501,18 @@ func (h *Handler) sendSharedReceiptDebts(ctx context.Context, b *bot.Bot, chatID
 		if h.debts != nil {
 			if current, err := h.debts.Get(ctx, debt.ID, owner); err == nil && current.Status == domain.DebtPersonal {
 				unsent++
+			} else if err == nil && current.Status == domain.DebtConfirmed {
+				recorded = append(recorded, person.Name+" — "+debtSum(current))
+				continue
 			}
 		}
 		rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить долг: " + person.Name + " · " + debtSum(debt), CallbackData: collectionCallback(view, "debt:"+strconv.Itoa(person.Slot))}, {Text: "Профиль", URL: "tg://user?id=" + strconv.FormatInt(person.UserID, 10)}})
 	}
 	if len(rows) == 0 {
+		if len(recorded) > 0 {
+			h.sendWithMenu(ctx, b, chatID, "🧾 Чек сохранён, долги записаны:\n• "+strings.Join(recorded, "\n• "))
+			return
+		}
 		h.sendWithMenu(ctx, b, chatID, "Чек сохранён. Долгов для отправки нет.")
 		return
 	}
@@ -732,9 +740,9 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	case "equal":
 		text += "Плательщик предлагает разделить поровну. Откройте чек и проверьте условия; после проверки плательщиком вам придёт отдельный долг для подтверждения."
 	case "amounts":
-		text += "Укажите вашу итоговую сумму с учётом сервиса и чаевых."
+		text += "Укажите вашу итоговую сумму с учётом сервиса и чаевых — после ответа она сразу запишется вашим долгом плательщику."
 	default:
-		text += "Выберите, какие блюда были ваши. Общие позиции можно отметить нескольким людям."
+		text += "Выберите, какие блюда были ваши. Общие позиции можно отметить нескольким людям. После ответа ваша доля сразу запишется долгом плательщику."
 	}
 	text += "\nОтветить можно позже по этой кнопке. Обычные сообщения и другие долги работают как всегда. Это ещё не подтверждение долга."
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Открыть свой чек", URL: link}}}}})

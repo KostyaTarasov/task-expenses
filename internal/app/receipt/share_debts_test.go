@@ -1,0 +1,143 @@
+package receipt
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func sharedWithDebts(t *testing.T, mode string, in domain.ReceiptInput) (*Service, *memory.Repository, domain.ReceiptCollaborationView, *[]domain.ReceiptAnswer) {
+	t.Helper()
+	ctx := context.Background()
+	repo := memory.New()
+	for id, name := range map[int64]string{1: "Константин", 2: "Вася", 3: "Петя"} {
+		if err := repo.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answers := &[]domain.ReceiptAnswer{}
+	s := New(repo).WithShareDebts(debt.New(repo, time.UTC)).WithAnswered(func(_ context.Context, answer domain.ReceiptAnswer) { *answers = append(*answers, answer) })
+	in.Participants = []string{"Я"}
+	d, err := s.Create(ctx, 1, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.StartCollaboration(ctx, d.ID, 1, d.Revision, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, name := range map[int64]string{2: "Вася", 3: "Петя"} {
+		if view, err = s.AddCollaborationParticipant(ctx, d.ID, 1, view.Revision, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if view, err = s.PublishCollaboration(ctx, d.ID, 1, view.Revision); err != nil {
+		t.Fatal(err)
+	}
+	return s, repo, view, answers
+}
+
+func owed(t *testing.T, repo *memory.Repository, debtor int64) []domain.Debt {
+	t.Helper()
+	all, err := repo.ListDebts(context.Background(), domain.DebtFilter{UserID: debtor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []domain.Debt
+	for _, d := range all {
+		if d.Status == domain.DebtConfirmed {
+			out = append(out, d.ViewedBy(debtor))
+		}
+	}
+	return out
+}
+
+func TestAmountAnswersBecomeDebtsAtOnceAndReceiptClosesItself(t *testing.T) {
+	ctx := context.Background()
+	s, repo, view, answers := sharedWithDebts(t, "amounts", domain.ReceiptInput{Currency: "RUB", Total: 5000})
+	amount := func(v domain.Money) *domain.Money { return &v }
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, nil, amount(1500)); err != nil {
+		t.Fatal(err)
+	}
+	vasya := owed(t, repo, 2)
+	if len(vasya) != 1 || vasya[0].Direction != domain.IOwe || vasya[0].Amount != 1500 || !strings.HasPrefix(vasya[0].Comment, "🧾 Чек №"+view.ReceiptID[26:]) {
+		t.Fatalf("debt after first answer = %+v", vasya)
+	}
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 2, nil, amount(1700)); err != nil {
+		t.Fatal(err)
+	}
+	if again := owed(t, repo, 2); len(again) != 1 || again[0].ID != vasya[0].ID || again[0].Amount != 1700 {
+		t.Fatalf("changed answer = %+v", again)
+	}
+	if len(*answers) != 0 {
+		t.Fatalf("owner notified before everyone answered: %+v", *answers)
+	}
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 3, 1, nil, amount(2000)); err != nil {
+		t.Fatal(err)
+	}
+	if len(*answers) != 1 || (*answers)[0].Result == nil || (*answers)[0].Problem != "" || len((*answers)[0].Result.Debts) != 2 {
+		t.Fatalf("completion = %+v", *answers)
+	}
+	result := (*answers)[0].Result
+	if result.Expense == nil || result.Expense.Amount != 1300 {
+		t.Fatalf("owner share = %+v; want the rest 13.00", result.Expense)
+	}
+	mine, err := repo.ListDebts(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil || len(mine) != 2 {
+		t.Fatalf("owner debts = %+v, err = %v; want no duplicates", mine, err)
+	}
+	saved, err := s.Get(ctx, view.ReceiptID, 1)
+	if err != nil || saved.Status != "committed" {
+		t.Fatalf("receipt = %+v, err = %v", saved, err)
+	}
+	text, button := AnswerMessage((*answers)[0])
+	if !strings.Contains(text, "долги записаны") || !strings.Contains(text, "Вася — 17 ₽") || !strings.Contains(text, "13 ₽") || button != "Открыть чек" {
+		t.Fatalf("message = %q, %q", text, button)
+	}
+}
+
+func TestAmountAnswersOverTotalAreReportedNotSaved(t *testing.T) {
+	ctx := context.Background()
+	s, repo, view, answers := sharedWithDebts(t, "amounts", domain.ReceiptInput{Currency: "RUB", Total: 3000})
+	amount := func(v domain.Money) *domain.Money { return &v }
+	for user, value := range map[int64]domain.Money{2: 2000, 3: 1500} {
+		if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, user, 1, nil, amount(value)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(*answers) != 1 || (*answers)[0].Problem == "" || (*answers)[0].Result != nil {
+		t.Fatalf("answers = %+v; want a problem", *answers)
+	}
+	if saved, err := s.Get(ctx, view.ReceiptID, 1); err != nil || saved.Status != "draft" || saved.Collaboration.State != "collecting" {
+		t.Fatalf("receipt changed despite mismatch: %+v, err = %v", saved, err)
+	}
+	if len(owed(t, repo, 2)) != 1 || len(owed(t, repo, 3)) != 1 {
+		t.Fatal("entered answers must stay as debts")
+	}
+}
+
+func TestItemAnswersRecalculateSharedItemsAndPayerKeepsUnclaimed(t *testing.T) {
+	ctx := context.Background()
+	in := domain.ReceiptInput{Currency: "RUB", Total: 3500, Items: []domain.ReceiptItem{{ID: "a", Name: "Пицца", Amount: 1000}, {ID: "b", Name: "Стейк", Amount: 2000}, {ID: "c", Name: "Чай", Amount: 500}}}
+	s, repo, view, answers := sharedWithDebts(t, "items", in)
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, []string{"a", "b"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if vasya := owed(t, repo, 2); len(vasya) != 1 || vasya[0].Amount != 3000 {
+		t.Fatalf("Вася before sharing = %+v", vasya)
+	}
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 3, 1, []string{"a"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if vasya, petya := owed(t, repo, 2), owed(t, repo, 3); len(vasya) != 1 || vasya[0].Amount != 2500 || len(petya) != 1 || petya[0].Amount != 500 {
+		t.Fatalf("after sharing: Вася %+v, Петя %+v", vasya, petya)
+	}
+	if len(*answers) != 1 || (*answers)[0].Result == nil || (*answers)[0].Result.Expense == nil || (*answers)[0].Result.Expense.Amount != 500 {
+		t.Fatalf("payer must keep the unclaimed tea: %+v", *answers)
+	}
+}

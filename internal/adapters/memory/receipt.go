@@ -122,6 +122,14 @@ func (r *Repository) CommitReceipt(_ context.Context, id string, userID, revisio
 		r.debts[debt.ID] = debt
 		result.Debts = append(result.Debts, debt.ViewedBy(userID))
 	}
+	for _, id := range writes.Existing {
+		debt, ok := r.debts[id]
+		if !ok || debt.CreatedBy != userID {
+			return result, domain.ErrDebtNotFound
+		}
+		debt.CreatorName, debt.PartnerName = r.names[debt.CreatedBy], r.names[debt.Other(userID)]
+		result.Debts = append(result.Debts, debt.ViewedBy(userID))
+	}
 	d.Status = "committed"
 	d.Result = &result
 	stored, err := copyReceipt(d)

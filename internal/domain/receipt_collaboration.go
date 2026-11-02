@@ -18,6 +18,7 @@ type ReceiptMember struct {
 	ItemIDs   []string `json:"item_ids"`
 	Amount    string   `json:"amount,omitempty"`
 	Version   int64    `json:"version"`
+	DebtID    int64    `json:"debt_id,omitempty"`
 }
 type ReceiptParticipantView struct {
 	Slot    int      `json:"slot"`
@@ -53,4 +54,20 @@ type ReceiptAnswer struct {
 	Owner     int64
 	ReceiptID string
 	Name      string
+	Currency  string
+	Result    *ReceiptResult
+	Problem   string
+}
+
+type ReceiptShareDebt struct {
+	Owner     int64
+	Debtor    int64
+	DebtID    int64
+	Marker    string
+	Name      string
+	Currency  string
+	Comment   string
+	Amount    Money
+	LentAt    time.Time
+	AccountID *int64
 }

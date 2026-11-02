@@ -205,15 +205,26 @@ func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, ve
 		if member.Version != version {
 			return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
 		}
-		completes := !member.Submitted && viewer != d.UserID && othersSubmitted(d.Collaboration, slot)
+		last := !member.Submitted && viewer != d.UserID && guestsSubmitted(d.Collaboration, d.UserID, slot)
 		member.ItemIDs, member.Amount, member.Submitted = ids, amountText, true
 		member.Version++
+		if s.debts != nil {
+			if err := s.syncShareDebts(ctx, &d, slot); err != nil {
+				return domain.ReceiptCollaborationView{}, err
+			}
+		}
 		view, err := s.saveCollaboration(ctx, d, d.Revision, viewer)
 		if errors.Is(err, domain.ErrReceiptStale) {
 			continue
 		}
-		if err == nil && completes && s.answered != nil {
-			s.answered(ctx, domain.ReceiptAnswer{Owner: d.UserID, ReceiptID: d.ID, Name: d.Collaboration.Members[slot].Name})
+		if err == nil && last {
+			answer := domain.ReceiptAnswer{Owner: d.UserID, ReceiptID: d.ID, Name: d.Collaboration.Members[slot].Name, Currency: d.Input.Currency}
+			if s.debts != nil {
+				answer = s.complete(ctx, answer)
+			}
+			if s.answered != nil {
+				s.answered(ctx, answer)
+			}
 		}
 		return view, err
 	}
@@ -508,16 +519,137 @@ func checkCollectionGeneration(ctx context.Context, d domain.ReceiptDraft) error
 	return nil
 }
 
-func othersSubmitted(c *domain.ReceiptCollaboration, slot int) bool {
+func guestsSubmitted(c *domain.ReceiptCollaboration, owner int64, slot int) bool {
 	for i, member := range c.Members {
-		if i != slot && !member.Submitted {
+		if i != slot && member.UserID != owner && !member.Submitted {
 			return false
 		}
 	}
 	return true
 }
 
-func equalShares(in domain.ReceiptInput) []domain.Money {
+func (s *Service) syncShareDebts(ctx context.Context, d *domain.ReceiptDraft, slot int) error {
+	in, err := guestInput(*d, false)
+	if err != nil {
+		return err
+	}
+	preview, err := Calculate(in)
+	if err != nil {
+		if d.Collaboration.Mode == "amounts" {
+			preview = domain.ReceiptPreview{Shares: make([]domain.ReceiptShare, len(in.Shares))}
+			for i, amount := range in.Shares {
+				preview.Shares[i] = domain.ReceiptShare{Name: in.Participants[i], Amount: amount}
+			}
+		} else {
+			return err
+		}
+	}
+	for i := range d.Collaboration.Members {
+		member := &d.Collaboration.Members[i]
+		if member.UserID == d.UserID || !member.Submitted && member.DebtID == 0 {
+			continue
+		}
+		share := domain.ReceiptShare{}
+		if member.Submitted {
+			share = preview.Shares[i]
+		}
+		id, err := s.debts.SyncReceiptDebt(ctx, shareDebt(*d, *member, share, d.Input.AccountID))
+		if err != nil {
+			if i == slot {
+				return err
+			}
+			continue
+		}
+		member.DebtID = id
+	}
+	return nil
+}
+
+func (s *Service) complete(ctx context.Context, answer domain.ReceiptAnswer) domain.ReceiptAnswer {
+	d, err := s.Get(ctx, answer.ReceiptID, answer.Owner)
+	if err == nil && (d.Collaboration == nil || d.Collaboration.State != "collecting" || d.Status != "draft") {
+		err = domain.ErrReceiptStale
+	}
+	if err != nil {
+		answer.Problem = err.Error()
+		return answer
+	}
+	in, err := guestInput(d, true)
+	if err == nil {
+		_, err = Calculate(in)
+	}
+	if err != nil {
+		answer.Problem = err.Error()
+		return answer
+	}
+	d.Input = in
+	d.Collaboration.State = "review"
+	view, err := s.saveCollaboration(ctx, d, d.Revision, answer.Owner)
+	if err != nil {
+		answer.Problem = err.Error()
+		return answer
+	}
+	result, err := s.Commit(ctx, answer.ReceiptID, answer.Owner, view.Revision)
+	if err != nil {
+		answer.Problem = err.Error()
+		return answer
+	}
+	answer.Result = &result
+	return answer
+}
+
+func guestInput(d domain.ReceiptDraft, final bool) (domain.ReceiptInput, error) {
+	in := d.Input
+	in.Participants = memberNames(d.Collaboration)
+	in.Allocations = map[string][]int{}
+	in.Shares = nil
+	in.NeedsReview = false
+	owner := memberSlot(d.Collaboration, d.UserID)
+	switch d.Collaboration.Mode {
+	case "items":
+		for i, member := range d.Collaboration.Members {
+			if !member.Submitted {
+				continue
+			}
+			for _, itemID := range member.ItemIDs {
+				in.Allocations[itemID] = append(in.Allocations[itemID], i)
+			}
+		}
+		for _, item := range in.Items {
+			if len(in.Allocations[item.ID]) == 0 && owner >= 0 {
+				in.Allocations[item.ID] = []int{owner}
+			}
+		}
+	case "amounts":
+		total := payableTotal(in)
+		var others domain.Money
+		for i, member := range d.Collaboration.Members {
+			value := domain.Money(0)
+			if member.Submitted {
+				parsed, err := domain.ParseMoneyOrZeroJSON([]byte(member.Amount))
+				if err != nil {
+					return in, err
+				}
+				value = parsed
+			}
+			if i != owner {
+				others += value
+			}
+			in.Shares = append(in.Shares, value)
+		}
+		if final && owner >= 0 && !d.Collaboration.Members[owner].Submitted {
+			if others > total {
+				return in, invalid(fmt.Sprintf("участники указали %s %s, а итог чека %s %s", others, in.Currency, total, in.Currency))
+			}
+			in.Shares[owner] = total - others
+		}
+	default:
+		return in, invalid("долги сразу формируются только для ответов участников")
+	}
+	return in, nil
+}
+
+func payableTotal(in domain.ReceiptInput) domain.Money {
 	total := in.Total
 	if !in.Service.Included {
 		total += in.Service.Amount
@@ -528,6 +660,32 @@ func equalShares(in domain.ReceiptInput) []domain.Money {
 	if !in.Discount.Included {
 		total -= in.Discount.Amount
 	}
+	return total
+}
+
+func sharedMember(d domain.ReceiptDraft, slot int) *domain.ReceiptMember {
+	if d.Collaboration == nil || slot < 0 || slot >= len(d.Collaboration.Members) || d.Collaboration.Members[slot].UserID == d.UserID {
+		return nil
+	}
+	return &d.Collaboration.Members[slot]
+}
+
+func shareDebt(d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, account *int64) domain.ReceiptShareDebt {
+	marker := "🧾 Чек №" + d.ID[len(d.ID)-6:]
+	what := strings.TrimSpace(share.Comment)
+	if d.Collaboration.Mode == "amounts" || what == "" {
+		what = "своя сумма"
+	}
+	comment := []rune(marker + " от " + d.Input.Date.String() + ": " + what)
+	if len(comment) > 300 {
+		comment = append(comment[:299], '…')
+	}
+	return domain.ReceiptShareDebt{Owner: d.UserID, Debtor: member.UserID, DebtID: member.DebtID, Marker: marker, Name: member.Name, Currency: d.Input.Currency,
+		Comment: string(comment), Amount: share.Amount, LentAt: d.Input.Date.Time, AccountID: account}
+}
+
+func equalShares(in domain.ReceiptInput) []domain.Money {
+	total := payableTotal(in)
 	people := domain.Money(len(in.Participants))
 	shares := make([]domain.Money, 0, len(in.Participants))
 	for i := range in.Participants {
@@ -588,4 +746,26 @@ func (s *Service) equalSetup(ctx context.Context, id string, owner, revision int
 		return domain.ReceiptDraft{}, invalid("добавьте хотя бы одного участника")
 	}
 	return d, nil
+}
+
+func AnswerMessage(answer domain.ReceiptAnswer) (string, string) {
+	number := answer.ReceiptID[len(answer.ReceiptID)-6:]
+	switch {
+	case answer.Problem != "":
+		return fmt.Sprintf("🧾 Чек №%s: все ответили, но итог не сходится: %s. Откройте чек, поправьте и сохраните.", number, answer.Problem), "Открыть чек"
+	case answer.Result != nil:
+		text := fmt.Sprintf("🧾 Чек №%s: все ответили, долги записаны.", number)
+		for _, debt := range answer.Result.Debts {
+			text += "\n• " + debt.Counterparty + " — " + domain.MoneyText(debt.Amount, debt.Currency)
+		}
+		if expense := answer.Result.Expense; expense != nil {
+			own := domain.MoneyText(expense.Amount, "RUB")
+			if expense.Source != nil {
+				own = domain.MoneyText(expense.Source.Amount, expense.Source.Currency)
+			}
+			text += "\nВаша доля " + own + " записана расходом."
+		}
+		return text, "Открыть чек"
+	}
+	return fmt.Sprintf("🧾 Чек №%s: все участники ответили, последним — %s. Проверьте итог и сохраните его.", number, answer.Name), "Проверить итог"
 }

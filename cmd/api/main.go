@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -64,7 +63,7 @@ func main() {
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithDebts(debts).WithAccounts(expenses).WithPriceHistory(repo, quoteClient)
 	handler := http.NewServeMux()
 	var options []httpapi.Option
-	receipts := receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location)
+	receipts := receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location).WithShareDebts(debts)
 	if cfg.TelegramToken != "" {
 		telegram, err := bot.New(cfg.TelegramToken, bot.WithSkipGetMe())
 		if err != nil {
@@ -77,10 +76,10 @@ func main() {
 		}))
 		if cfg.TelegramBotUsername != "" {
 			receipts.WithAnswered(func(ctx context.Context, answer domain.ReceiptAnswer) {
-				text := fmt.Sprintf("🧾 Чек №%s: все участники ответили, последним — %s. Проверьте итог и сохраните его.", answer.ReceiptID[len(answer.ReceiptID)-6:], answer.Name)
+				text, button := receipt.AnswerMessage(answer)
 				open := "https://t.me/" + cfg.TelegramBotUsername + "?start=receipt_" + answer.ReceiptID
 				_, err := telegram.SendMessage(ctx, &bot.SendMessageParams{ChatID: answer.Owner, Text: text,
-					ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Проверить итог", URL: open}}}}})
+					ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: button, URL: open}}}}})
 				if err != nil {
 					logger.Warn("не удалось сообщить об ответе по чеку", "user_id", answer.Owner, "error", err)
 				}

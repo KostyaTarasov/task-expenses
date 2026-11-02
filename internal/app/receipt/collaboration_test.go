@@ -294,7 +294,7 @@ func TestCollaborativeReceiptPayerNameComesFromScopedUserAndPersists(t *testing.
 	}
 }
 
-func TestCollaborativeReceiptNotifiesOwnerOnlyWhenEveryoneAnswered(t *testing.T) {
+func TestCollaborativeReceiptNotifiesOwnerWhenLastGuestAnswered(t *testing.T) {
 	ctx := context.Background()
 	for _, order := range [][]int64{{1, 2}, {2, 1}} {
 		s, _, view := collaborativeFixture(t, "items")
@@ -308,12 +308,8 @@ func TestCollaborativeReceiptNotifiesOwnerOnlyWhenEveryoneAnswered(t *testing.T)
 		if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 2, []string{"2"}, nil); err != nil {
 			t.Fatal(err)
 		}
-		want := 1
-		if order[1] == 1 {
-			want = 0
-		}
-		if len(answers) != want || want == 1 && (answers[0].Owner != 1 || answers[0].ReceiptID != view.ReceiptID || answers[0].Name != "Вася") {
-			t.Fatalf("order %v: answers = %+v; want %d notice to the owner", order, answers, want)
+		if len(answers) != 1 || answers[0].Owner != 1 || answers[0].ReceiptID != view.ReceiptID || answers[0].Name != "Вася" {
+			t.Fatalf("order %v: answers = %+v; want one notice when the last guest answered", order, answers)
 		}
 	}
 }

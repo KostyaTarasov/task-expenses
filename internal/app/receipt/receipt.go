@@ -37,6 +37,11 @@ type Service struct {
 	rates    budget.Rates
 	location *time.Location
 	answered func(ctx context.Context, answer domain.ReceiptAnswer)
+	debts    ShareDebts
+}
+
+type ShareDebts interface {
+	SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDebt) (int64, error)
 }
 
 func New(repo Repository) *Service { return &Service{repo: repo, now: time.Now, location: time.UTC} }
@@ -48,6 +53,11 @@ func (s *Service) WithLocation(location *time.Location) *Service {
 }
 func (s *Service) WithAccounts(accounts AccountPicker) *Service { s.accounts = accounts; return s }
 func (s *Service) WithRates(rates budget.Rates) *Service        { s.rates = rates; return s }
+
+func (s *Service) WithShareDebts(debts ShareDebts) *Service {
+	s.debts = debts
+	return s
+}
 
 func (s *Service) WithAnswered(notify func(ctx context.Context, answer domain.ReceiptAnswer)) *Service {
 	s.answered = notify
@@ -174,7 +184,17 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 			}
 		}
 	}
-	for _, share := range preview.Shares[1:] {
+	for i, share := range preview.Shares[1:] {
+		if member := sharedMember(d, i+1); member != nil && member.DebtID > 0 && s.debts != nil {
+			id, err := s.debts.SyncReceiptDebt(ctx, shareDebt(d, *member, share, account))
+			if err != nil {
+				return domain.ReceiptResult{}, err
+			}
+			if id > 0 {
+				writes.Existing = append(writes.Existing, id)
+			}
+			continue
+		}
 		if share.Amount == 0 {
 			continue
 		}

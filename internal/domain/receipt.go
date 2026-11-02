@@ -71,8 +71,9 @@ type ReceiptDraft struct {
 	Result        *ReceiptResult        `json:"result,omitempty"`
 }
 type ReceiptWrites struct {
-	Expense *CreateExpense
-	Debts   []CreateDebt
+	Expense  *CreateExpense
+	Debts    []CreateDebt
+	Existing []int64
 }
 
 func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
