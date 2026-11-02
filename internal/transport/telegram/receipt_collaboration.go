@@ -117,8 +117,8 @@ func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Me
 	revision := strconv.FormatInt(draft.Revision, 36)
 	rows := [][]models.InlineKeyboardButton{
 		{{Text: "Поровну", CallbackData: receiptCallback(draft.ID, "mode:equal:"+revision)}},
-		{{Text: "Каждый выбирает своё", CallbackData: receiptCallback(draft.ID, "mode:items:"+revision)}},
 		{{Text: "Каждый укажет сумму", CallbackData: receiptCallback(draft.ID, "mode:amounts:"+revision)}},
+		{{Text: "Каждый выбирает своё", CallbackData: receiptCallback(draft.ID, "mode:items:"+revision)}},
 		{editor},
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text + "\n\nКак разделить чек? Сначала выберите способ, затем людей. Перед отправкой участникам проверьте позиции и суммы в редакторе.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
