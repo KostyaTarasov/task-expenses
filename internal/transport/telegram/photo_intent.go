@@ -153,7 +153,7 @@ func explicitPhotoIntent(caption string) string {
 	if strings.Contains(t, "не дели") || strings.Contains(t, "не разделяй") {
 		return ""
 	}
-	if strings.Contains(t, "раздели") || strings.Contains(t, "подели") || strings.Contains(t, "делим") || strings.HasPrefix(t, "/split") {
+	if strings.Contains(t, "раздели") || strings.Contains(t, "подели") || strings.Contains(t, "делим") || strings.HasPrefix(t, "/split") || splitCaption.MatchString(t) {
 		return "split"
 	}
 	intent := ""
@@ -181,6 +181,8 @@ func explicitPhotoIntent(caption string) string {
 	}
 	return intent
 }
+
+var splitCaption = regexp.MustCompile(`поровну|пополам|кажд(?:ый|ому)\s+сво[её]|на\s+(?:двоих|троих|четверых|пятерых|шестерых|семерых|восьмерых|девятерых|десятерых)|на\s+\d+\s*(?:-?(?:х|ых|ерых)(?:$|[^а-яё])|человек|чел(?:$|[^а-яё])|персон|людей)`)
 
 var photoDebtAmount = regexp.MustCompile(`[0-9]`)
 var photoPersonBefore = regexp.MustCompile(`(?i)([\pL][\pL-]{1,40})\s+(?:мне\s+)?долж(?:ен|на|ны)`)

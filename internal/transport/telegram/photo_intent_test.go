@@ -189,6 +189,12 @@ func TestPhotoCaptionIntentIsConservative(t *testing.T) {
 		"Самвел должен мне 5 лари":      "debt",
 		"Я должен Володе 5 лари":        "debt",
 		"Доход, поступление зарплаты":   "income",
+		"поровну":           "split",
+		"ужин на 5 человек": "split",
+		"на четверых":       "split",
+		"каждый своё":       "split",
+		"такси на 3-х":      "split",
+		"отель на 5 дней":   "",
 	} {
 		if got := explicitPhotoIntent(caption); got != want {
 			t.Fatalf("%q intent=%q want=%q", caption, got, want)
