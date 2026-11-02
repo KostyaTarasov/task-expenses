@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
 import { ReceiptEditor } from './ReceiptEditor'
-import { openReceiptInBot } from './telegram'
+import { inTelegram, openReceiptInBot } from './telegram'
 import type { ReceiptPreview, ReceiptResult, SharedReceiptView } from './types'
 
 const money = (amount: number, currency: string) => `${amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
@@ -113,9 +113,9 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
 
     {view.state === 'setup' && view.owner && <section className="receipt-review">
       <h3>Подготовка приглашений</h3>
-      <p>{input.needs_review ? 'Сначала проверьте распознанные позиции, валюту и сборы.' : 'Чек проверен. Выберите участников в Telegram, затем отправьте приглашения.'}</p>
+      <p>{input.needs_review ? 'Сначала проверьте распознанные позиции, валюту и сборы.' : 'Чек проверен. Людей добавьте в карточке чека в боте кнопками «Недавние» или «Из контактов», там же отправьте приглашения.'}</p>
       <div className="receipt-actions"><button disabled={busy} onClick={() => setEditing(true)}>✏️ Изменить позиции и суммы</button>
-        <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Выбрать участников в Telegram</a></div>
+        {!inTelegram && <a href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Открыть чек в боте</a>}</div>
       <p className="hint">До отправки приглашений участники не получают сообщений. После отправки цены и состав участников фиксируются.</p>
     </section>}
 
