@@ -62,6 +62,7 @@ func main() {
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithDebts(debts).WithAccounts(expenses).WithPriceHistory(repo, quoteClient)
 	handler := http.NewServeMux()
 	var options []httpapi.Option
+	receipts := receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location)
 	if cfg.TelegramToken != "" {
 		telegram, err := bot.New(cfg.TelegramToken, bot.WithSkipGetMe())
 		if err != nil {
@@ -72,8 +73,19 @@ func main() {
 			_, err := telegram.SendDocument(ctx, &bot.SendDocumentParams{ChatID: chatID, Document: &models.InputFileUpload{Filename: name, Data: bytes.NewReader(data)}})
 			return err
 		}))
+		if cfg.TelegramBotUsername != "" {
+			receipts.WithAllAnswered(func(ctx context.Context, owner int64, receiptID string) {
+				open := "https://t.me/" + cfg.TelegramBotUsername + "?start=receipt_" + receiptID
+				_, err := telegram.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner,
+					Text:        "🧾 Все участники ответили по чеку №" + receiptID[len(receiptID)-6:] + ". Проверьте итог и сохраните его.",
+					ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Проверить итог", URL: open}}}}})
+				if err != nil {
+					logger.Warn("не удалось сообщить, что все ответили по чеку", "user_id", owner, "error", err)
+				}
+			})
+		}
 	}
-	handler.Handle("/", httpapi.NewWithReceipts(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.TelegramBotUsername, credits, feedback.New(repo), receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location), options...))
+	handler.Handle("/", httpapi.NewWithReceipts(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.TelegramBotUsername, credits, feedback.New(repo), receipts, options...))
 	handler.Handle("/api/admin/", adminHandler(ctx, cfg, logger))
 	// Таймауты не дают медленным соединениям держать сервер; запись — с запасом на выгрузку в Excel с котировками.
 	server := &http.Server{

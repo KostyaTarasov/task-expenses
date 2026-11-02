@@ -205,11 +205,15 @@ func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, ve
 		if member.Version != version {
 			return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
 		}
+		completes := !member.Submitted && viewer != d.UserID && othersSubmitted(d.Collaboration, slot)
 		member.ItemIDs, member.Amount, member.Submitted = ids, amountText, true
 		member.Version++
 		view, err := s.saveCollaboration(ctx, d, d.Revision, viewer)
 		if errors.Is(err, domain.ErrReceiptStale) {
 			continue
+		}
+		if err == nil && completes && s.answered != nil {
+			s.answered(ctx, d.UserID, d.ID)
 		}
 		return view, err
 	}
@@ -518,4 +522,13 @@ func checkCollectionGeneration(ctx context.Context, d domain.ReceiptDraft) error
 		return domain.ErrReceiptStale
 	}
 	return nil
+}
+
+func othersSubmitted(c *domain.ReceiptCollaboration, slot int) bool {
+	for i, member := range c.Members {
+		if i != slot && !member.Submitted {
+			return false
+		}
+	}
+	return true
 }

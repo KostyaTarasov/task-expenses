@@ -293,3 +293,32 @@ func TestCollaborativeReceiptPayerNameComesFromScopedUserAndPersists(t *testing.
 		}
 	}
 }
+
+func TestCollaborativeReceiptNotifiesOwnerOnceWhenEveryoneAnswered(t *testing.T) {
+	ctx := context.Background()
+	for _, order := range [][]int64{{1, 2}, {2, 1}} {
+		s, _, view := collaborativeFixture(t, "items")
+		var notices []int64
+		s.WithAllAnswered(func(_ context.Context, owner int64, receiptID string) {
+			if receiptID != view.ReceiptID {
+				t.Errorf("notice for %s", receiptID)
+			}
+			notices = append(notices, owner)
+		})
+		for _, user := range order {
+			if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, user, 1, []string{"common"}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 2, []string{"2"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if order[1] == 1 {
+			want = 0
+		}
+		if len(notices) != want || want == 1 && notices[0] != 1 {
+			t.Fatalf("order %v: notices = %v; want %d to the owner", order, notices, want)
+		}
+	}
+}
