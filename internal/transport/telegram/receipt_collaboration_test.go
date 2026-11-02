@@ -148,7 +148,8 @@ func TestSharedReceiptCallbackLengthsFitTelegram(t *testing.T) {
 	}
 }
 
-func TestSharedReceiptFinalDebtsUseBoundRecipientsWithoutChoosingAgain(t *testing.T) {
+func committedSharedReceipt(t *testing.T) (*photoBot, domain.ReceiptCollaborationView) {
+	t.Helper()
 	f := newPhotoBot(t)
 	ctx := context.Background()
 	for _, user := range []int64{42, 7, 8} {
@@ -193,13 +194,19 @@ func TestSharedReceiptFinalDebtsUseBoundRecipientsWithoutChoosingAgain(t *testin
 	if err != nil || len(result.Debts) != 2 {
 		t.Fatalf("commit result=%+v err=%v", result, err)
 	}
+	return f, view
+}
+
+func TestSharedReceiptFinalDebtsUseBoundRecipientsWithoutChoosingAgain(t *testing.T) {
+	f, view := committedSharedReceipt(t)
 	f.message(500, "/start receipt_"+view.ReceiptID, false)
-	card := f.fake.find(t, "sendMessage", "42", "получатели уже выбраны")
+	card := f.fake.find(t, "sendMessage", "42", "Получатели уже выбраны")
 	var keyboard models.InlineKeyboardMarkup
 	if err := json.Unmarshal([]byte(card.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatal(err)
 	}
-	if len(keyboard.InlineKeyboard) != 2 || len(keyboard.InlineKeyboard[0]) != 2 || keyboard.InlineKeyboard[0][1].URL != "tg://user?id=7" || keyboard.InlineKeyboard[1][1].URL != "tg://user?id=8" {
+	rows := keyboard.InlineKeyboard
+	if len(rows) != 3 || rows[0][0].CallbackData != collectionCallback(view, "debtall") || len(rows[1]) != 2 || rows[1][1].URL != "tg://user?id=7" || rows[2][1].URL != "tg://user?id=8" {
 		t.Fatalf("same-name profiles do not match recipients: %+v", keyboard)
 	}
 	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
@@ -217,5 +224,23 @@ func TestSharedReceiptFinalDebtsUseBoundRecipientsWithoutChoosingAgain(t *testin
 	}
 	if _, pending := f.h.pendingInvite(42); pending || f.chat.calls != 0 || f.vision.calls != 0 {
 		t.Fatal("shared final debt entered recipient picker or LLM")
+	}
+}
+
+func TestSharedReceiptSendsAllDebtsWithOneButtonOnlyOnce(t *testing.T) {
+	f, view := committedSharedReceipt(t)
+	sharedCallback(f, 9, collectionCallback(view, "debtall"))
+	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
+		t.Fatal("stranger sent receipt debts")
+	}
+	sharedCallback(f, 42, collectionCallback(view, "debt:1"))
+	sharedCallback(f, 42, collectionCallback(view, "debtall"))
+	sharedCallback(f, 42, collectionCallback(view, "debtall"))
+	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 {
+		t.Fatalf("each recipient must get exactly one invitation: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
+	}
+	f.fake.find(t, "sendMessage", "42", "Уже были отправлены раньше: Самвел")
+	if f.chat.calls != 0 || f.vision.calls != 0 {
+		t.Fatal("sending receipt debts called the model")
 	}
 }

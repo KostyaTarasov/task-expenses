@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -292,6 +293,13 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		}
 		h.answer(ctx, b, q.ID, "", false)
 		h.sendSharedReceiptDebt(requestCtx, b, q.From.ID, id, slot)
+	case "debtall":
+		if view.State != "committed" {
+			h.answer(ctx, b, q.ID, "Сначала сохраните проверенные итоговые доли.", true)
+			return true
+		}
+		h.answer(ctx, b, q.ID, "", false)
+		h.sendAllSharedReceiptDebts(requestCtx, b, q.From.ID, id)
 	case "recent":
 		h.answer(ctx, b, q.ID, "", false)
 		h.receiptRecentPartners(requestCtx, b, q.From.ID, view)
@@ -438,12 +446,18 @@ func (h *Handler) sendSharedReceiptDebts(ctx context.Context, b *bot.Bot, chatID
 		h.sendWithMenu(ctx, b, chatID, h.userError(err, owner))
 		return
 	}
-	text := "🧾 Чек сохранён. Отправьте каждому его отдельный долг — получатели уже выбраны. Старые долги не объединяются."
+	text := "🧾 Чек сохранён. Получатели уже выбраны: отправьте долги всем сразу или по одному."
 	var rows [][]models.InlineKeyboardButton
+	unsent := 0
 	for _, person := range people {
 		debt, ok := sharedReceiptDebt(draft, person)
 		if !ok {
 			continue
+		}
+		if h.debts != nil {
+			if current, err := h.debts.Get(ctx, debt.ID, owner); err == nil && current.Status == domain.DebtPersonal {
+				unsent++
+			}
 		}
 		rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить долг: " + person.Name + " · " + debtSum(debt), CallbackData: collectionCallback(view, "debt:"+strconv.Itoa(person.Slot))}, {Text: "Профиль", URL: "tg://user?id=" + strconv.FormatInt(person.UserID, 10)}})
 	}
@@ -451,9 +465,94 @@ func (h *Handler) sendSharedReceiptDebts(ctx context.Context, b *bot.Bot, chatID
 		h.sendWithMenu(ctx, b, chatID, "Чек сохранён. Долгов для отправки нет.")
 		return
 	}
+	if unsent > 1 {
+		rows = append([][]models.InlineKeyboardButton{{{Style: "success", Text: fmt.Sprintf("📤 Отправить долги всем (%d)", unsent), CallbackData: collectionCallback(view, "debtall")}}}, rows...)
+	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось предложить отправку долгов совместного чека", "error", err)
 	}
+}
+
+func (h *Handler) sendAllSharedReceiptDebts(ctx context.Context, b *bot.Bot, owner int64, receiptID string) {
+	if h.debts == nil {
+		h.sendWithMenu(ctx, b, owner, textSectionUnavailable)
+		return
+	}
+	release := h.inviteLock(owner)
+	defer release()
+	draft, people, err := h.committedReceipt(ctx, owner, receiptID)
+	if err != nil {
+		h.sendWithMenu(ctx, b, owner, err.Error())
+		return
+	}
+	var sent, skipped []string
+	for _, person := range people {
+		current, problem := h.unsentReceiptDebt(ctx, owner, draft, person)
+		if problem != "" {
+			continue
+		}
+		if current.Status != domain.DebtPersonal {
+			skipped = append(skipped, person.Name)
+			continue
+		}
+		token, updated, delivered, err := h.debts.InviteReceiptDebt(ctx, current, owner, person.UserID)
+		if err != nil {
+			h.sendWithMenu(ctx, b, owner, person.Name+": "+h.userError(err, owner))
+			continue
+		}
+		if delivered {
+			sent = append(sent, person.Name+" · "+debtSum(updated))
+			continue
+		}
+		h.reportInvite(ctx, b, owner, token, updated, delivered)
+	}
+	text := "Новых долгов для отправки нет."
+	if len(sent) > 0 {
+		text = "✅ Отправлено на подтверждение:\n• " + strings.Join(sent, "\n• ")
+	}
+	if len(skipped) > 0 {
+		text += "\nУже были отправлены раньше: " + strings.Join(skipped, ", ") + "."
+	}
+	h.sendWithMenu(ctx, b, owner, text)
+}
+
+func (h *Handler) committedReceipt(ctx context.Context, owner int64, receiptID string) (domain.ReceiptDraft, []domain.ReceiptRecipient, error) {
+	draft, err := h.receipts.Get(ctx, receiptID, owner)
+	if err != nil || draft.Status != "committed" || draft.Collaboration == nil {
+		return domain.ReceiptDraft{}, nil, errors.New("Сохранённый совместный чек недоступен.")
+	}
+	people, err := h.receipts.Recipients(ctx, receiptID, owner)
+	if err != nil {
+		return domain.ReceiptDraft{}, nil, errors.New(h.userError(err, owner))
+	}
+	return draft, people, nil
+}
+
+func (h *Handler) unsentReceiptDebt(ctx context.Context, owner int64, draft domain.ReceiptDraft, person domain.ReceiptRecipient) (domain.Debt, string) {
+	debt, matched := sharedReceiptDebt(draft, person)
+	if !matched {
+		return domain.Debt{}, "Для этого участника нет отдельного долга из чека."
+	}
+	current, err := h.debts.Get(ctx, debt.ID, owner)
+	if err != nil {
+		return domain.Debt{}, h.userError(err, owner)
+	}
+	if current.Status == domain.DebtConfirmed || current.Status == domain.DebtDeclined {
+		return domain.Debt{}, "Получатель уже ответил на этот долг. Посмотрите его состояние в разделе «Долги»."
+	}
+	if current.Status == domain.DebtPending {
+		if current.InviteeID == nil || *current.InviteeID != person.UserID {
+			return domain.Debt{}, "Получатель долга изменился. Посмотрите запись в разделе «Долги»."
+		}
+		return current, ""
+	}
+	if current.Status != domain.DebtPersonal {
+		return domain.Debt{}, "Этот долг уже обработан."
+	}
+	if current.CreatedBy != owner || current.Direction != domain.OwedToMe || current.Counterparty != debt.Counterparty || current.Amount != debt.Amount || current.Currency != debt.Currency || current.Remaining != debt.Amount {
+		return domain.Debt{}, "Долг изменился после разделения чека. Проверьте запись и получателя в разделе «Долги»."
+	}
+	return current, ""
 }
 
 func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner int64, receiptID string, slot int) {
@@ -463,14 +562,9 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 	}
 	release := h.inviteLock(owner)
 	defer release()
-	draft, err := h.receipts.Get(ctx, receiptID, owner)
-	if err != nil || draft.Status != "committed" || draft.Collaboration == nil {
-		h.sendWithMenu(ctx, b, owner, "Сохранённый совместный чек недоступен.")
-		return
-	}
-	people, err := h.receipts.Recipients(ctx, receiptID, owner)
+	draft, people, err := h.committedReceipt(ctx, owner, receiptID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, owner, h.userError(err, owner))
+		h.sendWithMenu(ctx, b, owner, err.Error())
 		return
 	}
 	var person domain.ReceiptRecipient
@@ -481,25 +575,16 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 			break
 		}
 	}
-	debt, matched := sharedReceiptDebt(draft, person)
-	if !found || !matched {
+	if !found {
 		h.sendWithMenu(ctx, b, owner, "Для этого участника нет отдельного долга из чека.")
 		return
 	}
-	current, err := h.debts.Get(ctx, debt.ID, owner)
-	if err != nil {
-		h.sendWithMenu(ctx, b, owner, h.userError(err, owner))
-		return
-	}
-	if current.Status == domain.DebtConfirmed || current.Status == domain.DebtDeclined {
-		h.sendWithMenu(ctx, b, owner, "Получатель уже ответил на этот долг. Посмотрите его состояние в разделе «Долги».")
+	current, problem := h.unsentReceiptDebt(ctx, owner, draft, person)
+	if problem != "" {
+		h.sendWithMenu(ctx, b, owner, problem)
 		return
 	}
 	if current.Status == domain.DebtPending {
-		if current.InviteeID == nil || *current.InviteeID != person.UserID {
-			h.sendWithMenu(ctx, b, owner, "Получатель долга изменился. Посмотрите запись в разделе «Долги».")
-			return
-		}
 		token, waiting, err := h.debts.CreateInvite(ctx, current.ID, owner)
 		if err != nil {
 			h.sendWithMenu(ctx, b, owner, h.userError(err, owner))
@@ -507,14 +592,6 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 		}
 		h.sendWithMenu(ctx, b, owner, "Долг уже отправлен и ждёт подтверждения. При необходимости передайте получателю ссылку.")
 		h.reportInvite(ctx, b, owner, token, waiting, false)
-		return
-	}
-	if current.Status != domain.DebtPersonal {
-		h.sendWithMenu(ctx, b, owner, "Этот долг уже обработан.")
-		return
-	}
-	if current.CreatedBy != owner || current.Direction != domain.OwedToMe || current.Counterparty != debt.Counterparty || current.Amount != debt.Amount || current.Currency != debt.Currency || current.Remaining != debt.Amount {
-		h.sendWithMenu(ctx, b, owner, "Долг изменился после разделения чека. Проверьте запись и получателя в разделе «Долги».")
 		return
 	}
 	token, updated, delivered, err := h.debts.InviteReceiptDebt(ctx, current, owner, person.UserID)
