@@ -50,7 +50,6 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState<ReceiptPreview | null>(null)
   const [result, setResult] = useState<ReceiptResult | null>(null)
-  const [reviewed, setReviewed] = useState(false)
   const [cancelChecked, setCancelChecked] = useState(false)
   const input = view.input
   const items = input.items ?? []
@@ -84,12 +83,10 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   const finish = () => run(async () => {
     const response = await api.finishSharedReceipt(view.receipt_id, view.revision)
     setView(response)
-    setPreview(null)
-    setReviewed(false)
-    setMessage('Сбор закрыт. Проверьте итог перед созданием долгов.')
+    setPreview(await api.previewReceipt(response.receipt_id, response.revision))
+    setMessage('Сбор закрыт. Проверьте итог ниже и сохраните.')
   })
   const calculate = () => run(async () => {
-    setReviewed(false)
     setPreview(await api.previewReceipt(view.receipt_id, view.revision))
   })
   if (needLogin) return <p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(view.receipt_id)}`}>Получить новую ссылку через бота</a></p>
@@ -156,8 +153,8 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     {view.state === 'collecting' && view.mode === 'equal' && <p>Сумма будет разделена поровну между всеми участниками, включая плательщика. Остаток в копейках распределит программа.</p>}
     {view.state === 'collecting' && !view.owner && <p className="hint">После ответов плательщик проверит итог. Отправка ответа сама по себе не подтверждает долг.</p>}
     {view.owner && view.state === 'collecting' && <section className="receipt-review"><h3>Завершение сбора</h3><p>Закройте сбор, когда все ответили и все позиции распределены. После этого ответы фиксируются, а вы проверите расчёт перед созданием долгов.</p><button disabled={busy || !allSubmitted || view.mode === 'items' && unassigned.length > 0} onClick={finish}>Закрыть сбор и проверить итог</button>{!allSubmitted && <p className="hint">Ещё не все участники ответили.</p>}</section>}
-    {view.state === 'review' && <section className="receipt-preview"><h3>Сбор закрыт</h3>{view.owner ? <><p>Ответы зафиксированы. Проверьте окончательные суммы перед сохранением.</p><button disabled={busy} onClick={calculate}>Проверить итоговые доли</button>
-      {preview && <><p>Всего к оплате: <strong>{money(preview.total, input.currency)}</strong></p><ul className="receipt-result-list">{preview.shares.map((share, index) => <li key={index}><strong>{share.name}: {money(share.amount, input.currency)}</strong><p className="hint">{share.comment}</p></li>)}</ul><label className="check"><input type="checkbox" checked={reviewed} disabled={busy} onChange={event => setReviewed(event.target.checked)} />Итог верен. Создать мой расход и отдельные долги участникам</label><button disabled={busy || !reviewed} onClick={() => run(async () => { setResult(await api.commitReceipt(view.receipt_id, view.revision)) })}>Сохранить расчёт</button><p className="hint">После сохранения долги отдельно отправляются в Telegram и подтверждаются получателями.</p></>}
+    {view.state === 'review' && <section className="receipt-preview"><h3>Сбор закрыт</h3>{view.owner ? <><p>Ответы зафиксированы. Проверьте окончательные суммы перед сохранением.</p>{!preview && <button disabled={busy} onClick={calculate}>Показать итоговые доли</button>}
+      {preview && <><p>Всего к оплате: <strong>{money(preview.total, input.currency)}</strong></p><ul className="receipt-result-list">{preview.shares.map((share, index) => <li key={index}><strong>{share.name}: {money(share.amount, input.currency)}</strong><p className="hint">{share.comment}</p></li>)}</ul><button disabled={busy} onClick={() => run(async () => { setResult(await api.commitReceipt(view.receipt_id, view.revision)) })}>Итог верен — сохранить мой расход и долги</button><p className="hint">После сохранения долги отдельно отправляются в Telegram и подтверждаются получателями.</p></>}
     </> : <p>Плательщик проверяет расчёт. Если появится предложение долга, его нужно будет подтвердить отдельно в Telegram.</p>}</section>}
     {view.state === 'committed' && <p className="shared-receipt-saved">Расчёт сохранён. Предложения новых долгов подтверждаются отдельно в Telegram. Ответы по этому чеку больше не меняются.</p>}
     {view.owner && view.state !== 'committed' && <details className="shared-receipt-cancel"><summary>Отменить совместное распределение</summary><p>Приглашения и ответы для этого сбора станут недоступны. Сам чек останется вашим черновиком.</p><label className="check"><input type="checkbox" checked={cancelChecked} disabled={busy} onChange={event => setCancelChecked(event.target.checked)} />Хочу отменить сбор ответов</label><button className="danger text" disabled={busy || !cancelChecked} onClick={() => run(async () => { await api.cancelSharedReceipt(view.receipt_id, view.revision); refresh() })}>Отменить сбор</button></details>}

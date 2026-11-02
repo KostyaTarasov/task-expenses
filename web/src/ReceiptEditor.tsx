@@ -67,7 +67,6 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   const [error, setError] = useState('')
   const [needLogin, setNeedLogin] = useState(false)
   const [preview, setPreview] = useState<{ value: ReceiptPreview; revision: number } | null>(null)
-  const [reviewed, setReviewed] = useState(false)
   const [result, setResult] = useState<ReceiptResult | null>(null)
   const [sharedMode, setSharedMode] = useState<SharedReceiptMode>('items')
 
@@ -87,7 +86,6 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       setMode(response.input.shares?.length ? 'shares' : 'items')
       setResult(response.result ?? null)
       setPreview(null)
-      setReviewed(false)
       setDirty(false)
     }).catch((cause: Error) => {
       if (controller.signal.aborted) return
@@ -101,14 +99,13 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     setForm(current => current && { ...update(current), needs_review: true })
     setDirty(true)
     setPreview(null)
-    setReviewed(false)
     setError('')
   }
 
-  const remember = async (): Promise<ReceiptDraft | null> => {
-    if (!form || !draft) return null
-    if (!dirty) return draft
-    const { manualShares, ...input } = form
+  const remember = async (current: Form | null = form): Promise<ReceiptDraft | null> => {
+    if (!current || !draft) return null
+    if (!dirty && current === form) return draft
+    const { manualShares, ...input } = current
     const response = await api.saveReceipt(id, draft.revision, { ...input, ...(mode === 'shares' ? { shares: manualShares } : {}) })
     setDraft(response)
     setForm(formFrom(response.input))
@@ -126,17 +123,16 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     } finally { setBusy(false) }
   }
 
-  const calculate = () => run(async () => {
+  const calculate = (current: Form | null = form) => run(async () => {
     setPreview(null)
-    setReviewed(false)
-    const saved = await remember()
+    const saved = await remember(current)
     if (!saved) return
     const value = await api.previewReceipt(id, saved.revision)
     setPreview({ value, revision: saved.revision })
   })
 
   const commit = () => run(async () => {
-    if (!reviewed || !preview || dirty || draft?.revision !== preview.revision) return
+    if (!preview || dirty || draft?.revision !== preview.revision) return
     const response = await api.commitReceipt(id, preview.revision)
     setResult(response)
   })
@@ -245,13 +241,14 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       </div>
       <div className="receipt-review">
         <label className="check"><input type="checkbox" checked={!form.needs_review} onChange={event => {
-          setForm(current => current && { ...current, needs_review: !event.target.checked })
+          const next = { ...form, needs_review: !event.target.checked }
+          setForm(next)
           setDirty(true)
           setPreview(null)
-          setReviewed(false)
-        }} />Я сверил суммы, валюту, дату, участников, сервис и чаевые с чеком</label>
+          if (event.target.checked && !sharedSetup) calculate(next)
+        }} />Я сверил суммы, валюту, дату, участников, сервис и чаевые с чеком{!sharedSetup && ' — итог посчитается ниже'}</label>
         <div className="receipt-actions">
-          {sharedSetup ? <button disabled={form.needs_review} onClick={() => run(async () => { await remember(); onSharedChange?.() })}>Сохранить проверенный чек</button> : <button onClick={calculate} disabled={form.needs_review}>{busy ? 'Проверяю…' : 'Проверить расчёт'}</button>}
+          {sharedSetup ? <button disabled={form.needs_review} onClick={() => run(async () => { await remember(); onSharedChange?.() })}>Сохранить проверенный чек</button> : !preview && !form.needs_review && <button onClick={() => calculate()}>{busy ? 'Считаю…' : 'Посчитать итог'}</button>}
           {!sharedSetup && <button className="text" onClick={() => run(async () => { await remember() })}>Сохранить черновик</button>}
           <span className="hint">{dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</span>
         </div>
@@ -272,9 +269,8 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       <h3>Проверьте итог</h3>
       <p>Всего к оплате: <strong>{displayMoney(preview.value.total, form.currency)}</strong></p>
       <ul className="receipt-result-list">{preview.value.shares.map((share, index) => <li key={index}><strong>{index === 0 ? 'Моя доля' : share.name}: {displayMoney(share.amount, form.currency)}</strong><p className="hint">{share.comment}</p></li>)}</ul>
-      <label className="check"><input type="checkbox" checked={reviewed} disabled={busy} onChange={event => setReviewed(event.target.checked)} />Итог верен. Создать расход на мою долю и отдельные долги остальным</label>
       <p className="hint">Новые долги нужно будет отправить людям в Telegram и получить их подтверждение. После подтверждения долги в обе стороны в одной валюте объединятся в один на разницу.</p>
-      <button disabled={busy || !reviewed || dirty || preview.revision !== draft.revision} onClick={commit}>{busy ? 'Сохраняю…' : 'Сохранить расчёт'}</button>
+      <button disabled={busy || dirty || preview.revision !== draft.revision} onClick={commit}>{busy ? 'Сохраняю…' : 'Итог верен — сохранить мой расход и долги'}</button>
     </section>}
   </section>
 }
