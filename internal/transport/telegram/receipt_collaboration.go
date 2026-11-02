@@ -176,7 +176,7 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			return
 		}
 		bySlot := map[int]domain.ReceiptRecipient{}
-		unsent := 0
+		unsent, waiting := 0, 0
 		for _, person := range people {
 			bySlot[person.Slot] = person
 			if !person.Notified {
@@ -192,6 +192,9 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 				}
 			}
 			name := html.EscapeString(participant.Name)
+			if _, guest := bySlot[participant.Slot]; guest && participant.Status != "submitted" {
+				waiting++
+			}
 			if person, ok := bySlot[participant.Slot]; ok {
 				name = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, person.UserID, name)
 			}
@@ -214,7 +217,9 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			if unsent > 0 {
 				rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf("📨 Отправить приглашения, кому ещё не ушли (%d)", unsent), CallbackData: collectionCallback(view, "send")}})
 			}
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "🔁 Напомнить участнику", CallbackData: collectionCallback(view, "resends")}})
+			if waiting > 0 {
+				rows = append(rows, []models.InlineKeyboardButton{{Text: "🔔 Напомнить участнику", CallbackData: collectionCallback(view, "resends")}})
+			}
 		} else {
 			text += "\n\nСбор ответов завершён. Проверьте итоговые доли и подтвердите сохранение в редакторе."
 			editor.Text = "Проверить итог"
@@ -432,11 +437,18 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 			return true
 		}
 		for _, person := range recipients {
-			if person.Slot == slot {
-				h.answer(ctx, b, q.ID, "", false)
-				h.deliverReceiptInvitation(requestCtx, b, q.From.ID, view, person)
+			if person.Slot != slot {
+				continue
+			}
+			if !h.deliverReceiptInvitation(requestCtx, b, q.From.ID, view, person, true) {
+				h.answer(ctx, b, q.ID, "Не удалось доставить — ниже ссылка, чтобы передать её вручную.", false)
 				return true
 			}
+			h.answer(ctx, b, q.ID, "🔔 Напоминание отправлено: "+person.Name, false)
+			if message := q.Message.Message; message != nil {
+				h.editCard(requestCtx, b, message, "🔔 Напоминание про чек №"+id[len(id)-6:]+" отправлено: "+html.EscapeString(person.Name)+". Когда ответит, его долг запишется сам.")
+			}
+			return true
 		}
 		h.answer(ctx, b, q.ID, "Участник недоступен.", true)
 	case "resends":
@@ -449,12 +461,22 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 			h.answer(ctx, b, q.ID, h.userError(listErr, q.From.ID), true)
 			return true
 		}
-		h.answer(ctx, b, q.ID, "", false)
+		answered := map[int]bool{}
+		for _, participant := range view.Participants {
+			answered[participant.Slot] = participant.Status == "submitted"
+		}
 		var rows [][]models.InlineKeyboardButton
 		for _, person := range recipients {
-			rows = append(rows, []models.InlineKeyboardButton{{Text: person.Name, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}})
+			if !answered[person.Slot] {
+				rows = append(rows, []models.InlineKeyboardButton{{Text: "🔔 " + person.Name, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}})
+			}
 		}
-		if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Кому напомнить про чек №" + id[len(id)-6:] + "? Приглашение придёт ещё раз только выбранному человеку.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+		if len(rows) == 0 {
+			h.answer(ctx, b, q.ID, "Все участники уже ответили.", true)
+			return true
+		}
+		h.answer(ctx, b, q.ID, "", false)
+		if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Кому напомнить про чек №" + id[len(id)-6:] + "? Здесь только те, кто ещё не ответил; напоминание придёт только выбранному человеку.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 			h.logger.Warn("не удалось предложить повторное приглашение", "error", err)
 		}
 	default:
@@ -722,7 +744,7 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 		if !fresh {
 			continue
 		}
-		if h.deliverReceiptInvitation(ctx, b, ownerID, view, claimed) {
+		if h.deliverReceiptInvitation(ctx, b, ownerID, view, claimed, false) {
 			sent++
 		}
 	}
@@ -730,9 +752,12 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 	h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
 }
 
-func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, ownerID int64, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient) bool {
+func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, ownerID int64, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient, reminder bool) bool {
 	link := "https://t.me/" + h.botUsername + "?start=receipt_" + view.ReceiptID
 	text := fmt.Sprintf("🧾 Вас пригласили разделить чек №%s от %s · %s %s.\n", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
+	if reminder {
+		text = fmt.Sprintf("🔔 Напоминание: вы ещё не ответили по чеку №%s от %s · %s %s.\n", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
+	}
 	if view.PayerName != "" {
 		text += "Оплатил: " + view.PayerName + ".\n"
 	}
@@ -744,7 +769,10 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	default:
 		text += "Выберите, какие блюда были ваши. Общие позиции можно отметить нескольким людям. После ответа ваша доля сразу запишется долгом плательщику."
 	}
-	text += "\nОтветить можно позже по этой кнопке. Обычные сообщения и другие долги работают как всегда. Это ещё не подтверждение долга."
+	text += "\nОтветить можно по этой кнопке. Обычные сообщения и другие долги работают как всегда."
+	if view.Mode == "equal" {
+		text += " Это ещё не подтверждение долга."
+	}
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Открыть свой чек", URL: link}}}}})
 	if err == nil {
 		return true

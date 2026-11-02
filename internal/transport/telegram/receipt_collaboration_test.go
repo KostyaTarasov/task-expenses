@@ -320,3 +320,44 @@ func TestSharedReceiptCardLinksNamesAndHasNoExtraButtons(t *testing.T) {
 		t.Fatalf("reminder button lost: %s", card.form["reply_markup"])
 	}
 }
+
+func TestReminderListsOnlyWaitingAndConfirmsDelivery(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.WithPanel(auth.New(&receiptLoginRepo{store: f.store, issued: map[int64]bool{}}, nil), "https://panel.example")
+	ctx := context.Background()
+	view := sharedReceipt(t, f)
+	var err error
+	for _, person := range []struct {
+		id   int64
+		name string
+	}{{7, "Самвел"}, {8, "Роман"}} {
+		if view, err = f.h.receipts.AddCollaborationParticipant(ctx, view.ReceiptID, 42, view.Revision, person.id, person.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sharedCallback(f, 42, collectionCallback(view, "send"))
+	member, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.receipts.SubmitCollaboration(ctx, view.ReceiptID, 7, member.SelfVersion, []string{"a"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if view, err = f.h.receipts.Collaboration(ctx, view.ReceiptID, 42); err != nil {
+		t.Fatal(err)
+	}
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "resends"))
+	list := f.fake.find(t, "sendMessage", "42", "Кому напомнить")
+	if strings.Contains(list.form["reply_markup"], "Самвел") || !strings.Contains(list.form["reply_markup"], "Роман") {
+		t.Fatalf("reminder list = %s", list.form["reply_markup"])
+	}
+	before := f.fake.sentTo("8")
+	sharedCallback(f, 42, collectionCallback(view, "resend:2"))
+	if f.fake.sentTo("8") != before+1 {
+		t.Fatal("reminder was not delivered")
+	}
+	f.fake.find(t, "sendMessage", "8", "🔔 Напоминание")
+	f.fake.find(t, "answerCallbackQuery", "", "Напоминание отправлено: Роман")
+	f.fake.find(t, "editMessageText", "42", "отправлено: Роман")
+}
