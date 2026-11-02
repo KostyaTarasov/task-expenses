@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net/url"
 	"strconv"
 	"strings"
@@ -188,6 +189,10 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 		}
 		if view.State == "setup" {
 			text += "\n\nДобавьте людей, проверьте суммы и сборы в редакторе. Затем отправьте приглашения. Ничего ещё не отправлено и долги не созданы."
+			if view.Mode == "equal" && len(view.Participants) > 1 {
+				text += "\nПоровну можно разделить сразу, без приглашений: я покажу доли и сохраню только после вашего подтверждения."
+				rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: "⚡ Разделить поровну сейчас", CallbackData: collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36))}})
+			}
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Недавние", CallbackData: collectionCallback(view, "recent")}, {Text: "Из контактов", CallbackData: collectionCallback(view, "contacts")}})
 			editor.Text = "Проверить чек"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
@@ -293,6 +298,33 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		}
 		h.answer(ctx, b, q.ID, "", false)
 		h.sendSharedReceiptDebt(requestCtx, b, q.From.ID, id, slot)
+	case "eq", "eqok":
+		retry := action == "eqok" && view.State == "review" && view.Mode == "equal"
+		if len(parts) != 4 || view.Mode != "equal" || view.State != "setup" && !retry {
+			h.answer(ctx, b, q.ID, "Чек изменился. Откройте актуальную карточку через /receipts.", true)
+			return true
+		}
+		revision, parseErr := strconv.ParseInt(parts[3], 36, 64)
+		if parseErr != nil || revision != view.Revision && !retry {
+			h.answer(ctx, b, q.ID, "Участники или чек изменились. Откройте актуальную карточку и проверьте доли ещё раз.", true)
+			return true
+		}
+		if action == "eq" {
+			preview, previewErr := h.receipts.EqualPreview(requestCtx, id, q.From.ID, revision)
+			if previewErr != nil {
+				h.answer(ctx, b, q.ID, h.userError(previewErr, q.From.ID), true)
+				return true
+			}
+			h.answer(ctx, b, q.ID, "", false)
+			h.sendEqualSplitPreview(requestCtx, b, q.From.ID, view, preview)
+			return true
+		}
+		if _, splitErr := h.receipts.SplitEqually(requestCtx, id, q.From.ID, revision); splitErr != nil {
+			h.answer(ctx, b, q.ID, h.userError(splitErr, q.From.ID), true)
+			return true
+		}
+		h.answer(ctx, b, q.ID, "Чек сохранён", false)
+		h.sendAllSharedReceiptDebts(requestCtx, b, q.From.ID, id)
 	case "debtall":
 		if view.State != "committed" {
 			h.answer(ctx, b, q.ID, "Сначала сохраните проверенные итоговые доли.", true)
@@ -704,4 +736,25 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", err)
 	}
 	return false
+}
+
+func (h *Handler) sendEqualSplitPreview(ctx context.Context, b *bot.Bot, chatID int64, view domain.ReceiptCollaborationView, preview domain.ReceiptPreview) {
+	currency := view.Input.Currency
+	text := fmt.Sprintf("⚡ <b>Поровну · чек №%s · %s</b>\nВсего: %s", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), html.EscapeString(debtAmount(preview.Total, currency)))
+	for i, share := range preview.Shares {
+		name := share.Name
+		if i == 0 {
+			name = "Я"
+		}
+		text += "\n• " + html.EscapeString(name) + " — " + html.EscapeString(debtAmount(share.Amount, currency))
+	}
+	text += "\n\nСверьте итог с чеком. После сохранения ваша доля станет расходом, а остальным сразу уйдут долги на подтверждение. Приглашения выбирать блюда не отправляются."
+	rows := [][]models.InlineKeyboardButton{{{Style: "success", Text: "✅ Сохранить и отправить долги", CallbackData: collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36))}}}
+	if editor, err := h.receiptEditorButton(ctx, chatID, view.ReceiptID); err == nil {
+		editor.Text = "✏️ Исправить чек в редакторе"
+		rows = append(rows, []models.InlineKeyboardButton{editor})
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+		h.logger.Warn("не удалось показать доли поровну", "error", err)
+	}
 }

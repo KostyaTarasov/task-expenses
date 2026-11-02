@@ -238,23 +238,7 @@ func (s *Service) FinishCollaboration(ctx context.Context, id string, owner, rev
 	}
 	switch d.Collaboration.Mode {
 	case "equal":
-		total := in.Total
-		if !in.Service.Included {
-			total += in.Service.Amount
-		}
-		if !in.Tip.Included {
-			total += in.Tip.Amount
-		}
-		if !in.Discount.Included {
-			total -= in.Discount.Amount
-		}
-		for i := range in.Participants {
-			share := total / domain.Money(len(in.Participants))
-			if domain.Money(i) < total%domain.Money(len(in.Participants)) {
-				share++
-			}
-			in.Shares = append(in.Shares, share)
-		}
+		in.Shares = equalShares(in)
 	case "amounts":
 		for _, member := range d.Collaboration.Members {
 			value, err := domain.ParseMoneyOrZeroJSON([]byte(member.Amount))
@@ -531,4 +515,77 @@ func othersSubmitted(c *domain.ReceiptCollaboration, slot int) bool {
 		}
 	}
 	return true
+}
+
+func equalShares(in domain.ReceiptInput) []domain.Money {
+	total := in.Total
+	if !in.Service.Included {
+		total += in.Service.Amount
+	}
+	if !in.Tip.Included {
+		total += in.Tip.Amount
+	}
+	if !in.Discount.Included {
+		total -= in.Discount.Amount
+	}
+	people := domain.Money(len(in.Participants))
+	shares := make([]domain.Money, 0, len(in.Participants))
+	for i := range in.Participants {
+		share := total / people
+		if domain.Money(i) < total%people {
+			share++
+		}
+		shares = append(shares, share)
+	}
+	return shares
+}
+
+func (s *Service) EqualPreview(ctx context.Context, id string, owner, revision int64) (domain.ReceiptPreview, error) {
+	d, err := s.equalSetup(ctx, id, owner, revision)
+	if err != nil {
+		return domain.ReceiptPreview{}, err
+	}
+	in := d.Input
+	in.Participants = memberNames(d.Collaboration)
+	in.Allocations = map[string][]int{}
+	in.NeedsReview = false
+	in.Shares = equalShares(in)
+	return Calculate(in)
+}
+
+func (s *Service) SplitEqually(ctx context.Context, id string, owner, revision int64) (domain.ReceiptResult, error) {
+	if current, err := s.Get(ctx, id, owner); err == nil && current.Status == "draft" && current.Collaboration != nil &&
+		current.Collaboration.Mode == "equal" && current.Collaboration.State == "review" {
+		return s.Commit(ctx, id, owner, current.Revision)
+	}
+	d, err := s.equalSetup(ctx, id, owner, revision)
+	if err != nil {
+		return domain.ReceiptResult{}, err
+	}
+	d.Input.NeedsReview = false
+	view, err := s.saveCollaboration(ctx, d, revision, owner)
+	if err != nil {
+		return domain.ReceiptResult{}, err
+	}
+	if view, err = s.PublishCollaboration(ctx, id, owner, view.Revision); err != nil {
+		return domain.ReceiptResult{}, err
+	}
+	if view, err = s.FinishCollaboration(ctx, id, owner, view.Revision); err != nil {
+		return domain.ReceiptResult{}, err
+	}
+	return s.Commit(ctx, id, owner, view.Revision)
+}
+
+func (s *Service) equalSetup(ctx context.Context, id string, owner, revision int64) (domain.ReceiptDraft, error) {
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, "setup")
+	if err != nil {
+		return domain.ReceiptDraft{}, err
+	}
+	if d.Collaboration.Mode != "equal" {
+		return domain.ReceiptDraft{}, invalid("разделить сразу можно только поровну")
+	}
+	if len(d.Collaboration.Members) < 2 {
+		return domain.ReceiptDraft{}, invalid("добавьте хотя бы одного участника")
+	}
+	return d, nil
 }

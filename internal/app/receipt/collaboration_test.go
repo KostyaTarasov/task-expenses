@@ -322,3 +322,71 @@ func TestCollaborativeReceiptNotifiesOwnerOnceWhenEveryoneAnswered(t *testing.T)
 		}
 	}
 }
+
+func TestSplitEquallySavesConfirmedSharesWithoutInvitations(t *testing.T) {
+	ctx := context.Background()
+	setup := func(mode string) (*Service, domain.ReceiptCollaborationView) {
+		s := New(memory.New())
+		in := itemInput()
+		in.Items = append(in.Items, domain.ReceiptItem{ID: "common", Name: "Хлеб", Amount: 101})
+		in.Total += 101
+		in.NeedsReview = true
+		d, err := s.Create(ctx, 1, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := s.StartCollaboration(ctx, d.ID, 1, d.Revision, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view, err = s.AddCollaborationParticipant(ctx, d.ID, 1, view.Revision, 2, "Вася"); err != nil {
+			t.Fatal(err)
+		}
+		return s, view
+	}
+	s, view := setup("equal")
+	preview, err := s.EqualPreview(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil || preview.Total != 3101 || len(preview.Shares) != 2 || preview.Shares[0].Amount != 1551 || preview.Shares[1].Amount != 1550 {
+		t.Fatalf("preview = %+v, err = %v", preview, err)
+	}
+	if after, err := s.Get(ctx, view.ReceiptID, 1); err != nil || after.Revision != view.Revision || !after.Input.NeedsReview {
+		t.Fatalf("preview changed the draft: %+v, err = %v", after, err)
+	}
+	if _, err := s.SplitEqually(ctx, view.ReceiptID, 2, view.Revision); err == nil {
+		t.Fatal("participant split the payer's receipt")
+	}
+	if _, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision+1); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("stale confirmation accepted: %v", err)
+	}
+	result, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil || result.Expense == nil || result.Expense.Amount != 1551 || len(result.Debts) != 1 || result.Debts[0].Amount != 1550 || result.Debts[0].Counterparty != "Вася" {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	if _, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision); err == nil {
+		t.Fatal("receipt was split twice")
+	}
+	stuck, view := setup("equal")
+	draft, err := stuck.Get(ctx, view.ReceiptID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.Input.NeedsReview = false
+	reviewed, err := stuck.Update(ctx, view.ReceiptID, 1, view.Revision, draft.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = stuck.PublishCollaboration(ctx, view.ReceiptID, 1, reviewed.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = stuck.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if retried, err := stuck.SplitEqually(ctx, view.ReceiptID, 1, 1); err != nil || len(retried.Debts) != 1 || retried.Debts[0].Amount != 1550 {
+		t.Fatalf("retry after a failed save = %+v, err = %v", retried, err)
+	}
+	other, view := setup("items")
+	if _, err := other.EqualPreview(ctx, view.ReceiptID, 1, view.Revision); err == nil {
+		t.Fatal("items mode split equally")
+	}
+}
