@@ -114,30 +114,22 @@ export function Credits({ users }: Props) {
         <p className="empty">Графиков пока нет. Добавьте кредит, чтобы получать напоминания о ежемесячном платеже.</p>
       ) : (
         <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                {family && <th>Член семьи</th>}
-                <th>Кредит</th>
-                <th>Платёж в месяц</th>
-                <th>Оплатить до</th>
-                <th>Состояние</th>
-                <th></th>
-              </tr>
-            </thead>
+          <table className="compact wrap">
             <tbody>
               {items.map(item => (
                 <tr key={`${item.user_id}-${item.id}`}>
-                  {family && <td>{names.get(item.user_id) ?? item.user_id}</td>}
-                  <td>{item.name}</td>
-                  <td>{formatMoney(item.amount)}</td>
-                  <td>{item.due_day}-го числа каждого месяца</td>
-                  <td><span className="tag">{item.active ? 'напоминания включены' : 'на паузе'}</span></td>
                   <td>
+                    <strong>{item.name}</strong>
+                    {family && <small className="sub">{names.get(item.user_id) ?? item.user_id}</small>}
+                    <small className="sub">до {item.due_day}-го числа каждого месяца</small>
                     <div className="card-actions">
                       <button className="text" onClick={() => openEdit(item)}>Изменить</button>
                       <button className="text" onClick={() => toggle(item)}>{item.active ? 'Пауза' : 'Возобновить'}</button>
                     </div>
+                  </td>
+                  <td className="num">
+                    <strong>{formatMoney(item.amount)}</strong>
+                    <small className="sub">{item.active ? 'напоминания включены' : 'на паузе'}</small>
                   </td>
                 </tr>
               ))}

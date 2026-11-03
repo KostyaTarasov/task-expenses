@@ -173,7 +173,7 @@ export function Entries({ kind, users, today }: Props) {
                   >
                     <td>
                       <span className="tag">{entry.category}</span>
-                      <small className="sub">{entryDate(entry)} · {names.get(entry.user_id) ?? entry.user_id}</small>
+                      <small className="sub">{entryDate(entry)}{users.length > 1 && !filters.user_id && ` · ${names.get(entry.user_id) ?? entry.user_id}`}</small>
                       {entry.comment && <small className="sub">{entry.comment}</small>}
                       {entry.transfer_id && <small className="sub" title="Курсовая разница меняется вместе с переводом во вкладке «Счета»">из перевода</small>}
                     </td>

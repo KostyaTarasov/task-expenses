@@ -178,37 +178,29 @@ export function Accounts({ users, today }: Props) {
             <p className="empty">Переводов пока нет.</p>
           ) : (
             <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Дата</th>
-                    {family && <th>Член семьи</th>}
-                    <th>Откуда → куда</th>
-                    <th>Списано</th>
-                    <th>Пришло</th>
-                    <th>Курс</th>
-                    <th>Разница с ЦБ</th>
-                    <th>Комментарий</th>
-                    <th></th>
-                  </tr>
-                </thead>
+              <table className="compact wrap">
                 <tbody>
                   {transfers.map(transfer => (
                     <tr key={transfer.id}>
-                      <td>{transfer.made_at}</td>
-                      {family && <td>{names.get(transfer.user_id) ?? transfer.user_id}</td>}
-                      <td>{transfer.from_name} → {transfer.to_name}</td>
                       <td>
-                        {formatMoney(transfer.amount + transfer.fee, transfer.from_currency)}
+                        <strong>{transfer.from_name} → {transfer.to_name}</strong>
+                        <small className="sub">{transfer.made_at}{family && ` · ${names.get(transfer.user_id) ?? transfer.user_id}`}</small>
+                        {transfer.comment && <small className="sub">{transfer.comment}</small>}
+                        <div className="card-actions">
+                          <button className="text danger" onClick={() => removeTransfer(transfer)}>Удалить</button>
+                        </div>
+                      </td>
+                      <td className="num">
+                        <strong>{formatMoney(transfer.received, transfer.to_currency)}</strong>
+                        <small className="sub">списано {formatMoney(transfer.amount + transfer.fee, transfer.from_currency)}</small>
                         {transfer.fee > 0 && <small className="sub">в т.ч. комиссия {formatMoney(transfer.fee, transfer.from_currency)}</small>}
+                        {transfer.rate !== null && <small className="sub">курс {transfer.rate.toLocaleString('ru-RU', { maximumFractionDigits: 6 })}</small>}
+                        {transfer.loss !== 0 && (
+                          <small className={`sub ${transfer.loss > 0 ? 'loss' : 'profit'}`}>
+                            {transfer.loss > 0 ? '−' : '+'}{formatMoney(Math.abs(transfer.loss))} к ЦБ
+                          </small>
+                        )}
                       </td>
-                      <td>{formatMoney(transfer.received, transfer.to_currency)}</td>
-                      <td>{transfer.rate === null ? '—' : transfer.rate.toLocaleString('ru-RU', { maximumFractionDigits: 6 })}</td>
-                      <td className={transfer.loss > 0 ? 'loss' : transfer.loss < 0 ? 'profit' : ''}>
-                        {transfer.loss === 0 ? '—' : `${transfer.loss > 0 ? '−' : '+'}${formatMoney(Math.abs(transfer.loss))}`}
-                      </td>
-                      <td>{transfer.comment || '—'}</td>
-                      <td><button className="text danger" onClick={() => removeTransfer(transfer)}>Удалить</button></td>
                     </tr>
                   ))}
                 </tbody>

@@ -26,6 +26,7 @@ export function Debts({ users, today }: Props) {
     () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
     [users],
   )
+  const family = users.length > 1 && !userID
 
   const beginRequest = useRequestGuard(userID + ':' + closed)
   const load = () => {
@@ -90,7 +91,7 @@ export function Debts({ users, today }: Props) {
               <ul>
                 {list.settlement_requests.map(request => (
                   <li key={`${request.user_id}-${request.id}`}>
-                    {names.get(request.user_id) ?? request.user_id}: {request.kind === 'increase'
+                    {family && `${names.get(request.user_id) ?? request.user_id}: `}{request.kind === 'increase'
                       ? request.additional_amount === undefined
                         ? request.incoming
                           ? `${request.counterparty} предлагает увеличить существующий долг`
@@ -115,28 +116,19 @@ export function Debts({ users, today }: Props) {
               <h3>Взаимозачёт по курсу ЦБ</h3>
               <p className="hint">Это ориентир. Предложить взаимозачёт и подтвердить его можно в Telegram. До подтверждения записи долгов не меняются; если останется сумма, она будет записана одним долгом в рублях.</p>
               <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      {users.length > 1 && !userID && <th>Член семьи</th>}
-                      <th>С кем</th>
-                      <th>Мне должны</th>
-                      <th>Я должен</th>
-                      <th>Итоговый перевод</th>
-                    </tr>
-                  </thead>
+                <table className="compact wrap">
                   <tbody>
                     {list.settlements.map((settlement, index) => (
                       <tr key={`${settlement.user_id}-${settlement.counterparty}-${index}`}>
-                        {users.length > 1 && !userID && <td>{names.get(settlement.user_id) ?? settlement.user_id}</td>}
-                        <td>{settlement.counterparty}</td>
-                        <td>{formatMoney(settlement.owed_to_me_rub)}</td>
-                        <td>{formatMoney(settlement.i_owe_rub)}</td>
-                        <td><strong>{settlement.net_rub > 0
-                          ? `Попросить перевести ${formatMoney(settlement.net_rub)}`
-                          : settlement.net_rub < 0
-                            ? `Перевести ${formatMoney(-settlement.net_rub)}`
-                            : 'Взаимозачёт, перевод не нужен'}</strong></td>
+                        <td>
+                          <strong>{settlement.counterparty}</strong>
+                          {family && <small className="sub">{names.get(settlement.user_id) ?? settlement.user_id}</small>}
+                          <small className="sub">мне должны {formatMoney(settlement.owed_to_me_rub)} · я должен {formatMoney(settlement.i_owe_rub)}</small>
+                        </td>
+                        <td className="num">
+                          <strong>{settlement.net_rub === 0 ? '—' : formatMoney(Math.abs(settlement.net_rub))}</strong>
+                          <small className="sub">{settlement.net_rub > 0 ? 'попросить перевести' : settlement.net_rub < 0 ? 'перевести' : 'перевод не нужен'}</small>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -148,46 +140,27 @@ export function Debts({ users, today }: Props) {
             <p className="empty">Долгов нет. Напишите боту, например: «дал Васе в долг 5000 до 15 ноября».</p>
           ) : (
             <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Член семьи</th>
-                    <th>С кем</th>
-                    <th>Кто кому</th>
-                    <th>Сумма</th>
-                    <th>Вернули</th>
-                    <th>Остаток</th>
-                    <th>В рублях</th>
-                    <th>Дата</th>
-                    <th>Срок</th>
-                    <th>Статус</th>
-                    <th>Счёт</th>
-                    <th>Комментарий</th>
-                  </tr>
-                </thead>
+              <table className="compact wrap">
                 <tbody>
                   {list.items.map(debt => (
                     <tr key={`${debt.user_id}-${debt.id}`}>
-                      <td>{names.get(debt.user_id) ?? debt.user_id}</td>
                       <td>
-                        {debt.counterparty}
+                        <strong>{debt.counterparty}</strong>
                         {debt.account && debt.account !== debt.counterparty && <> <span className="tag">{debt.account}</span></>}
+                        <small className="sub">{debt.direction === 'owed_to_me' ? 'мне должны' : 'мой долг'} · {statusLabels[debt.status]}</small>
+                        <small className="sub"><span className="nowrap">{debt.lent_at}</span>{debt.due_at && <> · <span className={`nowrap${overdue(debt, today) ? ' loss' : ''}`}>до {debt.due_at}</span></>}</small>
+                        {family && <small className="sub">{names.get(debt.user_id) ?? debt.user_id}</small>}
+                        {debt.comment && <small className="sub">{debt.comment}</small>}
+                        <small className="sub">
+                          счёт: <AccountSelect accounts={accounts} userID={debt.user_id} value={debt.money_account_id ?? 0} onChange={id => move(debt, id)} />
+                        </small>
                       </td>
-                      <td>{debt.direction === 'owed_to_me' ? 'мне должны' : 'мой долг'}</td>
-                      <td>{formatMoney(debt.amount, debt.currency)}</td>
-                      <td>
-                        {formatMoney(debt.repaid, debt.currency)}
-                        {debt.awaiting_confirmation > 0 && <small> +{formatMoney(debt.awaiting_confirmation, debt.currency)} ждёт подтверждения</small>}
+                      <td className="num">
+                        <strong>{formatMoney(debt.remaining, debt.currency)}</strong>
+                        {debt.remaining_rub != null && debt.currency !== 'RUB' && <small className="sub">≈ {formatMoney(debt.remaining_rub)}</small>}
+                        {debt.repaid > 0 && <small className="sub">вернули {formatMoney(debt.repaid, debt.currency)} из {formatMoney(debt.amount, debt.currency)}</small>}
+                        {debt.awaiting_confirmation > 0 && <small className="sub">+{formatMoney(debt.awaiting_confirmation, debt.currency)} ждёт подтверждения</small>}
                       </td>
-                      <td><strong>{formatMoney(debt.remaining, debt.currency)}</strong></td>
-                      <td>{debt.remaining_rub == null ? '—' : formatMoney(debt.remaining_rub)}</td>
-                      <td>{debt.lent_at}</td>
-                      <td className={overdue(debt, today) ? 'loss' : ''}>{debt.due_at ?? '—'}</td>
-                      <td>{statusLabels[debt.status]}</td>
-                      <td>
-                        <AccountSelect accounts={accounts} userID={debt.user_id} value={debt.money_account_id ?? 0} onChange={id => move(debt, id)} />
-                      </td>
-                      <td>{debt.comment || '—'}</td>
                     </tr>
                   ))}
                 </tbody>

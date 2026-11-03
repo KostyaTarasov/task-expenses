@@ -106,3 +106,4 @@ table.compact td { vertical-align: top; } table.compact td.num { text-align: rig
 .year-card ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.4; }
 .receipt-photo { margin: 12px 0; } .receipt-photo summary { cursor: pointer; font-weight: 600; color: #157347; } .receipt-photo img { display: block; max-width: 100%; max-height: 70vh; margin-top: 10px; border-radius: 10px; border: 1px solid var(--tg-theme-section-separator-color, #dce5df); }
 .receipts-closed { margin-top: 18px; }
+.nowrap { white-space: nowrap; }
