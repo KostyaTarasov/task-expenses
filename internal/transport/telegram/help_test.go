@@ -71,8 +71,12 @@ func TestHelpInlineLinksOpenTopicsWithoutDatabaseOrModel(t *testing.T) {
 	f.handler.WithBotUsername("family_bot")
 	f.message(1, 7, buttonHelp, false)
 	home := f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
-	if !strings.Contains(home.form["text"], "Подробнее по темам") || !strings.Contains(home.form["reply_markup"], `"callback_data":"help:debts"`) || !strings.Contains(home.form["reply_markup"], "https://t.me/family_bot?start=feedback") || !strings.Contains(home.form["reply_markup"], buttonFeedbackInvite) || !strings.Contains(home.form["reply_markup"], `"style":"primary"`) || !strings.Contains(home.form["text"], "Есть идея") {
-		t.Fatalf("help did not show topic and feedback buttons: %+v", home.form)
+	if !strings.Contains(home.form["text"], "Подробнее по темам") || !strings.Contains(home.form["reply_markup"], `"callback_data":"help:debts"`) || strings.Contains(home.form["reply_markup"], "start=feedback") {
+		t.Fatalf("help did not show topic buttons: %+v", home.form)
+	}
+	invite := f.fake.find(t, "sendMessage", "7", "Есть идея")
+	if !strings.Contains(invite.form["reply_markup"], "https://t.me/family_bot?start=feedback") || !strings.Contains(invite.form["reply_markup"], buttonFeedbackInvite) || !strings.Contains(invite.form["reply_markup"], `"style":"primary"`) {
+		t.Fatalf("feedback invite not separate: %+v", invite.form)
 	}
 	if actionFor("/start feedback") != actionFeedback {
 		t.Fatal("feedback deep link not routed")
