@@ -99,7 +99,10 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 		return
 	}
 	if page == "home" {
-		text += "\n\n📖 <b>Подробнее по темам</b> 👇"
+		text += "\n\n📖 <b>Подробнее по темам</b> — кнопки ниже."
+		if h.botUsername != "" && h.feedback != nil && !h.auth.IsAdmin(chatID) {
+			text += "\n\n💡 <b>Есть идея, как сделать бота удобнее, или нашли ошибку?</b> Нажмите «" + buttonFeedbackInvite + "» — читаем каждое предложение."
+		}
 	}
 	disabled := true
 	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: h.helpButtons(ctx, chatID, page)}}
@@ -135,12 +138,12 @@ func (h *Handler) helpButtons(ctx context.Context, userID int64, page string) []
 		return [][]models.InlineKeyboardButton{{topic("home", "← К помощи")}}
 	}
 	rows := [][]models.InlineKeyboardButton{
-		{topic("budget", "📊 Расходы и доходы"), topic("debts", "🤝 Долги и чеки")},
-		{topic("accounts", "💳 Счета и кредиты"), topic("invest", "📈 Инвестиции и вклады")},
+		{topic("budget", "📊 Бюджет"), topic("debts", "🤝 Долги и чеки")},
+		{topic("accounts", "💳 Счета и кредиты"), topic("invest", "📈 Инвестиции")},
 	}
 	if h.botUsername != "" && h.feedback != nil {
 		target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=feedback"
-		rows = append(rows, []models.InlineKeyboardButton{{Text: h.feedbackLabel(ctx, userID), URL: target}})
+		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: h.feedbackLabel(ctx, userID), URL: target}})
 	}
 	return rows
 }

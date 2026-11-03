@@ -14,20 +14,21 @@ import (
 )
 
 const (
-	buttonBudget   = "📊 Бюджет"
-	buttonCapital  = "💰 Всего"
-	buttonWealth   = "💼 Финансы"
-	buttonDeposits = "🏦 Вклады"
-	buttonStocks   = "📈 Акции"
-	buttonCrypto   = "💎 Крипта"
-	buttonRecent   = "🕒 История"
-	buttonPanel    = "🌐 Веб-панель"
-	buttonDebts    = "🤝 Долги и чеки"
-	buttonDebtsOld = "🤝 Долги"
-	buttonCredits  = "💳 Кредиты"
-	buttonHelp     = "❔ Помощь"
-	buttonFeedback = "💡 Предложения"
-	buttonReceipts = "🧾 Чеки"
+	buttonBudget         = "📊 Бюджет"
+	buttonCapital        = "💰 Всего"
+	buttonWealth         = "💼 Финансы"
+	buttonDeposits       = "🏦 Вклады"
+	buttonStocks         = "📈 Акции"
+	buttonCrypto         = "💎 Крипта"
+	buttonRecent         = "🕒 История"
+	buttonPanel          = "🌐 Веб-панель"
+	buttonDebts          = "🤝 Долги и чеки"
+	buttonDebtsOld       = "🤝 Долги"
+	buttonCredits        = "💳 Кредиты"
+	buttonHelp           = "❔ Помощь"
+	buttonFeedback       = "💡 Предложения"
+	buttonFeedbackInvite = "💡 Предложить идею"
+	buttonReceipts       = "🧾 Чеки"
 )
 
 var BotCommands = []models.BotCommand{

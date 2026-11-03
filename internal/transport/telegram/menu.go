@@ -64,7 +64,7 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 
 func (h *Handler) feedbackLabel(ctx context.Context, userID int64) string {
 	if !h.auth.IsAdmin(userID) || h.feedback == nil {
-		return buttonFeedback
+		return buttonFeedbackInvite
 	}
 	countCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()

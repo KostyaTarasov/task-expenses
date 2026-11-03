@@ -37,7 +37,7 @@ func TestFeedbackBadgeIsAdminOnlyAndKeepsButtonWorking(t *testing.T) {
 		t.Fatal(err)
 	}
 	label := func(userID int64) string { return f.handler.feedbackLabel(ctx, userID) }
-	if got := label(7); got != buttonFeedback || repo.queries != 0 {
+	if got := label(7); got != buttonFeedbackInvite || repo.queries != 0 {
 		t.Fatalf("member label=%s queries=%d", got, repo.queries)
 	}
 	if got := label(42); got != buttonFeedback+" (2)" || repo.queries != 1 {
@@ -49,7 +49,7 @@ func TestFeedbackBadgeIsAdminOnlyAndKeepsButtonWorking(t *testing.T) {
 	if got := label(42); got != buttonFeedback+" (1)" {
 		t.Fatalf("outdated count=%s", got)
 	}
-	if got := label(7); got != buttonFeedback {
+	if got := label(7); got != buttonFeedbackInvite {
 		t.Fatalf("admin label leaked=%s", got)
 	}
 	f.message(1, 42, buttonFeedback+" (2)", false)
@@ -63,7 +63,7 @@ func TestFeedbackBadgeIsAdminOnlyAndKeepsButtonWorking(t *testing.T) {
 	}
 	f.handler.auth = nil
 	before := repo.queries
-	if got := label(42); got != buttonFeedback || repo.queries != before {
+	if got := label(42); got != buttonFeedbackInvite || repo.queries != before {
 		t.Fatalf("unconfigured auth got privileged badge=%s", got)
 	}
 }
