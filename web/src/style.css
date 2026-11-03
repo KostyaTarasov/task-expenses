@@ -131,3 +131,4 @@ select.chip-select, input.ops-search { min-width: 0; border-radius: 99px; paddin
 .op-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: white; font-weight: 700; } .op-text, .op-sum { display: grid; gap: 3px; min-width: 0; } .op-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .op small { color: var(--tg-theme-hint-color, #69766f); font-size: 13px; } .op-sum { text-align: right; font-variant-numeric: tabular-nums; }
 .ops-more { display: block; margin: 16px auto 0; }
 @media (max-width: 640px) { .ops-filters { margin-left: -14px; margin-right: -14px; padding: 2px 14px; } input.ops-search { width: 120px; } .ops-total strong { font-size: 30px; } .ops-arrow { padding: 6px 4px; } }
+.breakdown td:last-child { white-space: nowrap; }

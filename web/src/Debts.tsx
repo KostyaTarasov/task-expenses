@@ -155,7 +155,7 @@ export function Debts({ users, today }: Props) {
                         </td>
                         <td className="num">
                           <strong className={debt.remaining === 0 ? '' : debt.direction === 'owed_to_me' ? 'profit' : 'loss'}>{debt.remaining === 0 ? 'возвращён' : formatMoney(debt.remaining, debt.currency)}</strong>
-                          {debt.remaining > 0 && debt.remaining_rub != null && debt.currency !== 'RUB' && <small className="sub">≈ {formatMoney(debt.remaining_rub)}</small>}
+                          {debt.remaining > 0 && debt.remaining_rub != null && debt.currency !== 'RUB' && <small className="sub nowrap">≈ {formatMoney(debt.remaining_rub)}</small>}
                           {debt.repaid > 0 && <small className="sub">вернули {formatMoney(debt.repaid, debt.currency)} из {formatMoney(debt.amount, debt.currency)}</small>}
                           {debt.awaiting_confirmation > 0 && <small className="sub">+{formatMoney(debt.awaiting_confirmation, debt.currency)} ждёт подтверждения</small>}
                         </td>
