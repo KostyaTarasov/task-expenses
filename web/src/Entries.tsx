@@ -1,9 +1,9 @@
 import { entryAmount, entryDate, entryFields } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
-import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
 import { Plot } from './Chart'
-import { categoryColor, otherColor } from './categoryColors'
+import { categoryColor, categoryShade, otherColor } from './categoryColors'
 import { capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection } from './telegram'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
@@ -56,7 +56,7 @@ const kinds: Record<EntryKind, KindConfig> = {
   },
 }
 
-const palette = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948']
+const maxSlices = 8
 const other = ' other'
 const noComment = 'Без комментария'
 const units: { id: Unit; title: string }[] = [{ id: 'week', title: 'Нед' }, { id: 'month', title: 'Мес' }, { id: 'year', title: 'Год' }]
@@ -68,7 +68,7 @@ const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RU
 const formatRubles = (value: number) => rubles.format(value)
 
 function topSlices(items: { key: string; label: string; amount: number }[], color: (key: string, index: number) => string) {
-  const top = items.length > palette.length ? items.slice(0, palette.length - 1) : items
+  const top = items.length > maxSlices ? items.slice(0, maxSlices - 1) : items
   const rest = items.slice(top.length)
   const slices: Slice[] = top.map((item, index) => ({ ...item, color: color(item.key, index) }))
   if (rest.length) slices.push({ key: other, label: 'Остальное', amount: rest.reduce((sum, item) => sum + item.amount, 0), color: otherColor })
@@ -164,7 +164,7 @@ export function Entries({ users, today, viewerID }: Props) {
   const ownLimits = viewerID > 0 && (userID ? Number(userID) : users.length === 1 ? users[0].telegram_id : 0) === viewerID
 
   const { slices, rest } = category
-    ? topSlices((current?.places ?? []).map(item => ({ key: item.place, label: item.place || noComment, amount: item.amount })), (_, index) => palette[index])
+    ? topSlices((current?.places ?? []).map(item => ({ key: item.place, label: item.place || noComment, amount: item.amount })), (_, index) => categoryShade(category, index))
     : topSlices((current?.categories ?? []).map(item => ({ key: item.category, label: capitalize(item.category), amount: item.amount })), key => categoryColor(key))
   const ringTotal = category ? shownTotal : current?.total ?? 0
   const selected = category ? search.trim().toLowerCase() : ''
@@ -320,7 +320,7 @@ export function Entries({ users, today, viewerID }: Props) {
             </div>
           </div>
         ) : (
-          <div className="ops-bars">
+          <div className="ops-bars" style={category ? { '--bar': categoryColor(category) } as CSSProperties : undefined}>
             <span className="hint">{bar ? `${bucketTitle(bar.date, current?.step ?? 'day', today)}: ${formatMoney(bar.amount)}` : 'Нажмите на столбик, чтобы увидеть сумму'}</span>
             {series.length > 0 && (
               <Plot

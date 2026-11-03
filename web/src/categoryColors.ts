@@ -40,3 +40,12 @@ export const otherColor = '#8a958f'
 export const categoryColor = (category: string) => colors[category] ?? otherColor
 
 export const categoryColors = colors
+
+export function categoryShade(category: string, index: number) {
+  const base = categoryColor(category)
+  const share = Math.min(index * 0.12, 0.72)
+  return '#' + [1, 3, 5].map(at => {
+    const value = parseInt(base.slice(at, at + 2), 16)
+    return Math.round(value + (255 - value) * share).toString(16).padStart(2, '0')
+  }).join('')
+}
