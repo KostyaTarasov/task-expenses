@@ -13,3 +13,20 @@
 - Write commit messages in Russian, following the project's style (`Добавил…`, `Исправил…`, `Ускорил…`), without periods at the end of lines. For multiline commit messages, every line after the first must start with `- ` (hyphen followed by a space). Do not use blank lines or `•` or `*` bullet markers
 - Always respond in Russian, briefly and in a structured format
 - Never add comments to the code. Remove existing comments when modifying the affected code, without changing its behavior
+
+## Admin access: SQL and logs
+
+Available only when `ADMIN_TOKEN` (at least 32 characters) is set, through the `Authorization: Bearer <token>` header; panel sessions do not work here.
+
+- `POST /api/admin/sql` with `{"query": "…", "write": false}` runs one transaction as the `agent_rw` role (no DDL, no `TRUNCATE`, no access to login tokens), limited to 15 seconds and 500 rows.
+- `GET /api/admin/logs?service=bot|api&lines=200&level=error&grep=…&since=1h` returns the latest log lines from `LOG_DIR`.
+
+The owner enables it on the server: add `ADMIN_TOKEN`, `AGENT_RW_PASSWORD` and `ADMIN_DATABASE_URL=postgres://agent_rw:<password>@db:5432/expenses?sslmode=disable` to `.env`, then run
+
+```bash
+set -a; . ./.env; set +a; docker compose exec -T db psql -U expenses -d expenses -v password="$AGENT_RW_PASSWORD" < deploy/agent_rw.sql
+```
+
+```bash
+docker compose up -d api bot
+```

@@ -42,23 +42,6 @@ Telegram-бот с LLM записывает траты, доходы, долги
 
 Подробнее: [план разделения чеков](docs/receipt-splitting-plan.md), [аудит надёжности и безопасности](docs/reliability-security-review.md).
 
-## Служебный доступ: SQL и логи
-
-Работает только при заданном `ADMIN_TOKEN` (≥ 32 символов) и заголовке `Authorization: Bearer <токен>`; сессии панели здесь не действуют.
-
-- `POST /api/admin/sql` `{"query": "…", "write": false}` — одна транзакция от роли `agent_rw` (без DDL, `TRUNCATE` и токенов входа), 15 секунд, до 500 строк.
-- `GET /api/admin/logs?service=bot|api&lines=200&level=error&grep=…&since=1h` — последние строки логов из `LOG_DIR`.
-
-Включение: добавить в `.env` `ADMIN_TOKEN`, `AGENT_RW_PASSWORD` и `ADMIN_DATABASE_URL=postgres://agent_rw:<пароль>@db:5432/expenses?sslmode=disable`, затем выполнить
-
-```bash
-set -a; . ./.env; set +a; docker compose exec -T db psql -U expenses -d expenses -v password="$AGENT_RW_PASSWORD" < deploy/agent_rw.sql
-```
-
-```bash
-docker compose up -d api bot
-```
-
 ## REST API
 
 | Путь | Назначение |
