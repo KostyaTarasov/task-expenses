@@ -72,7 +72,7 @@ func (p *Store) ReceiptImage(ctx context.Context, id string, viewer int64) (stri
 	var mime string
 	var data []byte
 	err := p.db(ctx).QueryRow(ctx, `SELECT i.mime, i.data FROM receipt_images i JOIN receipt_drafts d ON d.id = i.receipt_id
-		WHERE i.receipt_id=$1 AND (d.user_id=$2 OR d.collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`, id, viewer).Scan(&mime, &data)
+		WHERE i.receipt_id=$1 AND (d.user_id=$2 OR d.collaboration->>'state' <> 'setup' AND d.collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`, id, viewer).Scan(&mime, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, domain.ErrReceiptNotFound
 	}

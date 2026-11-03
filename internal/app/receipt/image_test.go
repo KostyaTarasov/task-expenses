@@ -5,8 +5,35 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
+
+func TestReceiptPhotoIsHiddenFromParticipantsBeforeInvitations(t *testing.T) {
+	ctx := context.Background()
+	s := New(memory.New())
+	d, err := s.Create(ctx, 1, itemInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.StartCollaboration(ctx, d.ID, 1, d.Revision, "items")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AddCollaborationParticipant(ctx, d.ID, 1, view.Revision, 2, "Вася"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveImage(ctx, d.ID, 1, "image/png", []byte{0x89, 'P', 'N', 'G'}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Image(ctx, d.ID, 2); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("participant saw the photo before invitations: %v", err)
+	}
+	if _, _, err := s.Image(ctx, d.ID, 1); err != nil {
+		t.Fatalf("owner lost the photo: %v", err)
+	}
+}
 
 func TestReceiptPhotoIsVisibleToOwnerAndParticipantsOnly(t *testing.T) {
 	ctx := context.Background()

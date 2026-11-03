@@ -131,7 +131,7 @@ func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64) (s
 		return "", nil, domain.ErrReceiptNotFound
 	}
 	allowed := d.UserID == viewer
-	if d.Collaboration != nil {
+	if d.Collaboration != nil && d.Collaboration.State != "setup" {
 		for _, member := range d.Collaboration.Members {
 			allowed = allowed || member.UserID == viewer
 		}
