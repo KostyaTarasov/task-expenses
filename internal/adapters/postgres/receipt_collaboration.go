@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/jackc/pgx/v5"
 )
 
 func (p *Store) GetCollaborationReceipt(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
@@ -52,4 +54,27 @@ func (p *Store) ReceiptUserName(ctx context.Context, userID int64) (string, erro
 	var name string
 	err := p.db(ctx).QueryRow(ctx, `SELECT COALESCE((SELECT name FROM users WHERE telegram_id=$1),'')`, userID).Scan(&name)
 	return name, err
+}
+
+func (p *Store) SaveReceiptImage(ctx context.Context, id string, owner int64, mime string, data []byte) error {
+	tag, err := p.db(ctx).Exec(ctx, `INSERT INTO receipt_images (receipt_id, mime, data) SELECT id, $3, $4 FROM receipt_drafts WHERE id=$1 AND user_id=$2
+		ON CONFLICT (receipt_id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, created_at=now()`, id, owner, mime, data)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrReceiptNotFound
+	}
+	return nil
+}
+
+func (p *Store) ReceiptImage(ctx context.Context, id string, viewer int64) (string, []byte, error) {
+	var mime string
+	var data []byte
+	err := p.db(ctx).QueryRow(ctx, `SELECT i.mime, i.data FROM receipt_images i JOIN receipt_drafts d ON d.id = i.receipt_id
+		WHERE i.receipt_id=$1 AND (d.user_id=$2 OR d.collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`, id, viewer).Scan(&mime, &data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, domain.ErrReceiptNotFound
+	}
+	return mime, data, err
 }

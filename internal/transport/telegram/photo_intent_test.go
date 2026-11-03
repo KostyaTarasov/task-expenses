@@ -279,6 +279,15 @@ func TestReceiptPhotoCreatesOnlyDraftAndPreservesEditorRedirect(t *testing.T) {
 	if rows, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true}); err != nil || len(rows) != 0 {
 		t.Fatalf("OCR wrote debts: %+v %v", rows, err)
 	}
+	markup := call.form["reply_markup"]
+	start := strings.Index(markup, "?receipt=") + len("?receipt=")
+	id := markup[start : start+32]
+	if mime, data, err := f.h.receipts.Image(context.Background(), id, 42); err != nil || mime != "image/jpeg" || len(data) == 0 {
+		t.Fatalf("receipt photo was not saved: %q %d %v", mime, len(data), err)
+	}
+	if f.files.Load() != 1 {
+		t.Fatal("photo was downloaded twice")
+	}
 }
 
 func TestReceiptManualFallbackDoesNotNeedLLM(t *testing.T) {

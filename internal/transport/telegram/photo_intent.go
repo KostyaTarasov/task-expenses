@@ -484,11 +484,13 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 	}
 	input := domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true}
 	fallback := file != nil
+	var photo []byte
 	if file != nil && h.media.Sees() {
 		release, err := h.photoSlot(requestCtx, b, m)
 		if err == nil {
 			data, downloadErr := download(requestCtx, b, file.fileID, maxPhotoBytes)
 			if downloadErr == nil {
+				photo = data
 				extraction, readErr := h.media.Receipt(requestCtx, data, file.mime)
 				if readErr == nil {
 					input = extraction.Input
@@ -513,6 +515,16 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 	if err != nil {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось открыть черновик чека. Ничего не записано, попробуйте /split позже.")
 		return
+	}
+	if file != nil && photo == nil {
+		if data, downloadErr := download(saveCtx, b, file.fileID, maxPhotoBytes); downloadErr == nil {
+			photo = data
+		}
+	}
+	if photo != nil {
+		if err := h.receipts.SaveImage(saveCtx, draft.ID, m.From.ID, receiptPhotoMime(file.mime), photo); err != nil {
+			h.logger.Warn("не удалось сохранить фото чека", "receipt_id", draft.ID, "error", err)
+		}
 	}
 	text := "🧾 Чек открыт в редакторе. Укажите участников и кому какие блюда, проверьте сервис и чаевые. Суммы рассчитает программа. До подтверждения расход и долги не создаются."
 	if fallback {
@@ -566,4 +578,11 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 	}
 	h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Подготовлены отдельные долги:\n"+strings.Join(lines, "\n")+"\nВыберите получателя для каждой суммы. Старые долги не объединяются.")
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, ids)
+}
+
+func receiptPhotoMime(mime string) string {
+	if mime == "image/png" {
+		return mime
+	}
+	return "image/jpeg"
 }

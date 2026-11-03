@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
 import { ReceiptEditor } from './ReceiptEditor'
+import { ReceiptPhoto } from './ReceiptPhoto'
 import { inTelegram, openReceiptInBot } from './telegram'
 import type { ReceiptPreview, ReceiptResult, SharedReceiptView } from './types'
 
@@ -94,6 +95,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   if (editing && view.owner && view.state === 'setup') return <ReceiptEditor id={view.receipt_id} sharedSetup collaborationMode={view.mode} onSharedChange={refresh} onBack={() => setEditing(false)} />
   if (result) return <section className="receipt-editor section-title">
     <h2>Расчёт сохранён</h2>
+    <ReceiptPhoto id={view.receipt_id} />
     <p>{result.expense ? `Ваш расход: ${money(result.expense.amount, 'RUB')}` : 'Вашей доли нет — расход для вас не создан.'}</p>
     <ul className="receipt-result-list">{(result.debts ?? []).map(debt => <li key={debt.id}><strong>{debt.counterparty}: {money(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
     <p>Новые долги остаются отдельными и требуют подтверждения получателей.</p>
@@ -121,6 +123,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     </section>}
 
     <h3>Чек</h3>
+    <ReceiptPhoto id={view.receipt_id} />
     <p>Напечатанный итог: <strong>{money(input.total, input.currency)}</strong></p>
     <p>Всего к оплате: <strong>{money(view.total, input.currency)}</strong></p>
     {view.mode === 'equal' && <p className="hint">Весь итог, включая сервис, чаевые и скидку, делится поровну между всеми участниками, включая плательщика.</p>}

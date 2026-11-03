@@ -59,6 +59,14 @@ const authHeaders = (): Record<string, string> => ({
   ...(familyView ? { 'X-Family-View': '1' } : {}),
 })
 
+export async function receiptImage(id: string, signal?: AbortSignal): Promise<Blob | null> {
+  const response = await fetch(`/api/receipts/${encodeURIComponent(id)}/image`, { headers: authHeaders(), signal })
+  if (response.status === 404) return null
+  if (!response.ok) throw new HttpError(`Ошибка ${response.status}`, response.status)
+  const blob = await response.blob()
+  return blob.type.startsWith('image/') && blob.size > 0 ? blob : null
+}
+
 export async function downloadMonth(month: string) {
   const response = await fetch(`/api/export?month=${encodeURIComponent(month)}`, { headers: authHeaders() })
   if (!response.ok) {

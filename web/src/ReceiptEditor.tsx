@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
 import { openReceiptInBot } from './telegram'
+import { ReceiptPhoto } from './ReceiptPhoto'
 import type { ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
 
 type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
@@ -163,6 +164,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
 
   if (result) return <section className="receipt-editor section-title">
     <h2>Расчёт сохранён</h2>
+    <ReceiptPhoto id={id} />
     {result.expense ? <p>Ваш расход: <strong>{displayMoney(result.expense.amount, 'RUB')}</strong></p> : <p>Вашей доли нет — расход для вас не создан.</p>}
     {result.debts.length > 0 && <>
       <h3>Отдельные долги</h3>
@@ -178,6 +180,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     <h2>{sharedSetup ? 'Проверить чек перед приглашением' : 'Разделить чек'}</h2>
     <p className="hint">{sharedSetup ? 'Сверьте позиции, валюту, дату, сервис и чаевые. После отправки приглашений изменить эти данные можно будет только после отмены сбора.' : 'Проверьте распознанные суммы, укажите, кто что ел, и отдельно распределите сервис и чаевые. До финального подтверждения расходы и долги не создаются.'}</p>
     <p className="hint">Черновик доступен до {new Date(draft.expires_at).toLocaleString()}.</p>
+    <ReceiptPhoto id={id} />
     {error && <div className="error" role="alert">{error}<p><button className="text" disabled={busy} onClick={() => setReload(current => current + 1)}>Загрузить сохранённую версию заново</button></p></div>}
     <fieldset className="receipt-form" disabled={busy}>
       <div className="receipt-fields">

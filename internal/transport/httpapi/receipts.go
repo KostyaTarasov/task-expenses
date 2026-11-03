@@ -156,3 +156,19 @@ func (a *API) receiptTelegram(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Redirect(w, r, link.String(), http.StatusSeeOther)
 }
+
+func (a *API) receiptImage(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	mime, data, err := a.receipts.Image(r.Context(), r.PathValue("id"), userID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", "inline")
+	_, _ = w.Write(data)
+}

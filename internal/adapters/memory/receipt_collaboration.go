@@ -102,3 +102,42 @@ func (r *Repository) ReceiptUserName(_ context.Context, userID int64) (string, e
 	defer r.mu.Unlock()
 	return r.names[userID], nil
 }
+
+type receiptImage struct {
+	mime string
+	data []byte
+}
+
+func (r *Repository) SaveReceiptImage(_ context.Context, id string, owner int64, mime string, data []byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, ok := r.receipts[id]
+	if !ok || d.UserID != owner {
+		return domain.ErrReceiptNotFound
+	}
+	if r.receiptImages == nil {
+		r.receiptImages = map[string]receiptImage{}
+	}
+	r.receiptImages[id] = receiptImage{mime: mime, data: append([]byte(nil), data...)}
+	return nil
+}
+
+func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64) (string, []byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, ok := r.receipts[id]
+	image, saved := r.receiptImages[id]
+	if !ok || !saved {
+		return "", nil, domain.ErrReceiptNotFound
+	}
+	allowed := d.UserID == viewer
+	if d.Collaboration != nil {
+		for _, member := range d.Collaboration.Members {
+			allowed = allowed || member.UserID == viewer
+		}
+	}
+	if !allowed {
+		return "", nil, domain.ErrReceiptNotFound
+	}
+	return image.mime, append([]byte(nil), image.data...), nil
+}
