@@ -841,7 +841,7 @@ func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
 		Items:    []domain.Debt{{ID: 2, CreatedBy: 1, Status: domain.DebtConfirmed, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"}},
 		Outgoing: []domain.Debt{{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"}},
 	}, 1)
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "⏳ 11,10 ₾ Самвел — отменить" {
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "⏳ Отменить: 11,10 ₾ Самвел" {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
@@ -854,7 +854,7 @@ func TestLinkOnlyDebtIsMarkedInOutgoing(t *testing.T) {
 		{ID: 38, CreatedBy: 1, Status: domain.DebtPending, InviteeID: &invitee, InviteUntil: &until, Counterparty: "Валодя", Remaining: 533, Currency: "GEL"},
 	}}
 	rows := debtsKeyboard(list, 1)
-	if len(rows) != 2 || rows[0][0].Text != "🔗 5,33 ₽ Валодя — отменить ссылку" || rows[1][0].Text != "⏳ 5,33 ₾ Валодя — отменить" {
+	if len(rows) != 2 || rows[0][0].Text != "🔗 Отменить ссылку: 5,33 ₽ Валодя" || rows[1][0].Text != "⏳ Отменить: 5,33 ₾ Валодя" {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, textDebtsOutgoing+textDebtsOutgoingLink) {

@@ -62,11 +62,11 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 	}
 	rows := debtsKeyboard(list, userID)
 	if h.receipts != nil {
-		label := "🧾 Чеки"
+		label := "🧾 Открыть чеки"
 		if open, err := h.receipts.ListCollaborations(ctx, userID); err == nil && len(open) > 0 {
-			label = fmt.Sprintf("🧾 Чеки · незавершённых: %d", len(open))
+			label = fmt.Sprintf("🧾 Открыть чеки · незавершённых: %d", len(open))
 		}
-		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: receiptListCallback}})
+		rows = append([][]models.InlineKeyboardButton{{{Style: "primary", Text: label, CallbackData: receiptListCallback}}}, rows...)
 	}
 	return formatDebts(list, userID, h.service.Today()), rows, nil
 }

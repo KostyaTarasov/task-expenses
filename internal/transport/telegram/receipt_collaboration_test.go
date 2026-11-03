@@ -375,7 +375,12 @@ func TestDebtsScreenLeadsToReceiptsAndOldButtonsStillWork(t *testing.T) {
 		f.fake.reset()
 		f.message(42, button, false)
 		screen := f.fake.find(t, "sendMessage", "42", "Долгов пока нет")
-		if !strings.Contains(screen.form["reply_markup"], "🧾 Чеки · незавершённых: 1") || !strings.Contains(screen.form["reply_markup"], receiptListCallback) {
+		var keyboard models.InlineKeyboardMarkup
+		if err := json.Unmarshal([]byte(screen.form["reply_markup"]), &keyboard); err != nil {
+			t.Fatal(err)
+		}
+		first := keyboard.InlineKeyboard[0][0]
+		if first.Text != "🧾 Открыть чеки · незавершённых: 1" || first.Style != "primary" || first.CallbackData != receiptListCallback {
 			t.Fatalf("%q screen has no receipts button: %s", button, screen.form["reply_markup"])
 		}
 	}
