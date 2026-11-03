@@ -924,7 +924,6 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			}
 		}
 	}
-	lines = append(lines, "", textDebtsHint)
 	if len(list.Unsent) > 0 {
 		lines = append(lines, "", textDebtsUnsent)
 	}
@@ -943,6 +942,11 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			lines = append(lines, textDebtsOutgoingLink)
 		}
 	}
+	hint := textDebtsHint
+	if len(list.Items) > 0 {
+		hint = textDebtsHintFolded
+	}
+	lines = append(lines, "", hint)
 	return strings.Join(lines, "\n")
 }
 

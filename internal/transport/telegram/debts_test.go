@@ -59,11 +59,13 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 		"👤 <b>Вася &lt;Петров&gt;</b> · вам должны\n• 5 000 ₽ из 8 000 ₽, до 15.11",
 		"👤 <b>Петя</b> · вам должны\n• 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты",
 		"👤 <b>Мама</b> · вы должны\n• 3 000 ₽, до 10.01.27",
-		textDebtsHint,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
+	}
+	if !strings.HasSuffix(text, "\n\n"+textDebtsHintFolded) || strings.Contains(text, textDebtsHint) {
+		t.Fatalf("hint must be folded at the end when there are debts: %q", text)
 	}
 	if strings.Contains(text, "Итого") {
 		t.Fatalf("total for a single position: %q", text)
@@ -73,6 +75,9 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 	}
 	if formatDebts(domain.DebtList{}, 1, today) != textDebtsEmpty {
 		t.Fatal("empty list has no hint")
+	}
+	if got := formatDebts(domain.DebtList{Outgoing: []domain.Debt{{Status: domain.DebtPending, Counterparty: "Мама", Remaining: 100}}}, 1, today); !strings.HasSuffix(got, "\n\n"+textDebtsHint) || strings.Contains(got, "blockquote") {
+		t.Fatalf("hint must stay open while there are no debts: %q", got)
 	}
 }
 
@@ -92,15 +97,13 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 		"<b>Ждут вашего подтверждения</b>\n• Константин: вы должны 5 000 ₽",
 		"<b>Мне должны: ≈ 10 350 ₽</b>",
 		"👤 <b>Гиорги</b> · вам должны\n• 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения",
-		textDebtsHint + "\n\n" + textDebtsOutgoing,
 		"⚠️ нет курса",
-		textDebtsHint,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
 	}
-	if strings.Contains(text, textDebtsIOwe) || strings.Count(text, "Мама") != 1 || !strings.HasSuffix(text, textDebtsOutgoing+"\n• Мама — 3 000 ₽") {
+	if strings.Contains(text, textDebtsIOwe) || strings.Count(text, "Мама") != 1 || !strings.HasSuffix(text, textDebtsOutgoing+"\n• Мама — 3 000 ₽\n\n"+textDebtsHintFolded) {
 		t.Fatalf("debt awaiting confirmation must be listed only among sent ones: %q", text)
 	}
 }
@@ -867,7 +870,7 @@ func TestLinkOnlyDebtIsMarkedInOutgoing(t *testing.T) {
 	if len(rows) != 1 || rows[0][0].Text != "⏳ Ждут ответа (2)" || rows[0][0].CallbackData != sentListCallback {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, textDebtsOutgoing+"\n• Валодя — 5,33 ₽"+textDebtsOutgoingLinkMark+"\n• Валодя — 5,33 ₾\n"+textDebtsOutgoingLink) {
+	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, textDebtsOutgoing+"\n• Валодя — 5,33 ₽"+textDebtsOutgoingLinkMark+"\n• Валодя — 5,33 ₾\n"+textDebtsOutgoingLink+"\n\n"+textDebtsHint) {
 		t.Fatalf("text = %s", text)
 	}
 	list.Outgoing = list.Outgoing[1:]
