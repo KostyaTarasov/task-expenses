@@ -114,6 +114,7 @@ export const api = {
   }),
   receiptTelegram: (id: string) => request<{ link: string }>(`/receipts/${encodeURIComponent(id)}/telegram`, { headers: { Accept: 'application/json' } }),
   sharedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts'),
+  closedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts?closed=1'),
   createReceipt: (input: { currency: string; date: string; total: string; participants: string[]; needs_review: boolean }) =>
     request<ReceiptDraft>('/receipts', { method: 'POST', body: JSON.stringify(input) }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),

@@ -42,9 +42,9 @@ const tabs: { id: Tab; title: string }[] = [
 
 const groups: { title: string; tabs: Tab[] }[] = [
   { title: 'Обзор', tabs: ['overview', 'calendar', 'year'] },
-  { title: 'Операции', tabs: ['expenses', 'incomes', 'receipts'] },
+  { title: 'Операции', tabs: ['expenses', 'incomes'] },
   { title: 'Капитал', tabs: ['accounts', 'investments'] },
-  { title: 'Долги', tabs: ['debts', 'credits'] },
+  { title: 'Долги', tabs: ['debts', 'receipts', 'credits'] },
   { title: 'Предложения', tabs: ['feedback'] },
 ]
 

@@ -777,3 +777,36 @@ func AnswerMessage(answer domain.ReceiptAnswer) (string, string) {
 	}
 	return fmt.Sprintf("🧾 Чек №%s: все участники ответили, последним — %s. Проверьте итог и сохраните его.", number, answer.Name), "Проверить итог"
 }
+
+type closedRepository interface {
+	ListClosedReceipts(ctx context.Context, userID int64, limit int) ([]domain.ReceiptDraft, error)
+}
+
+func (s *Service) ListClosed(ctx context.Context, userID int64) ([]domain.ReceiptCollaborationView, error) {
+	if userID <= 0 {
+		return nil, domain.ErrUnauthorized
+	}
+	r, ok := s.repo.(closedRepository)
+	if !ok {
+		return []domain.ReceiptCollaborationView{}, nil
+	}
+	drafts, err := r.ListClosedReceipts(ctx, userID, 50)
+	if err != nil {
+		return nil, err
+	}
+	out := []domain.ReceiptCollaborationView{}
+	for _, d := range drafts {
+		if d.Collaboration == nil {
+			if d.UserID == userID {
+				out = append(out, domain.ReceiptCollaborationView{ReceiptID: d.ID, Revision: d.Revision, Total: payableTotal(d.Input), State: "committed", Owner: true, ExpiresAt: d.ExpiresAt, Input: d.Input, Participants: []domain.ReceiptParticipantView{}})
+			}
+			continue
+		}
+		view, err := collaborationView(d, userID)
+		if err != nil {
+			continue
+		}
+		out = append(out, view)
+	}
+	return out, nil
+}

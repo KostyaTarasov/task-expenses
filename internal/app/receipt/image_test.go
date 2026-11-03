@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
-
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 

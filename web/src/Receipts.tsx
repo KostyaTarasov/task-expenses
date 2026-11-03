@@ -8,10 +8,17 @@ export function Receipts({ today }: { today: string }) {
   const [items, setItems] = useState<SharedReceiptView[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showClosed, setShowClosed] = useState(false)
+  const [closed, setClosed] = useState<SharedReceiptView[] | null>(null)
 
   useEffect(() => {
     api.sharedReceipts().then(response => setItems(response.items)).catch((cause: Error) => setError(cause.message))
   }, [])
+
+  useEffect(() => {
+    if (!showClosed || closed) return
+    api.closedReceipts().then(response => setClosed(response.items)).catch((cause: Error) => setError(cause.message))
+  }, [showClosed, closed])
 
   const create = () => {
     setBusy(true)
@@ -27,9 +34,17 @@ export function Receipts({ today }: { today: string }) {
     <p className="hint">Чтобы бот сам прочитал позиции, отправьте ему фото чека и выберите «Разделить чек». «Новый чек» открывает ручной ввод.</p>
     {error && <p className="error">{error}</p>}
     {items && !items.length && <p className="empty">Незавершённых совместных чеков нет.</p>}
-    {items && items.length > 0 && <ul className="receipt-result-list">{items.map(view => <li key={view.receipt_id}>
-      <a href={`#receipt=${encodeURIComponent(view.receipt_id)}`}><strong>№{view.receipt_id.slice(-6)} · {view.input.date} · {view.total.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {view.input.currency}</strong></a>
-      <p className="hint">Оплатил: {view.payer_name || 'плательщик'} · {states[view.state]}</p>
-    </li>)}</ul>}
+    {items && items.length > 0 && <ReceiptList items={items} />}
+    <label className="check receipts-closed"><input type="checkbox" checked={showClosed} onChange={event => setShowClosed(event.target.checked)} />Показать завершённые чеки</label>
+    {showClosed && !closed && <p className="notice" role="status">Загружаю завершённые чеки…</p>}
+    {showClosed && closed && !closed.length && <p className="empty">Завершённых чеков пока нет.</p>}
+    {showClosed && closed && closed.length > 0 && <><h3>Завершённые</h3><ReceiptList items={closed} /></>}
   </section>
+}
+
+function ReceiptList({ items }: { items: SharedReceiptView[] }) {
+  return <ul className="receipt-result-list">{items.map(view => <li key={view.receipt_id}>
+    <a href={`#receipt=${encodeURIComponent(view.receipt_id)}`}><strong>№{view.receipt_id.slice(-6)} · {view.input.date} · {view.total.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {view.input.currency}</strong></a>
+    <p className="hint">{view.payer_name ? `Оплатил: ${view.payer_name} · ` : ''}{states[view.state]}</p>
+  </li>)}</ul>
 }

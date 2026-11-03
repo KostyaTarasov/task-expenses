@@ -141,3 +141,33 @@ func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64) (s
 	}
 	return image.mime, append([]byte(nil), image.data...), nil
 }
+
+func (r *Repository) ListClosedReceipts(_ context.Context, userID int64, limit int) ([]domain.ReceiptDraft, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []domain.ReceiptDraft{}
+	for _, d := range r.receipts {
+		if d.Status != "committed" {
+			continue
+		}
+		allowed := d.UserID == userID
+		if d.Collaboration != nil && d.Collaboration.State != "setup" {
+			for _, member := range d.Collaboration.Members {
+				allowed = allowed || member.UserID == userID
+			}
+		}
+		if !allowed {
+			continue
+		}
+		copy, err := copyReceipt(d)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, copy)
+	}
+	slices.SortFunc(out, func(a, b domain.ReceiptDraft) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}

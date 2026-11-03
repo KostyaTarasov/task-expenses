@@ -78,3 +78,20 @@ func (p *Store) ReceiptImage(ctx context.Context, id string, viewer int64) (stri
 	}
 	return mime, data, err
 }
+
+func (p *Store) ListClosedReceipts(ctx context.Context, userID int64, limit int) ([]domain.ReceiptDraft, error) {
+	rows, err := p.db(ctx).Query(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE status='committed' AND (user_id=$1 OR collaboration->>'state' <> 'setup' AND collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $1::bigint)))) ORDER BY updated_at DESC, id LIMIT $2`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.ReceiptDraft{}
+	for rows.Next() {
+		d, err := scanReceipt(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

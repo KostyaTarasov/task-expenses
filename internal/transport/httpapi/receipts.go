@@ -23,7 +23,11 @@ func (a *API) listReceipts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	views, err := a.receipts.ListCollaborations(r.Context(), userID)
+	list := a.receipts.ListCollaborations
+	if r.URL.Query().Get("closed") == "1" {
+		list = a.receipts.ListClosed
+	}
+	views, err := list(r.Context(), userID)
 	if err != nil {
 		a.error(w, err)
 		return

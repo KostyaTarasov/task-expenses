@@ -174,3 +174,29 @@ func TestItemQuantityShowsInShareComment(t *testing.T) {
 		t.Fatalf("debt comment = %+v", vasya)
 	}
 }
+
+func TestClosedReceiptsListOnlyShowsSavedReceiptsToTheirPeople(t *testing.T) {
+	ctx := context.Background()
+	s, _, view, _ := sharedWithDebts(t, "amounts", domain.ReceiptInput{Currency: "RUB", Total: 5000})
+	amount := func(v domain.Money) *domain.Money { return &v }
+	if closed, err := s.ListClosed(ctx, 1); err != nil || len(closed) != 0 {
+		t.Fatalf("open receipt listed as closed: %+v, err = %v", closed, err)
+	}
+	for user, value := range map[int64]domain.Money{2: 2000, 3: 3000} {
+		if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, user, 1, nil, amount(value)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, user := range []int64{1, 2, 3} {
+		closed, err := s.ListClosed(ctx, user)
+		if err != nil || len(closed) != 1 || closed[0].ReceiptID != view.ReceiptID || closed[0].State != "committed" || closed[0].Owner != (user == 1) {
+			t.Fatalf("user %d closed = %+v, err = %v", user, closed, err)
+		}
+	}
+	if closed, err := s.ListClosed(ctx, 99); err != nil || len(closed) != 0 {
+		t.Fatalf("stranger sees %+v, err = %v", closed, err)
+	}
+	if open, err := s.ListCollaborations(ctx, 1); err != nil || len(open) != 0 {
+		t.Fatalf("saved receipt still open: %+v, err = %v", open, err)
+	}
+}
