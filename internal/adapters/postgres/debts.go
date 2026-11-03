@@ -435,6 +435,22 @@ func (p *Store) AddDebtInviteEvent(ctx context.Context, creatorID, inviteeID int
 	return err
 }
 
+func (p *Store) AddDebtReminder(ctx context.Context, debtID, creatorID, inviteeID int64, at time.Time) error {
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO debt_invite_events (creator_id, invitee_id, event, debt_id, created_at) VALUES ($1,$2,'reminded',$3,$4)`, creatorID, inviteeID, debtID, at)
+	return err
+}
+
+func (p *Store) LastDebtReminder(ctx context.Context, debtID int64) (time.Time, bool, error) {
+	var at *time.Time
+	if err := p.db(ctx).QueryRow(ctx, `SELECT max(created_at) FROM debt_invite_events WHERE debt_id=$1 AND event='reminded'`, debtID).Scan(&at); err != nil {
+		return time.Time{}, false, err
+	}
+	if at == nil {
+		return time.Time{}, false, nil
+	}
+	return *at, true, nil
+}
+
 func (p *Store) CountDebtInviteEvents(ctx context.Context, f domain.InviteEventFilter) (int, error) {
 	var count int
 	err := p.db(ctx).QueryRow(ctx, `SELECT count(*) FROM debt_invite_events

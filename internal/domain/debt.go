@@ -246,6 +246,7 @@ type InviteEvent string
 const (
 	InviteSent     InviteEvent = "sent"
 	InviteRejected InviteEvent = "rejected"
+	InviteReminded InviteEvent = "reminded"
 )
 
 type InviteEventFilter struct {

@@ -603,6 +603,26 @@ func (r *Repository) AddDebtInviteEvent(_ context.Context, creatorID, inviteeID 
 	return nil
 }
 
+func (r *Repository) AddDebtReminder(_ context.Context, debtID, creatorID, inviteeID int64, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inviteEvents = append(r.inviteEvents, inviteEvent{creator: creatorID, invitee: inviteeID, event: domain.InviteReminded, at: at, debt: debtID})
+	return nil
+}
+
+func (r *Repository) LastDebtReminder(_ context.Context, debtID int64) (time.Time, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var last time.Time
+	found := false
+	for _, e := range r.inviteEvents {
+		if e.debt == debtID && e.event == domain.InviteReminded && (!found || e.at.After(last)) {
+			last, found = e.at, true
+		}
+	}
+	return last, found, nil
+}
+
 func (r *Repository) CountDebtInviteEvents(_ context.Context, f domain.InviteEventFilter) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

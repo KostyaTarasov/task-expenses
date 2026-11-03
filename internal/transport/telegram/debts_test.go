@@ -688,11 +688,16 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	}
 	d.fake.reset()
 	d.message(1, "/debts", nil)
-	d.fake.find(t, "sendMessage", "1", debtWithdrawCallback)
-	d.press(1, debtWithdrawCallback)
-	choose := d.fake.find(t, "sendMessage", "1", "Какой запрос отозвать")
-	if !strings.Contains(choose.form["reply_markup"], callback(cbDebtCancel, created.ID, false)) || !strings.Contains(choose.form["reply_markup"], "↩️ Вася · 5 000 ₽") {
-		t.Fatalf("withdraw list = %s", choose.form["reply_markup"])
+	d.fake.find(t, "sendMessage", "1", callback(cbDebtSent, created.ID, true))
+	d.press(1, callback(cbDebtSent, created.ID, true))
+	card := d.fake.find(t, "sendMessage", "1", "Вася вам должен 5 000 ₽")
+	for _, want := range []string{"🔔 Напомнить: Вася", callback(cbDebtRemind, created.ID, false), "✖️ Отозвать запрос", callback(cbDebtCancel, created.ID, false)} {
+		if !strings.Contains(card.form["reply_markup"], want) {
+			t.Fatalf("card buttons = %s; want %q", card.form["reply_markup"], want)
+		}
+	}
+	if !strings.Contains(card.form["text"], "не удаляет долг") {
+		t.Fatalf("card must explain withdrawal: %s", card.form["text"])
 	}
 	d.press(1, callback(cbDebtCancel, created.ID, false))
 	d.fake.find(t, "editMessageText", "1", "Запрос отозван: Вася · 5 000 ₽")
@@ -846,7 +851,7 @@ func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
 		Items:    []domain.Debt{{ID: 2, CreatedBy: 1, Status: domain.DebtConfirmed, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"}},
 		Outgoing: []domain.Debt{{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"}},
 	}, 1)
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != buttonDebtWithdraw || rows[0][0].CallbackData != debtWithdrawCallback {
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "⏳ Ждёт ответа: Самвел · 11,10 ₾" || rows[0][0].CallbackData != callback(cbDebtSent, 1, true) {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
@@ -859,7 +864,7 @@ func TestLinkOnlyDebtIsMarkedInOutgoing(t *testing.T) {
 		{ID: 38, CreatedBy: 1, Status: domain.DebtPending, InviteeID: &invitee, InviteUntil: &until, Counterparty: "Валодя", Remaining: 533, Currency: "GEL"},
 	}}
 	rows := debtsKeyboard(list, 1)
-	if len(rows) != 1 || rows[0][0].Text != buttonDebtWithdraw {
+	if len(rows) != 1 || rows[0][0].Text != "⏳ Ждут ответа (2)" || rows[0][0].CallbackData != sentListCallback {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, textDebtsOutgoing+"\n• Валодя — 5,33 ₽"+textDebtsOutgoingLinkMark+"\n• Валодя — 5,33 ₾\n"+textDebtsOutgoingLink) {
@@ -1439,5 +1444,47 @@ func TestShareNamedLikeRecentPartnerOpensListWithHimFirst(t *testing.T) {
 	}
 	if d.fake.sentTo("2") != 0 {
 		t.Fatal("share was sent without a tap")
+	}
+}
+
+func TestSentDebtsListOpensCardAndRemindRespectsInterval(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	var ids []int64
+	for _, to := range []struct {
+		id   int64
+		name string
+	}{{2, "Вася"}, {3, "Петя"}} {
+		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: to.name, Amount: 22400, Comment: "такси"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := d.debts.InviteUser(ctx, created.ID, 1, to.id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, created.ID)
+	}
+	d.fake.reset()
+	d.message(1, "/debts", nil)
+	d.fake.find(t, "sendMessage", "1", sentListCallback)
+	d.press(1, sentListCallback)
+	list := d.fake.find(t, "sendMessage", "1", "Выберите долг")
+	if !strings.Contains(list.form["reply_markup"], "Вася · 224 ₽ · такси") || !strings.Contains(list.form["reply_markup"], callback(cbDebtSent, ids[1], false)) {
+		t.Fatalf("sent list = %s", list.form["reply_markup"])
+	}
+	d.press(1, callback(cbDebtSent, ids[1], false))
+	card := d.fake.find(t, "editMessageText", "1", "Петя вам должен 224 ₽")
+	if !strings.Contains(card.form["text"], "За что: такси") || !strings.Contains(card.form["reply_markup"], sentListEditCallback) {
+		t.Fatalf("card = %+v", card.form)
+	}
+	before := d.fake.sentTo("3")
+	d.press(1, callback(cbDebtRemind, ids[1], false))
+	d.fake.find(t, "answerCallbackQuery", "", "Напомнить Петя можно после")
+	if d.fake.sentTo("3") != before {
+		t.Fatal("reminder ignored the 6 hour interval")
+	}
+	d.press(2, callback(cbDebtRemind, ids[1], false))
+	if d.fake.sentTo("3") != before {
+		t.Fatal("someone else reminded the debt")
 	}
 }

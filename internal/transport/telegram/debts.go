@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -33,6 +34,8 @@ const (
 	cbSettlementAccept  = "settle_accept"
 	cbSettlementReject  = "settle_reject"
 	cbDebtCancel        = "debt_cancel"
+	cbDebtSent          = "debt_sent"
+	cbDebtRemind        = "debt_remind"
 	cbDebtDrop          = "debt_drop"
 	cbDebtKeep          = "debt_keep"
 	cbDebtSend          = "debt_send"
@@ -423,6 +426,15 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		}
 		return
 	}
+	if action == cbDebtSent {
+		h.answer(ctx, b, q.ID, "", false)
+		h.showSent(requestCtx, b, message, userID, id, !fromList)
+		return
+	}
+	if action == cbDebtRemind {
+		h.remindSent(requestCtx, b, q, message, userID, id)
+		return
+	}
 	if action == cbDebtKeep {
 		h.answer(ctx, b, q.ID, textDuplicateKept, false)
 		if message != nil {
@@ -609,7 +621,7 @@ func parseCallback(data string) (string, int64, bool) {
 		return "", 0, false
 	}
 	switch parts[0] {
-	case cbDebtLink, cbDebtAccept, cbDebtAcceptPaid, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtDrop, cbDebtKeep,
+	case cbDebtLink, cbDebtAccept, cbDebtAcceptPaid, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtDrop, cbDebtKeep, cbDebtSent, cbDebtRemind,
 		cbSettlementPropose, cbSettlementAccept, cbSettlementReject, cbCreditPaid:
 	default:
 		return "", 0, false
@@ -831,8 +843,15 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	for _, d := range list.Unsent {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtSendUnsent, name, debtSum(d)) }), CallbackData: callback(cbDebtLink, d.ID, true)}})
 	}
-	if len(list.Outgoing) > 0 {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonDebtWithdraw, CallbackData: debtWithdrawCallback}})
+	switch len(list.Outgoing) {
+	case 0:
+	case 1:
+		d := list.Outgoing[0]
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string {
+			return fmt.Sprintf(buttonSentOne, name, debtAmount(d.Remaining, d.Currency))
+		}), CallbackData: callback(cbDebtSent, d.ID, true)}})
+	default:
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonSentMany, len(list.Outgoing)), CallbackData: sentListCallback}})
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }
@@ -1499,10 +1518,13 @@ func namedPartner(partners []domain.DebtPartner, name string) int {
 	return found
 }
 
-const debtWithdrawCallback = "debts:withdraw"
+const (
+	sentListCallback     = "debts:sent"
+	sentListEditCallback = "debts:sent:e"
+)
 
-func (h *Handler) handleDebtWithdrawCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
-	if q.Data != debtWithdrawCallback {
+func (h *Handler) handleSentListCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	if q.Data != sentListCallback && q.Data != sentListEditCallback {
 		return false
 	}
 	h.answer(ctx, b, q.ID, "", false)
@@ -1514,18 +1536,98 @@ func (h *Handler) handleDebtWithdrawCallback(ctx context.Context, b *bot.Bot, q 
 		h.sendWithMenu(ctx, b, q.From.ID, h.userError(err, q.From.ID))
 		return true
 	}
-	if len(list.Outgoing) == 0 {
-		h.sendWithMenu(ctx, b, q.From.ID, "Отправленных запросов, которые ждут подтверждения, нет.")
-		return true
-	}
-	rows := make([][]models.InlineKeyboardButton, 0, len(list.Outgoing))
+	text, rows := textSentChoose, make([][]models.InlineKeyboardButton, 0, len(list.Outgoing))
 	for _, d := range list.Outgoing {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string {
-			return fmt.Sprintf(buttonDebtWithdrawOne, name, debtAmount(d.Remaining, d.Currency))
-		}), CallbackData: callback(cbDebtCancel, d.ID, false)}})
+		label := fitName(d.Counterparty, func(name string) string {
+			return fmt.Sprintf(buttonSentItem, name, debtAmount(d.Remaining, d.Currency))
+		})
+		if comment := strings.TrimSpace(d.Comment); comment != "" {
+			label = truncateRunes(label+" · "+comment, 40)
+		}
+		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: callback(cbDebtSent, d.ID, false)}})
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: textDebtWithdrawChoose, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows[:min(len(rows), maxDebtButtons)]}}); err != nil {
-		h.logger.Warn("не удалось показать отправленные долги", "error", err)
+	if len(rows) == 0 {
+		text = textSentNone
 	}
+	h.showCard(ctx, b, q.Message.Message, q.Data == sentListEditCallback, text, rows[:min(len(rows), maxDebtButtons)])
 	return true
+}
+
+func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Message, userID, id int64, edit bool) {
+	d, err := h.debts.Get(ctx, id, userID)
+	if err != nil || d.CreatedBy != userID || d.Status != domain.DebtPending && !linkOnly(d) {
+		h.showCard(ctx, b, message, edit, textSentGone, nil)
+		return
+	}
+	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		h.showCard(ctx, b, message, edit, h.userError(err, userID), nil)
+		return
+	}
+	name, amount := html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency))
+	who := fmt.Sprintf(textSentOwedToMe, name, amount)
+	if d.Direction == domain.IOwe {
+		who = fmt.Sprintf(textSentIOwe, name, amount)
+	}
+	text := fmt.Sprintf(textSentCard, who)
+	if comment := strings.TrimSpace(d.Comment); comment != "" {
+		text += fmt.Sprintf(textSentFor, html.EscapeString(comment))
+	}
+	if sent, ok := debt.SentAt(d); ok {
+		text += fmt.Sprintf(textSentAt, sent.In(h.service.Location()).Format("02.01 в 15:04"))
+	}
+	var rows [][]models.InlineKeyboardButton
+	if linkOnly(d) {
+		text += textSentLinkOnly
+	} else {
+		text += fmt.Sprintf(textSentWaiting, name)
+		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonSentRemind, name) }), CallbackData: callback(cbDebtRemind, d.ID, false)}})
+	}
+	text += textSentWithdrawHint
+	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonSentWithdraw, CallbackData: callback(cbDebtCancel, d.ID, false)}})
+	if len(list.Outgoing) > 1 {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonSentAll, CallbackData: sentListEditCallback}})
+	}
+	h.showCard(ctx, b, message, edit, text, rows)
+}
+
+func (h *Handler) showCard(ctx context.Context, b *bot.Bot, message *models.Message, edit bool, text string, rows [][]models.InlineKeyboardButton) {
+	markup := models.InlineKeyboardMarkup{InlineKeyboard: rows}
+	if rows == nil {
+		markup.InlineKeyboard = [][]models.InlineKeyboardButton{}
+	}
+	if edit && message != nil {
+		if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: markup}); err != nil {
+			h.logger.Warn("не удалось обновить карточку отправленного долга", "error", err)
+		}
+		return
+	}
+	if message == nil {
+		return
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: message.Chat.ID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: markup}); err != nil {
+		h.logger.Warn("не удалось показать отправленный долг", "error", err)
+	}
+}
+
+func truncateRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit-1]) + "…"
+}
+
+func (h *Handler) remindSent(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, message *models.Message, userID, id int64) {
+	d, next, err := h.debts.RemindInvite(ctx, id, userID)
+	h.logger.Info("напоминание о долге", "user_id", userID, "id", id, "error", errText(err))
+	switch {
+	case errors.Is(err, debt.ErrReminderTooSoon):
+		h.answer(ctx, b, q.ID, fmt.Sprintf(textSentTooSoon, d.Counterparty, next.In(h.service.Location()).Format("02.01 в 15:04")), true)
+	case err != nil:
+		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
+		h.showSent(ctx, b, message, userID, id, true)
+	default:
+		h.answer(ctx, b, q.ID, fmt.Sprintf(textSentReminded, d.Counterparty), false)
+	}
 }

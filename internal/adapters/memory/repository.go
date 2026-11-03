@@ -41,6 +41,7 @@ type Repository struct {
 
 type inviteEvent struct {
 	creator, invitee int64
+	debt             int64
 	event            domain.InviteEvent
 	at               time.Time
 }
