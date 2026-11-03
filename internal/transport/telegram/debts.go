@@ -463,8 +463,9 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 			defer h.offerDuplicates(requestCtx, b, message.Chat.ID, userID, id)
 		}
 	case cbDebtCancel:
-		_, err = h.debts.CancelInvite(requestCtx, id, userID)
-		card, note = textInviteCancelled, textInviteCancelled
+		var d domain.Debt
+		d, err = h.debts.CancelInvite(requestCtx, id, userID)
+		card, note = fmt.Sprintf(textDebtWithdrawn, html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency))), "Запрос отозван"
 	case cbDebtDrop:
 		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
 		card, note = textDuplicateDropped, textDuplicateDropped
@@ -830,13 +831,8 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	for _, d := range list.Unsent {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtSendUnsent, name, debtSum(d)) }), CallbackData: callback(cbDebtLink, d.ID, true)}})
 	}
-	// Отправленные долги показываются только кнопками отмены, чтобы не повторять их текстом.
-	for _, d := range list.Outgoing {
-		format := buttonDebtCancel
-		if linkOnly(d) {
-			format = buttonDebtLinkCancel
-		}
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(format, debtAmount(d.Remaining, d.Currency), name) }), CallbackData: callback(cbDebtCancel, d.ID, true)}})
+	if len(list.Outgoing) > 0 {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonDebtWithdraw, CallbackData: debtWithdrawCallback}})
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }
@@ -913,16 +909,20 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 	if len(list.Unsent) > 0 {
 		lines = append(lines, "", textDebtsUnsent)
 	}
-	// Подпись стоит последней, прямо над кнопками отправленных долгов.
 	if len(list.Outgoing) > 0 {
-		caption := textDebtsOutgoing
+		lines = append(lines, "", textDebtsOutgoing)
+		link := false
 		for _, d := range list.Outgoing {
+			line := fmt.Sprintf(textDebtsOutgoingLine, html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency)))
 			if linkOnly(d) {
-				caption += textDebtsOutgoingLink
-				break
+				line += textDebtsOutgoingLinkMark
+				link = true
 			}
+			lines = append(lines, line)
 		}
-		lines = append(lines, "", caption)
+		if link {
+			lines = append(lines, textDebtsOutgoingLink)
+		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -1497,4 +1497,35 @@ func namedPartner(partners []domain.DebtPartner, name string) int {
 		found = i
 	}
 	return found
+}
+
+const debtWithdrawCallback = "debts:withdraw"
+
+func (h *Handler) handleDebtWithdrawCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	if q.Data != debtWithdrawCallback {
+		return false
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	if h.debts == nil || q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate {
+		return true
+	}
+	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: q.From.ID})
+	if err != nil {
+		h.sendWithMenu(ctx, b, q.From.ID, h.userError(err, q.From.ID))
+		return true
+	}
+	if len(list.Outgoing) == 0 {
+		h.sendWithMenu(ctx, b, q.From.ID, "Отправленных запросов, которые ждут подтверждения, нет.")
+		return true
+	}
+	rows := make([][]models.InlineKeyboardButton, 0, len(list.Outgoing))
+	for _, d := range list.Outgoing {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string {
+			return fmt.Sprintf(buttonDebtWithdrawOne, name, debtAmount(d.Remaining, d.Currency))
+		}), CallbackData: callback(cbDebtCancel, d.ID, false)}})
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: textDebtWithdrawChoose, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows[:min(len(rows), maxDebtButtons)]}}); err != nil {
+		h.logger.Warn("не удалось показать отправленные долги", "error", err)
+	}
+	return true
 }

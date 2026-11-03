@@ -100,8 +100,8 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
 	}
-	if strings.Contains(text, textDebtsIOwe) || strings.Contains(text, "Мама") {
-		t.Fatalf("debt awaiting confirmation is counted or repeated in text: %q", text)
+	if strings.Contains(text, textDebtsIOwe) || strings.Count(text, "Мама") != 1 || !strings.HasSuffix(text, textDebtsOutgoing+"\n• Мама — 3 000 ₽") {
+		t.Fatalf("debt awaiting confirmation must be listed only among sent ones: %q", text)
 	}
 }
 
@@ -688,9 +688,14 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	}
 	d.fake.reset()
 	d.message(1, "/debts", nil)
-	d.fake.find(t, "sendMessage", "1", callback(cbDebtCancel, created.ID, true))
-	d.press(1, callback(cbDebtCancel, created.ID, true))
-	d.fake.find(t, "editMessageText", "1", callback(cbDebtLink, created.ID, true))
+	d.fake.find(t, "sendMessage", "1", debtWithdrawCallback)
+	d.press(1, debtWithdrawCallback)
+	choose := d.fake.find(t, "sendMessage", "1", "Какой запрос отозвать")
+	if !strings.Contains(choose.form["reply_markup"], callback(cbDebtCancel, created.ID, false)) || !strings.Contains(choose.form["reply_markup"], "↩️ Вася · 5 000 ₽") {
+		t.Fatalf("withdraw list = %s", choose.form["reply_markup"])
+	}
+	d.press(1, callback(cbDebtCancel, created.ID, false))
+	d.fake.find(t, "editMessageText", "1", "Запрос отозван: Вася · 5 000 ₽")
 	got, err := d.debts.Get(ctx, created.ID, 1)
 	if err != nil || got.Status != domain.DebtPersonal {
 		t.Fatalf("debt = %+v, err = %v", got, err)
@@ -841,7 +846,7 @@ func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
 		Items:    []domain.Debt{{ID: 2, CreatedBy: 1, Status: domain.DebtConfirmed, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"}},
 		Outgoing: []domain.Debt{{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"}},
 	}, 1)
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "⏳ Отменить: 11,10 ₾ Самвел" {
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != buttonDebtWithdraw || rows[0][0].CallbackData != debtWithdrawCallback {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
@@ -854,10 +859,10 @@ func TestLinkOnlyDebtIsMarkedInOutgoing(t *testing.T) {
 		{ID: 38, CreatedBy: 1, Status: domain.DebtPending, InviteeID: &invitee, InviteUntil: &until, Counterparty: "Валодя", Remaining: 533, Currency: "GEL"},
 	}}
 	rows := debtsKeyboard(list, 1)
-	if len(rows) != 2 || rows[0][0].Text != "🔗 Отменить ссылку: 5,33 ₽ Валодя" || rows[1][0].Text != "⏳ Отменить: 5,33 ₾ Валодя" {
+	if len(rows) != 1 || rows[0][0].Text != buttonDebtWithdraw {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, textDebtsOutgoing+textDebtsOutgoingLink) {
+	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, textDebtsOutgoing+"\n• Валодя — 5,33 ₽"+textDebtsOutgoingLinkMark+"\n• Валодя — 5,33 ₾\n"+textDebtsOutgoingLink) {
 		t.Fatalf("text = %s", text)
 	}
 	list.Outgoing = list.Outgoing[1:]
