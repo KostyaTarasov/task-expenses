@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { groupByPerson } from '../src/debtGroups.ts'
+
+const debt = (id, fields) => ({
+  user_id: 1, id, direction: 'owed_to_me', counterparty: 'Roman', currency: 'RUB', amount: 100, repaid: 0,
+  remaining: 100, remaining_rub: 100, lent_at: '2026-10-01', due_at: null, status: 'confirmed', ...fields,
+})
+
+test('groupByPerson merges debts with one person and sorts overdue people first', () => {
+  const people = groupByPerson([
+    debt(1, { counterparty: 'Рома', account: 'Roman', remaining_rub: 0.1 }),
+    debt(2, { counterparty: 'roman ', direction: 'i_owe', remaining_rub: 0.2 }),
+    debt(3, { counterparty: 'Maksim', remaining_rub: 10, due_at: '2026-10-02' }),
+    debt(4, { counterparty: 'Roman', remaining: 0, remaining_rub: 0, lent_at: '2026-10-05' }),
+    debt(5, { counterparty: 'Roman', remaining_rub: null, currency: 'GEL' }),
+  ], '2026-11-03')
+  assert.deepEqual(people.map(person => person.name), ['Maksim', 'Roman'])
+  const roman = people[1]
+  assert.deepEqual(roman.debts.map(item => item.id), [1, 2, 5, 4])
+  assert.equal(roman.owed, 10)
+  assert.equal(roman.owe, 20)
+  assert.equal(roman.net, -10)
+  assert.equal(roman.unknown, true)
+  assert.equal(people[0].overdue, 1)
+})

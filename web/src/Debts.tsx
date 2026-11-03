@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import { AccountSelect } from './Accounts'
 import { formatMoney } from './Entries'
+import { showBackButton } from './telegram'
+import { groupByPerson, overdue, type Person } from './debtGroups'
 import type { AccountBalance, Debt, DebtList, DebtStatus, User } from './types'
 
 type Props = { users: User[]; today: string }
@@ -27,6 +29,12 @@ export function Debts({ users, today }: Props) {
     [users],
   )
   const family = users.length > 1 && !userID
+  const [selected, setSelected] = useState('')
+  const people = useMemo(() => groupByPerson(list?.items ?? [], today), [list, today])
+  const person = people.find(item => item.key === selected)
+
+  useEffect(() => setSelected(''), [userID])
+  useEffect(() => person ? showBackButton(() => setSelected('')) : undefined, [!!person])
 
   const beginRequest = useRequestGuard(userID + ':' + closed)
   const load = () => {
@@ -74,7 +82,7 @@ export function Debts({ users, today }: Props) {
       {list?.warning && <p className="error">{list.warning}</p>}
       {loading && !list ? <p>Загрузка…</p> : (
         <>
-          <section className="cards">
+          {!person && <section className="cards">
             <div className="card">
               <span>Мне должны</span>
               <strong>{formatMoney(list?.owed_to_me_rub ?? 0)}</strong>
@@ -83,7 +91,7 @@ export function Debts({ users, today }: Props) {
               <span>Мои долги</span>
               <strong className={list?.i_owe_rub ? 'loss' : ''}>{formatMoney(list?.i_owe_rub ?? 0)}</strong>
             </div>
-          </section>
+          </section>}
           {!!list?.settlement_requests?.length && (
             <section>
               <h3>Запросы на взаимозачёт</h3>
@@ -111,23 +119,45 @@ export function Debts({ users, today }: Props) {
               </ul>
             </section>
           )}
-          {!!list?.settlements?.length && !closed && (
+          {!list?.items.length ? (
+            <p className="empty">Долгов нет. Напишите боту, например: «дал Васе в долг 5000 до 15 ноября».</p>
+          ) : person ? (
             <section>
-              <h3>Взаимозачёт по курсу ЦБ</h3>
-              <p className="hint">Это ориентир. Предложить взаимозачёт и подтвердить его можно в Telegram. До подтверждения записи долгов не меняются; если останется сумма, она будет записана одним долгом в рублях.</p>
+              <button className="text back" onClick={() => setSelected('')}>← Все люди</button>
+              <h3 className="person-title">
+                {person.name}
+                {family && <small className="sub">{names.get(person.userID) ?? person.userID}</small>}
+              </h3>
+              <section className="cards">
+                <div className="card">
+                  <span>{person.net > 0 ? 'Итого должен мне' : person.net < 0 ? 'Итого я должен' : 'В расчёте'}</span>
+                  <strong className={netClass(person)}>{netText(person)}</strong>
+                  <small>мне должен {formatMoney(person.owed / 100)} · я должен {formatMoney(person.owe / 100)}{person.unknown && ' · без долгов, у которых нет курса'}</small>
+                </div>
+              </section>
+              {person.owed > 0 && person.owe > 0 && (
+                <p className="hint">Взаимозачёт по курсу ЦБ можно предложить в Telegram, в разделе «🤝 Долги». До подтверждения записи долгов не меняются; если останется сумма, она будет записана одним долгом в рублях.</p>
+              )}
               <div className="table-wrap">
                 <table className="compact wrap">
                   <tbody>
-                    {list.settlements.map((settlement, index) => (
-                      <tr key={`${settlement.user_id}-${settlement.counterparty}-${index}`}>
+                    {person.debts.map(debt => (
+                      <tr key={`${debt.user_id}-${debt.id}`}>
                         <td>
-                          <strong>{settlement.counterparty}</strong>
-                          {family && <small className="sub">{names.get(settlement.user_id) ?? settlement.user_id}</small>}
-                          <small className="sub">мне должны {formatMoney(settlement.owed_to_me_rub)} · я должен {formatMoney(settlement.i_owe_rub)}</small>
+                          <strong>{debt.direction === 'owed_to_me' ? 'мне должен' : 'я должен'}</strong>
+                          {debt.counterparty !== person.name && <> <span className="tag">{debt.counterparty}</span></>}
+                          <small className="sub"><span className="nowrap">{debt.lent_at}</span>{debt.due_at && <> · <span className={`nowrap${overdue(debt, today) ? ' loss' : ''}`}>до {debt.due_at}</span></>}</small>
+                          {debt.status !== 'confirmed' && <small className="sub">{statusLabels[debt.status]}</small>}
+                          {debt.comment && <small className="sub">{debt.comment}</small>}
+                          <small className="sub">
+                            счёт: <AccountSelect accounts={accounts} userID={debt.user_id} value={debt.money_account_id ?? 0} onChange={id => move(debt, id)} />
+                          </small>
                         </td>
                         <td className="num">
-                          <strong>{settlement.net_rub === 0 ? '—' : formatMoney(Math.abs(settlement.net_rub))}</strong>
-                          <small className="sub">{settlement.net_rub > 0 ? 'попросить перевести' : settlement.net_rub < 0 ? 'перевести' : 'перевод не нужен'}</small>
+                          <strong className={debt.remaining === 0 ? '' : debt.direction === 'owed_to_me' ? 'profit' : 'loss'}>{debt.remaining === 0 ? 'возвращён' : formatMoney(debt.remaining, debt.currency)}</strong>
+                          {debt.remaining > 0 && debt.remaining_rub != null && debt.currency !== 'RUB' && <small className="sub">≈ {formatMoney(debt.remaining_rub)}</small>}
+                          {debt.repaid > 0 && <small className="sub">вернули {formatMoney(debt.repaid, debt.currency)} из {formatMoney(debt.amount, debt.currency)}</small>}
+                          {debt.awaiting_confirmation > 0 && <small className="sub">+{formatMoney(debt.awaiting_confirmation, debt.currency)} ждёт подтверждения</small>}
                         </td>
                       </tr>
                     ))}
@@ -135,32 +165,29 @@ export function Debts({ users, today }: Props) {
                 </table>
               </div>
             </section>
-          )}
-          {!list?.items.length && !list?.settlement_requests.length ? (
-            <p className="empty">Долгов нет. Напишите боту, например: «дал Васе в долг 5000 до 15 ноября».</p>
           ) : (
             <div className="table-wrap">
               <table className="compact wrap">
                 <tbody>
-                  {list.items.map(debt => (
-                    <tr key={`${debt.user_id}-${debt.id}`}>
+                  {people.map(item => (
+                    <tr key={item.key} className="clickable" onClick={() => { setSelected(item.key); window.scrollTo(0, 0) }}>
                       <td>
-                        <strong>{debt.counterparty}</strong>
-                        {debt.account && debt.account !== debt.counterparty && <> <span className="tag">{debt.account}</span></>}
-                        <small className="sub">{debt.direction === 'owed_to_me' ? 'мне должны' : 'мой долг'} · {statusLabels[debt.status]}</small>
-                        <small className="sub"><span className="nowrap">{debt.lent_at}</span>{debt.due_at && <> · <span className={`nowrap${overdue(debt, today) ? ' loss' : ''}`}>до {debt.due_at}</span></>}</small>
-                        {family && <small className="sub">{names.get(debt.user_id) ?? debt.user_id}</small>}
-                        {debt.comment && <small className="sub">{debt.comment}</small>}
-                        <small className="sub">
-                          счёт: <AccountSelect accounts={accounts} userID={debt.user_id} value={debt.money_account_id ?? 0} onChange={id => move(debt, id)} />
-                        </small>
+                        <strong>{item.name}</strong>
+                        {family && <small className="sub">{names.get(item.userID) ?? item.userID}</small>}
+                        <small className="sub">{[
+                          item.owed > 0 && `мне должен ${formatMoney(item.owed / 100)}`,
+                          item.owe > 0 && `я должен ${formatMoney(item.owe / 100)}`,
+                        ].filter(Boolean).join(' · ') || debtCount(item.debts.length)}</small>
+                        {item.overdue > 0
+                          ? <small className="sub loss">просрочено: {item.overdue}</small>
+                          : item.nextDue && <small className="sub">ближайший срок {item.nextDue}</small>}
                       </td>
                       <td className="num">
-                        <strong>{formatMoney(debt.remaining, debt.currency)}</strong>
-                        {debt.remaining_rub != null && debt.currency !== 'RUB' && <small className="sub">≈ {formatMoney(debt.remaining_rub)}</small>}
-                        {debt.repaid > 0 && <small className="sub">вернули {formatMoney(debt.repaid, debt.currency)} из {formatMoney(debt.amount, debt.currency)}</small>}
-                        {debt.awaiting_confirmation > 0 && <small className="sub">+{formatMoney(debt.awaiting_confirmation, debt.currency)} ждёт подтверждения</small>}
+                        <strong className={netClass(item)}>{netText(item)}</strong>
+                        <small className="sub">{item.net > 0 ? 'должен мне' : item.net < 0 ? 'я должен' : 'в расчёте'}</small>
+                        {(item.owed > 0 || item.owe > 0) && <small className="sub">{debtCount(item.debts.length)}</small>}
                       </td>
+                      <td className="chevron">›</td>
                     </tr>
                   ))}
                 </tbody>
@@ -177,6 +204,16 @@ export function Debts({ users, today }: Props) {
   )
 }
 
-function overdue(debt: Debt, today: string) {
-  return debt.due_at !== null && debt.remaining > 0 && debt.due_at < today
+function netText(person: Person) {
+  return person.net === 0 ? '0 ₽' : formatMoney(Math.abs(person.net) / 100)
+}
+
+function netClass(person: Person) {
+  return person.net > 0 ? 'profit' : person.net < 0 ? 'loss' : ''
+}
+
+function debtCount(count: number) {
+  const last = count % 10
+  const word = count % 100 >= 11 && count % 100 <= 14 ? 'долгов' : last === 1 ? 'долг' : last >= 2 && last <= 4 ? 'долга' : 'долгов'
+  return `${count} ${word}`
 }
