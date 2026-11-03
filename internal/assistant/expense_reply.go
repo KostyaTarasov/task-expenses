@@ -30,6 +30,6 @@ func expenseReply(text string, calls []llm.ToolCall, results []llm.Message, now 
 	if source.Amount != amount || source.Currency != mentionedCurrency(match[2]) || !strings.EqualFold(string(record.Category), match[3]) || record.SpentAt.Format("2006-01-02") != now.Format("2006-01-02") {
 		return ""
 	}
-	unit := map[string]string{"RUB": "₽", "GEL": "₾", "USD": "$", "EUR": "€"}[source.Currency]
+	unit := currencySign[source.Currency]
 	return fmt.Sprintf("Записано: %s %s на %s.", strings.ReplaceAll(source.Amount.String(), ".", ","), unit, record.Category)
 }

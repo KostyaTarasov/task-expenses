@@ -20,6 +20,7 @@ func TestHouseholdPurchasesDoNotBecomeUtilityBills(t *testing.T) {
 		{"губки для посуды 60", "Губки для посуды", domain.Housing, domain.Food},
 		{"бытовая химия 250", "Бытовая химия", domain.Shopping, domain.Food},
 		{"средство для мытья посуды 180", "Средство для мытья посуды", domain.Other, domain.Food},
+		{"22.41 лари на чистящее средство", "Чистящее средство", domain.Housing, domain.Food},
 		{"туалетную бумагу запиши в личное", "Туалетная бумага", domain.Personal, domain.Personal},
 		{"туалетную бумагу запиши в покупки и хотелки", "Туалетная бумага", domain.Shopping, domain.Shopping},
 		{"туалетную бумагу запиши в продукты", "Туалетная бумага", domain.Food, domain.Food},

@@ -8,7 +8,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-var householdItem = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:туалетн[\p{L}]*\s+бумаг[\p{L}]*|бумажн[\p{L}]*\s+полотен[\p{L}]*|губк[\p{L}]*\s+для\s+посуд[\p{L}]*|стиральн[\p{L}]*\s+порош[\p{L}]*|бытов[\p{L}]*\s+хими[\p{L}]*|средств[\p{L}]*\s+для\s+мытья\s+посуд[\p{L}]*)(?:$|[^\p{L}])`)
+var householdItem = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:туалетн[\p{L}]*\s+бумаг[\p{L}]*|бумажн[\p{L}]*\s+полотен[\p{L}]*|губк[\p{L}]*\s+для\s+посуд[\p{L}]*|стиральн[\p{L}]*\s+порош[\p{L}]*|бытов[\p{L}]*\s+хими[\p{L}]*|средств[\p{L}]*\s+для\s+мытья\s+посуд[\p{L}]*|(?:чистящ|моющ)[\p{L}]*\s+средств[\p{L}]*)(?:$|[^\p{L}])`)
 
 func householdCategory(ctx context.Context, category domain.Category, comment string) domain.Category {
 	if (category != domain.Housing && category != domain.Shopping && category != domain.Other) || !householdItem.MatchString(comment) {

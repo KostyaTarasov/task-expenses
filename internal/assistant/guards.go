@@ -225,6 +225,8 @@ func successfulDebtIDs(calls []llm.ToolCall, results []llm.Message) []int64 {
 	return ids
 }
 
+var currencySign = map[string]string{"RUB": "₽", "GEL": "₾", "USD": "$", "EUR": "€"}
+
 func describeWrite(action string, record map[string]any) string {
 	text := func(key string) string {
 		if value, ok := record[key]; ok && value != nil {
@@ -259,7 +261,13 @@ func describeWrite(action string, record map[string]any) string {
 			parts = append(parts, "на "+date)
 		}
 	case text("amount") != "":
-		parts = append(parts, text("amount")+" "+unit)
+		amount := text("amount") + " " + unit
+		if source, ok := record["source"].(map[string]any); ok {
+			if sign := currencySign[fmt.Sprint(source["currency"])]; sign != "" && sign != "₽" && source["amount"] != nil {
+				amount = fmt.Sprint(source["amount"]) + " " + sign + " (" + amount + ")"
+			}
+		}
+		parts = append(parts, amount)
 		if category := text("category"); category != "" {
 			parts = append(parts, "«"+category+"»")
 		}

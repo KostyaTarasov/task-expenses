@@ -869,3 +869,11 @@ func TestSaysAllRepaidAndTranslit(t *testing.T) {
 		t.Fatal("translit name match is wrong")
 	}
 }
+
+func TestForeignExpenseIsDescribedInOriginalCurrency(t *testing.T) {
+	calls := []llm.ToolCall{{Function: llm.Function{Name: "add_expense"}}}
+	results := []llm.Message{{Content: `{"id":159,"amount":698.14,"category":"продукты","spent_at":"2026-11-03","source":{"date":"2026-11-03","rate":31.1532,"amount":22.41,"currency":"GEL"}}`}}
+	if done := completedWrites(calls, results); len(done) != 1 || done[0] != "записан расход 22.41 ₾ (698.14 ₽) «продукты» за 2026-11-03" {
+		t.Fatalf("done = %v", done)
+	}
+}
