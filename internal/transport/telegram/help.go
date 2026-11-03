@@ -138,7 +138,7 @@ func (h *Handler) helpButtons(ctx context.Context, userID int64, page string) []
 		return [][]models.InlineKeyboardButton{{topic("home", "← К помощи")}}
 	}
 	rows := [][]models.InlineKeyboardButton{
-		{topic("budget", "📊 Бюджет"), topic("debts", "🤝 Долги и чеки")},
+		{topic("budget", "💸 Траты и доходы"), topic("debts", "🤝 Долги и чеки")},
 		{topic("accounts", "💳 Счета и кредиты"), topic("invest", "📈 Инвестиции")},
 	}
 	if h.botUsername != "" && h.feedback != nil {
