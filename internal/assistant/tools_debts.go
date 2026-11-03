@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -331,7 +332,11 @@ func (a *Agent) listDebts(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	return encoded(debtListView(list, in))
+	aliases, err := a.personAliases(ctx, userID)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(debtListView(list, in, userID, aliases))
 }
 
 type repayDebtArgs struct {
@@ -364,18 +369,20 @@ func (a *Agent) repayDebt(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	// Модель путала людей в одной фразе: на «ему весь долг вернул, а Косте 50» гасила у Кости всё.
 	if stated, ok := statedRepayment(userText(ctx), recentText(ctx), anchor.Currency, names...); ok && stated != amount {
-		// Если модель второй раз не соглашается с суммой, возможно, фразу понял неверно разбор: лучше спросить
-		// человека, чем тратить оставшиеся шаги на тот же отказ.
 		if repeatedMismatch(ctx, anchor, userID) {
 			return toolError(fmt.Errorf("ничего не записано: сумма для «%s» снова не совпала с названной пользователем (%s %s). Не вызывай repay_debt для этого человека ещё раз: спроси пользователя, сколько он вернул «%s», а остальное из сообщения запиши как обычно", anchor.Counterparty, stated, anchor.Currency, anchor.Counterparty))
 		}
 		return toolError(fmt.Errorf("ничего не записано: для «%s» пользователь назвал сумму %s %s. Повтори repay_debt с amount=%s, а если у этого человека несколько долгов — ещё и с all_debts=true", anchor.Counterparty, stated, anchor.Currency, stated))
 	}
+	if !in.AllDebts && amount == 0 && saysAllRepaid(recentText(ctx)) && !mentionsName(recentText(ctx), commentWords(anchor.Comment)...) {
+		count, err := a.openDebtsWith(ctx, userID, anchor)
+		if err != nil {
+			return toolError(err)
+		}
+		in.AllDebts = count > 1
+	}
 	if in.AllDebts {
-		// Возврат сразу по всем долгам меняет много записей, поэтому id должен быть долгом того человека,
-		// которого назвал пользователь: иначе модель могла бы погасить долги другого.
 		if !mentionsName(recentText(ctx), names...) {
 			return toolError(fmt.Errorf("ничего не записано: долг %d — это долг «%s», а пользователь этого человека не называл. Найди через list_debts долг того, кого назвал пользователь, и повтори с его id", in.ID, anchor.Counterparty))
 		}
@@ -426,18 +433,66 @@ func (a *Agent) debtPerson(ctx context.Context, userID, id int64) (domain.Debt, 
 	if err != nil {
 		return domain.Debt{}, nil, err
 	}
-	list, err := a.debts.List(ctx, domain.DebtFilter{UserID: userID})
+	aliases, err := a.personAliases(ctx, userID)
 	if err != nil {
 		return domain.Debt{}, nil, err
 	}
-	names := []string{anchor.Counterparty, anchor.Account}
-	other := anchor.Other(userID)
-	for _, d := range list.Items {
-		if other != 0 && d.Other(userID) == other {
-			names = append(names, d.Counterparty, d.Account)
+	names := append([]string{anchor.Counterparty, anchor.Account}, aliases[anchor.Other(userID)]...)
+	return anchor, names, nil
+}
+
+func (a *Agent) personAliases(ctx context.Context, userID int64) (map[int64][]string, error) {
+	list, err := a.debts.List(ctx, domain.DebtFilter{UserID: userID, IncludeClosed: true})
+	if err != nil {
+		return nil, err
+	}
+	aliases := map[int64][]string{}
+	seen := map[int64]map[string]bool{}
+	for _, d := range append(append(append([]domain.Debt(nil), list.Items...), list.Outgoing...), list.Invites...) {
+		other := d.Other(userID)
+		if other == 0 {
+			continue
+		}
+		if seen[other] == nil {
+			seen[other] = map[string]bool{}
+		}
+		for _, name := range []string{d.Counterparty, d.Account} {
+			key := strings.ToLower(strings.TrimSpace(name))
+			if key != "" && !seen[other][key] {
+				seen[other][key] = true
+				aliases[other] = append(aliases[other], strings.TrimSpace(name))
+			}
 		}
 	}
-	return anchor, names, nil
+	return aliases, nil
+}
+
+func (a *Agent) openDebtsWith(ctx context.Context, userID int64, anchor domain.Debt) (int, error) {
+	other := anchor.Other(userID)
+	if other == 0 || anchor.Status != domain.DebtConfirmed {
+		return 0, nil
+	}
+	list, err := a.debts.List(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, d := range list.Items {
+		if d.Other(userID) == other && d.Status == domain.DebtConfirmed && d.Direction == anchor.Direction && d.Currency == anchor.Currency && d.Remaining-d.Unconfirmed > 0 {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func commentWords(comment string) []string {
+	var words []string
+	for _, word := range strings.FieldsFunc(strings.ToLower(comment), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if len([]rune(word)) >= 5 && word != "сумма" && word != "сумму" {
+			words = append(words, word)
+		}
+	}
+	return words
 }
 
 type updateDebtArgs struct {

@@ -456,9 +456,8 @@ func recentText(ctx context.Context) string {
 	return text
 }
 
-// mentionsName — назван ли человек в тексте хотя бы по началу имени: «Имрана», «Володе», «saribekyan».
 func mentionsName(text string, names ...string) bool {
-	words := strings.FieldsFunc(strings.ReplaceAll(strings.ToLower(text), "ё", "е"), func(r rune) bool { return !unicode.IsLetter(r) })
+	words := strings.FieldsFunc(translit(text), func(r rune) bool { return !unicode.IsLetter(r) })
 	for _, name := range names {
 		for _, part := range strings.Fields(strings.ReplaceAll(strings.ToLower(name), "ё", "е")) {
 			runes := []rune(part)
@@ -469,11 +468,47 @@ func mentionsName(text string, names ...string) bool {
 			if len(runes) <= 4 {
 				stem = string(runes[:3])
 			}
+			stem = translit(stem)
 			for _, word := range words {
 				if strings.HasPrefix(word, stem) {
 					return true
 				}
 			}
+		}
+	}
+	return false
+}
+
+var cyrillicToLatin = map[rune]string{
+	'а': "a", 'б': "b", 'в': "v", 'г': "g", 'д': "d", 'е': "e", 'ё': "e", 'ж': "zh", 'з': "z", 'и': "i", 'й': "y",
+	'к': "k", 'л': "l", 'м': "m", 'н': "n", 'о': "o", 'п': "p", 'р': "r", 'с': "s", 'т': "t", 'у': "u", 'ф': "f",
+	'х': "kh", 'ц': "ts", 'ч': "ch", 'ш': "sh", 'щ': "sch", 'ъ': "", 'ы': "y", 'ь': "", 'э': "e", 'ю': "yu", 'я': "ya",
+}
+
+func translit(text string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(text) {
+		if latin, ok := cyrillicToLatin[r]; ok {
+			b.WriteString(latin)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var allRepaidWords = []string{"все", "весь", "вся", "полностью", "рассчитал", "расплатил", "не должен", "не должна", "не должны"}
+
+func saysAllRepaid(text string) bool {
+	lower := " " + strings.Join(strings.FieldsFunc(strings.ReplaceAll(strings.ToLower(text), "ё", "е"), func(r rune) bool { return !unicode.IsLetter(r) }), " ") + " "
+	for _, partial := range []string{" не все ", " не весь ", " не вся ", " не полностью "} {
+		if strings.Contains(lower, partial) {
+			return false
+		}
+	}
+	for _, word := range allRepaidWords {
+		if strings.Contains(lower, " "+word+" ") || strings.HasSuffix(word, "л") && strings.Contains(lower, " "+word) {
+			return true
 		}
 	}
 	return false

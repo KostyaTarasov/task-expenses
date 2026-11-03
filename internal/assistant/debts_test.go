@@ -2,8 +2,10 @@ package assistant
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -753,5 +755,117 @@ func TestSplitWithNumberOfPeopleGetsDebtTools(t *testing.T) {
 		if mentionsDebts(text) {
 			t.Fatalf("%q is not a split bill", text)
 		}
+	}
+}
+
+func saribekyanDebts(t *testing.T) (*debt.Service, []domain.Debt) {
+	t.Helper()
+	ctx := context.Background()
+	store := memory.New()
+	for id, name := range map[int64]string{7: "Константин", 8: "Saribekyan", 9: "Имран"} {
+		if err := store.UpsertUser(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	debts := debt.New(store, time.UTC)
+	separate := false
+	link := func(debtor int64, label, comment string, amount domain.Money) domain.Debt {
+		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: label, Comment: comment, Amount: amount, SamePerson: &separate, AllowDuplicate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := debts.InviteUser(ctx, d.ID, 7, debtor); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := debts.Accept(ctx, d.ID, debtor, false); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for _, old := range []domain.Debt{link(8, "Володя", "за яйца", 240), link(8, "Сарибекян", "такси", 810)} {
+		if _, _, err := debts.Repay(ctx, domain.CreateDebtPayment{UserID: 7, DebtID: old.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := []domain.Debt{link(8, "Saribekyan", "🧾 Чек №793934: своя сумма 15 ₾", 1500), link(8, "Saribekyan", "🧾 Чек №941903: своя сумма", 1100)}
+	link(9, "Имран", "", 500)
+	return debts, open
+}
+
+func TestDebtListFindsPersonByOldNamesAndCyrillic(t *testing.T) {
+	debts, open := saribekyanDebts(t)
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	for _, query := range []string{"Сарибекян", "сарибекяна", "Володя", "Saribekyan"} {
+		var page struct {
+			Items []struct {
+				ID         int64    `json:"id"`
+				AlsoCalled []string `json:"also_called"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal([]byte(a.listDebts(context.Background(), 7, fmt.Sprintf(`{"counterparty":%q}`, query))), &page); err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != 2 || page.Items[0].ID != open[0].ID || page.Items[1].ID != open[1].ID {
+			t.Fatalf("%q found %+v", query, page.Items)
+		}
+		if !slices.Contains(page.Items[0].AlsoCalled, "Володя") || !slices.Contains(page.Items[0].AlsoCalled, "Сарибекян") {
+			t.Fatalf("%q: also_called = %v", query, page.Items[0].AlsoCalled)
+		}
+	}
+}
+
+func TestRepayEverythingAfterClarifyingNameClosesAllDebts(t *testing.T) {
+	debts, open := saribekyanDebts(t)
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	ctx := context.Background()
+	asked := withRecentText(ctx, recentUserText("Я имел ввиду Сарибекяна", []llm.Message{{Role: "user", Content: "Мне володя вернул все"}, {Role: "assistant", Content: "Кого вы имели в виду?"}}))
+	if result := a.repayDebt(asked, 7, fmt.Sprintf(`{"id":%d}`, open[0].ID)); strings.Contains(result, `"error"`) {
+		t.Fatalf("result = %s", result)
+	}
+	for _, d := range open {
+		if left, err := debts.Get(ctx, d.ID, 7); err != nil || left.Remaining != 0 {
+			t.Fatalf("debt %d left %+v, err = %v", d.ID, left, err)
+		}
+	}
+}
+
+func TestRepayOnlyNamedDebtWhenCommentNamed(t *testing.T) {
+	debts, open := saribekyanDebts(t)
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
+	ctx := context.Background()
+	if _, err := debts.Update(ctx, open[1].ID, 7, domain.UpdateDebt{Comment: func() *string { c := "за такси до биржи"; return &c }()}); err != nil {
+		t.Fatal(err)
+	}
+	if result := a.repayDebt(withRecentText(ctx, "Сарибекян вернул всё за такси"), 7, fmt.Sprintf(`{"id":%d}`, open[1].ID)); strings.Contains(result, `"error"`) {
+		t.Fatalf("result = %s", result)
+	}
+	if left, _ := debts.Get(ctx, open[0].ID, 7); left.Remaining != 1500 {
+		t.Fatalf("other debt repaid too: %+v", left)
+	}
+	if result := a.repayDebt(withRecentText(ctx, "Сарибекян вернул 5 лари"), 7, fmt.Sprintf(`{"id":%d,"amount":5}`, open[0].ID)); strings.Contains(result, `"error"`) {
+		t.Fatalf("result = %s", result)
+	}
+	if left, _ := debts.Get(ctx, open[0].ID, 7); left.Remaining != 1000 {
+		t.Fatalf("partial repayment = %+v", left)
+	}
+}
+
+func TestSaysAllRepaidAndTranslit(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Мне володя вернул все":          true,
+		"Мне сарибекян не должен больше": true,
+		"Сарибекян рассчитался":          true,
+		"вернул всё":                     true,
+		"Сарибекян вернул 5 лари":        false,
+		"Вася вернул 2000":               false,
+		"Вася вернул не всё":             false,
+		"вернул не полностью":            false,
+	} {
+		if got := saysAllRepaid(text); got != want {
+			t.Fatalf("saysAllRepaid(%q) = %v", text, got)
+		}
+	}
+	if !mentionsName("Я имел ввиду Сарибекяна", "Saribekyan") || !mentionsName("saribekyan скинул", "Сарибекян") || mentionsName("Имран вернул", "Saribekyan") {
+		t.Fatal("translit name match is wrong")
 	}
 }
