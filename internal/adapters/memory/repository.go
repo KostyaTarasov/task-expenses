@@ -37,6 +37,12 @@ type Repository struct {
 	names               map[int64]string
 	inviteEvents        []inviteEvent
 	reminded            map[string]map[int64]bool
+	limits              map[limitKey]domain.Money
+}
+
+type limitKey struct {
+	userID   int64
+	category domain.Category
 }
 
 type inviteEvent struct {
@@ -59,6 +65,7 @@ func New() *Repository {
 		inviteHashes:     make(map[int64]string),
 		names:            make(map[int64]string),
 		reminded:         make(map[string]map[int64]bool),
+		limits:           make(map[limitKey]domain.Money),
 	}
 }
 
@@ -302,33 +309,53 @@ func (r *Repository) Summary(_ context.Context, filter domain.SummaryFilter) (do
 	return summary, nil
 }
 
-func (r *Repository) CategoryTotals(_ context.Context, filter domain.SummaryFilter) ([]domain.CategoryTotal, error) {
+func (r *Repository) OperationTotals(_ context.Context, filter domain.SummaryFilter, income bool) ([]domain.OperationTotal, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	type key struct {
-		income   bool
-		month    time.Time
-		category string
-	}
-	sums := map[key]domain.Money{}
-	add := func(userID int64, date time.Time, income bool, category string, amount domain.Money) {
+	totals := []domain.OperationTotal{}
+	add := func(userID int64, date time.Time, category, comment string, amount domain.Money) {
 		if filter.UserID != nil && userID != *filter.UserID || filter.From != nil && date.Before(*filter.From) || filter.To != nil && date.After(*filter.To) {
 			return
 		}
-		sums[key{income, time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC), category}] += amount
+		totals = append(totals, domain.OperationTotal{Date: date, Category: category, Comment: comment, Amount: amount})
 	}
-	for _, income := range r.incomes {
-		add(income.UserID, income.ReceivedAt.Time, true, string(income.Category), income.Amount)
+	if income {
+		for _, income := range r.incomes {
+			add(income.UserID, income.ReceivedAt.Time, string(income.Category), income.Comment, income.Amount)
+		}
+		return totals, nil
 	}
 	for _, expense := range r.expenses {
-		add(expense.UserID, expense.SpentAt.Time, false, string(expense.Category), expense.Amount)
-	}
-	totals := make([]domain.CategoryTotal, 0, len(sums))
-	for k, amount := range sums {
-		totals = append(totals, domain.CategoryTotal{Month: k.month, Income: k.income, Category: k.category, Amount: amount})
+		add(expense.UserID, expense.SpentAt.Time, string(expense.Category), expense.Comment, expense.Amount)
 	}
 	return totals, nil
+}
+
+func (r *Repository) CategoryLimits(_ context.Context, userID *int64) ([]domain.CategoryLimit, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	limits := []domain.CategoryLimit{}
+	for key, amount := range r.limits {
+		if userID == nil || key.userID == *userID {
+			limits = append(limits, domain.CategoryLimit{UserID: key.userID, Category: key.category, Amount: amount})
+		}
+	}
+	return limits, nil
+}
+
+func (r *Repository) SetCategoryLimit(_ context.Context, limit domain.CategoryLimit) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	key := limitKey{limit.UserID, limit.Category}
+	if limit.Amount == 0 {
+		delete(r.limits, key)
+	} else {
+		r.limits[key] = limit.Amount
+	}
+	return nil
 }
 
 // placement — счёт операции и сумма в его валюте; основной счёт хранится как nil.

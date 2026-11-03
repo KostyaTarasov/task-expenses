@@ -277,6 +277,23 @@ export type YearReport = {
   expenses: CategoryAmount[]
   months: MonthTotals[]
 }
+export type PlaceAmount = {
+  place: string
+  amount: number
+}
+export type DateAmount = {
+  date: string
+  amount: number
+}
+export type OperationsReport = {
+  total: number
+  amount: number
+  categories: CategoryAmount[]
+  places: PlaceAmount[]
+  limits: CategoryAmount[]
+  step: string
+  series: DateAmount[]
+}
 export type DepositEvent = {
   id: number
   deposit_id: number

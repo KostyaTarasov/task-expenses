@@ -24,12 +24,11 @@ if (inTelegram) {
   setupTelegram()
 }
 
-type Tab = 'overview' | 'expenses' | 'incomes' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'calendar' | 'year' | 'feedback'
+type Tab = 'overview' | 'operations' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'calendar' | 'year' | 'feedback'
 
 const tabs: { id: Tab; title: string }[] = [
   { id: 'overview', title: 'Обзор' },
-  { id: 'expenses', title: 'Расходы' },
-  { id: 'incomes', title: 'Доходы' },
+  { id: 'operations', title: 'Операции' },
   { id: 'accounts', title: 'Счета' },
   { id: 'investments', title: 'Инвестиции и вклады' },
   { id: 'debts', title: 'Долги' },
@@ -42,7 +41,7 @@ const tabs: { id: Tab; title: string }[] = [
 
 const groups: { title: string; tabs: Tab[] }[] = [
   { title: 'Обзор', tabs: ['overview', 'calendar', 'year'] },
-  { title: 'Операции', tabs: ['expenses', 'incomes'] },
+  { title: 'Операции', tabs: ['operations'] },
   { title: 'Капитал', tabs: ['accounts', 'investments'] },
   { title: 'Долги', tabs: ['debts', 'receipts', 'credits'] },
   { title: 'Предложения', tabs: ['feedback'] },
@@ -58,7 +57,7 @@ function App() {
 
   useEffect(() => {
     loadSetting('tab', value => {
-      const saved = tabs.find(item => item.id === value && item.id !== 'feedback')
+      const saved = tabs.find(item => item.id === (value === 'expenses' || value === 'incomes' ? 'operations' : value) && item.id !== 'feedback')
       if (saved) setTab(saved.id)
     })
     watchHomeScreen(setCanAddToHome)
@@ -80,6 +79,7 @@ function App() {
   const showFamily = (value: boolean) => {
     setFamilyView(value)
     setFamily(value)
+    if (!value) setUsers(current => current.filter(user => user.telegram_id === viewer?.user_id))
   }
 
   useEffect(() => {
@@ -190,7 +190,7 @@ function App() {
       {receiptID && viewer && <ReceiptRoute key={receiptID} id={receiptID} />}
       {!receiptID && <Fragment key={family ? 'family' : 'own'}>
         {tab === 'overview' && <Overview users={users} today={today} />}
-        {(tab === 'expenses' || tab === 'incomes') && <Entries key={tab} kind={tab} users={users} today={today} />}
+        {tab === 'operations' && <Entries users={users} today={today} viewerID={viewer?.user_id ?? 0} />}
         {tab === 'accounts' && <Accounts users={users} today={today} />}
         {tab === 'investments' && <Investments users={users} today={today} />}
         {tab === 'debts' && <Debts users={users} today={today} />}

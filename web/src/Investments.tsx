@@ -5,7 +5,7 @@ import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
 import { formatMoney, formatPrice } from './Entries'
 import { PortfolioChart } from './PortfolioChart'
-import { chartDay } from './Chart'
+import { chartDay } from './date'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
 type Props = { users: User[]; today: string }

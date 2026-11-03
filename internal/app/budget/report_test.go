@@ -70,3 +70,91 @@ func TestYearReportMatchesMonthlySummaryAndScope(t *testing.T) {
 		}
 	}
 }
+
+func TestOperationsReportGroupsCategoriesPlacesAndDays(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	day := func(month time.Month, d int) time.Time { return time.Date(2025, month, d, 0, 0, 0, 0, time.UTC) }
+	for _, e := range []domain.CreateExpense{
+		{UserID: 1, Amount: 10050, Category: domain.Food, SpentAt: day(time.January, 31), Comment: "Пятёрочка"},
+		{UserID: 1, Amount: 20000, Category: domain.Transport, SpentAt: day(time.February, 1), Comment: "метро"},
+		{UserID: 1, Amount: 15000, Category: domain.Food, SpentAt: day(time.February, 2), Comment: " пятёрочка "},
+		{UserID: 1, Amount: 7000, Category: domain.Food, SpentAt: day(time.February, 3)},
+		{UserID: 2, Amount: 99900, Category: domain.Food, SpentAt: day(time.February, 1)},
+	} {
+		if _, err := store.CreateExpense(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.CreateIncome(ctx, domain.CreateIncome{UserID: 1, Amount: 500000, Category: domain.Salary, ReceivedAt: day(time.February, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	s := New(store, time.UTC)
+	user := int64(1)
+	from, to := day(time.January, 31), day(time.February, 2)
+	own := domain.SummaryFilter{UserID: &user, From: &from, To: &to}
+	report, err := s.OperationsReport(ctx, own, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Total != 45050 || report.Amount != 45050 || report.Step != "day" || len(report.Places) != 0 {
+		t.Fatalf("report = %+v", report)
+	}
+	if len(report.Categories) != 2 || report.Categories[0] != (domain.CategoryAmount{Category: string(domain.Food), Amount: 25050}) {
+		t.Fatalf("categories = %+v", report.Categories)
+	}
+	if len(report.Series) != 3 || report.Series[0].Amount != 10050 || report.Series[1].Amount != 20000 || report.Series[2].Amount != 15000 {
+		t.Fatalf("series = %+v", report.Series)
+	}
+	summary, err := s.Summary(ctx, own)
+	if err != nil || summary.ExpenseAmount != report.Total {
+		t.Fatalf("summary = %+v, err = %v", summary, err)
+	}
+	food, err := s.OperationsReport(ctx, own, false, string(domain.Food))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if food.Total != 45050 || food.Amount != 25050 || len(food.Places) != 1 || food.Places[0] != (domain.PlaceAmount{Place: "Пятёрочка", Amount: 25050}) || food.Series[1].Amount != 0 {
+		t.Fatalf("food = %+v", food)
+	}
+	incomes, err := s.OperationsReport(ctx, own, true, "")
+	if err != nil || incomes.Total != 500000 || len(incomes.Limits) != 0 {
+		t.Fatalf("incomes = %+v, err = %v", incomes, err)
+	}
+	yearFrom, yearTo := day(time.January, 1), day(time.December, 31)
+	year, err := s.OperationsReport(ctx, domain.SummaryFilter{From: &yearFrom, To: &yearTo}, false, "")
+	if err != nil || year.Step != "month" || len(year.Series) != 12 || year.Series[1].Amount != 20000+15000+7000+99900 {
+		t.Fatalf("year = %+v, err = %v", year, err)
+	}
+	for _, limit := range []domain.CategoryLimit{{UserID: 1, Category: domain.Food, Amount: 30000}, {UserID: 2, Category: domain.Food, Amount: 50000}} {
+		if err := s.SetCategoryLimit(ctx, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if report, err = s.OperationsReport(ctx, own, false, ""); err != nil || len(report.Limits) != 1 || report.Limits[0].Amount != 30000 {
+		t.Fatalf("own limits = %+v, err = %v", report.Limits, err)
+	}
+	if report, err = s.OperationsReport(ctx, domain.SummaryFilter{From: &from, To: &to}, false, ""); err != nil || len(report.Limits) != 1 || report.Limits[0].Amount != 80000 {
+		t.Fatalf("family limits = %+v, err = %v", report.Limits, err)
+	}
+	if err := s.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: 1, Category: domain.Food}); err != nil {
+		t.Fatal(err)
+	}
+	if report, err = s.OperationsReport(ctx, own, false, ""); err != nil || len(report.Limits) != 0 {
+		t.Fatalf("limits after reset = %+v, err = %v", report.Limits, err)
+	}
+	for _, tc := range []struct {
+		filter   domain.SummaryFilter
+		income   bool
+		category string
+	}{{domain.SummaryFilter{From: &to, To: &from}, false, ""}, {domain.SummaryFilter{From: &from}, false, ""}, {own, true, string(domain.Food)}} {
+		if _, err := s.OperationsReport(ctx, tc.filter, tc.income, tc.category); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("%+v: err = %v", tc, err)
+		}
+	}
+	for _, limit := range []domain.CategoryLimit{{UserID: 1, Category: domain.Food, Amount: -1}, {UserID: 1, Category: "нет такой", Amount: 1}, {Category: domain.Food, Amount: 1}} {
+		if err := s.SetCategoryLimit(ctx, limit); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("%+v: err = %v", limit, err)
+		}
+	}
+}

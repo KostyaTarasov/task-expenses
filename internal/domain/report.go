@@ -13,13 +13,6 @@ type MonthReport struct {
 	Warning         string
 }
 
-type CategoryTotal struct {
-	Month    time.Time
-	Income   bool
-	Category string
-	Amount   Money
-}
-
 type CategoryAmount struct {
 	Category string `json:"category"`
 	Amount   Money  `json:"amount"`
@@ -32,6 +25,39 @@ type MonthTotals struct {
 	Saved    Money            `json:"saved"`
 	Incomes  []CategoryAmount `json:"incomes"`
 	Expenses []CategoryAmount `json:"expenses"`
+}
+
+type OperationTotal struct {
+	Date     time.Time
+	Category string
+	Comment  string
+	Amount   Money
+}
+
+type CategoryLimit struct {
+	UserID   int64
+	Category Category
+	Amount   Money
+}
+
+type PlaceAmount struct {
+	Place  string `json:"place"`
+	Amount Money  `json:"amount"`
+}
+
+type DateAmount struct {
+	Date   Date  `json:"date"`
+	Amount Money `json:"amount"`
+}
+
+type OperationsReport struct {
+	Total      Money            `json:"total"`
+	Amount     Money            `json:"amount"`
+	Categories []CategoryAmount `json:"categories"`
+	Places     []PlaceAmount    `json:"places"`
+	Limits     []CategoryAmount `json:"limits"`
+	Step       string           `json:"step"`
+	Series     []DateAmount     `json:"series"`
 }
 
 type YearReport struct {

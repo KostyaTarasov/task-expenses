@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import { chartDay, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
+import { periodTitles, Plot, RangeSwitch, useRange } from './Chart'
+import { chartDay } from './date'
 import { formatMoney } from './Entries'
 import type { BudgetHistory } from './types'
 

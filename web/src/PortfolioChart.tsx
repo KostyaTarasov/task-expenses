@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
-import { Badge, chartDay, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
+import { Badge, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
+import { chartDay } from './date'
 import { formatMoney, formatPrice } from './Entries'
 import type { PortfolioHistory, PortfolioPoint, Position } from './types'
 

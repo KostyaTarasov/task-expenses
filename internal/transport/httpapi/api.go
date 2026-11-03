@@ -74,6 +74,8 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("GET /api/summary", a.summary)
 	mux.HandleFunc("GET /api/budget/history", a.budgetHistory)
 	mux.HandleFunc("GET /api/report/year", a.yearReport)
+	mux.HandleFunc("GET /api/report/operations", a.operationsReport)
+	mux.HandleFunc("PUT /api/limits", a.setLimit)
 	mux.HandleFunc("GET /api/expenses", a.list)
 	mux.HandleFunc("POST /api/expenses", a.create)
 	mux.HandleFunc("GET /api/expenses/{id}", a.get)
@@ -542,6 +544,53 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (a *API) operationsReport(w http.ResponseWriter, r *http.Request) {
+	input, err := a.parseListParameters(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	kind := r.URL.Query().Get("kind")
+	if kind != "expenses" && kind != "incomes" {
+		a.error(w, fmt.Errorf("%w: kind должен быть expenses или incomes", domain.ErrValidation))
+		return
+	}
+	result, err := a.service.OperationsReport(r.Context(), domain.SummaryFilter{UserID: input.UserID, From: input.From, To: input.To}, kind == "incomes", input.Category)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+type limitInput struct {
+	Category domain.Category `json:"category"`
+	Amount   json.RawMessage `json:"amount"`
+}
+
+func (a *API) setLimit(w http.ResponseWriter, r *http.Request) {
+	viewer, ok := r.Context().Value(viewerKey{}).(domain.Viewer)
+	if !ok || viewer.UserID <= 0 {
+		a.error(w, domain.ErrUnauthorized)
+		return
+	}
+	var input limitInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	amount, err := domain.ParseMoneyOrZeroJSON(input.Amount)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if err := a.service.SetCategoryLimit(r.Context(), domain.CategoryLimit{UserID: viewer.UserID, Category: input.Category, Amount: amount}); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *API) yearReport(w http.ResponseWriter, r *http.Request) {

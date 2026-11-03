@@ -76,6 +76,7 @@ export type Filters = {
   category?: string
   from?: string
   to?: string
+  query?: string
   limit?: string
   offset?: string
 }

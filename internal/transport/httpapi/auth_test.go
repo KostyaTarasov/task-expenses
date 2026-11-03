@@ -76,7 +76,19 @@ func (m *memoryTokens) DeleteToken(_ context.Context, hash string) error {
 
 type scopedRepo struct {
 	repo
-	lastFilter domain.ExpenseFilter
+	lastFilter  domain.ExpenseFilter
+	lastSummary domain.SummaryFilter
+	lastLimit   domain.CategoryLimit
+}
+
+func (r *scopedRepo) OperationTotals(_ context.Context, f domain.SummaryFilter, _ bool) ([]domain.OperationTotal, error) {
+	r.lastSummary = f
+	return nil, nil
+}
+
+func (r *scopedRepo) SetCategoryLimit(_ context.Context, limit domain.CategoryLimit) error {
+	r.lastLimit = limit
+	return nil
 }
 
 func (r *scopedRepo) ListExpenses(ctx context.Context, f domain.ExpenseFilter) (domain.ExpenseList, error) {
@@ -175,6 +187,23 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 	if w := request(http.MethodGet, "/api/expenses/1", member); w.Code != http.StatusNotFound {
 		t.Fatalf("member read other's expense: %d", w.Code)
 	}
+	if w := family(http.MethodGet, "/api/report/operations?kind=expenses&from=2025-01-01&to=2025-01-31&user_id=1", member); w.Code != http.StatusOK || store.lastSummary.UserID == nil || *store.lastSummary.UserID != 2 {
+		t.Fatalf("member report status %d filter %+v", w.Code, store.lastSummary.UserID)
+	}
+	setLimit := func(cookie *http.Cookie, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPut, "/api/limits", strings.NewReader(body))
+		r.AddCookie(cookie)
+		r.Header.Set(familyViewHeader, "1")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := setLimit(member, `{"category":"продукты","amount":"5000"}`); w.Code != http.StatusNoContent || store.lastLimit.UserID != 2 || store.lastLimit.Amount != 500000 {
+		t.Fatalf("member limit status %d limit %+v", w.Code, store.lastLimit)
+	}
+	if w := setLimit(member, `{"user_id":1,"category":"продукты","amount":"1"}`); w.Code != http.StatusBadRequest || store.lastLimit.Amount != 500000 {
+		t.Fatalf("member set limit for another user: status %d limit %+v", w.Code, store.lastLimit)
+	}
 	if w := request(http.MethodGet, "/api/expenses/2", member); w.Code != http.StatusOK {
 		t.Fatalf("member own expense: %d", w.Code)
 	}
@@ -213,6 +242,9 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 	}
 	if ids := userIDs(family(http.MethodGet, "/api/users", admin)); len(ids) < 2 {
 		t.Fatalf("admin family users = %v", ids)
+	}
+	if w := setLimit(admin, `{"category":"продукты","amount":"700"}`); w.Code != http.StatusNoContent || store.lastLimit.UserID != 1 || store.lastLimit.Amount != 70000 {
+		t.Fatalf("admin family limit status %d limit %+v", w.Code, store.lastLimit)
 	}
 
 	if w := request(http.MethodPost, "/api/auth/logout", member); w.Code != http.StatusNoContent {

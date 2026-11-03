@@ -21,6 +21,7 @@ import type {
   ReceiptResult,
   SharedReceiptMode,
   SharedReceiptView,
+  EntryKind,
   Filters,
   Income,
   IncomeCategory,
@@ -30,6 +31,7 @@ import type {
   Opening,
   Portfolio,
   PortfolioHistory,
+  OperationsReport,
   Summary,
   Reconciliation,
   TransferList,
@@ -193,6 +195,16 @@ export const api = {
   }),
   netWorth: (userID: string) => request<NetWorth>(`/net-worth${userID ? `?user_id=${userID}` : ''}`),
   budgetHistory: (userID: string) => request<BudgetHistory>(`/budget/history${userID ? `?user_id=${userID}` : ''}`),
+  operationsReport: (kind: EntryKind, userID: string, from: string, to: string, category: string) => {
+    const params = new URLSearchParams({ kind, from, to })
+    if (userID) params.set('user_id', userID)
+    if (category) params.set('category', category)
+    return request<OperationsReport>(`/report/operations?${params.toString()}`)
+  },
+  setLimit: (category: string, amount: string) => request<void>('/limits', {
+    method: 'PUT',
+    body: JSON.stringify({ category, amount }),
+  }),
   yearReport: (userID: string, year: number) => {
     const params = new URLSearchParams({ year: String(year) })
     if (userID) params.set('user_id', userID)

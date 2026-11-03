@@ -387,25 +387,57 @@ func (p *Store) Summary(ctx context.Context, f domain.SummaryFilter) (domain.Sum
 	return summary, nil
 }
 
-func (p *Store) CategoryTotals(ctx context.Context, f domain.SummaryFilter) ([]domain.CategoryTotal, error) {
-	incomeWhere, incomeArgs := buildSummaryWhere(f, "received_at", 0)
-	expenseWhere, expenseArgs := buildSummaryWhere(f, "spent_at", len(incomeArgs))
-	rows, err := p.db(ctx).Query(ctx, `SELECT true, date_trunc('month', received_at)::date, category, sum(amount) FROM incomes`+incomeWhere+` GROUP BY 2, 3
-		UNION ALL
-		SELECT false, date_trunc('month', spent_at)::date, category, sum(amount) FROM expenses`+expenseWhere+` GROUP BY 2, 3`, append(incomeArgs, expenseArgs...)...)
+func (p *Store) OperationTotals(ctx context.Context, f domain.SummaryFilter, income bool) ([]domain.OperationTotal, error) {
+	table, column := "expenses", "spent_at"
+	if income {
+		table, column = "incomes", "received_at"
+	}
+	where, args := buildSummaryWhere(f, column, 0)
+	rows, err := p.db(ctx).Query(ctx, `SELECT `+column+`, category, comment, sum(amount) FROM `+table+where+` GROUP BY 1, 2, 3`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	totals := []domain.CategoryTotal{}
+	totals := []domain.OperationTotal{}
 	for rows.Next() {
-		var total domain.CategoryTotal
-		if err := rows.Scan(&total.Income, &total.Month, &total.Category, &total.Amount); err != nil {
+		var total domain.OperationTotal
+		if err := rows.Scan(&total.Date, &total.Category, &total.Comment, &total.Amount); err != nil {
 			return nil, err
 		}
 		totals = append(totals, total)
 	}
 	return totals, rows.Err()
+}
+
+func (p *Store) CategoryLimits(ctx context.Context, userID *int64) ([]domain.CategoryLimit, error) {
+	query, args := `SELECT user_id, category, amount FROM category_limits`, []any{}
+	if userID != nil {
+		query, args = query+` WHERE user_id=$1`, append(args, *userID)
+	}
+	rows, err := p.db(ctx).Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	limits := []domain.CategoryLimit{}
+	for rows.Next() {
+		var limit domain.CategoryLimit
+		if err := rows.Scan(&limit.UserID, &limit.Category, &limit.Amount); err != nil {
+			return nil, err
+		}
+		limits = append(limits, limit)
+	}
+	return limits, rows.Err()
+}
+
+func (p *Store) SetCategoryLimit(ctx context.Context, limit domain.CategoryLimit) error {
+	if limit.Amount == 0 {
+		_, err := p.db(ctx).Exec(ctx, `DELETE FROM category_limits WHERE user_id=$1 AND category=$2`, limit.UserID, limit.Category)
+		return err
+	}
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO category_limits (user_id, category, amount) VALUES ($1, $2, $3)
+		ON CONFLICT (user_id, category) DO UPDATE SET amount=EXCLUDED.amount, updated_at=now()`, limit.UserID, limit.Category, limit.Amount)
+	return err
 }
 
 func buildSummaryWhere(f domain.SummaryFilter, dateColumn string, offset int) (string, []any) {

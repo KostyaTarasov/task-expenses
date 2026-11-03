@@ -558,7 +558,7 @@ func TestHoldingSalesStoreScopeAndKeepAccount(t *testing.T) {
 	}
 }
 
-func TestCategoryTotalsGroupByMonthAndMatchSummary(t *testing.T) {
+func TestOperationTotalsAndLimitsMatchSummaryAndScope(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		t.Skip("DATABASE_URL is not set")
@@ -569,16 +569,19 @@ func TestCategoryTotalsGroupByMonthAndMatchSummary(t *testing.T) {
 	}
 	defer p.Close()
 	ctx := context.Background()
-	user := time.Now().UnixNano()
-	if err := p.UpsertUser(ctx, user, "totals test"); err != nil {
-		t.Fatal(err)
+	user, other := time.Now().UnixNano(), time.Now().UnixNano()+1
+	for _, id := range []int64{user, other} {
+		if err := p.UpsertUser(ctx, id, "totals test"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	day := func(month time.Month, d int) time.Time { return time.Date(2025, month, d, 0, 0, 0, 0, time.UTC) }
 	for _, e := range []domain.CreateExpense{
-		{UserID: user, Amount: 10050, Category: domain.Food, SpentAt: day(time.January, 31)},
-		{UserID: user, Amount: 5000, Category: domain.Food, SpentAt: day(time.January, 1)},
+		{UserID: user, Amount: 10050, Category: domain.Food, SpentAt: day(time.January, 31), Comment: "Пятёрочка"},
+		{UserID: user, Amount: 5000, Category: domain.Food, SpentAt: day(time.January, 31), Comment: "Пятёрочка"},
 		{UserID: user, Amount: 20000, Category: domain.Transport, SpentAt: day(time.February, 1)},
 		{UserID: user, Amount: 777, Category: domain.Food, SpentAt: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)},
+		{UserID: other, Amount: 99900, Category: domain.Food, SpentAt: day(time.February, 1)},
 	} {
 		if _, err := p.CreateExpense(ctx, e); err != nil {
 			t.Fatal(err)
@@ -589,40 +592,45 @@ func TestCategoryTotalsGroupByMonthAndMatchSummary(t *testing.T) {
 	}
 	from, to := day(time.January, 1), day(time.December, 31)
 	filter := domain.SummaryFilter{UserID: &user, From: &from, To: &to}
-	totals, err := p.CategoryTotals(ctx, filter)
+	expenses, err := p.OperationTotals(ctx, filter, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	type key struct {
-		income   bool
-		month    string
-		category string
+	var expense domain.Money
+	for _, total := range expenses {
+		expense += total.Amount
 	}
-	got := map[key]domain.Money{}
-	var income, expense domain.Money
-	for _, total := range totals {
-		got[key{total.Income, total.Month.Format("2006-01-02"), total.Category}] = total.Amount
-		if total.Income {
-			income += total.Amount
-		} else {
-			expense += total.Amount
+	if len(expenses) != 2 || expense != 35050 {
+		t.Fatalf("expenses = %+v", expenses)
+	}
+	for _, total := range expenses {
+		if total.Category == string(domain.Food) && (total.Amount != 15050 || total.Comment != "Пятёрочка" || !total.Date.Equal(day(time.January, 31))) {
+			t.Fatalf("food = %+v", total)
 		}
 	}
-	want := map[key]domain.Money{
-		{false, "2025-01-01", string(domain.Food)}:      15050,
-		{false, "2025-02-01", string(domain.Transport)}: 20000,
-		{true, "2025-02-01", string(domain.Salary)}:     1500000,
-	}
-	if len(got) != len(want) {
-		t.Fatalf("totals = %+v", got)
-	}
-	for k, amount := range want {
-		if got[k] != amount {
-			t.Fatalf("totals = %+v", got)
-		}
+	incomes, err := p.OperationTotals(ctx, filter, true)
+	if err != nil || len(incomes) != 1 || incomes[0].Amount != 1500000 {
+		t.Fatalf("incomes = %+v, err = %v", incomes, err)
 	}
 	summary, err := p.Summary(ctx, filter)
-	if err != nil || summary.IncomeAmount != income || summary.ExpenseAmount != expense {
-		t.Fatalf("summary = %+v, totals income %s expense %s, err = %v", summary, income, expense, err)
+	if err != nil || summary.IncomeAmount != incomes[0].Amount || summary.ExpenseAmount != expense {
+		t.Fatalf("summary = %+v, expense %s, err = %v", summary, expense, err)
+	}
+	for _, limit := range []domain.CategoryLimit{{UserID: user, Category: domain.Food, Amount: 30000}, {UserID: user, Category: domain.Food, Amount: 40000}, {UserID: other, Category: domain.Food, Amount: 50000}} {
+		if err := p.SetCategoryLimit(ctx, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if limits, err := p.CategoryLimits(ctx, &user); err != nil || len(limits) != 1 || limits[0] != (domain.CategoryLimit{UserID: user, Category: domain.Food, Amount: 40000}) {
+		t.Fatalf("own limits = %+v, err = %v", limits, err)
+	}
+	if err := p.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: user, Category: domain.Food}); err != nil {
+		t.Fatal(err)
+	}
+	if limits, err := p.CategoryLimits(ctx, &user); err != nil || len(limits) != 0 {
+		t.Fatalf("limits after reset = %+v, err = %v", limits, err)
+	}
+	if limits, err := p.CategoryLimits(ctx, &other); err != nil || len(limits) != 1 {
+		t.Fatalf("other limits = %+v, err = %v", limits, err)
 	}
 }

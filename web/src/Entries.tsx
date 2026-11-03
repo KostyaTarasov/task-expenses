@@ -1,14 +1,19 @@
 import { entryAmount, entryDate, entryFields } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
-import { confirmAction } from './telegram'
-import type { AccountBalance, Entry, EntryKind, EntryList, Filters, User } from './types'
+import { Plot } from './Chart'
+import { categoryColor, otherColor } from './categoryColors'
+import { capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
+import { confirmAction, hapticSelection } from './telegram'
+import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
 
-const perPage = 10
+const perPage = 30
 
 type KindConfig = {
   dateKey: 'spent_at' | 'received_at'
+  title: string
+  sign: string
   one: string
   add: string
   empty: string
@@ -23,6 +28,8 @@ type KindConfig = {
 const kinds: Record<EntryKind, KindConfig> = {
   expenses: {
     dateKey: 'spent_at',
+    title: 'Траты',
+    sign: '−',
     one: 'трату',
     add: 'Добавить трату',
     empty: 'По этому фильтру трат нет.',
@@ -35,6 +42,8 @@ const kinds: Record<EntryKind, KindConfig> = {
   },
   incomes: {
     dateKey: 'received_at',
+    title: 'Доходы',
+    sign: '+',
     one: 'доход',
     add: 'Добавить доход',
     empty: 'По этому фильтру доходов нет.',
@@ -47,14 +56,43 @@ const kinds: Record<EntryKind, KindConfig> = {
   },
 }
 
+const palette = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948']
+const other = ' other'
+const noComment = 'Без комментария'
+const units: { id: Unit; title: string }[] = [{ id: 'week', title: 'Нед' }, { id: 'month', title: 'Мес' }, { id: 'year', title: 'Год' }]
 
-type Props = { kind: EntryKind; users: User[]; today: string }
+type Slice = { key: string; label: string; amount: number; color: string }
+type Chart = 'ring' | 'bars'
 
-export function Entries({ kind, users, today }: Props) {
+const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
+const formatRubles = (value: number) => rubles.format(value)
+
+function topSlices(items: { key: string; label: string; amount: number }[], color: (key: string, index: number) => string) {
+  const top = items.length > palette.length ? items.slice(0, palette.length - 1) : items
+  const rest = items.slice(top.length)
+  const slices: Slice[] = top.map((item, index) => ({ ...item, color: color(item.key, index) }))
+  if (rest.length) slices.push({ key: other, label: 'Остальное', amount: rest.reduce((sum, item) => sum + item.amount, 0), color: otherColor })
+  return { slices, rest }
+}
+
+type Props = { users: User[]; today: string; viewerID: number }
+
+export function Entries({ users, today, viewerID }: Props) {
+  const [kind, setKind] = useState<EntryKind>('expenses')
   const config = kinds[kind]
   const [categories, setCategories] = useState<string[]>([])
-  const [filters, setFilters] = useState<Filters>({ limit: String(perPage), offset: '0' })
+  const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
+  const [userID, setUserID] = useState('')
+  const [category, setCategory] = useState('')
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [picking, setPicking] = useState(false)
+  const [showOther, setShowOther] = useState(false)
+  const [chart, setChart] = useState<Chart>('ring')
+  const [activeBar, setActiveBar] = useState<number | null>(null)
+  const [version, setVersion] = useState(0)
   const [data, setData] = useState<EntryList>()
+  const [report, setReport] = useState<{ current: OperationsReport; previous: OperationsReport; compared: Period }>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Entry | null>(null)
@@ -66,17 +104,41 @@ export function Entries({ kind, users, today }: Props) {
     [users],
   )
 
-  const beginRequest = useRequestGuard(kind + JSON.stringify(filters))
-  const load = () => {
+  useEffect(() => setPeriod(periodAt('month', today)), [today])
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [search])
+
+  const filters = { user_id: userID, category, from: period.from, to: period.to, query }
+  const beginRequest = useRequestGuard(`${kind}:${version}:${JSON.stringify(filters)}`)
+  const load = (offset: number) => {
     const current = beginRequest()
     if (!current()) return
     setLoading(true)
     setError('')
-    config.list(filters)
-      .then(response => { if (current()) setData(response) })
+    config.list({ ...filters, limit: String(perPage), offset: String(offset) })
+      .then(response => { if (current()) setData(previous => (offset && previous ? { ...response, items: [...previous.items, ...response.items] } : response)) })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
       .finally(() => { if (current()) setLoading(false) })
   }
+
+  useEffect(() => load(0), [kind, version, userID, category, period.from, period.to, query])
+
+  useEffect(() => {
+    let active = true
+    const compared = comparablePeriod(period, today)
+    Promise.all([
+      api.operationsReport(kind, userID, period.from, period.to, category),
+      api.operationsReport(kind, userID, compared.from, compared.to, category),
+    ])
+      .then(([current, previous]) => { if (active) setReport({ current, previous, compared }) })
+      .catch((cause: Error) => { if (active) setError(cause.message) })
+    return () => { active = false }
+  }, [kind, userID, category, period.from, period.to, today, version])
+
+  useEffect(() => setActiveBar(null), [report])
 
   useEffect(() => {
     let active = true
@@ -84,129 +146,273 @@ export function Entries({ kind, users, today }: Props) {
     return () => { active = false }
   }, [kind])
 
-  useEffect(load, [filters, kind])
-
   useEffect(() => {
     let active = true
     setAccounts([])
-    api.accounts(filters.user_id ?? '').then(response => { if (active) setAccounts(response.items) }).catch(() => { if (active) setAccounts([]) })
+    api.accounts(userID).then(response => { if (active) setAccounts(response.items) }).catch(() => { if (active) setAccounts([]) })
     return () => { active = false }
-  }, [filters.user_id])
+  }, [userID])
 
   const accountByID = useMemo(() => new Map(accounts.filter(account => account.id).map(account => [account.id, account])), [accounts])
 
-  const changeFilter = (key: keyof Filters, value: string) => {
-    setFilters(current => ({ ...current, [key]: value, offset: '0' }))
+  const current = report?.current
+  const shownTotal = current?.amount ?? 0
+  const before = report?.previous.amount ?? 0
+  const change = before > 0 ? shownTotal - before : 0
+  const limits = new Map((current?.limits ?? []).map(item => [item.category, item.amount]))
+  const monthly = kind === 'expenses' && period.unit === 'month'
+  const ownLimits = viewerID > 0 && (userID ? Number(userID) : users.length === 1 ? users[0].telegram_id : 0) === viewerID
+
+  const { slices, rest } = category
+    ? topSlices((current?.places ?? []).map(item => ({ key: item.place, label: item.place || noComment, amount: item.amount })), (_, index) => palette[index])
+    : topSlices((current?.categories ?? []).map(item => ({ key: item.category, label: capitalize(item.category), amount: item.amount })), key => categoryColor(key))
+  const ringTotal = category ? shownTotal : current?.total ?? 0
+  const selected = category ? search.trim().toLowerCase() : ''
+  const activeSlice = !selected ? '' : slices.find(slice => slice.key.toLowerCase() === selected)?.key ?? (rest.some(item => item.key.toLowerCase() === selected) ? other : '')
+
+  const initial = periodAt('month', today)
+  const changedPeriod = period.from !== initial.from || period.to !== initial.to
+
+  const choose = (key: string) => {
+    hapticSelection()
+    if (key === other) return setShowOther(value => !value)
+    if (category) {
+      if (key) setSearch(value => (value.trim().toLowerCase() === key.toLowerCase() ? '' : key))
+      return
+    }
+    setShowOther(false)
+    setCategory(key)
+  }
+
+  const clearCategory = () => {
+    if (current?.places.some(item => item.place.toLowerCase() === selected)) setSearch('')
+    setShowOther(false)
+    setCategory('')
+  }
+
+  const switchKind = (next: EntryKind) => {
+    if (next === kind) return
+    setKind(next)
+    setCategory('')
+    setSearch('')
+    setShowOther(false)
+    setData(undefined)
+    setReport(undefined)
+  }
+
+  const move = (step: number) => {
+    setPicking(false)
+    setPeriod(shiftPeriod(period, step))
+  }
+
+  const swipe = useRef<{ x: number; moved: boolean }>({ x: 0, moved: false })
+  const swipeStart = (event: PointerEvent) => { swipe.current = { x: event.clientX, moved: false } }
+  const swipeEnd = (event: PointerEvent) => {
+    const distance = event.clientX - swipe.current.x
+    if (Math.abs(distance) < 50) return
+    swipe.current.moved = true
+    if (distance > 0 || shiftPeriod(period, 1).from <= today) move(distance < 0 ? 1 : -1)
+  }
+
+  const saveLimit = (amount: string) => api.setLimit(category, amount)
+    .then(() => setVersion(value => value + 1))
+    .catch((cause: Error) => { setError(cause.message); throw cause })
+
+  const days = useMemo(() => {
+    const groups: { date: string; total: number; items: Entry[] }[] = []
+    for (const entry of data?.items ?? []) {
+      const date = entryDate(entry)
+      const last = groups[groups.length - 1]
+      if (last?.date === date) {
+        last.items.push(entry)
+        last.total += entry.amount
+      } else groups.push({ date, total: entry.amount, items: [entry] })
+    }
+    return groups
+  }, [data])
+
+  const edit = (entry: Entry | null) => {
+    setEditing(entry)
+    setModalOpen(true)
   }
 
   const remove = async (entry: Entry) => {
     if (!await confirmAction(`Удалить ${config.one} «${entry.comment || entry.category}»?`)) return
     setModalOpen(false)
-    config.remove(entry.id).then(load).catch((cause: Error) => setError(cause.message))
+    config.remove(entry.id).then(() => setVersion(value => value + 1)).catch((cause: Error) => setError(cause.message))
   }
 
-  const offset = Number(filters.offset ?? 0)
-  const page = Math.floor(offset / perPage) + 1
-  const pages = Math.max(1, Math.ceil((data?.total_count ?? 0) / perPage))
+  const series = current?.series ?? []
+  const bar = activeBar === null ? undefined : series[activeBar]
 
   return (
     <>
-      <section className="filters">
+      <section className="ops-filters">
+        <Chip active={changedPeriod} onClick={() => setPicking(value => !value)} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>
+          {periodTitle(period, today)} ▾
+        </Chip>
+        {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(category)}</Chip>}
         {users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={filters.user_id ?? ''} onChange={event => changeFilter('user_id', event.target.value)}>
-              <option value="">Все</option>
-              {users.map(user => (
-                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          С даты
-          <input type="date" value={filters.from ?? ''} onChange={event => changeFilter('from', event.target.value)} />
-        </label>
-        <label>
-          По дату
-          <input type="date" value={filters.to ?? ''} onChange={event => changeFilter('to', event.target.value)} />
-        </label>
-        <label>
-          Категория
-          <select value={filters.category ?? ''} onChange={event => changeFilter('category', event.target.value)}>
-            <option value="">Все</option>
-            {categories.map(category => <option key={category}>{category}</option>)}
+          <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}>
+            <option value="">Все члены семьи</option>
+            {users.map(user => (
+              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+            ))}
           </select>
-        </label>
-        <div className="actions push">
-          <button
-            onClick={() => {
-              setEditing(null)
-              setModalOpen(true)
-            }}
-            disabled={!users.length}
-          >
-            {config.add}
-          </button>
-        </div>
+        )}
+        <input className="ops-search" type="search" placeholder="Поиск" aria-label="Поиск по комментарию" value={search} onChange={event => setSearch(event.target.value)} />
+        <button className="ops-add" onClick={() => edit(null)} disabled={!users.length}>{config.add}</button>
       </section>
 
+      {picking && (
+        <section className="filters ops-range">
+          <label>
+            С даты
+            <input type="date" value={period.from} max={period.to} onChange={event => event.target.value && setPeriod({ unit: null, from: event.target.value, to: period.to })} />
+          </label>
+          <label>
+            По дату
+            <input type="date" value={period.to} min={period.from} onChange={event => event.target.value && setPeriod({ unit: null, from: period.from, to: event.target.value })} />
+          </label>
+        </section>
+      )}
+
       {error && <p className="error">{error}</p>}
-      {loading ? (
+
+      <div className="segmented ops-kind" role="group" aria-label="Траты или доходы">
+        {(['expenses', 'incomes'] as const).map(item => (
+          <button key={item} className={kind === item ? 'active' : ''} aria-pressed={kind === item} onClick={() => switchKind(item)}>{kinds[item].title}</button>
+        ))}
+      </div>
+
+      <section className="ops-head">
+        <div className="ops-total">
+          <strong>{report ? formatMoney(shownTotal) : '…'}</strong>
+          {report && Math.abs(change) >= 0.01 && (
+            <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>
+              {change > 0 ? '↑' : '↓'} {formatRubles(Math.abs(change))}
+            </span>
+          )}
+        </div>
+        <span className="hint">
+          {category ? capitalize(category) : config.title}
+          {report && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${formatRubles(before)}`}
+        </span>
+        {monthly && category && report && (
+          <LimitEditor key={`${category}:${userID}`} spent={shownTotal} limit={limits.get(category) ?? 0} canEdit={ownLimits} onSave={saveLimit} />
+        )}
+      </section>
+
+      <section className={`ops-chart${chart === 'bars' ? ' wide' : ''}`}>
+        <button className="text ops-arrow" aria-label="Предыдущий период" onClick={() => move(-1)}>‹</button>
+        {chart === 'ring' ? (
+          <div
+            className="donut-wrap"
+            onPointerDown={swipeStart}
+            onPointerUp={swipeEnd}
+            onClickCapture={event => { if (swipe.current.moved) { swipe.current.moved = false; event.stopPropagation() } }}
+          >
+            <Donut slices={slices} total={ringTotal} active={activeSlice} onSelect={choose} />
+            <div className="donut-center">
+              {category
+                ? <><strong>{capitalize(category)}</strong><span>{current?.total ? `${Math.round((shownTotal / current.total) * 100)}% ${config.title.toLowerCase()}` : ''}</span></>
+                : <><strong>{periodTitle(period, today)}</strong><span>{config.title.toLowerCase()}</span></>}
+            </div>
+          </div>
+        ) : (
+          <div className="ops-bars">
+            <span className="hint">{bar ? `${bucketTitle(bar.date, current?.step ?? 'day', today)}: ${formatMoney(bar.amount)}` : 'Нажмите на столбик, чтобы увидеть сумму'}</span>
+            {series.length > 0 && (
+              <Plot
+                series={[{ values: series.map(item => item.amount), className: 'chart-bar', bars: true }]}
+                active={activeBar}
+                onActive={setActiveBar}
+                legend={current?.step === 'month' ? 'по месяцам' : 'по дням'}
+                dates={series.map(item => item.date)}
+              />
+            )}
+          </div>
+        )}
+        <button className="text ops-arrow" aria-label="Следующий период" disabled={shiftPeriod(period, 1).from > today} onClick={() => move(1)}>›</button>
+      </section>
+
+      <div className="ops-controls">
+        <div className="segmented" role="group" aria-label="Период">
+          {units.map(unit => (
+            <button key={unit.id} className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} onClick={() => { setPicking(false); setPeriod(periodAt(unit.id, period.to < today ? period.to : today)) }}>
+              {unit.title}
+            </button>
+          ))}
+        </div>
+        <div className="segmented" role="group" aria-label="Вид графика">
+          <button className={chart === 'ring' ? 'active' : ''} aria-pressed={chart === 'ring'} aria-label="Кольцо" title="Кольцо" onClick={() => setChart('ring')}>
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="3" /></svg>
+          </button>
+          <button className={chart === 'bars' ? 'active' : ''} aria-pressed={chart === 'bars'} aria-label="Столбики" title="Столбики" onClick={() => setChart('bars')}>
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 17V11M8 17V6M13 17V9M18 17V3" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <div className="ops-legend">
+        {slices.map(slice => (
+          <LegendChip
+            key={slice.key}
+            color={slice.color}
+            label={slice.label}
+            amount={slice.amount}
+            limit={!category && monthly ? limits.get(slice.key) : undefined}
+            active={slice.key === activeSlice || slice.key === other && showOther}
+            onClick={() => choose(slice.key)}
+          />
+        ))}
+        {showOther && rest.map(item => (
+          <LegendChip
+            key={item.key}
+            color={category ? otherColor : categoryColor(item.key)}
+            label={item.label}
+            amount={item.amount}
+            limit={!category && monthly ? limits.get(item.key) : undefined}
+            active={!!selected && item.key.toLowerCase() === selected}
+            onClick={() => choose(item.key)}
+          />
+        ))}
+      </div>
+
+      {query && data && <p className="hint">Найдено: {data.total_count} на {formatMoney(data.total_amount)}</p>}
+      {loading && !data ? (
         <p>Загрузка…</p>
       ) : !data?.items.length ? (
         <p className="empty">{config.empty}</p>
       ) : (
         <>
-          <div className="table-wrap">
-            <table className="compact wrap">
-              <tbody>
-                {data.items.map(entry => (
-                  <tr
-                    key={entry.id}
-                    className={entry.transfer_id ? '' : 'clickable'}
-                    onClick={() => {
-                      if (entry.transfer_id) return
-                      setEditing(entry)
-                      setModalOpen(true)
-                    }}
-                  >
-                    <td>
-                      <span className="tag">{entry.category}</span>
-                      <small className="sub">{entryDate(entry)}{users.length > 1 && !filters.user_id && ` · ${names.get(entry.user_id) ?? entry.user_id}`}</small>
-                      {entry.comment && <small className="sub">{entry.comment}</small>}
-                      {entry.transfer_id && <small className="sub" title="Курсовая разница меняется вместе с переводом во вкладке «Счета»">из перевода</small>}
-                    </td>
-                    <td className="num">
-                      <strong>{formatMoney(entry.amount)}</strong>
-                      <EntryAccount entry={entry} account={entry.account_id ? accountByID.get(entry.account_id) : undefined} />
-                    </td>
-                    <td className="chevron">{!entry.transfer_id && '›'}</td>
-                  </tr>
+          {days.map(group => (
+            <section key={group.date} className="ops-day">
+              <h3>
+                <span>{dayTitle(group.date, today)}</span>
+                <span className="hint">{config.sign}{formatMoney(group.total)}</span>
+              </h3>
+              <ul className="ops-list">
+                {group.items.map(entry => (
+                  <li key={entry.id}>
+                    <Operation
+                      entry={entry}
+                      sign={config.sign}
+                      income={kind === 'incomes'}
+                      owner={users.length > 1 ? names.get(entry.user_id) ?? String(entry.user_id) : ''}
+                      account={entry.account_id ? accountByID.get(entry.account_id) : undefined}
+                      onClick={() => edit(entry)}
+                    />
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-          <footer>
-            <strong>Итого: {formatMoney(data.total_amount)}</strong>
-            <div>
-              <button
-                className="text"
-                disabled={page <= 1}
-                onClick={() => setFilters(current => ({ ...current, offset: String(Math.max(0, offset - perPage)) }))}
-              >
-                ← Назад
-              </button>
-              <span>Страница {page} из {pages}</span>
-              <button
-                className="text"
-                disabled={page >= pages}
-                onClick={() => setFilters(current => ({ ...current, offset: String(offset + perPage) }))}
-              >
-                Вперёд →
-              </button>
-            </div>
-          </footer>
+              </ul>
+            </section>
+          ))}
+          {data.items.length < data.total_count && (
+            <button className="text ops-more" disabled={loading} onClick={() => load(data.items.length)}>
+              {loading ? 'Загрузка…' : `Показать ещё ${Math.min(perPage, data.total_count - data.items.length)}`}
+            </button>
+          )}
         </>
       )}
 
@@ -220,7 +426,7 @@ export function Entries({ kind, users, today }: Props) {
           onClose={() => setModalOpen(false)}
           onSaved={() => {
             setModalOpen(false)
-            load()
+            setVersion(value => value + 1)
           }}
           onError={setError}
           onRemove={remove}
@@ -228,6 +434,122 @@ export function Entries({ kind, users, today }: Props) {
       )}
     </>
   )
+}
+
+const dayTitle = (date: string, today: string) => date === today
+  ? 'Сегодня'
+  : chartDay(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) })
+
+const bucketTitle = (date: string, step: string, today: string) => step === 'month'
+  ? periodTitle(periodAt('month', date), today)
+  : dayTitle(date, today)
+
+function Chip({ active, onClick, onClear, children }: { active: boolean; onClick: () => void; onClear?: () => void; children: ReactNode }) {
+  return (
+    <span className={`chip${active ? ' active' : ''}`}>
+      <button onClick={onClick}>{children}</button>
+      {onClear && <button aria-label="Сбросить фильтр" onClick={onClear}>✕</button>}
+    </span>
+  )
+}
+
+function LegendChip({ color, label, amount, limit, active, onClick }: { color: string; label: string; amount: number; limit?: number; active: boolean; onClick: () => void }) {
+  return (
+    <button className={`legend-chip${active ? ' active' : ''}${limit && amount > limit ? ' over' : ''}`} aria-pressed={active} onClick={onClick}>
+      <span className="legend-dot" style={{ background: color }} />
+      <span className="legend-label">{label}</span>
+      <strong>{formatRubles(amount)}</strong>
+      {!!limit && <small>из {formatRubles(limit)}</small>}
+    </button>
+  )
+}
+
+function LimitEditor({ spent, limit, canEdit, onSave }: { spent: number; limit: number; canEdit: boolean; onSave: (amount: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+  const [saving, setSaving] = useState(false)
+  const save = (amount: string) => {
+    setSaving(true)
+    onSave(amount).then(() => setEditing(false), () => undefined).finally(() => setSaving(false))
+  }
+  if (editing) {
+    return (
+      <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); save(value.trim() || '0') }}>
+        <input inputMode="decimal" autoFocus placeholder="Лимит на месяц, ₽" aria-label="Лимит на месяц" value={value} onChange={event => setValue(event.target.value)} />
+        <button type="submit" disabled={saving}>Сохранить</button>
+        {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>Убрать</button>}
+        <button type="button" className="text" onClick={() => setEditing(false)}>Отмена</button>
+      </form>
+    )
+  }
+  const start = () => {
+    setValue(limit ? String(limit) : '')
+    setEditing(true)
+  }
+  if (!limit) {
+    return canEdit
+      ? <button className="text ops-limit-add" onClick={start}>+ Лимит на месяц</button>
+      : <span className="hint">Лимит можно поставить только себе.</span>
+  }
+  const left = limit - spent
+  return (
+    <div className="ops-limit">
+      <div className="ops-limit-bar" role="progressbar" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={spent}>
+        <span className={left < 0 ? 'over' : ''} style={{ width: `${Math.min(100, (spent / limit) * 100)}%` }} />
+      </div>
+      <span className={left < 0 ? 'loss' : 'hint'}>
+        {left >= 0 ? `Осталось ${formatRubles(left)} из ${formatRubles(limit)}` : `Лимит ${formatRubles(limit)} превышен на ${formatRubles(-left)}`}
+      </span>
+      {canEdit && <button className="text" onClick={start}>Изменить</button>}
+    </div>
+  )
+}
+
+const radius = 80
+const circumference = 2 * Math.PI * radius
+
+function Donut({ slices, total, active, onSelect }: { slices: Slice[]; total: number; active: string; onSelect: (key: string) => void }) {
+  const gap = slices.length > 1 ? 2 : 0
+  let start = 0
+  return (
+    <svg className="donut" viewBox="-125 -125 250 250" role="img" aria-label={slices.map(slice => `${slice.label}: ${formatRubles(slice.amount)}`).join(', ') || 'Нет операций'}>
+      {!slices.length && <circle className="donut-empty" r={radius} />}
+      {slices.map(slice => {
+        const share = total ? slice.amount / total : 0
+        const length = share * circumference
+        const angle = ((start + length / 2) / circumference) * 2 * Math.PI - Math.PI / 2
+        const offset = start
+        start += length
+        return (
+          <g key={slice.key} className={`donut-slice${active && active !== slice.key ? ' dim' : ''}`} onClick={() => onSelect(slice.key)}>
+            <title>{`${slice.label}: ${formatRubles(slice.amount)}`}</title>
+            <circle r={radius} stroke={slice.color} strokeDasharray={`${Math.max(length - gap, 0.5)} ${circumference}`} strokeDashoffset={-offset} transform="rotate(-90)" />
+            {slices.length > 1 && share >= 0.04 && <text x={Math.cos(angle) * (radius + 30)} y={Math.sin(angle) * (radius + 30)}>{Math.round(share * 100)}%</text>}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+type OperationProps = { entry: Entry; sign: string; income: boolean; owner: string; account?: AccountBalance; onClick: () => void }
+
+function Operation({ entry, sign, income, owner, account, onClick }: OperationProps) {
+  const content = (
+    <>
+      <span className="op-icon" style={{ background: categoryColor(entry.category) }} aria-hidden="true">{entry.category.charAt(0).toUpperCase()}</span>
+      <span className="op-text">
+        <strong>{entry.comment || capitalize(entry.category)}</strong>
+        <small>{[entry.comment && capitalize(entry.category), owner].filter(Boolean).join(' · ')}</small>
+      </span>
+      <span className="op-sum">
+        <strong className={income ? 'profit' : ''}>{sign}{formatMoney(entry.amount)}</strong>
+        {entry.transfer_id ? <small>из перевода</small> : <EntryAccount entry={entry} account={account} />}
+      </span>
+    </>
+  )
+  if (entry.transfer_id) return <div className="op" title="Курсовая разница меняется вместе с переводом во вкладке «Счета»">{content}</div>
+  return <button className="op" onClick={onClick}>{content}</button>
 }
 
 type ModalProps = {

@@ -90,10 +90,14 @@ func (r *memoryRepo) DeleteIncome(context.Context, int64, *int64) (domain.Income
 func (r *memoryRepo) Summary(context.Context, domain.SummaryFilter) (domain.Summary, error) {
 	return domain.Summary{}, nil
 }
-func (r *memoryRepo) CategoryTotals(context.Context, domain.SummaryFilter) ([]domain.CategoryTotal, error) {
+func (r *memoryRepo) OperationTotals(context.Context, domain.SummaryFilter, bool) ([]domain.OperationTotal, error) {
 	return nil, nil
 }
-func (r *memoryRepo) ListUsers(context.Context) ([]domain.User, error) { return nil, nil }
+func (r *memoryRepo) CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, error) {
+	return nil, nil
+}
+func (r *memoryRepo) SetCategoryLimit(context.Context, domain.CategoryLimit) error { return nil }
+func (r *memoryRepo) ListUsers(context.Context) ([]domain.User, error)             { return nil, nil }
 
 func TestToolCycleCreatesExpense(t *testing.T) {
 	repo := &memoryRepo{}

@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import { chartDay } from './Chart'
+import { capitalize, chartDay } from './date'
 import { formatMoney } from './Entries'
 import { useRequestGuard } from './useRequestGuard'
 import type { CategoryAmount, MonthTotals, User, YearReport as Report } from './types'
 
 type Props = { users: User[]; today: string }
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 const monthName = (date: string) => capitalize(chartDay(date).toLocaleDateString('ru-RU', { month: 'long' }))
 

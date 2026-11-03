@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
-import { chartDay } from './Chart'
+import { chartDay } from './date'
 import { formatMoney } from './Entries'
 import { useRequestGuard } from './useRequestGuard'
 import type { User } from './types'

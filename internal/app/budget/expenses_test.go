@@ -53,10 +53,14 @@ func (f *fakeRepo) DeleteIncome(context.Context, int64, *int64) (domain.Income, 
 func (f *fakeRepo) Summary(context.Context, domain.SummaryFilter) (domain.Summary, error) {
 	return domain.Summary{}, nil
 }
-func (f *fakeRepo) CategoryTotals(context.Context, domain.SummaryFilter) ([]domain.CategoryTotal, error) {
+func (f *fakeRepo) OperationTotals(context.Context, domain.SummaryFilter, bool) ([]domain.OperationTotal, error) {
 	return nil, nil
 }
-func (f *fakeRepo) ListUsers(context.Context) ([]domain.User, error) { return nil, nil }
+func (f *fakeRepo) CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, error) {
+	return nil, nil
+}
+func (f *fakeRepo) SetCategoryLimit(context.Context, domain.CategoryLimit) error { return nil }
+func (f *fakeRepo) ListUsers(context.Context) ([]domain.User, error)             { return nil, nil }
 func TestCreateDefaultsDate(t *testing.T) {
 	r := &fakeRepo{}
 	s := New(r, time.UTC)

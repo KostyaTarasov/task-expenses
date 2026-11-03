@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react'
+import { chartDay } from './date'
 import { hapticSelection } from './telegram'
 
 export type Range = 7 | 30 | 365 | 0
@@ -12,11 +13,6 @@ const ranges: { days: Range; title: string }[] = [
 const width = 600
 const height = 220
 const maxBars = 40
-
-export const chartDay = (date: string) => {
-  const [year, month, dayOfMonth] = date.split('-').map(Number)
-  return new Date(year, month - 1, dayOfMonth)
-}
 
 export const periodTitles: Record<Range, string> = { 7: 'за неделю', 30: 'за месяц', 365: 'за год', 0: 'за всё время' }
 

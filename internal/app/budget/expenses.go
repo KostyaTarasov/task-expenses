@@ -23,7 +23,9 @@ type Repository interface {
 	UpdateIncome(context.Context, int64, *int64, domain.UpdateIncome) (domain.Income, error)
 	DeleteIncome(context.Context, int64, *int64) (domain.Income, error)
 	Summary(context.Context, domain.SummaryFilter) (domain.Summary, error)
-	CategoryTotals(context.Context, domain.SummaryFilter) ([]domain.CategoryTotal, error)
+	OperationTotals(context.Context, domain.SummaryFilter, bool) ([]domain.OperationTotal, error)
+	CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, error)
+	SetCategoryLimit(context.Context, domain.CategoryLimit) error
 	ListUsers(context.Context) ([]domain.User, error)
 }
 
@@ -481,16 +483,23 @@ func (s *Service) DeleteIncome(ctx context.Context, id int64, userID *int64) (do
 }
 
 func (s *Service) Summary(ctx context.Context, f domain.SummaryFilter) (domain.Summary, error) {
-	if f.UserID != nil && *f.UserID <= 0 {
-		return domain.Summary{}, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
-	}
-	if f.From != nil && !ValidDate(*f.From) || f.To != nil && !ValidDate(*f.To) {
-		return domain.Summary{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
-	}
-	if f.From != nil && f.To != nil && f.From.After(*f.To) {
-		return domain.Summary{}, fmt.Errorf("%w: начальная дата не должна быть позже конечной", domain.ErrValidation)
+	if err := validateSummaryFilter(f); err != nil {
+		return domain.Summary{}, err
 	}
 	return s.repo.Summary(ctx, f)
+}
+
+func validateSummaryFilter(f domain.SummaryFilter) error {
+	if f.UserID != nil && *f.UserID <= 0 {
+		return fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
+	}
+	if f.From != nil && !ValidDate(*f.From) || f.To != nil && !ValidDate(*f.To) {
+		return fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	if f.From != nil && f.To != nil && f.From.After(*f.To) {
+		return fmt.Errorf("%w: начальная дата не должна быть позже конечной", domain.ErrValidation)
+	}
+	return nil
 }
 
 const DuplicateWindow = 3 * time.Minute

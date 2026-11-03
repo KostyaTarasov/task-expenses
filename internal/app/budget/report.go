@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -19,45 +20,140 @@ func (s *Service) YearReport(ctx context.Context, userID *int64, year int) (doma
 	}
 	from := time.Date(year, time.January, 1, 0, 0, 0, 0, s.location)
 	to := time.Date(year, time.December, 31, 0, 0, 0, 0, s.location)
-	rows, err := s.repo.CategoryTotals(ctx, domain.SummaryFilter{UserID: userID, From: &from, To: &to})
+	filter := domain.SummaryFilter{UserID: userID, From: &from, To: &to}
+	expenses, err := s.repo.OperationTotals(ctx, filter, false)
 	if err != nil {
 		return domain.YearReport{}, err
 	}
-	report := domain.YearReport{Year: year, Months: make([]domain.MonthTotals, 12)}
-	for i := range report.Months {
-		report.Months[i] = domain.MonthTotals{
-			Month:   domain.Date{Time: time.Date(year, time.Month(i+1), 1, 0, 0, 0, 0, s.location)},
-			Incomes: []domain.CategoryAmount{}, Expenses: []domain.CategoryAmount{},
-		}
+	incomes, err := s.repo.OperationTotals(ctx, filter, true)
+	if err != nil {
+		return domain.YearReport{}, err
 	}
-	incomes, expenses := map[string]domain.Money{}, map[string]domain.Money{}
-	for _, row := range rows {
-		if row.Month.Year() != year {
-			continue
-		}
-		month := &report.Months[row.Month.Month()-1]
-		item := domain.CategoryAmount{Category: row.Category, Amount: row.Amount}
-		if row.Income {
-			month.Income += row.Amount
-			month.Incomes = append(month.Incomes, item)
-			incomes[row.Category] += row.Amount
-		} else {
-			month.Expense += row.Amount
-			month.Expenses = append(month.Expenses, item)
-			expenses[row.Category] += row.Amount
-		}
-	}
+	monthExpenses, yearExpenses := totalsByMonth(expenses, year)
+	monthIncomes, yearIncomes := totalsByMonth(incomes, year)
+	report := domain.YearReport{Year: year, Months: make([]domain.MonthTotals, 12), Expenses: categoryTotals(yearExpenses), Incomes: categoryTotals(yearIncomes)}
 	for i := range report.Months {
-		month := &report.Months[i]
+		month := domain.MonthTotals{
+			Month:    domain.Date{Time: time.Date(year, time.Month(i+1), 1, 0, 0, 0, 0, s.location)},
+			Expenses: categoryTotals(monthExpenses[i]),
+			Incomes:  categoryTotals(monthIncomes[i]),
+		}
+		month.Expense, month.Income = sumAmounts(month.Expenses), sumAmounts(month.Incomes)
 		month.Saved = month.Income - month.Expense
-		sortByAmount(month.Incomes)
-		sortByAmount(month.Expenses)
+		report.Months[i] = month
 		report.Income += month.Income
 		report.Expense += month.Expense
 	}
 	report.Saved = report.Income - report.Expense
-	report.Incomes, report.Expenses = categoryTotals(incomes), categoryTotals(expenses)
 	return report, nil
+}
+
+func totalsByMonth(rows []domain.OperationTotal, year int) ([12]map[string]domain.Money, map[string]domain.Money) {
+	var months [12]map[string]domain.Money
+	total := map[string]domain.Money{}
+	for _, row := range rows {
+		if row.Date.Year() != year {
+			continue
+		}
+		month := &months[row.Date.Month()-1]
+		if *month == nil {
+			*month = map[string]domain.Money{}
+		}
+		(*month)[row.Category] += row.Amount
+		total[row.Category] += row.Amount
+	}
+	return months, total
+}
+
+func sumAmounts(list []domain.CategoryAmount) domain.Money {
+	var sum domain.Money
+	for _, item := range list {
+		sum += item.Amount
+	}
+	return sum
+}
+
+func (s *Service) OperationsReport(ctx context.Context, f domain.SummaryFilter, income bool, category string) (domain.OperationsReport, error) {
+	if err := validateSummaryFilter(f); err != nil {
+		return domain.OperationsReport{}, err
+	}
+	if f.From == nil || f.To == nil {
+		return domain.OperationsReport{}, fmt.Errorf("%w: укажите период from и to", domain.ErrValidation)
+	}
+	if category != "" && (income && !domain.IncomeCategory(category).Valid() || !income && !domain.Category(category).Valid()) {
+		return domain.OperationsReport{}, fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)
+	}
+	rows, err := s.repo.OperationTotals(ctx, f, income)
+	if err != nil {
+		return domain.OperationsReport{}, err
+	}
+	limits := []domain.CategoryLimit{}
+	if !income {
+		if limits, err = s.repo.CategoryLimits(ctx, f.UserID); err != nil {
+			return domain.OperationsReport{}, err
+		}
+	}
+	report := domain.OperationsReport{Step: "day", Series: []domain.DateAmount{}}
+	bucket := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, s.location) }
+	step := func(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
+	if f.To.Sub(*f.From) > 62*24*time.Hour {
+		report.Step = "month"
+		bucket = func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, s.location) }
+		step = func(t time.Time) time.Time { return t.AddDate(0, 1, 0) }
+	}
+	index := map[string]int{}
+	for day := bucket(*f.From); !day.After(*f.To); day = step(day) {
+		index[day.Format(time.DateOnly)] = len(report.Series)
+		report.Series = append(report.Series, domain.DateAmount{Date: domain.Date{Time: day}})
+	}
+	categories, places, names := map[string]domain.Money{}, map[string]domain.Money{}, map[string]string{}
+	for _, row := range rows {
+		report.Total += row.Amount
+		categories[row.Category] += row.Amount
+		if category != "" && row.Category != category {
+			continue
+		}
+		report.Amount += row.Amount
+		if i, ok := index[bucket(row.Date).Format(time.DateOnly)]; ok {
+			report.Series[i].Amount += row.Amount
+		}
+		if category == "" {
+			continue
+		}
+		place, _, _ := SplitRateNote(strings.TrimSpace(row.Comment))
+		key := strings.ToLower(place)
+		places[key] += row.Amount
+		if name, ok := names[key]; !ok || place < name {
+			names[key] = place
+		}
+	}
+	report.Categories = categoryTotals(categories)
+	report.Places = make([]domain.PlaceAmount, 0, len(places))
+	for key, amount := range places {
+		report.Places = append(report.Places, domain.PlaceAmount{Place: names[key], Amount: amount})
+	}
+	slices.SortFunc(report.Places, func(a, b domain.PlaceAmount) int {
+		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Place, b.Place))
+	})
+	sums := map[string]domain.Money{}
+	for _, limit := range limits {
+		sums[string(limit.Category)] += limit.Amount
+	}
+	report.Limits = categoryTotals(sums)
+	return report, nil
+}
+
+func (s *Service) SetCategoryLimit(ctx context.Context, limit domain.CategoryLimit) error {
+	if limit.UserID <= 0 {
+		return fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
+	}
+	if !limit.Category.Valid() {
+		return fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)
+	}
+	if limit.Amount < 0 {
+		return fmt.Errorf("%w: лимит не может быть отрицательным", domain.ErrValidation)
+	}
+	return s.repo.SetCategoryLimit(ctx, limit)
 }
 
 func categoryTotals(sums map[string]domain.Money) []domain.CategoryAmount {
@@ -65,12 +161,8 @@ func categoryTotals(sums map[string]domain.Money) []domain.CategoryAmount {
 	for category, amount := range sums {
 		list = append(list, domain.CategoryAmount{Category: category, Amount: amount})
 	}
-	sortByAmount(list)
-	return list
-}
-
-func sortByAmount(list []domain.CategoryAmount) {
 	slices.SortFunc(list, func(a, b domain.CategoryAmount) int {
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Category, b.Category))
 	})
+	return list
 }
