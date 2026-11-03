@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"context"
-	"html"
 	"net/url"
 	"strings"
 
@@ -99,9 +98,12 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 	if !ok {
 		return
 	}
-	text += "\n\n" + h.helpLinks(page)
+	if page == "home" {
+		text += "\n\n📖 <b>Подробнее по темам</b> 👇"
+	}
 	disabled := true
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}}); err != nil {
+	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: h.helpButtons(ctx, chatID, page)}}
+	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Error("не удалось отправить справку", "error", err)
 	}
 }
@@ -125,16 +127,20 @@ func (h *Handler) handleHelpCallback(ctx context.Context, b *bot.Bot, q *models.
 	return true
 }
 
-func (h *Handler) helpLinks(page string) string {
-	link := func(key, label string) string {
-		if h.botUsername == "" {
-			return label + " — /help_" + key
-		}
-		target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=help_" + key
-		return "<a href=\"" + html.EscapeString(target) + "\">" + label + "</a>"
+func (h *Handler) helpButtons(ctx context.Context, userID int64, page string) [][]models.InlineKeyboardButton {
+	topic := func(key, label string) models.InlineKeyboardButton {
+		return models.InlineKeyboardButton{Text: label, CallbackData: "help:" + key}
 	}
 	if page != "home" {
-		return link("home", "← К помощи")
+		return [][]models.InlineKeyboardButton{{topic("home", "← К помощи")}}
 	}
-	return link("budget", "Расходы и доходы") + " · " + link("debts", "Долги и чеки") + "\n" + link("accounts", "Счета и кредиты") + " · " + link("invest", "Инвестиции и вклады")
+	rows := [][]models.InlineKeyboardButton{
+		{topic("budget", "📊 Расходы и доходы"), topic("debts", "🤝 Долги и чеки")},
+		{topic("accounts", "💳 Счета и кредиты"), topic("invest", "📈 Инвестиции и вклады")},
+	}
+	if h.botUsername != "" && h.feedback != nil {
+		target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=feedback"
+		rows = append(rows, []models.InlineKeyboardButton{{Text: h.feedbackLabel(ctx, userID), URL: target}})
+	}
+	return rows
 }

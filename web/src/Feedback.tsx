@@ -125,7 +125,7 @@ export function Feedback({ onChange }: { onChange?: () => void }) {
   return (
     <section className="feedback-section section-title" aria-busy={loading}>
       <h2>Предложения</h2>
-      <p className="hint">Идеи и сообщения об ошибках, отправленные через кнопку «💡 Предложения» в боте.</p>
+      <p className="hint">Идеи и сообщения об ошибках, отправленные в боте через «❔ Помощь» → «💡 Предложения».</p>
       <div className="filters feedback-filters">
         <label>Показать
           <select value={status} onChange={event => { setStatus(event.target.value as Status); setPage(0); setActionError('') }}>

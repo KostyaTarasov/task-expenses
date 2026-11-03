@@ -71,13 +71,16 @@ func TestHelpInlineLinksOpenTopicsWithoutDatabaseOrModel(t *testing.T) {
 	f.handler.WithBotUsername("family_bot")
 	f.message(1, 7, buttonHelp, false)
 	home := f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
-	if home.form["reply_markup"] != "" || !strings.Contains(home.form["text"], `<a href="https://t.me/family_bot?start=help_debts">`) {
-		t.Fatalf("help did not use inline links: %+v", home.form)
+	if !strings.Contains(home.form["text"], "Подробнее по темам") || !strings.Contains(home.form["reply_markup"], `"callback_data":"help:debts"`) || !strings.Contains(home.form["reply_markup"], "https://t.me/family_bot?start=feedback") || !strings.Contains(home.form["reply_markup"], buttonFeedback) {
+		t.Fatalf("help did not show topic and feedback buttons: %+v", home.form)
+	}
+	if actionFor("/start feedback") != actionFeedback {
+		t.Fatal("feedback deep link not routed")
 	}
 	f.message(2, 7, "/start help_debts", false)
 	detail := f.fake.find(t, "sendMessage", "7", "Долги и совместные чеки")
-	if !strings.Contains(detail.form["text"], "start=help_home") {
-		t.Fatal("missing back link")
+	if !strings.Contains(detail.form["reply_markup"], `"callback_data":"help:home"`) {
+		t.Fatal("missing back button")
 	}
 	f.message(3, 7, "/help_invest", false)
 	f.fake.find(t, "sendMessage", "7", "Инвестиции и вклады")

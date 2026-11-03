@@ -324,7 +324,7 @@ func (h *Handler) sendMenuMessage(ctx context.Context, b *bot.Bot, chatID int64,
 	if h.investments == nil && mode == "" {
 		return h.send(ctx, b, chatID, text)
 	}
-	return h.sendKeyboardMessage(ctx, b, chatID, text, mode, h.menuKeyboard(ctx, chatID))
+	return h.sendKeyboardMessage(ctx, b, chatID, text, mode, menuKeyboard())
 }
 
 func (h *Handler) sendKeyboardMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode, keyboard models.ReplyKeyboardMarkup) []int {

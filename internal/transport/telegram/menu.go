@@ -56,27 +56,25 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonBudget}, {Text: buttonWealth}},
 			{{Text: buttonDebts}, {Text: buttonReceipts}},
-			{{Text: buttonHelp}, {Text: buttonFeedback}},
+			{{Text: buttonHelp}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	}
 }
 
-func (h *Handler) menuKeyboard(ctx context.Context, userID int64) models.ReplyKeyboardMarkup {
-	keyboard := menuKeyboard()
+func (h *Handler) feedbackLabel(ctx context.Context, userID int64) string {
 	if !h.auth.IsAdmin(userID) || h.feedback == nil {
-		return keyboard
+		return buttonFeedback
 	}
 	countCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	count, err := h.feedback.CountNew(countCtx)
 	if err != nil {
 		h.logger.Warn("не удалось обновить счётчик предложений", "error", err)
-		return keyboard
+		return buttonFeedback
 	}
-	keyboard.Keyboard[2][1].Text = fmt.Sprintf("%s (%d)", buttonFeedback, count)
-	return keyboard
+	return fmt.Sprintf("%s (%d)", buttonFeedback, count)
 }
 
 // wealthKeyboard — раздел «Капитал»: остаётся на экране, пока не нажата «Назад».
@@ -141,6 +139,9 @@ func actionFor(text string) menuAction {
 		}
 		if len(fields) > 1 && fields[1] == "web" {
 			return actionWebPanel
+		}
+		if len(fields) > 1 && fields[1] == "feedback" {
+			return actionFeedback
 		}
 		return actionStart
 	case "help":
