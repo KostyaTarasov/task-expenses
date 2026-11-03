@@ -27,7 +27,7 @@ const (
 	buttonCredits        = "💳 Кредиты"
 	buttonHelp           = "❔ Помощь"
 	buttonFeedback       = "💡 Предложения"
-	buttonFeedbackInvite = "💡 Предложить идею"
+	buttonFeedbackInvite = "Предложить идею"
 	buttonReceipts       = "🧾 Чеки"
 )
 
