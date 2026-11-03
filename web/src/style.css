@@ -108,3 +108,4 @@ table.compact td { vertical-align: top; } table.compact td.num { text-align: rig
 .receipts-closed { margin-top: 18px; }
 .nowrap { white-space: nowrap; }
 .back { margin: 0 0 4px -7px; } .person-title { margin: 4px 0 12px; font-size: 22px; } .person-title small.sub { font-size: 13px; font-weight: 400; }
+table.compact td a { color: inherit; text-decoration: none; }

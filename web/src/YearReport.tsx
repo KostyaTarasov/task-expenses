@@ -132,7 +132,10 @@ export function YearReport({ users, today }: Props) {
                     key={item.month}
                     className={item.month === month ? 'clickable selected' : 'clickable'}
                     aria-selected={item.month === month}
-                    onClick={() => setMonth(item.month === month ? '' : item.month)}
+                    onClick={() => {
+                      setMonth(item.month === month ? '' : item.month)
+                      if (item.month !== month) requestAnimationFrame(() => document.getElementById('year-period')?.scrollIntoView({ behavior: 'smooth' }))
+                    }}
                   >
                     <td>
                       <strong>{monthName(item.month)}</strong>
@@ -142,13 +145,14 @@ export function YearReport({ users, today }: Props) {
                       <strong>{item.expense ? `−${formatMoney(item.expense)}` : formatMoney(0)}</strong>
                       <small className={item.saved < 0 ? 'sub loss' : 'sub profit'}>накоплено {signed(item.saved)}</small>
                     </td>
+                    <td className="chevron">›</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <h2 className="section-title">{period}</h2>
+          <h2 className="section-title" id="year-period">{period}</h2>
           {selected && <button className="text" onClick={() => setMonth('')}>← Весь {year} год</button>}
           {selected && !selected.income && !selected.expense && <p className="empty">За этот месяц записей нет.</p>}
           <Categories title="Расходы по категориям" items={selected ? selected.expenses : shown.expenses} total={selected ? selected.expense : shown.expense} />
