@@ -46,6 +46,7 @@ export type ReceiptItem = {
   id: string
   name: string
   original_name?: string
+  quantity?: number
   amount: number
 }
 export type ReceiptCharge = {

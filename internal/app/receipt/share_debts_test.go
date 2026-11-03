@@ -162,3 +162,15 @@ func TestPayerNeedNotAnswerAndSmallOverpaymentIsAccepted(t *testing.T) {
 		t.Fatal("answers must stay as entered")
 	}
 }
+
+func TestItemQuantityShowsInShareComment(t *testing.T) {
+	ctx := context.Background()
+	in := domain.ReceiptInput{Currency: "RUB", Total: 6000, Items: []domain.ReceiptItem{{ID: "a", Name: "Лахмаджун", Quantity: 4, Amount: 4800}, {ID: "b", Name: "Чай", Amount: 1200}}}
+	s, repo, view, _ := sharedWithDebts(t, "items", in)
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, []string{"a"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if vasya := owed(t, repo, 2); len(vasya) != 1 || !strings.Contains(vasya[0].Comment, "Лахмаджун ×4 48.00") {
+		t.Fatalf("debt comment = %+v", vasya)
+	}
+}

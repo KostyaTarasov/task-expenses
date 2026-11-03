@@ -6,6 +6,7 @@ import type { ReceiptPreview, ReceiptResult, SharedReceiptView } from './types'
 
 const money = (amount: number, currency: string) => `${amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
 const modes = { equal: 'Поровну', items: 'Каждый выбирает своё', amounts: 'Каждый укажет свою сумму' }
+const itemLabel = (item: { name: string; quantity?: number }) => item.quantity && item.quantity > 1 ? `${item.name} ×${item.quantity}` : item.name
 
 export function ReceiptRoute({ id }: { id: string }) {
   const [view, setView] = useState<SharedReceiptView | null>(null)
@@ -134,7 +135,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
       <div className="receipt-lines">{items.map(item => {
         const choosers = view.participants.filter(person => (person.item_ids ?? []).includes(item.id))
         return <div className="receipt-line" key={item.id}>
-          {view.mode === 'items' && view.state === 'collecting' ? <label className="check shared-receipt-choice"><input type="checkbox" checked={selected.includes(item.id)} onChange={event => setSelected(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} /><span>{item.name} <strong>{money(item.amount, input.currency)}</strong></span></label> : <div className="shared-receipt-item"><span>{item.name}</span><strong>{money(item.amount, input.currency)}</strong></div>}
+          {view.mode === 'items' && view.state === 'collecting' ? <label className="check shared-receipt-choice"><input type="checkbox" checked={selected.includes(item.id)} onChange={event => setSelected(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} /><span>{itemLabel(item)} <strong>{money(item.amount, input.currency)}</strong></span></label> : <div className="shared-receipt-item"><span>{itemLabel(item)}</span><strong>{money(item.amount, input.currency)}</strong></div>}
           {item.original_name && <p className="hint">В чеке: {item.original_name}</p>}
           {view.mode === 'items' && <p className="hint">{choosers.length ? `Выбрали: ${choosers.map(person => person.slot === view.self_slot ? 'вы' : person.slot === 0 ? view.payer_name || 'плательщик' : person.name).join(', ')}. ${choosers.length > 1 ? 'Строка делится между выбравшими поровну.' : ''}` : 'Пока никто не выбрал'}</p>}
         </div>
@@ -149,7 +150,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
 
     <h3>Участники</h3>
     <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}><strong>{person.slot === 0 && !view.owner ? view.payer_name || 'Плательщик' : person.name}{person.slot === view.self_slot ? ' (вы)' : ''}</strong><span className={`shared-receipt-status ${person.status}`}>{person.status === 'submitted' ? 'Ответ готов' : 'Ждём ответа'}</span>{person.amount != null && <p>{money(person.amount, input.currency)}</p>}</li>)}</ul>
-    {view.mode === 'items' && view.state !== 'setup' && unassigned.length > 0 && <section className="receipt-review"><h3>Пока не распределено</h3><p>Эти позиции не будут автоматически добавлены кому-либо:</p><ul>{unassigned.map(item => <li key={item.id}>{item.name}: {money(item.amount, input.currency)}</li>)}</ul></section>}
+    {view.mode === 'items' && view.state !== 'setup' && unassigned.length > 0 && <section className="receipt-review"><h3>Пока не распределено</h3><p>Эти позиции не будут автоматически добавлены кому-либо:</p><ul>{unassigned.map(item => <li key={item.id}>{itemLabel(item)}: {money(item.amount, input.currency)}</li>)}</ul></section>}
     {view.state === 'collecting' && view.mode === 'equal' && <p>Сумма будет разделена поровну между всеми участниками, включая плательщика. Остаток в копейках распределит программа.</p>}
     {view.state === 'collecting' && !view.owner && <p className="hint">{view.mode === 'equal' ? 'После ответов плательщик проверит итог.' : 'После ответа ваша доля сразу записывается долгом плательщику. Когда ответят все, чек сохранится сам.'}</p>}
     {view.owner && view.state === 'collecting' && <section className="receipt-review"><h3>Завершение сбора</h3><p>{view.mode === 'equal' ? 'Закройте сбор, когда все ответили. После этого ответы фиксируются, а вы проверите расчёт перед созданием долгов.' : 'Долг каждого участника записывается сразу после его ответа. Когда ответят все, чек сохранится сам: ваша доля — остаток итога или невыбранные позиции. Закрыть вручную нужно, только если итог не сошёлся.'}</p><button disabled={busy || !allSubmitted || view.mode === 'items' && unassigned.length > 0} onClick={finish}>Закрыть сбор и проверить итог</button>{!allSubmitted && <p className="hint">Ещё не все участники ответили.</p>}</section>}

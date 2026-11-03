@@ -71,7 +71,7 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 		for i, value := range values {
 			base[i] += value
 			if value > 0 {
-				parts[i] = append(parts[i], fmt.Sprintf("%s %s", item.Name, value))
+				parts[i] = append(parts[i], fmt.Sprintf("%s %s", item.Label(), value))
 			}
 		}
 	}

@@ -40,6 +40,7 @@ type receiptOCRItem struct {
 	ID           string          `json:"id"`
 	Name         string          `json:"name"`
 	OriginalName string          `json:"original_name"`
+	Quantity     json.RawMessage `json:"quantity"`
 	Amount       json.RawMessage `json:"amount"`
 }
 
@@ -148,7 +149,7 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 			result.Complete = false
 		}
 		itemTotal += amount
-		result.Input.Items = append(result.Input.Items, domain.ReceiptItem{ID: item.ID, Name: item.Name, OriginalName: item.OriginalName, Amount: amount})
+		result.Input.Items = append(result.Input.Items, domain.ReceiptItem{ID: item.ID, Name: item.Name, OriginalName: item.OriginalName, Quantity: receiptQuantity(item.Quantity), Amount: amount})
 	}
 	charge := func(raw *receiptOCRCharge) (domain.ReceiptCharge, error) {
 		value := domain.ReceiptCharge{Method: "proportional"}
@@ -284,4 +285,12 @@ func georgianReceipt(items []domain.ReceiptItem) bool {
 		}
 	}
 	return false
+}
+
+func receiptQuantity(raw json.RawMessage) int {
+	var value float64
+	if json.Unmarshal(raw, &value) != nil || value < 2 || value > 999 || value != float64(int(value)) {
+		return 0
+	}
+	return int(value)
 }

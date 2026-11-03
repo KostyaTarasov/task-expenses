@@ -253,6 +253,12 @@ func normalize(in *domain.ReceiptInput, now time.Time) error {
 		if item.OriginalName == item.Name {
 			item.OriginalName = ""
 		}
+		if item.Quantity < 0 || item.Quantity > 999 {
+			return invalid("количество в позиции — от 1 до 999")
+		}
+		if item.Quantity == 1 {
+			item.Quantity = 0
+		}
 		if item.ID == "" || len(item.ID) > 64 || !utf8.ValidString(item.ID) || strings.ContainsRune(item.ID, 0) || seenIDs[item.ID] || item.Amount < 0 || item.Amount > MaxAmount || !utf8.ValidString(item.Name) || utf8.RuneCountInString(item.Name) > 120 || strings.ContainsRune(item.Name, 0) {
 			return invalid("проверьте название, сумму и уникальный код позиции")
 		}

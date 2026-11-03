@@ -20,8 +20,17 @@ type ReceiptItem struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	OriginalName string `json:"original_name,omitempty"`
+	Quantity     int    `json:"quantity,omitempty"`
 	Amount       Money  `json:"amount"`
 }
+
+func (i ReceiptItem) Label() string {
+	if i.Quantity > 1 {
+		return fmt.Sprintf("%s ×%d", i.Name, i.Quantity)
+	}
+	return i.Name
+}
+
 type ReceiptCharge struct {
 	Amount   Money   `json:"amount"`
 	Included bool    `json:"included"`
@@ -91,6 +100,7 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 			ID           string          `json:"id"`
 			Name         string          `json:"name"`
 			OriginalName string          `json:"original_name"`
+			Quantity     int             `json:"quantity"`
 			Amount       json.RawMessage `json:"amount"`
 		} `json:"items"`
 		Participants []string         `json:"participants"`
@@ -129,7 +139,7 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 		if err != nil {
 			return err
 		}
-		result.Items = append(result.Items, ReceiptItem{ID: item.ID, Name: item.Name, OriginalName: item.OriginalName, Amount: amount})
+		result.Items = append(result.Items, ReceiptItem{ID: item.ID, Name: item.Name, OriginalName: item.OriginalName, Quantity: item.Quantity, Amount: amount})
 	}
 	charge := func(raw rawCharge) (ReceiptCharge, error) {
 		c := ReceiptCharge{Included: raw.Included, Method: raw.Method}

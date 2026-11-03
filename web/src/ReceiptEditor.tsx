@@ -211,6 +211,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
           {form.items.map((item, index) => <div className="receipt-line" key={item.id}>
             <div className="receipt-fields">
               <label>Позиция {index + 1}<input value={item.name} maxLength={120} placeholder="Например, хинкали" onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, name: event.target.value } : line) }))} /></label>
+              <label className="receipt-qty">Кол-во<input inputMode="numeric" value={item.quantity ?? 1} onChange={event => { const quantity = Number(event.target.value.replace(/\D/g, '')); edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, quantity: quantity > 1 ? Math.min(quantity, 999) : undefined } : line) })) }} /></label>
               <label>Стоимость строки<input inputMode="decimal" value={item.amount} onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, amount: event.target.value } : line) }))} /></label>
               <button className="text danger" onClick={() => edit(current => {
                 const allocations = { ...current.allocations }

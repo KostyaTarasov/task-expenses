@@ -258,3 +258,16 @@ func TestReceiptCurrencyComesFromReceiptSignsOnly(t *testing.T) {
 		t.Fatalf("printed currency was replaced: %q", got.Input.Currency)
 	}
 }
+
+func TestReceiptQuantityIsKeptOnlyWhenItIsAWholeCount(t *testing.T) {
+	got, err := parseReceiptExtraction(`{"currency":"GEL","date":"","total":75,"items":[{"id":"1","name":"Лахмаджун","original_name":"Lahmacun","quantity":4,"amount":48},{"id":"2","name":"Чай","quantity":1,"amount":14},{"id":"3","name":"Сыр","quantity":0.5,"amount":13}],"service":null,"tip":null,"discount":null,"complete":true,"unreadable":false}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Input.Items[0].Quantity != 4 || got.Input.Items[1].Quantity != 0 || got.Input.Items[2].Quantity != 0 {
+		t.Fatalf("quantities = %+v", got.Input.Items)
+	}
+	if got.Input.Items[0].Label() != "Лахмаджун ×4" || got.Input.Items[1].Label() != "Чай" {
+		t.Fatalf("labels = %q, %q", got.Input.Items[0].Label(), got.Input.Items[1].Label())
+	}
+}

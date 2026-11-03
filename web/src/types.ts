@@ -13,7 +13,7 @@ export type ReceiptInputPayload = {
   currency: string
   date: string
   total: string
-  items: { id: string; name: string; original_name?: string; amount: string }[]
+  items: { id: string; name: string; original_name?: string; quantity?: number; amount: string }[]
   participants: string[]
   allocations: Record<string, number[]>
   service: ReceiptChargePayload
