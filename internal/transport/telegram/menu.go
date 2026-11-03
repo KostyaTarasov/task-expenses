@@ -55,8 +55,7 @@ func menuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonBudget}, {Text: buttonWealth}},
-			{{Text: buttonDebts}, {Text: buttonReceipts}},
-			{{Text: buttonHelp}},
+			{{Text: buttonDebts}, {Text: buttonHelp}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -113,7 +112,7 @@ func actionFor(text string) menuAction {
 		return actionRecent
 	case buttonPanel:
 		return actionPanel
-	case buttonDebts:
+	case buttonDebts, buttonDebtsOld:
 		return actionDebts
 	case buttonCredits:
 		return actionCredits

@@ -361,3 +361,28 @@ func TestReminderListsOnlyWaitingAndConfirmsDelivery(t *testing.T) {
 	f.fake.find(t, "answerCallbackQuery", "", "Напоминание отправлено: Роман")
 	f.fake.find(t, "editMessageText", "42", "отправлено: Роман")
 }
+
+func TestDebtsScreenLeadsToReceiptsAndOldButtonsStillWork(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.WithPanel(auth.New(&receiptLoginRepo{store: f.store, issued: map[int64]bool{}}, nil), "https://panel.example")
+	view := sharedReceipt(t, f)
+	view, err := f.h.receipts.AddCollaborationParticipant(context.Background(), view.ReceiptID, 42, view.Revision, 7, "Самвел")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedCallback(f, 42, collectionCallback(view, "send"))
+	for _, button := range []string{buttonDebts, buttonDebtsOld} {
+		f.fake.reset()
+		f.message(42, button, false)
+		screen := f.fake.find(t, "sendMessage", "42", "Долгов пока нет")
+		if !strings.Contains(screen.form["reply_markup"], "🧾 Чеки · незавершённых: 1") || !strings.Contains(screen.form["reply_markup"], receiptListCallback) {
+			t.Fatalf("%q screen has no receipts button: %s", button, screen.form["reply_markup"])
+		}
+	}
+	f.fake.reset()
+	sharedCallback(f, 42, receiptListCallback)
+	f.fake.find(t, "sendMessage", "42", "Незавершённые чеки")
+	f.fake.reset()
+	f.message(42, buttonReceipts, false)
+	f.fake.find(t, "sendMessage", "42", "Незавершённые чеки")
+}

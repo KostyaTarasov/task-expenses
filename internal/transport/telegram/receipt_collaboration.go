@@ -19,22 +19,41 @@ import (
 const receiptCollaborationPrefix = "rc:"
 const receiptBoundPrefix = "r:"
 const receiptNewCallback = "receipt:new"
+const receiptListCallback = "receipt:list"
 
 func (h *Handler) receiptListCommand(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	if text := strings.TrimSpace(m.Text); text != buttonReceipts && strings.SplitN(strings.ToLower(text), "@", 2)[0] != "/receipts" {
 		return false
 	}
 	h.clearPending(m.From.ID)
-	if h.receipts == nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Совместные чеки пока недоступны.")
+	h.sendReceiptList(ctx, b, m.Chat.ID, m.From.ID)
+	return true
+}
+
+func (h *Handler) handleReceiptListCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	if q.Data != receiptListCallback {
+		return false
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	if q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate {
 		return true
+	}
+	h.clearPending(q.From.ID)
+	h.sendReceiptList(ctx, b, q.From.ID, q.From.ID)
+	return true
+}
+
+func (h *Handler) sendReceiptList(ctx context.Context, b *bot.Bot, chatID, userID int64) {
+	if h.receipts == nil {
+		h.sendWithMenu(ctx, b, chatID, "Совместные чеки пока недоступны.")
+		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	views, err := h.receipts.ListCollaborations(requestCtx, m.From.ID)
+	views, err := h.receipts.ListCollaborations(requestCtx, userID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось загрузить совместные чеки. Попробуйте /receipts позже.")
-		return true
+		h.sendWithMenu(ctx, b, chatID, "Не удалось загрузить совместные чеки. Попробуйте /receipts позже.")
+		return
 	}
 	text := "🧾 Чеки\n\nНовый чек: пришлите фото чека — бот прочитает позиции и предложит, как разделить. Без фото — кнопка «✍️ Новый чек вручную»."
 	if len(views) > 0 {
@@ -46,10 +65,9 @@ func (h *Handler) receiptListCommand(ctx context.Context, b *bot.Bot, m *models.
 		rows = append(rows, []models.InlineKeyboardButton{{Text: title, CallbackData: collectionCallback(view, "open")}})
 	}
 	rows = append(rows, []models.InlineKeyboardButton{{Text: "✍️ Новый чек вручную", CallbackData: receiptNewCallback}})
-	if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось показать совместные чеки", "error", err)
 	}
-	return true
 }
 
 func (h *Handler) handleNewReceiptCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {

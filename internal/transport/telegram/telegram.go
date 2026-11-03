@@ -138,7 +138,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleReceiptCollaborationCallback(ctx, b, q) {
 			return
 		}
-		if h.handleNewReceiptCallback(ctx, b, q) {
+		if h.handleReceiptListCallback(ctx, b, q) || h.handleNewReceiptCallback(ctx, b, q) {
 			return
 		}
 		h.handleCallback(ctx, b, q)

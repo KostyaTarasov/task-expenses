@@ -60,7 +60,15 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 	if err != nil {
 		return "", nil, err
 	}
-	return formatDebts(list, userID, h.service.Today()), debtsKeyboard(list, userID), nil
+	rows := debtsKeyboard(list, userID)
+	if h.receipts != nil {
+		label := "🧾 Чеки"
+		if open, err := h.receipts.ListCollaborations(ctx, userID); err == nil && len(open) > 0 {
+			label = fmt.Sprintf("🧾 Чеки · незавершённых: %d", len(open))
+		}
+		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: receiptListCallback}})
+	}
+	return formatDebts(list, userID, h.service.Today()), rows, nil
 }
 
 func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int64) {
