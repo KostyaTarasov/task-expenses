@@ -71,9 +71,9 @@ func (h *Handler) feedbackLabel(ctx context.Context, userID int64) string {
 	count, err := h.feedback.CountNew(countCtx)
 	if err != nil {
 		h.logger.Warn("не удалось обновить счётчик предложений", "error", err)
-		return buttonFeedback
+		return buttonFeedbackAdmin
 	}
-	return fmt.Sprintf("%s (%d)", buttonFeedback, count)
+	return fmt.Sprintf("%s (%d)", buttonFeedbackAdmin, count)
 }
 
 // wealthKeyboard — раздел «Капитал»: остаётся на экране, пока не нажата «Назад».

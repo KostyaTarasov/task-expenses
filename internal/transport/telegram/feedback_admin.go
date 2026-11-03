@@ -48,7 +48,7 @@ func (h *Handler) sendAdminFeedbackList(ctx context.Context, b *bot.Bot, userID 
 	}
 	if err != nil {
 		h.logger.Warn("не удалось загрузить обращения", "error", err)
-		h.send(ctx, b, userID, "Не удалось загрузить обращения. Откройте «❔ Помощь» → «💡 Предложения», чтобы повторить.")
+		h.send(ctx, b, userID, "Не удалось загрузить обращения. Откройте «❔ Помощь» → «Предложения», чтобы повторить.")
 		return
 	}
 	text := fmt.Sprintf("💡 Предложения и ошибки · новые: %d", list.TotalCount)
@@ -142,7 +142,7 @@ func (h *Handler) handleAdminFeedbackCallback(ctx context.Context, b *bot.Bot, q
 		}
 	}
 	if !valid {
-		h.answer(ctx, b, q.ID, "Откройте список: «❔ Помощь» → «💡 Предложения».", true)
+		h.answer(ctx, b, q.ID, "Откройте список: «❔ Помощь» → «Предложения».", true)
 		return true
 	}
 	h.clearPending(q.From.ID)

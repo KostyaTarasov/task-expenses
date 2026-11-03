@@ -28,6 +28,7 @@ const (
 	buttonHelp           = "❔ Помощь"
 	buttonFeedback       = "💡 Предложения"
 	buttonFeedbackInvite = "Предложить идею"
+	buttonFeedbackAdmin  = "Предложения"
 	buttonReceipts       = "🧾 Чеки"
 )
 

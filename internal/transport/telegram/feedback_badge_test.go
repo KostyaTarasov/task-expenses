@@ -40,13 +40,13 @@ func TestFeedbackBadgeIsAdminOnlyAndKeepsButtonWorking(t *testing.T) {
 	if got := label(7); got != buttonFeedbackInvite || repo.queries != 0 {
 		t.Fatalf("member label=%s queries=%d", got, repo.queries)
 	}
-	if got := label(42); got != buttonFeedback+" (2)" || repo.queries != 1 {
+	if got := label(42); got != buttonFeedbackAdmin+" (2)" || repo.queries != 1 {
 		t.Fatalf("admin label=%s queries=%d", got, repo.queries)
 	}
 	if err = f.service.SetStatus(ctx, first.ID, "reviewed"); err != nil {
 		t.Fatal(err)
 	}
-	if got := label(42); got != buttonFeedback+" (1)" {
+	if got := label(42); got != buttonFeedbackAdmin+" (1)" {
 		t.Fatalf("outdated count=%s", got)
 	}
 	if got := label(7); got != buttonFeedbackInvite {
@@ -58,7 +58,7 @@ func TestFeedbackBadgeIsAdminOnlyAndKeepsButtonWorking(t *testing.T) {
 		t.Fatal("badge triggered LLM or notifications")
 	}
 	repo.fail = true
-	if got := label(42); got != buttonFeedback {
+	if got := label(42); got != buttonFeedbackAdmin {
 		t.Fatalf("count error broke menu=%s", got)
 	}
 	f.handler.auth = nil
