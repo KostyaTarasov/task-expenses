@@ -94,6 +94,8 @@ var internalNames = map[string]string{
 	"spent_at":                 "дата траты",
 	"received_at":              "дата дохода",
 	"term_months":              "срок",
+	"term_days":                "срок в днях",
+	"maturity_at":              "дата окончания",
 	"rate_bp":                  "ставка",
 	"user_id":                  "пользователь",
 }

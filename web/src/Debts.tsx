@@ -5,6 +5,7 @@ import { AccountSelect } from './Accounts'
 import { formatMoney } from './Entries'
 import { showBackButton } from './telegram'
 import { groupByPerson, overdue, type Person } from './debtGroups'
+import { chartDay, daysBetween, relativeDay } from './date'
 import type { AccountBalance, Debt, DebtList, DebtStatus, User } from './types'
 
 type Props = { users: User[]; today: string }
@@ -147,7 +148,7 @@ export function Debts({ users, today }: Props) {
                         <td>
                           <strong>{debt.direction === 'owed_to_me' ? 'мне должен' : 'я должен'}</strong>
                           {debt.counterparty !== person.name && <> <span className="tag">{debt.counterparty}</span></>}
-                          <small className="sub"><span className="nowrap">{debt.lent_at}</span>{debt.due_at && <> · <span className={`nowrap${overdue(debt, today) ? ' loss' : ''}`}>до {debt.due_at}</span></>}</small>
+                          <small className="sub"><span className="nowrap">{debt.lent_at}</span>{debt.due_at && <> · <span className={overdue(debt, today) ? 'loss' : undefined}>до {chartDay(debt.due_at).toLocaleDateString('ru-RU')}{debt.remaining > 0 && ` · ${relativeDay(debt.due_at, today)}`}</span></>}</small>
                           {debt.status !== 'confirmed' && <small className="sub">{statusLabels[debt.status]}</small>}
                           {debt.comment && <small className="sub">{debt.comment}</small>}
                           <small className="sub">
@@ -179,7 +180,7 @@ export function Debts({ users, today }: Props) {
                         {!item.owed && !item.owe && <small className="sub">{debtCount(item.debts.length)}</small>}
                         {item.overdue > 0
                           ? <small className="sub loss">просрочено: {item.overdue}</small>
-                          : item.nextDue && <small className="sub">ближайший срок {item.nextDue}</small>}
+                          : item.nextDue && <small className={`sub${daysBetween(today, item.nextDue) <= 7 ? ' due' : ''}`}>Срок возврата {chartDay(item.nextDue).toLocaleDateString('ru-RU')} · {relativeDay(item.nextDue, today)}</small>}
                       </td>
                       <td className="num">
                         <strong className={netClass(item)}>{netText(item)}</strong>

@@ -5,9 +5,10 @@ import { canShareFile, saveFile } from './download'
 import { inTelegram } from './telegram'
 import { BudgetChart } from './BudgetChart'
 import { formatMoney } from './Entries'
-import type { Budget, NetWorth, Opening, User } from './types'
+import { depositEventTitle, upcomingDepositEvents } from './depositDates'
+import type { Budget, Deposit, NetWorth, Opening, User } from './types'
 
-type Props = { users: User[]; today: string; onYear: (year: number, userID: string) => void }
+type Props = { users: User[]; today: string; onYear: (year: number, userID: string) => void; onInvestments: (userID: string) => void }
 
 function monthRange(month: string) {
   const [year, monthNumber] = month.split('-').map(Number)
@@ -15,11 +16,12 @@ function monthRange(month: string) {
   return { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, '0')}` }
 }
 
-export function Overview({ users, today, onYear }: Props) {
+export function Overview({ users, today, onYear, onInvestments }: Props) {
   const [userID, setUserID] = useState('')
   const [month, setMonth] = useState(today.slice(0, 7))
   const [budget, setBudget] = useState<Budget>()
   const [worth, setWorth] = useState<NetWorth>()
+  const [deposits, setDeposits] = useState<Deposit[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -66,17 +68,23 @@ export function Overview({ users, today, onYear }: Props) {
     if (!current()) return
     setLoading(true)
     setError('')
+    setDeposits([])
     const { from, to } = monthRange(month)
     Promise.all([
       api.budget(userID, from, to).then(response => { if (current()) setBudget(response) }),
       api.netWorth(userID).then(response => { if (current()) setWorth(response) }),
+      api.deposits(userID).then(response => { if (current()) setDeposits(response.items) }),
     ])
       .catch((cause: Error) => { if (current()) setError(cause.message) })
       .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(() => setMonth(today.slice(0, 7)), [today])
-  useEffect(load, [userID, month])
+  useEffect(load, [userID, month, today])
+
+  const currentDeposits = userID ? deposits.filter(deposit => String(deposit.user_id) === userID) : deposits
+  const depositEvents = upcomingDepositEvents(currentDeposits, today)
+  const nextDepositEvent = depositEvents[0]
 
   return (
     <>
@@ -113,6 +121,13 @@ export function Overview({ users, today, onYear }: Props) {
       {exportHint && <p role="status">{exportHint}</p>}
       {worth?.warning && <p className="error">{worth.warning}</p>}
       {budget?.warning && <p className="error">{budget.warning}</p>}
+      {nextDepositEvent && <button type="button" className={`deposit-notice${nextDepositEvent.days <= 1 ? ' urgent' : ''}`} onClick={() => onInvestments(userID)}>
+        <span>
+          <strong>{depositEventTitle(nextDepositEvent)}</strong>
+          <small>{nextDepositEvent.deposit.bank || 'Вклад'}{depositEvents.length > 1 && ` · ещё событий: ${depositEvents.length - 1}`}</small>
+        </span>
+        <span aria-hidden="true">›</span>
+      </button>}
       {loading && !budget && <p>Загрузка…</p>}
       {budget && (
         <>

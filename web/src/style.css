@@ -24,7 +24,7 @@
 .card small { color: var(--tg-theme-hint-color, #69766f); font-size: 12px; }
 .opening { margin-top: 12px; }
 .hint.pad { padding: 0 14px; }
-.viewer { display: flex; align-items: center; gap: 8px; color: var(--tg-theme-hint-color, #69766f); }
+.viewer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; color: var(--tg-theme-hint-color, #69766f); }
 .viewer .segmented { flex-wrap: nowrap; white-space: nowrap; }
 table.compact tr.selected td { background: var(--tg-theme-secondary-bg-color, #f5f7f5); }
 table.compact.wrap td { white-space: normal; }
@@ -117,6 +117,14 @@ table.compact td { vertical-align: top; } table.compact td.num { text-align: rig
 .deposit-info { overflow-wrap: anywhere; }
 .deposit-info small, .deposit-amount small { font-size: 13px; line-height: 1.4; color: var(--tg-theme-hint-color, #69766f); white-space: normal; overflow-wrap: anywhere; }
 .deposit-info .due { color: #c2410c; font-weight: 600; }
+.deposit-events { display: grid; gap: 8px; margin: 0 0 24px; }
+.deposit-events h2 { margin: 0; font-size: 18px; }
+.deposit-notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; margin: 12px 0; padding: 12px 14px; background: var(--tg-theme-section-bg-color, white); color: var(--tg-theme-text-color, #15251f); border: 1px solid #b7791f; border-left-width: 4px; border-radius: 10px; font: inherit; text-align: left; }
+.deposit-events .deposit-notice { margin: 0; }
+.deposit-notice > span:first-child { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.deposit-notice small { color: var(--tg-theme-hint-color, #69766f); font-size: 13px; }
+.deposit-notice > span:last-child { flex: none; font-size: 24px; }
+.deposit-notice.urgent { border-color: #c2410c; }
 .deposit-amount { text-align: right; font-variant-numeric: tabular-nums; }
 .deposit-amount strong { white-space: nowrap; }
 .deposit-amount small.profit { color: #157347; }

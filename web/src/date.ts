@@ -18,7 +18,15 @@ const addDays = (date: string, days: number) => {
   return localDateString(new Date(value.getFullYear(), value.getMonth(), value.getDate() + days))
 }
 
-const daysBetween = (from: string, to: string) => Math.round((chartDay(to).getTime() - chartDay(from).getTime()) / 86400000)
+export const daysBetween = (from: string, to: string) => Math.round((chartDay(to).getTime() - chartDay(from).getTime()) / 86400000)
+
+export function relativeDay(date: string, today: string) {
+  const days = daysBetween(today, date)
+  if (days < 0) return `просрочено на ${-days} дн.`
+  if (days === 0) return 'сегодня'
+  if (days === 1) return 'завтра'
+  return `через ${days} дн.`
+}
 
 export function periodAt(unit: Unit, date: string): Period {
   const value = chartDay(date)

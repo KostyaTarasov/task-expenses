@@ -1,0 +1,63 @@
+package assistant
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type dayDepositRepo struct {
+	agentInvestRepo
+	created domain.CreateDeposit
+	updated domain.UpdateDeposit
+}
+
+func (r *dayDepositRepo) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
+	r.created = in
+	d := domain.Deposit{ID: 1, UserID: in.UserID, Bank: in.Bank, Principal: in.Principal, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, TermDays: in.TermDays, Payout: in.Payout, Capitalization: in.Capitalization, Currency: in.Currency}
+	r.deposits = []domain.Deposit{d}
+	return d, nil
+}
+
+func (r *dayDepositRepo) UpdateDeposit(_ context.Context, id int64, userID *int64, in domain.UpdateDeposit) (domain.Deposit, error) {
+	if len(r.deposits) != 1 || r.deposits[0].ID != id || userID == nil || r.deposits[0].UserID != *userID {
+		return domain.Deposit{}, domain.ErrDepositNotFound
+	}
+	r.updated = in
+	r.deposits[0].TermMonths, r.deposits[0].TermDays = in.TermMonths, in.TermDays
+	return r.deposits[0], nil
+}
+
+func TestDepositToolsAcceptDayTermsAndExactEndDate(t *testing.T) {
+	for _, tool := range []tool{addDepositTool, updateDepositTool} {
+		data, err := json.Marshal(tool.spec.Function.Parameters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema struct {
+			Properties map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(data, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if schema.Properties["term_days"] == nil || schema.Properties["maturity_at"] == nil {
+			t.Fatalf("%s lost day terms or end date", tool.spec.Function.Name)
+		}
+	}
+	repo := &dayDepositRepo{}
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(invest.New(repo, usdQuotes{}, time.Hour, time.UTC))
+	result := a.addDeposit(context.Background(), 7, `{"bank":"Яндекс Банк","amount":1000,"rate":14,"term_days":14,"payout":"end","opened_at":"2026-10-22"}`)
+	if strings.Contains(result, `"error"`) || repo.created.UserID != 7 || repo.created.TermDays == nil || *repo.created.TermDays != 14 || repo.created.TermMonths != nil || !strings.Contains(result, `"maturity_at":"2026-11-05"`) {
+		t.Fatalf("created=%+v result=%s", repo.created, result)
+	}
+	result = a.updateDeposit(context.Background(), 7, `{"id":1,"maturity_at":"2026-11-06"}`)
+	if strings.Contains(result, `"error"`) || repo.updated.TermDays == nil || *repo.updated.TermDays != 15 || repo.updated.TermMonths != nil || !strings.Contains(result, `"maturity_at":"2026-11-06"`) {
+		t.Fatalf("updated=%+v result=%s", repo.updated, result)
+	}
+}

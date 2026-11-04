@@ -83,7 +83,7 @@ func (r *memoryInvestments) UpsertPrices(_ context.Context, prices []domain.Asse
 	return nil
 }
 func (r *memoryInvestments) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment, AccountID: in.AccountID}, nil
+	return domain.Deposit{UserID: in.UserID, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, TermDays: in.TermDays, Payout: in.Payout, PreStart: in.PreStart, Comment: in.Comment, AccountID: in.AccountID}, nil
 }
 func (r *memoryInvestments) ListDeposits(_ context.Context, userID *int64) ([]domain.Deposit, error) {
 	if userID == nil {
@@ -105,9 +105,9 @@ func (r *memoryInvestments) SetOpening(_ context.Context, in domain.Opening) (do
 	r.openings = []domain.Opening{in}
 	return in, nil
 }
-func (r *memoryInvestments) UpdateDeposit(_ context.Context, id int64, _ *int64, in domain.UpdateDeposit) (domain.Deposit, error) {
+func (r *memoryInvestments) UpdateDeposit(_ context.Context, id int64, userID *int64, in domain.UpdateDeposit) (domain.Deposit, error) {
 	for i := range r.deposits {
-		if r.deposits[i].ID == id {
+		if r.deposits[i].ID == id && (userID == nil || r.deposits[i].UserID == *userID) {
 			if in.Bank != nil {
 				r.deposits[i].Bank = *in.Bank
 			}
@@ -116,6 +116,15 @@ func (r *memoryInvestments) UpdateDeposit(_ context.Context, id int64, _ *int64,
 			}
 			if in.OpenedAt != nil {
 				r.deposits[i].OpenedAt = domain.Date{Time: *in.OpenedAt}
+			}
+			if in.TermMonths != nil {
+				r.deposits[i].TermMonths, r.deposits[i].TermDays = in.TermMonths, nil
+			}
+			if in.TermDays != nil {
+				r.deposits[i].TermMonths, r.deposits[i].TermDays = nil, in.TermDays
+			}
+			if in.Payout != nil {
+				r.deposits[i].Payout = *in.Payout
 			}
 			return r.deposits[i], nil
 		}
@@ -579,8 +588,9 @@ func TestCreateDepositUsesMaturityDate(t *testing.T) {
 		t.Fatalf("term = %v, err = %v; want 3 months", view.TermMonths, err)
 	}
 	odd := time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)
-	if _, err := s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Principal: 100, RateBP: 1300, OpenedAt: time.Date(2026, 7, 27, 0, 0, 0, 0, time.UTC), MaturityAt: &odd, AllowDuplicate: true}); !errors.Is(err, domain.ErrValidation) {
-		t.Fatalf("non-whole months err = %v", err)
+	view, err = s.CreateDeposit(context.Background(), domain.CreateDeposit{UserID: 1, Principal: 100, RateBP: 1300, OpenedAt: time.Date(2026, 7, 27, 0, 0, 0, 0, time.UTC), MaturityAt: &odd, AllowDuplicate: true})
+	if err != nil || view.TermDays == nil || *view.TermDays != 95 || view.TermMonths != nil {
+		t.Fatalf("non-whole months view = %+v, err = %v", view, err)
 	}
 }
 

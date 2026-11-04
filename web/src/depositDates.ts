@@ -1,0 +1,29 @@
+import { daysBetween } from './date.ts'
+import type { Deposit } from './types'
+
+export type UpcomingDepositEvent = { deposit: Deposit; kind: 'maturity' | 'payout'; date: string; days: number }
+
+export function upcomingDepositEvents(deposits: Deposit[], today: string): UpcomingDepositEvent[] {
+  const events: UpcomingDepositEvent[] = []
+  for (const deposit of deposits) {
+    if (deposit.closed_at) continue
+    if (deposit.maturity_at) {
+      const days = daysBetween(today, deposit.maturity_at)
+      if (days <= 7) events.push({ deposit, kind: 'maturity', date: deposit.maturity_at, days })
+    }
+    if (deposit.next_payout_at && !deposit.matured && deposit.next_payout_at !== deposit.maturity_at) {
+      const days = daysBetween(today, deposit.next_payout_at)
+      if (days >= 0 && days <= 7) events.push({ deposit, kind: 'payout', date: deposit.next_payout_at, days })
+    }
+  }
+  const priority = (event: UpcomingDepositEvent) => event.days >= 0 && event.days <= 1 ? 0 : event.days < 0 ? 1 : 2
+  return events.sort((a, b) => priority(a) - priority(b) || a.date.localeCompare(b.date) || a.deposit.id - b.deposit.id)
+}
+
+export function depositEventTitle(event: UpcomingDepositEvent) {
+  const action = event.kind === 'maturity' ? 'заканчивается вклад' : 'выплата процентов'
+  if (event.days < 0) return 'Срок вклада истёк — можно забрать'
+  if (event.days === 0) return `Сегодня ${action}`
+  if (event.days === 1) return `Завтра ${action}`
+  return `Через ${event.days} дн. ${action}`
+}

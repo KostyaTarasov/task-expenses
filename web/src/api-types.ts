@@ -341,6 +341,7 @@ export type Deposit = {
   rate_bp: number
   opened_at: string
   term_months: number | null
+  term_days: number | null
   payout: Payout
   capitalization: boolean
   closed_at: string | null

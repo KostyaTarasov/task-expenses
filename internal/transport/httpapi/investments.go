@@ -11,38 +11,37 @@ import (
 )
 
 type DepositResponse struct {
-	ID               int64         `json:"id"`
-	UserID           int64         `json:"user_id"`
-	Bank             string        `json:"bank"`
-	Principal        domain.Money  `json:"principal"`
-	Currency         string        `json:"currency"`
-	ValueRUB         *domain.Money `json:"value_rub"`
-	RateBP           int           `json:"rate_bp"`
-	OpenedAt         domain.Date   `json:"opened_at"`
-	TermMonths       *int          `json:"term_months"`
-	Payout           domain.Payout `json:"payout"`
-	Capitalization   bool          `json:"capitalization"`
-	ClosedAt         *domain.Date  `json:"closed_at"`
-	Comment          string        `json:"comment"`
-	AccountID        *int64        `json:"account_id"`
-	Balance          domain.Money  `json:"balance"`
-	PaidInterest     domain.Money  `json:"paid_interest"`
-	AccruedInterest  domain.Money  `json:"accrued_interest"`
-	NextPayoutAt     *domain.Date  `json:"next_payout_at"`
-	MaturityAt       *domain.Date  `json:"maturity_at"`
-	ExpectedInterest *domain.Money `json:"expected_interest"`
-	Matured          bool          `json:"matured"`
-	// Deposited — вложено своих денег: сумма открытия плюс пополнения минус снятия.
-	Deposited domain.Money `json:"deposited"`
-	// CurrentRateBP — ставка сейчас: RateBP при открытии с учётом смен ставки.
-	CurrentRateBP int                   `json:"current_rate_bp"`
-	Events        []domain.DepositEvent `json:"events"`
+	ID               int64                 `json:"id"`
+	UserID           int64                 `json:"user_id"`
+	Bank             string                `json:"bank"`
+	Principal        domain.Money          `json:"principal"`
+	Currency         string                `json:"currency"`
+	ValueRUB         *domain.Money         `json:"value_rub"`
+	RateBP           int                   `json:"rate_bp"`
+	OpenedAt         domain.Date           `json:"opened_at"`
+	TermMonths       *int                  `json:"term_months"`
+	TermDays         *int                  `json:"term_days"`
+	Payout           domain.Payout         `json:"payout"`
+	Capitalization   bool                  `json:"capitalization"`
+	ClosedAt         *domain.Date          `json:"closed_at"`
+	Comment          string                `json:"comment"`
+	AccountID        *int64                `json:"account_id"`
+	Balance          domain.Money          `json:"balance"`
+	PaidInterest     domain.Money          `json:"paid_interest"`
+	AccruedInterest  domain.Money          `json:"accrued_interest"`
+	NextPayoutAt     *domain.Date          `json:"next_payout_at"`
+	MaturityAt       *domain.Date          `json:"maturity_at"`
+	ExpectedInterest *domain.Money         `json:"expected_interest"`
+	Matured          bool                  `json:"matured"`
+	Deposited        domain.Money          `json:"deposited"`
+	CurrentRateBP    int                   `json:"current_rate_bp"`
+	Events           []domain.DepositEvent `json:"events"`
 }
 
 func depositDTO(d domain.DepositView) DepositResponse {
 	response := DepositResponse{
 		ID: d.ID, UserID: d.UserID, Bank: d.Bank, Principal: d.Principal, Currency: d.Currency, ValueRUB: d.ValueRUB, RateBP: d.RateBP,
-		OpenedAt: d.OpenedAt, TermMonths: d.TermMonths, Payout: d.Payout,
+		OpenedAt: d.OpenedAt, TermMonths: d.TermMonths, TermDays: d.TermDays, Payout: d.Payout,
 		Capitalization: d.Capitalization, ClosedAt: d.ClosedAt, Comment: d.Comment, AccountID: d.AccountID, Balance: d.State.Balance,
 		PaidInterest: d.State.PaidInterest, AccruedInterest: d.State.AccruedInterest,
 		NextPayoutAt: d.State.NextPayoutAt, MaturityAt: d.State.MaturityAt,

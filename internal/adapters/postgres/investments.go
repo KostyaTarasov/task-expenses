@@ -209,18 +209,18 @@ func (p *Store) UpsertPrices(ctx context.Context, prices []domain.AssetPrice) er
 	return err
 }
 
-const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, closed_at, comment, account_id, created_at, updated_at`
+const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, closed_at, comment, account_id, created_at, updated_at, term_days`
 
 func scanDeposit(row pgx.Row) (domain.Deposit, error) {
 	var d domain.Deposit
-	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.ClosedAt, &d.Comment, &d.AccountID, &d.CreatedAt, &d.UpdatedAt)
+	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.ClosedAt, &d.Comment, &d.AccountID, &d.CreatedAt, &d.UpdatedAt, &d.TermDays)
 	return d, err
 }
 
 func (p *Store) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
-	return scanDeposit(p.db(ctx).QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment,pre_start,currency,account_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE(NULLIF($11,''),'RUB'),$12) RETURNING `+depositColumns,
-		in.UserID, in.Bank, in.Principal, in.RateBP, in.OpenedAt, in.TermMonths, in.Payout, in.Capitalization, in.Comment, in.PreStart, in.Currency, accountRef(in.AccountID)))
+	return scanDeposit(p.db(ctx).QueryRow(ctx, `INSERT INTO deposits (user_id,bank,principal,rate_bp,opened_at,term_months,payout,capitalization,comment,pre_start,currency,account_id,term_days)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE(NULLIF($11,''),'RUB'),$12,$13) RETURNING `+depositColumns,
+		in.UserID, in.Bank, in.Principal, in.RateBP, in.OpenedAt, in.TermMonths, in.Payout, in.Capitalization, in.Comment, in.PreStart, in.Currency, accountRef(in.AccountID), in.TermDays))
 }
 
 func (p *Store) ListDeposits(ctx context.Context, userID *int64) ([]domain.Deposit, error) {
@@ -415,6 +415,11 @@ func (p *Store) UpdateDeposit(ctx context.Context, id int64, userID *int64, in d
 	}
 	if in.TermMonths != nil {
 		add("term_months", *in.TermMonths)
+		add("term_days", nil)
+	}
+	if in.TermDays != nil {
+		add("term_days", *in.TermDays)
+		add("term_months", nil)
 	}
 	if in.Payout != nil {
 		add("payout", *in.Payout)

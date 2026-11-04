@@ -2,14 +2,15 @@ import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { formatMoney } from './Entries'
+import { chartDay, daysBetween, relativeDay } from './date'
 import type { CreditResponse, User } from './types'
 
-type Props = { users: User[] }
+type Props = { users: User[]; today: string }
 type CreditForm = { user_id: string; name: string; amount: string; due_day: string }
 
 const blankForm = (userID: string): CreditForm => ({ user_id: userID, name: '', amount: '', due_day: '' })
 
-export function Credits({ users }: Props) {
+export function Credits({ users, today }: Props) {
   const [userID, setUserID] = useState('')
   const [items, setItems] = useState<CreditResponse[]>([])
   const [loading, setLoading] = useState(true)
@@ -36,7 +37,7 @@ export function Credits({ users }: Props) {
       .finally(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(load, [userID])
+  useEffect(load, [userID, today])
 
   const openCreate = () => {
     setEditing(null)
@@ -121,7 +122,9 @@ export function Credits({ users }: Props) {
                   <td>
                     <strong>{item.name}</strong>
                     {family && <small className="sub">{names.get(item.user_id) ?? item.user_id}</small>}
-                    <small className="sub">до {item.due_day}-го числа каждого месяца</small>
+                    <small className={`sub${item.active && daysBetween(today, item.next_due_at) <= 7 ? ' due' : ''}`}>
+                      {item.active ? `Следующий платёж ${chartDay(item.next_due_at).toLocaleDateString('ru-RU')} · ${relativeDay(item.next_due_at, today)}` : `до ${item.due_day}-го числа каждого месяца`}
+                    </small>
                     <div className="card-actions">
                       <button className="text" onClick={() => openEdit(item)}>Изменить</button>
                       <button className="text" onClick={() => toggle(item)}>{item.active ? 'Пауза' : 'Возобновить'}</button>

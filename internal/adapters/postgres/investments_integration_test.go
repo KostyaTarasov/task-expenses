@@ -12,6 +12,68 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+func TestPostgresDayDepositTermsAndOwnership(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	user, other := time.Now().UnixNano(), time.Now().UnixNano()+1
+	for _, id := range []int64{user, other} {
+		if err := p.UpsertUser(ctx, id, "day deposit"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	days, months := 14, 1
+	opened := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
+	input := domain.CreateDeposit{UserID: user, Bank: "Яндекс Банк", Principal: 10000000, RateBP: 1400, Currency: "RUB", OpenedAt: opened, TermDays: &days, Payout: domain.PayoutAtEnd}
+	d, err := p.CreateDeposit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := p.DeleteDeposit(context.Background(), d.ID, &user); err != nil {
+			t.Error(err)
+		}
+	})
+	if d.TermDays == nil || *d.TermDays != 14 || d.TermMonths != nil || d.MaturityAt() == nil || !d.MaturityAt().Equal(opened.AddDate(0, 0, 14)) {
+		t.Fatalf("day term was lost: %+v", d)
+	}
+	if _, err := p.UpdateDeposit(ctx, d.ID, &other, domain.UpdateDeposit{TermMonths: &months}); !errors.Is(err, domain.ErrDepositNotFound) {
+		t.Fatalf("other user updated deposit: %v", err)
+	}
+	if list, err := p.ListDeposits(ctx, &other); err != nil || len(list) != 0 {
+		t.Fatalf("other user's deposits=%+v err=%v", list, err)
+	}
+	changed, err := p.UpdateDeposit(ctx, d.ID, &user, domain.UpdateDeposit{TermMonths: &months})
+	if err != nil || changed.TermDays != nil || changed.TermMonths == nil || *changed.TermMonths != 1 {
+		t.Fatalf("month replacement=%+v err=%v", changed, err)
+	}
+	changed, err = p.UpdateDeposit(ctx, d.ID, &user, domain.UpdateDeposit{TermDays: &days})
+	if err != nil || changed.TermMonths != nil || changed.TermDays == nil || *changed.TermDays != 14 {
+		t.Fatalf("day replacement=%+v err=%v", changed, err)
+	}
+	input.TermMonths = &months
+	if _, err := p.CreateDeposit(ctx, input); err == nil {
+		t.Fatal("database accepted both day and month terms")
+	}
+	input.TermMonths = nil
+	zero := 0
+	input.TermDays = &zero
+	if _, err := p.CreateDeposit(ctx, input); err == nil {
+		t.Fatal("database accepted an empty day term")
+	}
+	list, err := p.ListDeposits(ctx, &user)
+	if err != nil || len(list) != 1 || list[0].TermDays == nil || *list[0].TermDays != 14 || list[0].Principal != 10000000 {
+		t.Fatalf("stored deposits=%+v err=%v", list, err)
+	}
+}
+
 func TestPostgresInvestmentsScopedByUser(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {

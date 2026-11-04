@@ -438,24 +438,24 @@ func (p Payout) Valid() bool {
 }
 
 type Deposit struct {
-	ID             int64     `json:"id"`
-	UserID         int64     `json:"user_id"`
-	Bank           string    `json:"bank"`
-	Principal      Money     `json:"principal"`
-	Currency       string    `json:"currency"`
-	RateBP         int       `json:"rate_bp"`
-	OpenedAt       Date      `json:"opened_at"`
-	TermMonths     *int      `json:"term_months"`
-	Payout         Payout    `json:"payout"`
-	Capitalization bool      `json:"capitalization"`
-	PreStart       bool      `json:"pre_start"`
-	ClosedAt       *Date     `json:"closed_at,omitempty"`
-	Comment        string    `json:"comment"`
-	AccountID      *int64    `json:"account_id"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	// Events — пополнения, снятия, смены ставки и поправки остатка по датам; проценты считаются с их учётом.
-	Events []DepositEvent `json:"events"`
+	ID             int64          `json:"id"`
+	UserID         int64          `json:"user_id"`
+	Bank           string         `json:"bank"`
+	Principal      Money          `json:"principal"`
+	Currency       string         `json:"currency"`
+	RateBP         int            `json:"rate_bp"`
+	OpenedAt       Date           `json:"opened_at"`
+	TermMonths     *int           `json:"term_months"`
+	TermDays       *int           `json:"term_days"`
+	Payout         Payout         `json:"payout"`
+	Capitalization bool           `json:"capitalization"`
+	PreStart       bool           `json:"pre_start"`
+	ClosedAt       *Date          `json:"closed_at,omitempty"`
+	Comment        string         `json:"comment"`
+	AccountID      *int64         `json:"account_id"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	Events         []DepositEvent `json:"events"`
 }
 
 type CreateDeposit struct {
@@ -465,6 +465,7 @@ type CreateDeposit struct {
 	RateBP         int
 	OpenedAt       time.Time
 	TermMonths     *int
+	TermDays       *int
 	Payout         Payout
 	Capitalization bool
 	Comment        string
@@ -473,17 +474,17 @@ type CreateDeposit struct {
 	OpenedUnknown  bool
 	Currency       string
 	MaturityAt     *time.Time
-	// AccountID — счёт, с которого открыт вклад и куда приходят проценты: nil — выбрать по валюте, 0 — основной.
-	AccountID *int64
+	AccountID      *int64
 }
 
-// UpdateDeposit: AccountID 0 — перенести на основной счёт.
 type UpdateDeposit struct {
 	Bank           *string
 	Principal      *Money
 	RateBP         *int
 	OpenedAt       *time.Time
 	TermMonths     *int
+	TermDays       *int
+	MaturityAt     *time.Time
 	Payout         *Payout
 	Capitalization *bool
 	PreStart       *bool
@@ -540,8 +541,11 @@ func (d Deposit) periodMonths() int {
 	return 1
 }
 
-// MaturityAt возвращает дату окончания срочного вклада.
 func (d Deposit) MaturityAt() *time.Time {
+	if d.TermDays != nil {
+		date := d.OpenedAt.AddDate(0, 0, *d.TermDays)
+		return &date
+	}
 	if d.TermMonths == nil {
 		return nil
 	}
@@ -623,6 +627,9 @@ func (d Deposit) walk(asOf time.Time, paid func(time.Time, Money)) DepositState 
 	start := d.OpenedAt.Time
 	for k := 1; ; k++ {
 		end := AddMonths(d.OpenedAt.Time, k*d.periodMonths())
+		if d.Payout == PayoutAtEnd && maturity != nil {
+			end = *maturity
+		}
 		if d.Payout == PayoutDaily {
 			end = d.OpenedAt.AddDate(0, 0, k)
 		}
@@ -634,7 +641,6 @@ func (d Deposit) walk(asOf time.Time, paid func(time.Time, Money)) DepositState 
 		if stop {
 			until = asOf
 		}
-		// Проценты периода копятся по отрезкам между операциями и выплачиваются в его конце.
 		pending := new(big.Rat)
 		point := start
 		for next < len(events) && events[next].HappenedAt.Before(until) {

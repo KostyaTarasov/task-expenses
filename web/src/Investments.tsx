@@ -5,10 +5,11 @@ import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
 import { formatMoney, formatPrice } from './Entries'
 import { PortfolioChart } from './PortfolioChart'
-import { chartDay } from './date'
+import { chartDay, daysBetween, relativeDay } from './date'
+import { depositEventTitle, upcomingDepositEvents } from './depositDates'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
-type Props = { users: User[]; today: string }
+type Props = { users: User[]; today: string; initialUserID: string }
 
 const payoutLabels: Record<Deposit['payout'], string> = {
   daily: 'ежедневно',
@@ -18,8 +19,8 @@ const payoutLabels: Record<Deposit['payout'], string> = {
   end: 'в конце срока',
 }
 
-export function Investments({ users, today }: Props) {
-  const [userID, setUserID] = useState('')
+export function Investments({ users, today, initialUserID }: Props) {
+  const [userID, setUserID] = useState(initialUserID)
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -40,6 +41,7 @@ export function Investments({ users, today }: Props) {
     if (!current()) return
     setLoading(true)
     setError('')
+    setDeposits([])
     Promise.all([api.portfolio(userID), api.deposits(userID), api.accounts(userID)])
       .then(([portfolioResponse, depositResponse, accountResponse]) => {
         if (!current()) return
@@ -51,7 +53,7 @@ export function Investments({ users, today }: Props) {
       .finally(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(load, [userID])
+  useEffect(load, [userID, today])
 
   const removeLot = async (position: Position) => {
     const lot = position.lots[position.lots.length - 1]
@@ -85,6 +87,8 @@ export function Investments({ users, today }: Props) {
   }
 
   const family = users.length > 1 && !userID
+  const currentDeposits = userID ? deposits.filter(deposit => String(deposit.user_id) === userID) : deposits
+  const depositEvents = upcomingDepositEvents(currentDeposits, today)
 
   return (
     <>
@@ -107,6 +111,17 @@ export function Investments({ users, today }: Props) {
 
       {error && <p className="error">{error}</p>}
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
+      {depositEvents.length > 0 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
+        <h2>Ближайшее по вкладам</h2>
+        {depositEvents.map(event => <button type="button" className={`deposit-notice${event.days <= 1 ? ' urgent' : ''}`} key={`${event.deposit.id}-${event.kind}`} onClick={() => { setNotice(''); setEditing(event.deposit) }}>
+          <span>
+            <strong>{depositEventTitle(event)}</strong>
+            <small>{event.deposit.bank || 'Вклад'} · {formatMoney(event.deposit.balance, event.deposit.currency)}{family && ` · ${names.get(event.deposit.user_id) ?? event.deposit.user_id}`}</small>
+            <small>{shownDate(event.date)}</small>
+          </span>
+          <span aria-hidden="true">›</span>
+        </button>)}
+      </section>}
       {loading && !portfolio ? <p>Загрузка…</p> : (
         <>
           <section>
@@ -197,8 +212,8 @@ export function Investments({ users, today }: Props) {
                         <button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
                           <span className="deposit-info">
                             <strong>{deposit.bank || 'Вклад'}</strong>
-                            <small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {term(deposit, today)}</small>
-                            {deposit.matured && <small className="due">срок истёк — можно забрать</small>}
+                            <small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small>
+                            <small className={deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? 'due' : ''}>{term(deposit, today)}</small>
                             {family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}
                           </span>
                           <span className="deposit-amount">
@@ -485,6 +500,7 @@ const shownDate = (date: string) => chartDay(date).toLocaleDateString('ru-RU')
 
 const term = (deposit: Deposit, today: string) => {
   if (!deposit.maturity_at) return 'без срока'
-  const days = Math.round((chartDay(deposit.maturity_at).getTime() - chartDay(today).getTime()) / 86_400_000)
-  return days > 0 ? `до ${shownDate(deposit.maturity_at)}, через ${days} дн.` : `закончился ${shownDate(deposit.maturity_at)}`
+  const days = daysBetween(today, deposit.maturity_at)
+  if (days < 0) return `срок истёк ${shownDate(deposit.maturity_at)} — можно забрать`
+  return `до ${shownDate(deposit.maturity_at)} · ${relativeDay(deposit.maturity_at, today)}`
 }

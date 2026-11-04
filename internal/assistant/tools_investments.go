@@ -113,11 +113,14 @@ var deleteHoldingSaleTool = tool{
 
 var addDepositTool = tool{
 	spec: function("add_deposit", "Открыть вклад", objectSchema(map[string]jsonSchema{
-		"amount":              {Type: "number", Description: "Сумма вклада в рублях"},
+		"amount":              {Type: "number", Description: "Сумма вклада в валюте currency"},
+		"currency":            {Type: "string", Description: "Код валюты суммы: RUB, GEL, USD…"},
 		"rate":                {Type: "number", Description: "Годовая ставка в процентах, например 16.5"},
 		"payout":              {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
 		"capitalization":      {Type: "boolean", Description: "Проценты прибавляются к вкладу; по умолчанию true, false только если пользователь сказал, что проценты приходят на карту или счёт"},
 		"term_months":         {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
+		"term_days":           {Type: "integer", Description: "Срок в днях, например 14 для двух недель; вместо term_months"},
+		"maturity_at":         {Type: "string", Description: "Дата окончания YYYY-MM-DD, если пользователь назвал; срок и дату открытия сервис определит по переданным данным"},
 		"opened_at":           {Type: "string", Description: "Дата открытия YYYY-MM-DD; не передавай, если пользователь её не назвал, — будет сегодня"},
 		"bank":                {Type: "string", Description: "Название банка"},
 		"before_start":        {Type: "boolean", Description: "true, если вклад был открыт до начала учёта"},
@@ -143,6 +146,8 @@ var updateDepositTool = tool{
 		"rate":           {Type: "number", Description: "Годовая ставка в процентах"},
 		"opened_at":      {Type: "string", Description: "YYYY-MM-DD"},
 		"term_months":    {Type: "integer"},
+		"term_days":      {Type: "integer", Description: "Срок в днях вместо term_months"},
+		"maturity_at":    {Type: "string", Description: "Исправить дату окончания YYYY-MM-DD; срок будет рассчитан от даты открытия"},
 		"payout":         {Type: "string", Enum: payouts},
 		"capitalization": {Type: "boolean"},
 		"before_start":   {Type: "boolean", Description: "true, если вклад был открыт до начала учёта"},
@@ -482,6 +487,7 @@ type addDepositArgs struct {
 	Payout            domain.Payout   `json:"payout"`
 	Capitalization    *bool           `json:"capitalization"`
 	TermMonths        *int            `json:"term_months"`
+	TermDays          *int            `json:"term_days"`
 	OpenedAt          *string         `json:"opened_at"`
 	Bank              string          `json:"bank"`
 	Comment           string          `json:"comment"`
@@ -529,7 +535,7 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 		return toolError(err)
 	}
 	capitalization := in.Capitalization == nil || *in.Capitalization
-	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, AccountID: account, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
+	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, AccountID: account, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, TermDays: in.TermDays, Payout: in.Payout, Capitalization: capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
 	if err != nil {
 		return writeError(err)
 	}
@@ -544,6 +550,8 @@ type updateDepositArgs struct {
 	Rate           json.RawMessage `json:"rate"`
 	OpenedAt       *string         `json:"opened_at"`
 	TermMonths     *int            `json:"term_months"`
+	TermDays       *int            `json:"term_days"`
+	MaturityAt     *string         `json:"maturity_at"`
 	Payout         *domain.Payout  `json:"payout"`
 	Capitalization *bool           `json:"capitalization"`
 	BeforeStart    *bool           `json:"before_start"`
@@ -556,7 +564,7 @@ func (a *Agent) updateDeposit(ctx context.Context, userID int64, raw string) str
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
 	}
-	update := domain.UpdateDeposit{Bank: in.Bank, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization, PreStart: in.BeforeStart, Comment: in.Comment, Currency: in.Currency}
+	update := domain.UpdateDeposit{Bank: in.Bank, TermMonths: in.TermMonths, TermDays: in.TermDays, Payout: in.Payout, Capitalization: in.Capitalization, PreStart: in.BeforeStart, Comment: in.Comment, Currency: in.Currency}
 	account, err := a.accountID(ctx, userID, in.Account)
 	if err != nil {
 		return toolError(err)
@@ -582,6 +590,13 @@ func (a *Agent) updateDeposit(ctx context.Context, userID int64, raw string) str
 			return toolError(err)
 		}
 		update.OpenedAt = &date
+	}
+	if in.MaturityAt != nil {
+		date, err := parseToolDate(in.MaturityAt, a.expenses)
+		if err != nil {
+			return toolError(err)
+		}
+		update.MaturityAt = &date
 	}
 	deposit, err := a.investments.UpdateDeposit(ctx, in.ID, &userID, update)
 	if err != nil {

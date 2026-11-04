@@ -4,7 +4,6 @@ import { api, HttpError, setFamilyView } from './api'
 import { Debts } from './Debts'
 import { Credits } from './Credits'
 import { Accounts } from './Accounts'
-import { Calendar } from './Calendar'
 import { Entries } from './Entries'
 import { LimitWarnings } from './LimitWarnings'
 import { Investments } from './Investments'
@@ -28,7 +27,7 @@ if (inTelegram) {
   setupTelegram()
 }
 
-type Tab = 'overview' | 'operations' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'calendar' | 'feedback'
+type Tab = 'overview' | 'operations' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'feedback'
 
 const tabs: { id: Tab; title: string }[] = [
   { id: 'overview', title: 'Обзор' },
@@ -38,12 +37,11 @@ const tabs: { id: Tab; title: string }[] = [
   { id: 'debts', title: 'Долги' },
   { id: 'receipts', title: 'Чеки' },
   { id: 'credits', title: 'Кредиты' },
-  { id: 'calendar', title: 'Ближайшие даты' },
   { id: 'feedback', title: 'Предложения' },
 ]
 
 const groups: { title: string; tabs: Tab[] }[] = [
-  { title: 'Обзор', tabs: ['overview', 'calendar'] },
+  { title: 'Обзор', tabs: ['overview'] },
   { title: 'Операции', tabs: ['operations'] },
   { title: 'Капитал', tabs: ['accounts', 'investments'] },
   { title: 'Долги', tabs: ['debts', 'receipts', 'credits'] },
@@ -57,6 +55,7 @@ function App() {
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('overview')
   const [operationsFocus, setOperationsFocus] = useState<{ year: number; userID: string } | null>(null)
+  const [investmentUserID, setInvestmentUserID] = useState('')
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)
 
@@ -68,14 +67,19 @@ function App() {
         saveSetting('tab', 'operations')
         return
       }
-      const saved = tabs.find(item => item.id === (value === 'expenses' || value === 'incomes' ? 'operations' : value) && item.id !== 'feedback')
-      if (saved) setTab(saved.id)
+      const id = value === 'calendar' ? 'overview' : value === 'expenses' || value === 'incomes' ? 'operations' : value
+      const saved = tabs.find(item => item.id === id && item.id !== 'feedback')
+      if (saved) {
+        setTab(saved.id)
+        if (value === 'calendar') saveSetting('tab', saved.id)
+      }
     })
     watchHomeScreen(setCanAddToHome)
   }, [])
 
   const selectTab = (id: Tab) => {
     setOperationsFocus(null)
+    setInvestmentUserID('')
     setTab(id)
     saveSetting('tab', id)
   }
@@ -83,6 +87,11 @@ function App() {
     setOperationsFocus({ year, userID })
     setTab('operations')
     saveSetting('tab', 'operations')
+  }
+  const openInvestments = (userID: string) => {
+    selectTab('investments')
+    setInvestmentUserID(userID)
+    window.scrollTo(0, 0)
   }
   const section = groups.find(group => group.tabs.includes(tab)) ?? groups[0]
 
@@ -93,7 +102,23 @@ function App() {
   const [family, setFamily] = useState(false)
   const beginUsersRequest = useRequestGuard(family ? 'family' : 'own')
 
+  useEffect(() => {
+    let active = true
+    const refreshDate = () => {
+      if (document.visibilityState !== 'visible') return
+      api.meta().then(meta => { if (active) setToday(previous => meta.today > previous ? meta.today : previous) }).catch(() => undefined)
+    }
+    document.addEventListener('visibilitychange', refreshDate)
+    const stopTelegram = onTelegramActivated(refreshDate)
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', refreshDate)
+      stopTelegram?.()
+    }
+  }, [])
+
   const showFamily = (value: boolean) => {
+    setInvestmentUserID('')
     setFamilyView(value)
     setFamily(value)
     if (!value) setUsers(current => current.filter(user => user.telegram_id === viewer?.user_id))
@@ -207,14 +232,13 @@ function App() {
 
       {receiptID && viewer && <ReceiptRoute key={receiptID} id={receiptID} />}
       {!receiptID && <Fragment key={family ? 'family' : 'own'}>
-        {tab === 'overview' && <Overview users={users} today={today} onYear={openYear} />}
+        {tab === 'overview' && <Overview users={users} today={today} onYear={openYear} onInvestments={openInvestments} />}
         {tab === 'operations' && <Entries users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialUserID={operationsFocus?.userID ?? ''} onChanged={() => setLimitsRevision(value => value + 1)} />}
         {tab === 'accounts' && <Accounts users={users} today={today} />}
-        {tab === 'investments' && <Investments users={users} today={today} />}
+        {tab === 'investments' && <Investments users={users} today={today} initialUserID={investmentUserID} />}
         {tab === 'debts' && <Debts users={users} today={today} />}
         {tab === 'receipts' && <Receipts today={today} />}
-        {tab === 'credits' && <Credits users={users} />}
-        {tab === 'calendar' && <Calendar users={users} today={today} />}
+        {tab === 'credits' && <Credits users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}
     </main>
