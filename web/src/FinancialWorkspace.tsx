@@ -79,13 +79,13 @@ export function Finances({ users, today }: Props) {
       <nav className="capital-shortcuts" aria-label="Разделы капитала">
         {capitalSections.map(item => <button type="button" key={item.id} aria-expanded={openSection === item.id} aria-controls={`${item.id}-content`} className={openSection === item.id ? 'active' : ''} onClick={() => showSection(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
       </nav>
-      <div className="capital-sections" key={userID}>
+      <div className="capital-sections" key={`sections-${userID}`}>
         <CapitalSection id="accounts" title="Счета" description="Карты, наличные и переводы" icon={<NavigationIcon name="finances" />} amount={accounts && !accounts.warning ? formatMoney(accounts.total_rub) : undefined} open={openSection === 'accounts'} onToggle={toggleSection}>
           <Accounts users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} onLoaded={setAccounts} />
         </CapitalSection>
         <Investments users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} />
       </div>
-      {worth && <CapitalAccounting key={userID} worth={worth} userID={userID} users={users} today={today} onRefresh={refresh} onError={setError} />}
+      {worth && <CapitalAccounting key={`accounting-${userID}`} worth={worth} userID={userID} users={users} today={today} onRefresh={refresh} onError={setError} />}
     </section>
   )
 }
