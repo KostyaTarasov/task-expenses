@@ -140,6 +140,9 @@ func (a *Agent) executeOnce(ctx context.Context, userID int64, call llm.ToolCall
 	if !photoToolAllowed(ctx, call.Function.Name) {
 		return toolError(errors.New("выбрано другое действие для фото; ничего не изменено")), false
 	}
+	if call.Function.Name == "set_account_balance" && balanceChoiceFrom(ctx) != nil {
+		return a.runTool(ctx, userID, call), false
+	}
 	state := securityFrom(ctx)
 	if strings.HasPrefix(call.Function.Name, "delete_") {
 		allowed := deletionAllowed(ctx)

@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"strconv"
@@ -369,6 +370,12 @@ func (a *Agent) runCalls(ctx context.Context, userID int64, calls []llm.ToolCall
 	var freshCalls []llm.ToolCall
 	var freshResults []llm.Message
 	for i := 0; i < len(calls); {
+		if choice := balanceChoiceFrom(ctx); choice != nil && choice.Name != "" {
+			for j := i; j < len(calls); j++ {
+				results[j] = llm.Message{Role: "tool", ToolCallID: calls[j].ID, Content: toolError(errors.New("сначала выберите способ изменения баланса"))}
+			}
+			break
+		}
 		if _, write := writeTools[calls[i].Function.Name]; write {
 			result, replayed := a.executeOnce(ctx, userID, calls[i])
 			results[i] = llm.Message{Role: "tool", ToolCallID: calls[i].ID, Content: result}
