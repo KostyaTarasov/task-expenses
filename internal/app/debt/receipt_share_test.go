@@ -68,3 +68,27 @@ func TestReceiptShareDebtIsConfirmedSilentlyAndFollowsAnswer(t *testing.T) {
 		t.Fatalf("zero answer kept the debt: %v", err)
 	}
 }
+
+func TestReceiptDebtRegistersSelectedContactAndKeepsExistingUserName(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	if err := repo.UpsertUser(ctx, 1, "Плательщик"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpsertUser(ctx, 2, "Исходное имя"); err != nil {
+		t.Fatal(err)
+	}
+	s := New(repo, time.UTC)
+	for user, label := range map[int64]string{2: "Метка в контактах", 3: "Новый участник"} {
+		in := domain.ReceiptShareDebt{Owner: 1, Debtor: user, Marker: "🧾 Чек №abcdef", Name: label, Currency: "RUB", Amount: 1000, Comment: "🧾 Чек №abcdef: поровну", LentAt: s.today()}
+		if _, err := s.SyncReceiptDebt(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if name, err := repo.ReceiptUserName(ctx, 2); err != nil || name != "Исходное имя" {
+		t.Fatalf("existing name overwritten: %q, err = %v", name, err)
+	}
+	if name, err := repo.ReceiptUserName(ctx, 3); err != nil || name != "Новый участник" {
+		t.Fatalf("selected contact missing: %q, err = %v", name, err)
+	}
+}

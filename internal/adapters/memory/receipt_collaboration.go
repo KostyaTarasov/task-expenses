@@ -103,6 +103,15 @@ func (r *Repository) ReceiptUserName(_ context.Context, userID int64) (string, e
 	return r.names[userID], nil
 }
 
+func (r *Repository) EnsureReceiptUser(_ context.Context, userID int64, name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.names[userID]; !exists {
+		r.names[userID] = name
+	}
+	return nil
+}
+
 type receiptImage struct {
 	mime string
 	data []byte

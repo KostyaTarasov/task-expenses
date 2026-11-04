@@ -64,6 +64,15 @@ func (s *Service) WithAnswered(notify func(ctx context.Context, answer domain.Re
 	return s
 }
 
+func (s *Service) atomic(ctx context.Context, run func(context.Context) error) error {
+	if repo, ok := s.repo.(interface {
+		Atomic(context.Context, func(context.Context) error) error
+	}); ok {
+		return repo.Atomic(ctx, run)
+	}
+	return run(ctx)
+}
+
 func (s *Service) Create(ctx context.Context, userID int64, in domain.ReceiptInput) (domain.ReceiptDraft, error) {
 	if userID <= 0 {
 		return domain.ReceiptDraft{}, domain.ErrUnauthorized
@@ -185,7 +194,7 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 		}
 	}
 	for i, share := range preview.Shares[1:] {
-		if member := sharedMember(d, i+1); member != nil && member.DebtID > 0 && s.debts != nil {
+		if member := sharedMember(d, i+1); member != nil && s.debts != nil {
 			id, err := s.debts.SyncReceiptDebt(ctx, shareDebt(d, *member, share, account))
 			if err != nil {
 				return domain.ReceiptResult{}, err

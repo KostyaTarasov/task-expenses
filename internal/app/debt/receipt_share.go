@@ -20,6 +20,10 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 			return err
 		}
 		if found {
+			if current.Status == domain.DebtConfirmed && current.Amount == in.Amount && current.Comment == in.Comment {
+				id = current.ID
+				return nil
+			}
 			if current.Status != domain.DebtConfirmed || current.SettlementID != nil || len(current.Payments) > 0 {
 				return fmt.Errorf("%w: долг по этому чеку уже начали возвращать или объединили с другими — изменить ответ нельзя", domain.ErrValidation)
 			}
@@ -28,9 +32,6 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 				return err
 			}
 			id = current.ID
-			if current.Amount == in.Amount && current.Comment == in.Comment {
-				return nil
-			}
 			_, err := s.repo.UpdateDebt(ctx, current.ID, in.Owner, domain.UpdateDebt{Amount: &in.Amount, Comment: &in.Comment, Status: domain.DebtConfirmed})
 			return err
 		}
@@ -44,6 +45,13 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 		name, err := counterparty(in.Name)
 		if err != nil {
 			return err
+		}
+		if users, ok := s.repo.(interface {
+			EnsureReceiptUser(context.Context, int64, string) error
+		}); ok {
+			if err := users.EnsureReceiptUser(ctx, in.Debtor, name); err != nil {
+				return err
+			}
 		}
 		created, err := s.repo.CreateDebt(ctx, domain.CreateDebt{UserID: in.Owner, Direction: domain.OwedToMe, Counterparty: name, Amount: in.Amount, Currency: in.Currency, LentAt: in.LentAt, Comment: in.Comment, AccountID: account})
 		if err != nil {

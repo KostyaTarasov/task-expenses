@@ -3,7 +3,7 @@ import { api, HttpError } from './api'
 import { ReceiptEditor } from './ReceiptEditor'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { inTelegram, openReceiptInBot } from './telegram'
-import type { ReceiptPreview, ReceiptResult, SharedReceiptView } from './types'
+import type { ReceiptResult, SharedReceiptView } from './types'
 
 const money = (amount: number, currency: string) => `${amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
 const modes = { equal: 'Поровну', items: 'Каждый выбирает своё', amounts: 'Каждый укажет свою сумму' }
@@ -50,13 +50,11 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   const [error, setError] = useState('')
   const [needLogin, setNeedLogin] = useState(false)
   const [message, setMessage] = useState('')
-  const [preview, setPreview] = useState<ReceiptPreview | null>(null)
   const [result, setResult] = useState<ReceiptResult | null>(null)
   const [cancelChecked, setCancelChecked] = useState(false)
   const input = view.input
   const items = input.items ?? []
   const unassigned = items.filter(item => !view.participants.some(person => (person.item_ids ?? []).includes(item.id)))
-  const allSubmitted = view.participants.every(person => person.status === 'submitted')
   useEffect(() => {
     if (view.state !== 'committed' || !view.owner) return
     const controller = new AbortController()
@@ -80,16 +78,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   const submit = () => run(async () => {
     const response = await api.submitSharedReceipt(view.receipt_id, view.self_version, selected, view.mode === 'amounts' ? amount : undefined)
     setView(response)
-    setMessage(response.mode === 'equal' ? 'Ответ сохранён.' : 'Ответ сохранён — ваш долг плательщику записан в «Долги». Изменить ответ можно, пока чек не сохранён.')
-  })
-  const finish = () => run(async () => {
-    const response = await api.finishSharedReceipt(view.receipt_id, view.revision)
-    setView(response)
-    setPreview(await api.previewReceipt(response.receipt_id, response.revision))
-    setMessage('Сбор закрыт. Проверьте итог ниже и сохраните.')
-  })
-  const calculate = () => run(async () => {
-    setPreview(await api.previewReceipt(view.receipt_id, view.revision))
+    setMessage(response.owner ? 'Ваш выбор сохранён. Долги участников записываются независимо от вашего ответа.' : 'Ваша доля сохранена и учтена в «Долгах». Ответов остальных и подтверждения плательщика ждать не нужно.')
   })
   if (needLogin) return <p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(view.receipt_id)}`}>Получить новую ссылку через бота</a></p>
   if (editing && view.owner && view.state === 'setup') return <ReceiptEditor id={view.receipt_id} sharedSetup collaborationMode={view.mode} onSharedChange={refresh} onBack={() => setEditing(false)} />
@@ -98,8 +87,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     <ReceiptPhoto id={view.receipt_id} />
     <p>{result.expense ? `Ваш расход: ${money(result.expense.amount, 'RUB')}` : 'Вашей доли нет — расход для вас не создан.'}</p>
     <ul className="receipt-result-list">{(result.debts ?? []).map(debt => <li key={debt.id}><strong>{debt.counterparty}: {money(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
-    <p>Новые долги остаются отдельными и требуют подтверждения получателей.</p>
-    <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Отправить долги в Telegram</a>
+    {result.debts?.some(debt => debt.status === 'personal' || debt.status === 'pending') ? <><p>Ранее созданные неподтверждённые долги можно открыть в Telegram.</p><a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Открыть долги в Telegram</a></> : <p>Долги записаны участникам. Дополнительных подтверждений не требуется.</p>}
     <p><a href="#">Вернуться в панель</a></p>
   </section>
 
@@ -146,21 +134,17 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
       {view.state === 'collecting' && view.mode !== 'equal' && <div className="receipt-review">
         <h3>{view.mode === 'items' ? 'Что ели вы' : 'Ваша итоговая сумма'}</h3>
         {view.mode === 'items' ? <p className="hint">Отметьте свои блюда выше. Если блюдо было общим, его могут выбрать несколько участников — стоимость разделится поровну. Можно отправить пустой выбор, если вашей еды в чеке нет.</p> : <><label>Сумма с вашей долей сервиса, чаевых и скидки<input inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label><p className="hint">Укажите окончательную сумму в {input.currency}. Сборы к ней повторно не добавляются. Если вашей доли нет, укажите 0.</p></>}
-        <button onClick={submit} disabled={busy || view.mode === 'amounts' && !amount.trim()}>{self?.status === 'submitted' ? 'Сохранить новый ответ' : 'Мой ответ готов'}</button>
-        {self?.status === 'submitted' && <p className="hint">Ваш предыдущий ответ уже сохранён. Его можно изменить, пока плательщик не закрыл сбор.</p>}
+        <button onClick={submit} disabled={busy || view.mode === 'amounts' && !amount.trim()}>{self?.status === 'submitted' ? 'Обновить мою долю' : 'Записать мою долю'}</button>
+        {self?.status === 'submitted' && <p className="hint">Доля уже учтена. Новый ответ обновит её без создания второго долга, пока распределение открыто и долг не начали возвращать.</p>}
       </div>}
     </fieldset>
 
     <h3>Участники</h3>
-    <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}><strong>{person.slot === 0 && !view.owner ? view.payer_name || 'Плательщик' : person.name}{person.slot === view.self_slot ? ' (вы)' : ''}</strong><span className={`shared-receipt-status ${person.status}`}>{person.status === 'submitted' ? 'Ответ готов' : 'Ждём ответа'}</span>{person.amount != null && <p>{money(person.amount, input.currency)}</p>}</li>)}</ul>
-    {view.mode === 'items' && view.state !== 'setup' && unassigned.length > 0 && <section className="receipt-review"><h3>Пока не распределено</h3><p>Эти позиции не будут автоматически добавлены кому-либо:</p><ul>{unassigned.map(item => <li key={item.id}>{itemLabel(item)}: {money(item.amount, input.currency)}</li>)}</ul></section>}
-    {view.state === 'collecting' && view.mode === 'equal' && <p>Сумма будет разделена поровну между всеми участниками, включая плательщика. Остаток в копейках распределит программа.</p>}
-    {view.state === 'collecting' && !view.owner && <p className="hint">{view.mode === 'equal' ? 'После ответов плательщик проверит итог.' : 'После ответа ваша доля сразу записывается долгом плательщику. Когда ответят все, чек сохранится сам.'}</p>}
-    {view.owner && view.state === 'collecting' && <section className="receipt-review"><h3>Завершение сбора</h3><p>{view.mode === 'equal' ? 'Закройте сбор, когда все ответили. После этого ответы фиксируются, а вы проверите расчёт перед созданием долгов.' : 'Долг каждого участника записывается сразу после его ответа. Когда ответят все, чек сохранится сам: ваша доля — остаток итога или невыбранные позиции. Закрыть вручную нужно, только если итог не сошёлся.'}</p><button disabled={busy || !allSubmitted || view.mode === 'items' && unassigned.length > 0} onClick={finish}>Закрыть сбор и проверить итог</button>{!allSubmitted && <p className="hint">Ещё не все участники ответили.</p>}</section>}
-    {view.state === 'review' && <section className="receipt-preview"><h3>Сбор закрыт</h3>{view.owner ? <><p>Ответы зафиксированы. Проверьте окончательные суммы перед сохранением.</p>{!preview && <button disabled={busy} onClick={calculate}>Показать итоговые доли</button>}
-      {preview && <><p>Всего к оплате: <strong>{money(preview.total, input.currency)}</strong></p><ul className="receipt-result-list">{preview.shares.map((share, index) => <li key={index}><strong>{share.name}: {money(share.amount, input.currency)}</strong><p className="hint">{share.comment}</p></li>)}</ul><button disabled={busy} onClick={() => run(async () => { setResult(await api.commitReceipt(view.receipt_id, view.revision)) })}>Итог верен — сохранить мой расход и долги</button><p className="hint">После сохранения долги отдельно отправляются в Telegram и подтверждаются получателями.</p></>}
-    </> : <p>Плательщик проверяет расчёт. Если появится предложение долга, его нужно будет подтвердить отдельно в Telegram.</p>}</section>}
-    {view.state === 'committed' && <p className="shared-receipt-saved">Расчёт сохранён. Предложения новых долгов подтверждаются отдельно в Telegram. Ответы по этому чеку больше не меняются.</p>}
+    <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}><strong>{person.slot === 0 && !view.owner ? view.payer_name || 'Плательщик' : person.name}{person.slot === view.self_slot ? ' (вы)' : ''}</strong><span className={`shared-receipt-status ${person.status}`}>{person.slot === 0 ? 'Плательщик' : person.status === 'submitted' ? 'Доля учтена' : 'Ещё не указал долю'}</span>{person.amount != null && <p>{money(person.amount, input.currency)}</p>}</li>)}</ul>
+    {view.mode === 'items' && view.state !== 'setup' && unassigned.length > 0 && <section className="receipt-review"><h3>Невыбранные позиции</h3><p>Остаются в доле плательщика. Долги ответивших участников уже записаны.</p><ul>{unassigned.map(item => <li key={item.id}>{itemLabel(item)}: {money(item.amount, input.currency)}</li>)}</ul></section>}
+    {view.state === 'collecting' && <p className="hint">{view.mode === 'equal' ? 'Сумма разделена поровну. Доли учитываются автоматически.' : 'Долг записывается сразу после ответа каждого участника. Остальные могут ответить позже. Подтверждение плательщика не требуется.'}</p>}
+    {view.state === 'review' && <p className="shared-receipt-saved">Доли сохраняются автоматически. Обновите чек, чтобы увидеть записанные суммы.</p>}
+    {view.state === 'committed' && <p className="shared-receipt-saved">Доли сохранены и записаны в долги. Дополнительных подтверждений не требуется.</p>}
     {view.owner && view.state !== 'committed' && <details className="shared-receipt-cancel"><summary>Отменить совместное распределение</summary><p>Приглашения и ответы для этого сбора станут недоступны. Сам чек останется вашим черновиком.</p><label className="check"><input type="checkbox" checked={cancelChecked} disabled={busy} onChange={event => setCancelChecked(event.target.checked)} />Хочу отменить сбор ответов</label><button className="danger text" disabled={busy || !cancelChecked} onClick={() => run(async () => { await api.cancelSharedReceipt(view.receipt_id, view.revision); refresh() })}>Отменить сбор</button></details>}
   </section>
 }

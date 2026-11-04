@@ -184,8 +184,12 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 	}
 	var rows [][]models.InlineKeyboardButton
 	if !view.Owner {
-		text += "\nВыберите свои блюда или укажите сумму в редакторе. Ответ относится только к этому чеку. Обычные сообщения и другие долги можно отправлять как всегда."
+		text += "\nВаша доля записывается в долги сразу после ответа, независимо от других участников."
 		editor.Text = "Выбрать своё"
+		if view.Mode == "equal" || view.State == "committed" {
+			text += " Доля по этому чеку уже рассчитана и записана."
+			editor.Text = "Посмотреть свой чек"
+		}
 		rows = append(rows, []models.InlineKeyboardButton{editor})
 	} else {
 		people, peopleErr := h.receipts.Recipients(ctx, view.ReceiptID, userID)
@@ -225,16 +229,18 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 		if view.State == "setup" {
 			text += "\n\nДобавьте людей, проверьте суммы и сборы в редакторе. Затем отправьте приглашения. Ничего ещё не отправлено и долги не созданы."
 			if view.Mode == "equal" && len(view.Participants) > 1 {
-				text += "\nПоровну можно разделить сразу, без приглашений: я покажу доли и сохраню только после вашего подтверждения."
+				text += "\nПоровну можно разделить сразу: долги запишутся участникам без дополнительных подтверждений."
 				rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: "⚡ Разделить поровну сейчас", CallbackData: collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36))}})
 			}
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Недавние", CallbackData: collectionCallback(view, "recent")}, {Text: "Из контактов", CallbackData: collectionCallback(view, "contacts")}})
 			editor.Text = "✏️ Позиции и суммы"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
+			if view.Mode != "equal" {
+				rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
+			}
 		} else if view.State == "collecting" {
-			text += "\n\nДолг каждого записывается сразу после его ответа. Когда ответят все, чек сохранится сам, а я пришлю итог. Бот продолжает работать как обычно."
-			editor.Text = "Выбрать своё и проверить ответы"
+			text += "\n\nДолг каждого записывается сразу после его ответа. Ответы остальных и подтверждение плательщика для этого не нужны."
+			editor.Text = "Открыть ответы и доли"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			if unsent > 0 {
 				rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf("📨 Отправить приглашения, кому ещё не ушли (%d)", unsent), CallbackData: collectionCallback(view, "send")}})
@@ -243,8 +249,8 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 				rows = append(rows, []models.InlineKeyboardButton{{Text: "🔔 Напомнить участнику", CallbackData: collectionCallback(view, "resends")}})
 			}
 		} else {
-			text += "\n\nСбор ответов завершён. Проверьте итоговые доли и подтвердите сохранение в редакторе."
-			editor.Text = "Проверить итог"
+			text += "\n\nДоли сохраняются автоматически, дополнительное подтверждение не требуется."
+			editor.Text = "Открыть чек"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 		}
 	}
@@ -326,7 +332,7 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 	case "debt":
 		if len(parts) != 4 || view.State != "committed" {
-			h.answer(ctx, b, q.ID, "Сначала сохраните проверенные итоговые доли.", true)
+			h.answer(ctx, b, q.ID, "Доля учитывается сразу после ответа участника. Посмотрите запись в разделе «Долги».", true)
 			return true
 		}
 		slot, parseErr := strconv.Atoi(parts[3])
@@ -347,25 +353,20 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 			h.answer(ctx, b, q.ID, "Участники или чек изменились. Откройте актуальную карточку и проверьте доли ещё раз.", true)
 			return true
 		}
-		if action == "eq" {
-			preview, previewErr := h.receipts.EqualPreview(requestCtx, id, q.From.ID, revision)
-			if previewErr != nil {
-				h.answer(ctx, b, q.ID, h.userError(previewErr, q.From.ID), true)
-				return true
-			}
-			h.answer(ctx, b, q.ID, "", false)
-			h.sendEqualSplitPreview(requestCtx, b, q.From.ID, view, preview)
-			return true
-		}
 		if _, splitErr := h.receipts.SplitEqually(requestCtx, id, q.From.ID, revision); splitErr != nil {
 			h.answer(ctx, b, q.ID, h.userError(splitErr, q.From.ID), true)
 			return true
 		}
 		h.answer(ctx, b, q.ID, "Чек сохранён", false)
-		h.sendAllSharedReceiptDebts(requestCtx, b, q.From.ID, id)
+		saved, getErr := h.receipts.Collaboration(requestCtx, id, q.From.ID)
+		if getErr != nil {
+			h.sendWithMenu(ctx, b, q.From.ID, h.userError(getErr, q.From.ID))
+			return true
+		}
+		h.sendReceiptInvitations(requestCtx, b, q.From.ID, saved)
 	case "debtall":
 		if view.State != "committed" {
-			h.answer(ctx, b, q.ID, "Сначала сохраните проверенные итоговые доли.", true)
+			h.answer(ctx, b, q.ID, "Доли учитываются сразу после ответов участников. Посмотрите записи в разделе «Долги».", true)
 			return true
 		}
 		h.answer(ctx, b, q.ID, "", false)
@@ -423,6 +424,11 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.answer(ctx, b, q.ID, "Участник добавлен; приглашение пока не отправлено.", false)
 		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 	case "send":
+		if view.State == "committed" {
+			h.answer(ctx, b, q.ID, "Долги уже записаны", false)
+			h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+			return true
+		}
 		if view.State == "setup" {
 			if len(parts) != 4 {
 				h.answer(ctx, b, q.ID, "Состав участников изменился. Откройте актуальную карточку.", true)
@@ -747,6 +753,18 @@ func (h *Handler) receiptContactsShared(ctx context.Context, b *bot.Bot, m *mode
 }
 
 func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerID int64, view domain.ReceiptCollaborationView) {
+	if view.State == "committed" && view.Mode == "equal" {
+		people, err := h.receipts.Recipients(ctx, view.ReceiptID, ownerID)
+		if err != nil {
+			h.sendWithMenu(ctx, b, ownerID, h.userError(err, ownerID))
+			return
+		}
+		for _, person := range people {
+			h.deliverReceiptInvitation(ctx, b, ownerID, view, person, false)
+		}
+		h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
+		return
+	}
 	if view.State != "collecting" || h.botUsername == "" {
 		h.sendWithMenu(ctx, b, ownerID, "Сначала откройте сбор ответов в редакторе чека.")
 		return
@@ -770,7 +788,7 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 			sent++
 		}
 	}
-	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf("Чек №%s: отправлено новых приглашений — %d. Можно пользоваться ботом как обычно; когда ответят все, я пришлю сообщение.", view.ReceiptID[len(view.ReceiptID)-6:], sent))
+	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf("Чек №%s: отправлено новых приглашений — %d. Долг каждого запишется сразу после его ответа, без ожидания остальных.", view.ReceiptID[len(view.ReceiptID)-6:], sent))
 	h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
 }
 
@@ -785,16 +803,13 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	}
 	switch view.Mode {
 	case "equal":
-		text += "Плательщик предлагает разделить поровну. Откройте чек и проверьте условия; после проверки плательщиком вам придёт отдельный долг для подтверждения."
+		text += "Чек разделён поровну. Ваша доля уже записана долгом плательщику. Подтверждать её отдельно не нужно."
 	case "amounts":
 		text += "Укажите вашу итоговую сумму с учётом сервиса и чаевых — после ответа она сразу запишется вашим долгом плательщику."
 	default:
 		text += "Выберите, какие блюда были ваши. Общие позиции можно отметить нескольким людям. После ответа ваша доля сразу запишется долгом плательщику."
 	}
-	text += "\nОтветить можно по этой кнопке. Обычные сообщения и другие долги работают как всегда."
-	if view.Mode == "equal" {
-		text += " Это ещё не подтверждение долга."
-	}
+	text += "\nОткройте свой чек по кнопке ниже. Обычные сообщения и другие долги работают как всегда."
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Открыть свой чек", URL: link}}}}})
 	if err == nil {
 		return true
@@ -805,25 +820,4 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", err)
 	}
 	return false
-}
-
-func (h *Handler) sendEqualSplitPreview(ctx context.Context, b *bot.Bot, chatID int64, view domain.ReceiptCollaborationView, preview domain.ReceiptPreview) {
-	currency := view.Input.Currency
-	text := fmt.Sprintf("⚡ <b>Поровну · чек №%s · %s</b>\nВсего: %s", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), html.EscapeString(debtAmount(preview.Total, currency)))
-	for i, share := range preview.Shares {
-		name := share.Name
-		if i == 0 {
-			name = "Я"
-		}
-		text += "\n• " + html.EscapeString(name) + " — " + html.EscapeString(debtAmount(share.Amount, currency))
-	}
-	text += "\n\nСверьте итог с чеком. После сохранения ваша доля станет расходом, а остальным сразу уйдут долги на подтверждение. Приглашения выбирать блюда не отправляются."
-	rows := [][]models.InlineKeyboardButton{{{Style: "success", Text: "✅ Сохранить и отправить долги", CallbackData: collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36))}}}
-	if editor, err := h.receiptEditorButton(ctx, chatID, view.ReceiptID); err == nil {
-		editor.Text = "✏️ Исправить чек в редакторе"
-		rows = append(rows, []models.InlineKeyboardButton{editor})
-	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
-		h.logger.Warn("не удалось показать доли поровну", "error", err)
-	}
 }

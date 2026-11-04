@@ -56,6 +56,11 @@ func (p *Store) ReceiptUserName(ctx context.Context, userID int64) (string, erro
 	return name, err
 }
 
+func (p *Store) EnsureReceiptUser(ctx context.Context, userID int64, name string) error {
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO users(telegram_id,name) VALUES($1,$2) ON CONFLICT(telegram_id) DO NOTHING`, userID, name)
+	return err
+}
+
 func (p *Store) SaveReceiptImage(ctx context.Context, id string, owner int64, mime string, data []byte) error {
 	tag, err := p.db(ctx).Exec(ctx, `INSERT INTO receipt_images (receipt_id, mime, data) SELECT id, $3, $4 FROM receipt_drafts WHERE id=$1 AND user_id=$2
 		ON CONFLICT (receipt_id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, created_at=now()`, id, owner, mime, data)

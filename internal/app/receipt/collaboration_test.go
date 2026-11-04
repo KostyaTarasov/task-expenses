@@ -149,22 +149,22 @@ func TestCollaborativeReceiptMergesParallelAnswersAndSharesCommonItem(t *testing
 		t.Fatalf("duplicate commit: %+v %v", duplicate, err)
 	}
 }
-func TestCollaborativeReceiptUnassignedAndPendingPreventFinish(t *testing.T) {
+func TestCollaborationFinishKeepsPendingAnswersOpenAndAssignsRemainderToPayer(t *testing.T) {
 	s, _, view := collaborativeFixture(t, "items")
 	ctx := context.Background()
 	view, err := s.SubmitCollaboration(ctx, view.ReceiptID, 1, 1, []string{"1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err == nil {
-		t.Fatal("finished while friend pending")
+	if partial, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err != nil || partial.State != "collecting" {
+		t.Fatalf("pending reply blocks independent shares: %+v, err = %v", partial, err)
 	}
 	view, err = s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, []string{"2"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err == nil {
-		t.Fatal("silently assigned common remainder")
+	if saved, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err != nil || saved.State != "committed" {
+		t.Fatalf("receipt requires payer review: %+v, err = %v", saved, err)
 	}
 	if _, err = s.SubmitCollaboration(ctx, view.ReceiptID, 2, 2, []string{"nonexistent"}, nil); err == nil {
 		t.Fatal("unknown item accepted")
@@ -353,8 +353,8 @@ func TestSplitEquallySavesConfirmedSharesWithoutInvitations(t *testing.T) {
 	if err != nil || result.Expense == nil || result.Expense.Amount != 1551 || len(result.Debts) != 1 || result.Debts[0].Amount != 1550 || result.Debts[0].Counterparty != "Вася" {
 		t.Fatalf("result = %+v, err = %v", result, err)
 	}
-	if _, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision); err == nil {
-		t.Fatal("receipt was split twice")
+	if again, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision); err != nil || len(again.Debts) != 1 || again.Debts[0].ID != result.Debts[0].ID {
+		t.Fatalf("retry duplicated receipt: %+v, err = %v", again, err)
 	}
 	stuck, view := setup("equal")
 	draft, err := stuck.Get(ctx, view.ReceiptID, 1)
