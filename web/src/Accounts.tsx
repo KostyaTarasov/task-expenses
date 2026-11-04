@@ -6,12 +6,11 @@ import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
-type Props = { users: User[]; today: string }
+type Props = { users: User[]; today: string; userID: string; revision: number; onRefresh: () => void }
 
 const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
 
-export function Accounts({ users, today }: Props) {
-  const [userID, setUserID] = useState('')
+export function Accounts({ users, today, userID, revision, onRefresh }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
   const [transfers, setTransfers] = useState<Transfer[]>([])
   const [loading, setLoading] = useState(true)
@@ -41,7 +40,7 @@ export function Accounts({ users, today }: Props) {
       .finally(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(load, [userID])
+  useEffect(load, [userID, revision])
 
   const family = users.length > 1 && !userID
   const items = accounts?.items ?? []
@@ -49,36 +48,25 @@ export function Accounts({ users, today }: Props) {
   const archived = items.filter(account => account.archived && account.balance === 0)
 
   const archive = (account: AccountBalance, value: boolean) => {
-    api.updateAccount(account.id, { archived: value }).then(load).catch((cause: Error) => setError(cause.message))
+    api.updateAccount(account.id, { archived: value }).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   const remove = async (account: AccountBalance) => {
     if (!await confirmAction(`Удалить счёт «${account.name}»? Удалить можно только счёт без операций.`)) return
-    api.removeAccount(account.id).then(load).catch((cause: Error) => setError(cause.message))
+    api.removeAccount(account.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   const removeTransfer = async (transfer: Transfer) => {
     const hint = transfer.loss ? ' Курсовая разница по нему тоже удалится.' : ''
     if (!await confirmAction(`Удалить перевод ${transfer.from_name} → ${transfer.to_name} от ${transfer.made_at}?${hint}`)) return
-    api.removeTransfer(transfer.id).then(load).catch((cause: Error) => setError(cause.message))
+    api.removeTransfer(transfer.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   return (
     <>
       <section className="filters">
-        {users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={userID} onChange={event => setUserID(event.target.value)}>
-              <option value="">Вся семья</option>
-              {users.map(user => (
-                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-              ))}
-            </select>
-          </label>
-        )}
         <div className="actions push">
-          <button className="text" onClick={load} disabled={loading}>Обновить</button>
+          <button className="text" onClick={onRefresh} disabled={loading}>Обновить</button>
           <button
             className="text"
             disabled={!users.length}
@@ -218,7 +206,7 @@ export function Accounts({ users, today }: Props) {
           onClose={() => setModal(null)}
           onSaved={() => {
             setModal(null)
-            load()
+            onRefresh()
           }}
           onError={setError}
         />
@@ -230,7 +218,7 @@ export function Accounts({ users, today }: Props) {
           onSaved={message => {
             setModal(null)
             setNotice(message)
-            load()
+            onRefresh()
           }}
           onError={setError}
         />
@@ -245,7 +233,7 @@ export function Accounts({ users, today }: Props) {
           onSaved={message => {
             setModal(null)
             setNotice(message)
-            load()
+            onRefresh()
           }}
           onError={setError}
         />
@@ -267,7 +255,6 @@ type AccountModalProps = {
   onError: (message: string) => void
 }
 
-// AccountModal заводит новый счёт; остаток существующего меняется в EditAccountModal.
 function AccountModal({ users, userID, today, onClose, onSaved, onError }: AccountModalProps) {
   const [form, setForm] = useState(() => ({
     user_id: userID || (users[0] ? String(users[0].telegram_id) : ''),
@@ -495,7 +482,6 @@ type AccountSelectProps = {
   onChange: (accountID: number) => void
 }
 
-// AccountSelect — счёт, через который прошли деньги записи; -1 — у записи разные счета.
 export function AccountSelect({ accounts, userID, value, onChange }: AccountSelectProps) {
   const own = accounts.filter(account => account.user_id === userID && (!account.archived || account.id === value))
   if (own.length <= 1) return <>{own[0]?.name ?? 'Основной'}</>
@@ -514,9 +500,6 @@ type EditAccountModalProps = {
   onError: (message: string) => void
 }
 
-// EditAccountModal меняет название и остаток счёта. Остаток не хранится, а складывается из операций,
-// поэтому новое число не переписывается, а разница записывается: корректировкой (неучтённые траты или
-// доходы) или исправлением стартового остатка. Пока число не тронуто, ничего не записывается.
 function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountModalProps) {
   const main = account.id === 0
   const [name, setName] = useState(account.name)

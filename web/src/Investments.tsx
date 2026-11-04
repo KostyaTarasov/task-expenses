@@ -9,7 +9,7 @@ import { chartDay, daysBetween, relativeDay } from './date'
 import { depositEventTitle, upcomingDepositEvents } from './depositDates'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
-type Props = { users: User[]; today: string; initialUserID: string }
+type Props = { users: User[]; today: string; userID: string; revision: number; onRefresh: () => void }
 
 const payoutLabels: Record<Deposit['payout'], string> = {
   daily: 'ежедневно',
@@ -19,8 +19,7 @@ const payoutLabels: Record<Deposit['payout'], string> = {
   end: 'в конце срока',
 }
 
-export function Investments({ users, today, initialUserID }: Props) {
-  const [userID, setUserID] = useState(initialUserID)
+export function Investments({ users, today, userID, revision, onRefresh }: Props) {
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -53,32 +52,31 @@ export function Investments({ users, today, initialUserID }: Props) {
       .finally(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(load, [userID, today])
+  useEffect(load, [userID, today, revision])
 
   const removeLot = async (position: Position) => {
     const lot = position.lots[position.lots.length - 1]
     const hint = position.lots.length > 1 ? ` (последняя из ${position.lots.length} покупок)` : ''
     if (!await confirmAction(`Удалить покупку ${position.ticker} от ${shownDate(lot.bought_at)}${hint}?`)) return
-    api.removeHolding(lot.id).then(load).catch((cause: Error) => setError(cause.message))
+    api.removeHolding(lot.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   const removeSale = async (id: number) => {
     if (!await confirmAction('Удалить продажу? Деньги от неё уйдут из свободных, а проданное вернётся в портфель.')) return
-    api.removeSale(id).then(load).catch((cause: Error) => setError(cause.message))
+    api.removeSale(id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   const closeDeposit = async (deposit: Deposit) => {
     if (!await confirmAction(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}» и вернуть его в свободные деньги?`)) return
-    api.closeDeposit(deposit.id).then(load).catch((cause: Error) => setError(cause.message))
+    api.closeDeposit(deposit.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
-  // Покупки одного актива переносятся на счёт все сразу.
   const movePosition = (position: Position, accountID: number) => {
-    api.moveHoldings(position.lots.map(lot => lot.id), accountID).then(load).catch((cause: Error) => setError(cause.message))
+    api.moveHoldings(position.lots.map(lot => lot.id), accountID).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   const moveDeposit = (deposit: Deposit, accountID: number) => {
-    api.moveDeposit(deposit.id, accountID).then(load).catch((cause: Error) => setError(cause.message))
+    api.moveDeposit(deposit.id, accountID).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   const positionAccount = (position: Position) => {
@@ -93,19 +91,8 @@ export function Investments({ users, today, initialUserID }: Props) {
   return (
     <>
       <section className="filters">
-        {users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={userID} onChange={event => setUserID(event.target.value)}>
-              <option value="">Все</option>
-              {users.map(user => (
-                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-              ))}
-            </select>
-          </label>
-        )}
         <div className="actions">
-          <button className="text" onClick={load} disabled={loading}>Обновить цены</button>
+          <button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button>
         </div>
       </section>
 
@@ -250,7 +237,7 @@ export function Investments({ users, today, initialUserID }: Props) {
               <AccountSelect accounts={accounts} userID={editingPosition.user_id} value={positionAccount(editingPosition)} onChange={id => { setEditingPosition(undefined); movePosition(editingPosition, id) }} />
             </label>
             {editingPosition.quantity > 0 && (
-              <SaleForm position={editingPosition} today={today} onSaved={() => { setEditingPosition(undefined); load() }} />
+              <SaleForm position={editingPosition} today={today} onSaved={() => { setEditingPosition(undefined); onRefresh() }} />
             )}
             {!!editingPosition.sales.length && (
               <div>
@@ -286,12 +273,12 @@ export function Investments({ users, today, initialUserID }: Props) {
           onCloseDeposit={() => { setEditing(undefined); closeDeposit(editing) }}
           onClose={() => {
             setEditing(undefined)
-            load()
+            onRefresh()
           }}
           onSaved={message => {
             setEditing(undefined)
             setNotice(message)
-            load()
+            onRefresh()
           }}
           onError={setError}
         />

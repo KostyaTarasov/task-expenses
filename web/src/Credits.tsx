@@ -5,13 +5,12 @@ import { formatMoney } from './Entries'
 import { chartDay, daysBetween, relativeDay } from './date'
 import type { CreditResponse, User } from './types'
 
-type Props = { users: User[]; today: string }
+type Props = { users: User[]; today: string; userID: string }
 type CreditForm = { user_id: string; name: string; amount: string; due_day: string }
 
 const blankForm = (userID: string): CreditForm => ({ user_id: userID, name: '', amount: '', due_day: '' })
 
-export function Credits({ users, today }: Props) {
-  const [userID, setUserID] = useState('')
+export function Credits({ users, today, userID }: Props) {
   const [items, setItems] = useState<CreditResponse[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -92,17 +91,6 @@ export function Credits({ users, today }: Props) {
   return (
     <>
       <section className="filters">
-        {users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={userID} onChange={event => setUserID(event.target.value)}>
-              <option value="">Все</option>
-              {users.map(user => (
-                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-              ))}
-            </select>
-          </label>
-        )}
         <div className="actions push">
           <button className="text" onClick={load} disabled={loading}>Обновить</button>
           <button onClick={openCreate} disabled={!users.length}>+ График кредита</button>

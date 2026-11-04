@@ -35,7 +35,12 @@ export function setupTelegram() {
   if (!webApp || !inTelegram) return
   webApp.ready()
   webApp.expand()
-  document.documentElement.style.colorScheme = webApp.colorScheme
+  const syncTheme = () => {
+    document.documentElement.style.colorScheme = webApp.colorScheme
+    document.documentElement.dataset.theme = webApp.colorScheme
+  }
+  syncTheme()
+  webApp.onEvent('themeChanged', syncTheme)
   if (webApp.isVersionAtLeast('6.1')) {
     webApp.setHeaderColor('secondary_bg_color')
     webApp.setBackgroundColor('secondary_bg_color')

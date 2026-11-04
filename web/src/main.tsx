@@ -1,21 +1,20 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, HttpError, setFamilyView } from './api'
-import { Debts } from './Debts'
-import { Credits } from './Credits'
-import { Accounts } from './Accounts'
+import { BottomNavigation } from './BottomNavigation'
+import { Finances, Settlements } from './FinancialWorkspace'
 import { Entries } from './Entries'
 import { LimitWarnings } from './LimitWarnings'
-import { Investments } from './Investments'
 import { Overview } from './Overview'
 import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
-import { Receipts } from './Receipts'
 import { localDateString } from './date'
 import { useRequestGuard } from './useRequestGuard'
 import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './style.css'
+import './navigation.css'
+import { restoreTab, type Tab } from './navigation'
 import { setupAppUpdate } from './appUpdate'
 import { onTelegramActivated } from './telegram'
 
@@ -26,27 +25,6 @@ if (inTelegram) {
   window.history.replaceState(null, '', window.location.pathname + (receipt ? `#receipt=${encodeURIComponent(receipt)}` : ''))
   setupTelegram()
 }
-
-type Tab = 'overview' | 'operations' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'feedback'
-
-const tabs: { id: Tab; title: string }[] = [
-  { id: 'overview', title: 'Обзор' },
-  { id: 'operations', title: 'Операции' },
-  { id: 'accounts', title: 'Счета' },
-  { id: 'investments', title: 'Инвестиции и вклады' },
-  { id: 'debts', title: 'Долги' },
-  { id: 'receipts', title: 'Чеки' },
-  { id: 'credits', title: 'Кредиты' },
-  { id: 'feedback', title: 'Предложения' },
-]
-
-const groups: { title: string; tabs: Tab[] }[] = [
-  { title: 'Обзор', tabs: ['overview'] },
-  { title: 'Операции', tabs: ['operations'] },
-  { title: 'Капитал', tabs: ['accounts', 'investments'] },
-  { title: 'Долги', tabs: ['debts', 'receipts', 'credits'] },
-  { title: 'Предложения', tabs: ['feedback'] },
-]
 
 function App() {
   const [users, setUsers] = useState<User[]>([])
@@ -67,33 +45,39 @@ function App() {
         saveSetting('tab', 'operations')
         return
       }
-      const id = value === 'calendar' ? 'overview' : value === 'expenses' || value === 'incomes' ? 'operations' : value
-      const saved = tabs.find(item => item.id === id && item.id !== 'feedback')
+      const saved = restoreTab(value)
       if (saved) {
-        setTab(saved.id)
-        if (value === 'calendar') saveSetting('tab', saved.id)
+        setTab(saved)
+        if (saved !== value) saveSetting('tab', saved)
       }
     })
     watchHomeScreen(setCanAddToHome)
   }, [])
 
   const selectTab = (id: Tab) => {
+    if (window.location.hash && !receiptID) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    if (id === tab) {
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      return
+    }
     setOperationsFocus(null)
     setInvestmentUserID('')
     setTab(id)
-    saveSetting('tab', id)
+    if (id !== 'feedback') saveSetting('tab', id)
   }
   const openYear = (year: number, userID: string) => {
     setOperationsFocus({ year, userID })
     setTab('operations')
     saveSetting('tab', 'operations')
   }
+
   const openInvestments = (userID: string) => {
-    selectTab('investments')
+    selectTab('finances')
     setInvestmentUserID(userID)
     window.scrollTo(0, 0)
   }
-  const section = groups.find(group => group.tabs.includes(tab)) ?? groups[0]
+
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'auto' }) }, [tab])
 
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [needLogin, setNeedLogin] = useState(false)
@@ -142,7 +126,12 @@ function App() {
     return () => window.removeEventListener('hashchange', changed)
   }, [])
 
-  useEffect(() => receiptID ? showBackButton(() => { window.location.hash = '' }) : undefined, [receiptID])
+  const closeReceipt = () => {
+    window.location.hash = ''
+    selectTab('settlements')
+  }
+
+  useEffect(() => receiptID ? showBackButton(closeReceipt) : undefined, [receiptID])
 
   useEffect(() => {
     if (viewer?.admin) refreshFeedbackCount()
@@ -189,7 +178,7 @@ function App() {
   }
 
   return (
-    <main>
+    <main className={`app-shell${receiptID ? '' : ' has-bottom-nav'}`}>
       <header>
         <div>
           <h1>Семейный бюджет</h1>
@@ -204,25 +193,15 @@ function App() {
                 <button className={family ? 'active' : ''} aria-pressed={family} onClick={() => showFamily(true)}>Вся семья</button>
               </div>
             )}
+            {viewer.admin && !receiptID && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
+              Предложения
+              {newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
+            </button>}
             {canAddToHome && <button className="text" onClick={addToHomeScreen}>📲 На экран «Домой»</button>}
             <button className="text" onClick={logout}>Выйти</button>
           </div>
         )}
       </header>
-
-      {!receiptID && <nav className="tabs">
-        {groups.filter(group => group.tabs[0] !== 'feedback' || viewer?.admin).map(group => (
-          <button key={group.title} className={group === section ? 'active' : ''} onClick={() => selectTab(group.tabs[0])}>
-            {group.title}
-            {group.tabs[0] === 'feedback' && newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
-          </button>
-        ))}
-      </nav>}
-      {!receiptID && section.tabs.length > 1 && <nav className="segmented subtabs">
-        {section.tabs.map(id => (
-          <button key={id} className={tab === id ? 'active' : ''} onClick={() => selectTab(id)}>{tabs.find(item => item.id === id)?.title}</button>
-        ))}
-      </nav>}
 
       {error && <p className="error">{error}</p>}
       {viewer && !family && !receiptID && (tab === 'overview' || tab === 'operations') && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
@@ -230,17 +209,15 @@ function App() {
         <p className="notice">Пока нет членов семьи. Отправьте первое сообщение боту или включите SEED_DEMO.</p>
       )}
 
-      {receiptID && viewer && <ReceiptRoute key={receiptID} id={receiptID} />}
+      {receiptID && viewer && <><button type="button" className="text receipt-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && <Fragment key={family ? 'family' : 'own'}>
         {tab === 'overview' && <Overview users={users} today={today} onYear={openYear} onInvestments={openInvestments} />}
         {tab === 'operations' && <Entries users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialUserID={operationsFocus?.userID ?? ''} onChanged={() => setLimitsRevision(value => value + 1)} />}
-        {tab === 'accounts' && <Accounts users={users} today={today} />}
-        {tab === 'investments' && <Investments users={users} today={today} initialUserID={investmentUserID} />}
-        {tab === 'debts' && <Debts users={users} today={today} />}
-        {tab === 'receipts' && <Receipts today={today} />}
-        {tab === 'credits' && <Credits users={users} today={today} />}
+        {tab === 'finances' && <Finances key={investmentUserID} users={users} today={today} initialUserID={investmentUserID} />}
+        {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}
+      {!receiptID && <BottomNavigation tab={tab} onSelect={selectTab} />}
     </main>
   )
 }

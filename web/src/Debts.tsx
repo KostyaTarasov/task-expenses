@@ -8,7 +8,7 @@ import { groupByPerson, overdue, type Person } from './debtGroups'
 import { chartDay, daysBetween, relativeDay } from './date'
 import type { AccountBalance, Debt, DebtList, DebtStatus, User } from './types'
 
-type Props = { users: User[]; today: string }
+type Props = { users: User[]; today: string; userID: string }
 
 const statusLabels: Record<DebtStatus, string> = {
   personal: 'только у вас',
@@ -17,8 +17,7 @@ const statusLabels: Record<DebtStatus, string> = {
   rejected: 'отклонён',
 }
 
-export function Debts({ users, today }: Props) {
-  const [userID, setUserID] = useState('')
+export function Debts({ users, today, userID }: Props) {
   const [closed, setClosed] = useState(false)
   const [list, setList] = useState<DebtList>()
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -62,17 +61,6 @@ export function Debts({ users, today }: Props) {
   return (
     <>
       <section className="filters">
-        {users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={userID} onChange={event => setUserID(event.target.value)}>
-              <option value="">Все</option>
-              {users.map(user => (
-                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-              ))}
-            </select>
-          </label>
-        )}
         <label className="check">
           <input type="checkbox" checked={closed} onChange={event => setClosed(event.target.checked)} />
           Показывать возвращённые
