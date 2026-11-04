@@ -12,6 +12,10 @@ const paths = {
   receipts: 'M5 3h14v18l-3-2-4 2-4-2-3 2V3Zm4 5h6m-6 4h6',
   credits: 'M3 5h18v14H3V5Zm0 5h18M7 15h4',
   feedback: 'M9 18h6m-5 3h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 2H9s0-1-1-2Z',
+  expenses: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8 12h8',
+  incomes: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8 12h8m-4-4v8',
+  more: 'M4 12h.01M12 12h.01M20 12h.01',
+  refresh: 'M20 11a8 8 0 1 0-2.34 6.66M20 4v7h-7',
 } as const
 
 const filledPaths: Partial<Record<keyof typeof paths, string>> = {

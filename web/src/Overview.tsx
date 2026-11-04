@@ -4,6 +4,7 @@ import { api, downloadMonth } from './api'
 import { canShareFile, saveFile } from './download'
 import { inTelegram } from './telegram'
 import { BudgetChart } from './BudgetChart'
+import { WorkspaceActions, WorkspaceToolbar } from './WorkspaceToolbar'
 import { formatMoney } from './Entries'
 import type { Budget, User } from './types'
 
@@ -78,24 +79,18 @@ export function Overview({ users, today, onYear }: Props) {
   useEffect(load, [userID, month, today])
 
   return (
-    <>
-      <section className="filters">
+    <section className="workspace overview-workspace" aria-labelledby="page-title" aria-busy={exporting}>
+      <WorkspaceToolbar sticky label="Месяц и действия обзора">
         {users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={userID} onChange={event => setUserID(event.target.value)}>
-              <option value="">Вся семья</option>
-              {users.map(user => (
-                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-              ))}
-            </select>
-          </label>
+          <select className="chip-select" aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}>
+            <option value="">Вся семья</option>
+            {users.map(user => (
+              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
+            ))}
+          </select>
         )}
-        <label>
-          Месяц бюджета
-          <input type="month" required value={month} disabled={exporting} onChange={event => event.target.value && setMonth(event.target.value)} />
-        </label>
-        <div className="actions push">
+        <input className="overview-month" aria-label="Месяц бюджета" type="month" required value={month} disabled={exporting} onChange={event => event.target.value && setMonth(event.target.value)} />
+        <WorkspaceActions label="Действия обзора">
           <button className="text" onClick={load} disabled={loading}>Обновить</button>
           <button
             className="text"
@@ -105,8 +100,9 @@ export function Overview({ users, today, onYear }: Props) {
           >
             {exporting ? 'Подготовка…' : exportFile?.month === month ? 'Сохранить Excel' : 'Скачать Excel'}
           </button>
-        </div>
-      </section>
+          {month.slice(0, 4) >= '2000' && month.slice(0, 4) <= today.slice(0, 4) && <button className="text" onClick={() => onYear(Number(month.slice(0, 4)), userID)}>Итоги {month.slice(0, 4)} года</button>}
+        </WorkspaceActions>
+      </WorkspaceToolbar>
 
       {error && <p className="error">{error}</p>}
       {exportHint && <p role="status">{exportHint}</p>}
@@ -114,11 +110,7 @@ export function Overview({ users, today, onYear }: Props) {
       {loading && !budget && <p>Загрузка…</p>}
       {budget && (
         <>
-          <div className="overview-budget-head">
-            <h2>Бюджет за месяц</h2>
-            {month.slice(0, 4) >= '2000' && month.slice(0, 4) <= today.slice(0, 4) && <button className="text" onClick={() => onYear(Number(month.slice(0, 4)), userID)}>Весь {month.slice(0, 4)} год →</button>}
-          </div>
-          <section className="cards">
+          <section className="cards overview-cards" aria-label="Бюджет за выбранный месяц">
             <div className="card">
               <span>Получено</span>
               <strong>{formatMoney(budget.income_amount)}</strong>
@@ -127,7 +119,7 @@ export function Overview({ users, today, onYear }: Props) {
               <span>Потрачено</span>
               <strong>{formatMoney(budget.expense_amount)}</strong>
             </div>
-            <div className="card">
+            <div className="card overview-invested">
               <span>Вложено за месяц</span>
               <strong>{formatMoney(budget.invested_in_assets + budget.invested_in_deposits)}</strong>
               <small>
@@ -139,6 +131,6 @@ export function Overview({ users, today, onYear }: Props) {
           <BudgetChart userID={userID} month={month} budget={budget} />
         </>
       )}
-    </>
+    </section>
   )
 }

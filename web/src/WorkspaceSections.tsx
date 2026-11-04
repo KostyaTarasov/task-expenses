@@ -3,8 +3,8 @@ import { NavigationIcon } from './BottomNavigation'
 
 type SectionLink<ID extends string> = { id: ID; title: string; icon: ComponentProps<typeof NavigationIcon>['name'] }
 
-export function useWorkspaceSections<ID extends string>(group: string) {
-  const [openSection, setOpenSection] = useState<ID | null>(null)
+export function useWorkspaceSections<ID extends string>(group: string, initialSection: ID | null = null) {
+  const [openSection, setOpenSection] = useState<ID | null>(initialSection)
   const scrollFrame = useRef<number>()
   const cancelScroll = useCallback(() => {
     if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)

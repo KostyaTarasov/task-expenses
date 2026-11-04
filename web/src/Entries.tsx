@@ -1,9 +1,12 @@
 import { entryAmount, entryDate, entryFields } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
 import { Plot } from './Chart'
 import { YearSummary } from './YearSummary'
+import { NavigationIcon } from './BottomNavigation'
+import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
+import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { categoryColor, categoryShade, otherColor } from './categoryColors'
 import { capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
@@ -30,11 +33,11 @@ type KindConfig = {
 const kinds: Record<EntryKind, KindConfig> = {
   expenses: {
     dateKey: 'spent_at',
-    title: 'Траты',
+    title: 'Расходы',
     sign: '−',
-    one: 'трату',
-    add: 'Добавить трату',
-    empty: 'По этому фильтру трат нет.',
+    one: 'расход',
+    add: 'Добавить расход',
+    empty: 'По этому фильтру расходов нет.',
     defaultCategory: 'продукты',
     categories: api.categories,
     list: api.expenses,
@@ -79,23 +82,127 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
 
 type Props = { users: User[]; today: string; viewerID: number; initialYear: number | null; initialUserID: string; onChanged?: () => void }
 
+type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
+
 export function Entries({ users, today, viewerID, initialYear, initialUserID, onChanged }: Props) {
-  const [kind, setKind] = useState<EntryKind>('expenses')
-  const config = kinds[kind]
-  const [categories, setCategories] = useState<string[]>([])
   const [period, setPeriod] = useState<Period>(() => periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today))
   const [userID, setUserID] = useState(initialUserID)
+  const [picking, setPicking] = useState(false)
+  const [version, setVersion] = useState(0)
+  const [filterReset, setFilterReset] = useState(0)
+  const [currency, setCurrency] = useState('RUB')
+  const [accounts, setAccounts] = useState<AccountBalance[]>([])
+  const [currencyScopes, setCurrencyScopes] = useState<CurrencyScopes>({})
+  const currencyEdited = useRef(false)
+  const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
+  const { openSection, toggleSection, showSection } = useWorkspaceSections<EntryKind>('operations', initialYear ? 'expenses' : null)
+  const currencyScope = JSON.stringify([userID, period.from, period.to, currency, version])
+  const refresh = useCallback(() => setVersion(value => value + 1), [])
+  const registerCurrencies = useCallback((kind: EntryKind, scope: string, values: string[]) => {
+    const valid = Array.from(new Set(values.filter(validDisplayCurrency))).sort()
+    setCurrencyScopes(current => current[kind]?.scope === scope && current[kind]?.values.join(',') === valid.join(',') ? current : { ...current, [kind]: { scope, values: valid } })
+  }, [])
+
+  useEffect(() => setPeriod(periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today)), [today, initialYear])
+  useEffect(() => {
+    let active = true
+    currencyEdited.current = false
+    setCurrency('RUB')
+    if (currencySetting) loadSetting(currencySetting, value => {
+      if (active && !currencyEdited.current && validDisplayCurrency(value)) setCurrency(value)
+    })
+    return () => { active = false }
+  }, [currencySetting])
+  useEffect(() => {
+    let active = true
+    setAccounts([])
+    api.accounts(userID)
+      .then(response => { if (active) setAccounts(response.items) })
+      .catch(() => { if (active) setAccounts([]) })
+    return () => { active = false }
+  }, [userID])
+
+  const currencies = Array.from(new Set(['RUB', currency, ...accounts.map(account => account.currency), ...Object.values(currencyScopes).flatMap(item => item?.scope === currencyScope ? item.values : [])]))
+    .filter(validDisplayCurrency).sort((a, b) => a === b ? 0 : a === 'RUB' ? -1 : b === 'RUB' ? 1 : a.localeCompare(b))
+  const selectCurrency = (value: string) => {
+    if (!validDisplayCurrency(value)) return
+    currencyEdited.current = true
+    setCurrency(value)
+    if (currencySetting) saveSetting(currencySetting, value)
+  }
+  const initial = periodAt('month', today)
+  const changedPeriod = period.from !== initial.from || period.to !== initial.to
+  const move = (step: number) => {
+    setPicking(false)
+    const next = shiftPeriod(period, step)
+    if (period.unit === 'year' && next.from < '2000-01-01') return
+    setPeriod(next)
+  }
+  const chooseUnit = (unit: Unit) => {
+    setPicking(false)
+    setPeriod(periodAt(unit, period.to < today ? period.to : today))
+  }
+  const openMonth = (month: string) => {
+    setPicking(false)
+    setFilterReset(value => value + 1)
+    setPeriod(periodAt('month', month))
+    showSection('expenses')
+  }
+
+  return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
+    <WorkspaceShortcuts group="operations" items={operationSections} selected={openSection} onSelect={showSection} label="Разделы операций" />
+    <WorkspaceToolbar label="Период, член семьи и валюта операций">
+      <Chip active={changedPeriod} onClick={() => setPicking(value => !value)} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
+      {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
+      <select className="chip-select ops-currency" aria-label="Валюта отображения" title="Валюта отображения" value={currency} onChange={event => selectCurrency(event.target.value)}>{currencies.map(code => <option key={code} value={code}>{code}</option>)}</select>
+      <button type="button" className="text workspace-icon-button" aria-label="Обновить операции" title="Обновить операции" onClick={refresh}><NavigationIcon name="refresh" /></button>
+    </WorkspaceToolbar>
+    {picking && <section className="filters ops-range">
+      <label>С даты<input type="date" value={period.from} max={period.to} onChange={event => event.target.value && setPeriod({ unit: null, from: event.target.value, to: period.to })} /></label>
+      <label>По дату<input type="date" value={period.to} min={period.from} onChange={event => event.target.value && setPeriod({ unit: null, from: period.from, to: event.target.value })} /></label>
+    </section>}
+    {period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} onMonth={openMonth} />}
+    <div className="workspace-sections">
+      {operationSections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} />)}
+    </div>
+  </section>
+}
+
+const operationSections = [
+  { id: 'expenses', title: 'Расходы', icon: 'expenses' },
+  { id: 'incomes', title: 'Доходы', icon: 'incomes' },
+] as const
+
+type EntrySectionProps = {
+  users: User[]
+  today: string
+  viewerID: number
+  kind: EntryKind
+  period: Period
+  onMove: (step: number) => void
+  onUnitChange: (unit: Unit) => void
+  userID: string
+  currency: string
+  accounts: AccountBalance[]
+  version: number
+  open: boolean
+  onToggle: (kind: EntryKind) => void
+  onRefresh: () => void
+  onCurrencies: (kind: EntryKind, scope: string, values: string[]) => void
+  currencyScope: string
+  filterReset: number
+  onChanged?: () => void
+}
+
+function EntrySection({ users, today, viewerID, kind, period, userID, currency, accounts, version, open, onToggle, onMove, onUnitChange, onRefresh, onCurrencies, currencyScope, filterReset, onChanged }: EntrySectionProps) {
+  const config = kinds[kind]
+  const [categories, setCategories] = useState<string[]>([])
   const [category, setCategory] = useState('')
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
-  const [picking, setPicking] = useState(false)
   const [showOther, setShowOther] = useState(false)
   const [chart, setChart] = useState<Chart>('ring')
   const [activeBar, setActiveBar] = useState<number | null>(null)
-  const [version, setVersion] = useState(0)
-  const [currency, setCurrency] = useState('RUB')
-  const currencyEdited = useRef(false)
-  const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
   const [listState, setData] = useState<EntryList & { key: string }>()
   const [reportState, setReport] = useState<{ current: OperationsReport; previous: OperationsReport; compared: Period; key: string }>()
   const [listError, setListError] = useState<{ key: string; message: string }>()
@@ -104,7 +211,6 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Entry | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
-  const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const listController = useRef<AbortController>()
 
   const names = useMemo(
@@ -112,19 +218,12 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
     [users],
   )
 
-  useEffect(() => setPeriod(periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today)), [today, initialYear])
-
   useEffect(() => {
-    let active = true
-    currencyEdited.current = false
-    setCurrency('RUB')
-    if (currencySetting) {
-      loadSetting(currencySetting, value => {
-        if (active && !currencyEdited.current && validDisplayCurrency(value)) setCurrency(value)
-      })
-    }
-    return () => { active = false }
-  }, [currencySetting])
+    setCategory('')
+    setSearch('')
+    setQuery('')
+    setShowOther(false)
+  }, [filterReset])
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 300)
@@ -152,14 +251,14 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
         if (response.display?.currency !== currency || response.items.some(entry => !entry.display)) throw new Error('Не удалось получить суммы в выбранной валюте. Повторите загрузку.')
         setData(previous => ({ ...response, key: listKey, items: offset && previous?.key === listKey ? [...previous.items, ...response.items] : response.items }))
       })
-      .catch((cause: Error) => { if (current()) setListError({ key: listKey, message: cause.message }) })
+      .catch((cause: Error) => { if (current() && cause.name !== 'AbortError') setListError({ key: listKey, message: cause.message }) })
       .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(() => {
-    load(0)
+    if (open) load(0)
     return () => listController.current?.abort()
-  }, [kind, version, userID, category, period.from, period.to, query, currency])
+  }, [open, kind, version, userID, category, period.from, period.to, query, currency])
 
   useEffect(() => {
     let active = true
@@ -188,21 +287,10 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
   }, [kind])
 
   useEffect(() => {
-    let active = true
-    setAccounts([])
-    api.accounts(userID).then(response => { if (active) setAccounts(response.items) }).catch(() => { if (active) setAccounts([]) })
-    return () => { active = false }
-  }, [userID])
+    if (report) onCurrencies(kind, currencyScope, [...report.current.currencies, ...report.previous.currencies])
+  }, [report, kind, currencyScope, onCurrencies])
 
   const accountByID = useMemo(() => new Map(accounts.filter(account => account.id).map(account => [account.id, account])), [accounts])
-  const currencies = Array.from(new Set(['RUB', currency, ...accounts.map(account => account.currency), ...(report?.current.currencies ?? []), ...(report?.previous.currencies ?? [])]))
-    .filter(validDisplayCurrency).sort((a, b) => a === b ? 0 : a === 'RUB' ? -1 : b === 'RUB' ? 1 : a.localeCompare(b))
-  const selectCurrency = (value: string) => {
-    if (!validDisplayCurrency(value)) return
-    currencyEdited.current = true
-    setCurrency(value)
-    if (currencySetting) saveSetting(currencySetting, value)
-  }
   const money = (value: number) => formatMoney(value, currency)
 
   const current = report?.current
@@ -219,9 +307,6 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
   const ringTotal = category ? shownTotal : current?.total ?? 0
   const selected = category ? search.trim().toLowerCase() : ''
   const activeSlice = !selected ? '' : slices.find(slice => slice.key.toLowerCase() === selected)?.key ?? (rest.some(item => item.key.toLowerCase() === selected) ? other : '')
-
-  const initial = periodAt('month', today)
-  const changedPeriod = period.from !== initial.from || period.to !== initial.to
 
   const choose = (key: string) => {
     hapticSelection()
@@ -240,32 +325,7 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
     setCategory('')
   }
 
-  const switchKind = (next: EntryKind) => {
-    if (next === kind) return
-    setKind(next)
-    setCategory('')
-    setSearch('')
-    setShowOther(false)
-    setData(undefined)
-    setReport(undefined)
-  }
-
-  const move = (step: number) => {
-    setPicking(false)
-    const next = shiftPeriod(period, step)
-    if (period.unit === 'year' && next.from < '2000-01-01') return
-    setPeriod(next)
-  }
-
-  const openMonth = (month: string) => {
-    setPicking(false)
-    setCategory('')
-    setSearch('')
-    setQuery('')
-    setShowOther(false)
-    setPeriod(periodAt('month', month))
-    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
-  }
+  const move = onMove
 
   const swipe = useRef<{ x: number; moved: boolean }>({ x: 0, moved: false })
   const swipeStart = (event: PointerEvent) => { swipe.current = { x: event.clientX, moved: false } }
@@ -277,7 +337,7 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
   }
 
   const saveLimit = (amount: string) => api.setLimit(category, amount)
-    .then(() => { setVersion(value => value + 1); onChanged?.() })
+    .then(() => { onRefresh(); onChanged?.() })
     .catch((cause: Error) => { setError(cause.message); throw cause })
 
   const days = useMemo(() => {
@@ -301,7 +361,7 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
   const remove = async (entry: Entry) => {
     if (!await confirmAction(`Удалить ${config.one} «${entry.comment || entry.category}»?`)) return
     setModalOpen(false)
-    config.remove(entry.id).then(() => { setVersion(value => value + 1); if (kind === 'expenses') onChanged?.() }).catch((cause: Error) => setError(cause.message))
+    config.remove(entry.id).then(() => { onRefresh(); if (kind === 'expenses') onChanged?.() }).catch((cause: Error) => setError(cause.message))
   }
 
   const series = current?.series ?? []
@@ -309,187 +369,153 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
 
   return (
     <>
-      <section className="ops-filters">
-        <Chip active={changedPeriod} onClick={() => setPicking(value => !value)} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>
-          {periodTitle(period, today)} ▾
-        </Chip>
-        {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(category)}</Chip>}
-        {users.length > 1 && (
-          <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}>
-            <option value="">Все члены семьи</option>
-            {users.map(user => (
-              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-            ))}
-          </select>
-        )}
-        <input className="ops-search" type="search" placeholder="Поиск" aria-label="Поиск по комментарию" value={search} onChange={event => setSearch(event.target.value)} />
-        <button className="ops-add" onClick={() => edit(null)} disabled={!users.length}>{config.add}</button>
-      </section>
-
-      {picking && (
-        <section className="filters ops-range">
-          <label>
-            С даты
-            <input type="date" value={period.from} max={period.to} onChange={event => event.target.value && setPeriod({ unit: null, from: event.target.value, to: period.to })} />
-          </label>
-          <label>
-            По дату
-            <input type="date" value={period.to} min={period.from} onChange={event => event.target.value && setPeriod({ unit: null, from: period.from, to: event.target.value })} />
-          </label>
+      <WorkspaceSection group="operations" id={kind} title={config.title} description={kind === 'expenses' ? 'Покупки, категории и лимиты' : 'Поступления, источники и история'} icon={<NavigationIcon name={kind} />} amount={report ? money(report.current.total) : undefined} open={open} onToggle={onToggle}>
+        <section className="ops-filters">
+          {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(category)}</Chip>}
+          <input className="ops-search" type="search" placeholder="Поиск" aria-label="Поиск по комментарию" value={search} onChange={event => setSearch(event.target.value)} />
+          <button className="ops-add" onClick={() => edit(null)} disabled={!users.length}>{config.add}</button>
         </section>
-      )}
 
-      {error && <p className="error">{error}</p>}
+        {error && <p className="error">{error}</p>}
 
-      {period.unit === 'year' && !category && <YearSummary key={`${userID}:${period.from}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} onMonth={openMonth} />}
-
-      <div className="ops-kind-row">
-        <div className="segmented ops-kind" role="group" aria-label="Траты или доходы">
-          {(['expenses', 'incomes'] as const).map(item => (
-            <button key={item} className={kind === item ? 'active' : ''} aria-pressed={kind === item} onClick={() => switchKind(item)}>{kinds[item].title}</button>
-          ))}
-        </div>
-        <select className="ops-currency" aria-label="Валюта отображения" title="Валюта отображения" value={currency} onChange={event => selectCurrency(event.target.value)}>
-          {currencies.map(code => <option key={code} value={code}>{code}</option>)}
-        </select>
-      </div>
-
-      <section className="ops-head">
-        <div className="ops-total">
-          <strong>{report ? money(shownTotal) : '…'}</strong>
-          {report && Math.abs(change) >= 0.01 && (
-            <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>
-              {change > 0 ? '↑' : '↓'} {money(Math.abs(change))}
-            </span>
-          )}
-        </div>
-        <span className="hint">
-          {category ? capitalize(category) : config.title}
-          {report && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${money(before)}`}
-        </span>
-        {monthly && category && report && (
-          <LimitEditor key={`${category}:${userID}`} spent={current?.rub_amount ?? 0} limit={limits.get(category) ?? 0} canEdit={ownLimits} onSave={saveLimit} />
-        )}
-      </section>
-
-      {reportError?.key === reportKey && <p className="error" role="alert">{reportError.message} <button className="text" onClick={() => setVersion(value => value + 1)}>Повторить</button></p>}
-      {!report && reportError?.key !== reportKey && <p role="status">Загрузка итогов…</p>}
-      {report && <section className={`ops-chart${chart === 'bars' ? ' wide' : ''}`}>
-        <button className="text ops-arrow" aria-label="Предыдущий период" disabled={period.unit === 'year' && period.from.slice(0, 4) <= '2000'} onClick={() => move(-1)}>‹</button>
-        {chart === 'ring' ? (
-          <div
-            className="donut-wrap"
-            onPointerDown={swipeStart}
-            onPointerUp={swipeEnd}
-            onClickCapture={event => { if (swipe.current.moved) { swipe.current.moved = false; event.stopPropagation() } }}
-          >
-            <Donut slices={slices} total={ringTotal} active={activeSlice} onSelect={choose} currency={currency} />
-            <div className="donut-center">
-              {category
-                ? <><strong>{capitalize(category)}</strong><span>{current?.total ? `${Math.round((shownTotal / current.total) * 100)}% ${config.title.toLowerCase()}` : ''}</span></>
-                : <><strong>{periodTitle(period, today)}</strong><span>{config.title.toLowerCase()}</span></>}
-            </div>
-          </div>
-        ) : (
-          <div className="ops-bars" style={category ? { '--bar': categoryColor(category) } as CSSProperties : undefined}>
-            <span className="hint">{bar ? `${bucketTitle(bar.date, current?.step ?? 'day', today)}: ${money(bar.amount)}` : 'Нажмите на столбик, чтобы увидеть сумму'}</span>
-            {series.length > 0 && (
-              <Plot
-                series={[{ values: series.map(item => item.amount), className: 'chart-bar', bars: true }]}
-                active={activeBar}
-                onActive={setActiveBar}
-                legend={`${current?.step === 'month' ? 'по месяцам' : 'по дням'} · ${currency}`}
-                dates={series.map(item => item.date)}
-              />
+        {(category || Math.abs(change) >= 0.01) && <section className="ops-head">
+          <div className="ops-total">
+            {category && <strong>{report ? money(shownTotal) : '…'}</strong>}
+            {report && Math.abs(change) >= 0.01 && (
+              <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>
+                {change > 0 ? '↑' : '↓'} {money(Math.abs(change))}
+              </span>
             )}
           </div>
-        )}
-        <button className="text ops-arrow" aria-label="Следующий период" disabled={shiftPeriod(period, 1).from > today} onClick={() => move(1)}>›</button>
-      </section>}
-
-      <div className="ops-controls">
-        <div className="segmented" role="group" aria-label="Период">
-          {units.map(unit => (
-            <button key={unit.id} className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} disabled={unit.id === 'year' && period.to.slice(0, 4) < '2000'} onClick={() => { setPicking(false); setPeriod(periodAt(unit.id, period.to < today ? period.to : today)) }}>
-              {unit.title}
-            </button>
-          ))}
-        </div>
-        <div className="segmented" role="group" aria-label="Вид графика">
-          <button className={chart === 'ring' ? 'active' : ''} aria-pressed={chart === 'ring'} aria-label="Кольцо" title="Кольцо" onClick={() => setChart('ring')}>
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="3" /></svg>
-          </button>
-          <button className={chart === 'bars' ? 'active' : ''} aria-pressed={chart === 'bars'} aria-label="Столбики" title="Столбики" onClick={() => setChart('bars')}>
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 17V11M8 17V6M13 17V9M18 17V3" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
-          </button>
-        </div>
-      </div>
-
-      <div className="ops-legend">
-        {slices.map(slice => (
-          <LegendChip
-            key={slice.key}
-            color={slice.color}
-            label={slice.label}
-            amount={slice.amount}
-            currency={currency}
-            limit={currency === 'RUB' && !category && monthly ? limits.get(slice.key) : undefined}
-            active={slice.key === activeSlice || slice.key === other && showOther}
-            onClick={() => choose(slice.key)}
-          />
-        ))}
-        {showOther && rest.map(item => (
-          <LegendChip
-            key={item.key}
-            color={category ? otherColor : categoryColor(item.key)}
-            label={item.label}
-            amount={item.amount}
-            currency={currency}
-            limit={currency === 'RUB' && !category && monthly ? limits.get(item.key) : undefined}
-            active={!!selected && item.key.toLowerCase() === selected}
-            onClick={() => choose(item.key)}
-          />
-        ))}
-      </div>
-
-      {query && data && <p className="hint">Найдено: {data.total_count} на {money(data.display!.total)}</p>}
-      {listError?.key === listKey && <p className="error" role="alert">{listError.message} <button className="text" onClick={() => load(0)}>Повторить</button></p>}
-      {listError?.key === listKey && !data ? null : !data ? (
-        <p role="status">Загрузка операций…</p>
-      ) : !data?.items.length ? (
-        <p className="empty">{config.empty}</p>
-      ) : (
-        <>
-          {days.map(group => (
-            <section key={group.date} className="ops-day">
-              <h3>
-                <span>{dayTitle(group.date, today)}</span>
-                <span className="hint">Итого · {config.sign}{money(group.total)}</span>
-              </h3>
-              <ul className="ops-list">
-                {group.items.map(entry => (
-                  <li key={entry.id}>
-                    <Operation
-                      entry={entry}
-                      sign={config.sign}
-                      income={kind === 'incomes'}
-                      owner={users.length > 1 ? names.get(entry.user_id) ?? String(entry.user_id) : ''}
-                      account={entry.account_id ? accountByID.get(entry.account_id) : undefined}
-                      currency={currency}
-                      onClick={() => edit(entry)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {data.items.length < data.total_count && (
-            <button className="text ops-more" disabled={loading} onClick={() => load(data.items.length)}>
-              {loading ? 'Загрузка…' : `Показать ещё ${Math.min(perPage, data.total_count - data.items.length)}`}
-            </button>
+          <span className="hint">
+            {category ? capitalize(category) : config.title}
+            {report && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${money(before)}`}
+          </span>
+          {monthly && category && report && (
+            <LimitEditor key={`${category}:${userID}`} spent={current?.rub_amount ?? 0} limit={limits.get(category) ?? 0} canEdit={ownLimits} onSave={saveLimit} />
           )}
-        </>
-      )}
+        </section>}
+
+        {reportError?.key === reportKey && <p className="error" role="alert">{reportError.message} <button className="text" onClick={() => onRefresh()}>Повторить</button></p>}
+        {!report && reportError?.key !== reportKey && <p role="status">Загрузка итогов…</p>}
+        {report && <section className={`ops-chart${chart === 'bars' ? ' wide' : ''}`}>
+          <button className="text ops-arrow" aria-label="Предыдущий период" disabled={period.unit === 'year' && period.from.slice(0, 4) <= '2000'} onClick={() => move(-1)}>‹</button>
+          {chart === 'ring' ? (
+            <div
+              className="donut-wrap"
+              onPointerDown={swipeStart}
+              onPointerUp={swipeEnd}
+              onClickCapture={event => { if (swipe.current.moved) { swipe.current.moved = false; event.stopPropagation() } }}
+            >
+              <Donut slices={slices} total={ringTotal} active={activeSlice} onSelect={choose} currency={currency} />
+              <div className="donut-center">
+                {category
+                  ? <><strong>{capitalize(category)}</strong><span>{current?.total ? `${Math.round((shownTotal / current.total) * 100)}% ${config.title.toLowerCase()}` : ''}</span></>
+                  : <><strong>{periodTitle(period, today)}</strong><span>{config.title.toLowerCase()}</span></>}
+              </div>
+            </div>
+          ) : (
+            <div className="ops-bars" style={category ? { '--bar': categoryColor(category) } as CSSProperties : undefined}>
+              <span className="hint">{bar ? `${bucketTitle(bar.date, current?.step ?? 'day', today)}: ${money(bar.amount)}` : 'Нажмите на столбик, чтобы увидеть сумму'}</span>
+              {series.length > 0 && (
+                <Plot
+                  series={[{ values: series.map(item => item.amount), className: 'chart-bar', bars: true }]}
+                  active={activeBar}
+                  onActive={setActiveBar}
+                  legend={`${current?.step === 'month' ? 'по месяцам' : 'по дням'} · ${currency}`}
+                  dates={series.map(item => item.date)}
+                />
+              )}
+            </div>
+          )}
+          <button className="text ops-arrow" aria-label="Следующий период" disabled={shiftPeriod(period, 1).from > today} onClick={() => move(1)}>›</button>
+        </section>}
+
+        <div className="ops-controls">
+          <div className="segmented" role="group" aria-label="Период">
+            {units.map(unit => (
+              <button key={unit.id} className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} disabled={unit.id === 'year' && period.to.slice(0, 4) < '2000'} onClick={() => onUnitChange(unit.id)}>
+                {unit.title}
+              </button>
+            ))}
+          </div>
+          <div className="segmented" role="group" aria-label="Вид графика">
+            <button className={chart === 'ring' ? 'active' : ''} aria-pressed={chart === 'ring'} aria-label="Кольцо" title="Кольцо" onClick={() => setChart('ring')}>
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="3" /></svg>
+            </button>
+            <button className={chart === 'bars' ? 'active' : ''} aria-pressed={chart === 'bars'} aria-label="Столбики" title="Столбики" onClick={() => setChart('bars')}>
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 17V11M8 17V6M13 17V9M18 17V3" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
+            </button>
+          </div>
+        </div>
+
+        <div className="ops-legend">
+          {slices.map(slice => (
+            <LegendChip
+              key={slice.key}
+              color={slice.color}
+              label={slice.label}
+              amount={slice.amount}
+              currency={currency}
+              limit={currency === 'RUB' && !category && monthly ? limits.get(slice.key) : undefined}
+              active={slice.key === activeSlice || slice.key === other && showOther}
+              onClick={() => choose(slice.key)}
+            />
+          ))}
+          {showOther && rest.map(item => (
+            <LegendChip
+              key={item.key}
+              color={category ? otherColor : categoryColor(item.key)}
+              label={item.label}
+              amount={item.amount}
+              currency={currency}
+              limit={currency === 'RUB' && !category && monthly ? limits.get(item.key) : undefined}
+              active={!!selected && item.key.toLowerCase() === selected}
+              onClick={() => choose(item.key)}
+            />
+          ))}
+        </div>
+
+        {query && data && <p className="hint">Найдено: {data.total_count} на {money(data.display!.total)}</p>}
+        {listError?.key === listKey && <p className="error" role="alert">{listError.message} <button className="text" onClick={() => load(0)}>Повторить</button></p>}
+        {listError?.key === listKey && !data ? null : !data ? (
+          <p role="status">Загрузка операций…</p>
+        ) : !data?.items.length ? (
+          <p className="empty">{config.empty}</p>
+        ) : (
+          <>
+            {days.map(group => (
+              <section key={group.date} className="ops-day">
+                <h3>
+                  <span>{dayTitle(group.date, today)}</span>
+                  <span className="hint">Итого · {config.sign}{money(group.total)}</span>
+                </h3>
+                <ul className="ops-list">
+                  {group.items.map(entry => (
+                    <li key={entry.id}>
+                      <Operation
+                        entry={entry}
+                        sign={config.sign}
+                        income={kind === 'incomes'}
+                        owner={users.length > 1 ? names.get(entry.user_id) ?? String(entry.user_id) : ''}
+                        account={entry.account_id ? accountByID.get(entry.account_id) : undefined}
+                        currency={currency}
+                        onClick={() => edit(entry)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            {data.items.length < data.total_count && (
+              <button className="text ops-more" disabled={loading} onClick={() => load(data.items.length)}>
+                {loading ? 'Загрузка…' : `Показать ещё ${Math.min(perPage, data.total_count - data.items.length)}`}
+              </button>
+            )}
+          </>
+        )}
+
+      </WorkspaceSection>
 
       {modalOpen && (
         <EntryModal
@@ -501,7 +527,7 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
           onClose={() => setModalOpen(false)}
           onSaved={() => {
             setModalOpen(false)
-            setVersion(value => value + 1)
+            onRefresh()
             if (kind === 'expenses') onChanged?.()
           }}
           onError={setError}

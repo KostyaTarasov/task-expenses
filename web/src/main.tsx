@@ -15,7 +15,7 @@ import type { User, Viewer } from './types'
 import './theme.css'
 import './style.css'
 import './navigation.css'
-import { restoreTab, type Tab } from './navigation'
+import { primaryTabs, restoreTab, type Tab } from './navigation'
 import { setupAppUpdate } from './appUpdate'
 import { onTelegramActivated } from './telegram'
 
@@ -169,7 +169,7 @@ function App() {
   return (
     <main className={`app-shell${receiptID ? '' : ' has-bottom-nav'}`}>
       <header className="app-header">
-        <h1>Семейный бюджет</h1>
+        <h1 id="page-title">{receiptID ? 'Чек' : tab === 'feedback' ? 'Предложения' : primaryTabs.find(item => item.id === tab)?.title}</h1>
         {viewer && (
           <div className="header-tools">
             {viewer.admin && viewer.user_id > 0 && (
