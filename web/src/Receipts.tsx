@@ -4,7 +4,7 @@ import type { SharedReceiptView } from './types'
 
 const states = { setup: 'подготовка', collecting: 'сбор ответов', review: 'проверка итога', committed: 'сохранён' }
 
-export function Receipts({ today }: { today: string }) {
+export function Receipts({ today, onLoaded }: { today: string; onLoaded?: (items: SharedReceiptView[]) => void }) {
   const [items, setItems] = useState<SharedReceiptView[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -12,7 +12,11 @@ export function Receipts({ today }: { today: string }) {
   const [closed, setClosed] = useState<SharedReceiptView[] | null>(null)
 
   useEffect(() => {
-    api.sharedReceipts().then(response => setItems(response.items)).catch((cause: Error) => setError(cause.message))
+    let current = true
+    api.sharedReceipts()
+      .then(response => { if (current) { setItems(response.items); onLoaded?.(response.items) } })
+      .catch((cause: Error) => { if (current) setError(cause.message) })
+    return () => { current = false }
   }, [])
 
   useEffect(() => {
@@ -29,8 +33,8 @@ export function Receipts({ today }: { today: string }) {
       .finally(() => setBusy(false))
   }
 
-  return <section className="section-title">
-    <div className="actions"><h2>Чеки</h2><button disabled={busy} onClick={create}>Новый чек</button></div>
+  return <section aria-label="Ваши совместные чеки">
+    <div className="filters"><div className="actions push"><button disabled={busy} onClick={create}>Новый чек</button></div></div>
     <p className="hint">Чтобы бот сам прочитал позиции, отправьте ему фото чека и выберите «Разделить чек». «Новый чек» открывает ручной ввод.</p>
     {error && <p className="error">{error}</p>}
     {items && !items.length && <p className="empty">Незавершённых совместных чеков нет.</p>}

@@ -7,7 +7,8 @@ import { formatMoney, formatPrice } from './Entries'
 import { PortfolioChart } from './PortfolioChart'
 import { chartDay, daysBetween, relativeDay } from './date'
 import { depositEventTitle, upcomingDepositEvents } from './depositDates'
-import { CapitalSection, type CapitalSectionID } from './CapitalSection'
+import { WorkspaceSection } from './WorkspaceSections'
+import type { CapitalSectionID } from './navigation'
 import { NavigationIcon } from './BottomNavigation'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
@@ -113,7 +114,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
     <>
       {error && <p className="error">{error}</p>}
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
-      <CapitalSection id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={deposits.length && deposits.every(deposit => deposit.value_rub !== null) ? formatMoney(deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)) : undefined} open={openSection === 'deposits'} onToggle={onSectionToggle}>
+      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={deposits.length && deposits.every(deposit => deposit.value_rub !== null) ? formatMoney(deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)) : undefined} open={openSection === 'deposits'} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">Загрузка…</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
         <h2>Ближайшее по вкладам</h2>
@@ -142,8 +143,8 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
               ))
             )}
           </section>
-      </CapitalSection>
-      <CapitalSection id="investments" title="Инвестиции" description="Криптовалюта, акции и доходность" icon={<NavigationIcon name="investments" />} amount={portfolio && !portfolio.warning ? formatMoney(portfolio.total_value_rub) : undefined} open={openSection === 'investments'} onToggle={onSectionToggle}>
+      </WorkspaceSection>
+      <WorkspaceSection group="capital" id="investments" title="Инвестиции" description="Криптовалюта, акции и доходность" icon={<NavigationIcon name="investments" />} amount={portfolio && !portfolio.warning ? formatMoney(portfolio.total_value_rub) : undefined} open={openSection === 'investments'} onToggle={onSectionToggle}>
         <section className="filters"><div className="actions"><button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button></div></section>
         {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
             {openSection === 'investments' && !!portfolio?.positions.length && <PortfolioChart userID={userID} positions={portfolio.positions} />}
@@ -215,7 +216,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
               </div>
             )}
         </>}
-      </CapitalSection>
+      </WorkspaceSection>
       {notice && <p className="notice-ok" role="status">{notice}</p>}
       {editingPosition && (
         <div className="overlay">

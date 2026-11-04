@@ -7,6 +7,8 @@ export const primaryTabs = [
 
 export type PrimaryTab = typeof primaryTabs[number]['id']
 export type Tab = PrimaryTab | 'feedback'
+export type CapitalSectionID = 'accounts' | 'deposits' | 'investments'
+export type SettlementSectionID = 'debts' | 'receipts' | 'credits'
 
 export function restoreTab(value: string): PrimaryTab | null {
   if (value === 'accounts' || value === 'investments') return 'finances'

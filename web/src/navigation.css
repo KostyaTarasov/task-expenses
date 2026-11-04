@@ -196,7 +196,6 @@ html {
 }
 
 .bottom-nav button:focus-visible,
-.workspace-shortcuts a:focus-visible,
 .app-shell button:focus-visible,
 .app-shell select:focus-visible {
   outline: 3px solid var(--dock-accent);
@@ -279,14 +278,6 @@ html {
   min-height: 44px;
 }
 
-.finance-grid,
-.settlements-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 22px;
-}
-
 .workspace-panel {
   min-width: 0;
   padding: 22px;
@@ -294,26 +285,6 @@ html {
   border-radius: 22px;
   background: var(--app-surface);
   scroll-margin-top: 24px;
-}
-
-.workspace-panel-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 22px;
-}
-
-.workspace-panel-heading h3 {
-  margin: 0;
-  font-size: 20px;
-  letter-spacing: -.025em;
-}
-
-.workspace-panel-heading p {
-  margin: 5px 0 0;
-  color: var(--app-muted);
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .workspace-icon {
@@ -377,52 +348,6 @@ html {
   line-height: 1.7;
 }
 
-.workspace-stack {
-  display: grid;
-  min-width: 0;
-  gap: 22px;
-}
-
-.workspace-shortcuts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.workspace-shortcuts a {
-  display: flex;
-  min-width: 0;
-  min-height: 96px;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--app-panel-border);
-  border-radius: 18px;
-  background: var(--app-surface);
-  color: var(--app-text);
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.workspace-shortcuts strong {
-  display: block;
-  font-size: 15px;
-}
-
-.workspace-shortcuts small {
-  display: block;
-  margin-top: 5px;
-  color: var(--app-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.workspace-shortcut-arrow {
-  margin-left: auto;
-  color: var(--app-muted);
-}
-
 .receipt-back {
   min-height: 44px;
   margin-top: 24px;
@@ -468,17 +393,6 @@ html {
   .bottom-nav:not([data-dragging="true"]) button:hover {
     color: var(--dock-accent);
   }
-
-  .workspace-shortcuts a:hover {
-    border-color: var(--app-accent);
-  }
-}
-
-@media (max-width: 960px) {
-  .finance-grid,
-  .settlements-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 640px) {
@@ -516,34 +430,6 @@ html {
     border-radius: 18px;
   }
 
-  .workspace-panel-heading h3 {
-    font-size: 19px;
-  }
-
-  .workspace-shortcuts {
-    gap: 8px;
-    margin-bottom: 20px;
-  }
-
-  .workspace-shortcuts a {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px 10px;
-    border-radius: 15px;
-  }
-
-  .workspace-shortcuts strong {
-    font-size: 14px;
-  }
-
-  .workspace-shortcuts small {
-    font-size: 11px;
-  }
-
-  .workspace-shortcut-arrow {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -551,7 +437,7 @@ html {
   .bottom-nav-bubble,
   .bottom-nav button,
   .bottom-nav button svg,
-  .capital-chevron {
+  .workspace-chevron {
     transition: none;
   }
 
@@ -564,13 +450,13 @@ html {
   }
 }
 
-.capital-workspace .workspace-heading {
+.section-workspace .workspace-heading {
   align-items: center;
   gap: 10px 16px;
   margin-bottom: 14px;
 }
 
-.capital-workspace .workspace-heading h2 {
+.section-workspace .workspace-heading h2 {
   font-size: 27px;
 }
 
@@ -619,7 +505,7 @@ html {
   margin: 16px 0;
 }
 
-.capital-workspace .workspace-scope {
+.section-workspace .workspace-scope {
   font-size: 11px;
   gap: 3px;
 }
@@ -628,7 +514,7 @@ html {
   margin: 0 0 12px;
 }
 
-.capital-shortcuts {
+.workspace-section-nav {
   position: sticky;
   z-index: 20;
   top: calc(8px + var(--top-inset));
@@ -642,7 +528,7 @@ html {
   background: var(--app-background);
 }
 
-.capital-shortcuts button {
+.workspace-section-nav button {
   display: flex;
   min-width: 0;
   min-height: 44px;
@@ -657,32 +543,32 @@ html {
   font-weight: 600;
 }
 
-.capital-shortcuts button.active {
+.workspace-section-nav button.active {
   background: var(--app-button);
   color: white;
 }
 
-.capital-shortcuts svg {
+.workspace-section-nav svg {
   width: 19px;
   height: 19px;
   flex: none;
 }
 
-.capital-sections {
+.workspace-sections {
   display: grid;
   gap: 12px;
 }
 
-.capital-section.workspace-panel {
+.workspace-section.workspace-panel {
   padding: 0;
   scroll-margin-top: calc(76px + var(--top-inset));
 }
 
-.capital-section-heading {
+.workspace-section-heading {
   margin: 0;
 }
 
-.capital-section-trigger {
+.workspace-section-trigger {
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr) auto 20px;
   width: 100%;
@@ -697,30 +583,42 @@ html {
   font: inherit;
 }
 
-.capital-section-text {
+.workspace-section-text {
   display: grid;
   min-width: 0;
   gap: 5px;
 }
 
-.capital-section-text strong {
+.workspace-section-text strong {
   font-size: 18px;
 }
 
-.capital-section-text small {
+.workspace-section-text small {
   color: var(--app-muted);
   font-size: 12px;
   font-weight: 400;
 }
 
-.capital-section-amount {
+.workspace-section-amount {
   font-size: 16px;
   font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.capital-chevron {
+.workspace-section-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  white-space: normal;
+}
+
+.workspace-section-summary > span {
+  white-space: nowrap;
+}
+
+.workspace-chevron {
+  grid-column: -1;
   width: 20px;
   height: 20px;
   fill: none;
@@ -731,20 +629,20 @@ html {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .capital-chevron {
+  .workspace-chevron {
     transition: transform 180ms;
   }
 }
 
-.capital-section-trigger[aria-expanded="true"] .capital-chevron {
+.workspace-section-trigger[aria-expanded="true"] .workspace-chevron {
   transform: rotate(180deg);
 }
 
-.capital-section-body {
+.workspace-section-body {
   padding: 4px 16px 16px;
 }
 
-.capital-section-body[hidden] {
+.workspace-section-body[hidden] {
   display: none;
 }
 
@@ -762,62 +660,62 @@ html {
   cursor: pointer;
 }
 
-.capital-section .chart {
+.workspace-section .chart {
   margin-top: 0;
 }
 
 @media (max-width: 640px) {
-  .capital-workspace {
+  .section-workspace {
     margin-top: 18px;
   }
 
-  .capital-workspace .workspace-heading h2 {
+  .section-workspace .workspace-heading h2 {
     font-size: 25px;
   }
 
-  .capital-shortcuts button {
+  .workspace-section-nav button {
     gap: 5px;
     font-size: 13px;
   }
 
-  .capital-shortcuts svg {
+  .workspace-section-nav svg {
     width: 17px;
     height: 17px;
   }
 
-  .capital-section-trigger {
+  .workspace-section-trigger {
     grid-template-columns: 36px minmax(0, 1fr) 20px;
     min-height: 76px;
     gap: 3px 12px;
     padding: 13px 14px;
   }
 
-  .capital-section-trigger .workspace-icon {
+  .workspace-section-trigger .workspace-icon {
     grid-row: 1 / span 2;
     width: 36px;
     height: 36px;
     border-radius: 11px;
   }
 
-  .capital-section-text strong {
+  .workspace-section-text strong {
     font-size: 16px;
   }
 
-  .capital-section-text small {
+  .workspace-section-text small {
     display: none;
   }
 
-  .capital-section-amount {
+  .workspace-section-amount {
     grid-column: 2;
     font-size: 13px;
   }
 
-  .capital-chevron {
+  .workspace-chevron {
     grid-column: 3;
     grid-row: 1 / span 2;
   }
 
-  .capital-section-body {
+  .workspace-section-body {
     padding: 4px 14px 14px;
   }
 }

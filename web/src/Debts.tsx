@@ -8,7 +8,7 @@ import { groupByPerson, overdue, type Person } from './debtGroups'
 import { chartDay, daysBetween, relativeDay } from './date'
 import type { AccountBalance, Debt, DebtList, DebtStatus, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string }
+type Props = { users: User[]; today: string; userID: string; active?: boolean; onLoaded?: (list: DebtList) => void; onPersonOpen?: () => void }
 
 const statusLabels: Record<DebtStatus, string> = {
   personal: 'только у вас',
@@ -17,7 +17,7 @@ const statusLabels: Record<DebtStatus, string> = {
   rejected: 'отклонён',
 }
 
-export function Debts({ users, today, userID }: Props) {
+export function Debts({ users, today, userID, active = true, onLoaded, onPersonOpen }: Props) {
   const [closed, setClosed] = useState(false)
   const [list, setList] = useState<DebtList>()
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -34,7 +34,7 @@ export function Debts({ users, today, userID }: Props) {
   const person = people.find(item => item.key === selected)
 
   useEffect(() => setSelected(''), [userID])
-  useEffect(() => person ? showBackButton(() => setSelected('')) : undefined, [!!person])
+  useEffect(() => person && active ? showBackButton(() => setSelected('')) : undefined, [!!person, active])
 
   const beginRequest = useRequestGuard(userID + ':' + closed)
   const load = () => {
@@ -46,6 +46,7 @@ export function Debts({ users, today, userID }: Props) {
       .then(([debtResponse, accountResponse]) => {
         if (!current()) return
         setList(debtResponse)
+        onLoaded?.(debtResponse)
         setAccounts(accountResponse.items)
       })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
@@ -160,7 +161,7 @@ export function Debts({ users, today, userID }: Props) {
               <table className="compact wrap">
                 <tbody>
                   {people.map(item => (
-                    <tr key={item.key} className="clickable" onClick={() => { setSelected(item.key); window.scrollTo(0, 0) }}>
+                    <tr key={item.key} className="clickable" onClick={() => { setSelected(item.key); if (onPersonOpen) onPersonOpen(); else window.scrollTo(0, 0) }}>
                       <td>
                         <strong>{item.name}</strong>
                         {family && <small className="sub">{names.get(item.userID) ?? item.userID}</small>}

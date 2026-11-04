@@ -1,0 +1,70 @@
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { NavigationIcon } from './BottomNavigation'
+
+type SectionLink<ID extends string> = { id: ID; title: string; icon: ComponentProps<typeof NavigationIcon>['name'] }
+
+export function useWorkspaceSections<ID extends string>(group: string) {
+  const [openSection, setOpenSection] = useState<ID | null>(null)
+  const scrollFrame = useRef<number>()
+  const cancelScroll = useCallback(() => {
+    if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)
+    scrollFrame.current = undefined
+  }, [])
+  useEffect(() => cancelScroll, [cancelScroll])
+  const toggleSection = useCallback((id: ID) => {
+    cancelScroll()
+    setOpenSection(current => current === id ? null : id)
+  }, [cancelScroll])
+  const showSection = useCallback((id: ID) => {
+    cancelScroll()
+    setOpenSection(id)
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = undefined
+      document.getElementById(`${group}-${id}`)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    })
+  }, [group, cancelScroll])
+  const resetSections = useCallback(() => {
+    cancelScroll()
+    setOpenSection(null)
+  }, [cancelScroll])
+  return { openSection, toggleSection, showSection, resetSections }
+}
+
+export function WorkspaceShortcuts<ID extends string>({ group, items, selected, onSelect, label }: {
+  group: string
+  items: readonly SectionLink<ID>[]
+  selected: ID | null
+  onSelect: (id: ID) => void
+  label: string
+}) {
+  return <nav className="workspace-section-nav" aria-label={label}>
+    {items.map(item => <button type="button" key={item.id} aria-expanded={selected === item.id} aria-controls={`${group}-${item.id}-content`} className={selected === item.id ? 'active' : ''} onClick={() => onSelect(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
+  </nav>
+}
+
+type Props<ID extends string> = {
+  group: string
+  id: ID
+  title: string
+  description: string
+  icon: ReactNode
+  amount?: ReactNode
+  open: boolean
+  onToggle: (id: ID) => void
+  children: ReactNode
+}
+
+export function WorkspaceSection<ID extends string>({ group, id, title, description, icon, amount, open, onToggle, children }: Props<ID>) {
+  const sectionID = `${group}-${id}`
+  return <section id={sectionID} className="workspace-panel workspace-section" aria-labelledby={`${sectionID}-title`}>
+    <h3 className="workspace-section-heading">
+      <button type="button" className="workspace-section-trigger" id={`${sectionID}-title`} aria-expanded={open} aria-controls={`${sectionID}-content`} onClick={() => onToggle(id)}>
+        <span className="workspace-icon">{icon}</span>
+        <span className="workspace-section-text"><strong>{title}</strong><small>{description}</small></span>
+        {amount !== undefined && <span className="workspace-section-amount">{amount}</span>}
+        <svg className="workspace-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
+      </button>
+    </h3>
+    <div className="workspace-section-body" id={`${sectionID}-content`} hidden={!open}>{children}</div>
+  </section>
+}
