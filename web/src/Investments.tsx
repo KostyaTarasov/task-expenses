@@ -7,9 +7,22 @@ import { formatMoney, formatPrice } from './Entries'
 import { PortfolioChart } from './PortfolioChart'
 import { chartDay, daysBetween, relativeDay } from './date'
 import { depositEventTitle, upcomingDepositEvents } from './depositDates'
+import { CapitalSection, type CapitalSectionID } from './CapitalSection'
+import { NavigationIcon } from './BottomNavigation'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; revision: number; onRefresh: () => void }
+type Props = {
+  users: User[]
+  today: string
+  userID: string
+  revision: number
+  onRefresh: () => void
+  openSection: CapitalSectionID | null
+  onSectionToggle: (id: CapitalSectionID) => void
+  onDepositsLoaded: (deposits: Deposit[]) => void
+  requestedDeposit: Deposit | null
+  onDepositOpened: () => void
+}
 
 const payoutLabels: Record<Deposit['payout'], string> = {
   daily: 'ежедневно',
@@ -19,7 +32,7 @@ const payoutLabels: Record<Deposit['payout'], string> = {
   end: 'в конце срока',
 }
 
-export function Investments({ users, today, userID, revision, onRefresh }: Props) {
+export function Investments({ users, today, userID, revision, onRefresh, openSection, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened }: Props) {
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -40,12 +53,13 @@ export function Investments({ users, today, userID, revision, onRefresh }: Props
     if (!current()) return
     setLoading(true)
     setError('')
-    setDeposits([])
     Promise.all([api.portfolio(userID), api.deposits(userID), api.accounts(userID)])
       .then(([portfolioResponse, depositResponse, accountResponse]) => {
         if (!current()) return
         setPortfolio(portfolioResponse)
-        setDeposits(depositResponse.items.filter(deposit => !deposit.closed_at).sort((a, b) => (a.maturity_at ?? '9999').localeCompare(b.maturity_at ?? '9999')))
+        const activeDeposits = depositResponse.items.filter(deposit => !deposit.closed_at).sort((a, b) => (a.maturity_at ?? '9999').localeCompare(b.maturity_at ?? '9999'))
+        setDeposits(activeDeposits)
+        onDepositsLoaded(activeDeposits)
         setAccounts(accountResponse.items)
       })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
@@ -53,6 +67,13 @@ export function Investments({ users, today, userID, revision, onRefresh }: Props
   }
 
   useEffect(load, [userID, today, revision])
+
+  useEffect(() => {
+    if (!requestedDeposit) return
+    setNotice('')
+    setEditing(requestedDeposit)
+    onDepositOpened()
+  }, [requestedDeposit, onDepositOpened])
 
   const removeLot = async (position: Position) => {
     const lot = position.lots[position.lots.length - 1]
@@ -90,15 +111,11 @@ export function Investments({ users, today, userID, revision, onRefresh }: Props
 
   return (
     <>
-      <section className="filters">
-        <div className="actions">
-          <button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button>
-        </div>
-      </section>
-
       {error && <p className="error">{error}</p>}
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
-      {depositEvents.length > 0 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
+      <CapitalSection id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={deposits.length && deposits.every(deposit => deposit.value_rub !== null) ? formatMoney(deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)) : undefined} open={openSection === 'deposits'} onToggle={onSectionToggle}>
+      {loading && !portfolio && <p role="status">Загрузка…</p>}
+      {depositEvents.length > 1 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
         <h2>Ближайшее по вкладам</h2>
         {depositEvents.map(event => <button type="button" className={`deposit-notice${event.days <= 1 ? ' urgent' : ''}`} key={`${event.deposit.id}-${event.kind}`} onClick={() => { setNotice(''); setEditing(event.deposit) }}>
           <span>
@@ -109,11 +126,27 @@ export function Investments({ users, today, userID, revision, onRefresh }: Props
           <span aria-hidden="true">›</span>
         </button>)}
       </section>}
-      {loading && !portfolio ? <p>Загрузка…</p> : (
-        <>
           <section>
-            <h2>Крипта и акции</h2>
-            {!!portfolio?.positions.length && <PortfolioChart userID={userID} positions={portfolio.positions} />}
+            {!loading && !deposits.length && <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев».</p>}
+            {deposits.length > 0 && (
+              ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => !!list.length && (
+                <div key={title}>
+                  <p className="hint group-title deposit-group-title"><span>{title}</span><span>{formatMoney(list.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0), 'RUB')}</span></p>
+                  <ul className="deposit-list">
+                    {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
+                      <span className="deposit-info"><strong>{deposit.bank || 'Вклад'}</strong><small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? 'due' : ''}>{term(deposit, today)}</small>{family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
+                      <span className="deposit-amount"><strong>{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
+                    </button></li>)}
+                  </ul>
+                </div>
+              ))
+            )}
+          </section>
+      </CapitalSection>
+      <CapitalSection id="investments" title="Инвестиции" description="Криптовалюта, акции и доходность" icon={<NavigationIcon name="investments" />} amount={portfolio && !portfolio.warning ? formatMoney(portfolio.total_value_rub) : undefined} open={openSection === 'investments'} onToggle={onSectionToggle}>
+        <section className="filters"><div className="actions"><button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button></div></section>
+        {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
+            {openSection === 'investments' && !!portfolio?.positions.length && <PortfolioChart userID={userID} positions={portfolio.positions} />}
             {!portfolio?.positions.length && !portfolio?.closed.length ? (
               <p className="empty">Активов пока нет. Напишите боту, например: «купил эфира на 580 долларов».</p>
             ) : (
@@ -181,44 +214,9 @@ export function Investments({ users, today, userID, revision, onRefresh }: Props
                 </div>
               </div>
             )}
-          </section>
-          <section className="section-title">
-            <h3 className="subgroup deposits">Вклады</h3>
-            {!deposits.length ? (
-              <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев, выплата ежемесячно».</p>
-            ) : (
-              ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => !!list.length && (
-                <div key={title}>
-                  <p className="hint group-title deposit-group-title">
-                    <span>{title}</span>
-                    <span>{formatMoney(list.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0), 'RUB')}</span>
-                  </p>
-                  <ul className="deposit-list">
-                    {list.map(deposit => (
-                      <li key={deposit.id}>
-                        <button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
-                          <span className="deposit-info">
-                            <strong>{deposit.bank || 'Вклад'}</strong>
-                            <small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small>
-                            <small className={deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? 'due' : ''}>{term(deposit, today)}</small>
-                            {family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}
-                          </span>
-                          <span className="deposit-amount">
-                            <strong>{formatMoney(deposit.balance, deposit.currency)}</strong>
-                            {deposit.expected_interest !== null && <small className="profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}
-                          </span>
-                          <span className="deposit-chevron" aria-hidden="true">›</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))
-            )}
-          </section>
-          {notice && <p className="notice-ok">{notice}</p>}
-        </>
-      )}
+        </>}
+      </CapitalSection>
+      {notice && <p className="notice-ok" role="status">{notice}</p>}
       {editingPosition && (
         <div className="overlay">
           <div className="modal">

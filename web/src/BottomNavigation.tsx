@@ -10,6 +10,7 @@ const paths = {
   debts: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8-7.87a4 4 0 0 1 0 7.75',
   receipts: 'M5 3h14v18l-3-2-4 2-4-2-3 2V3Zm4 5h6m-6 4h6',
   credits: 'M3 5h18v14H3V5Zm0 5h18M7 15h4',
+  feedback: 'M9 18h6m-5 3h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 2H9s0-1-1-2Z',
 } as const
 
 export function NavigationIcon({ name }: { name: keyof typeof paths }) {

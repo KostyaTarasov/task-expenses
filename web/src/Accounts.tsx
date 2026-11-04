@@ -6,11 +6,11 @@ import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; revision: number; onRefresh: () => void }
+type Props = { users: User[]; today: string; userID: string; revision: number; onRefresh: () => void; onLoaded: (accounts: AccountList) => void }
 
 const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
 
-export function Accounts({ users, today, userID, revision, onRefresh }: Props) {
+export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
   const [transfers, setTransfers] = useState<Transfer[]>([])
   const [loading, setLoading] = useState(true)
@@ -34,6 +34,7 @@ export function Accounts({ users, today, userID, revision, onRefresh }: Props) {
       .then(([accountResponse, transferResponse]) => {
         if (!current()) return
         setAccounts(accountResponse)
+        onLoaded(accountResponse)
         setTransfers(transferResponse.items)
       })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
@@ -156,7 +157,8 @@ export function Accounts({ users, today, userID, revision, onRefresh }: Props) {
             </p>
           )}
 
-          <h2 className="section-title">Переводы и обмен</h2>
+          <details className="capital-secondary">
+          <summary>Переводы и обмен{transfers.length > 0 && ` · ${transfers.length}`}</summary>
           {!transfers.length ? (
             <p className="empty">Переводов пока нет.</p>
           ) : (
@@ -195,6 +197,7 @@ export function Accounts({ users, today, userID, revision, onRefresh }: Props) {
             «комиссии переводов», а если обмен вышел выгоднее ЦБ — доходом «прочее». Перевод — не трата: в бюджет
             попадает только эта разница. Чтобы исправить перевод, удалите его и запишите заново.
           </p>
+          </details>
         </>
       )}
 

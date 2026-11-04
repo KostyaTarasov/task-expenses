@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, HttpError, setFamilyView } from './api'
-import { BottomNavigation } from './BottomNavigation'
+import { BottomNavigation, NavigationIcon } from './BottomNavigation'
 import { Finances, Settlements } from './FinancialWorkspace'
 import { Entries } from './Entries'
 import { LimitWarnings } from './LimitWarnings'
@@ -34,6 +34,7 @@ function App() {
   const [tab, setTab] = useState<Tab>('overview')
   const [operationsFocus, setOperationsFocus] = useState<{ year: number; userID: string } | null>(null)
   const [investmentUserID, setInvestmentUserID] = useState('')
+  const [investmentFocus, setInvestmentFocus] = useState(false)
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)
 
@@ -62,6 +63,7 @@ function App() {
     }
     setOperationsFocus(null)
     setInvestmentUserID('')
+    setInvestmentFocus(false)
     setTab(id)
     if (id !== 'feedback') saveSetting('tab', id)
   }
@@ -74,6 +76,7 @@ function App() {
   const openInvestments = (userID: string) => {
     selectTab('finances')
     setInvestmentUserID(userID)
+    setInvestmentFocus(true)
     window.scrollTo(0, 0)
   }
 
@@ -153,10 +156,6 @@ function App() {
       .finally(() => setLoaded(true))
   }, [])
 
-  const logout = () => {
-    api.logout().finally(() => window.location.assign('/'))
-  }
-
   if (needLogin) {
     const expired = new URLSearchParams(window.location.search).get('login') === 'expired'
     return (
@@ -179,26 +178,17 @@ function App() {
 
   return (
     <main className={`app-shell${receiptID ? '' : ' has-bottom-nav'}`}>
-      <header>
-        <div>
-          <h1>Семейный бюджет</h1>
-          <p>Расходы, доходы, счета, инвестиции, вклады, долги и кредиты в одном месте</p>
-        </div>
+      <header className="app-header">
+        <h1>Семейный бюджет</h1>
         {viewer && (
-          <div className="viewer">
-            <span>{viewer.admin ? 'Администратор' : users.find(user => user.telegram_id === viewer.user_id)?.name}</span>
+          <div className="header-tools">
             {viewer.admin && viewer.user_id > 0 && (
-              <div className="segmented" role="group" aria-label="Чьи данные показывать">
-                <button className={family ? '' : 'active'} aria-pressed={!family} onClick={() => showFamily(false)}>Мои</button>
-                <button className={family ? 'active' : ''} aria-pressed={family} onClick={() => showFamily(true)}>Вся семья</button>
-              </div>
+              <select className="viewer-scope" aria-label="Чьи данные показывать" value={family ? 'family' : 'own'} onChange={event => showFamily(event.target.value === 'family')}><option value="own">Мои</option><option value="family">Вся семья</option></select>
             )}
-            {viewer.admin && !receiptID && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
-              Предложения
+            {viewer.admin && !receiptID && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} title="Предложения" aria-label={newFeedback ? `Предложения, новых: ${newFeedback}` : 'Предложения'} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
+              <NavigationIcon name="feedback" />
               {newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
             </button>}
-            {canAddToHome && <button className="text" onClick={addToHomeScreen}>📲 На экран «Домой»</button>}
-            <button className="text" onClick={logout}>Выйти</button>
           </div>
         )}
       </header>
@@ -211,9 +201,9 @@ function App() {
 
       {receiptID && viewer && <><button type="button" className="text receipt-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && <Fragment key={family ? 'family' : 'own'}>
-        {tab === 'overview' && <Overview users={users} today={today} onYear={openYear} onInvestments={openInvestments} />}
+        {tab === 'overview' && <><Overview users={users} today={today} onYear={openYear} onInvestments={openInvestments} />{canAddToHome && <button className="text" onClick={addToHomeScreen}>На экран «Домой»</button>}</>}
         {tab === 'operations' && <Entries users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialUserID={operationsFocus?.userID ?? ''} onChanged={() => setLimitsRevision(value => value + 1)} />}
-        {tab === 'finances' && <Finances key={investmentUserID} users={users} today={today} initialUserID={investmentUserID} />}
+        {tab === 'finances' && <Finances key={investmentUserID} users={users} today={today} initialUserID={investmentUserID} initialSection={investmentFocus ? 'deposits' : null} />}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}

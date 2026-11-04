@@ -14,7 +14,7 @@ type WebApp = {
   showConfirm: (message: string, callback: (ok: boolean) => void) => void
   colorScheme: 'light' | 'dark'
   BackButton: { show: () => void; hide: () => void; onClick: (callback: () => void) => void; offClick: (callback: () => void) => void }
-  MainButton: { setText: (text: string) => void; show: () => void; hide: () => void; enable: () => void; disable: () => void; onClick: (callback: () => void) => void }
+  MainButton: { setText: (text: string) => void; setParams: (params: { color: string; text_color: string }) => void; show: () => void; hide: () => void; enable: () => void; disable: () => void; onClick: (callback: () => void) => void }
   HapticFeedback: { impactOccurred: (style: 'light') => void }
   enableClosingConfirmation: () => void
   disableClosingConfirmation: () => void
@@ -35,15 +35,14 @@ export function setupTelegram() {
   if (!webApp || !inTelegram) return
   webApp.ready()
   webApp.expand()
-  const syncTheme = () => {
-    document.documentElement.style.colorScheme = webApp.colorScheme
-    document.documentElement.dataset.theme = webApp.colorScheme
+  const syncAppearance = () => {
+    document.documentElement.style.colorScheme = 'light'
   }
-  syncTheme()
-  webApp.onEvent('themeChanged', syncTheme)
+  syncAppearance()
+  webApp.onEvent('themeChanged', syncAppearance)
   if (webApp.isVersionAtLeast('6.1')) {
-    webApp.setHeaderColor('secondary_bg_color')
-    webApp.setBackgroundColor('secondary_bg_color')
+    webApp.setHeaderColor(webApp.isVersionAtLeast('6.9') ? '#f5f7f5' : 'secondary_bg_color')
+    webApp.setBackgroundColor('#f5f7f5')
   }
   if (webApp.isVersionAtLeast('7.7')) webApp.disableVerticalSwipes()
   if ((webApp.platform === 'ios' || webApp.platform === 'android') && webApp.isVersionAtLeast('8.0')) webApp.requestFullscreen()
@@ -74,6 +73,7 @@ function watchMainButton(app: WebApp) {
       return
     }
     app.MainButton.setText(submit.textContent || 'Сохранить')
+    app.MainButton.setParams({ color: '#157347', text_color: '#ffffff' })
     if (submit.disabled) app.MainButton.disable()
     else app.MainButton.enable()
     app.MainButton.show()
