@@ -7,7 +7,7 @@ import { BudgetChart } from './BudgetChart'
 import { formatMoney } from './Entries'
 import type { Budget, NetWorth, Opening, User } from './types'
 
-type Props = { users: User[]; today: string }
+type Props = { users: User[]; today: string; onYear: (year: number, userID: string) => void }
 
 function monthRange(month: string) {
   const [year, monthNumber] = month.split('-').map(Number)
@@ -15,7 +15,7 @@ function monthRange(month: string) {
   return { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, '0')}` }
 }
 
-export function Overview({ users, today }: Props) {
+export function Overview({ users, today, onYear }: Props) {
   const [userID, setUserID] = useState('')
   const [month, setMonth] = useState(today.slice(0, 7))
   const [budget, setBudget] = useState<Budget>()
@@ -116,7 +116,10 @@ export function Overview({ users, today }: Props) {
       {loading && !budget && <p>Загрузка…</p>}
       {budget && (
         <>
-          <h2>Бюджет за месяц</h2>
+          <div className="overview-budget-head">
+            <h2>Бюджет за месяц</h2>
+            {month.slice(0, 4) >= '2000' && month.slice(0, 4) <= today.slice(0, 4) && <button className="text" onClick={() => onYear(Number(month.slice(0, 4)), userID)}>Весь {month.slice(0, 4)} год →</button>}
+          </div>
           <section className="cards">
             <div className="card">
               <span>Получено</span>

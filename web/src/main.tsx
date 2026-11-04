@@ -11,7 +11,6 @@ import { Overview } from './Overview'
 import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { Receipts } from './Receipts'
-import { YearReport } from './YearReport'
 import { localDateString } from './date'
 import { useRequestGuard } from './useRequestGuard'
 import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
@@ -24,7 +23,7 @@ if (inTelegram) {
   setupTelegram()
 }
 
-type Tab = 'overview' | 'operations' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'calendar' | 'year' | 'feedback'
+type Tab = 'overview' | 'operations' | 'accounts' | 'investments' | 'debts' | 'receipts' | 'credits' | 'calendar' | 'feedback'
 
 const tabs: { id: Tab; title: string }[] = [
   { id: 'overview', title: 'Обзор' },
@@ -34,13 +33,12 @@ const tabs: { id: Tab; title: string }[] = [
   { id: 'debts', title: 'Долги' },
   { id: 'receipts', title: 'Чеки' },
   { id: 'credits', title: 'Кредиты' },
-  { id: 'calendar', title: 'Календарь' },
-  { id: 'year', title: 'Итоги года' },
+  { id: 'calendar', title: 'Ближайшие даты' },
   { id: 'feedback', title: 'Предложения' },
 ]
 
 const groups: { title: string; tabs: Tab[] }[] = [
-  { title: 'Обзор', tabs: ['overview', 'calendar', 'year'] },
+  { title: 'Обзор', tabs: ['overview', 'calendar'] },
   { title: 'Операции', tabs: ['operations'] },
   { title: 'Капитал', tabs: ['accounts', 'investments'] },
   { title: 'Долги', tabs: ['debts', 'receipts', 'credits'] },
@@ -53,10 +51,17 @@ function App() {
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('overview')
+  const [operationsFocus, setOperationsFocus] = useState<{ year: number; userID: string } | null>(null)
   const [canAddToHome, setCanAddToHome] = useState(false)
 
   useEffect(() => {
     loadSetting('tab', value => {
+      if (value === 'year') {
+        setOperationsFocus({ year: Number(today.slice(0, 4)), userID: '' })
+        setTab('operations')
+        saveSetting('tab', 'operations')
+        return
+      }
       const saved = tabs.find(item => item.id === (value === 'expenses' || value === 'incomes' ? 'operations' : value) && item.id !== 'feedback')
       if (saved) setTab(saved.id)
     })
@@ -64,8 +69,14 @@ function App() {
   }, [])
 
   const selectTab = (id: Tab) => {
+    setOperationsFocus(null)
     setTab(id)
     saveSetting('tab', id)
+  }
+  const openYear = (year: number, userID: string) => {
+    setOperationsFocus({ year, userID })
+    setTab('operations')
+    saveSetting('tab', 'operations')
   }
   const section = groups.find(group => group.tabs.includes(tab)) ?? groups[0]
 
@@ -189,15 +200,14 @@ function App() {
 
       {receiptID && viewer && <ReceiptRoute key={receiptID} id={receiptID} />}
       {!receiptID && <Fragment key={family ? 'family' : 'own'}>
-        {tab === 'overview' && <Overview users={users} today={today} />}
-        {tab === 'operations' && <Entries users={users} today={today} viewerID={viewer?.user_id ?? 0} />}
+        {tab === 'overview' && <Overview users={users} today={today} onYear={openYear} />}
+        {tab === 'operations' && <Entries users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialUserID={operationsFocus?.userID ?? ''} />}
         {tab === 'accounts' && <Accounts users={users} today={today} />}
         {tab === 'investments' && <Investments users={users} today={today} />}
         {tab === 'debts' && <Debts users={users} today={today} />}
         {tab === 'receipts' && <Receipts today={today} />}
         {tab === 'credits' && <Credits users={users} />}
         {tab === 'calendar' && <Calendar users={users} today={today} />}
-        {tab === 'year' && <YearReport users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}
     </main>

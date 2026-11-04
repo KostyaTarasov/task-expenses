@@ -3,6 +3,7 @@ import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
 import { Plot } from './Chart'
+import { YearSummary } from './YearSummary'
 import { categoryColor, categoryShade, otherColor } from './categoryColors'
 import { capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection } from './telegram'
@@ -75,14 +76,14 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return { slices, rest }
 }
 
-type Props = { users: User[]; today: string; viewerID: number }
+type Props = { users: User[]; today: string; viewerID: number; initialYear: number | null; initialUserID: string }
 
-export function Entries({ users, today, viewerID }: Props) {
+export function Entries({ users, today, viewerID, initialYear, initialUserID }: Props) {
   const [kind, setKind] = useState<EntryKind>('expenses')
   const config = kinds[kind]
   const [categories, setCategories] = useState<string[]>([])
-  const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
-  const [userID, setUserID] = useState('')
+  const [period, setPeriod] = useState<Period>(() => periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today))
+  const [userID, setUserID] = useState(initialUserID)
   const [category, setCategory] = useState('')
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
@@ -104,7 +105,7 @@ export function Entries({ users, today, viewerID }: Props) {
     [users],
   )
 
-  useEffect(() => setPeriod(periodAt('month', today)), [today])
+  useEffect(() => setPeriod(periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today)), [today, initialYear])
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 300)
@@ -202,7 +203,19 @@ export function Entries({ users, today, viewerID }: Props) {
 
   const move = (step: number) => {
     setPicking(false)
-    setPeriod(shiftPeriod(period, step))
+    const next = shiftPeriod(period, step)
+    if (period.unit === 'year' && next.from < '2000-01-01') return
+    setPeriod(next)
+  }
+
+  const openMonth = (month: string) => {
+    setPicking(false)
+    setCategory('')
+    setSearch('')
+    setQuery('')
+    setShowOther(false)
+    setPeriod(periodAt('month', month))
+    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
   }
 
   const swipe = useRef<{ x: number; moved: boolean }>({ x: 0, moved: false })
@@ -279,6 +292,8 @@ export function Entries({ users, today, viewerID }: Props) {
 
       {error && <p className="error">{error}</p>}
 
+      {period.unit === 'year' && !category && <YearSummary key={`${userID}:${period.from}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} onMonth={openMonth} />}
+
       <div className="segmented ops-kind" role="group" aria-label="Траты или доходы">
         {(['expenses', 'incomes'] as const).map(item => (
           <button key={item} className={kind === item ? 'active' : ''} aria-pressed={kind === item} onClick={() => switchKind(item)}>{kinds[item].title}</button>
@@ -304,7 +319,7 @@ export function Entries({ users, today, viewerID }: Props) {
       </section>
 
       <section className={`ops-chart${chart === 'bars' ? ' wide' : ''}`}>
-        <button className="text ops-arrow" aria-label="Предыдущий период" onClick={() => move(-1)}>‹</button>
+        <button className="text ops-arrow" aria-label="Предыдущий период" disabled={period.unit === 'year' && period.from.slice(0, 4) <= '2000'} onClick={() => move(-1)}>‹</button>
         {chart === 'ring' ? (
           <div
             className="donut-wrap"
@@ -339,7 +354,7 @@ export function Entries({ users, today, viewerID }: Props) {
       <div className="ops-controls">
         <div className="segmented" role="group" aria-label="Период">
           {units.map(unit => (
-            <button key={unit.id} className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} onClick={() => { setPicking(false); setPeriod(periodAt(unit.id, period.to < today ? period.to : today)) }}>
+            <button key={unit.id} className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} disabled={unit.id === 'year' && period.to.slice(0, 4) < '2000'} onClick={() => { setPicking(false); setPeriod(periodAt(unit.id, period.to < today ? period.to : today)) }}>
               {unit.title}
             </button>
           ))}
