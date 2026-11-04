@@ -207,6 +207,42 @@ html {
   margin-top: 24px;
 }
 
+.budget-month-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.budget-month-result > div {
+  display: grid;
+  gap: 4px;
+}
+
+.budget-month-result span {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.budget-month-result small {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.budget-month-result > strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.budget-chart .chart-head > .hint:first-child {
+  white-space: normal;
+  overflow: visible;
+}
+
 .workspace-heading {
   display: flex;
   justify-content: space-between;

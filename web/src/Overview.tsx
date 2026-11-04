@@ -18,7 +18,7 @@ function monthRange(month: string) {
 export function Overview({ users, today, onYear }: Props) {
   const [userID, setUserID] = useState('')
   const [month, setMonth] = useState(today.slice(0, 7))
-  const [budget, setBudget] = useState<Budget>()
+  const [budgetResponse, setBudgetResponse] = useState<{ scope: string; value: Budget }>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -59,7 +59,9 @@ export function Overview({ users, today, onYear }: Props) {
     }
   }
 
-  const beginRequest = useRequestGuard(userID + ':' + month)
+  const budgetScope = userID + ':' + month
+  const budget = budgetResponse?.scope === budgetScope ? budgetResponse.value : undefined
+  const beginRequest = useRequestGuard(budgetScope)
   const load = () => {
     const current = beginRequest()
     if (!current()) return
@@ -67,7 +69,7 @@ export function Overview({ users, today, onYear }: Props) {
     setError('')
     const { from, to } = monthRange(month)
     api.budget(userID, from, to)
-      .then(response => { if (current()) setBudget(response) })
+      .then(response => { if (current()) setBudgetResponse({ scope: budgetScope, value: response }) })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
       .finally(() => { if (current()) setLoading(false) })
   }
@@ -126,14 +128,6 @@ export function Overview({ users, today, onYear }: Props) {
               <strong>{formatMoney(budget.expense_amount)}</strong>
             </div>
             <div className="card">
-              <span>Накоплено</span>
-              <strong className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved)}</strong>
-              <small>
-                получено − потрачено
-                {budget.income_amount > 0 && `, ${Math.round((budget.saved * 100) / budget.income_amount)}% дохода`}
-              </small>
-            </div>
-            <div className="card">
               <span>Вложено за месяц</span>
               <strong>{formatMoney(budget.invested_in_assets + budget.invested_in_deposits)}</strong>
               <small>
@@ -142,7 +136,7 @@ export function Overview({ users, today, onYear }: Props) {
               </small>
             </div>
           </section>
-          <BudgetChart userID={userID} />
+          <BudgetChart userID={userID} month={month} budget={budget} />
         </>
       )}
     </>
