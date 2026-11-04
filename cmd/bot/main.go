@@ -77,6 +77,7 @@ func main() {
 		os.Exit(1)
 	}
 	notifier := telegramadapter.NewNotifier(b, logger)
+	expenses.WithLimitNotifications(repo, notifier)
 	debts.WithNotifier(notifier)
 	credits.WithNotifier(notifier)
 	if me, err := b.GetMe(ctx); err != nil {
@@ -109,10 +110,30 @@ func main() {
 		logger.Warn("не удалось установить кнопку меню", "error", err)
 	}
 	logger.Info("Бот запущен")
-	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }); err != nil {
+	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }); err != nil {
 		logger.Error("бот остановлен", "error", err)
 	}
 
+}
+
+func watchCategoryLimits(ctx context.Context, expenses *budget.Service, logger *slog.Logger) {
+	retry := time.Second
+	for ctx.Err() == nil {
+		if err := expenses.RunLimitNotifications(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("не удалось обработать предупреждения о лимитах", "error", err)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		timer := time.NewTimer(retry)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		retry = min(retry*2, time.Minute)
+	}
 }
 
 func remindCredits(ctx context.Context, credits *credit.Service, logger *slog.Logger) {

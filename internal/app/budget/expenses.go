@@ -31,11 +31,13 @@ type Repository interface {
 }
 
 type Service struct {
-	repo     Repository
-	accounts AccountRepository
-	now      func() time.Time
-	location *time.Location
-	rates    *RateCache
+	repo          Repository
+	accounts      AccountRepository
+	now           func() time.Time
+	location      *time.Location
+	rates         *RateCache
+	limitEvents   LimitEventRepository
+	limitNotifier LimitNotifier
 }
 
 func New(repo Repository, location *time.Location) *Service {

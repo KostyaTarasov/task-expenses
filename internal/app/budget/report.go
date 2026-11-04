@@ -183,6 +183,11 @@ func (s *Service) SetCategoryLimit(ctx context.Context, limit domain.CategoryLim
 	if limit.Amount < 0 {
 		return fmt.Errorf("%w: лимит не может быть отрицательным", domain.ErrValidation)
 	}
+	if repo, ok := s.repo.(interface {
+		SetCategoryLimitAndQueue(context.Context, domain.CategoryLimit, time.Time) error
+	}); ok {
+		return repo.SetCategoryLimitAndQueue(ctx, limit, s.limitMonth())
+	}
 	return s.repo.SetCategoryLimit(ctx, limit)
 }
 

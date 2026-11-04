@@ -21,6 +21,7 @@ type WebApp = {
   addToHomeScreen: () => void
   checkHomeScreenStatus: (callback: (status: string) => void) => void
   onEvent: (event: string, callback: () => void) => void
+  offEvent: (event: string, callback: () => void) => void
   CloudStorage: { getItem: (key: string, callback: (error: string | null, value?: string) => void) => void; setItem: (key: string, value: string) => void }
 }
 
@@ -86,7 +87,9 @@ export function addToHomeScreen() {
 }
 
 export function onTelegramActivated(callback: () => void) {
-  if (webApp && inTelegram && webApp.isVersionAtLeast('8.0')) webApp.onEvent('activated', callback)
+  if (!webApp || !inTelegram || !webApp.isVersionAtLeast('8.0')) return
+  webApp.onEvent('activated', callback)
+  return () => webApp.offEvent('activated', callback)
 }
 
 export function loadSetting(key: string, callback: (value: string) => void) {

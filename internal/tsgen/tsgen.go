@@ -48,6 +48,8 @@ var unions = []union{
 }
 
 var objects = []object{
+	{"CategoryLimitStatus", typeOf[domain.CategoryLimitStatus]()},
+	{"CategoryLimitStatuses", typeOf[domain.CategoryLimitStatuses]()},
 	{"OperationDisplay", typeOf[domain.OperationDisplay]()},
 	{"OperationListDisplay", typeOf[domain.OperationListDisplay]()},
 	{"OperationSource", typeOf[domain.OperationSource]()},

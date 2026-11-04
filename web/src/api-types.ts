@@ -8,6 +8,17 @@ export type DepositEventKind = 'topup' | 'withdrawal' | 'rate' | 'correction' | 
 export type DebtDirection = 'owed_to_me' | 'i_owe'
 export type DebtStatus = 'personal' | 'pending' | 'confirmed' | 'rejected'
 export type CreditPaymentStatus = 'pending' | 'sending' | 'sent' | 'paid' | 'failed'
+export type CategoryLimitStatus = {
+  category: Category
+  limit: number
+  spent: number
+  remaining: number
+  level: number
+}
+export type CategoryLimitStatuses = {
+  month: string
+  items: CategoryLimitStatus[]
+}
 export type OperationDisplay = {
   amount: number
   original_amount: number

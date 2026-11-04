@@ -530,9 +530,13 @@ func (r *agentInvestRepo) CloseDeposit(context.Context, int64, *int64, time.Time
 	return domain.Deposit{}, domain.ErrDepositNotFound
 }
 func (r *agentInvestRepo) ListOpenings(context.Context, *int64) ([]domain.Opening, error) {
+	if len(r.openings) > 0 {
+		return []domain.Opening{r.openings[len(r.openings)-1]}, nil
+	}
 	return []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}}, nil
 }
 func (r *agentInvestRepo) SetOpening(_ context.Context, in domain.Opening) (domain.Opening, error) {
+	in.Set = true
 	r.openings = append(r.openings, in)
 	return in, nil
 }
@@ -877,6 +881,62 @@ func TestSetAccountBalanceBeforeOpeningIsSetRecordsOpeningCash(t *testing.T) {
 	invRepo.openings = nil
 	if result := a.setAccountBalance(context.Background(), 1, `{"balance": 90000, "fix_opening": true}`); !strings.Contains(result, `"opening_fixed":true`) || invRepo.openings[0].Cash != 9000000 {
 		t.Fatalf("result = %s, openings = %+v", result, invRepo.openings)
+	}
+}
+
+func TestBalanceChoiceWaitsForSelectionAndRejectsStaleBalance(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		balance    string
+		fixOpening bool
+	}{
+		{name: "correction", balance: "-2", fixOpening: false},
+		{name: "opening", balance: "2", fixOpening: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			budgetRepo := memory.New()
+			investRepo := &agentInvestRepo{openings: []domain.Opening{{UserID: 1, Set: true, StartedAt: domain.Date{Time: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}}}}
+			fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "balance", Function: llm.Function{Name: "set_account_balance", Arguments: `{"balance":` + tc.balance + `}`}}}}}}
+			a := New(fake, budget.New(budgetRepo, time.UTC), time.UTC).WithInvestments(invest.New(investRepo, usdQuotes{}, time.Hour, time.UTC))
+			ctx, choice := WithBalanceChoice(context.Background())
+			answer, _, err := a.HandleWithEffects(ctx, 1, "поменяй баланс")
+			before, listErr := budgetRepo.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: &choice.UserID})
+			if err != nil || listErr != nil || !strings.Contains(answer, "Как учесть разницу") || choice.Name != domain.MainAccountName || len(before.Items) != 0 || len(investRepo.openings) != 1 {
+				t.Fatalf("answer=%q choice=%+v entries=%+v openings=%+v err=%v listErr=%v", answer, choice, before.Items, investRepo.openings, err, listErr)
+			}
+			if _, err := a.ApplyBalanceChoice(context.Background(), 2, *choice, tc.fixOpening); !errors.Is(err, domain.ErrValidation) {
+				t.Fatalf("other user applied choice: %v", err)
+			}
+			result, err := a.ApplyBalanceChoice(context.Background(), 1, *choice, tc.fixOpening)
+			if err != nil || result.OpeningFixed != tc.fixOpening {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			after, listErr := budgetRepo.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: &choice.UserID})
+			if listErr != nil || tc.fixOpening && (len(investRepo.openings) != 2 || len(after.Items) != 0) || !tc.fixOpening && (len(after.Items) != 1 || len(investRepo.openings) != 1) {
+				t.Fatalf("entries=%+v openings=%+v listErr=%v", after.Items, investRepo.openings, listErr)
+			}
+			if _, err := a.ApplyBalanceChoice(context.Background(), 1, *choice, tc.fixOpening); !errors.Is(err, domain.ErrValidation) {
+				t.Fatalf("stale choice applied: %v", err)
+			}
+		})
+	}
+}
+
+func TestBalanceChoiceKeepsFirstBalanceAsOpeningAndRejectsUnaskedOpeningEdit(t *testing.T) {
+	budgetRepo := memory.New()
+	investRepo := &agentInvestRepo{}
+	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "balance", Function: llm.Function{Name: "set_account_balance", Arguments: `{"balance":80}`}}}}}}
+	a := New(fake, budget.New(budgetRepo, time.UTC), time.UTC).WithInvestments(invest.New(investRepo, usdQuotes{}, time.Hour, time.UTC))
+	ctx, choice := WithBalanceChoice(context.Background())
+	if result := a.updateAccount(withUserText(ctx, "обнули баланс карты"), 1, `{"account":"Vault","balance":0}`); !strings.Contains(result, "set_account_balance") {
+		t.Fatalf("unasked opening edit = %s", result)
+	}
+	if _, _, err := a.HandleWithEffects(ctx, 1, "на карте 80 рублей"); err != nil || !choice.First || len(investRepo.openings) != 0 {
+		t.Fatalf("choice=%+v openings=%+v err=%v", choice, investRepo.openings, err)
+	}
+	result, err := a.ApplyBalanceChoice(context.Background(), 1, *choice, true)
+	if err != nil || !result.OpeningFixed || len(investRepo.openings) != 1 || investRepo.openings[0].Cash != 8000 {
+		t.Fatalf("result=%+v openings=%+v err=%v", result, investRepo.openings, err)
 	}
 }
 

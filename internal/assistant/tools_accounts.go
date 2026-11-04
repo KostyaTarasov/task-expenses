@@ -18,7 +18,7 @@ var listAccountsTool = tool{
 }
 
 var setAccountBalanceTool = tool{
-	spec: function("set_account_balance", "Сверить остаток счёта или карты с фактическим, когда пользователь называет, сколько на нём сейчас; разницу сервис сам запишет корректировкой. Остаток вклада сверяется через set_deposit_balance", objectSchema(map[string]jsonSchema{
+	spec: function("set_account_balance", "Сверить остаток счёта или карты с фактическим, когда пользователь называет, сколько на нём сейчас; в боте пользователь выберет кнопкой корректировку бюджета или исправление стартового остатка. Остаток вклада сверяется через set_deposit_balance", objectSchema(map[string]jsonSchema{
 		"account":     {Type: "string", Description: "Название счёта или карты; «Основной» — рублёвый счёт по умолчанию; не передавай, если пользователь не назвал"},
 		"balance":     {Type: "number", Description: "Сколько сейчас на счёте фактически, в валюте счёта; минус — если счёт в минусе"},
 		"fix_opening": {Type: "boolean", Description: "true только если пользователь сказал, что ошибся в стартовой сумме: стартовых накоплениях или остатке при заведении счёта; тогда бюджет месяца не меняется"},
@@ -192,6 +192,12 @@ func (a *Agent) updateAccount(ctx context.Context, userID int64, raw string) str
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
 	}
+	if present(in.Balance) && balanceChoiceFrom(ctx) != nil {
+		stated := strings.ToLower(userText(ctx))
+		if !strings.Contains(stated, "стартов") && !strings.Contains(stated, "начальн") && !strings.Contains(stated, "исходн") {
+			return toolError(fmt.Errorf("%w: текущий баланс меняй через set_account_balance; update_account исправляет только явно названный стартовый остаток", domain.ErrValidation))
+		}
+	}
 	id, err := a.accountID(ctx, userID, in.Account)
 	if err != nil {
 		return toolError(err)
@@ -302,6 +308,28 @@ type setAccountBalanceArgs struct {
 	FixOpening bool            `json:"fix_opening"`
 }
 
+type BalanceChoice struct {
+	UserID    int64
+	AccountID int64
+	Name      string
+	Currency  string
+	Before    domain.Money
+	After     domain.Money
+	First     bool
+}
+
+type balanceChoiceKey struct{}
+
+func WithBalanceChoice(ctx context.Context) (context.Context, *BalanceChoice) {
+	choice := &BalanceChoice{}
+	return context.WithValue(ctx, balanceChoiceKey{}, choice), choice
+}
+
+func balanceChoiceFrom(ctx context.Context) *BalanceChoice {
+	choice, _ := ctx.Value(balanceChoiceKey{}).(*BalanceChoice)
+	return choice
+}
+
 func (a *Agent) setAccountBalance(ctx context.Context, userID int64, raw string) string {
 	var in setAccountBalanceArgs
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
@@ -344,9 +372,48 @@ func (a *Agent) setAccountBalance(ctx context.Context, userID int64, raw string)
 	if err != nil {
 		return toolError(err)
 	}
+	if actual == account.Balance {
+		return encoded(domain.Reconciliation{AccountID: account.ID, Name: account.Name, Currency: account.Currency, Before: actual, After: actual})
+	}
+	first := false
+	if account.Main() && balanceChoiceFrom(ctx) != nil {
+		openings, err := a.investments.Openings(ctx, &userID)
+		if err != nil {
+			return toolError(err)
+		}
+		first = len(openings) == 0 || !openings[0].Set
+	}
+	if choice := balanceChoiceFrom(ctx); choice != nil {
+		*choice = BalanceChoice{UserID: userID, AccountID: account.ID, Name: account.Name, Currency: account.Currency, Before: account.Balance, After: actual, First: first}
+		return encoded(map[string]any{"needs_balance_choice": true})
+	}
 	result, err := a.investments.Reconcile(ctx, domain.ReconcileAccount{UserID: userID, Account: account, Actual: actual, FixOpening: in.FixOpening}, a.expenses.Reconcile)
 	if err != nil {
 		return toolError(err)
 	}
 	return encoded(result)
+}
+
+func (a *Agent) ApplyBalanceChoice(ctx context.Context, userID int64, choice BalanceChoice, fixOpening bool) (domain.Reconciliation, error) {
+	if userID <= 0 || choice.UserID != userID {
+		return domain.Reconciliation{}, fmt.Errorf("%w: счёт не найден", domain.ErrValidation)
+	}
+	release, _ := a.userLock(userID)
+	defer release()
+	extras, err := a.expenses.AccountBalances(ctx, &userID)
+	if err != nil {
+		return domain.Reconciliation{}, err
+	}
+	summary, err := a.expenses.Summary(ctx, domain.SummaryFilter{UserID: &userID})
+	if err != nil {
+		return domain.Reconciliation{}, err
+	}
+	account, err := a.investments.Account(ctx, userID, choice.AccountID, summary, extras)
+	if err != nil {
+		return domain.Reconciliation{}, err
+	}
+	if account.Name != choice.Name || account.Currency != choice.Currency || account.Balance != choice.Before {
+		return domain.Reconciliation{}, fmt.Errorf("%w: баланс счёта уже изменился; назовите актуальную сумму ещё раз", domain.ErrValidation)
+	}
+	return a.investments.Reconcile(ctx, domain.ReconcileAccount{UserID: userID, Account: account, Actual: choice.After, FixOpening: fixOpening}, a.expenses.Reconcile)
 }

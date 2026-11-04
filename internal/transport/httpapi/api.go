@@ -76,6 +76,7 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("GET /api/report/year", a.yearReport)
 	mux.HandleFunc("GET /api/report/operations", a.operationsReport)
 	mux.HandleFunc("PUT /api/limits", a.setLimit)
+	mux.HandleFunc("GET /api/limits/status", a.limitStatuses)
 	mux.HandleFunc("GET /api/expenses", a.list)
 	mux.HandleFunc("POST /api/expenses", a.create)
 	mux.HandleFunc("GET /api/expenses/{id}", a.get)

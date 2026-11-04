@@ -285,6 +285,15 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		for _, write := range completedWrites(freshCalls, freshResults) {
 			done = append(done, strings.TrimSuffix(write, " за "+now.Format("2006-01-02")))
 		}
+		if choice := balanceChoiceFrom(ctx); choice != nil && choice.Name != "" {
+			reply := "Как учесть разницу: корректировкой за этот месяц или исправлением стартового остатка?"
+			if len(done) > 0 {
+				reply = replyDone + "\n✅ " + strings.Join(done, "\n✅ ") + "\n\n" + reply
+			}
+			messages = append(messages, llm.Message{Role: "assistant", Content: reply})
+			a.save(userID, forHistory(messages), now)
+			return reply, createdDebts, nil
+		}
 		names, failures := toolTrace(response.ToolCalls, results)
 		failed += len(failures)
 		steps = append(steps, strings.Join(names, ","))

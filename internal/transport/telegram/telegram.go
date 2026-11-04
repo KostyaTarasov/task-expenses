@@ -50,6 +50,9 @@ type Handler struct {
 
 	undoMu sync.Mutex
 	undo   map[int64]map[int]undoEntry
+
+	balanceMu      sync.Mutex
+	balanceChoices map[string]*pendingBalanceChoice
 }
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {
@@ -122,6 +125,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if q := update.CallbackQuery; q != nil {
+		if h.handleBalanceChoice(ctx, b, q) {
+			return
+		}
 		if h.handleUndoCallback(ctx, b, q) {
 			return
 		}
@@ -279,6 +285,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	}
 	invite, terms := h.pendingDebtTerms(requestCtx, m.From.ID)
 	agentCtx, created := assistant.WithCreatedEntries(requestCtx)
+	agentCtx, balanceChoice := assistant.WithBalanceChoice(agentCtx)
 	agentStarted := time.Now()
 	answer, createdDebts, err := h.agent.HandleWithEffects(agentCtx, m.From.ID, text)
 	thinking = time.Since(agentStarted)
@@ -287,6 +294,16 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		failure = err
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
 		h.sendFailure(ctx, b, m.Chat.ID, err)
+		return
+	}
+	if balanceChoice.Name != "" {
+		expenses, incomes := created.IDs()
+		if len(expenses)+len(incomes)+len(createdDebts) > 0 || strings.HasPrefix(answer, "Готово.") {
+			sent := h.sendWithMenu(ctx, b, m.Chat.ID, answer)
+			h.rememberUndo(m.Chat.ID, sent, expenses, incomes)
+			h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
+		}
+		h.offerBalanceChoice(ctx, b, m.Chat.ID, m.From.ID, *balanceChoice)
 		return
 	}
 	reply := quote + answer

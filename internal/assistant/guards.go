@@ -151,7 +151,7 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 		var result map[string]any
 		decoder := json.NewDecoder(strings.NewReader(results[i].Content))
 		decoder.UseNumber()
-		if decoder.Decode(&result) != nil || result["error"] != nil || result["needs_confirmation"] == true || result["needs_currency"] == true || result["needs_direction"] == true {
+		if decoder.Decode(&result) != nil || result["error"] != nil || result["needs_confirmation"] == true || result["needs_currency"] == true || result["needs_direction"] == true || result["needs_balance_choice"] == true {
 			continue
 		}
 		if warning, ok := result["warning"].(string); ok && result["saved"] == true {
