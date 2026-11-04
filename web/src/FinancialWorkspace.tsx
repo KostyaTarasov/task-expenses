@@ -1,4 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { api } from './api'
+import { useRequestGuard } from './useRequestGuard'
 import { Accounts } from './Accounts'
 import { Investments } from './Investments'
 import { Debts } from './Debts'
@@ -6,9 +8,10 @@ import { Credits } from './Credits'
 import { Receipts } from './Receipts'
 import { NavigationIcon } from './BottomNavigation'
 import { CapitalSection, type CapitalSectionID } from './CapitalSection'
+import { CapitalAccounting } from './CapitalAccounting'
 import { formatMoney } from './Entries'
 import { depositEventTitle, upcomingDepositEvents } from './depositDates'
-import type { AccountList, Deposit, User } from './types'
+import type { AccountList, Deposit, NetWorth, User } from './types'
 
 type Props = { users: User[]; today: string }
 
@@ -23,15 +26,25 @@ const capitalSections = [
   { id: 'investments', title: 'Инвестиции', icon: 'investments' },
 ] as const
 
-export function Finances({ users, today, initialUserID, initialSection = null }: Props & { initialUserID: string; initialSection?: CapitalSectionID | null }) {
-  const [userID, setUserID] = useState(initialUserID)
+export function Finances({ users, today }: Props) {
+  const [userID, setUserID] = useState('')
   const [revision, setRevision] = useState(0)
-  const [openSection, setOpenSection] = useState<CapitalSectionID | null>(initialSection)
+  const [openSection, setOpenSection] = useState<CapitalSectionID | null>(null)
   const [accounts, setAccounts] = useState<AccountList>()
+  const [worth, setWorth] = useState<NetWorth>()
+  const [error, setError] = useState('')
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [requestedDeposit, setRequestedDeposit] = useState<Deposit | null>(null)
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const depositOpened = useCallback(() => setRequestedDeposit(null), [])
+  const beginRequest = useRequestGuard(userID)
+  useEffect(() => {
+    const current = beginRequest()
+    setError('')
+    api.netWorth(userID)
+      .then(response => { if (current()) setWorth(response) })
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+  }, [beginRequest, revision, today])
   const nextEvent = upcomingDepositEvents(deposits, today)[0]
   const toggleSection = (id: CapitalSectionID) => setOpenSection(current => current === id ? null : id)
   const showSection = (id: CapitalSectionID) => {
@@ -41,6 +54,8 @@ export function Finances({ users, today, initialUserID, initialSection = null }:
   const changeUser = (id: string) => {
     setUserID(id)
     setAccounts(undefined)
+    setWorth(undefined)
+    setError('')
     setDeposits([])
     setRequestedDeposit(null)
     setOpenSection(null)
@@ -48,9 +63,14 @@ export function Finances({ users, today, initialUserID, initialSection = null }:
   return (
     <section className="workspace capital-workspace" aria-labelledby="finances-title">
       <div className="workspace-heading">
-        <h2 id="finances-title">Капитал</h2>
+        <div className="capital-title">
+          <h2 id="finances-title">Капитал</h2>
+          {worth && !worth.warning && <div className="capital-total"><span>Всего денег</span><strong>{formatMoney(worth.total)}</strong></div>}
+        </div>
         <ScopeFilter users={users} userID={userID} onChange={changeUser} label="Чей капитал" />
       </div>
+      {error && <p className="error">{error}</p>}
+      {worth?.warning && <p className="error">{worth.warning}</p>}
       {nextEvent && <section className="capital-upcoming" aria-label="Ближайшее событие по вкладам">
         <button type="button" className={`deposit-notice${nextEvent.days <= 1 ? ' urgent' : ''}`} onClick={() => setRequestedDeposit(nextEvent.deposit)}>
           <span><strong>{depositEventTitle(nextEvent)}</strong><small>{nextEvent.deposit.bank || 'Вклад'} · {formatMoney(nextEvent.deposit.balance, nextEvent.deposit.currency)}{users.length > 1 && !userID && ` · ${users.find(user => user.telegram_id === nextEvent.deposit.user_id)?.name || nextEvent.deposit.user_id}`}</small></span><span aria-hidden="true">›</span>
@@ -65,6 +85,7 @@ export function Finances({ users, today, initialUserID, initialSection = null }:
         </CapitalSection>
         <Investments users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} />
       </div>
+      {worth && <CapitalAccounting key={userID} worth={worth} userID={userID} users={users} today={today} onRefresh={refresh} onError={setError} />}
     </section>
   )
 }

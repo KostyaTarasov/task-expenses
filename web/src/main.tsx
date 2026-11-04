@@ -35,8 +35,6 @@ function App() {
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('overview')
   const [operationsFocus, setOperationsFocus] = useState<{ year: number; userID: string } | null>(null)
-  const [investmentUserID, setInvestmentUserID] = useState('')
-  const [investmentFocus, setInvestmentFocus] = useState(false)
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)
 
@@ -64,8 +62,6 @@ function App() {
       return
     }
     setOperationsFocus(null)
-    setInvestmentUserID('')
-    setInvestmentFocus(false)
     setTab(id)
     if (id !== 'feedback') saveSetting('tab', id)
   }
@@ -73,13 +69,6 @@ function App() {
     setOperationsFocus({ year, userID })
     setTab('operations')
     saveSetting('tab', 'operations')
-  }
-
-  const openInvestments = (userID: string) => {
-    selectTab('finances')
-    setInvestmentUserID(userID)
-    setInvestmentFocus(true)
-    window.scrollTo(0, 0)
   }
 
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'auto' }) }, [tab])
@@ -107,7 +96,6 @@ function App() {
   }, [])
 
   const showFamily = (value: boolean) => {
-    setInvestmentUserID('')
     setFamilyView(value)
     setFamily(value)
     if (!value) setUsers(current => current.filter(user => user.telegram_id === viewer?.user_id))
@@ -203,9 +191,9 @@ function App() {
 
       {receiptID && viewer && <><button type="button" className="text receipt-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && <Fragment key={family ? 'family' : 'own'}>
-        {tab === 'overview' && <><Overview users={users} today={today} onYear={openYear} onInvestments={openInvestments} />{canAddToHome && <button className="text" onClick={addToHomeScreen}>На экран «Домой»</button>}</>}
+        {tab === 'overview' && <><Overview users={users} today={today} onYear={openYear} />{canAddToHome && <button className="text" onClick={addToHomeScreen}>На экран «Домой»</button>}</>}
         {tab === 'operations' && <Entries users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialUserID={operationsFocus?.userID ?? ''} onChanged={() => setLimitsRevision(value => value + 1)} />}
-        {tab === 'finances' && <Finances key={investmentUserID} users={users} today={today} initialUserID={investmentUserID} initialSection={investmentFocus ? 'deposits' : null} />}
+        {tab === 'finances' && <Finances users={users} today={today} />}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}

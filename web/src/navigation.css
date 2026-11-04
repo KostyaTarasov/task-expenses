@@ -2,6 +2,10 @@
   accent-color: var(--app-button);
   --dock-accent: var(--app-accent);
   --bottom-inset: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px));
+  --dock-bottom: max(8px, var(--bottom-inset));
+  --dock-padding: 4px;
+  --dock-button-height: 54px;
+  --dock-height: calc(var(--dock-button-height) + var(--dock-padding) * 2 + 2px);
   --top-inset: max(env(safe-area-inset-top, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
 }
 
@@ -11,12 +15,12 @@ a {
 
 html {
   scroll-padding-top: 24px;
-  scroll-padding-bottom: calc(120px + var(--bottom-inset));
+  scroll-padding-bottom: calc(var(--dock-height) + var(--dock-bottom) + 20px);
   scrollbar-gutter: stable;
 }
 
 .app-shell.has-bottom-nav {
-  padding-bottom: calc(132px + var(--bottom-inset));
+  padding-bottom: calc(var(--dock-height) + var(--dock-bottom) + 24px);
 }
 
 .app-shell > .app-header {
@@ -88,12 +92,12 @@ html {
   position: fixed;
   z-index: 40;
   left: 50%;
-  bottom: calc(12px + var(--bottom-inset));
+  bottom: var(--dock-bottom);
   transform: translateX(-50%);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  width: min(460px, calc(100% - 28px));
-  padding: 6px;
+  width: min(460px, calc(100% - 40px));
+  padding: var(--dock-padding);
   border: 1px solid var(--dock-border);
   border-radius: 999px;
   background: var(--dock-solid);
@@ -109,10 +113,10 @@ html {
 .bottom-nav-indicator {
   position: absolute;
   z-index: -1;
-  top: 6px;
-  bottom: 6px;
-  left: 6px;
-  width: calc((100% - 12px) / 4);
+  top: var(--dock-padding);
+  bottom: var(--dock-padding);
+  left: var(--dock-padding);
+  width: calc((100% - var(--dock-padding) * 2) / 4);
   border-radius: 999px;
   background: var(--dock-selection);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .14);
@@ -131,8 +135,8 @@ html {
   z-index: -1;
   top: 50%;
   left: 0;
-  width: calc((100% - 12px) / 4 + 14px);
-  height: calc(100% + 8px);
+  width: calc((100% - var(--dock-padding) * 2) / 4 + 10px);
+  height: calc(100% + 6px);
   border: 1px solid var(--bubble-border);
   border-radius: 999px;
   background: var(--bubble-glass);
@@ -154,12 +158,12 @@ html {
 .bottom-nav button {
   display: flex;
   min-width: 0;
-  min-height: 62px;
+  min-height: var(--dock-button-height);
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 8px 4px;
+  gap: 3px;
+  padding: 6px 4px;
   border-radius: 999px;
   background: transparent;
   color: var(--dock-text);
@@ -172,8 +176,8 @@ html {
 }
 
 .bottom-nav button svg {
-  width: 25px;
-  height: 25px;
+  width: 24px;
+  height: 24px;
   flex: none;
   transition: transform 140ms;
 }
@@ -531,6 +535,51 @@ html {
 
 .capital-workspace .workspace-heading h2 {
   font-size: 27px;
+}
+
+.capital-title {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.capital-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+}
+
+.capital-total span {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.capital-total strong {
+  font-size: 22px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.capital-accounting {
+  margin-top: 12px;
+  border-top: 1px solid var(--app-border);
+}
+
+.capital-accounting > summary,
+.capital-opening > summary {
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--app-accent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.capital-opening .filters {
+  margin: 16px 0;
 }
 
 .capital-workspace .workspace-scope {
