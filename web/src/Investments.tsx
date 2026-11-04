@@ -85,7 +85,6 @@ export function Investments({ users, today }: Props) {
   }
 
   const family = users.length > 1 && !userID
-  const depositTotal =deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)
 
   return (
     <>
@@ -180,15 +179,9 @@ export function Investments({ users, today }: Props) {
                 </div>
               </div>
             )}
-            {!!portfolio?.positions.length && (
-              <footer><strong>Стоимость портфеля: {formatMoney(portfolio.total_value_rub, 'RUB')}</strong></footer>
-            )}
           </section>
           <section className="section-title">
-            <h3 className="subgroup deposits">
-              <span>Вклады</span>
-              {!!deposits.length && <span>{formatMoney(depositTotal, 'RUB')}</span>}
-            </h3>
+            <h3 className="subgroup deposits">Вклады</h3>
             {!deposits.length ? (
               <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев, выплата ежемесячно».</p>
             ) : (

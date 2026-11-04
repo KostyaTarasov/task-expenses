@@ -132,7 +132,8 @@ export function Debts({ users, today }: Props) {
                 <div className="card">
                   <span>{person.net > 0 ? 'Итого должен мне' : person.net < 0 ? 'Итого я должен' : 'В расчёте'}</span>
                   <strong className={netClass(person)}>{netText(person)}</strong>
-                  <small>мне должен {formatMoney(person.owed / 100)} · я должен {formatMoney(person.owe / 100)}{person.unknown && ' · без долгов, у которых нет курса'}</small>
+                  {person.owed > 0 && person.owe > 0 && <small>мне должен {formatMoney(person.owed / 100)} · я должен {formatMoney(person.owe / 100)}</small>}
+                  {person.unknown && <small>В итоге не учтены долги без курса</small>}
                 </div>
               </section>
               {person.owed > 0 && person.owe > 0 && (
@@ -174,10 +175,8 @@ export function Debts({ users, today }: Props) {
                       <td>
                         <strong>{item.name}</strong>
                         {family && <small className="sub">{names.get(item.userID) ?? item.userID}</small>}
-                        <small className="sub">{[
-                          item.owed > 0 && `мне должен ${formatMoney(item.owed / 100)}`,
-                          item.owe > 0 && `я должен ${formatMoney(item.owe / 100)}`,
-                        ].filter(Boolean).join(' · ') || debtCount(item.debts.length)}</small>
+                        {item.owed > 0 && item.owe > 0 && <small className="sub">мне должен {formatMoney(item.owed / 100)} · я должен {formatMoney(item.owe / 100)}</small>}
+                        {!item.owed && !item.owe && <small className="sub">{debtCount(item.debts.length)}</small>}
                         {item.overdue > 0
                           ? <small className="sub loss">просрочено: {item.overdue}</small>
                           : item.nextDue && <small className="sub">ближайший срок {item.nextDue}</small>}

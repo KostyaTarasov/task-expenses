@@ -7,7 +7,7 @@ import { YearSummary } from './YearSummary'
 import { categoryColor, categoryShade, otherColor } from './categoryColors'
 import { capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
-import { originalOperationMoney, validDisplayCurrency } from './operationDisplay'
+import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
 
 const perPage = 30
@@ -68,7 +68,6 @@ type Chart = 'ring' | 'bars'
 
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
 const formatRubles = (value: number) => rubles.format(value)
-const currencyTitle = (currency: string) => ({ RUB: '₽ Рубли', GEL: '₾ Лари', USD: '$ Доллары', EUR: '€ Евро' }[currency] ?? currency)
 
 function topSlices(items: { key: string; label: string; amount: number }[], color: (key: string, index: number) => string) {
   const top = items.length > maxSlices ? items.slice(0, maxSlices - 1) : items
@@ -96,6 +95,7 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
   const [version, setVersion] = useState(0)
   const [currency, setCurrency] = useState('RUB')
   const currencyEdited = useRef(false)
+  const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
   const [listState, setData] = useState<EntryList & { key: string }>()
   const [reportState, setReport] = useState<{ current: OperationsReport; previous: OperationsReport; compared: Period; key: string }>()
   const [listError, setListError] = useState<{ key: string; message: string }>()
@@ -116,11 +116,15 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
 
   useEffect(() => {
     let active = true
-    loadSetting('operations_currency', value => {
-      if (active && !currencyEdited.current && validDisplayCurrency(value)) setCurrency(value)
-    })
+    currencyEdited.current = false
+    setCurrency('RUB')
+    if (currencySetting) {
+      loadSetting(currencySetting, value => {
+        if (active && !currencyEdited.current && validDisplayCurrency(value)) setCurrency(value)
+      })
+    }
     return () => { active = false }
-  }, [])
+  }, [currencySetting])
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 300)
@@ -197,7 +201,7 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
     if (!validDisplayCurrency(value)) return
     currencyEdited.current = true
     setCurrency(value)
-    saveSetting('operations_currency', value)
+    if (currencySetting) saveSetting(currencySetting, value)
   }
   const money = (value: number) => formatMoney(value, currency)
 
@@ -339,20 +343,18 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
 
       {period.unit === 'year' && !category && <YearSummary key={`${userID}:${period.from}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} onMonth={openMonth} />}
 
-      <div className="segmented ops-kind" role="group" aria-label="Траты или доходы">
-        {(['expenses', 'incomes'] as const).map(item => (
-          <button key={item} className={kind === item ? 'active' : ''} aria-pressed={kind === item} onClick={() => switchKind(item)}>{kinds[item].title}</button>
-        ))}
+      <div className="ops-kind-row">
+        <div className="segmented ops-kind" role="group" aria-label="Траты или доходы">
+          {(['expenses', 'incomes'] as const).map(item => (
+            <button key={item} className={kind === item ? 'active' : ''} aria-pressed={kind === item} onClick={() => switchKind(item)}>{kinds[item].title}</button>
+          ))}
+        </div>
+        <select className="ops-currency" aria-label="Валюта отображения" title="Валюта отображения" value={currency} onChange={event => selectCurrency(event.target.value)}>
+          {currencies.map(code => <option key={code} value={code}>{code}</option>)}
+        </select>
       </div>
 
       <section className="ops-head">
-        <label className="ops-currency">
-          <span>Валюта итогов</span>
-          <select value={currency} onChange={event => selectCurrency(event.target.value)}>
-            {currencies.map(code => <option key={code} value={code}>{currencyTitle(code)}</option>)}
-          </select>
-        </label>
-        <span className="hint">Все {config.title.toLowerCase()} в {currency}{currency !== 'RUB' ? ' · пересчёт на дату каждой операции' : ''}</span>
         <div className="ops-total">
           <strong>{report ? money(shownTotal) : '…'}</strong>
           {report && Math.abs(change) >= 0.01 && (
@@ -609,7 +611,7 @@ function Donut({ slices, total, active, onSelect, currency }: { slices: Slice[];
 type OperationProps = { entry: Entry; sign: string; income: boolean; owner: string; account?: AccountBalance; currency: string; onClick: () => void }
 
 function Operation({ entry, sign, income, owner, account, currency, onClick }: OperationProps) {
-  const original = originalOperationMoney(entry)
+  const { primary, secondary } = displayedOperationMoney(entry, currency)
   const content = (
     <>
       <span className="op-icon" style={{ background: categoryColor(entry.category) }} aria-hidden="true">{entry.category.charAt(0).toUpperCase()}</span>
@@ -618,9 +620,9 @@ function Operation({ entry, sign, income, owner, account, currency, onClick }: O
         <small>{[entry.comment && capitalize(entry.category), owner].filter(Boolean).join(' · ')}</small>
       </span>
       <span className="op-sum">
-        <strong className={income ? 'profit' : ''}>{sign}{formatMoney(original.amount, original.currency)}</strong>
-        {original.currency !== currency && entry.display && <small>≈ {formatMoney(entry.display.amount, currency)}</small>}
-        {entry.transfer_id ? <small>из перевода</small> : <EntryAccount entry={entry} account={account} displayCurrency={currency} />}
+        <strong className={income ? 'profit' : ''}>{sign}{formatMoney(primary.amount, primary.currency)}</strong>
+        {secondary && <small>{secondary.approximate ? '≈ ' : ''}{formatMoney(secondary.amount, secondary.currency)}</small>}
+        {entry.transfer_id ? <small>из перевода</small> : <EntryAccount entry={entry} account={account} shownMoney={secondary ? [primary, secondary] : [primary]} />}
       </span>
     </>
   )
@@ -640,12 +642,12 @@ type ModalProps = {
   onRemove: (entry: Entry) => void
 }
 
-function EntryAccount({ entry, account, displayCurrency }: { entry: Entry; account?: AccountBalance; displayCurrency: string }) {
-  if (!entry.account_id || entry.account_amount === null) return null
+function EntryAccount({ entry, account, shownMoney }: { entry: Entry; account?: AccountBalance; shownMoney: { amount: number; currency: string }[] }) {
+  if (!entry.account_id || entry.account_amount == null) return null
   const currency = account?.currency
   return (
     <small className="entry-account">
-      {currency && currency !== originalOperationMoney(entry).currency && currency !== displayCurrency && `${formatMoney(entry.account_amount, currency)} · `}
+      {currency && !shownMoney.some(money => money.currency === currency && money.amount === entry.account_amount) && `${formatMoney(entry.account_amount, currency)} · `}
       {account?.name ?? 'другой счёт'}
     </small>
   )

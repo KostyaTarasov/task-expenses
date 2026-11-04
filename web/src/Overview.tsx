@@ -152,17 +152,17 @@ export function Overview({ users, today, onYear }: Props) {
       {loading && budget && !worth && <p>Считаю «Всего денег»…</p>}
       {worth && (
         <>
-          <h2 className="section-title">Всего денег</h2>
-          <section className="total-card">
-            <span>Всего денег</span>
+          <section className="total-card section-title">
+            <h2>Всего денег</h2>
             <strong>{formatMoney(worth.total)}</strong>
+            <small>Счета, инвестиции, вклады и долги</small>
           </section>
 
           <section className="cards">
             <div className="card">
               <span>Свободные деньги</span>
               <strong className={worth.free_cash < 0 ? 'loss' : ''}>{formatMoney(worth.free_cash)}</strong>
-              <small>на всех счетах, по счетам — во вкладке «Счета»</small>
+              <small>На картах и наличными</small>
             </div>
             <div className="card">
               <span>Крипта и акции сейчас</span>
@@ -172,41 +172,45 @@ export function Overview({ users, today, onYear }: Props) {
             <div className="card">
               <span>Вклады</span>
               <strong>{formatMoney(worth.deposits_value)}</strong>
+              <small>С начисленными процентами</small>
             </div>
           </section>
 
-          <div className="table-wrap breakdown">
-            <table>
-              <tbody>
-                <tr><td>Стартовые деньги на руках (с новыми деньгами на других счетах)</td><td>{formatMoney(worth.opening_cash)}</td></tr>
-                <tr><td>Доходы за всё время</td><td>{formatMoney(worth.income_amount)}</td></tr>
-                <tr><td>Расходы за всё время</td><td>− {formatMoney(worth.expense_amount)}</td></tr>
-                <tr><td>Вложено в крипту и акции (в рублях на день покупки)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
-                {worth.assets_sold > 0 && <tr><td>Получено от продажи крипты и акций</td><td>+ {formatMoney(worth.assets_sold)}</td></tr>}
-                <tr><td>Вложено во вклады</td><td>− {formatMoney(worth.invested_in_deposits)}</td></tr>
-                {worth.deposit_returned > 0 && <tr><td>Возвращено со вкладов: снятия и тело при закрытии</td><td>+ {formatMoney(worth.deposit_returned)}</td></tr>}
-                <tr><td>Выплачено процентов и получено при закрытии вкладов</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>
-                {worth.debts_cash_shift !== 0 && (
-                  <tr>
-                    <td>Отдано и получено в долг с начала учёта</td>
-                    <td>{worth.debts_cash_shift > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.debts_cash_shift))}</td>
-                  </tr>
-                )}
-                {Math.abs(worth.revaluation) >= 1 && (
-                  <tr>
-                    <td>Переоценка валютных счетов к курсу ЦБ на сегодня</td>
-                    <td>{worth.revaluation > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.revaluation))}</td>
-                  </tr>
-                )}
-                <tr className="sum"><td>Свободные деньги</td><td>{formatMoney(worth.free_cash)}</td></tr>
-                <tr><td>Вклады вместе с начисленными процентами</td><td>+ {formatMoney(worth.deposits_value)}</td></tr>
-                {worth.debts_owed_to_me !== 0 && <tr><td>Мне должны</td><td>+ {formatMoney(worth.debts_owed_to_me)}</td></tr>}
-                {worth.debts_i_owe !== 0 && <tr><td>Мои долги</td><td>− {formatMoney(worth.debts_i_owe)}</td></tr>}
-                <tr className="sum"><td>Всего денег</td><td>{formatMoney(worth.total)}</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <OpeningEditor userID={userID} users={users} today={today} onSaved={load} onError={setError} />
+          <details className="overview-details">
+            <summary>Подробности учёта</summary>
+            <div className="table-wrap breakdown">
+              <table>
+                <tbody>
+                  <tr><td>Стартовые деньги на руках (с новыми деньгами на других счетах)</td><td>{formatMoney(worth.opening_cash)}</td></tr>
+                  <tr><td>Доходы за всё время</td><td>{formatMoney(worth.income_amount)}</td></tr>
+                  <tr><td>Расходы за всё время</td><td>− {formatMoney(worth.expense_amount)}</td></tr>
+                  <tr><td>Вложено в крипту и акции (в рублях на день покупки)</td><td>− {formatMoney(worth.invested_in_assets)}</td></tr>
+                  {worth.assets_sold > 0 && <tr><td>Получено от продажи крипты и акций</td><td>+ {formatMoney(worth.assets_sold)}</td></tr>}
+                  <tr><td>Вложено во вклады</td><td>− {formatMoney(worth.invested_in_deposits)}</td></tr>
+                  {worth.deposit_returned > 0 && <tr><td>Возвращено со вкладов: снятия и тело при закрытии</td><td>+ {formatMoney(worth.deposit_returned)}</td></tr>}
+                  <tr><td>Выплачено процентов и получено при закрытии вкладов</td><td>+ {formatMoney(worth.deposit_paid_out)}</td></tr>
+                  {worth.debts_cash_shift !== 0 && (
+                    <tr>
+                      <td>Отдано и получено в долг с начала учёта</td>
+                      <td>{worth.debts_cash_shift > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.debts_cash_shift))}</td>
+                    </tr>
+                  )}
+                  {Math.abs(worth.revaluation) >= 1 && (
+                    <tr>
+                      <td>Переоценка валютных счетов к курсу ЦБ на сегодня</td>
+                      <td>{worth.revaluation > 0 ? '+' : '−'} {formatMoney(Math.abs(worth.revaluation))}</td>
+                    </tr>
+                  )}
+                  {worth.debts_owed_to_me !== 0 && <tr><td>Мне должны</td><td>+ {formatMoney(worth.debts_owed_to_me)}</td></tr>}
+                  {worth.debts_i_owe !== 0 && <tr><td>Мои долги</td><td>− {formatMoney(worth.debts_i_owe)}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <details className="overview-details">
+            <summary>Стартовые накопления</summary>
+            <OpeningEditor userID={userID} users={users} today={today} onSaved={load} onError={setError} />
+          </details>
         </>
       )}
     </>
@@ -251,7 +255,6 @@ function OpeningEditor({ userID, users, today, onSaved, onError }: EditorProps) 
 
   return (
     <section className="opening">
-      <h2>Стартовые накопления</h2>
       <p className="hint">
         Деньги на картах и наличные, которые были к началу учёта, — они не считаются доходом месяца. Если часть из них
         лежит на отдельном счёте (например, в лари), заведите его во вкладке «Счета»: остаток перенесётся с основного

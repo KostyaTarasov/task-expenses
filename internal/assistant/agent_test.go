@@ -314,10 +314,14 @@ func TestOtherUsersExpenseCannotBeUpdated(t *testing.T) {
 	}
 }
 
-type toolRecordingLLM struct{ tools [][]llm.Tool }
+type toolRecordingLLM struct {
+	tools    [][]llm.Tool
+	messages [][]llm.Message
+}
 
-func (f *toolRecordingLLM) Chat(_ context.Context, _ []llm.Message, tools []llm.Tool) (llm.Message, error) {
+func (f *toolRecordingLLM) Chat(_ context.Context, messages []llm.Message, tools []llm.Tool) (llm.Message, error) {
 	f.tools = append(f.tools, tools)
+	f.messages = append(f.messages, messages)
 	return llm.Message{Role: "assistant", Content: "ok"}, nil
 }
 
@@ -815,7 +819,7 @@ func TestAccountToolsOnlyForTransfersAndAccounts(t *testing.T) {
 			t.Fatalf("aboutAccounts(%q) = false", text)
 		}
 	}
-	for _, text := range []string{"кофе 350", "картошка 200", "потратил 20 лари", "зарплата 150к"} {
+	for _, text := range []string{"кофе 350", "картошка 200", "потратил 20 лари", "зарплата 150к", "на продукты 500", "получил 87 лари на BOG", "кофе 5 с BOG"} {
 		if aboutAccounts(text, nil) {
 			t.Fatalf("aboutAccounts(%q) = true", text)
 		}
@@ -827,10 +831,37 @@ func TestAccountToolsOnlyForTransfersAndAccounts(t *testing.T) {
 }
 
 func TestBalanceMessagesGetAccountTools(t *testing.T) {
-	for _, text := range []string{"На bog 648.05 баланс у меня", "я хочу изменить просто баланс", "на карте осталось 12000", "На основном у меня 220.49 рублей"} {
-		if !aboutAccounts(text, nil) {
-			t.Fatalf("aboutAccounts(%q) = false", text)
-		}
+	for _, text := range []string{
+		"На bog 648.05 баланс у меня",
+		"я хочу изменить просто баланс",
+		"на карте осталось 12000",
+		"На основном у меня 220.49 рублей",
+		"У меня на bog 87.80 лари",
+		"У меня сейчас на TBC 87,80 лари",
+		"у меня на Мой кошелёк 500 рублей",
+		"У меня\nна BOG\t87.80 лари",
+		"На BOG у меня 87.80 лари",
+		"На BOG сейчас 87.80 лари",
+		"На Мой кошелёк теперь 500 рублей",
+		"У меня сейчас 250к",
+		"У меня наличными 500 рублей",
+	} {
+		t.Run(text, func(t *testing.T) {
+			fake := &toolRecordingLLM{}
+			a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(&invest.Service{})
+			if _, err := a.Handle(context.Background(), 1, text); err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, tool := range fake.tools[0] {
+				if tool.Function.Name == "set_account_balance" {
+					found = true
+				}
+			}
+			if !found || !strings.Contains(fake.messages[0][0].Content, accountsPrompt) {
+				t.Fatal("balance statement lost account tools or instructions")
+			}
+		})
 	}
 }
 

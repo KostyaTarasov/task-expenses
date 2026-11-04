@@ -98,11 +98,6 @@ export function Accounts({ users, today }: Props) {
       {notice && <p className="notice-ok">{notice}</p>}
       {loading && !accounts ? <p>Загрузка…</p> : (
         <>
-          <section className="total-card">
-            <span>На всех счетах по курсу ЦБ на сегодня</span>
-            <strong>{formatMoney(accounts?.total_rub ?? 0)}</strong>
-          </section>
-
           <section className="cards">
             {active.map(account => (
               <div className="card account" key={`${account.user_id}-${account.id}`}>

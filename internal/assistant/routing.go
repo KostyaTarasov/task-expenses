@@ -152,9 +152,9 @@ func containsStem(text string, stems []string) bool {
 	return false
 }
 
-// Инструменты счетов нужны для переводов, обмена валют и вопросов об остатках. Траты и доходы в валюте
-// счёта сюда не относятся: их счёт выбирается сам или по параметру account у add_expense и add_income.
 var accountStems = []string{"счёт", "счет", "основн", "перев", "обмен", "поменял", "конверт", "комисси", "остат", "остал", "баланс", "карта", "карты", "карту", "картой", "карте", "картах", "карточк"}
+
+var accountBalanceStatement = regexp.MustCompile(`(?:^|[^\p{L}])(?:у\s+меня\s+(?:(?:сейчас|теперь)\s+)?на\s+|у\s+меня\s+(?:сейчас|теперь|наличными)\s+[-−]?\d|на\s+[\p{L}\p{N} "'«»._-]+\s+(?:у\s+меня|сейчас|теперь)\s+[-−]?\d)`)
 
 func aboutAccounts(text string, history []llm.Message) bool {
 	if mentionsAccounts(text) {
@@ -178,7 +178,11 @@ func aboutAccounts(text string, history []llm.Message) bool {
 }
 
 func mentionsAccounts(text string) bool {
-	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) }) {
+	lower := strings.ToLower(text)
+	if accountBalanceStatement.MatchString(lower) {
+		return true
+	}
+	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) }) {
 		for _, stem := range accountStems {
 			if strings.HasPrefix(word, stem) {
 				return true
