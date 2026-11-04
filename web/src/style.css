@@ -102,6 +102,23 @@ main { padding-top: calc(44px + var(--tg-safe-area-inset-top, 0px) + var(--tg-co
 .subgroup { display: flex; align-items: center; gap: 8px; margin: 22px 0 8px; } .subgroup::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--dot); } .subgroup span:last-child { margin-left: auto; font-size: 15px; } .subgroup.crypto { --dot: #e8890c; } .subgroup.stock { --dot: #6e56cf; } .subgroup.deposits { --dot: #1d5fc4; } .subgroup.sold { --dot: #8a958f; } .group-title { display: flex; justify-content: space-between; gap: 8px; margin: 12px 0 4px; } table.compact small.sub.due { color: #c2410c; font-weight: 600; }
 table.compact td { vertical-align: top; } table.compact td.num { text-align: right; } table.compact td.chevron { width: 1%; padding-left: 0; color: var(--tg-theme-subtitle-text-color, #8a958f); font-size: 26px; line-height: 1; vertical-align: middle; } table.compact tr.clickable { -webkit-tap-highlight-color: transparent; } table.compact tr.clickable:hover td, table.compact tr.clickable:active td { background: var(--tg-theme-secondary-bg-color, #eef2ef); } table.compact tr.clickable { cursor: pointer; } table.compact small.sub { font-size: 13px; margin-top: 3px; } table.compact small.sub.profit { color: #157347; } table.compact small.sub.loss { color: #b42318; } table.compact tr:last-child td { border-bottom: 0; }
 @media (max-width: 640px) { table.compact td { padding: 12px; } }
+.subgroup.deposits { flex-wrap: wrap; }
+.subgroup.deposits::before { flex: none; }
+.deposit-group-title { flex-wrap: wrap; gap: 4px 12px; }
+.deposit-group-title span:last-child { white-space: nowrap; }
+.deposit-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--tg-theme-section-separator-color, #e2e8e3); border-radius: 10px; overflow: hidden; background: var(--tg-theme-section-bg-color, white); }
+.deposit-list li + li { border-top: 1px solid var(--tg-theme-section-separator-color, #edf0ee); }
+.deposit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 12px; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 13px 14px; border-radius: 0; background: transparent; color: var(--tg-theme-text-color, #15251f); font: inherit; text-align: left; -webkit-tap-highlight-color: transparent; }
+.deposit-row:hover, .deposit-row:active { background: var(--tg-theme-secondary-bg-color, #eef2ef); }
+.deposit-info, .deposit-amount { display: grid; gap: 3px; min-width: 0; }
+.deposit-info { overflow-wrap: anywhere; }
+.deposit-info small, .deposit-amount small { font-size: 13px; line-height: 1.4; color: var(--tg-theme-hint-color, #69766f); white-space: normal; overflow-wrap: anywhere; }
+.deposit-info .due { color: #c2410c; font-weight: 600; }
+.deposit-amount { text-align: right; font-variant-numeric: tabular-nums; }
+.deposit-amount strong { white-space: nowrap; }
+.deposit-amount small.profit { color: #157347; }
+.deposit-chevron { color: var(--tg-theme-subtitle-text-color, #8a958f); font-size: 26px; line-height: 1; }
+@media (max-width: 360px) { .deposit-row { grid-template-columns: minmax(0, 1fr) 12px; gap: 6px 12px; } .deposit-amount { grid-column: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; text-align: left; } .deposit-amount strong { white-space: normal; overflow-wrap: anywhere; } .deposit-chevron { grid-column: 2; grid-row: 1 / span 2; } }
 .details { display: grid; gap: 8px; margin: 0; } .details div { display: flex; justify-content: space-between; gap: 12px; } .details dt { color: var(--tg-theme-hint-color, #69766f); } .details dd { margin: 0; text-align: right; }
 .ops-year-summary { margin: 16px 0; padding: 16px; border: 1px solid var(--tg-theme-section-separator-color, #e2e8e3); border-radius: 12px; background: var(--tg-theme-section-bg-color, white); }
 .ops-year-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; font-variant-numeric: tabular-nums; } .ops-year-figures div { display: grid; gap: 3px; min-width: 0; } .ops-year-figures span { color: var(--tg-theme-hint-color, #69766f); font-size: 13px; } .ops-year-figures strong { font-size: 21px; overflow-wrap: anywhere; }

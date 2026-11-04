@@ -194,31 +194,29 @@ export function Investments({ users, today }: Props) {
             ) : (
               ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => !!list.length && (
                 <div key={title}>
-                  <p className="hint group-title">
+                  <p className="hint group-title deposit-group-title">
                     <span>{title}</span>
                     <span>{formatMoney(list.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0), 'RUB')}</span>
                   </p>
-                  <div className="table-wrap">
-                    <table className="compact">
-                      <tbody>
-                        {list.map(deposit => (
-                          <tr className="clickable" key={deposit.id} onClick={() => { setNotice(''); setEditing(deposit) }}>
-                            <td>
-                              <strong>{deposit.bank || 'Вклад'}</strong>
-                              <small className="sub">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {term(deposit, today)}</small>
-                              {deposit.matured && <small className="sub due">срок истёк — можно забрать</small>}
-                              {family && <small className="sub">{names.get(deposit.user_id) ?? deposit.user_id}</small>}
-                            </td>
-                            <td className="num">
-                              <strong>{formatMoney(deposit.balance, deposit.currency)}</strong>
-                              {deposit.expected_interest !== null && <small className="sub profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}
-                            </td>
-                            <td className="chevron">›</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ul className="deposit-list">
+                    {list.map(deposit => (
+                      <li key={deposit.id}>
+                        <button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
+                          <span className="deposit-info">
+                            <strong>{deposit.bank || 'Вклад'}</strong>
+                            <small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}% · {term(deposit, today)}</small>
+                            {deposit.matured && <small className="due">срок истёк — можно забрать</small>}
+                            {family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}
+                          </span>
+                          <span className="deposit-amount">
+                            <strong>{formatMoney(deposit.balance, deposit.currency)}</strong>
+                            {deposit.expected_interest !== null && <small className="profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}
+                          </span>
+                          <span className="deposit-chevron" aria-hidden="true">›</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ))
             )}

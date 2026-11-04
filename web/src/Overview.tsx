@@ -199,7 +199,6 @@ export function Overview({ users, today, onYear }: Props) {
                   </tr>
                 )}
                 <tr className="sum"><td>Свободные деньги</td><td>{formatMoney(worth.free_cash)}</td></tr>
-                <tr><td>Крипта и акции по текущим ценам</td><td>+ {formatMoney(worth.assets_value)}</td></tr>
                 <tr><td>Вклады вместе с начисленными процентами</td><td>+ {formatMoney(worth.deposits_value)}</td></tr>
                 {worth.debts_owed_to_me !== 0 && <tr><td>Мне должны</td><td>+ {formatMoney(worth.debts_owed_to_me)}</td></tr>}
                 {worth.debts_i_owe !== 0 && <tr><td>Мои долги</td><td>− {formatMoney(worth.debts_i_owe)}</td></tr>}
