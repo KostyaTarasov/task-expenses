@@ -74,6 +74,10 @@ func sumAmounts(list []domain.CategoryAmount) domain.Money {
 }
 
 func (s *Service) OperationsReport(ctx context.Context, f domain.SummaryFilter, income bool, category string) (domain.OperationsReport, error) {
+	return s.OperationsReportInCurrency(ctx, f, income, category, "RUB")
+}
+
+func (s *Service) OperationsReportInCurrency(ctx context.Context, f domain.SummaryFilter, income bool, category, currency string) (domain.OperationsReport, error) {
 	if err := validateSummaryFilter(f); err != nil {
 		return domain.OperationsReport{}, err
 	}
@@ -83,7 +87,15 @@ func (s *Service) OperationsReport(ctx context.Context, f domain.SummaryFilter, 
 	if category != "" && (income && !domain.IncomeCategory(category).Valid() || !income && !domain.Category(category).Valid()) {
 		return domain.OperationsReport{}, fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)
 	}
-	rows, err := s.repo.OperationTotals(ctx, f, income)
+	currency, err := displayCurrency(currency)
+	if err != nil {
+		return domain.OperationsReport{}, err
+	}
+	rows, err := s.repo.OperationDetails(ctx, domain.OperationFilter{SummaryFilter: f}, income)
+	if err != nil {
+		return domain.OperationsReport{}, err
+	}
+	values, err := s.convertOperations(ctx, rows, currency)
 	if err != nil {
 		return domain.OperationsReport{}, err
 	}
@@ -93,7 +105,8 @@ func (s *Service) OperationsReport(ctx context.Context, f domain.SummaryFilter, 
 			return domain.OperationsReport{}, err
 		}
 	}
-	report := domain.OperationsReport{Step: "day", Series: []domain.DateAmount{}}
+	report := domain.OperationsReport{Currency: currency, Currencies: []string{"RUB"}, Step: "day", Series: []domain.DateAmount{}}
+	currencies := map[string]bool{"RUB": true}
 	bucket := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, s.location) }
 	step := func(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
 	if f.To.Sub(*f.From) > 62*24*time.Hour {
@@ -107,27 +120,44 @@ func (s *Service) OperationsReport(ctx context.Context, f domain.SummaryFilter, 
 		report.Series = append(report.Series, domain.DateAmount{Date: domain.Date{Time: day}})
 	}
 	categories, places, names := map[string]domain.Money{}, map[string]domain.Money{}, map[string]string{}
-	for _, row := range rows {
-		report.Total += row.Amount
-		categories[row.Category] += row.Amount
+	for i, row := range rows {
+		value := values[i]
+		for _, code := range []string{value.OriginalCurrency, row.AccountCurrency} {
+			if ValidCurrency(code) && !currencies[code] {
+				currencies[code] = true
+				report.Currencies = append(report.Currencies, code)
+			}
+		}
+		if err := addDisplayMoney(&report.Total, value.Amount); err != nil {
+			return domain.OperationsReport{}, err
+		}
+		if value.Amount > 0 {
+			categories[row.Category] += value.Amount
+		}
 		if category != "" && row.Category != category {
 			continue
 		}
-		report.Amount += row.Amount
+		report.Amount += value.Amount
+		if err := addDisplayMoney(&report.RubAmount, row.Amount); err != nil {
+			return domain.OperationsReport{}, err
+		}
 		if i, ok := index[bucket(row.Date).Format(time.DateOnly)]; ok {
-			report.Series[i].Amount += row.Amount
+			report.Series[i].Amount += value.Amount
 		}
 		if category == "" {
 			continue
 		}
 		place, _, _ := SplitRateNote(strings.TrimSpace(row.Comment))
 		key := strings.ToLower(place)
-		places[key] += row.Amount
+		if value.Amount > 0 {
+			places[key] += value.Amount
+		}
 		if name, ok := names[key]; !ok || place < name {
 			names[key] = place
 		}
 	}
 	report.Categories = categoryTotals(categories)
+	slices.Sort(report.Currencies[1:])
 	report.Places = make([]domain.PlaceAmount, 0, len(places))
 	for key, amount := range places {
 		report.Places = append(report.Places, domain.PlaceAmount{Place: names[key], Amount: amount})

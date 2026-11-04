@@ -85,6 +85,10 @@ func (r *scopedRepo) OperationTotals(_ context.Context, f domain.SummaryFilter, 
 	r.lastSummary = f
 	return nil, nil
 }
+func (r *scopedRepo) OperationDetails(_ context.Context, f domain.OperationFilter, _ bool) ([]domain.OperationDetail, error) {
+	r.lastSummary = f.SummaryFilter
+	return nil, nil
+}
 
 func (r *scopedRepo) SetCategoryLimit(_ context.Context, limit domain.CategoryLimit) error {
 	r.lastLimit = limit

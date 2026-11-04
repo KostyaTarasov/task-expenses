@@ -130,6 +130,9 @@ select.chip-select, input.ops-search { min-width: 0; border-radius: 99px; paddin
 .op { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 0; background: transparent; color: var(--tg-theme-text-color, #15251f); font: inherit; text-align: left; } button.op:hover { background: var(--tg-theme-secondary-bg-color, #f5f7f5); }
 .op-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: white; font-weight: 700; } .op-text, .op-sum { display: grid; gap: 3px; min-width: 0; } .op-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .op small { color: var(--tg-theme-hint-color, #69766f); font-size: 13px; } .op-sum { text-align: right; font-variant-numeric: tabular-nums; }
 .ops-more { display: block; margin: 16px auto 0; }
+.ops-currency { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: fit-content; font-size: 14px; }
+.ops-currency select { width: auto; min-width: 150px; font-weight: 600; border-color: var(--tg-theme-button-color, #157347); }
+.op-sum strong, .op-sum small { white-space: nowrap; }
 @media (max-width: 640px) { .ops-filters { margin-left: -14px; margin-right: -14px; padding: 2px 14px; } input.ops-search { width: 120px; } .ops-total strong { font-size: 30px; } .ops-arrow { padding: 6px 4px; } }
 .breakdown td:last-child { white-space: nowrap; }
 .ops-bars .chart-bar:not(.negative) { fill: var(--bar, var(--tg-theme-button-color, #157347)); }

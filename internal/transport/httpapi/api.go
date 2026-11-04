@@ -335,19 +335,20 @@ func (a *API) delete(w http.ResponseWriter, r *http.Request) {
 }
 
 type listParameters struct {
-	UserID   *int64
-	Category string
-	From     *time.Time
-	To       *time.Time
-	Query    string
-	Order    string
-	Limit    int
-	Offset   int
+	DisplayCurrency string
+	UserID          *int64
+	Category        string
+	From            *time.Time
+	To              *time.Time
+	Query           string
+	Order           string
+	Limit           int
+	Offset          int
 }
 
 func (a *API) parseListParameters(r *http.Request) (listParameters, error) {
 	q := r.URL.Query()
-	input := listParameters{Category: q.Get("category"), Query: q.Get("query"), Order: q.Get("order")}
+	input := listParameters{Category: q.Get("category"), Query: q.Get("query"), Order: q.Get("order"), DisplayCurrency: q.Get("display_currency")}
 	if raw := q.Get("user_id"); raw != "" {
 		v, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || v <= 0 {
@@ -395,7 +396,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	f := domain.ExpenseFilter{UserID: input.UserID, From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset}
+	f := domain.ExpenseFilter{UserID: input.UserID, From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset, DisplayCurrency: input.DisplayCurrency}
 	if input.Category != "" {
 		category := domain.Category(input.Category)
 		f.Category = &category
@@ -519,7 +520,7 @@ func (a *API) listIncomes(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	f := domain.IncomeFilter{UserID: input.UserID, From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset}
+	f := domain.IncomeFilter{UserID: input.UserID, From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset, DisplayCurrency: input.DisplayCurrency}
 	if input.Category != "" {
 		category := domain.IncomeCategory(input.Category)
 		f.Category = &category
@@ -557,7 +558,7 @@ func (a *API) operationsReport(w http.ResponseWriter, r *http.Request) {
 		a.error(w, fmt.Errorf("%w: kind должен быть expenses или incomes", domain.ErrValidation))
 		return
 	}
-	result, err := a.service.OperationsReport(r.Context(), domain.SummaryFilter{UserID: input.UserID, From: input.From, To: input.To}, kind == "incomes", input.Category)
+	result, err := a.service.OperationsReportInCurrency(r.Context(), domain.SummaryFilter{UserID: input.UserID, From: input.From, To: input.To}, kind == "incomes", input.Category, input.DisplayCurrency)
 	if err != nil {
 		a.error(w, err)
 		return

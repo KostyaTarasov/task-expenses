@@ -24,6 +24,7 @@ type Repository interface {
 	DeleteIncome(context.Context, int64, *int64) (domain.Income, error)
 	Summary(context.Context, domain.SummaryFilter) (domain.Summary, error)
 	OperationTotals(context.Context, domain.SummaryFilter, bool) ([]domain.OperationTotal, error)
+	OperationDetails(context.Context, domain.OperationFilter, bool) ([]domain.OperationDetail, error)
 	CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, error)
 	SetCategoryLimit(context.Context, domain.CategoryLimit) error
 	ListUsers(context.Context) ([]domain.User, error)
@@ -240,7 +241,31 @@ func (s *Service) List(ctx context.Context, f domain.ExpenseFilter) (domain.Expe
 	if f.Limit < 0 || f.Offset < 0 {
 		return domain.ExpenseList{}, fmt.Errorf("%w: limit и offset не могут быть отрицательными", domain.ErrValidation)
 	}
-	return s.repo.ListExpenses(ctx, f)
+	currency, err := displayCurrency(f.DisplayCurrency)
+	if err != nil {
+		return domain.ExpenseList{}, err
+	}
+	list, err := s.repo.ListExpenses(ctx, f)
+	if err != nil || f.DisplayCurrency == "" {
+		return list, err
+	}
+	filter := domain.OperationFilter{SummaryFilter: domain.SummaryFilter{UserID: f.UserID, From: f.From, To: f.To}, Query: f.Query}
+	if f.Category != nil {
+		filter.Category = string(*f.Category)
+	}
+	display, values, err := s.listDisplay(ctx, filter, false, currency)
+	if err != nil {
+		return domain.ExpenseList{}, err
+	}
+	for i := range list.Items {
+		value, ok := values[list.Items[i].ID]
+		if !ok {
+			return domain.ExpenseList{}, fmt.Errorf("%w: операции изменились, обновите список", domain.ErrValidation)
+		}
+		list.Items[i].Display = &value
+	}
+	list.Display = display
+	return list, nil
 }
 
 func (s *Service) Update(ctx context.Context, id int64, userID *int64, in domain.UpdateExpense) (domain.Expense, error) {
@@ -394,7 +419,31 @@ func (s *Service) ListIncomes(ctx context.Context, f domain.IncomeFilter) (domai
 	if f.Limit < 0 || f.Offset < 0 {
 		return domain.IncomeList{}, fmt.Errorf("%w: limit и offset не могут быть отрицательными", domain.ErrValidation)
 	}
-	return s.repo.ListIncomes(ctx, f)
+	currency, err := displayCurrency(f.DisplayCurrency)
+	if err != nil {
+		return domain.IncomeList{}, err
+	}
+	list, err := s.repo.ListIncomes(ctx, f)
+	if err != nil || f.DisplayCurrency == "" {
+		return list, err
+	}
+	filter := domain.OperationFilter{SummaryFilter: domain.SummaryFilter{UserID: f.UserID, From: f.From, To: f.To}, Query: f.Query}
+	if f.Category != nil {
+		filter.Category = string(*f.Category)
+	}
+	display, values, err := s.listDisplay(ctx, filter, true, currency)
+	if err != nil {
+		return domain.IncomeList{}, err
+	}
+	for i := range list.Items {
+		value, ok := values[list.Items[i].ID]
+		if !ok {
+			return domain.IncomeList{}, fmt.Errorf("%w: операции изменились, обновите список", domain.ErrValidation)
+		}
+		list.Items[i].Display = &value
+	}
+	list.Display = display
+	return list, nil
 }
 
 func (s *Service) UpdateIncome(ctx context.Context, id int64, userID *int64, in domain.UpdateIncome) (domain.Income, error) {

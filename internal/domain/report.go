@@ -34,6 +34,32 @@ type OperationTotal struct {
 	Amount   Money
 }
 
+type OperationFilter struct {
+	SummaryFilter
+	Category string
+	Query    string
+}
+
+type OperationDetail struct {
+	OperationTotal
+	ID              int64
+	Source          *OperationSource
+	AccountAmount   *Money
+	AccountCurrency string
+}
+
+type OperationDisplay struct {
+	Amount           Money  `json:"amount"`
+	OriginalAmount   Money  `json:"original_amount"`
+	OriginalCurrency string `json:"original_currency"`
+}
+
+type OperationListDisplay struct {
+	Currency string       `json:"currency"`
+	Total    Money        `json:"total"`
+	Days     []DateAmount `json:"days"`
+}
+
 type CategoryLimit struct {
 	UserID   int64
 	Category Category
@@ -51,6 +77,9 @@ type DateAmount struct {
 }
 
 type OperationsReport struct {
+	Currency   string           `json:"currency"`
+	Currencies []string         `json:"currencies"`
+	RubAmount  Money            `json:"rub_amount"`
 	Total      Money            `json:"total"`
 	Amount     Money            `json:"amount"`
 	Categories []CategoryAmount `json:"categories"`

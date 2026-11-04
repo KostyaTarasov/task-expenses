@@ -153,11 +153,11 @@ export const api = {
     )
     return request<Summary>(`/summary?${params.toString()}`)
   },
-  expenses: (filters: Filters) => {
+  expenses: (filters: Filters, signal?: AbortSignal) => {
     const params = new URLSearchParams(
       Object.entries(filters).filter(([, value]) => value !== undefined && value !== '') as [string, string][],
     )
-    return request<ExpenseList>(`/expenses?${params.toString()}`)
+    return request<ExpenseList>(`/expenses?${params.toString()}`, { signal })
   },
   createExpense: (data: ExpensePayload) => request<Expense>('/expenses', {
     method: 'POST',
@@ -168,11 +168,11 @@ export const api = {
     body: JSON.stringify(data),
   }),
   removeExpense: (id: number) => request<void>(`/expenses/${id}`, { method: 'DELETE' }),
-  incomes: (filters: Filters) => {
+  incomes: (filters: Filters, signal?: AbortSignal) => {
     const params = new URLSearchParams(
       Object.entries(filters).filter(([, value]) => value !== undefined && value !== '') as [string, string][],
     )
-    return request<IncomeList>(`/incomes?${params.toString()}`)
+    return request<IncomeList>(`/incomes?${params.toString()}`, { signal })
   },
   createIncome: (data: IncomePayload) => request<Income>('/incomes', {
     method: 'POST',
@@ -195,11 +195,11 @@ export const api = {
   }),
   netWorth: (userID: string) => request<NetWorth>(`/net-worth${userID ? `?user_id=${userID}` : ''}`),
   budgetHistory: (userID: string) => request<BudgetHistory>(`/budget/history${userID ? `?user_id=${userID}` : ''}`),
-  operationsReport: (kind: EntryKind, userID: string, from: string, to: string, category: string) => {
-    const params = new URLSearchParams({ kind, from, to })
+  operationsReport: (kind: EntryKind, userID: string, from: string, to: string, category: string, currency = 'RUB', signal?: AbortSignal) => {
+    const params = new URLSearchParams({ kind, from, to, display_currency: currency })
     if (userID) params.set('user_id', userID)
     if (category) params.set('category', category)
-    return request<OperationsReport>(`/report/operations?${params.toString()}`)
+    return request<OperationsReport>(`/report/operations?${params.toString()}`, { signal })
   },
   setLimit: (category: string, amount: string) => request<void>('/limits', {
     method: 'PUT',

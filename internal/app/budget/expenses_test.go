@@ -56,6 +56,9 @@ func (f *fakeRepo) Summary(context.Context, domain.SummaryFilter) (domain.Summar
 func (f *fakeRepo) OperationTotals(context.Context, domain.SummaryFilter, bool) ([]domain.OperationTotal, error) {
 	return nil, nil
 }
+func (f *fakeRepo) OperationDetails(context.Context, domain.OperationFilter, bool) ([]domain.OperationDetail, error) {
+	return nil, nil
+}
 func (f *fakeRepo) CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, error) {
 	return nil, nil
 }

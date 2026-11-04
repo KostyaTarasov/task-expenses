@@ -179,21 +179,20 @@ type OperationSource struct {
 	Date     Date   `json:"date"`
 }
 
-// Expense — расход. Amount всегда в рублях; AccountID и AccountAmount заданы, если трата прошла
-// не по основному счёту: AccountAmount — сумма в валюте счёта. TransferID — расход на курсовую разницу перевода.
 type Expense struct {
-	Source        *OperationSource `json:"source,omitempty"`
-	ID            int64            `json:"id"`
-	UserID        int64            `json:"user_id"`
-	Amount        Money            `json:"amount"`
-	Category      Category         `json:"category"`
-	SpentAt       Date             `json:"spent_at"`
-	Comment       string           `json:"comment"`
-	AccountID     *int64           `json:"account_id"`
-	AccountAmount *Money           `json:"account_amount"`
-	TransferID    *int64           `json:"transfer_id"`
-	CreatedAt     time.Time        `json:"created_at"`
-	UpdatedAt     time.Time        `json:"updated_at"`
+	Display       *OperationDisplay `json:"display,omitempty"`
+	Source        *OperationSource  `json:"source,omitempty"`
+	ID            int64             `json:"id"`
+	UserID        int64             `json:"user_id"`
+	Amount        Money             `json:"amount"`
+	Category      Category          `json:"category"`
+	SpentAt       Date              `json:"spent_at"`
+	Comment       string            `json:"comment"`
+	AccountID     *int64            `json:"account_id"`
+	AccountAmount *Money            `json:"account_amount"`
+	TransferID    *int64            `json:"transfer_id"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
 }
 
 // CreateExpense: AccountID nil — счёт выбирается сам (единственный счёт в валюте суммы, иначе основной),
@@ -226,20 +225,22 @@ type UpdateExpense struct {
 }
 
 type ExpenseFilter struct {
-	UserID   *int64
-	Category *Category
-	From     *time.Time
-	To       *time.Time
-	Query    string
-	Order    string
-	Limit    int
-	Offset   int
+	DisplayCurrency string
+	UserID          *int64
+	Category        *Category
+	From            *time.Time
+	To              *time.Time
+	Query           string
+	Order           string
+	Limit           int
+	Offset          int
 }
 
 type ExpenseList struct {
-	Items       []Expense `json:"items"`
-	TotalCount  int       `json:"total_count"`
-	TotalAmount Money     `json:"total_amount"`
+	Display     *OperationListDisplay `json:"display,omitempty"`
+	Items       []Expense             `json:"items"`
+	TotalCount  int                   `json:"total_count"`
+	TotalAmount Money                 `json:"total_amount"`
 }
 
 type Viewer struct {

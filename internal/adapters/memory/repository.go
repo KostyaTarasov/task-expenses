@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -122,6 +123,9 @@ func (r *Repository) ListExpenses(_ context.Context, filter domain.ExpenseFilter
 		if filter.To != nil && expense.SpentAt.After(*filter.To) {
 			continue
 		}
+		if !strings.Contains(strings.ToLower(expense.Comment), strings.ToLower(strings.TrimSpace(filter.Query))) {
+			continue
+		}
 		result.Items = append(result.Items, expense)
 		result.TotalCount++
 		result.TotalAmount += expense.Amount
@@ -222,6 +226,9 @@ func (r *Repository) ListIncomes(_ context.Context, filter domain.IncomeFilter) 
 			continue
 		}
 		if filter.To != nil && income.ReceivedAt.After(*filter.To) {
+			continue
+		}
+		if !strings.Contains(strings.ToLower(income.Comment), strings.ToLower(strings.TrimSpace(filter.Query))) {
 			continue
 		}
 		result.Items = append(result.Items, income)

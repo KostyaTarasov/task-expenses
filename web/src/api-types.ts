@@ -8,6 +8,16 @@ export type DepositEventKind = 'topup' | 'withdrawal' | 'rate' | 'correction' | 
 export type DebtDirection = 'owed_to_me' | 'i_owe'
 export type DebtStatus = 'personal' | 'pending' | 'confirmed' | 'rejected'
 export type CreditPaymentStatus = 'pending' | 'sending' | 'sent' | 'paid' | 'failed'
+export type OperationDisplay = {
+  amount: number
+  original_amount: number
+  original_currency: string
+}
+export type OperationListDisplay = {
+  currency: string
+  total: number
+  days: DateAmount[]
+}
 export type OperationSource = {
   amount: number
   currency: string
@@ -138,6 +148,7 @@ export type ReceiptCollaborationView = {
   participants: ReceiptParticipantView[]
 }
 export type Expense = {
+  display?: OperationDisplay | null
   source?: OperationSource | null
   id: number
   user_id: number
@@ -152,6 +163,7 @@ export type Expense = {
   updated_at: string
 }
 export type Income = {
+  display?: OperationDisplay | null
   source?: OperationSource | null
   id: number
   user_id: number
@@ -166,11 +178,13 @@ export type Income = {
   updated_at: string
 }
 export type ExpenseList = {
+  display?: OperationListDisplay | null
   items: Expense[]
   total_count: number
   total_amount: number
 }
 export type IncomeList = {
+  display?: OperationListDisplay | null
   items: Income[]
   total_count: number
   total_amount: number
@@ -286,6 +300,9 @@ export type DateAmount = {
   amount: number
 }
 export type OperationsReport = {
+  currency: string
+  currencies: string[]
+  rub_amount: number
   total: number
   amount: number
   categories: CategoryAmount[]

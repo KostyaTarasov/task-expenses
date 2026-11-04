@@ -93,6 +93,9 @@ func (r *memoryRepo) Summary(context.Context, domain.SummaryFilter) (domain.Summ
 func (r *memoryRepo) OperationTotals(context.Context, domain.SummaryFilter, bool) ([]domain.OperationTotal, error) {
 	return nil, nil
 }
+func (r *memoryRepo) OperationDetails(context.Context, domain.OperationFilter, bool) ([]domain.OperationDetail, error) {
+	return nil, nil
+}
 func (r *memoryRepo) CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, error) {
 	return nil, nil
 }

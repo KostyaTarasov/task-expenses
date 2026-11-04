@@ -100,6 +100,9 @@ func (r *repo) Summary(context.Context, domain.SummaryFilter) (domain.Summary, e
 func (r *repo) OperationTotals(context.Context, domain.SummaryFilter, bool) ([]domain.OperationTotal, error) {
 	return nil, nil
 }
+func (r *repo) OperationDetails(context.Context, domain.OperationFilter, bool) ([]domain.OperationDetail, error) {
+	return nil, nil
+}
 func (r *repo) CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, error) {
 	return nil, nil
 }

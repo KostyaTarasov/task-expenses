@@ -70,8 +70,9 @@ export type TransferPayload = {
   made_at: string
   comment: string
 }
-export type EntryList = { items: Entry[]; total_count: number; total_amount: number }
+export type EntryList = { items: Entry[]; total_count: number; total_amount: number; display?: import('./api-types').OperationListDisplay | null }
 export type Filters = {
+  display_currency?: string
   user_id?: string
   category?: string
   from?: string
