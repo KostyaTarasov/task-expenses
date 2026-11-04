@@ -31,19 +31,27 @@ export const telegramInitData = new URLSearchParams(window.location.hash.slice(1
 
 export const inTelegram = !!(telegramInitData || webApp?.initData)
 
+export function setupAppearance() {
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
+  const syncAppearance = () => {
+    const theme = webApp && inTelegram ? webApp.colorScheme : systemTheme.matches ? 'dark' : 'light'
+    document.documentElement.dataset.theme = theme
+    document.documentElement.style.colorScheme = theme
+    if (webApp && inTelegram && webApp.isVersionAtLeast('6.1')) {
+      const background = getComputedStyle(document.documentElement).getPropertyValue('--app-background').trim()
+      webApp.setHeaderColor(webApp.isVersionAtLeast('6.9') ? background : 'secondary_bg_color')
+      webApp.setBackgroundColor(background)
+    }
+  }
+  syncAppearance()
+  systemTheme.addEventListener('change', syncAppearance)
+  if (webApp && inTelegram) webApp.onEvent('themeChanged', syncAppearance)
+}
+
 export function setupTelegram() {
   if (!webApp || !inTelegram) return
   webApp.ready()
   webApp.expand()
-  const syncAppearance = () => {
-    document.documentElement.style.colorScheme = 'light'
-  }
-  syncAppearance()
-  webApp.onEvent('themeChanged', syncAppearance)
-  if (webApp.isVersionAtLeast('6.1')) {
-    webApp.setHeaderColor(webApp.isVersionAtLeast('6.9') ? '#f5f7f5' : 'secondary_bg_color')
-    webApp.setBackgroundColor('#f5f7f5')
-  }
   if (webApp.isVersionAtLeast('7.7')) webApp.disableVerticalSwipes()
   if ((webApp.platform === 'ios' || webApp.platform === 'android') && webApp.isVersionAtLeast('8.0')) webApp.requestFullscreen()
   if (webApp.isVersionAtLeast('6.2')) {

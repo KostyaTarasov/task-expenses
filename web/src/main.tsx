@@ -10,8 +10,9 @@ import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
 import { useRequestGuard } from './useRequestGuard'
-import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
+import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupAppearance, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
+import './theme.css'
 import './style.css'
 import './navigation.css'
 import { restoreTab, type Tab } from './navigation'
@@ -19,6 +20,7 @@ import { setupAppUpdate } from './appUpdate'
 import { onTelegramActivated } from './telegram'
 
 setupAppUpdate(onTelegramActivated)
+setupAppearance()
 
 if (inTelegram) {
   const receipt = new URLSearchParams(window.location.search).get('receipt')
