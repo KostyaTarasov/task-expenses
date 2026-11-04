@@ -28,15 +28,15 @@
   --app-due: #c2410c;
   --app-selected: #edf3ef;
   --dock-solid: var(--app-background);
-  --dock-glass: rgb(245 250 246 / .07);
-  --dock-border: rgb(255 255 255 / .4);
-  --dock-glint: rgb(255 255 255 / .5);
-  --dock-shadow: rgb(21 37 31 / .12);
-  --dock-selection: rgb(21 115 71 / .09);
-  --dock-text: var(--app-secondary);
-  --bubble-border: rgb(21 115 71 / .26);
+  --dock-glass: rgb(245 250 246 / .11);
+  --dock-border: rgb(255 255 255 / .58);
+  --dock-glint: rgb(255 255 255 / .62);
+  --dock-shadow: rgb(21 37 31 / .14);
+  --dock-selection: rgb(21 115 71 / .12);
+  --dock-text: #35483c;
+  --bubble-border: rgb(21 115 71 / .32);
   --bubble-glass: linear-gradient(145deg, rgb(255 255 255 / .18), rgb(21 115 71 / .035) 48%, rgb(255 255 255 / .09));
-  --bubble-glint: rgb(255 255 255 / .6);
+  --bubble-glint: rgb(255 255 255 / .7);
   --bubble-shade: rgb(21 115 71 / .14);
 }
 
@@ -67,12 +67,13 @@
   --app-warning-strong: #f5d895;
   --app-due: #ffb784;
   --app-selected: #22372a;
-  --dock-glass: rgb(20 30 24 / .12);
-  --dock-border: rgb(230 255 237 / .16);
-  --dock-glint: rgb(230 255 237 / .16);
-  --dock-shadow: rgb(0 0 0 / .3);
-  --dock-selection: rgb(105 206 146 / .12);
-  --bubble-border: rgb(105 206 146 / .35);
+  --dock-glass: rgb(20 30 24 / .18);
+  --dock-border: rgb(230 255 237 / .24);
+  --dock-glint: rgb(230 255 237 / .23);
+  --dock-shadow: rgb(0 0 0 / .34);
+  --dock-selection: rgb(105 206 146 / .19);
+  --dock-text: #dbe6de;
+  --bubble-border: rgb(105 206 146 / .42);
   --bubble-glass: linear-gradient(145deg, rgb(230 255 237 / .1), rgb(105 206 146 / .025) 48%, rgb(230 255 237 / .04));
   --bubble-glint: rgb(230 255 237 / .28);
   --bubble-shade: rgb(105 206 146 / .12);

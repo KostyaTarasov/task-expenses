@@ -14,8 +14,16 @@ const paths = {
   feedback: 'M9 18h6m-5 3h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 2H9s0-1-1-2Z',
 } as const
 
-export function NavigationIcon({ name }: { name: keyof typeof paths }) {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>
+const filledPaths: Partial<Record<keyof typeof paths, string>> = {
+  overview: 'M11.38 2.22a1 1 0 0 1 1.24 0l9 7.2a1 1 0 0 1-1.24 1.56L20 10.68V20a2 2 0 0 1-2 2h-4v-7h-4v7H6a2 2 0 0 1-2-2v-9.32l-.38.3a1 1 0 1 1-1.24-1.56l9-7.2Z',
+  operations: 'M15.12 2.12a1.25 1.25 0 0 1 1.76 0l4 4a1.25 1.25 0 0 1 0 1.76l-4 4a1.25 1.25 0 0 1-1.76-1.76l1.86-1.87H4a1.25 1.25 0 0 1 0-2.5h12.98l-1.86-1.87a1.25 1.25 0 0 1 0-1.76ZM8.88 12.12a1.25 1.25 0 0 1 0 1.76l-1.86 1.87H20a1.25 1.25 0 0 1 0 2.5H7.02l1.86 1.87a1.25 1.25 0 0 1-1.76 1.76l-4-4a1.25 1.25 0 0 1 0-1.76l4-4a1.25 1.25 0 0 1 1.76 0Z',
+  finances: 'M5 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h15a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2H5a1 1 0 1 1 0-2h14V4a1 1 0 0 0-1-1H5Zm11 9a2 2 0 0 0 0 4h4v-4h-4Zm0 1a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z',
+  settlements: 'M8 2a7 7 0 0 0-7 7v11a1 1 0 0 0 1.6.8L6.33 18H10a7 7 0 0 0 7-7V9a7 7 0 0 0-7-7H8Zm11 5.3V11a9 9 0 0 1-7.22 8.82A6.97 6.97 0 0 0 16 21h2.67l2.73 1.8A1 1 0 0 0 23 22v-9a7 7 0 0 0-4-6.3Z',
+}
+
+export function NavigationIcon({ name, filled = false }: { name: keyof typeof paths; filled?: boolean }) {
+  const solid = filled ? filledPaths[name] : undefined
+  return <svg viewBox="0 0 24 24" fill={solid ? 'currentColor' : 'none'} stroke={solid ? 'none' : 'currentColor'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={solid ?? paths[name]} fillRule="evenodd" /></svg>
 }
 
 type NavigationGesture = {
@@ -160,7 +168,7 @@ export function BottomNavigation({ tab, onSelect }: { tab: Tab; onSelect: (tab: 
       <span className="bottom-nav-bubble" aria-hidden="true" />
       {primaryTabs.map((item, candidate) => (
         <button type="button" key={item.id} className={(preview ?? index) === candidate ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => onSelect(item.id)}>
-          <NavigationIcon name={item.id} />
+          <NavigationIcon name={item.id} filled={(preview ?? index) === candidate} />
           <span>{item.title}</span>
         </button>
       ))}
