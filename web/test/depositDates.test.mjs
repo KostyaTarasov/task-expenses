@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { depositEventTitle, upcomingDepositEvents } from '../src/depositDates.ts'
 import { daysBetween, relativeDay } from '../src/date.ts'
 
-const deposit = (id, fields = {}) => ({ id, user_id: 1, bank: 'Яндекс Банк', closed_at: null, maturity_at: null, next_payout_at: null, matured: false, ...fields })
+const deposit = (id, fields = {}) => ({ id, user_id: 1, bank: 'Яндекс Банк', payout: 'monthly', closed_at: null, maturity_at: null, next_payout_at: null, matured: false, ...fields })
 
 test('a two-week deposit ending tomorrow is prominent and its final payout is not duplicated', () => {
   const item = deposit(1, { term_days: 14, term_months: null, opened_at: '2026-10-22', maturity_at: '2026-11-05', next_payout_at: '2026-11-05' })
@@ -37,6 +37,16 @@ test('today and tomorrow stay visible before old unclosed deposits', () => {
   assert.deepEqual(events.map(event => [event.deposit.id, event.kind]), [[3, 'maturity'], [2, 'maturity'], [1, 'maturity'], [4, 'payout'], [4, 'maturity']])
   assert.match(depositEventTitle(events[0]), /^Сегодня/)
   assert.match(depositEventTitle(events[2]), /Срок вклада истёк/)
+})
+
+test('an expiring deposit takes precedence over routine and monthly payouts', () => {
+  const events = upcomingDepositEvents([
+    deposit(6, { payout: 'daily', next_payout_at: '2026-11-05' }),
+    deposit(7, { next_payout_at: '2026-11-04' }),
+    deposit(11, { payout: 'daily', maturity_at: '2026-11-05', next_payout_at: '2026-11-05' }),
+  ], '2026-11-04')
+  assert.deepEqual(events.map(event => [event.deposit.id, event.kind]), [[11, 'maturity'], [7, 'payout']])
+  assert.equal(depositEventTitle(events[0]), 'Завтра заканчивается вклад')
 })
 
 test('date labels handle year, leap day and month boundaries', () => {
