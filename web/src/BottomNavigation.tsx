@@ -1,5 +1,6 @@
-import type { CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { primaryTabs, type PrimaryTab, type Tab } from './navigation'
+import { hapticSelection } from './telegram'
 
 const paths = {
   overview: 'M3 10.5 12 3l9 7.5M5 9v11a1 1 0 0 0 1 1h4v-7h4v7h4a1 1 0 0 0 1-1V9',
@@ -17,13 +18,148 @@ export function NavigationIcon({ name }: { name: keyof typeof paths }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>
 }
 
+type NavigationGesture = {
+  pointer: number
+  bounds: DOMRect
+  centers: number[]
+  startX: number
+  startY: number
+  x: number
+  y: number
+  index: number
+  dragging: boolean
+}
+
 export function BottomNavigation({ tab, onSelect }: { tab: Tab; onSelect: (tab: PrimaryTab) => void }) {
+  const nav = useRef<HTMLElement>(null)
+  const gesture = useRef<NavigationGesture | null>(null)
+  const holdTimer = useRef<ReturnType<typeof setTimeout>>()
+  const suppressClick = useRef(false)
+  const [preview, setPreview] = useState<number | null>(null)
   const index = primaryTabs.findIndex(item => item.id === tab)
+
+  const stopGesture = useCallback(() => {
+    clearTimeout(holdTimer.current)
+    const current = gesture.current
+    gesture.current = null
+    setPreview(null)
+    if (current && nav.current?.hasPointerCapture(current.pointer)) nav.current.releasePointerCapture(current.pointer)
+  }, [])
+
+  useEffect(() => {
+    const cancel = () => {
+      if (gesture.current) suppressClick.current = true
+      stopGesture()
+    }
+    window.addEventListener('blur', cancel)
+    window.addEventListener('resize', cancel)
+    document.addEventListener('visibilitychange', cancel)
+    return () => {
+      window.removeEventListener('blur', cancel)
+      window.removeEventListener('resize', cancel)
+      document.removeEventListener('visibilitychange', cancel)
+      stopGesture()
+    }
+  }, [stopGesture])
+
+  useEffect(stopGesture, [tab, stopGesture])
+
+  function moveBubble(current: NavigationGesture) {
+    const first = current.centers[0]
+    const last = current.centers[current.centers.length - 1]
+    const x = Math.max(first, Math.min(last, current.x - current.bounds.left))
+    const next = current.centers.reduce((best, center, candidate) => Math.abs(center - x) < Math.abs(current.centers[best] - x) ? candidate : best, 0)
+    const stretch = 1 + Math.min(Math.abs(x - current.centers[next]) / (current.centers[1] - first), .5) * .24
+    const y = Math.max(-5, Math.min(5, (current.y - current.bounds.top - current.bounds.height / 2) * .14))
+    nav.current?.style.setProperty('--bubble-x', `${x}px`)
+    nav.current?.style.setProperty('--bubble-y', `${y}px`)
+    nav.current?.style.setProperty('--bubble-stretch', String(stretch))
+    if (current.index !== next) {
+      current.index = next
+      if (current.dragging) {
+        setPreview(next)
+        hapticSelection()
+      }
+    }
+  }
+
+  function startDragging(current: NavigationGesture) {
+    if (gesture.current !== current || current.dragging) return
+    clearTimeout(holdTimer.current)
+    current.dragging = true
+    moveBubble(current)
+    setPreview(current.index)
+    hapticSelection()
+  }
+
+  function pointerDown(event: PointerEvent<HTMLElement>) {
+    if (!event.isPrimary || event.button !== 0 || gesture.current) return
+    suppressClick.current = false
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const centers = Array.from(event.currentTarget.querySelectorAll('button'), button => {
+      const rect = button.getBoundingClientRect()
+      return rect.left + rect.width / 2 - bounds.left
+    })
+    const current: NavigationGesture = {
+      pointer: event.pointerId, bounds, centers, startX: event.clientX, startY: event.clientY,
+      x: event.clientX, y: event.clientY, index: 0, dragging: false,
+    }
+    gesture.current = current
+    moveBubble(current)
+    event.currentTarget.setPointerCapture(event.pointerId)
+    holdTimer.current = setTimeout(() => startDragging(current), 180)
+  }
+
+  function pointerMove(event: PointerEvent<HTMLElement>) {
+    const current = gesture.current
+    if (!current || current.pointer !== event.pointerId) return
+    current.x = event.clientX
+    current.y = event.clientY
+    if (Math.hypot(current.x - current.startX, current.y - current.startY) >= 7) startDragging(current)
+    if (current.dragging) moveBubble(current)
+  }
+
+  function pointerUp(event: PointerEvent<HTMLElement>) {
+    const current = gesture.current
+    if (!current || current.pointer !== event.pointerId) return
+    current.x = event.clientX
+    current.y = event.clientY
+    moveBubble(current)
+    const { left, right, top, bottom } = current.bounds
+    const inside = current.x >= left - 24 && current.x <= right + 24 && current.y >= top - 32 && current.y <= bottom + 24
+    suppressClick.current = true
+    stopGesture()
+    if (inside) onSelect(primaryTabs[current.index].id)
+  }
+
   return (
-    <nav className="bottom-nav" aria-label="Основные разделы" data-active={index >= 0} style={{ '--nav-index': Math.max(index, 0) } as CSSProperties}>
+    <nav ref={nav} className="bottom-nav" aria-label="Основные разделы" data-active={preview !== null || index >= 0} data-dragging={preview !== null} style={{ '--nav-index': preview ?? Math.max(index, 0) } as CSSProperties}
+      onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
+      onPointerCancel={event => {
+        if (gesture.current?.pointer !== event.pointerId) return
+        suppressClick.current = true
+        stopGesture()
+      }} onLostPointerCapture={event => {
+        if (gesture.current?.pointer === event.pointerId) stopGesture()
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && gesture.current) {
+          suppressClick.current = true
+          stopGesture()
+        }
+      }}
+      onContextMenu={event => event.preventDefault()}
+      onClickCapture={event => {
+        if (suppressClick.current && event.detail > 0) {
+          event.preventDefault()
+          event.stopPropagation()
+          suppressClick.current = false
+        }
+      }}>
       <span className="bottom-nav-indicator" aria-hidden="true" />
-      {primaryTabs.map(item => (
-        <button type="button" key={item.id} className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => onSelect(item.id)}>
+      <span className="bottom-nav-bubble" aria-hidden="true" />
+      {primaryTabs.map((item, candidate) => (
+        <button type="button" key={item.id} className={(preview ?? index) === candidate ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => onSelect(item.id)}>
           <NavigationIcon name={item.id} />
           <span>{item.title}</span>
         </button>
