@@ -85,6 +85,10 @@ export function addToHomeScreen() {
   webApp?.addToHomeScreen()
 }
 
+export function onTelegramActivated(callback: () => void) {
+  if (webApp && inTelegram && webApp.isVersionAtLeast('8.0')) webApp.onEvent('activated', callback)
+}
+
 export function loadSetting(key: string, callback: (value: string) => void) {
   if (webApp && inTelegram && webApp.isVersionAtLeast('6.9')) {
     webApp.CloudStorage.getItem(key, (error, value) => { if (!error && value) callback(value) })

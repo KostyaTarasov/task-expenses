@@ -17,6 +17,10 @@ import { useRequestGuard } from './useRequestGuard'
 import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './style.css'
+import { setupAppUpdate } from './appUpdate'
+import { onTelegramActivated } from './telegram'
+
+setupAppUpdate(onTelegramActivated)
 
 if (inTelegram) {
   const receipt = new URLSearchParams(window.location.search).get('receipt')
