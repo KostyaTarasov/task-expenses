@@ -146,7 +146,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
                 )}
                 {account.id === 0 ? (
                   <>
-                    <small>Всё, что не привязано к другим счетам: траты, доходы, покупки, вклады и долги без другого счёта</small>
                     <div className="card-actions">
                       <button
                         className="text"

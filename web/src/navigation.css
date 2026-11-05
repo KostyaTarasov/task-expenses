@@ -493,8 +493,8 @@ html {
 }
 
 .workspace-panel .account {
-  gap: 4px;
-  padding: 12px;
+  gap: 3px;
+  padding: 10px 12px;
 }
 
 .workspace-panel .account > strong {
