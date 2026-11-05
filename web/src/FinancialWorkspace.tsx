@@ -77,7 +77,7 @@ export function Finances({ users, today }: Props) {
         </WorkspaceSection>
         <Investments users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} />
       </div>
-      {worth && <CapitalAccounting key={`accounting-${userID}`} worth={worth} userID={userID} users={users} today={today} onRefresh={refresh} onError={setError} />}
+      {worth && <CapitalAccounting key={`accounting-${userID}`} worth={worth} />}
     </section>
   )
 }

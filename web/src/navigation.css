@@ -141,43 +141,70 @@ html {
   background: var(--app-surface-soft);
 }
 
-.overview-month {
+.workspace-month {
   width: 124px;
   max-width: 190px;
   flex: 1 1 124px;
   border-radius: 10px;
 }
 
-.overview-workspace .workspace-toolbar > select {
+.workspace-section-body .workspace-toolbar > select {
   width: 92px;
   max-width: 150px;
   flex: 1 1 92px;
 }
 
-.overview-cards {
+.budget-totals {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
-.overview-cards .card {
+.budget-totals .card {
   min-width: 0;
   padding: 14px;
+  align-content: start;
 }
 
-.overview-cards strong {
+.budget-totals strong {
   font-size: clamp(16px, 4.8vw, 22px);
   overflow-wrap: anywhere;
 }
 
-.overview-cards .overview-invested {
-  grid-column: 1 / -1;
-  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
-  align-items: baseline;
-  gap: 6px 12px;
+.capital-monthly {
+  margin: 0 0 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--app-panel-border);
 }
 
-.overview-invested small {
-  grid-column: 1 / -1;
+.capital-monthly .workspace-toolbar {
+  margin: 0 0 8px;
+}
+
+.capital-monthly .workspace-toolbar > strong {
+  flex: 1 1 120px;
+  font-size: 14px;
+}
+
+.capital-monthly-value {
+  display: grid;
+  gap: 6px;
+}
+
+.capital-monthly-value > strong {
+  font-size: 22px;
+}
+
+.capital-monthly-value > small {
+  color: var(--app-muted);
+  line-height: 1.5;
+}
+
+.account-opening {
+  margin: 0 0 12px;
+}
+
+.account-opening .filters {
+  margin: 12px 0;
 }
 
 .workspace-section-body .ops-filters {
@@ -267,7 +294,7 @@ html {
   bottom: var(--dock-bottom);
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--nav-count), minmax(0, 1fr));
   width: min(460px, calc(100% - 40px));
   padding: var(--dock-padding);
   border: 1px solid var(--dock-border);
@@ -288,7 +315,7 @@ html {
   top: var(--dock-padding);
   bottom: var(--dock-padding);
   left: var(--dock-padding);
-  width: calc((100% - var(--dock-padding) * 2) / 4);
+  width: calc((100% - var(--dock-padding) * 2) / var(--nav-count));
   border-radius: 999px;
   background: var(--dock-selection);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .14);
@@ -307,7 +334,7 @@ html {
   z-index: -1;
   top: 50%;
   left: 0;
-  width: calc((100% - var(--dock-padding) * 2) / 4 + 10px);
+  width: calc((100% - var(--dock-padding) * 2) / var(--nav-count) + 10px);
   height: calc(100% + 6px);
   border: 1px solid var(--bubble-border);
   border-radius: 999px;
@@ -468,6 +495,10 @@ html {
   gap: 12px;
 }
 
+.workspace-panel .budget-totals {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .workspace-panel .card {
   background: var(--app-background);
 }
@@ -597,8 +628,7 @@ html {
   border-top: 1px solid var(--app-border);
 }
 
-.capital-accounting > summary,
-.capital-opening > summary {
+.capital-accounting > summary {
   min-height: 44px;
   padding: 12px 0;
   color: var(--app-accent);
@@ -606,10 +636,6 @@ html {
   font-weight: 600;
   line-height: 1.45;
   cursor: pointer;
-}
-
-.capital-opening .filters {
-  margin: 16px 0;
 }
 
 .capital-upcoming .deposit-notice {
@@ -720,6 +746,13 @@ html {
   white-space: nowrap;
 }
 
+.workspace-summary-period {
+  align-self: center;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
 .workspace-chevron {
   grid-column: -1;
   width: 20px;
@@ -812,6 +845,16 @@ html {
 
   .workspace-section-body {
     padding: 4px 14px 14px;
+  }
+}
+
+@media (max-width: 360px) {
+  .budget-totals .card {
+    padding: 10px;
+  }
+
+  .budget-totals strong {
+    font-size: 14px;
   }
 }
 

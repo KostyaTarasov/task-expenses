@@ -3,7 +3,6 @@ import { primaryTabs, type PrimaryTab, type Tab } from './navigation'
 import { hapticSelection } from './telegram'
 
 const paths = {
-  overview: 'M3 10.5 12 3l9 7.5M5 9v11a1 1 0 0 0 1 1h4v-7h4v7h4a1 1 0 0 0 1-1V9',
   operations: 'M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4',
   finances: 'M20 7V5a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v12H6a3 3 0 0 1-3-3V6m17 7h-4v4h4m-3-2h.01',
   investments: 'M3 17 9 11l4 4 8-10m-6 0h6v6M3 21h18',
@@ -19,7 +18,6 @@ const paths = {
 } as const
 
 const filledPaths: Partial<Record<keyof typeof paths, string>> = {
-  overview: 'M11.38 2.22a1 1 0 0 1 1.24 0l9 7.2a1 1 0 0 1-1.24 1.56L20 10.68V20a2 2 0 0 1-2 2h-4v-7h-4v7H6a2 2 0 0 1-2-2v-9.32l-.38.3a1 1 0 1 1-1.24-1.56l9-7.2Z',
   operations: 'M15.12 2.12a1.25 1.25 0 0 1 1.76 0l4 4a1.25 1.25 0 0 1 0 1.76l-4 4a1.25 1.25 0 0 1-1.76-1.76l1.86-1.87H4a1.25 1.25 0 0 1 0-2.5h12.98l-1.86-1.87a1.25 1.25 0 0 1 0-1.76ZM8.88 12.12a1.25 1.25 0 0 1 0 1.76l-1.86 1.87H20a1.25 1.25 0 0 1 0 2.5H7.02l1.86 1.87a1.25 1.25 0 0 1-1.76 1.76l-4-4a1.25 1.25 0 0 1 0-1.76l4-4a1.25 1.25 0 0 1 1.76 0Z',
   finances: 'M5 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h15a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2H5a1 1 0 1 1 0-2h14V4a1 1 0 0 0-1-1H5Zm11 9a2 2 0 0 0 0 4h4v-4h-4Zm0 1a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z',
   settlements: 'M8 2a7 7 0 0 0-7 7v11a1 1 0 0 0 1.6.8L6.33 18H10a7 7 0 0 0 7-7V9a7 7 0 0 0-7-7H8Zm11 5.3V11a9 9 0 0 1-7.22 8.82A6.97 6.97 0 0 0 16 21h2.67l2.73 1.8A1 1 0 0 0 23 22v-9a7 7 0 0 0-4-6.3Z',
@@ -145,7 +143,7 @@ export function BottomNavigation({ tab, onSelect }: { tab: Tab; onSelect: (tab: 
   }
 
   return (
-    <nav ref={nav} className="bottom-nav" aria-label="Основные разделы" data-active={preview !== null || index >= 0} data-dragging={preview !== null} style={{ '--nav-index': preview ?? Math.max(index, 0) } as CSSProperties}
+    <nav ref={nav} className="bottom-nav" aria-label="Основные разделы" data-active={preview !== null || index >= 0} data-dragging={preview !== null} style={{ '--nav-index': preview ?? Math.max(index, 0), '--nav-count': primaryTabs.length } as CSSProperties}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
       onPointerCancel={event => {
         if (gesture.current?.pointer !== event.pointerId) return

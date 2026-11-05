@@ -12,9 +12,6 @@
 .card span { color: var(--app-muted); font-size: 13px; }
 .card strong { font-size: 22px; }
 .breakdown td { white-space: normal; }
-.overview-details { margin: 16px 0; }
-.overview-details > summary { width: fit-content; cursor: pointer; font-weight: 600; color: var(--app-accent); }
-.overview-details > .table-wrap { margin-top: 12px; }
 .hint { color: var(--app-muted); font-size: 13px; line-height: 1.5; }
 .card small { color: var(--app-muted); font-size: 12px; }
 .opening { margin-top: 12px; }

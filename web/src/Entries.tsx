@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { api } from './api'
 import { Plot } from './Chart'
 import { YearSummary } from './YearSummary'
+import { BudgetSection } from './BudgetSection'
 import { NavigationIcon } from './BottomNavigation'
 import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
@@ -12,6 +13,7 @@ import { capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPer
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
 import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
+import type { OperationSectionID } from './navigation'
 
 const perPage = 30
 
@@ -80,13 +82,13 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return { slices, rest }
 }
 
-type Props = { users: User[]; today: string; viewerID: number; initialYear: number | null; initialUserID: string; onChanged?: () => void }
+type Props = { users: User[]; today: string; viewerID: number; initialYear: number | null; initialSection: OperationSectionID | null; onChanged?: () => void; onAddToHome?: () => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, initialYear, initialUserID, onChanged }: Props) {
+export function Entries({ users, today, viewerID, initialYear, initialSection, onChanged, onAddToHome }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today))
-  const [userID, setUserID] = useState(initialUserID)
+  const [userID, setUserID] = useState('')
   const [picking, setPicking] = useState(false)
   const [version, setVersion] = useState(0)
   const [filterReset, setFilterReset] = useState(0)
@@ -95,7 +97,7 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
   const [currencyScopes, setCurrencyScopes] = useState<CurrencyScopes>({})
   const currencyEdited = useRef(false)
   const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
-  const { openSection, toggleSection, showSection } = useWorkspaceSections<EntryKind>('operations', initialYear ? 'expenses' : null)
+  const { openSection, toggleSection, showSection } = useWorkspaceSections<OperationSectionID>('operations', initialYear ? 'expenses' : initialSection)
   const currencyScope = JSON.stringify([userID, period.from, period.to, currency, version])
   const refresh = useCallback(() => setVersion(value => value + 1), [])
   const registerCurrencies = useCallback((kind: EntryKind, scope: string, values: string[]) => {
@@ -148,30 +150,39 @@ export function Entries({ users, today, viewerID, initialYear, initialUserID, on
     setPeriod(periodAt('month', month))
     showSection('expenses')
   }
+  const openYear = (year: number) => {
+    setPicking(false)
+    setFilterReset(value => value + 1)
+    setPeriod(periodAt('year', `${year}-01-01`))
+    showSection('expenses')
+  }
 
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} selected={openSection} onSelect={showSection} label="Разделы операций" />
-    <WorkspaceToolbar label="Период, член семьи и валюта операций">
+    {openSection !== 'budget' && <WorkspaceToolbar label="Период, член семьи и валюта операций">
       <Chip active={changedPeriod} onClick={() => setPicking(value => !value)} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
       <select className="chip-select ops-currency" aria-label="Валюта отображения" title="Валюта отображения" value={currency} onChange={event => selectCurrency(event.target.value)}>{currencies.map(code => <option key={code} value={code}>{code}</option>)}</select>
       <button type="button" className="text workspace-icon-button" aria-label="Обновить операции" title="Обновить операции" onClick={refresh}><NavigationIcon name="refresh" /></button>
-    </WorkspaceToolbar>
-    {picking && <section className="filters ops-range">
+    </WorkspaceToolbar>}
+    {openSection !== 'budget' && picking && <section className="filters ops-range">
       <label>С даты<input type="date" value={period.from} max={period.to} onChange={event => event.target.value && setPeriod({ unit: null, from: event.target.value, to: period.to })} /></label>
       <label>По дату<input type="date" value={period.to} min={period.from} onChange={event => event.target.value && setPeriod({ unit: null, from: period.from, to: event.target.value })} /></label>
     </section>}
-    {period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} onMonth={openMonth} />}
+    {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} onMonth={openMonth} />}
     <div className="workspace-sections">
-      {operationSections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} />)}
+      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} />)}
+      <BudgetSection key="budget" users={users} today={today} userID={userID} onUserChange={setUserID} revision={version} open={openSection === 'budget'} onToggle={toggleSection} onYear={openYear} onAddToHome={onAddToHome} />
     </div>
   </section>
 }
 
-const operationSections = [
+const entrySections = [
   { id: 'expenses', title: 'Расходы', icon: 'expenses' },
   { id: 'incomes', title: 'Доходы', icon: 'incomes' },
 ] as const
+
+const operationSections = [...entrySections, { id: 'budget', title: 'Итоги', icon: 'operations' }] as const
 
 type EntrySectionProps = {
   users: User[]

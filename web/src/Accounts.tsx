@@ -2,6 +2,7 @@ import { OperationKey } from './operationKey'
 import { useRequestGuard } from './useRequestGuard'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
+import { OpeningBalances } from './OpeningBalances'
 import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
@@ -85,6 +86,8 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
       {error && <p className="error">{error}</p>}
       {accounts?.warning && <p className="error">{accounts.warning}</p>}
       {notice && <p className="notice-ok">{notice}</p>}
+      <OpeningBalances userID={userID} users={users} today={today} onSaved={() => { setNotice('Стартовые накопления сохранены'); onRefresh() }} onError={setError} />
+
       {loading && !accounts ? <p>Загрузка…</p> : (
         <>
           <section className="cards">

@@ -5,7 +5,6 @@ import { BottomNavigation, NavigationIcon } from './BottomNavigation'
 import { Finances, Settlements } from './FinancialWorkspace'
 import { Entries } from './Entries'
 import { LimitWarnings } from './LimitWarnings'
-import { Overview } from './Overview'
 import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
@@ -15,7 +14,7 @@ import type { User, Viewer } from './types'
 import './theme.css'
 import './style.css'
 import './navigation.css'
-import { primaryTabs, restoreTab, type Tab } from './navigation'
+import { primaryTabs, restoreTab, type OperationSectionID, type Tab } from './navigation'
 import { setupAppUpdate } from './appUpdate'
 import { onTelegramActivated } from './telegram'
 
@@ -33,21 +32,23 @@ function App() {
   const [today, setToday] = useState(() => localDateString(new Date()))
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState<Tab>('overview')
-  const [operationsFocus, setOperationsFocus] = useState<{ year: number; userID: string } | null>(null)
+  const [tab, setTab] = useState<Tab>('operations')
+  const [operationsFocus, setOperationsFocus] = useState<{ year: number | null; section: OperationSectionID } | null>(null)
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)
 
   useEffect(() => {
     loadSetting('tab', value => {
       if (value === 'year') {
-        setOperationsFocus({ year: Number(today.slice(0, 4)), userID: '' })
+        setOperationsFocus({ year: Number(today.slice(0, 4)), section: 'expenses' })
         setTab('operations')
         saveSetting('tab', 'operations')
         return
       }
       const saved = restoreTab(value)
       if (saved) {
+        if (value === 'overview' || value === 'calendar') setOperationsFocus({ year: null, section: 'budget' })
+        if (value === 'expenses' || value === 'incomes') setOperationsFocus({ year: null, section: value })
         setTab(saved)
         if (saved !== value) saveSetting('tab', saved)
       }
@@ -64,11 +65,6 @@ function App() {
     setOperationsFocus(null)
     setTab(id)
     if (id !== 'feedback') saveSetting('tab', id)
-  }
-  const openYear = (year: number, userID: string) => {
-    setOperationsFocus({ year, userID })
-    setTab('operations')
-    saveSetting('tab', 'operations')
   }
 
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'auto' }) }, [tab])
@@ -184,15 +180,14 @@ function App() {
       </header>
 
       {error && <p className="error">{error}</p>}
-      {viewer && !family && !receiptID && (tab === 'overview' || tab === 'operations') && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
+      {viewer && !family && !receiptID && tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
       {loaded && !receiptID && !users.length && (
         <p className="notice">Пока нет членов семьи. Отправьте первое сообщение боту или включите SEED_DEMO.</p>
       )}
 
       {receiptID && viewer && <><button type="button" className="text receipt-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && <Fragment key={family ? 'family' : 'own'}>
-        {tab === 'overview' && <><Overview users={users} today={today} onYear={openYear} />{canAddToHome && <button className="text" onClick={addToHomeScreen}>На экран «Домой»</button>}</>}
-        {tab === 'operations' && <Entries users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialUserID={operationsFocus?.userID ?? ''} onChanged={() => setLimitsRevision(value => value + 1)} />}
+        {tab === 'operations' && <Entries key={operationsFocus ? `${operationsFocus.section}:${operationsFocus.year ?? ''}` : 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialSection={operationsFocus?.section ?? null} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} />}
         {tab === 'finances' && <Finances users={users} today={today} />}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}

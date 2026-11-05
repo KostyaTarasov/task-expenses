@@ -5,6 +5,7 @@ import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
 import { formatMoney, formatPrice } from './Entries'
 import { PortfolioChart } from './PortfolioChart'
+import { CapitalMonthlyInvested } from './CapitalMonthlyInvested'
 import { chartDay, daysBetween, relativeDay } from './date'
 import { depositEventTitle, upcomingDepositEvents } from './depositDates'
 import { WorkspaceSection } from './WorkspaceSections'
@@ -145,6 +146,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
           </section>
       </WorkspaceSection>
       <WorkspaceSection group="capital" id="investments" title="Инвестиции" description="Криптовалюта, акции и доходность" icon={<NavigationIcon name="investments" />} amount={portfolio && !portfolio.warning ? formatMoney(portfolio.total_value_rub) : undefined} open={openSection === 'investments'} onToggle={onSectionToggle}>
+        <CapitalMonthlyInvested userID={userID} today={today} revision={revision} />
         <section className="filters"><div className="actions"><button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button></div></section>
         {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
             {openSection === 'investments' && !!portfolio?.positions.length && <PortfolioChart userID={userID} positions={portfolio.positions} />}
