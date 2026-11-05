@@ -1,8 +1,12 @@
 package excel
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
+	"io"
 	"sort"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -120,8 +124,9 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	var x, y int64
 	if len(slices) > 0 {
-		if err := b.pieChart(next, slices); err != nil {
+		if x, y, err = b.picture(next, slices); err != nil {
 			return nil, err
 		}
 	}
@@ -136,7 +141,90 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return buffer.Bytes(), nil
+	return placePicture(buffer.Bytes(), x, y)
+}
+
+const (
+	pieColumn   = 5
+	emuPerPixel = 9525
+	emuPerPoint = 12700
+)
+
+func (b builder) picture(row int, expenses []line) (int64, int64, error) {
+	values := pieValues(expenses)
+	picture, err := piePNG(values, expenses, 960)
+	if err != nil {
+		return 0, 0, err
+	}
+	cell, err := excelize.CoordinatesToCellName(pieColumn, row)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := b.f.AddPictureFromBytes(b.sheet, cell, &excelize.Picture{
+		Extension: ".png", File: picture,
+		Format: &excelize.GraphicOptions{ScaleX: 0.5, ScaleY: 0.5, Positioning: "oneCell"},
+	}); err != nil {
+		return 0, 0, err
+	}
+	var x, y int64
+	for column := 1; column < pieColumn; column++ {
+		name, err := excelize.ColumnNumberToName(column)
+		if err != nil {
+			return 0, 0, err
+		}
+		width, err := b.f.GetColWidth(b.sheet, name)
+		if err != nil {
+			return 0, 0, err
+		}
+		x += int64(width*7+5) * emuPerPixel
+	}
+	for r := 1; r < row; r++ {
+		height, err := b.f.GetRowHeight(b.sheet, r)
+		if err != nil {
+			return 0, 0, err
+		}
+		y += int64(height * emuPerPoint)
+	}
+	return x, y, nil
+}
+
+func placePicture(file []byte, x, y int64) ([]byte, error) {
+	if x == 0 && y == 0 {
+		return file, nil
+	}
+	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	writer := zip.NewWriter(&out)
+	for _, entry := range archive.File {
+		reader, err := entry.Open()
+		if err != nil {
+			return nil, err
+		}
+		content, err := io.ReadAll(reader)
+		if closeErr := reader.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(entry.Name, "xl/drawings/drawing") {
+			content = bytes.Replace(content, []byte(`<a:off x="0" y="0">`), []byte(fmt.Sprintf(`<a:off x="%d" y="%d">`, x, y)), 1)
+		}
+		target, err := writer.Create(entry.Name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := target.Write(content); err != nil {
+			return nil, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 type builder struct {
@@ -293,70 +381,6 @@ func (b builder) chart(start int, expenses []line) ([]line, error) {
 		}
 	}
 	return slices, nil
-}
-
-func (b builder) pieChart(start int, expenses []line) error {
-	const categoryColumn = "AI"
-	const amountColumn = "AJ"
-	const topCategories = 3
-
-	slices := expenses
-	if len(slices) > topCategories+1 {
-		slices = append([]line(nil), expenses[:topCategories]...)
-		var remaining domain.Money
-		for _, expense := range expenses[topCategories:] {
-			remaining += sum(expense.values)
-		}
-		slices = append(slices, line{label: "Остальные", values: map[int]domain.Money{1: remaining}})
-	}
-
-	if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("%s%d", categoryColumn, start), chartTitle); err != nil {
-		return err
-	}
-	if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("%s%d", amountColumn, start), "Сумма"); err != nil {
-		return err
-	}
-	for i, slice := range slices {
-		row := start + i + 1
-		if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("%s%d", categoryColumn, row), slice.label); err != nil {
-			return err
-		}
-		if err := b.f.SetCellDefault(b.sheet, fmt.Sprintf("%s%d", amountColumn, row), sum(slice.values).String()); err != nil {
-			return err
-		}
-	}
-	if err := b.f.SetColVisible(b.sheet, categoryColumn+":"+amountColumn, false); err != nil {
-		return err
-	}
-
-	first, last := start+1, start+len(slices)
-	categories := fmt.Sprintf("'%s'!$%s$%d:$%s$%d", b.sheet, categoryColumn, first, categoryColumn, last)
-	values := fmt.Sprintf("'%s'!$%s$%d:$%s$%d", b.sheet, amountColumn, first, amountColumn, last)
-	points := make([]excelize.ChartDataPoint, len(slices))
-	for i := range slices {
-		color := pieColors[i%len(pieColors)]
-		if slices[i].label == "Остальные" {
-			color = "90A4AE"
-		}
-		points[i] = excelize.ChartDataPoint{
-			Index: i,
-			Fill:  excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{color}},
-		}
-	}
-	return b.f.AddChart(b.sheet, fmt.Sprintf("E%d", start), &excelize.Chart{
-		Type:      excelize.Pie,
-		Dimension: excelize.ChartDimension{Width: 14, Height: 11},
-		Legend:    excelize.ChartLegend{Position: "none"},
-		Series: []excelize.ChartSeries{{
-			Name:              fmt.Sprintf("'%s'!$%s$%d", b.sheet, amountColumn, start),
-			Categories:        categories,
-			Values:            values,
-			DataPoint:         points,
-			DataLabelPosition: excelize.ChartDataLabelsPositionOutsideEnd,
-		}},
-		PlotArea:     excelize.ChartPlotArea{ShowCatName: true, ShowLeaderLines: true, ShowPercent: true},
-		ShowBlanksAs: "zero",
-	})
 }
 
 func column(number int) string {

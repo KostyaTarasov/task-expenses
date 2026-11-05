@@ -3,7 +3,9 @@ package excel
 import (
 	"archive/zip"
 	"bytes"
+	"image/png"
 	"io"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -93,17 +95,25 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if share := cell("C" + itoa(structure+1)); !strings.HasPrefix(share, "0.54") {
 		t.Fatalf("share of food = %q; want about 54%%", share)
 	}
-	if visible, err := f.GetColVisible(sheet, "AI"); err != nil || visible {
-		t.Fatalf("chart data column should be hidden: visible=%v err=%v", visible, err)
+	if !bytes.Contains(drawing(t, file), []byte(`<a:off x="`)) || bytes.Contains(drawing(t, file), []byte(`<a:off x="0" y="0">`)) {
+		t.Fatalf("picture must carry its sheet position for viewers that ignore the cell anchor: %s", drawing(t, file))
 	}
-	if cell("AI"+itoa(structure)) != chartTitle || cell("AI"+itoa(structure+1)) != "Продукты" || cell("AJ"+itoa(structure+1)) != "1175.00" {
-		t.Fatalf("chart source: %q %q %q", cell("AI"+itoa(structure)), cell("AI"+itoa(structure+1)), cell("AJ"+itoa(structure+1)))
+	pictures, err := f.GetPictures(sheet, "E"+itoa(structure))
+	if err != nil || len(pictures) != 1 || pictures[0].Extension != ".png" {
+		t.Fatalf("pie picture = %d %v", len(pictures), err)
 	}
-	chart := chartXML(t, file)
-	for _, feature := range []string{`<showCatName val="1">`, `<showPercent val="1">`, `<showLeaderLines val="1">`, `<dLblPos val="outEnd">`} {
-		if !strings.Contains(chart, feature) {
-			t.Fatalf("pie chart is missing %s: %s", feature, chart)
-		}
+	pie, err := png.Decode(bytes.NewReader(pictures[0].File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pie.Bounds().Dx() != 960 || pie.Bounds().Dy() != 960 {
+		t.Fatalf("pie size = %v", pie.Bounds())
+	}
+	if _, _, _, alpha := pie.At(530, 530).RGBA(); alpha == 0 {
+		t.Fatal("pie picture has no colored center")
+	}
+	if _, _, _, alpha := pie.At(1, 1).RGBA(); alpha != 0 {
+		t.Fatal("pie picture corner must stay transparent")
 	}
 }
 
@@ -143,39 +153,81 @@ func TestMonthWorkbookLabelsTopExpensesAndGroupsRest(t *testing.T) {
 	}
 	for i, want := range []struct {
 		label string
-		value string
 	}{
-		{"Продукты", "500.00"},
-		{"Транспорт", "400.00"},
-		{"Фастфуд и перекусы", "300.00"},
-		{"Остальные", "300.00"},
+		{"Продукты"},
+		{"Транспорт"},
+		{"Фастфуд и перекусы"},
+		{"Кафе и рестораны"},
+		{"Здоровье и аптека"},
 	} {
 		row := structure + i + 1
-		label, err := f.GetCellValue("Октябрь 2026", "AI"+itoa(row), excelize.Options{RawCellValue: true})
+		label, err := f.GetCellValue("Октябрь 2026", "A"+itoa(row), excelize.Options{RawCellValue: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		value, err := f.GetCellValue("Октябрь 2026", "AJ"+itoa(row), excelize.Options{RawCellValue: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if label != want.label || value != want.value {
-			t.Fatalf("pie slice %d = %q %q, want %q %q", i, label, value, want.label, want.value)
+		if label != want.label {
+			t.Fatalf("category row %d = %q, want %q", i, label, want.label)
 		}
 	}
-	if rows[structure+3][0] != "Кафе и рестораны" || rows[structure+4][0] != "Здоровье и аптека" {
-		t.Fatalf("full expense legend lost categories: %q %q", rows[structure+3][0], rows[structure+4][0])
+	pictures, err := f.GetPictures("Октябрь 2026", "E"+itoa(structure))
+	if err != nil || len(pictures) != 1 || pictures[0].Extension != ".png" {
+		t.Fatalf("pie picture = %d %v", len(pictures), err)
 	}
 }
 
-func chartXML(t *testing.T, file []byte) string {
+func TestPieValuesKeepThreeLargestAndAggregateTheRest(t *testing.T) {
+	values := pieValues([]line{
+		{values: map[int]domain.Money{1: 50000}},
+		{values: map[int]domain.Money{1: 40000}},
+		{values: map[int]domain.Money{1: 30000}},
+		{values: map[int]domain.Money{1: 20000}},
+		{values: map[int]domain.Money{1: 10000}},
+	})
+	want := []domain.Money{50000, 40000, 30000, 30000}
+	if len(values) != len(want) {
+		t.Fatalf("pie values = %v, want %v", values, want)
+	}
+	for i := range want {
+		if values[i] != want[i] {
+			t.Fatalf("pie value %d = %d, want %d", i, values[i], want[i])
+		}
+	}
+}
+
+func TestPiePNGDrawsLeaderLinesOutsideTheCircle(t *testing.T) {
+	img, err := piePNG([]domain.Money{50000, 30000, 20000}, []line{{}, {}, {}}, 960)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pie, err := png.Decode(bytes.NewReader(img))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var outside int
+	for y := 0; y < pie.Bounds().Dy(); y++ {
+		for x := 0; x < pie.Bounds().Dx(); x++ {
+			if math.Hypot(float64(x-480), float64(y-480)) <= 340 {
+				continue
+			}
+			_, _, _, alpha := pie.At(x, y).RGBA()
+			if alpha > 0 {
+				outside++
+			}
+		}
+	}
+	if outside == 0 {
+		t.Fatal("pie labels and leader lines are missing")
+	}
+}
+
+func drawing(t *testing.T, file []byte) []byte {
 	t.Helper()
 	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range archive.File {
-		if strings.HasPrefix(entry.Name, "xl/charts/chart") && strings.HasSuffix(entry.Name, ".xml") {
+		if entry.Name == "xl/drawings/drawing1.xml" {
 			reader, err := entry.Open()
 			if err != nil {
 				t.Fatal(err)
@@ -185,11 +237,11 @@ func chartXML(t *testing.T, file []byte) string {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return string(content)
+			return content
 		}
 	}
-	t.Fatal("no chart")
-	return ""
+	t.Fatal("no drawing")
+	return nil
 }
 
 func itoa(n int) string {
