@@ -1,5 +1,9 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 
+export function handleModalBackdropMouseDown(target: EventTarget | null, backdrop: EventTarget | null, close: () => void) {
+  if (target === backdrop) close()
+}
+
 export function handleModalKey(event: KeyboardEvent<HTMLElement>, modal: HTMLElement | null, active: Element | null, close: () => void) {
   if (event.key === 'Escape') {
     event.preventDefault()

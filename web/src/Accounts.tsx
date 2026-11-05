@@ -130,51 +130,37 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
           <section className="cards account-cards">
             {active.map(account => (
               <div className="card account" key={`${account.user_id}-${account.id}`}>
-                <span>
+                <span className="account-name">
                   {family && `${names.get(account.user_id) ?? account.user_id} · `}
                   {account.name}
                   {account.archived && <> <span className="tag">в архиве</span></>}
                 </span>
-                <strong className={account.balance < 0 ? 'loss' : ''}>{formatMoney(account.balance, account.currency)}</strong>
-                {account.currency !== 'RUB' && (
-                  <small>
+                <strong className={`account-balance${account.balance < 0 ? ' loss' : ''}`}>{formatMoney(account.balance, account.currency)}</strong>
+                <div className="account-secondary">
+                  {account.currency !== 'RUB' ? (
+                    <small>
                     ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} по курсу ЦБ
                     {account.balance !== 0 && account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
                       <> · переоценка <Delta value={account.value_rub - account.booked_rub} /></>
                     )}
-                  </small>
-                )}
-                {account.id === 0 ? (
-                  <>
-                    <div className="card-actions">
-                      <button
-                        className="text"
-                        onClick={() => {
-                          setEditing(account)
-                          setModal('edit')
-                        }}
-                      >
-                        Изменить
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="card-actions">
-                    <button
-                      className="text"
-                      onClick={() => {
-                        setEditing(account)
-                        setModal('edit')
-                      }}
-                    >
-                      Изменить
-                    </button>
-                    {account.archived
-                      ? <button className="text" onClick={() => archive(account, false)}>Вернуть</button>
-                      : <button className="text" onClick={() => archive(account, true)}>В архив</button>}
-                    <button className="text danger" onClick={() => remove(account)}>Удалить</button>
-                  </div>
-                )}
+                    </small>
+                  ) : <span aria-hidden="true">&nbsp;</span>}
+                </div>
+                <div className="card-actions account-actions">
+                  <button
+                    className="text"
+                    onClick={() => {
+                      setEditing(account)
+                      setModal('edit')
+                    }}
+                  >
+                    Изменить
+                  </button>
+                  {account.id !== 0 && (account.archived
+                    ? <button className="text" onClick={() => archive(account, false)}>Вернуть</button>
+                    : <button className="text" onClick={() => archive(account, true)}>В архив</button>)}
+                  {account.id !== 0 && <button className="text danger" onClick={() => remove(account)}>Удалить</button>}
+                </div>
               </div>
             ))}
           </section>

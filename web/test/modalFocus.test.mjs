@@ -1,6 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { handleModalKey } from '../src/useModalFocus.ts'
+import { handleModalBackdropMouseDown, handleModalKey } from '../src/useModalFocus.ts'
+
+test('dialog closes on backdrop click but not on dialog content click', () => {
+  const backdrop = {}
+  let closed = 0
+  handleModalBackdropMouseDown({}, backdrop, () => { closed++ })
+  assert.equal(closed, 0)
+  handleModalBackdropMouseDown(backdrop, backdrop, () => { closed++ })
+  assert.equal(closed, 1)
+})
 
 test('dialog keeps Tab in its visible controls and Escape closes it', () => {
   let focused = '', closed = 0, prevented = 0

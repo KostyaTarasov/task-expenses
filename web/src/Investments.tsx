@@ -1,5 +1,5 @@
 import { useRequestGuard } from './useRequestGuard'
-import { useModalFocus } from './useModalFocus'
+import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { OperationKey } from './operationKey'
@@ -251,9 +251,12 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
       })}
       {notice && <p className="notice-ok" role="status">{notice}</p>}
       {editingPosition && (
-        <div className="overlay">
-          <div className="modal" role="dialog" aria-modal="true" aria-label={editingPosition.ticker} {...positionDialog}>
-            <h2>{editingPosition.ticker}</h2>
+        <div className="overlay position-overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, () => setEditingPosition(undefined))}>
+          <div className="modal position-modal" role="dialog" aria-modal="true" aria-label={editingPosition.ticker} {...positionDialog}>
+            <div className="position-modal-heading">
+              <h2>{editingPosition.ticker}</h2>
+              <button type="button" className="position-modal-close" aria-label="Закрыть без сохранения" onClick={() => setEditingPosition(undefined)}>×</button>
+            </div>
             <Details rows={[
               ['Цена за 1 шт.', editingPosition.price === null ? '—' : formatPrice(editingPosition.price, editingPosition.cost_currency)],
               ['Количество', editingPosition.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })],
@@ -290,7 +293,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                   {editingPosition.lots.length > 1 ? 'Удалить последнюю покупку' : 'Удалить'}
                 </button>
               )}
-              <button className="text" onClick={() => setEditingPosition(undefined)}>Готово</button>
+              <button className="text" onClick={() => setEditingPosition(undefined)}>Сохранить</button>
             </div>
           </div>
         </div>

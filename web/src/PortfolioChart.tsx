@@ -70,6 +70,7 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
   const added = selected && first ? selected.invested - first.invested - (selected.realized - first.realized) : 0
   const base = first ? metric(first) + (total ? Math.max(0, added) : 0) : 0
   const breakdown = selected && first ? portfolioBreakdown(first, selected) : null
+  const returnTitle = total ? `Доходность ${periodTitles[range]}` : `Изменение цены ${periodTitles[range]}`
   const signed = (value: number, format = (amount: number) => formatMoney(amount, currency)) => `${value >= 0 ? '+' : '−'}${format(Math.abs(value))}`
 
   return (
@@ -83,19 +84,6 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
               {totals[option.key] ?? `Цена за 1 ${ticker}`} на {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
             </span>
             <strong className="chart-head-value">{show(metric(selected))}</strong>
-            <div className="chart-head-row">
-              <span className="hint">{periodTitles[range]}</span>
-              <span className={`chart-head-result ${change >= 0 ? 'profit' : 'loss'}`}><Badge part={change} whole={base} />{signed(change, show)}</span>
-            </div>
-            {!total && <div className="chart-head-row"><span className="hint">У меня</span><span className="chart-head-number">{formatMoney(selected.value, currency)}</span></div>}
-            <div className="chart-head-row">
-              <span className="hint">Вложено</span>
-              <span className="chart-head-number">{formatMoney(selected.invested, currency)}</span>
-            </div>
-            {breakdown && <div className="chart-head-row">
-              <span className="hint">Результат с начала учёта</span>
-              <span className={`chart-head-number ${breakdown.profit >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.profit)}</span>
-            </div>}
           </div>
           <Plot
             series={[
@@ -116,6 +104,24 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
       <RangeSwitch range={range} onChange={setRange} />
       {breakdown && (
         <div className="breakdown">
+          <div className="portfolio-return">
+            <div>
+              <strong>{returnTitle}</strong>
+              <small>{total ? 'включая прибыль от продаж' : 'изменение цены одной акции'}</small>
+            </div>
+            <span className={`portfolio-return-value ${change >= 0 ? 'profit' : 'loss'}`}>
+              <strong>{signed(change, show)}</strong>
+              <Badge part={change} whole={base} />
+            </span>
+          </div>
+          {!total && <div className="portfolio-return-context">
+            <span>У меня {formatMoney(selected!.value, currency)} · вложено {formatMoney(selected!.invested, currency)}</span>
+            <span className={breakdown.profit >= 0 ? 'profit' : 'loss'}>Результат с начала учёта {signed(breakdown.profit)} · включая прибыль от продаж</span>
+          </div>}
+          {total && range !== 0 && <div className="portfolio-return-context">
+            <span>Результат с начала учёта · включая прибыль от продаж</span>
+            <strong className={breakdown.profit >= 0 ? 'profit' : 'loss'}>{signed(breakdown.profit)}</strong>
+          </div>}
           <p className="hint">Изменения {periodTitles[range]}</p>
           <table className="compact">
             <tbody>
