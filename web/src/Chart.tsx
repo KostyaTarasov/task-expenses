@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react'
 import { chartDay } from './date'
 import { hapticSelection } from './telegram'
+import { chartKeyboardIndex } from './chartKeyboard'
 
 export type Range = 7 | 30 | 365 | 0
 
@@ -47,7 +48,7 @@ export function RangeSwitch({ range, onChange }: { range: Range; onChange: (rang
 
 type Series = { values: number[]; className: string; bars?: boolean; area?: boolean; dot?: boolean }
 
-export function Plot({ series, active, onActive, legend, dates }: { series: Series[]; active: number | null; onActive: (index: number | null) => void; legend: string; dates: string[] }) {
+export function Plot({ series, active, onActive, legend, dates, pointDescription }: { series: Series[]; active: number | null; onActive: (index: number | null) => void; legend: string; dates: string[]; pointDescription: (index: number) => string }) {
   const count = dates.length
   const bars = series.some(item => item.bars)
   const all = series.flatMap(item => item.values)
@@ -65,6 +66,12 @@ export function Plot({ series, active, onActive, legend, dates }: { series: Seri
     if (index !== active) hapticSelection()
     onActive(index)
   }
+  const moveByKeyboard = (key: string) => {
+    const next = chartKeyboardIndex(active ?? count - 1, count, key)
+    if (next === null) return
+    onActive(next)
+    if (next !== active) hapticSelection()
+  }
   const dotted = series.find(item => item.dot)
   const point = active ?? count - 1
   const left = (x(point) / width) * 100
@@ -76,6 +83,19 @@ export function Plot({ series, active, onActive, legend, dates }: { series: Seri
           className="chart-plot"
           viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
+          role={count ? 'slider' : undefined}
+          aria-label={count ? `График: ${legend}` : undefined}
+          aria-valuemin={count ? 1 : undefined}
+          aria-valuemax={count || undefined}
+          aria-valuenow={count ? point + 1 : undefined}
+          aria-valuetext={count ? pointDescription(point) : undefined}
+          tabIndex={count ? 0 : undefined}
+          onKeyDown={event => {
+            const next = chartKeyboardIndex(active ?? count - 1, count, event.key)
+            if (next === null) return
+            event.preventDefault()
+            moveByKeyboard(event.key)
+          }}
           onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event) }}
           onPointerMove={pick}
           onPointerLeave={event => { if (event.pointerType === 'mouse') onActive(null) }}

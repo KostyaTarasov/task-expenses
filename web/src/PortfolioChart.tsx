@@ -102,6 +102,10 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
             onActive={setActive}
             legend={total ? '▮ стоимость · - - вложено' : '— цена · - - средняя покупка'}
             dates={shown.map(p => p.date)}
+            pointDescription={index => {
+              const point = shown[index]
+              return `${chartDay(point.date).toLocaleDateString('ru-RU')}: ${totals[option.key] ?? `Цена ${ticker}`} ${show(metric(point))}`
+            }}
           />
         </>
       )}

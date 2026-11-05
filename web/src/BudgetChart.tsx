@@ -45,6 +45,10 @@ export function BudgetChart({ userID, budget, allTime }: { userID: string; budge
             onActive={setActive}
             legend="доходы − расходы с начала учёта"
             dates={shown.map(p => p.date)}
+            pointDescription={index => {
+              const point = shown[index]
+              return `${chartDay(point.date).toLocaleDateString('ru-RU')}: остаток ${formatMoney(point.saved, currency)}, доход ${formatMoney(point.income, currency)}, расход ${formatMoney(point.expense, currency)}`
+            }}
           />
           <RangeSwitch range={range} onChange={setRange} />
         </>

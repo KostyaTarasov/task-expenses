@@ -464,6 +464,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
                   onActive={setActiveBar}
                   legend={`${current?.step === 'month' ? 'по месяцам' : 'по дням'} · ${currency}`}
                   dates={series.map(item => item.date)}
+                  pointDescription={index => `${chartDay(series[index].date).toLocaleDateString('ru-RU')}: ${money(series[index].amount)} ${currency}`}
                 />
               )}
             </div>
