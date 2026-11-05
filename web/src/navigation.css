@@ -617,21 +617,6 @@ html {
   overflow-wrap: anywhere;
 }
 
-.capital-accounting {
-  margin-top: 12px;
-  border-top: 1px solid var(--app-border);
-}
-
-.capital-accounting > summary {
-  min-height: 44px;
-  padding: 12px 0;
-  color: var(--app-accent);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.45;
-  cursor: pointer;
-}
-
 .capital-upcoming .deposit-notice {
   margin: 0 0 12px;
 }

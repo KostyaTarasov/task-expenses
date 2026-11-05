@@ -9,7 +9,6 @@ import { Receipts } from './Receipts'
 import { NavigationIcon } from './BottomNavigation'
 import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import type { CapitalSectionID, SettlementSectionID } from './navigation'
-import { CapitalAccounting } from './CapitalAccounting'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { formatMoney } from './Entries'
 import { depositEventTitle, upcomingDepositEvents } from './depositDates'
@@ -78,7 +77,6 @@ export function Finances({ users, today }: Props) {
         </WorkspaceSection>
         <Investments users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} />
       </div>
-      {worth && <CapitalAccounting key={`accounting-${userID}`} worth={worth} />}
     </section>
   )
 }
