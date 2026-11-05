@@ -4,6 +4,7 @@ import { api } from './api'
 import { Badge, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
 import { chartDay } from './date'
 import { formatMoney, formatPrice } from './Entries'
+import { portfolioBreakdown } from './portfolioBreakdown'
 import type { AssetType, PortfolioHistory, PortfolioPoint, Position } from './types'
 
 type Option = { key: string; title: string; crypto: boolean }
@@ -68,12 +69,7 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
   const change = selected && first ? gain(selected) - gain(first) : 0
   const added = selected && first ? selected.invested - first.invested - (selected.realized - first.realized) : 0
   const base = first ? metric(first) + (total ? Math.max(0, added) : 0) : 0
-  const profit = selected ? selected.value - selected.invested + selected.realized : 0
-  const sold = selected && first ? selected.sold - first.sold : 0
-  const realized = selected && first ? selected.realized - first.realized : 0
-  const bought = selected && first ? selected.invested - first.invested + sold - realized : 0
-  const unrealized = selected && first ? selected.value - selected.invested - (first.value - first.invested) : 0
-  const working = first ? first.value + Math.max(0, added) : 0
+  const breakdown = selected && first ? portfolioBreakdown(first, selected) : null
   const signed = (value: number, format = (amount: number) => formatMoney(amount, currency)) => `${value >= 0 ? '+' : '−'}${format(Math.abs(value))}`
 
   return (
@@ -83,15 +79,23 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
       {selected && (
         <>
           <div className="chart-head">
-            <span className="hint">
+            <span className="hint chart-head-label">
               {totals[option.key] ?? `Цена за 1 ${ticker}`} на {chartDay(selected.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
             </span>
-            <strong>{show(metric(selected))}</strong>
-            <span><Badge part={change} whole={base} /> <span className={change >= 0 ? 'profit' : 'loss'}>{signed(change, show)}</span> <span className="hint">{periodTitles[range]}</span></span>
-            {!total && <span className="hint">У меня {formatMoney(selected.value, currency)}</span>}
-            <span className="hint">
-              Вложено {formatMoney(selected.invested, currency)} · <span className={profit >= 0 ? 'profit' : 'loss'}>{signed(profit)}</span> <Badge part={profit} whole={selected.invested} />
-            </span>
+            <strong className="chart-head-value">{show(metric(selected))}</strong>
+            <div className="chart-head-row">
+              <span className="hint">{periodTitles[range]}</span>
+              <span className={`chart-head-result ${change >= 0 ? 'profit' : 'loss'}`}><Badge part={change} whole={base} />{signed(change, show)}</span>
+            </div>
+            {!total && <div className="chart-head-row"><span className="hint">У меня</span><span className="chart-head-number">{formatMoney(selected.value, currency)}</span></div>}
+            <div className="chart-head-row">
+              <span className="hint">Вложено</span>
+              <span className="chart-head-number">{formatMoney(selected.invested, currency)}</span>
+            </div>
+            {breakdown && <div className="chart-head-row">
+              <span className="hint">Результат с начала учёта</span>
+              <span className={`chart-head-number ${breakdown.profit >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.profit)}</span>
+            </div>}
           </div>
           <Plot
             series={[
@@ -110,22 +114,16 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
         </>
       )}
       <RangeSwitch range={range} onChange={setRange} />
-      {selected && first && (
+      {breakdown && (
         <div className="breakdown">
-          <p className="hint">Доходность {periodTitles[range]}</p>
+          <p className="hint">Изменения {periodTitles[range]}</p>
           <table className="compact">
             <tbody>
-              <tr><td>Докуплено<small className="sub">новые покупки</small></td><td className="num">{signed(bought)}</td></tr>
-              <tr><td>Продано<small className="sub">получено от продаж</small></td><td className="num">{signed(-sold)}</td></tr>
-              <tr>
-                <td>Прибыль от продаж<small className="sub">закрытые сделки</small></td>
-                <td className="num"><span className={realized >= 0 ? 'profit' : 'loss'}>{signed(realized)}</span><small className="sub"><Badge part={realized} whole={working} /></small></td>
-              </tr>
-              <tr>
-                <td>Переоценка<small className="sub">рост или падение того, что держу</small></td>
-                <td className="num"><span className={unrealized >= 0 ? 'profit' : 'loss'}>{signed(unrealized)}</span><small className="sub"><Badge part={unrealized} whole={working} /></small></td>
-              </tr>
-              <tr><td><strong>Итого доход</strong></td><td className="num"><strong className={realized + unrealized >= 0 ? 'profit' : 'loss'}>{signed(realized + unrealized)}</strong></td></tr>
+              {!!breakdown.bought && <tr><td>Докуплено<small className="sub">новые покупки</small></td><td className="num">{signed(breakdown.bought)}</td></tr>}
+              {!!breakdown.sold && <tr><td>Получено от продаж</td><td className="num">{formatMoney(breakdown.sold, currency)}</td></tr>}
+              {!!breakdown.realized && <tr><td>Прибыль от продаж<small className="sub">закрытые сделки</small></td><td className={`num ${breakdown.realized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.realized)}</td></tr>}
+              {!!breakdown.unrealized && <tr><td>Переоценка<small className="sub">изменение стоимости оставшихся активов</small></td><td className={`num ${breakdown.unrealized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.unrealized)}</td></tr>}
+              {!breakdown.bought && !breakdown.sold && !breakdown.realized && !breakdown.unrealized && <tr><td colSpan={2} className="hint">За этот период изменений нет.</td></tr>}
             </tbody>
           </table>
         </div>
