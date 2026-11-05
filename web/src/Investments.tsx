@@ -183,7 +183,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
           : portfolio && !portfolio.warning && value !== undefined ? formatMoney(value) : '—'
         const chartTicker = chartSelection[type]
         return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={openSection === type} onToggle={onSectionToggle}>
-          <section className="filters"><div className="actions"><button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button></div></section>
           {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
             {!positions.length && !closed.length ? (
               <p className="empty">{type === 'crypto' ? 'Криптовалюты' : 'Акций'} пока нет.</p>
