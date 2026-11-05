@@ -103,35 +103,64 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
       )}
       <RangeSwitch range={range} onChange={setRange} />
       {breakdown && (
-        <div className="breakdown">
-          <div className="portfolio-return">
-            <div>
+        <div className="portfolio-summary">
+          <div className="portfolio-summary-row portfolio-summary-primary">
+            <div className="portfolio-summary-label">
               <strong>{returnTitle}</strong>
-              <small>{total ? 'включая прибыль от продаж' : 'изменение цены одной акции'}</small>
+              <small>{total ? 'с учётом прибыли от продаж' : `Цена за 1 ${ticker}`}</small>
             </div>
-            <span className={`portfolio-return-value ${change >= 0 ? 'profit' : 'loss'}`}>
+            <span className={`portfolio-summary-value ${change >= 0 ? 'profit' : 'loss'}`}>
               <strong>{signed(change, show)}</strong>
               <Badge part={change} whole={base} />
             </span>
           </div>
-          {!total && <div className="portfolio-return-context">
-            <span>У меня {formatMoney(selected!.value, currency)} · вложено {formatMoney(selected!.invested, currency)}</span>
-            <span className={breakdown.profit >= 0 ? 'profit' : 'loss'}>Результат с начала учёта {signed(breakdown.profit)} · включая прибыль от продаж</span>
-          </div>}
-          {total && range !== 0 && <div className="portfolio-return-context">
-            <span>Результат с начала учёта · включая прибыль от продаж</span>
-            <strong className={breakdown.profit >= 0 ? 'profit' : 'loss'}>{signed(breakdown.profit)}</strong>
-          </div>}
-          <p className="hint">Изменения {periodTitles[range]}</p>
-          <table className="compact">
-            <tbody>
-              {!!breakdown.bought && <tr><td>Докуплено<small className="sub">новые покупки</small></td><td className="num">{signed(breakdown.bought)}</td></tr>}
-              {!!breakdown.sold && <tr><td>Получено от продаж</td><td className="num">{formatMoney(breakdown.sold, currency)}</td></tr>}
-              {!!breakdown.realized && <tr><td>Прибыль от продаж<small className="sub">закрытые сделки</small></td><td className={`num ${breakdown.realized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.realized)}</td></tr>}
-              {!!breakdown.unrealized && <tr><td>Переоценка<small className="sub">изменение стоимости оставшихся активов</small></td><td className={`num ${breakdown.unrealized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.unrealized)}</td></tr>}
-              {!breakdown.bought && !breakdown.sold && !breakdown.realized && !breakdown.unrealized && <tr><td colSpan={2} className="hint">За этот период изменений нет.</td></tr>}
-            </tbody>
-          </table>
+          {total ? <>
+            <div className="portfolio-summary-row">
+              <span>Вложено</span>
+              <span className="portfolio-summary-number">{formatMoney(selected!.invested, currency)}</span>
+            </div>
+            <div className="portfolio-summary-row">
+              <div className="portfolio-summary-label">
+                <span>Результат с начала учёта</span>
+                <small>включая прибыль от продаж</small>
+              </div>
+              <span className={`portfolio-summary-value ${breakdown.profit >= 0 ? 'profit' : 'loss'}`}>
+                <strong>{signed(breakdown.profit)}</strong>
+                <Badge part={breakdown.profit} whole={breakdown.investedSinceStart} />
+              </span>
+            </div>
+            <div className="portfolio-breakdown">
+              <p className="hint">Состав доходности за период</p>
+              <table className="compact">
+                <tbody>
+                  {!!breakdown.bought && <tr><td>Докуплено</td><td className="num">{signed(breakdown.bought)}</td></tr>}
+                  {!!breakdown.sold && <tr><td>Получено от продаж</td><td className="num">{formatMoney(breakdown.sold, currency)}</td></tr>}
+                  {!!breakdown.realized && <tr><td>Прибыль от продаж</td><td className={`num ${breakdown.realized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.realized)}</td></tr>}
+                  {!!breakdown.unrealized && <tr><td>Изменение стоимости оставшихся активов</td><td className={`num ${breakdown.unrealized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.unrealized)}</td></tr>}
+                  {!breakdown.bought && !breakdown.sold && !breakdown.realized && !breakdown.unrealized && <tr><td colSpan={2} className="hint">За этот период изменений нет.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </> : <>
+            <div className="portfolio-summary-row">
+              <span>Стоимость позиции</span>
+              <span className="portfolio-summary-number">{formatMoney(selected!.value, currency)}</span>
+            </div>
+            <div className="portfolio-summary-row">
+              <span>Вложено</span>
+              <span className="portfolio-summary-number">{formatMoney(selected!.invested, currency)}</span>
+            </div>
+            <div className="portfolio-summary-row">
+              <div className="portfolio-summary-label">
+                <span>Результат с начала учёта</span>
+                <small>включая прибыль от продаж</small>
+              </div>
+              <span className={`portfolio-summary-value ${breakdown.profit >= 0 ? 'profit' : 'loss'}`}>
+                <strong>{signed(breakdown.profit)}</strong>
+                <Badge part={breakdown.profit} whole={breakdown.investedSinceStart} />
+              </span>
+            </div>
+          </>}
         </div>
       )}
     </section>

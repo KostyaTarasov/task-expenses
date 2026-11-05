@@ -9,5 +9,6 @@ export function portfolioBreakdown(first: PortfolioPoint, selected: PortfolioPoi
     realized,
     unrealized: selected.value - selected.invested - (first.value - first.invested),
     profit: selected.value - selected.invested + selected.realized,
+    investedSinceStart: selected.invested + selected.sold - selected.realized,
   }
 }

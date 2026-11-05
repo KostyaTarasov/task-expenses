@@ -12,6 +12,7 @@ test('portfolio breakdown separates new purchases from period return', () => {
     realized: 0,
     unrealized: 613_498,
     profit: -218_883,
+    investedSinceStart: 13_790_537,
   })
 })
 
@@ -25,5 +26,6 @@ test('portfolio breakdown uses positive sale proceeds and realized gains', () =>
     realized: 1_000,
     unrealized: 0,
     profit: 1_000,
+    investedSinceStart: 10_000,
   })
 })
