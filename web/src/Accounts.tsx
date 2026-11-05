@@ -137,15 +137,15 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
           <section className="cards account-cards">
             {active.map(account => (
               <div className="card account" key={`${account.user_id}-${account.id}`}>
-                <span className="account-name" title={account.name}>
+                <span className="account-name capital-list-name" title={account.name}>
                   {family && `${names.get(account.user_id) ?? account.user_id} · `}
                   {account.name}
                   {account.archived && <> <span className="tag">в архиве</span></>}
                 </span>
-                <strong className={`account-balance${account.balance < 0 ? ' loss' : ''}`}>{formatMoney(account.balance, account.currency)}</strong>
+                <strong className={`account-balance capital-list-value${account.balance < 0 ? ' loss' : ''}`}>{formatMoney(account.balance, account.currency)}</strong>
                 <div className="account-secondary">
                   {account.currency !== 'RUB' ? (
-                    <small>
+                    <small className="capital-list-detail">
                     ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} по курсу ЦБ
                     {account.balance !== 0 && account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
                       <> · переоценка <Delta value={account.value_rub - account.booked_rub} /></>

@@ -167,8 +167,8 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                     <p className="hint group-title deposit-group-title"><span>{title}</span><span>{total === undefined ? '— (нет курса)' : formatMoney(total, 'RUB')}</span></p>
                     <ul className="deposit-list">
                       {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
-                        <span className="deposit-info"><strong>{deposit.bank || 'Вклад'}</strong><small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`deposit-term${deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, today)}</small>{family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
-                        <span className="deposit-amount"><strong>{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
+                        <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || 'Вклад'}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, today)}</small>{family && <small className="capital-list-detail">{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
+                        <span className="deposit-amount"><strong className="capital-list-value">{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="capital-list-detail profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
                       </button></li>)}
                     </ul>
                   </div>
@@ -221,16 +221,16 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                           onClick={() => setChartSelection(current => ({ ...current, [type]: current[type] === position.ticker ? undefined : position.ticker }))}
                         >
                           <span className="portfolio-position-identity">
-                            <strong>{position.ticker}</strong>
-                            <small className="sub" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
+                            <strong className="capital-list-name">{position.ticker}</strong>
+                            <small className="sub capital-list-detail" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
                               {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
                             </small>
-                            {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
+                            {family && <small className="sub capital-list-detail">{names.get(position.user_id) ?? position.user_id}</small>}
                           </span>
                           <span className="portfolio-position-value">
-                            <strong>{position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}</strong>
+                            <strong className="capital-list-value">{position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}</strong>
                             {position.profit !== null && (
-                              <small className={`sub ${position.profit >= 0 ? 'profit' : 'loss'}`}>
+                              <small className={`sub capital-list-detail ${position.profit >= 0 ? 'profit' : 'loss'}`}>
                                 {signedMoney(position.profit, position.cost_currency)}{!!position.cost && ` · ${signedPercent(position.profit, position.cost)}`}
                               </small>
                             )}
