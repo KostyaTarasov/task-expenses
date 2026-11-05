@@ -540,6 +540,8 @@ type EditAccountModalProps = {
 
 function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountModalProps) {
   const dialog = useModalFocus(true, onClose)
+  const sending = useRef(false)
+  const [saving, setSaving] = useState(false)
   const main = account.id === 0
   const [name, setName] = useState(account.name)
   const [balance, setBalance] = useState(account.balance.toFixed(2))
@@ -549,6 +551,9 @@ function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountMod
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (sending.current) return
+    sending.current = true
+    setSaving(true)
     try {
       const messages: string[] = []
       if (!main && name.trim() !== account.name) {
@@ -569,6 +574,9 @@ function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountMod
       onSaved(messages.join(' '))
     } catch (cause) {
       onError((cause as Error).message)
+    } finally {
+      sending.current = false
+      setSaving(false)
     }
   }
 
@@ -606,7 +614,7 @@ function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountMod
         )}
         <div className="actions">
           <button className="text" type="button" onClick={onClose}>Отмена</button>
-          <button type="submit">Сохранить</button>
+          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
       </form>
     </div>

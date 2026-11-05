@@ -387,7 +387,7 @@ func (a *Agent) setAccountBalance(ctx context.Context, userID int64, raw string)
 		*choice = BalanceChoice{UserID: userID, AccountID: account.ID, Name: account.Name, Currency: account.Currency, Before: account.Balance, After: actual, First: first}
 		return encoded(map[string]any{"needs_balance_choice": true})
 	}
-	result, err := a.investments.Reconcile(ctx, domain.ReconcileAccount{UserID: userID, Account: account, Actual: actual, FixOpening: in.FixOpening}, a.expenses.Reconcile)
+	result, err := a.reconcileAccountCurrent(ctx, userID, accountID, actual, in.FixOpening, nil)
 	if err != nil {
 		return toolError(err)
 	}
@@ -400,20 +400,30 @@ func (a *Agent) ApplyBalanceChoice(ctx context.Context, userID int64, choice Bal
 	}
 	release, _ := a.userLock(userID)
 	defer release()
-	extras, err := a.expenses.AccountBalances(ctx, &userID)
-	if err != nil {
-		return domain.Reconciliation{}, err
-	}
-	summary, err := a.expenses.Summary(ctx, domain.SummaryFilter{UserID: &userID})
-	if err != nil {
-		return domain.Reconciliation{}, err
-	}
-	account, err := a.investments.Account(ctx, userID, choice.AccountID, summary, extras)
-	if err != nil {
-		return domain.Reconciliation{}, err
-	}
-	if account.Name != choice.Name || account.Currency != choice.Currency || account.Balance != choice.Before {
-		return domain.Reconciliation{}, fmt.Errorf("%w: баланс счёта уже изменился; назовите актуальную сумму ещё раз", domain.ErrValidation)
-	}
-	return a.investments.Reconcile(ctx, domain.ReconcileAccount{UserID: userID, Account: account, Actual: choice.After, FixOpening: fixOpening}, a.expenses.Reconcile)
+	return a.reconcileAccountCurrent(ctx, userID, choice.AccountID, choice.After, fixOpening, &choice)
+}
+
+func (a *Agent) reconcileAccountCurrent(ctx context.Context, userID, accountID int64, actual domain.Money, fixOpening bool, choice *BalanceChoice) (domain.Reconciliation, error) {
+	return a.expenses.ReconcileCurrent(ctx, userID, accountID, actual, fixOpening,
+		func(txCtx context.Context) (domain.AccountBalance, error) {
+			extras, err := a.expenses.AccountBalances(txCtx, &userID)
+			if err != nil {
+				return domain.AccountBalance{}, err
+			}
+			summary, err := a.expenses.Summary(txCtx, domain.SummaryFilter{UserID: &userID})
+			if err != nil {
+				return domain.AccountBalance{}, err
+			}
+			account, err := a.investments.Account(txCtx, userID, accountID, summary, extras)
+			if err != nil {
+				return domain.AccountBalance{}, err
+			}
+			if choice != nil && (account.Name != choice.Name || account.Currency != choice.Currency || account.Balance != choice.Before) {
+				return domain.AccountBalance{}, fmt.Errorf("%w: баланс счёта уже изменился; назовите актуальную сумму ещё раз", domain.ErrValidation)
+			}
+			return account, nil
+		},
+		func(txCtx context.Context, in domain.ReconcileAccount) (domain.Reconciliation, error) {
+			return a.investments.Reconcile(txCtx, in, a.expenses.Reconcile)
+		})
 }

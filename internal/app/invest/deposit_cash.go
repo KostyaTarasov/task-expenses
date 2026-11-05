@@ -3,6 +3,7 @@ package invest
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
@@ -92,6 +93,9 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 	if !in.Kind.Valid() {
 		return domain.DepositView{}, fmt.Errorf("%w: операция по вкладу — topup, withdrawal, rate, correction, capitalize или pay_out", domain.ErrValidation)
 	}
+	if len(in.RequestKey) > 80 || strings.ContainsAny(in.RequestKey, " \t\n\r") {
+		return domain.DepositView{}, fmt.Errorf("%w: некорректный ключ операции по вкладу", domain.ErrValidation)
+	}
 	deposit, err := s.userDeposit(ctx, in.UserID, in.DepositID)
 	if err != nil {
 		return domain.DepositView{}, err
@@ -160,23 +164,34 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 	return s.depositView(ctx, updated), nil
 }
 
-// ReconcileDeposit сверяет остаток вклада с банком: тело вместе с капитализированными процентами, без
-// начисленных, но ещё не выплаченных. Разница записывается корректировкой вклада и меняет его стоимость
-// в капитале, деньги на счетах не трогает.
 func (s *Service) ReconcileDeposit(ctx context.Context, userID, depositID int64, actual domain.Money) (domain.DepositReconciliation, error) {
-	deposit, err := s.userDeposit(ctx, userID, depositID)
+	var result domain.DepositReconciliation
+	run := func(txCtx context.Context) error {
+		deposit, err := s.userDeposit(txCtx, userID, depositID)
+		if err != nil {
+			return err
+		}
+		if actual < 0 {
+			return fmt.Errorf("%w: остаток вклада не может быть отрицательным", domain.ErrValidation)
+		}
+		today := s.today()
+		state := deposit.StateAt(today)
+		result = domain.DepositReconciliation{DepositID: deposit.ID, Bank: deposit.Bank, Currency: deposit.Currency, Before: state.Balance, After: actual, Difference: actual - state.Balance}
+		if result.Difference == 0 {
+			return nil
+		}
+		_, err = s.AddDepositEvent(txCtx, domain.CreateDepositEvent{UserID: userID, DepositID: depositID, Kind: domain.DepositCorrection, Amount: result.Difference, HappenedAt: today})
+		return err
+	}
+	var err error
+	if locker, ok := s.repo.(interface {
+		WithDepositLock(context.Context, int64, int64, func(context.Context) error) error
+	}); ok {
+		err = locker.WithDepositLock(ctx, userID, depositID, run)
+	} else {
+		err = run(ctx)
+	}
 	if err != nil {
-		return domain.DepositReconciliation{}, err
-	}
-	if actual < 0 {
-		return domain.DepositReconciliation{}, fmt.Errorf("%w: остаток вклада не может быть отрицательным", domain.ErrValidation)
-	}
-	state := deposit.StateAt(s.today())
-	result := domain.DepositReconciliation{DepositID: deposit.ID, Bank: deposit.Bank, Currency: deposit.Currency, Before: state.Balance, After: actual, Difference: actual - state.Balance}
-	if result.Difference == 0 {
-		return result, nil
-	}
-	if _, err := s.AddDepositEvent(ctx, domain.CreateDepositEvent{UserID: userID, DepositID: depositID, Kind: domain.DepositCorrection, Amount: result.Difference}); err != nil {
 		return domain.DepositReconciliation{}, err
 	}
 	return result, nil

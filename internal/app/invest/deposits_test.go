@@ -128,16 +128,17 @@ func TestAddDepositEventValidates(t *testing.T) {
 		in   domain.CreateDepositEvent
 		want error
 	}{
-		"foreign deposit":   {domain.CreateDepositEvent{UserID: 2, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrDepositNotFound},
-		"closed":            {domain.CreateDepositEvent{UserID: 1, DepositID: 2, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrValidation},
-		"matured":           {domain.CreateDepositEvent{UserID: 1, DepositID: 3, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrValidation},
-		"maturity day":      {domain.CreateDepositEvent{UserID: 1, DepositID: 4, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
-		"future":            {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
-		"before opening":    {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
-		"too large":         {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 10000001}, domain.ErrValidation},
-		"zero":              {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp}, domain.ErrValidation},
-		"rate out of range": {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositRateChange, RateBP: 0}, domain.ErrValidation},
-		"unknown kind":      {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: "bonus", Amount: 100}, domain.ErrValidation},
+		"foreign deposit":     {domain.CreateDepositEvent{UserID: 2, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrDepositNotFound},
+		"closed":              {domain.CreateDepositEvent{UserID: 1, DepositID: 2, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrValidation},
+		"matured":             {domain.CreateDepositEvent{UserID: 1, DepositID: 3, Kind: domain.DepositTopUp, Amount: 100}, domain.ErrValidation},
+		"maturity day":        {domain.CreateDepositEvent{UserID: 1, DepositID: 4, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
+		"future":              {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
+		"before opening":      {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, HappenedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)}, domain.ErrValidation},
+		"too large":           {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 10000001}, domain.ErrValidation},
+		"zero":                {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp}, domain.ErrValidation},
+		"rate out of range":   {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositRateChange, RateBP: 0}, domain.ErrValidation},
+		"unknown kind":        {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: "bonus", Amount: 100}, domain.ErrValidation},
+		"invalid request key": {domain.CreateDepositEvent{UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 100, RequestKey: "bad key"}, domain.ErrValidation},
 	} {
 		if _, err := s.AddDepositEvent(ctx, tc.in); !errors.Is(err, tc.want) {
 			t.Fatalf("%s: err = %v; want %v", name, err, tc.want)

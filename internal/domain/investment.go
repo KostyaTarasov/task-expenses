@@ -761,6 +761,7 @@ type DepositEvent struct {
 type CreateDepositEvent struct {
 	UserID     int64
 	DepositID  int64
+	RequestKey string
 	Kind       DepositEventKind
 	Amount     Money
 	RateBP     int

@@ -1,7 +1,8 @@
 import { useRequestGuard } from './useRequestGuard'
 import { useModalFocus } from './useModalFocus'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
+import { OperationKey } from './operationKey'
 import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
 import { formatMoney, formatPrice } from './Entries'
@@ -313,6 +314,9 @@ type DepositModalProps = {
 
 function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClose, onSaved, onError }: DepositModalProps) {
   const dialog = useModalFocus(true, onClose)
+  const sending = useRef(false)
+  const operation = useRef(new OperationKey())
+  const [saving, setSaving] = useState(false)
   const [kind, setKind] = useState<DepositEventKind>('correction')
   const [balance, setBalance] = useState(deposit.balance.toFixed(2))
   const [amount, setAmount] = useState('')
@@ -323,6 +327,9 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (sending.current) return
+    sending.current = true
+    setSaving(true)
     try {
       if (kind === 'correction') {
         const result = await api.depositBalance(deposit.id, { user_id: deposit.user_id, balance })
@@ -331,12 +338,16 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
           : `Остаток вклада «${title}»: ${formatMoney(result.after, result.currency)}, поправка ${result.difference > 0 ? '+' : '−'}${formatMoney(Math.abs(result.difference), result.currency)}.`)
         return
       }
-      await api.depositOperation(deposit.id, { user_id: deposit.user_id, kind, amount: kind === 'rate' ? undefined : amount, rate: kind === 'rate' ? rate : undefined, happened_at: date })
+      const request = JSON.stringify([deposit.id, kind, kind === 'rate' ? undefined : amount, kind === 'rate' ? rate : undefined, date])
+      await api.depositOperation(deposit.id, { user_id: deposit.user_id, kind, amount: kind === 'rate' ? undefined : amount, rate: kind === 'rate' ? rate : undefined, happened_at: date, request_key: operation.current.getFor(request) })
       onSaved(kind === 'rate'
         ? `Ставка вклада «${title}» с ${date}: ${rate}%.`
         : `Вклад «${title}»: ${operationLabels[kind]} ${amount} ${deposit.currency} от ${date}.`)
     } catch (cause) {
       onError((cause as Error).message)
+    } finally {
+      sending.current = false
+      setSaving(false)
     }
   }
 
@@ -426,7 +437,7 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
         <div className="actions">
           <button className="text danger" type="button" onClick={onCloseDeposit}>Закрыть вклад</button>
           <button className="text" type="button" onClick={onClose}>Отмена</button>
-          <button type="submit">Сохранить</button>
+          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
       </form>
     </div>

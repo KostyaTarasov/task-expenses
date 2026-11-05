@@ -622,3 +622,30 @@ func (s *Service) Reconcile(ctx context.Context, in domain.ReconcileAccount) (do
 	result.Income = &income
 	return result, nil
 }
+
+func (s *Service) ReconcileCurrent(ctx context.Context, userID, accountID int64, actual domain.Money, fixOpening bool, load func(context.Context) (domain.AccountBalance, error), apply func(context.Context, domain.ReconcileAccount) (domain.Reconciliation, error)) (domain.Reconciliation, error) {
+	if userID <= 0 || accountID < 0 {
+		return domain.Reconciliation{}, fmt.Errorf("%w: счёт не найден", domain.ErrValidation)
+	}
+	var result domain.Reconciliation
+	run := func(txCtx context.Context) error {
+		account, err := load(txCtx)
+		if err != nil {
+			return err
+		}
+		result, err = apply(txCtx, domain.ReconcileAccount{UserID: userID, Account: account, Actual: actual, FixOpening: fixOpening})
+		return err
+	}
+	var err error
+	if locker, ok := s.repo.(interface {
+		WithAccountLock(context.Context, int64, int64, func(context.Context) error) error
+	}); ok {
+		err = locker.WithAccountLock(ctx, userID, accountID, run)
+	} else {
+		err = run(ctx)
+	}
+	if err != nil {
+		return domain.Reconciliation{}, err
+	}
+	return result, nil
+}

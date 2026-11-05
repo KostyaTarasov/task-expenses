@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -341,8 +342,6 @@ func (a *API) moveDebt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, DebtResponse{UserID: input.UserID, Debt: debt})
 }
 
-// reconcileInput: account_id 0 — основной счёт; balance — фактический остаток в валюте счёта, может быть
-// отрицательным; fix_opening — разница была ошибкой стартового остатка.
 type reconcileInput struct {
 	UserID     int64           `json:"user_id"`
 	AccountID  int64           `json:"account_id"`
@@ -368,22 +367,21 @@ func (a *API) reconcileAccount(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	summary, err := a.service.Summary(r.Context(), domain.SummaryFilter{UserID: &input.UserID})
-	if err != nil {
-		a.error(w, err)
-		return
-	}
-	extras, err := a.service.AccountBalances(r.Context(), &input.UserID)
-	if err != nil {
-		a.error(w, err)
-		return
-	}
-	account, err := a.investments.Account(r.Context(), input.UserID, input.AccountID, summary, extras)
-	if err != nil {
-		a.error(w, err)
-		return
-	}
-	result, err := a.investments.Reconcile(r.Context(), domain.ReconcileAccount{UserID: input.UserID, Account: account, Actual: actual, FixOpening: input.FixOpening}, a.service.Reconcile)
+	result, err := a.service.ReconcileCurrent(r.Context(), input.UserID, input.AccountID, actual, input.FixOpening,
+		func(txCtx context.Context) (domain.AccountBalance, error) {
+			summary, err := a.service.Summary(txCtx, domain.SummaryFilter{UserID: &input.UserID})
+			if err != nil {
+				return domain.AccountBalance{}, err
+			}
+			extras, err := a.service.AccountBalances(txCtx, &input.UserID)
+			if err != nil {
+				return domain.AccountBalance{}, err
+			}
+			return a.investments.Account(txCtx, input.UserID, input.AccountID, summary, extras)
+		},
+		func(txCtx context.Context, in domain.ReconcileAccount) (domain.Reconciliation, error) {
+			return a.investments.Reconcile(txCtx, in, a.service.Reconcile)
+		})
 	if err != nil {
 		a.error(w, err)
 		return

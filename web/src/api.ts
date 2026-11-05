@@ -279,7 +279,7 @@ export const api = {
     method: 'PATCH',
     body: JSON.stringify({ account_id: accountID }),
   }),
-  depositOperation: (id: number, data: { user_id: number; kind: DepositEventKind; amount?: string; rate?: string; happened_at: string }) =>
+  depositOperation: (id: number, data: { user_id: number; kind: DepositEventKind; amount?: string; rate?: string; happened_at: string; request_key?: string }) =>
     request<Deposit>(`/deposits/${id}/operations`, { method: 'POST', body: JSON.stringify(data) }),
   depositBalance: (id: number, data: { user_id: number; balance: string }) =>
     request<DepositReconciliation>(`/deposits/${id}/balance`, { method: 'POST', body: JSON.stringify(data) }),

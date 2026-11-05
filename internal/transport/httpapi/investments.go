@@ -208,10 +208,9 @@ func (a *API) closeDeposit(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// depositOperationInput: kind — topup, withdrawal или rate; amount — сумма в валюте вклада, rate — новая
-// ставка в процентах; happened_at по умолчанию — сегодня.
 type depositOperationInput struct {
 	UserID     int64                   `json:"user_id"`
+	RequestKey string                  `json:"request_key"`
 	Kind       domain.DepositEventKind `json:"kind"`
 	Amount     json.RawMessage         `json:"amount"`
 	Rate       json.RawMessage         `json:"rate"`
@@ -233,7 +232,7 @@ func (a *API) addDepositOperation(w http.ResponseWriter, r *http.Request) {
 		a.error(w, fmt.Errorf("%w: чтобы поправить остаток вклада, укажите его в POST /api/deposits/{id}/balance", domain.ErrValidation))
 		return
 	}
-	in := domain.CreateDepositEvent{UserID: input.UserID, DepositID: id, Kind: input.Kind}
+	in := domain.CreateDepositEvent{UserID: input.UserID, DepositID: id, RequestKey: input.RequestKey, Kind: input.Kind}
 	if self := a.scope(r); self != nil {
 		in.UserID = *self
 	}

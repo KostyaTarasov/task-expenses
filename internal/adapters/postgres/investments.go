@@ -312,6 +312,18 @@ func (p *Store) AddDepositEvent(ctx context.Context, in domain.CreateDepositEven
 	if err != nil {
 		return domain.DepositEvent{}, err
 	}
+	if in.RequestKey != "" {
+		existing, lookupErr := scanDepositEvent(tx.QueryRow(ctx, `SELECT `+depositEventColumns+` FROM deposit_events WHERE deposit_id=$1 AND request_key=$2`, in.DepositID, in.RequestKey))
+		if lookupErr == nil {
+			if !sameDepositEvent(in, existing) {
+				return domain.DepositEvent{}, fmt.Errorf("%w: ключ операции уже использован с другими данными", domain.ErrValidation)
+			}
+			return existing, tx.Commit(ctx)
+		}
+		if !errors.Is(lookupErr, pgx.ErrNoRows) {
+			return domain.DepositEvent{}, lookupErr
+		}
+	}
 	if deposit.ClosedAt != nil {
 		return domain.DepositEvent{}, fmt.Errorf("%w: вклад уже закрыт", domain.ErrValidation)
 	}
@@ -324,13 +336,17 @@ func (p *Store) AddDepositEvent(ctx context.Context, in domain.CreateDepositEven
 			return domain.DepositEvent{}, err
 		}
 	}
-	event, err = scanDepositEvent(tx.QueryRow(ctx, `INSERT INTO deposit_events (deposit_id, kind, amount, rate_bp, happened_at)
-		VALUES ($1,$2,$3,$4,$5) RETURNING `+depositEventColumns,
-		in.DepositID, in.Kind, in.Amount, in.RateBP, in.HappenedAt))
+	event, err = scanDepositEvent(tx.QueryRow(ctx, `INSERT INTO deposit_events (deposit_id, kind, amount, rate_bp, happened_at, request_key)
+		VALUES ($1,$2,$3,$4,$5,NULLIF($6,'')) RETURNING `+depositEventColumns,
+		in.DepositID, in.Kind, in.Amount, in.RateBP, in.HappenedAt, in.RequestKey))
 	if err != nil {
 		return domain.DepositEvent{}, err
 	}
 	return event, tx.Commit(ctx)
+}
+
+func sameDepositEvent(in domain.CreateDepositEvent, event domain.DepositEvent) bool {
+	return in.Kind == event.Kind && in.Amount == event.Amount && in.RateBP == event.RateBP && in.HappenedAt.Format(domain.DateLayout) == event.HappenedAt.Format(domain.DateLayout)
 }
 
 func loadDepositEvents(ctx context.Context, tx pgx.Tx, depositID int64) ([]domain.DepositEvent, error) {
