@@ -114,7 +114,6 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
       {error && <p className="error">{error}</p>}
       {accounts?.warning && <p className="error">{accounts.warning}</p>}
       {notice && <p className="notice-ok">{notice}</p>}
-      <OpeningBalances userID={userID} users={users} today={today} onSaved={() => { setNotice('Стартовые накопления сохранены'); onRefresh() }} onError={setError} />
 
       {loading && !accounts ? <p>Загрузка…</p> : (
         <>
@@ -188,6 +187,7 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
             </p>
           )}
 
+          <OpeningBalances userID={userID} users={users} today={today} onSaved={() => { setNotice('Стартовые накопления сохранены'); onRefresh() }} onError={setError} />
           <details className="capital-secondary">
           <summary>Переводы и обмен{transferCount > 0 && ` · ${transferCount}`}</summary>
           {transferState?.key !== loadKey && loading ? <p role="status">Загрузка переводов…</p> : !transfers.length ? (

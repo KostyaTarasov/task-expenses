@@ -151,7 +151,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
             )}
           </section>
       </WorkspaceSection>
-      {(['crypto', 'stock'] as const).map(type => {
+      {(['stock', 'crypto'] as const).map(type => {
         const { positions, closed, value } = portfolioSection(portfolio, type)
         const title = type === 'crypto' ? 'Крипта' : 'Акции'
         return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={portfolio && !portfolio.warning && value !== undefined ? formatMoney(value) : undefined} open={openSection === type} onToggle={onSectionToggle}>
