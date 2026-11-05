@@ -101,8 +101,9 @@ main { padding-top: calc(44px + var(--tg-safe-area-inset-top, 0px) + var(--tg-co
 .portfolio-summary-number { text-align: right; white-space: nowrap; }
 .portfolio-breakdown { margin-top: 6px; }
 .portfolio-breakdown > .hint { margin: 0 0 4px; }
-.portfolio-breakdown td:first-child { white-space: normal; }
-.portfolio-breakdown td:last-child { white-space: nowrap; }
+.portfolio-breakdown table { width: 100%; table-layout: fixed; }
+.portfolio-breakdown td:first-child { width: 70%; padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+.portfolio-breakdown td:last-child { width: 30%; padding-right: 0; white-space: nowrap; text-align: right; }
 .portfolio-chart-controls { margin: 12px 0; }
 .portfolio-chart-total { width: 100%; min-height: 44px; border: 1px solid var(--app-outline); background: var(--app-surface); color: var(--app-text); font-weight: 600; }
 .portfolio-chart-total.active { background: var(--app-button); color: white; }
