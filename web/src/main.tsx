@@ -14,7 +14,7 @@ import type { User, Viewer } from './types'
 import './theme.css'
 import './style.css'
 import './navigation.css'
-import { primaryTabs, restoreTab, type OperationSectionID, type Tab } from './navigation'
+import { defaultTab, primaryTabs, restoreTab, type OperationSectionID, type Tab } from './navigation'
 import { setupAppUpdate } from './appUpdate'
 import { loadInitialData } from './initialLoad'
 import { onTelegramActivated } from './telegram'
@@ -34,8 +34,8 @@ function App() {
   const [today, setToday] = useState(() => localDateString(new Date()))
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState<Tab>('operations')
-  const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set(['operations']))
+  const [tab, setTab] = useState<Tab>(defaultTab)
+  const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set([defaultTab]))
   const [operationsFocus, setOperationsFocus] = useState<{ year: number | null; section: OperationSectionID } | null>(null)
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)

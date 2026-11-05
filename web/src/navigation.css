@@ -487,6 +487,20 @@ html {
   gap: 12px;
 }
 
+.workspace-panel .account-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr));
+  gap: 8px;
+}
+
+.workspace-panel .account {
+  gap: 4px;
+  padding: 12px;
+}
+
+.workspace-panel .account > strong {
+  font-size: 19px;
+}
+
 .workspace-panel .card {
   background: var(--app-background);
 }

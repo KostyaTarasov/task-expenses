@@ -127,7 +127,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
 
       {loading && !accounts ? <p>Загрузка…</p> : (
         <>
-          <section className="cards">
+          <section className="cards account-cards">
             {active.map(account => (
               <div className="card account" key={`${account.user_id}-${account.id}`}>
                 <span>
