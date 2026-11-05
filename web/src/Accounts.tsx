@@ -139,7 +139,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
                 {account.currency !== 'RUB' && (
                   <small>
                     ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} по курсу ЦБ
-                    {account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
+                    {account.balance !== 0 && account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
                       <> · переоценка <Delta value={account.value_rub - account.booked_rub} /></>
                     )}
                   </small>
