@@ -201,51 +201,55 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                     Весь портфель
                   </button>
                 </div>
+                {chartTicker === null && (
+                  <PortfolioChart
+                    userID={userID}
+                    assetType={type}
+                    ticker={null}
+                  />
+                )}
                 <p className="hint portfolio-chart-help">Выберите актив, чтобы открыть его график.</p>
-                <div className="table-wrap">
-                  <table className="compact">
-                    <tbody>
-                      {positions.map(position => (
-                        <tr key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`}>
-                          <td>
-                            <div className="portfolio-position-controls">
-                              <button
-                                type="button"
-                                className={`row-action portfolio-position-select${chartTicker === position.ticker ? ' active' : ''}`}
-                                aria-label={`Показать график ${position.ticker}`}
-                                aria-pressed={chartTicker === position.ticker}
-                                onClick={() => setChartSelection(current => ({ ...current, [type]: current[type] === position.ticker ? undefined : position.ticker }))}
-                              >
-                                <strong>{position.ticker}</strong>
-                                <small className="sub" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
-                                  {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
-                                </small>
-                                {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
-                              </button>
-                              <button type="button" className="text portfolio-position-edit" onClick={() => setEditingPosition(position)}>Изменить</button>
-                            </div>
-                          </td>
-                          <td className="num">
+                <div className="portfolio-position-list">
+                  {positions.map(position => {
+                    const selected = chartTicker === position.ticker
+                    return (
+                      <div className="portfolio-position-item" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`}>
+                        <button
+                          type="button"
+                          className={`portfolio-position-select${selected ? ' active' : ''}`}
+                          aria-expanded={selected}
+                          onClick={() => setChartSelection(current => ({ ...current, [type]: current[type] === position.ticker ? undefined : position.ticker }))}
+                        >
+                          <span className="portfolio-position-identity">
+                            <strong>{position.ticker}</strong>
+                            <small className="sub" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
+                              {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
+                            </small>
+                            {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
+                          </span>
+                          <span className="portfolio-position-value">
                             <strong>{position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}</strong>
                             {position.profit !== null && (
                               <small className={`sub ${position.profit >= 0 ? 'profit' : 'loss'}`}>
                                 {signedMoney(position.profit, position.cost_currency)}{!!position.cost && ` · ${signedPercent(position.profit, position.cost)}`}
                               </small>
                             )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                          </span>
+                          <span className="portfolio-position-chevron" aria-hidden="true">›</span>
+                        </button>
+                        {selected && (
+                          <PortfolioChart
+                            userID={userID}
+                            assetType={type}
+                            ticker={position.ticker}
+                            onEdit={() => setEditingPosition(position)}
+                          />
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               </>
-            )}
-            {openSection === type && chartTicker !== undefined && (
-              <PortfolioChart
-                userID={userID}
-                assetType={type}
-                ticker={chartTicker}
-              />
             )}
             {!!closed.length && (
               <div>

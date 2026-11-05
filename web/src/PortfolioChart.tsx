@@ -9,7 +9,7 @@ import type { AssetType, PortfolioHistory, PortfolioPoint } from './types'
 
 const totals: Record<string, string> = { 'crypto:': 'Всего в крипте', 'stock:': 'Всего в акциях' }
 
-export function PortfolioChart({ userID, assetType, ticker }: { userID: string; assetType: AssetType; ticker: string | null }) {
+export function PortfolioChart({ userID, assetType, ticker, onEdit }: { userID: string; assetType: AssetType; ticker: string | null; onEdit?: () => void }) {
   const total = ticker === null
   const key = `${assetType}:${ticker ?? ''}`
   const [usd, setUSD] = useState(true)
@@ -35,6 +35,7 @@ export function PortfolioChart({ userID, assetType, ticker }: { userID: string; 
         <button type="button" className={usd ? '' : 'active'} aria-pressed={!usd} aria-label="Цены в рублях" onClick={() => setUSD(false)}>₽</button>
       </div>
     )}
+    {onEdit && <button type="button" className="text portfolio-chart-edit" onClick={onEdit}>Изменить</button>}
   </>
   if (error || !history) return <section className="chart"><div className="chart-controls">{controls}</div><p className={error ? 'error' : undefined} role={error ? 'alert' : 'status'}>{error || 'Загрузка графика…'}</p></section>
 
