@@ -51,6 +51,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<Deposit>()
   const [editingPosition, setEditingPosition] = useState<Position>()
+  const [chartSelection, setChartSelection] = useState<Partial<Record<'stock' | 'crypto', string | null>>>({})
   const positionDialog = useModalFocus(!!editingPosition, () => setEditingPosition(undefined))
 
   const names = useMemo(
@@ -181,42 +182,61 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
         const amount = !summariesVisible || !isSummarySettled('portfolio')
           ? <SummaryPlaceholder />
           : portfolio && !portfolio.warning && value !== undefined ? formatMoney(value) : '—'
+        const chartTicker = chartSelection[type]
         return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={openSection === type} onToggle={onSectionToggle}>
           {openSection === type && <CapitalMonthlyInvested userID={userID} today={today} revision={revision} assetType={type} />}
           <section className="filters"><div className="actions"><button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button></div></section>
           {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
-            {openSection === type && !!positions.length && <PortfolioChart userID={userID} positions={positions} assetType={type} />}
             {!positions.length && !closed.length ? (
               <p className="empty">{type === 'crypto' ? 'Криптовалюты' : 'Акций'} пока нет.</p>
             ) : !!positions.length && (
-              <div className="table-wrap">
-                      <table className="compact">
-                        <tbody>
-                          {positions.map(position => (
-                            <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
-                              <td>
-                                <button type="button" className="row-action" aria-label={`Открыть ${position.ticker}`} onClick={event => { event.stopPropagation(); setEditingPosition(position) }}>
+              <>
+                <p className="hint portfolio-chart-help">Выберите актив, чтобы открыть его график.</p>
+                <div className="table-wrap">
+                  <table className="compact">
+                    <tbody>
+                      {positions.map(position => (
+                        <tr key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`}>
+                          <td>
+                            <div className="portfolio-position-controls">
+                              <button
+                                type="button"
+                                className={`row-action portfolio-position-select${chartTicker === position.ticker ? ' active' : ''}`}
+                                aria-label={`Показать график ${position.ticker}`}
+                                aria-pressed={chartTicker === position.ticker}
+                                onClick={() => setChartSelection(current => ({ ...current, [type]: current[type] === position.ticker ? undefined : position.ticker }))}
+                              >
                                 <strong>{position.ticker}</strong>
                                 <small className="sub" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
                                   {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
                                 </small>
                                 {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
-                                </button>
-                              </td>
-                              <td className="num">
-                                <strong>{position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}</strong>
-                                {position.profit !== null && (
-                                  <small className={`sub ${position.profit >= 0 ? 'profit' : 'loss'}`}>
-                                    {signedMoney(position.profit, position.cost_currency)}{!!position.cost && ` · ${signedPercent(position.profit, position.cost)}`}
-                                  </small>
-                                )}
-                              </td>
-                              <td className="chevron">›</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-              </div>
+                              </button>
+                              <button type="button" className="text portfolio-position-edit" onClick={() => setEditingPosition(position)}>Изменить</button>
+                            </div>
+                          </td>
+                          <td className="num">
+                            <strong>{position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}</strong>
+                            {position.profit !== null && (
+                              <small className={`sub ${position.profit >= 0 ? 'profit' : 'loss'}`}>
+                                {signedMoney(position.profit, position.cost_currency)}{!!position.cost && ` · ${signedPercent(position.profit, position.cost)}`}
+                              </small>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+            {openSection === type && (
+              <PortfolioChart
+                userID={userID}
+                assetType={type}
+                ticker={chartTicker}
+                onSelectPortfolio={() => setChartSelection(current => ({ ...current, [type]: current[type] === null ? undefined : null }))}
+              />
             )}
             {!!closed.length && (
               <div>

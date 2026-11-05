@@ -9,7 +9,7 @@ const ranges: { days: Range; title: string }[] = [
   { days: 7, title: '1Н' },
   { days: 30, title: '1М' },
   { days: 365, title: '1Г' },
-  { days: 0, title: 'Всё' },
+  { days: 0, title: 'ВСЕ' },
 ]
 const width = 600
 const height = 220
@@ -76,6 +76,7 @@ export function Plot({ series, active, onActive, legend, dates, pointDescription
   const point = active ?? count - 1
   const left = (x(point) / width) * 100
   const top = dotted ? (y(dotted.values[point]) / height) * 100 : 0
+  const showDate = !!dotted || bars
   return (
     <>
       <div className="chart-frame">
@@ -113,10 +114,10 @@ export function Plot({ series, active, onActive, legend, dates, pointDescription
           )))}
           {series.filter(item => !item.bars).map(item => <path key={item.className} className={item.className} d={line(item.values)} vectorEffect="non-scaling-stroke" />)}
         </svg>
-        {dotted && count > 0 && (
+        {showDate && count > 0 && (
           <>
-            <span className="chart-dot" style={{ left: `${left}%`, top: `${top}%` }} />
-            <span className={`chart-dot-date${top < 20 ? ' below' : ''}`} style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%` }}>
+            {dotted && <span className="chart-dot" style={{ left: `${left}%`, top: `${top}%` }} />}
+            <span className={`chart-dot-date${!dotted || top < 20 ? ' below' : ''}`} style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%` }}>
               {chartDay(dates[point]).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
             </span>
           </>
