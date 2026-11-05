@@ -35,6 +35,7 @@ function App() {
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('operations')
+  const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set(['operations']))
   const [operationsFocus, setOperationsFocus] = useState<{ year: number | null; section: OperationSectionID } | null>(null)
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)
@@ -49,6 +50,7 @@ function App() {
       }
       const saved = restoreTab(value)
       if (saved) {
+        setVisitedTabs(current => new Set(current).add(saved))
         if (value === 'overview' || value === 'calendar') setOperationsFocus({ year: null, section: 'budget' })
         if (value === 'expenses' || value === 'incomes') setOperationsFocus({ year: null, section: value })
         setTab(saved)
@@ -65,6 +67,7 @@ function App() {
       return
     }
     setOperationsFocus(null)
+    setVisitedTabs(current => current.has(id) ? current : new Set(current).add(id))
     setTab(id)
     if (id !== 'feedback') saveSetting('tab', id)
   }
@@ -196,8 +199,8 @@ function App() {
 
       {receiptID && viewer && <><button type="button" className="text receipt-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && viewer && <Fragment key={family ? 'family' : 'own'}>
-        {tab === 'operations' && <Entries key={operationsFocus ? `${operationsFocus.section}:${operationsFocus.year ?? ''}` : 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialSection={operationsFocus?.section ?? null} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} />}
-        {tab === 'finances' && <Finances users={users} today={today} />}
+        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries key={operationsFocus ? `${operationsFocus.section}:${operationsFocus.year ?? ''}` : 'operations'} active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialSection={operationsFocus?.section ?? null} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
+        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} /></div>}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}

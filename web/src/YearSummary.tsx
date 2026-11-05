@@ -5,32 +5,36 @@ import { formatMoney } from './Entries'
 import { useRequestGuard } from './useRequestGuard'
 import type { MonthTotals, YearReport } from './types'
 
-type Props = { userID: string; year: number; today: string; currency: string; onMonth: (month: string) => void }
+type Props = { userID: string; year: number; today: string; currency: string; active: boolean; onMonth: (month: string) => void }
 
 const monthName = (date: string) => capitalize(chartDay(date).toLocaleDateString('ru-RU', { month: 'long' }))
 const signed = (value: number, currency: string) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatMoney(Math.abs(value), currency)}`
 const share = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '')
 
-export function YearSummary({ userID, year, today, currency, onMonth }: Props) {
-  const [report, setReport] = useState<YearReport>()
+export function YearSummary({ userID, year, today, currency, active: screenActive, onMonth }: Props) {
+  const scope = `${userID}:${year}:${currency}`
+  const [result, setResult] = useState<{ scope: string; report: YearReport }>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const beginRequest = useRequestGuard(`${userID}:${year}:${currency}`)
+  const report = result?.scope === scope ? result.report : undefined
+  const beginRequest = useRequestGuard(scope)
 
   useEffect(() => {
+    if (!screenActive) return
     const current = beginRequest()
     if (!current()) return
     setLoading(true)
     setError('')
-    setReport(undefined)
     api.yearReport(userID, year, currency)
-      .then(response => { if (current()) setReport(response) })
+      .then(response => { if (current()) setResult({ scope, report: response }) })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
       .finally(() => { if (current()) setLoading(false) })
-  }, [userID, year, currency])
+  }, [screenActive, userID, year, currency])
 
-  if (error) return <p className="error">{error}</p>
-  if (!report || report.year !== year || report.currency !== currency) return loading ? <p className="hint">Загрузка итогов года…</p> : null
+  if (!report || report.year !== year || report.currency !== currency) {
+    if (error) return <p className="error">{error}</p>
+    return loading ? <p className="hint">Загрузка итогов года…</p> : null
+  }
   if (!report.income && !report.expense) return null
 
   const months = report.months.filter(item => item.month <= today)
@@ -45,6 +49,7 @@ export function YearSummary({ userID, year, today, currency, onMonth }: Props) {
 
   return (
     <section className="ops-year-summary" aria-label={`Итоги ${year} года`}>
+      {error && <p className="error">{error}</p>}
       <div className="ops-year-figures">
         <div><span>Получено за год</span><strong>{formatMoney(report.income, currency)}</strong></div>
         <div><span>Потрачено</span><strong>{formatMoney(report.expense, currency)}</strong></div>

@@ -9,11 +9,11 @@ import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; revision: number; onRefresh: () => void; onLoaded: (accounts: AccountList) => void; onSummarySettled: () => void }
+type Props = { users: User[]; today: string; userID: string; revision: number; screenActive: boolean; onRefresh: () => void; onLoaded: (accounts: AccountList) => void; onSummarySettled: () => void }
 
 const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
 
-export function Accounts({ users, today, userID, revision, onRefresh, onLoaded, onSummarySettled }: Props) {
+export function Accounts({ users, today, userID, revision, screenActive, onRefresh, onLoaded, onSummarySettled }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
   const [transferState, setTransferState] = useState<TransferPage>()
   const [transferError, setTransferError] = useState('')
@@ -59,7 +59,9 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded, 
     Promise.allSettled([accountsRequest, transfersRequest]).then(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(load, [userID, revision, onSummarySettled])
+  useEffect(() => {
+    if (screenActive) load()
+  }, [screenActive, userID, revision, onSummarySettled])
 
   const loadMore = () => {
     if (!transferState || transferState.key !== loadKey || moreLoading) return

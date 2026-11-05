@@ -30,7 +30,7 @@ const capitalSections = [
 ] as const
 const capitalSummarySources = ['netWorth', 'accounts', 'portfolio', 'deposits']
 
-export function Finances({ users, today }: Props) {
+export function Finances({ users, today, active }: Props & { active: boolean }) {
   const [userID, setUserID] = useState('')
   const [revision, setRevision] = useState(0)
   const { openSection, toggleSection, showSection, resetSections } = useWorkspaceSections<CapitalSectionID>('capital')
@@ -47,6 +47,7 @@ export function Finances({ users, today }: Props) {
   const depositOpened = useCallback(() => setRequestedDeposit(null), [])
   const beginRequest = useRequestGuard(userID)
   useEffect(() => {
+    if (!active) return
     const current = beginRequest()
     setError('')
     setWorthLoading(true)
@@ -59,7 +60,7 @@ export function Finances({ users, today }: Props) {
           markSettled('netWorth')
         }
       })
-  }, [beginRequest, markSettled, revision, today])
+  }, [active, beginRequest, markSettled, revision, today])
   const nextEvent = upcomingDepositEvents(deposits, today)[0]
   const changeUser = (id: string) => {
     setUserID(id)
@@ -89,9 +90,9 @@ export function Finances({ users, today }: Props) {
       </section>}
       <div className="workspace-sections" key={`sections-${userID}`}>
         <WorkspaceSection group="capital" id="accounts" title="Счета" description="Карты, наличные и переводы" icon={<NavigationIcon name="finances" />} amount={!summariesVisible || !summarySettled('accounts') ? <SummaryPlaceholder /> : accounts && !accounts.warning ? formatMoney(accounts.total_rub) : '—'} open={openSection === 'accounts'} onToggle={toggleSection}>
-          <Accounts users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} onLoaded={setAccounts} onSummarySettled={settleAccountsSummary} />
+          <Accounts users={users} today={today} userID={userID} revision={revision} screenActive={active} onRefresh={refresh} onLoaded={setAccounts} onSummarySettled={settleAccountsSummary} />
         </WorkspaceSection>
-        <Investments users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />
+        <Investments users={users} today={today} userID={userID} revision={revision} active={active} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />
       </div>
     </section>
   )

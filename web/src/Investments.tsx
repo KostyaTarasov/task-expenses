@@ -21,6 +21,7 @@ type Props = {
   today: string
   userID: string
   revision: number
+  active: boolean
   onRefresh: () => void
   openSection: CapitalSectionID | null
   onSectionToggle: (id: CapitalSectionID) => void
@@ -40,7 +41,7 @@ const payoutLabels: Record<Deposit['payout'], string> = {
   end: 'в конце срока',
 }
 
-export function Investments({ users, today, userID, revision, onRefresh, openSection, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
+export function Investments({ users, today, userID, revision, active, onRefresh, openSection, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -89,7 +90,9 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
     Promise.allSettled([portfolioRequest, depositsRequest, accountsRequest]).then(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(load, [userID, today, revision, onSummarySettled])
+  useEffect(() => {
+    if (active) load()
+  }, [active, userID, today, revision, onSummarySettled])
 
   useEffect(() => {
     if (!requestedDeposit) return

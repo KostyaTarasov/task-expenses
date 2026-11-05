@@ -13,6 +13,7 @@ type Props = {
   period: Period
   currency: string
   revision: number
+  active: boolean
   open: boolean
   onToggle: (id: OperationSectionID) => void
   summariesVisible: boolean
@@ -20,8 +21,8 @@ type Props = {
   onSummarySettled: (source: string) => void
 }
 
-export function BudgetSection({ today, userID, period, currency, revision, open, onToggle, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
-  const { budget, loading, error } = useBudgetTotals(userID, period.from, period.to, revision, today, currency)
+export function BudgetSection({ today, userID, period, currency, revision, active, open, onToggle, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
+  const { budget, loading, error } = useBudgetTotals(userID, period.from, period.to, revision, today, currency, active)
   useEffect(() => {
     if (!loading) onSummarySettled('budget')
   }, [loading, onSummarySettled])

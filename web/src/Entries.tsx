@@ -91,11 +91,11 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return { slices, rest }
 }
 
-type Props = { users: User[]; today: string; viewerID: number; initialYear: number | null; initialSection: OperationSectionID | null; onChanged?: () => void; onAddToHome?: () => void }
+type Props = { users: User[]; today: string; viewerID: number; initialYear: number | null; initialSection: OperationSectionID | null; active: boolean; onChanged?: () => void; onAddToHome?: () => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, initialYear, initialSection, onChanged, onAddToHome }: Props) {
+export function Entries({ users, today, viewerID, initialYear, initialSection, active, onChanged, onAddToHome }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today))
   const previousToday = useRef(today)
   const [userID, setUserID] = useState('')
@@ -135,14 +135,14 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
     return () => { active = false }
   }, [currencySetting])
   useEffect(() => {
-    let active = true
-    setAccounts([])
+    if (!active) return
+    let isCurrent = true
     setAccountsError('')
     api.accounts(userID)
-      .then(response => { if (active) setAccounts(response.items) })
-      .catch((cause: Error) => { if (active) setAccountsError(cause.message) })
-    return () => { active = false }
-  }, [userID, accountsRevision])
+      .then(response => { if (isCurrent) setAccounts(response.items) })
+      .catch((cause: Error) => { if (isCurrent) setAccountsError(cause.message) })
+    return () => { isCurrent = false }
+  }, [active, userID, accountsRevision])
 
   const currencies = Array.from(new Set(['RUB', currency, ...accounts.map(account => account.currency), ...Object.values(currencyScopes).flatMap(item => item?.scope === currencyScope ? item.values : [])]))
     .filter(validDisplayCurrency).sort((a, b) => a === b ? 0 : a === 'RUB' ? -1 : b === 'RUB' ? 1 : a.localeCompare(b))
@@ -180,7 +180,7 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
     <WorkspaceShortcuts group="operations" items={operationSections} selected={openSection} onSelect={showSection} label="Разделы операций" />
     <WorkspaceToolbar label="Период, член семьи и валюта операций">
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
-      {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
+      {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => { setAccounts([]); setAccountsError(''); setUserID(event.target.value) }}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       <OperationActions period={period} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
@@ -195,10 +195,10 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
       <label>По дату<input type="date" min="2000-01-01" max={today} value={rangeTo} onChange={event => setRangeTo(event.target.value)} /></label>
       <button type="button" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo || rangeFrom < '2000-01-01' || rangeTo > today} onClick={() => { setPeriod({ unit: null, from: rangeFrom, to: rangeTo }); setPicking(false) }}>Показать диапазон</button>
     </section>}
-    {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} onMonth={openMonth} />}
+    {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} active={active} onMonth={openMonth} />}
     <div className="workspace-sections">
-      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />)}
-      <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} open={openSection === 'budget'} onToggle={toggleSection} summariesVisible={summariesVisible} isSummarySettled={summarySettled('budget')} onSummarySettled={markSettled} />
+      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} active={active} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />)}
+      <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} active={active} open={openSection === 'budget'} onToggle={toggleSection} summariesVisible={summariesVisible} isSummarySettled={summarySettled('budget')} onSummarySettled={markSettled} />
     </div>
   </section>
 }
@@ -224,6 +224,7 @@ type EntrySectionProps = {
   accounts: AccountBalance[]
   version: number
   open: boolean
+  active: boolean
   onToggle: (kind: EntryKind) => void
   onRefresh: () => void
   onCurrencies: (kind: EntryKind, scope: string, values: string[]) => void
@@ -235,7 +236,7 @@ type EntrySectionProps = {
   onSummarySettled: (source: string) => void
 }
 
-function EntrySection({ users, today, viewerID, kind, period, userID, currency, accounts, version, open, onToggle, onMove, onUnitChange, onRefresh, onCurrencies, currencyScope, filterReset, onChanged, summariesVisible, isSummarySettled, onSummarySettled }: EntrySectionProps) {
+function EntrySection({ users, today, viewerID, kind, period, userID, currency, accounts, version, open, active: screenActive, onToggle, onMove, onUnitChange, onRefresh, onCurrencies, currencyScope, filterReset, onChanged, summariesVisible, isSummarySettled, onSummarySettled }: EntrySectionProps) {
   const config = kinds[kind]
   const [categories, setCategories] = useState<string[]>([])
   const [category, setCategory] = useState('')
@@ -297,11 +298,12 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
   }
 
   useEffect(() => {
-    if (open) load(0)
+    if (screenActive && open) load(0)
     return () => listController.current?.abort()
-  }, [open, kind, version, userID, category, period.from, period.to, query, currency])
+  }, [screenActive, open, kind, version, userID, category, period.from, period.to, query, currency])
 
   useEffect(() => {
+    if (!screenActive) return
     let active = true
     const controller = new AbortController()
     const compared = period.unit === 'all' ? null : comparablePeriod(period, today)
@@ -317,7 +319,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
       .catch((cause: Error) => { if (active) setReportError({ key: reportKey, message: cause.message }) })
       .finally(() => { if (active) onSummarySettled(kind) })
     return () => { active = false; controller.abort() }
-  }, [kind, userID, category, period.from, period.to, period.unit, today, version, currency, onSummarySettled])
+  }, [screenActive, kind, userID, category, period.from, period.to, period.unit, today, version, currency, onSummarySettled])
 
   useEffect(() => setActiveBar(null), [report])
 
