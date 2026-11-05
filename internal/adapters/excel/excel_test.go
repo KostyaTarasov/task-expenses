@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"image/png"
 	"io"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -106,14 +105,17 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pie.Bounds().Dx() != 960 || pie.Bounds().Dy() != 960 {
+	if pie.Bounds().Dx() != 480 || pie.Bounds().Dy() != 480 {
 		t.Fatalf("pie size = %v", pie.Bounds())
 	}
-	if _, _, _, alpha := pie.At(530, 530).RGBA(); alpha == 0 {
+	if _, _, _, alpha := pie.At(265, 265).RGBA(); alpha == 0 {
 		t.Fatal("pie picture has no colored center")
 	}
 	if _, _, _, alpha := pie.At(1, 1).RGBA(); alpha != 0 {
 		t.Fatal("pie picture corner must stay transparent")
+	}
+	if _, _, _, alpha := pie.At(0, pie.Bounds().Dy()/2).RGBA(); alpha != 0 {
+		t.Fatal("pie picture must not draw labels outside the circle")
 	}
 }
 
@@ -172,51 +174,6 @@ func TestMonthWorkbookLabelsTopExpensesAndGroupsRest(t *testing.T) {
 	pictures, err := f.GetPictures("Октябрь 2026", "E"+itoa(structure))
 	if err != nil || len(pictures) != 1 || pictures[0].Extension != ".png" {
 		t.Fatalf("pie picture = %d %v", len(pictures), err)
-	}
-}
-
-func TestPieValuesKeepThreeLargestAndAggregateTheRest(t *testing.T) {
-	values := pieValues([]line{
-		{values: map[int]domain.Money{1: 50000}},
-		{values: map[int]domain.Money{1: 40000}},
-		{values: map[int]domain.Money{1: 30000}},
-		{values: map[int]domain.Money{1: 20000}},
-		{values: map[int]domain.Money{1: 10000}},
-	})
-	want := []domain.Money{50000, 40000, 30000, 30000}
-	if len(values) != len(want) {
-		t.Fatalf("pie values = %v, want %v", values, want)
-	}
-	for i := range want {
-		if values[i] != want[i] {
-			t.Fatalf("pie value %d = %d, want %d", i, values[i], want[i])
-		}
-	}
-}
-
-func TestPiePNGDrawsLeaderLinesOutsideTheCircle(t *testing.T) {
-	img, err := piePNG([]domain.Money{50000, 30000, 20000}, []line{{}, {}, {}}, 960)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pie, err := png.Decode(bytes.NewReader(img))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var outside int
-	for y := 0; y < pie.Bounds().Dy(); y++ {
-		for x := 0; x < pie.Bounds().Dx(); x++ {
-			if math.Hypot(float64(x-480), float64(y-480)) <= 340 {
-				continue
-			}
-			_, _, _, alpha := pie.At(x, y).RGBA()
-			if alpha > 0 {
-				outside++
-			}
-		}
-	}
-	if outside == 0 {
-		t.Fatal("pie labels and leader lines are missing")
 	}
 }
 

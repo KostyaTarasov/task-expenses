@@ -120,13 +120,13 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 		}
 		next += 2
 	}
-	slices, err := b.chart(next, expenses)
+	values, err := b.chart(next, expenses)
 	if err != nil {
 		return nil, err
 	}
 	var x, y int64
-	if len(slices) > 0 {
-		if x, y, err = b.picture(next, slices); err != nil {
+	if len(values) > 0 {
+		if x, y, err = b.picture(next, values); err != nil {
 			return nil, err
 		}
 	}
@@ -150,9 +150,8 @@ const (
 	emuPerPoint = 12700
 )
 
-func (b builder) picture(row int, expenses []line) (int64, int64, error) {
-	values := pieValues(expenses)
-	picture, err := piePNG(values, expenses, 960)
+func (b builder) picture(row int, values []float64) (int64, int64, error) {
+	picture, err := piePNG(values, pieSize)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -325,7 +324,7 @@ func (b builder) block(start int, lines []line, colors palette) (int, error) {
 
 const chartTitle = "Структура расходов"
 
-func (b builder) chart(start int, expenses []line) ([]line, error) {
+func (b builder) chart(start int, expenses []line) ([]float64, error) {
 	heading, err := b.style("D9D9D9", "000000", true, "")
 	if err != nil {
 		return nil, err
@@ -350,6 +349,7 @@ func (b builder) chart(start int, expenses []line) ([]line, error) {
 		return nil, b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", start+1), "Расходов за месяц нет")
 	}
 	sort.SliceStable(slices, func(i, j int) bool { return sum(slices[i].values) > sum(slices[j].values) })
+	values := make([]float64, len(slices))
 	for i, l := range slices {
 		row := start + 1 + i
 		color := pieColors[i%len(pieColors)]
@@ -365,6 +365,7 @@ func (b builder) chart(start int, expenses []line) ([]line, error) {
 		if err != nil {
 			return nil, err
 		}
+		values[i] = float64(sum(l.values))
 		if err := b.f.SetCellValue(b.sheet, fmt.Sprintf("A%d", row), l.label); err != nil {
 			return nil, err
 		}
@@ -380,7 +381,7 @@ func (b builder) chart(start int, expenses []line) ([]line, error) {
 			}
 		}
 	}
-	return slices, nil
+	return values, nil
 }
 
 func column(number int) string {
