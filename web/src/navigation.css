@@ -168,22 +168,6 @@ html {
   flex: none;
 }
 
-.budget-totals {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.budget-totals .card {
-  min-width: 0;
-  padding: 14px;
-  align-content: start;
-}
-
-.budget-totals strong {
-  font-size: clamp(16px, 4.8vw, 22px);
-  overflow-wrap: anywhere;
-}
-
 .capital-monthly {
   margin: 0 0 16px;
   padding-bottom: 14px;
@@ -507,10 +491,6 @@ html {
 .workspace-panel .cards {
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 12px;
-}
-
-.workspace-panel .budget-totals {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .workspace-panel .card {
@@ -876,16 +856,6 @@ html {
 
   .workspace-section-body {
     padding: 4px 14px 14px;
-  }
-}
-
-@media (max-width: 360px) {
-  .budget-totals .card {
-    padding: 10px;
-  }
-
-  .budget-totals strong {
-    font-size: 14px;
   }
 }
 
