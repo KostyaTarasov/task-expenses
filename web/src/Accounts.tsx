@@ -627,10 +627,12 @@ function EditAccountModal({ account, onClose, onSaved, onRemove, onError }: Edit
             {main && !fixOpening && <p className="hint">Если стартовые накопления ещё не указывали, разница запишется ими, а не доходом.</p>}
           </>
         )}
-        <div className="actions">
+        <div className="actions account-edit-actions">
           {!main && <button className="text danger" type="button" disabled={saving} onClick={removeAccount}>Удалить счёт</button>}
-          <button className="text" type="button" onClick={onClose}>Отмена</button>
-          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+          <div className="account-edit-submit-actions">
+            <button className="text" type="button" onClick={onClose}>Отмена</button>
+            <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+          </div>
         </div>
       </form>
     </div>

@@ -556,6 +556,16 @@ html {
   padding: 6px 8px;
 }
 
+.modal .account-edit-actions {
+  justify-content: flex-end;
+}
+
+.account-edit-submit-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
 .workspace-panel .account > strong {
   font-size: 16px;
 }
