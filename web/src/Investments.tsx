@@ -43,6 +43,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [loadErrors, setLoadErrors] = useState<{ portfolio?: string; deposits?: string; accounts?: string }>({})
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<Deposit>()
   const [editingPosition, setEditingPosition] = useState<Position>()
@@ -59,17 +60,28 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
     if (!current()) return
     setLoading(true)
     setError('')
-    Promise.all([api.portfolio(userID), api.deposits(userID), api.accounts(userID)])
-      .then(([portfolioResponse, depositResponse, accountResponse]) => {
+    setLoadErrors({})
+    const portfolioRequest = api.portfolio(userID)
+      .then(portfolioResponse => {
         if (!current()) return
         setPortfolio(portfolioResponse)
+      })
+      .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, portfolio: cause.message })) })
+    const depositsRequest = api.deposits(userID)
+      .then(depositResponse => {
+        if (!current()) return
         const activeDeposits = depositResponse.items.filter(deposit => !deposit.closed_at).sort((a, b) => (a.maturity_at ?? '9999').localeCompare(b.maturity_at ?? '9999'))
         setDeposits(activeDeposits)
         onDepositsLoaded(activeDeposits)
+      })
+      .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, deposits: cause.message })) })
+    const accountsRequest = api.accounts(userID)
+      .then(accountResponse => {
+        if (!current()) return
         setAccounts(accountResponse.items)
       })
-      .catch((cause: Error) => { if (current()) setError(cause.message) })
-      .finally(() => { if (current()) setLoading(false) })
+      .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, accounts: cause.message })) })
+    Promise.allSettled([portfolioRequest, depositsRequest, accountsRequest]).then(() => { if (current()) setLoading(false) })
   }
 
   useEffect(load, [userID, today, revision])
@@ -119,6 +131,9 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
   return (
     <>
       {error && <p className="error">{error}</p>}
+      {loadErrors.portfolio && <p className="error" role="alert">Не удалось загрузить портфель: {loadErrors.portfolio} <button type="button" className="text" onClick={load}>Повторить</button></p>}
+      {loadErrors.deposits && <p className="error" role="alert">Не удалось загрузить вклады: {loadErrors.deposits} <button type="button" className="text" onClick={load}>Повторить</button></p>}
+      {loadErrors.accounts && <p className="error" role="alert">Не удалось загрузить счета: {loadErrors.accounts} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
       <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={deposits.length && depositTotal !== undefined ? formatMoney(depositTotal) : undefined} open={openSection === 'deposits'} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">Загрузка…</p>}
@@ -134,7 +149,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
         </button>)}
       </section>}
           <section>
-            {!loading && !deposits.length && <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев».</p>}
+            {!loading && !loadErrors.deposits && !deposits.length && <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев».</p>}
             {deposits.length > 0 && (
               ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
                 const total = depositRubles(list)

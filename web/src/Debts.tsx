@@ -23,6 +23,8 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [debtError, setDebtError] = useState('')
+  const [accountError, setAccountError] = useState('')
 
   const names = useMemo(
     () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
@@ -43,15 +45,22 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
     if (!current()) return
     setLoading(true)
     setError('')
-    Promise.all([api.debts(userID, closed), api.accounts(userID)])
-      .then(([debtResponse, accountResponse]) => {
+    setDebtError('')
+    setAccountError('')
+    const debtRequest = api.debts(userID, closed)
+      .then(debtResponse => {
         if (!current()) return
         setList(debtResponse)
         onLoaded?.(debtResponse)
+      })
+      .catch((cause: Error) => { if (current()) setDebtError(cause.message) })
+    const accountRequest = api.accounts(userID)
+      .then(accountResponse => {
+        if (!current()) return
         setAccounts(accountResponse.items)
       })
-      .catch((cause: Error) => { if (current()) setError(cause.message) })
-      .finally(() => { if (current()) setLoading(false) })
+      .catch((cause: Error) => { if (current()) setAccountError(cause.message) })
+    Promise.allSettled([debtRequest, accountRequest]).then(() => { if (current()) setLoading(false) })
   }
 
   useEffect(load, [userID, closed])
@@ -70,9 +79,11 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
       </section>
 
       {error && <p className="error">{error}</p>}
+      {debtError && <p className="error" role="alert">{debtError} <button type="button" className="text" onClick={load}>Повторить</button></p>}
+      {accountError && <p className="error" role="alert">Не удалось загрузить счета: {accountError} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {list?.warning && <p className="error">{list.warning}</p>}
       {loading && !list ? <p>Загрузка…</p> : (
-        <>
+        list ? <>
           {!person && <section className="cards">
             <div className="card">
               <span>Мне должны</span>
@@ -190,7 +201,7 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
             Записывать, возвращать и отправлять долги второму человеку можно в боте: раздел «🤝 Долги». Счёт — откуда
             ушли или куда пришли деньги долга; возвраты идут через тот же счёт.
           </p>
-        </>
+        </> : <p className="error" role="alert">Список долгов недоступен.</p>
       )}
     </>
   )

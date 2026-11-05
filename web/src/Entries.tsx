@@ -105,6 +105,8 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
   const [filterReset, setFilterReset] = useState(0)
   const [currency, setCurrency] = useState('RUB')
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
+  const [accountsError, setAccountsError] = useState('')
+  const [accountsRevision, setAccountsRevision] = useState(0)
   const [currencyScopes, setCurrencyScopes] = useState<CurrencyScopes>({})
   const currencyEdited = useRef(false)
   const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
@@ -132,11 +134,12 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
   useEffect(() => {
     let active = true
     setAccounts([])
+    setAccountsError('')
     api.accounts(userID)
       .then(response => { if (active) setAccounts(response.items) })
-      .catch(() => { if (active) setAccounts([]) })
+      .catch((cause: Error) => { if (active) setAccountsError(cause.message) })
     return () => { active = false }
-  }, [userID])
+  }, [userID, accountsRevision])
 
   const currencies = Array.from(new Set(['RUB', currency, ...accounts.map(account => account.currency), ...Object.values(currencyScopes).flatMap(item => item?.scope === currencyScope ? item.values : [])]))
     .filter(validDisplayCurrency).sort((a, b) => a === b ? 0 : a === 'RUB' ? -1 : b === 'RUB' ? 1 : a.localeCompare(b))
@@ -185,6 +188,7 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       <OperationActions period={period} today={today} onRefresh={refresh} onYear={openYear} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
+    {accountsError && <p className="error" role="alert">Не удалось загрузить счета: {accountsError} <button type="button" className="text" onClick={() => setAccountsRevision(value => value + 1)}>Повторить</button></p>}
     {picking && <section className="filters ops-range" aria-label="Выбор периода">
       <div className="segmented" role="group" aria-label="Быстрый период">
         {units.map(unit => <button key={unit.id} type="button" className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} onClick={() => chooseUnit(unit.id)}>{unit.full}</button>)}

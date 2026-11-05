@@ -16,6 +16,7 @@ const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED
 export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
   const [transferState, setTransferState] = useState<TransferPage>()
+  const [transferError, setTransferError] = useState('')
   const [moreLoading, setMoreLoading] = useState(false)
   const [moreError, setMoreError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -38,17 +39,23 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
     if (!current()) return
     setLoading(true)
     setError('')
+    setTransferError('')
     setMoreLoading(false)
     setMoreError('')
-    Promise.all([api.accounts(userID), api.transfers(userID)])
-      .then(([accountResponse, transferResponse]) => {
+    const accountsRequest = api.accounts(userID)
+      .then(accountResponse => {
         if (!current()) return
         setAccounts(accountResponse)
         onLoaded(accountResponse)
-        setTransferState({ key: loadKey, items: transferResponse.items, total: transferResponse.total_count, nextOffset: transferResponse.items.length })
       })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
-      .finally(() => { if (current()) setLoading(false) })
+    const transfersRequest = api.transfers(userID)
+      .then(transferResponse => {
+        if (!current()) return
+        setTransferState({ key: loadKey, items: transferResponse.items, total: transferResponse.total_count, nextOffset: transferResponse.items.length })
+      })
+      .catch((cause: Error) => { if (current()) setTransferError(cause.message) })
+    Promise.allSettled([accountsRequest, transfersRequest]).then(() => { if (current()) setLoading(false) })
   }
 
   useEffect(load, [userID, revision])
@@ -190,7 +197,8 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
           <OpeningBalances userID={userID} users={users} today={today} onSaved={() => { setNotice('Стартовые накопления сохранены'); onRefresh() }} onError={setError} />
           <details className="capital-secondary">
           <summary>Переводы и обмен{transferCount > 0 && ` · ${transferCount}`}</summary>
-          {transferState?.key !== loadKey && loading ? <p role="status">Загрузка переводов…</p> : !transfers.length ? (
+          {transferError && <p className="error" role="alert">{transferError} <button type="button" className="text" onClick={load}>Повторить</button></p>}
+          {transferState?.key !== loadKey && loading ? <p role="status">Загрузка переводов…</p> : transferError ? null : !transfers.length ? (
             <p className="empty">Переводов пока нет.</p>
           ) : (
             <div className="table-wrap">
