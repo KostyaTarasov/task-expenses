@@ -103,18 +103,23 @@ html {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   flex: none;
   margin-left: auto;
-  padding: 0 12px;
-  border: 1px solid var(--app-button);
-  border-radius: 12px;
-  background: var(--app-button);
-  color: white;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-accent);
   font: inherit;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
+}
+
+.workspace-excel-button:hover:not(:disabled) {
+  background: var(--app-background);
+  text-decoration: underline;
 }
 
 .workspace-excel-button:disabled {
@@ -122,8 +127,8 @@ html {
 }
 
 .workspace-excel-button svg {
-  width: 19px;
-  height: 19px;
+  width: 17px;
+  height: 17px;
   flex: none;
 }
 

@@ -28,7 +28,7 @@ export function BudgetSection({ today, userID, period, currency, revision, activ
   }, [loading, onSummarySettled])
   const amount = !summariesVisible || !isSummarySettled
     ? <SummaryPlaceholder />
-    : budget ? <span className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved, currency)}</span> : '—'
+    : budget ? <span className={budget.saved < 0 ? 'loss' : budget.saved > 0 ? 'profit' : undefined}>{formatMoney(budget.saved, currency)}</span> : '—'
   return <WorkspaceSection group="operations" id="budget" title="Итоги" description={`Доходы минус расходы · ${currency}`} icon={<NavigationIcon name="operations" />} amount={amount} open={open} onToggle={onToggle}>
     {error && <p className="error">{error}</p>}
     {loading && !budget && <p role="status">Загрузка…</p>}
