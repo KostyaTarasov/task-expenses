@@ -110,6 +110,7 @@ table.compact button.row-action { display: block; width: 100%; padding: 0; borde
 .deposit-info, .deposit-amount { display: grid; gap: 3px; min-width: 0; }
 .deposit-info { overflow-wrap: anywhere; }
 .deposit-info small, .deposit-amount small { font-size: 13px; line-height: 1.4; color: var(--app-muted); white-space: normal; overflow-wrap: anywhere; }
+.deposit-info small.deposit-term { white-space: pre-line; }
 .deposit-info .due { color: var(--app-due); font-weight: 600; }
 .deposit-events { display: grid; gap: 8px; margin: 0 0 24px; }
 .deposit-events h2 { margin: 0; font-size: 18px; }

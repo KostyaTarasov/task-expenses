@@ -163,7 +163,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
                     <p className="hint group-title deposit-group-title"><span>{title}</span><span>{total === undefined ? '— (нет курса)' : formatMoney(total, 'RUB')}</span></p>
                     <ul className="deposit-list">
                       {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
-                        <span className="deposit-info"><strong>{deposit.bank || 'Вклад'}</strong><small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? 'due' : ''}>{term(deposit, today)}</small>{family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
+                        <span className="deposit-info"><strong>{deposit.bank || 'Вклад'}</strong><small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`deposit-term${deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, today)}</small>{family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
                         <span className="deposit-amount"><strong>{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
                       </button></li>)}
                     </ul>
@@ -530,5 +530,5 @@ const term = (deposit: Deposit, today: string) => {
   if (!deposit.maturity_at) return 'без срока'
   const days = daysBetween(today, deposit.maturity_at)
   if (days < 0) return `срок истёк ${shownDate(deposit.maturity_at)} — можно забрать`
-  return `до ${shownDate(deposit.maturity_at)} · ${relativeDay(deposit.maturity_at, today)}`
+  return `до ${shownDate(deposit.maturity_at)}\n${relativeDay(deposit.maturity_at, today)}`
 }
