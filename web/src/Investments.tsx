@@ -191,6 +191,16 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
               <p className="empty">{type === 'crypto' ? 'Криптовалюты' : 'Акций'} пока нет.</p>
             ) : !!positions.length && (
               <>
+                <div className="portfolio-chart-controls">
+                  <button
+                    type="button"
+                    className={`portfolio-chart-total${chartTicker === null ? ' active' : ''}`}
+                    aria-pressed={chartTicker === null}
+                    onClick={() => setChartSelection(current => ({ ...current, [type]: current[type] === null ? undefined : null }))}
+                  >
+                    Весь портфель
+                  </button>
+                </div>
                 <p className="hint portfolio-chart-help">Выберите актив, чтобы открыть его график.</p>
                 <div className="table-wrap">
                   <table className="compact">
@@ -230,12 +240,11 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                 </div>
               </>
             )}
-            {openSection === type && (
+            {openSection === type && chartTicker !== undefined && (
               <PortfolioChart
                 userID={userID}
                 assetType={type}
                 ticker={chartTicker}
-                onSelectPortfolio={() => setChartSelection(current => ({ ...current, [type]: current[type] === null ? undefined : null }))}
               />
             )}
             {!!closed.length && (

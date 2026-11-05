@@ -9,7 +9,7 @@ import type { AssetType, PortfolioHistory, PortfolioPoint } from './types'
 
 const totals: Record<string, string> = { 'crypto:': 'Всего в крипте', 'stock:': 'Всего в акциях' }
 
-export function PortfolioChart({ userID, assetType, ticker, onSelectPortfolio }: { userID: string; assetType: AssetType; ticker?: string | null; onSelectPortfolio: () => void }) {
+export function PortfolioChart({ userID, assetType, ticker }: { userID: string; assetType: AssetType; ticker: string | null }) {
   const total = ticker === null
   const key = `${assetType}:${ticker ?? ''}`
   const [usd, setUSD] = useState(true)
@@ -22,27 +22,13 @@ export function PortfolioChart({ userID, assetType, ticker, onSelectPortfolio }:
   const { range, setRange, shown, active, setActive, selected } = useRange(history?.points, total)
 
   useEffect(() => {
-    if (ticker === undefined) return
     const current = beginRequest()
     api.portfolioHistory(userID, assetType, ticker ?? '', currency)
       .then(response => { if (current()) setResult({ key: requestKey, history: response }) })
       .catch((cause: Error) => { if (current()) setResult({ key: requestKey, error: cause.message }) })
   }, [beginRequest, userID, assetType, ticker, currency, requestKey])
 
-  const portfolioButton = (
-    <button
-      type="button"
-      className={`portfolio-chart-total${total ? ' active' : ''}`}
-      aria-pressed={total}
-      onClick={onSelectPortfolio}
-    >
-      Весь портфель
-    </button>
-  )
-  if (ticker === undefined) return <div className="chart-controls portfolio-chart-controls">{portfolioButton}</div>
-
   const controls = <>
-    {portfolioButton}
     {assetType === 'crypto' && (
       <div className="segmented">
         <button type="button" className={usd ? 'active' : ''} aria-pressed={usd} aria-label="Цены в долларах" onClick={() => setUSD(true)}>$</button>
