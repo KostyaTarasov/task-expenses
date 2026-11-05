@@ -74,7 +74,7 @@ func (a *API) budgetHistory(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	result, err := a.service.DailyHistory(r.Context(), input.UserID)
+	result, err := a.service.DailyHistoryInCurrency(r.Context(), input.UserID, input.DisplayCurrency)
 	if err != nil {
 		a.error(w, err)
 		return

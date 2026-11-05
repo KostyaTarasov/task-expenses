@@ -5,6 +5,7 @@ import { api } from './api'
 import { Plot } from './Chart'
 import { YearSummary } from './YearSummary'
 import { BudgetSection } from './BudgetSection'
+import { OperationCurrencySelect } from './OperationCurrencySelect'
 import { NavigationIcon } from './BottomNavigation'
 import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
@@ -162,17 +163,17 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
     {openSection !== 'budget' && <WorkspaceToolbar label="Период, член семьи и валюта операций">
       <Chip active={changedPeriod} onClick={() => setPicking(value => !value)} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
-      <select className="chip-select ops-currency" aria-label="Валюта отображения" title="Валюта отображения" value={currency} onChange={event => selectCurrency(event.target.value)}>{currencies.map(code => <option key={code} value={code}>{code}</option>)}</select>
+      <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       <button type="button" className="text workspace-icon-button" aria-label="Обновить операции" title="Обновить операции" onClick={refresh}><NavigationIcon name="refresh" /></button>
     </WorkspaceToolbar>}
     {openSection !== 'budget' && picking && <section className="filters ops-range">
       <label>С даты<input type="date" value={period.from} max={period.to} onChange={event => event.target.value && setPeriod({ unit: null, from: event.target.value, to: period.to })} /></label>
       <label>По дату<input type="date" value={period.to} min={period.from} onChange={event => event.target.value && setPeriod({ unit: null, from: period.from, to: event.target.value })} /></label>
     </section>}
-    {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} onMonth={openMonth} />}
+    {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} onMonth={openMonth} />}
     <div className="workspace-sections">
       {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} />)}
-      <BudgetSection key="budget" users={users} today={today} userID={userID} onUserChange={setUserID} revision={version} open={openSection === 'budget'} onToggle={toggleSection} onYear={openYear} onAddToHome={onAddToHome} />
+      <BudgetSection key="budget" users={users} today={today} userID={userID} onUserChange={setUserID} currency={currency} currencies={currencies} onCurrencyChange={selectCurrency} revision={version} open={openSection === 'budget'} onToggle={toggleSection} onYear={openYear} onAddToHome={onAddToHome} />
     </div>
   </section>
 }

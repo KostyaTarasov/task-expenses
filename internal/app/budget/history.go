@@ -8,11 +8,17 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-const historyPage = 100
-
 func (s *Service) DailyHistory(ctx context.Context, userID *int64) (domain.BudgetHistory, error) {
+	return s.DailyHistoryInCurrency(ctx, userID, "RUB")
+}
+
+func (s *Service) DailyHistoryInCurrency(ctx context.Context, userID *int64, currency string) (domain.BudgetHistory, error) {
 	if userID != nil && *userID <= 0 {
 		return domain.BudgetHistory{}, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
+	}
+	currency, err := displayCurrency(currency)
+	if err != nil {
+		return domain.BudgetHistory{}, err
 	}
 	type day struct{ income, expense domain.Money }
 	days := map[string]*day{}
@@ -27,43 +33,41 @@ func (s *Service) DailyHistory(ctx context.Context, userID *int64) (domain.Budge
 		}
 		return days[key]
 	}
-	for offset := 0; ; offset += historyPage {
-		page, err := s.List(ctx, domain.ExpenseFilter{UserID: userID, Limit: historyPage, Offset: offset})
+	today := s.today()
+	filter := domain.SummaryFilter{UserID: userID, To: &today}
+	for _, income := range []bool{false, true} {
+		rows, err := s.operationTotalsInCurrency(ctx, filter, income, currency)
 		if err != nil {
 			return domain.BudgetHistory{}, err
 		}
-		for _, e := range page.Items {
-			touch(e.SpentAt.Time).expense += e.Amount
-		}
-		if len(page.Items) == 0 || offset+len(page.Items) >= page.TotalCount {
-			break
-		}
-	}
-	for offset := 0; ; offset += historyPage {
-		page, err := s.ListIncomes(ctx, domain.IncomeFilter{UserID: userID, Limit: historyPage, Offset: offset})
-		if err != nil {
-			return domain.BudgetHistory{}, err
-		}
-		for _, i := range page.Items {
-			touch(i.ReceivedAt.Time).income += i.Amount
-		}
-		if len(page.Items) == 0 || offset+len(page.Items) >= page.TotalCount {
-			break
+		for _, row := range rows {
+			d := touch(row.Date)
+			amount := &d.expense
+			if income {
+				amount = &d.income
+			}
+			if err := addDisplayMoney(amount, row.Amount); err != nil {
+				return domain.BudgetHistory{}, err
+			}
 		}
 	}
-	history := domain.BudgetHistory{Points: []domain.BudgetPoint{}}
+	history := domain.BudgetHistory{Currency: currency, Points: []domain.BudgetPoint{}}
 	if first.IsZero() {
 		return history, nil
 	}
-	var saved domain.Money
-	today := s.today()
+	var totalIncome, totalExpense domain.Money
 	for date := DateOnly(first, s.location); !date.After(today); date = date.AddDate(0, 0, 1) {
 		point := domain.BudgetPoint{Date: domain.Date{Time: date}}
 		if d := days[date.Format(domain.DateLayout)]; d != nil {
 			point.Income, point.Expense = d.income, d.expense
 		}
-		saved += point.Income - point.Expense
-		point.Saved = saved
+		if err := addDisplayMoney(&totalIncome, point.Income); err != nil {
+			return domain.BudgetHistory{}, err
+		}
+		if err := addDisplayMoney(&totalExpense, point.Expense); err != nil {
+			return domain.BudgetHistory{}, err
+		}
+		point.Saved = totalIncome - totalExpense
 		history.Points = append(history.Points, point)
 	}
 	return history, nil

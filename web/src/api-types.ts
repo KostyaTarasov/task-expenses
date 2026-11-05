@@ -279,7 +279,14 @@ export type BudgetPoint = {
   saved: number
 }
 export type BudgetHistory = {
+  currency: string
   points: BudgetPoint[]
+}
+export type BudgetTotals = {
+  currency: string
+  income_amount: number
+  expense_amount: number
+  saved: number
 }
 export type CategoryAmount = {
   category: string
@@ -294,6 +301,7 @@ export type MonthTotals = {
   expenses: CategoryAmount[]
 }
 export type YearReport = {
+  currency: string
   year: number
   income: number
   expense: number

@@ -5,6 +5,7 @@ import type {
   AccountPayload,
   Budget,
   BudgetHistory,
+  BudgetTotals,
   Category,
   CreditResponse,
   DebtList,
@@ -189,13 +190,22 @@ export const api = {
     if (userID) params.set('user_id', userID)
     return request<Budget>(`/budget?${params.toString()}`)
   },
+  budgetTotals: (userID: string, from: string, to: string, currency: string) => {
+    const params = new URLSearchParams({ from, to, display_currency: currency })
+    if (userID) params.set('user_id', userID)
+    return request<BudgetTotals>(`/budget/totals?${params.toString()}`)
+  },
   openings: (userID: string) => request<{ items: Opening[] }>(`/openings${userID ? `?user_id=${userID}` : ''}`),
   setOpening: (userID: number, data: { cash: string; started_at: string }) => request<Opening>(`/users/${userID}/opening`, {
     method: 'PUT',
     body: JSON.stringify(data),
   }),
   netWorth: (userID: string) => request<NetWorth>(`/net-worth${userID ? `?user_id=${userID}` : ''}`),
-  budgetHistory: (userID: string) => request<BudgetHistory>(`/budget/history${userID ? `?user_id=${userID}` : ''}`),
+  budgetHistory: (userID: string, currency = 'RUB') => {
+    const params = new URLSearchParams({ display_currency: currency })
+    if (userID) params.set('user_id', userID)
+    return request<BudgetHistory>(`/budget/history?${params.toString()}`)
+  },
   operationsReport: (kind: EntryKind, userID: string, from: string, to: string, category: string, currency = 'RUB', signal?: AbortSignal) => {
     const params = new URLSearchParams({ kind, from, to, display_currency: currency })
     if (userID) params.set('user_id', userID)
@@ -206,8 +216,8 @@ export const api = {
     method: 'PUT',
     body: JSON.stringify({ category, amount }),
   }),
-  yearReport: (userID: string, year: number) => {
-    const params = new URLSearchParams({ year: String(year) })
+  yearReport: (userID: string, year: number, currency = 'RUB') => {
+    const params = new URLSearchParams({ year: String(year), display_currency: currency })
     if (userID) params.set('user_id', userID)
     return request<YearReport>(`/report/year?${params.toString()}`)
   },

@@ -73,6 +73,7 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("GET /api/users", a.users)
 	mux.HandleFunc("GET /api/summary", a.summary)
 	mux.HandleFunc("GET /api/budget/history", a.budgetHistory)
+	mux.HandleFunc("GET /api/budget/totals", a.budgetTotals)
 	mux.HandleFunc("GET /api/report/year", a.yearReport)
 	mux.HandleFunc("GET /api/report/operations", a.operationsReport)
 	mux.HandleFunc("PUT /api/limits", a.setLimit)
@@ -606,7 +607,7 @@ func (a *API) yearReport(w http.ResponseWriter, r *http.Request) {
 		a.error(w, fmt.Errorf("%w: некорректный год", domain.ErrValidation))
 		return
 	}
-	result, err := a.service.YearReport(r.Context(), input.UserID, year)
+	result, err := a.service.YearReportInCurrency(r.Context(), input.UserID, year, input.DisplayCurrency)
 	if err != nil {
 		a.error(w, err)
 		return

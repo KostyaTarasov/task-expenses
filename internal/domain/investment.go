@@ -205,7 +205,8 @@ type PortfolioPoint struct {
 }
 
 type BudgetHistory struct {
-	Points []BudgetPoint `json:"points"`
+	Currency string        `json:"currency"`
+	Points   []BudgetPoint `json:"points"`
 }
 
 type BudgetPoint struct {

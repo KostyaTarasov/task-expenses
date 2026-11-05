@@ -12,26 +12,34 @@ import (
 )
 
 func (s *Service) YearReport(ctx context.Context, userID *int64, year int) (domain.YearReport, error) {
+	return s.YearReportInCurrency(ctx, userID, year, "RUB")
+}
+
+func (s *Service) YearReportInCurrency(ctx context.Context, userID *int64, year int, currency string) (domain.YearReport, error) {
 	if userID != nil && *userID <= 0 {
 		return domain.YearReport{}, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
 	}
 	if year < 2000 || year > s.today().Year() {
 		return domain.YearReport{}, fmt.Errorf("%w: год должен быть от 2000 до текущего", domain.ErrValidation)
 	}
-	from := time.Date(year, time.January, 1, 0, 0, 0, 0, s.location)
-	to := time.Date(year, time.December, 31, 0, 0, 0, 0, s.location)
-	filter := domain.SummaryFilter{UserID: userID, From: &from, To: &to}
-	expenses, err := s.repo.OperationTotals(ctx, filter, false)
+	currency, err := displayCurrency(currency)
 	if err != nil {
 		return domain.YearReport{}, err
 	}
-	incomes, err := s.repo.OperationTotals(ctx, filter, true)
+	from := time.Date(year, time.January, 1, 0, 0, 0, 0, s.location)
+	to := time.Date(year, time.December, 31, 0, 0, 0, 0, s.location)
+	filter := domain.SummaryFilter{UserID: userID, From: &from, To: &to}
+	expenses, err := s.operationTotalsInCurrency(ctx, filter, false, currency)
+	if err != nil {
+		return domain.YearReport{}, err
+	}
+	incomes, err := s.operationTotalsInCurrency(ctx, filter, true, currency)
 	if err != nil {
 		return domain.YearReport{}, err
 	}
 	monthExpenses, yearExpenses := totalsByMonth(expenses, year)
 	monthIncomes, yearIncomes := totalsByMonth(incomes, year)
-	report := domain.YearReport{Year: year, Months: make([]domain.MonthTotals, 12), Expenses: categoryTotals(yearExpenses), Incomes: categoryTotals(yearIncomes)}
+	report := domain.YearReport{Currency: currency, Year: year, Months: make([]domain.MonthTotals, 12), Expenses: categoryTotals(yearExpenses), Incomes: categoryTotals(yearIncomes)}
 	for i := range report.Months {
 		month := domain.MonthTotals{
 			Month:    domain.Date{Time: time.Date(year, time.Month(i+1), 1, 0, 0, 0, 0, s.location)},

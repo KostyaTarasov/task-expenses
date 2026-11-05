@@ -89,7 +89,15 @@ type OperationsReport struct {
 	Series     []DateAmount     `json:"series"`
 }
 
+type BudgetTotals struct {
+	Currency      string `json:"currency"`
+	IncomeAmount  Money  `json:"income_amount"`
+	ExpenseAmount Money  `json:"expense_amount"`
+	Saved         Money  `json:"saved"`
+}
+
 type YearReport struct {
+	Currency string           `json:"currency"`
 	Year     int              `json:"year"`
 	Income   Money            `json:"income"`
 	Expense  Money            `json:"expense"`

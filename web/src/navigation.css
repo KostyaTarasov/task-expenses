@@ -154,6 +154,11 @@ html {
   flex: 1 1 92px;
 }
 
+.workspace-toolbar > select.ops-currency {
+  width: 72px;
+  flex: none;
+}
+
 .budget-totals {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
@@ -873,6 +878,18 @@ html {
 }
 
 @media (max-width: 360px) {
+  .workspace-section-body .workspace-toolbar {
+    gap: 4px;
+  }
+
+  .workspace-toolbar > select.ops-currency {
+    width: 60px;
+  }
+
+  .workspace-toolbar > .workspace-month {
+    padding-inline: 6px;
+  }
+
   .budget-totals .card {
     padding: 10px;
   }

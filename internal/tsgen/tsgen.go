@@ -82,6 +82,7 @@ var objects = []object{
 	{"PortfolioHistory", typeOf[domain.PortfolioHistory]()},
 	{"BudgetPoint", typeOf[domain.BudgetPoint]()},
 	{"BudgetHistory", typeOf[domain.BudgetHistory]()},
+	{"BudgetTotals", typeOf[domain.BudgetTotals]()},
 	{"CategoryAmount", typeOf[domain.CategoryAmount]()},
 	{"MonthTotals", typeOf[domain.MonthTotals]()},
 	{"YearReport", typeOf[domain.YearReport]()},
