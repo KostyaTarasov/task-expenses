@@ -312,12 +312,40 @@ func (a *API) moveHolding(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) moveDeposit(w http.ResponseWriter, r *http.Request) {
-	id, input, err := a.decodeMove(w, r)
+	id, err := pathID(r)
 	if err != nil {
 		a.error(w, err)
 		return
 	}
-	if _, err := a.investments.UpdateDeposit(r.Context(), id, a.scope(r), domain.UpdateDeposit{AccountID: input.AccountID}); err != nil {
+	var input struct {
+		AccountID  *int64         `json:"account_id"`
+		Bank       *string        `json:"bank"`
+		Payout     *domain.Payout `json:"payout"`
+		MaturityAt *string        `json:"maturity_at"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if input.AccountID != nil && *input.AccountID < 0 {
+		a.error(w, fmt.Errorf("%w: некорректный account_id", domain.ErrValidation))
+		return
+	}
+	if input.AccountID == nil && input.Bank == nil && input.Payout == nil && input.MaturityAt == nil {
+		a.error(w, fmt.Errorf("%w: укажите параметры для изменения вклада", domain.ErrValidation))
+		return
+	}
+	maturityAt, err := a.optionalDate(input.MaturityAt)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if _, err := a.investments.UpdateDeposit(r.Context(), id, a.scope(r), domain.UpdateDeposit{
+		AccountID:  input.AccountID,
+		Bank:       input.Bank,
+		Payout:     input.Payout,
+		MaturityAt: maturityAt,
+	}); err != nil {
 		a.error(w, err)
 		return
 	}

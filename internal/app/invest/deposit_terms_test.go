@@ -43,13 +43,18 @@ func TestCorrectDepositEndDateKeepsOwnerAndOtherFields(t *testing.T) {
 	user, other, months := int64(1), int64(2), 1
 	opened := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
 	maturity := opened.AddDate(0, 0, 14)
-	repo.deposits = []domain.Deposit{{ID: 7, UserID: user, Bank: "Яндекс Банк", Principal: 10000000, RateBP: 1400, Currency: "RUB", OpenedAt: domain.Date{Time: opened}, TermMonths: &months, Payout: domain.PayoutAtEnd}}
+	repo.deposits = []domain.Deposit{{ID: 7, UserID: user, Bank: "Яндекс Банк", Principal: 10000000, RateBP: 1400, Currency: "RUB", OpenedAt: domain.Date{Time: opened}, TermMonths: &months, Payout: domain.PayoutMonthly}}
 	if _, err := s.UpdateDeposit(context.Background(), 7, &other, domain.UpdateDeposit{MaturityAt: &maturity}); !errors.Is(err, domain.ErrDepositNotFound) {
 		t.Fatalf("other user changed end date: %v", err)
 	}
 	view, err := s.UpdateDeposit(context.Background(), 7, &user, domain.UpdateDeposit{MaturityAt: &maturity})
 	if err != nil || view.TermDays == nil || *view.TermDays != 14 || view.TermMonths != nil || view.State.MaturityAt == nil || !view.State.MaturityAt.Equal(maturity) || view.Principal != 10000000 || view.Currency != "RUB" || view.Bank != "Яндекс Банк" {
 		t.Fatalf("view=%+v err=%v", view, err)
+	}
+	bank, payout := "Мой вклад", domain.PayoutAtEnd
+	view, err = s.UpdateDeposit(context.Background(), 7, &user, domain.UpdateDeposit{Bank: &bank, Payout: &payout})
+	if err != nil || view.Bank != bank || view.Payout != payout {
+		t.Fatalf("renamed/end-of-term view=%+v err=%v", view, err)
 	}
 	view, err = s.UpdateDeposit(context.Background(), 7, &user, domain.UpdateDeposit{TermMonths: &months})
 	if err != nil || view.TermDays != nil || view.TermMonths == nil || *view.TermMonths != 1 {

@@ -31,7 +31,29 @@ func (r *dayDepositRepo) UpdateDeposit(_ context.Context, id int64, userID *int6
 	}
 	r.updated = in
 	r.deposits[0].TermMonths, r.deposits[0].TermDays = in.TermMonths, in.TermDays
+	if in.Payout != nil {
+		r.deposits[0].Payout = *in.Payout
+	}
+	if in.Bank != nil {
+		r.deposits[0].Bank = *in.Bank
+	}
 	return r.deposits[0], nil
+}
+
+func TestAddDepositAsksForPayoutBeforeCreating(t *testing.T) {
+	if !strings.Contains(depositsPrompt, "обязательно уточни текстом") || !strings.Contains(depositsPrompt, "Не создавай вклад") {
+		t.Fatal("deposit prompt must ask for payout before creation")
+	}
+	repo := &dayDepositRepo{}
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(invest.New(repo, usdQuotes{}, time.Hour, time.UTC))
+	result := a.addDeposit(context.Background(), 7, `{"amount":1000,"rate":14}`)
+	if !strings.Contains(result, `"clarification_required"`) || !strings.Contains(result, "ежемесячно") || !strings.Contains(result, "в конце срока") || repo.created.Principal != 0 {
+		t.Fatalf("created=%+v result=%s", repo.created, result)
+	}
+	result = a.addDeposit(context.Background(), 7, `{"amount":1000,"rate":14,"payout":"end"}`)
+	if !strings.Contains(result, `"clarification_required"`) || !strings.Contains(result, "срок вклада") || repo.created.Principal != 0 {
+		t.Fatalf("created=%+v result=%s", repo.created, result)
+	}
 }
 
 func TestDepositToolsAcceptDayTermsAndExactEndDate(t *testing.T) {
@@ -58,6 +80,10 @@ func TestDepositToolsAcceptDayTermsAndExactEndDate(t *testing.T) {
 	}
 	result = a.updateDeposit(context.Background(), 7, `{"id":1,"maturity_at":"2026-11-06"}`)
 	if strings.Contains(result, `"error"`) || repo.updated.TermDays == nil || *repo.updated.TermDays != 15 || repo.updated.TermMonths != nil || !strings.Contains(result, `"maturity_at":"2026-11-06"`) {
+		t.Fatalf("updated=%+v result=%s", repo.updated, result)
+	}
+	result = a.updateDeposit(context.Background(), 7, `{"id":1,"bank":"Мой вклад","payout":"end"}`)
+	if strings.Contains(result, `"error"`) || repo.updated.Bank == nil || *repo.updated.Bank != "Мой вклад" || repo.updated.Payout == nil || *repo.updated.Payout != domain.PayoutAtEnd {
 		t.Fatalf("updated=%+v result=%s", repo.updated, result)
 	}
 }

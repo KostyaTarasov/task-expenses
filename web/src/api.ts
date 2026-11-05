@@ -32,6 +32,7 @@ import type {
   Opening,
   Portfolio,
   PortfolioHistory,
+  Payout,
   OperationsReport,
   Summary,
   Reconciliation,
@@ -287,6 +288,10 @@ export const api = {
   moveDeposit: (id: number, accountID: number) => request<void>(`/deposits/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ account_id: accountID }),
+  }),
+  updateDeposit: (id: number, data: { bank?: string; payout?: Payout; maturity_at?: string }) => request<void>(`/deposits/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
   }),
   moveDebt: (id: number, userID: number, accountID: number) => request<unknown>(`/debts/${id}`, {
     method: 'PATCH',

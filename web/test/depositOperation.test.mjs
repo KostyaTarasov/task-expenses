@@ -27,3 +27,19 @@ test('deposit operation sends one stable request key with user scope', async () 
     globalThis.fetch = original
   }
 })
+
+test('deposit settings can rename a deposit and set end-of-term payout', async () => {
+  const original = globalThis.fetch
+  const seen = []
+  globalThis.fetch = async (url, options) => {
+    seen.push({ url, method: options.method, body: JSON.parse(options.body) })
+    return { ok: true, status: 204 }
+  }
+  try {
+    const data = { bank: 'Мой вклад', payout: 'end', maturity_at: '2027-05-01' }
+    await api.updateDeposit(7, data)
+    assert.deepEqual(seen, [{ url: '/api/deposits/7', method: 'PATCH', body: data }])
+  } finally {
+    globalThis.fetch = original
+  }
+})

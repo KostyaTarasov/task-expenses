@@ -346,7 +346,37 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
   const [rate, setRate] = useState(String(deposit.current_rate_bp / 100))
   const [date, setDate] = useState(today)
   const [events, setEvents] = useState(deposit.events)
+  const [bank, setBank] = useState(deposit.bank)
+  const [payout, setPayout] = useState(deposit.payout)
+  const [maturityAt, setMaturityAt] = useState(deposit.maturity_at ?? '')
   const title = deposit.bank || formatMoney(deposit.principal, deposit.currency)
+
+  const saveDepositSettings = async () => {
+    if (sending.current) return
+    if (payout === 'end' && !maturityAt) {
+      onError('Для выплаты процентов в конце срока укажите дату окончания вклада.')
+      return
+    }
+    const data: { bank?: string; payout?: Deposit['payout']; maturity_at?: string } = {}
+    if (bank !== deposit.bank) data.bank = bank
+    if (payout !== deposit.payout) data.payout = payout
+    if (payout === 'end' && maturityAt !== (deposit.maturity_at ?? '')) data.maturity_at = maturityAt
+    if (!Object.keys(data).length) {
+      onError('Параметры вклада не изменились.')
+      return
+    }
+    sending.current = true
+    setSaving(true)
+    try {
+      await api.updateDeposit(deposit.id, data)
+      onSaved('Параметры вклада сохранены.')
+    } catch (cause) {
+      onError((cause as Error).message)
+    } finally {
+      sending.current = false
+      setSaving(false)
+    }
+  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -396,6 +426,27 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
           ...(deposit.next_payout_at && !deposit.matured ? [['Следующие проценты', shownDate(deposit.next_payout_at)] as [string, string]] : []),
           ...(deposit.currency !== 'RUB' && deposit.value_rub !== null ? [['С процентами в рублях', formatMoney(deposit.value_rub, 'RUB')] as [string, string]] : []),
         ]} />
+        <label>
+          Название вклада
+          <input value={bank} onChange={event => setBank(event.target.value)} placeholder="Например, Альфа-Банк" />
+        </label>
+        <label>
+          Выплата процентов
+          <select value={payout} onChange={event => setPayout(event.target.value as Deposit['payout'])}>
+            <option value="daily">Ежедневно</option>
+            <option value="monthly">Ежемесячно</option>
+            <option value="quarterly">Ежеквартально</option>
+            <option value="yearly">Ежегодно</option>
+            <option value="end">В конце срока</option>
+          </select>
+        </label>
+        {payout === 'end' && (
+          <label>
+            Дата окончания вклада
+            <input type="date" min={deposit.opened_at} value={maturityAt} onChange={event => setMaturityAt(event.target.value)} />
+          </label>
+        )}
+        <button type="button" className="text" disabled={saving} onClick={saveDepositSettings}>{saving ? 'Сохранение…' : 'Сохранить параметры вклада'}</button>
         <label>
           Счёт
           <AccountSelect accounts={accounts} userID={deposit.user_id} value={deposit.account_id ?? 0} onChange={onMove} />
@@ -460,7 +511,7 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
         <div className="actions">
           <button className="text danger" type="button" onClick={onCloseDeposit}>Закрыть вклад</button>
           <button className="text" type="button" onClick={onClose}>Отмена</button>
-          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : kind === 'correction' ? 'Сверить остаток' : 'Сохранить операцию'}</button>
         </div>
       </form>
     </div>

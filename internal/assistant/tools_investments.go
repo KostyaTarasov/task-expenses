@@ -116,7 +116,7 @@ var addDepositTool = tool{
 		"amount":              {Type: "number", Description: "Сумма вклада в валюте currency"},
 		"currency":            {Type: "string", Description: "Код валюты суммы: RUB, GEL, USD…"},
 		"rate":                {Type: "number", Description: "Годовая ставка в процентах, например 16.5"},
-		"payout":              {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты, по умолчанию monthly"},
+		"payout":              {Type: "string", Enum: payouts, Description: "Как часто выплачиваются проценты; обязательно уточни у пользователя, если он не сказал"},
 		"capitalization":      {Type: "boolean", Description: "Проценты прибавляются к вкладу; по умолчанию true, false только если пользователь сказал, что проценты приходят на карту или счёт"},
 		"term_months":         {Type: "integer", Description: "Срок в месяцах; не указывать для накопительного счёта"},
 		"term_days":           {Type: "integer", Description: "Срок в днях, например 14 для двух недель; вместо term_months"},
@@ -498,6 +498,12 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	var in addDepositArgs
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
+	}
+	if in.Payout == "" {
+		return encoded(map[string]string{"clarification_required": "Как выплачиваются проценты по вкладу: в конце срока, ежемесячно, ежеквартально, ежегодно или ежедневно? Если в конце срока — укажите срок или дату окончания."})
+	}
+	if in.Payout == domain.PayoutAtEnd && (in.TermMonths == nil || *in.TermMonths < 1) && (in.TermDays == nil || *in.TermDays < 1) && (in.MaturityAt == nil || strings.TrimSpace(*in.MaturityAt) == "") {
+		return encoded(map[string]string{"clarification_required": "Какой срок вклада или дата окончания, чтобы начислить проценты в конце срока?"})
 	}
 	amount, err := domain.ParseMoneyJSON(in.Amount)
 	if err != nil {
