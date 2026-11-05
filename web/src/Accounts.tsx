@@ -9,11 +9,11 @@ import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; revision: number; onRefresh: () => void; onLoaded: (accounts: AccountList) => void }
+type Props = { users: User[]; today: string; userID: string; revision: number; onRefresh: () => void; onLoaded: (accounts: AccountList) => void; onSummarySettled: () => void }
 
 const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
 
-export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }: Props) {
+export function Accounts({ users, today, userID, revision, onRefresh, onLoaded, onSummarySettled }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
   const [transferState, setTransferState] = useState<TransferPage>()
   const [transferError, setTransferError] = useState('')
@@ -49,6 +49,7 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
         onLoaded(accountResponse)
       })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .finally(() => { if (current()) onSummarySettled() })
     const transfersRequest = api.transfers(userID)
       .then(transferResponse => {
         if (!current()) return
@@ -58,7 +59,7 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
     Promise.allSettled([accountsRequest, transfersRequest]).then(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(load, [userID, revision])
+  useEffect(load, [userID, revision, onSummarySettled])
 
   const loadMore = () => {
     if (!transferState || transferState.key !== loadKey || moreLoading) return

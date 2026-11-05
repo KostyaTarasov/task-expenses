@@ -10,7 +10,7 @@ import { PortfolioChart } from './PortfolioChart'
 import { CapitalMonthlyInvested } from './CapitalMonthlyInvested'
 import { chartDay, daysBetween, relativeDay } from './date'
 import { depositEventTitle, depositRubles, upcomingDepositEvents } from './depositDates'
-import { WorkspaceSection } from './WorkspaceSections'
+import { SummaryPlaceholder, WorkspaceSection } from './WorkspaceSections'
 import type { CapitalSectionID } from './navigation'
 import { NavigationIcon } from './BottomNavigation'
 import { portfolioSection } from './portfolioSection'
@@ -27,6 +27,9 @@ type Props = {
   onDepositsLoaded: (deposits: Deposit[]) => void
   requestedDeposit: Deposit | null
   onDepositOpened: () => void
+  summariesVisible: boolean
+  isSummarySettled: (source: string) => boolean
+  onSummarySettled: (source: string) => void
 }
 
 const payoutLabels: Record<Deposit['payout'], string> = {
@@ -37,7 +40,7 @@ const payoutLabels: Record<Deposit['payout'], string> = {
   end: 'в конце срока',
 }
 
-export function Investments({ users, today, userID, revision, onRefresh, openSection, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened }: Props) {
+export function Investments({ users, today, userID, revision, onRefresh, openSection, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -67,6 +70,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
         setPortfolio(portfolioResponse)
       })
       .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, portfolio: cause.message })) })
+      .finally(() => { if (current()) onSummarySettled('portfolio') })
     const depositsRequest = api.deposits(userID)
       .then(depositResponse => {
         if (!current()) return
@@ -75,6 +79,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
         onDepositsLoaded(activeDeposits)
       })
       .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, deposits: cause.message })) })
+      .finally(() => { if (current()) onSummarySettled('deposits') })
     const accountsRequest = api.accounts(userID)
       .then(accountResponse => {
         if (!current()) return
@@ -84,7 +89,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
     Promise.allSettled([portfolioRequest, depositsRequest, accountsRequest]).then(() => { if (current()) setLoading(false) })
   }
 
-  useEffect(load, [userID, today, revision])
+  useEffect(load, [userID, today, revision, onSummarySettled])
 
   useEffect(() => {
     if (!requestedDeposit) return
@@ -135,7 +140,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
       {loadErrors.deposits && <p className="error" role="alert">Не удалось загрузить вклады: {loadErrors.deposits} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {loadErrors.accounts && <p className="error" role="alert">Не удалось загрузить счета: {loadErrors.accounts} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
-      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={deposits.length && depositTotal !== undefined ? formatMoney(depositTotal) : undefined} open={openSection === 'deposits'} onToggle={onSectionToggle}>
+      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={!summariesVisible || !isSummarySettled('deposits') ? <SummaryPlaceholder /> : deposits.length ? depositTotal !== undefined ? formatMoney(depositTotal) : '—' : undefined} open={openSection === 'deposits'} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">Загрузка…</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
         <h2>Ближайшее по вкладам</h2>
@@ -170,7 +175,10 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
       {(['stock', 'crypto'] as const).map(type => {
         const { positions, closed, value } = portfolioSection(portfolio, type)
         const title = type === 'crypto' ? 'Крипта' : 'Акции'
-        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={portfolio && !portfolio.warning && value !== undefined ? formatMoney(value) : undefined} open={openSection === type} onToggle={onSectionToggle}>
+        const amount = !summariesVisible || !isSummarySettled('portfolio')
+          ? <SummaryPlaceholder />
+          : portfolio && !portfolio.warning && value !== undefined ? formatMoney(value) : '—'
+        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={openSection === type} onToggle={onSectionToggle}>
           {openSection === type && <CapitalMonthlyInvested userID={userID} today={today} revision={revision} assetType={type} />}
           <section className="filters"><div className="actions"><button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button></div></section>
           {loading && !portfolio ? <p role="status">Загрузка…</p> : <>

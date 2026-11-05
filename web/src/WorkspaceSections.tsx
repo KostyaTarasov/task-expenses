@@ -117,3 +117,7 @@ export function WorkspaceSection<ID extends string>({ group, id, title, descript
     <div className="workspace-section-body" id={`${sectionID}-content`} hidden={!open}>{children}</div>
   </section>
 }
+
+export function SummaryPlaceholder() {
+  return <span className="workspace-summary-pending" aria-label="Итог загружается">…</span>
+}

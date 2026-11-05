@@ -1,6 +1,7 @@
+import { useEffect } from 'react'
 import { BudgetChart } from './BudgetChart'
 import { NavigationIcon } from './BottomNavigation'
-import { WorkspaceSection } from './WorkspaceSections'
+import { SummaryPlaceholder, WorkspaceSection } from './WorkspaceSections'
 import { useBudgetTotals } from './useMonthlyBudget'
 import { formatMoney } from './Entries'
 import type { Period } from './date'
@@ -14,11 +15,20 @@ type Props = {
   revision: number
   open: boolean
   onToggle: (id: OperationSectionID) => void
+  summariesVisible: boolean
+  isSummarySettled: boolean
+  onSummarySettled: (source: string) => void
 }
 
-export function BudgetSection({ today, userID, period, currency, revision, open, onToggle }: Props) {
+export function BudgetSection({ today, userID, period, currency, revision, open, onToggle, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
   const { budget, loading, error } = useBudgetTotals(userID, period.from, period.to, revision, today, currency)
-  return <WorkspaceSection group="operations" id="budget" title="Итоги" description={`Доходы минус расходы · ${currency}`} icon={<NavigationIcon name="operations" />} amount={budget ? <span className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved, currency)}</span> : undefined} open={open} onToggle={onToggle}>
+  useEffect(() => {
+    if (!loading) onSummarySettled('budget')
+  }, [loading, onSummarySettled])
+  const amount = !summariesVisible || !isSummarySettled
+    ? <SummaryPlaceholder />
+    : budget ? <span className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved, currency)}</span> : '—'
+  return <WorkspaceSection group="operations" id="budget" title="Итоги" description={`Доходы минус расходы · ${currency}`} icon={<NavigationIcon name="operations" />} amount={amount} open={open} onToggle={onToggle}>
     {error && <p className="error">{error}</p>}
     {loading && !budget && <p role="status">Загрузка…</p>}
     {budget && open && <BudgetChart userID={userID} budget={budget} allTime={period.unit === 'all'} />}

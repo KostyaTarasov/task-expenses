@@ -163,6 +163,13 @@ html {
   flex: 1 1 92px;
 }
 
+.workspace-summary-pending {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: right;
+  color: var(--app-muted);
+}
+
 .workspace-toolbar > select.ops-currency {
   width: 72px;
   flex: none;

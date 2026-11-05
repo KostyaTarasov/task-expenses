@@ -9,8 +9,9 @@ import { BudgetSection } from './BudgetSection'
 import { OperationCurrencySelect } from './OperationCurrencySelect'
 import { OperationActions } from './OperationActions'
 import { NavigationIcon } from './BottomNavigation'
-import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
+import { SummaryPlaceholder, WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
+import { useSummaryReveal } from './useSummaryReveal'
 import { categoryColor, categoryShade, otherColor } from './categoryColors'
 import { allTimePeriod, capitalize, chartDay, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
@@ -112,6 +113,8 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
   const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
   const { openSection, toggleSection, showSection } = useWorkspaceSections<OperationSectionID>('operations', initialYear ? 'expenses' : initialSection)
   const currencyScope = JSON.stringify([userID, period.from, period.to, currency, version])
+  const summaryScope = JSON.stringify([userID, period.from, period.to, period.unit, today, currency, version])
+  const { visible: summariesVisible, isSettled: summarySettled, markSettled } = useSummaryReveal(summaryScope, operationSummarySources)
   const refresh = useCallback(() => setVersion(value => value + 1), [])
   const registerCurrencies = useCallback((kind: EntryKind, scope: string, values: string[]) => {
     const valid = Array.from(new Set(values.filter(validDisplayCurrency))).sort()
@@ -201,8 +204,8 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
     </section>}
     {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} onMonth={openMonth} />}
     <div className="workspace-sections">
-      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} />)}
-      <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} open={openSection === 'budget'} onToggle={toggleSection} />
+      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />)}
+      <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} open={openSection === 'budget'} onToggle={toggleSection} summariesVisible={summariesVisible} isSummarySettled={summarySettled('budget')} onSummarySettled={markSettled} />
     </div>
   </section>
 }
@@ -213,6 +216,7 @@ const entrySections = [
 ] as const
 
 const operationSections = [...entrySections, { id: 'budget', title: 'Итоги', icon: 'operations' }] as const
+const operationSummarySources = ['expenses', 'incomes', 'budget']
 
 type EntrySectionProps = {
   users: User[]
@@ -233,9 +237,12 @@ type EntrySectionProps = {
   currencyScope: string
   filterReset: number
   onChanged?: () => void
+  summariesVisible: boolean
+  isSummarySettled: (source: string) => boolean
+  onSummarySettled: (source: string) => void
 }
 
-function EntrySection({ users, today, viewerID, kind, period, userID, currency, accounts, version, open, onToggle, onMove, onUnitChange, onRefresh, onCurrencies, currencyScope, filterReset, onChanged }: EntrySectionProps) {
+function EntrySection({ users, today, viewerID, kind, period, userID, currency, accounts, version, open, onToggle, onMove, onUnitChange, onRefresh, onCurrencies, currencyScope, filterReset, onChanged, summariesVisible, isSummarySettled, onSummarySettled }: EntrySectionProps) {
   const config = kinds[kind]
   const [categories, setCategories] = useState<string[]>([])
   const [category, setCategory] = useState('')
@@ -315,8 +322,9 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
         setReport({ current, previous, compared, key: reportKey })
       })
       .catch((cause: Error) => { if (active) setReportError({ key: reportKey, message: cause.message }) })
+      .finally(() => { if (active) onSummarySettled(kind) })
     return () => { active = false; controller.abort() }
-  }, [kind, userID, category, period.from, period.to, period.unit, today, version, currency])
+  }, [kind, userID, category, period.from, period.to, period.unit, today, version, currency, onSummarySettled])
 
   useEffect(() => setActiveBar(null), [report])
 
@@ -409,7 +417,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
 
   return (
     <>
-      <WorkspaceSection group="operations" id={kind} title={config.title} description={kind === 'expenses' ? 'Покупки, категории и лимиты' : 'Поступления, источники и история'} icon={<NavigationIcon name={kind} />} amount={report ? money(report.current.total) : undefined} open={open} onToggle={onToggle}>
+      <WorkspaceSection group="operations" id={kind} title={config.title} description={kind === 'expenses' ? 'Покупки, категории и лимиты' : 'Поступления, источники и история'} icon={<NavigationIcon name={kind} />} amount={!summariesVisible || !isSummarySettled(kind) ? <SummaryPlaceholder /> : report ? money(report.current.total) : '—'} open={open} onToggle={onToggle}>
         <section className="ops-filters">
           {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(category)}</Chip>}
           <input className="ops-search" type="search" placeholder="Поиск" aria-label="Поиск по комментарию" value={search} onChange={event => setSearch(event.target.value)} />

@@ -7,11 +7,12 @@ import { Debts } from './Debts'
 import { Credits } from './Credits'
 import { Receipts } from './Receipts'
 import { NavigationIcon } from './BottomNavigation'
-import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
+import { SummaryPlaceholder, WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import type { CapitalSectionID, SettlementSectionID } from './navigation'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { formatMoney } from './Entries'
 import { depositEventTitle, upcomingDepositEvents } from './depositDates'
+import { useSummaryReveal } from './useSummaryReveal'
 import type { AccountList, CreditResponse, DebtList, Deposit, NetWorth, SharedReceiptView, User } from './types'
 
 type Props = { users: User[]; today: string }
@@ -27,6 +28,7 @@ const capitalSections = [
   { id: 'stock', title: 'Акции', icon: 'investments' },
   { id: 'crypto', title: 'Крипта', icon: 'investments' },
 ] as const
+const capitalSummarySources = ['netWorth', 'accounts', 'portfolio', 'deposits']
 
 export function Finances({ users, today }: Props) {
   const [userID, setUserID] = useState('')
@@ -38,6 +40,9 @@ export function Finances({ users, today }: Props) {
   const [error, setError] = useState('')
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [requestedDeposit, setRequestedDeposit] = useState<Deposit | null>(null)
+  const summaryScope = `${userID}:${revision}:${today}`
+  const { visible: summariesVisible, isSettled: summarySettled, markSettled } = useSummaryReveal(summaryScope, capitalSummarySources)
+  const settleAccountsSummary = useCallback(() => markSettled('accounts'), [markSettled])
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const depositOpened = useCallback(() => setRequestedDeposit(null), [])
   const beginRequest = useRequestGuard(userID)
@@ -48,8 +53,13 @@ export function Finances({ users, today }: Props) {
     api.netWorth(userID)
       .then(response => { if (current()) setWorth(response) })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
-      .finally(() => { if (current()) setWorthLoading(false) })
-  }, [beginRequest, revision, today])
+      .finally(() => {
+        if (current()) {
+          setWorthLoading(false)
+          markSettled('netWorth')
+        }
+      })
+  }, [beginRequest, markSettled, revision, today])
   const nextEvent = upcomingDepositEvents(deposits, today)[0]
   const changeUser = (id: string) => {
     setUserID(id)
@@ -66,7 +76,7 @@ export function Finances({ users, today }: Props) {
       <WorkspaceToolbar label="Капитал и выбор члена семьи">
         <div className="capital-total" aria-busy={worthLoading || undefined}>
           <span>Всего денег</span>
-          <strong>{worth && !worth.warning ? formatMoney(worth.total) : worthLoading ? '…' : '—'}</strong>
+          <strong>{!summariesVisible || !summarySettled('netWorth') ? <SummaryPlaceholder /> : worth && !worth.warning ? formatMoney(worth.total) : '—'}</strong>
         </div>
         <ScopeFilter users={users} userID={userID} onChange={changeUser} label="Чей капитал" />
       </WorkspaceToolbar>
@@ -78,10 +88,10 @@ export function Finances({ users, today }: Props) {
         </button>
       </section>}
       <div className="workspace-sections" key={`sections-${userID}`}>
-        <WorkspaceSection group="capital" id="accounts" title="Счета" description="Карты, наличные и переводы" icon={<NavigationIcon name="finances" />} amount={accounts && !accounts.warning ? formatMoney(accounts.total_rub) : undefined} open={openSection === 'accounts'} onToggle={toggleSection}>
-          <Accounts users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} onLoaded={setAccounts} />
+        <WorkspaceSection group="capital" id="accounts" title="Счета" description="Карты, наличные и переводы" icon={<NavigationIcon name="finances" />} amount={!summariesVisible || !summarySettled('accounts') ? <SummaryPlaceholder /> : accounts && !accounts.warning ? formatMoney(accounts.total_rub) : '—'} open={openSection === 'accounts'} onToggle={toggleSection}>
+          <Accounts users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} onLoaded={setAccounts} onSummarySettled={settleAccountsSummary} />
         </WorkspaceSection>
-        <Investments users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} />
+        <Investments users={users} today={today} userID={userID} revision={revision} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />
       </div>
     </section>
   )
