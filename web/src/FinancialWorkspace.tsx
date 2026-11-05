@@ -25,7 +25,8 @@ function ScopeFilter({ users, userID, onChange, label }: { users: User[]; userID
 const capitalSections = [
   { id: 'accounts', title: 'Счета', icon: 'finances' },
   { id: 'deposits', title: 'Вклады', icon: 'credits' },
-  { id: 'investments', title: 'Инвестиции', icon: 'investments' },
+  { id: 'crypto', title: 'Крипта', icon: 'investments' },
+  { id: 'stock', title: 'Акции', icon: 'investments' },
 ] as const
 
 export function Finances({ users, today }: Props) {

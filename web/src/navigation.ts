@@ -6,7 +6,7 @@ export const primaryTabs = [
 
 export type PrimaryTab = typeof primaryTabs[number]['id']
 export type Tab = PrimaryTab | 'feedback'
-export type CapitalSectionID = 'accounts' | 'deposits' | 'investments'
+export type CapitalSectionID = 'accounts' | 'deposits' | 'crypto' | 'stock'
 export type SettlementSectionID = 'debts' | 'receipts' | 'credits'
 export type OperationSectionID = 'expenses' | 'incomes' | 'budget'
 

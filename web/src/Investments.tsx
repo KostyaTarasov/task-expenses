@@ -11,6 +11,7 @@ import { depositEventTitle, upcomingDepositEvents } from './depositDates'
 import { WorkspaceSection } from './WorkspaceSections'
 import type { CapitalSectionID } from './navigation'
 import { NavigationIcon } from './BottomNavigation'
+import { portfolioSection } from './portfolioSection'
 import type { AccountBalance, Deposit, DepositEventKind, Portfolio, Position, User } from './types'
 
 type Props = {
@@ -145,26 +146,21 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
             )}
           </section>
       </WorkspaceSection>
-      <WorkspaceSection group="capital" id="investments" title="Инвестиции" description="Криптовалюта, акции и доходность" icon={<NavigationIcon name="investments" />} amount={portfolio && !portfolio.warning ? formatMoney(portfolio.total_value_rub) : undefined} open={openSection === 'investments'} onToggle={onSectionToggle}>
-        <CapitalMonthlyInvested userID={userID} today={today} revision={revision} />
-        <section className="filters"><div className="actions"><button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button></div></section>
-        {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
-            {openSection === 'investments' && !!portfolio?.positions.length && <PortfolioChart userID={userID} positions={portfolio.positions} />}
-            {!portfolio?.positions.length && !portfolio?.closed.length ? (
-              <p className="empty">Активов пока нет. Напишите боту, например: «купил эфира на 580 долларов».</p>
-            ) : (
-              ([['crypto', 'Крипта'], ['stock', 'Акции']] as const).map(([type, title]) => {
-                const list = portfolio.positions.filter(position => position.asset_type === type)
-                return !!list.length && (
-                  <div key={type}>
-                    <h3 className={`subgroup ${type}`}>
-                      <span>{title}</span>
-                      <span>{formatMoney(list.reduce((sum, position) => sum + (position.value_rub ?? 0), 0), 'RUB')}</span>
-                    </h3>
-                    <div className="table-wrap">
+      {(['crypto', 'stock'] as const).map(type => {
+        const { positions, closed, value } = portfolioSection(portfolio, type)
+        const title = type === 'crypto' ? 'Крипта' : 'Акции'
+        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={portfolio && !portfolio.warning && value !== undefined ? formatMoney(value) : undefined} open={openSection === type} onToggle={onSectionToggle}>
+          {openSection === type && <CapitalMonthlyInvested userID={userID} today={today} revision={revision} assetType={type} />}
+          <section className="filters"><div className="actions"><button className="text" onClick={onRefresh} disabled={loading}>Обновить цены</button></div></section>
+          {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
+            {openSection === type && !!positions.length && <PortfolioChart userID={userID} positions={positions} assetType={type} />}
+            {!positions.length && !closed.length ? (
+              <p className="empty">{type === 'crypto' ? 'Криптовалюты' : 'Акций'} пока нет.</p>
+            ) : !!positions.length && (
+              <div className="table-wrap">
                       <table className="compact">
                         <tbody>
-                          {list.map(position => (
+                          {positions.map(position => (
                             <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
                               <td>
                                 <strong>{position.ticker}</strong>
@@ -186,12 +182,9 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
                           ))}
                         </tbody>
                       </table>
-                    </div>
-                  </div>
-                )
-              })
+              </div>
             )}
-            {!!portfolio?.closed.length && (
+            {!!closed.length && (
               <div>
                 <h3 className="subgroup sold">
                   <span>Продано</span>
@@ -200,7 +193,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
                 <div className="table-wrap">
                   <table className="compact">
                     <tbody>
-                      {portfolio.closed.map(position => (
+                      {closed.map(position => (
                         <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
                           <td>
                             <strong>{position.ticker}</strong>
@@ -217,8 +210,9 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
                 </div>
               </div>
             )}
-        </>}
-      </WorkspaceSection>
+          </>}
+        </WorkspaceSection>
+      })}
       {notice && <p className="notice-ok" role="status">{notice}</p>}
       {editingPosition && (
         <div className="overlay">

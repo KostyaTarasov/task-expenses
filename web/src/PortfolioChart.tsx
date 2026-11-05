@@ -3,18 +3,15 @@ import { api } from './api'
 import { Badge, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
 import { chartDay } from './date'
 import { formatMoney, formatPrice } from './Entries'
-import type { PortfolioHistory, PortfolioPoint, Position } from './types'
+import type { AssetType, PortfolioHistory, PortfolioPoint, Position } from './types'
 
 type Option = { key: string; title: string; crypto: boolean }
 
-const totals: Record<string, string> = { '': 'Всего в портфеле', 'crypto:': 'Всего в крипте', 'stock:': 'Всего в акциях' }
+const totals: Record<string, string> = { 'crypto:': 'Всего в крипте', 'stock:': 'Всего в акциях' }
 
-export function PortfolioChart({ userID, positions }: { userID: string; positions: Position[] }) {
+export function PortfolioChart({ userID, positions, assetType }: { userID: string; positions: Position[]; assetType: AssetType }) {
   const options = useMemo(() => {
-    const list: Option[] = [{ key: '', title: 'Весь портфель', crypto: positions.every(p => p.asset_type === 'crypto') }]
-    const crypto = positions.some(p => p.asset_type === 'crypto')
-    const stocks = positions.some(p => p.asset_type === 'stock')
-    if (crypto && stocks) list.push({ key: 'crypto:', title: 'Вся крипта', crypto: true }, { key: 'stock:', title: 'Все акции', crypto: false })
+    const list: Option[] = [{ key: `${assetType}:`, title: assetType === 'crypto' ? 'Вся крипта' : 'Все акции', crypto: assetType === 'crypto' }]
     const seen = new Set<string>()
     for (const p of positions) {
       const key = `${p.asset_type}:${p.ticker}`
@@ -23,14 +20,14 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
       list.push({ key, title: p.ticker, crypto: p.asset_type === 'crypto' })
     }
     return list
-  }, [positions])
-  const [selection, setSelection] = useState('')
+  }, [positions, assetType])
+  const [selection, setSelection] = useState(`${assetType}:`)
   const option = options.find(item => item.key === selection) ?? options[0]
   const [usd, setUSD] = useState(true)
   const currency = option.crypto && usd ? 'USD' : 'RUB'
   const [history, setHistory] = useState<PortfolioHistory>()
   const [error, setError] = useState('')
-  const total = option.key === '' || option.key.endsWith(':')
+  const total = option.key.endsWith(':')
   const { range, setRange, shown, active, setActive, selected } = useRange(history?.points, total)
 
   useEffect(() => {
@@ -69,14 +66,9 @@ export function PortfolioChart({ userID, positions }: { userID: string; position
           <optgroup label="Сколько у меня денег">
             {options.filter(item => item.key in totals).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
           </optgroup>
-          {([['crypto:', 'Крипта · цена за 1 шт.'], ['stock:', 'Акции · цена за 1 шт.']] as const).map(([prefix, label]) => {
-            const items = options.filter(item => !(item.key in totals) && item.key.startsWith(prefix))
-            return !!items.length && (
-              <optgroup key={prefix} label={label}>
-                {items.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
-              </optgroup>
-            )
-          })}
+          <optgroup label={assetType === 'crypto' ? 'Крипта · цена за 1 шт.' : 'Акции · цена за 1 шт.'}>
+            {options.filter(item => !(item.key in totals)).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+          </optgroup>
         </select>
         {option.crypto && (
           <div className="segmented">
