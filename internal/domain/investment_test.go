@@ -89,13 +89,13 @@ func TestDepositCapitalizationFromDateKeepsPaidInterest(t *testing.T) {
 	d := Deposit{Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly,
 		Events: []DepositEvent{{ID: 1, Kind: DepositCapitalize, HappenedAt: Date{Time: date(2026, 3, 1)}}}}
 	state := d.StateAt(date(2026, 3, 20))
-	if state.PaidInterest != 101917 || state.Balance != 10000000+92054 || state.Deposited != 10000000 {
+	if state.PaidInterest != 101917 || state.capitalizedInterest != 92054 || state.Balance != 10000000+92054 || state.Deposited != 10000000 {
 		t.Fatalf("state = %+v; want January interest paid out and February interest added to the deposit", state)
 	}
 	d.Capitalization = true
 	d.Events[0].Kind = DepositPayOut
 	state = d.StateAt(date(2026, 3, 20))
-	if state.PaidInterest != 92992 || state.Balance != 10000000+101917 {
+	if state.PaidInterest != 92992 || state.capitalizedInterest != 101917 || state.Balance != 10000000+101917 {
 		t.Fatalf("state = %+v; want January interest capitalized and February interest paid out", state)
 	}
 }
@@ -154,15 +154,44 @@ func TestDepositDailyCapitalization(t *testing.T) {
 	}
 }
 
+func TestDepositDailyCapitalizationAtMaturity(t *testing.T) {
+	term := 14
+	d := Deposit{Principal: 50000000, RateBP: 1400, OpenedAt: Date{Time: date(2026, 10, 22)}, TermDays: &term, Payout: PayoutDaily, Capitalization: true}
+	state := d.StateAt(date(2026, 11, 5))
+	if !state.Matured || state.Balance != 50269157 || state.capitalizedInterest != 269157 || state.PaidInterest != 0 || state.AccruedInterest != 0 || state.ExpectedInterest == nil || *state.ExpectedInterest != 269157 {
+		t.Fatalf("maturity state = %+v", state)
+	}
+}
+
+func TestDepositCorrectionDoesNotChangeInterestTotal(t *testing.T) {
+	term := 2
+	for _, tc := range []struct {
+		capitalize  bool
+		balance     Money
+		paid        Money
+		capitalized Money
+	}{
+		{true, 3651000, 0, 2000},
+		{false, 3649000, 1999, 0},
+	} {
+		d := Deposit{Principal: 3650000, RateBP: 1000, OpenedAt: Date{Time: date(2026, 10, 22)}, TermDays: &term, Payout: PayoutDaily, Capitalization: tc.capitalize,
+			Events: []DepositEvent{{Kind: DepositCorrection, Amount: -1000, HappenedAt: Date{Time: date(2026, 10, 23)}}}}
+		state := d.StateAt(date(2026, 10, 24))
+		if state.Balance != tc.balance || state.PaidInterest != tc.paid || state.capitalizedInterest != tc.capitalized || state.ExpectedInterest == nil || *state.ExpectedInterest != tc.paid+tc.capitalized {
+			t.Fatalf("capitalize=%v state=%+v", tc.capitalize, state)
+		}
+	}
+}
+
 func TestDepositEventsApplyFromTheirDate(t *testing.T) {
-	base := Deposit{ID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, Payout: PayoutMonthly}
+	term := 1
+	base := Deposit{ID: 1, Principal: 10000000, RateBP: 1200, OpenedAt: Date{Time: date(2026, 1, 15)}, TermMonths: &term, Payout: PayoutMonthly}
 	for name, tc := range map[string]struct {
 		event     DepositEvent
 		paid      Money
 		balance   Money
 		deposited Money
 	}{
-		// 100 000 × 12% × 17/365 до пополнения + 150 000 × 12% × 14/365 после.
 		"topup":      {DepositEvent{Kind: DepositTopUp, Amount: 5000000}, 124931, 15000000, 15000000},
 		"withdrawal": {DepositEvent{Kind: DepositWithdrawal, Amount: 4000000}, 83506, 6000000, 6000000},
 		"rate":       {DepositEvent{Kind: DepositRateChange, RateBP: 2000}, 132602, 10000000, 10000000},
@@ -174,6 +203,9 @@ func TestDepositEventsApplyFromTheirDate(t *testing.T) {
 		state := d.StateAt(date(2026, 2, 15))
 		if state.PaidInterest != tc.paid || state.Balance != tc.balance || state.Deposited != tc.deposited || state.AccruedInterest != 0 {
 			t.Fatalf("%s: state = %+v; want paid %v, balance %v, deposited %v", name, state, tc.paid, tc.balance, tc.deposited)
+		}
+		if state.ExpectedInterest == nil || *state.ExpectedInterest != tc.paid {
+			t.Fatalf("%s: expected interest = %v; want %v", name, state.ExpectedInterest, tc.paid)
 		}
 		if tc.event.Kind == DepositRateChange && state.RateBP != 2000 || tc.event.Kind != DepositRateChange && state.RateBP != 1200 {
 			t.Fatalf("%s: current rate = %d", name, state.RateBP)

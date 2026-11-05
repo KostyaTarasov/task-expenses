@@ -498,20 +498,17 @@ func (o Opening) Owned(preStart bool, date time.Time) bool {
 	return preStart || o.Before(date)
 }
 
-// DepositState — расчётное состояние вклада на дату.
 type DepositState struct {
-	Balance          Money  `json:"balance"`
-	PaidInterest     Money  `json:"paid_interest"`
-	AccruedInterest  Money  `json:"accrued_interest"`
-	NextPayoutAt     *Date  `json:"next_payout_at"`
-	MaturityAt       *Date  `json:"maturity_at"`
-	ExpectedInterest *Money `json:"expected_interest"`
-	Matured          bool   `json:"matured"`
-	// Deposited — вложено своих денег: сумма открытия плюс пополнения минус снятия. Balance сверх этого —
-	// капитализированные проценты и поправки остатка.
-	Deposited Money `json:"deposited"`
-	// RateBP — ставка на дату с учётом смен ставки.
-	RateBP int `json:"rate_bp"`
+	Balance             Money  `json:"balance"`
+	PaidInterest        Money  `json:"paid_interest"`
+	AccruedInterest     Money  `json:"accrued_interest"`
+	NextPayoutAt        *Date  `json:"next_payout_at"`
+	MaturityAt          *Date  `json:"maturity_at"`
+	ExpectedInterest    *Money `json:"expected_interest"`
+	Matured             bool   `json:"matured"`
+	Deposited           Money  `json:"deposited"`
+	RateBP              int    `json:"rate_bp"`
+	capitalizedInterest Money
 }
 
 type DepositView struct {
@@ -554,9 +551,6 @@ func (d Deposit) MaturityAt() *time.Time {
 	return &date
 }
 
-// StateAt считает проценты по дням (база — фактическое число дней в году, 365 или 366) с выплатой в конце
-// каждого периода; при капитализации выплата прибавляется к телу вклада. Даты периодов отсчитываются от даты
-// открытия. Пополнения, снятия и смены ставки действуют с их даты и не пересчитывают прошлые проценты.
 func (d Deposit) StateAt(asOf time.Time) DepositState {
 	if d.ClosedAt != nil && asOf.After(d.ClosedAt.Time) {
 		asOf = d.ClosedAt.Time
@@ -565,7 +559,7 @@ func (d Deposit) StateAt(asOf time.Time) DepositState {
 	state := d.walk(asOf, nil)
 	if maturity := d.MaturityAt(); maturity != nil {
 		final := d.walk(*maturity, nil)
-		expected := final.Balance - final.Deposited + final.PaidInterest
+		expected := final.capitalizedInterest + final.PaidInterest
 		state.ExpectedInterest = &expected
 		state.MaturityAt = &Date{*maturity}
 	}
@@ -668,6 +662,7 @@ func (d Deposit) walk(asOf time.Time, paid func(time.Time, Money)) DepositState 
 		}
 		if capitalize {
 			state.Balance += earned
+			state.capitalizedInterest += earned
 		} else {
 			state.PaidInterest += earned
 			if paid != nil && earned != 0 {

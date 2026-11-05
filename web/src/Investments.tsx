@@ -352,13 +352,15 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
       <form className="modal" role="dialog" aria-modal="true" aria-label={`Вклад «${title}»`} {...dialog} onSubmit={submit}>
         <h2>Вклад «{title}»</h2>
         <Details rows={[
+          ['На вкладе', formatMoney(deposit.balance, deposit.currency)],
+          ...(deposit.expected_interest !== null ? [['Доход за срок', formatMoney(deposit.expected_interest, deposit.currency)] as [string, string]] : []),
           ['Ставка', `${(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%`],
-          ['Проценты', `${payoutLabels[deposit.payout]}${deposit.capitalization ? ', с капитализацией' : ''}`],
+          ['Проценты', `${payoutLabels[deposit.payout]}${deposit.capitalization ? ', добавляются к вкладу' : ''}`],
           ['Срок', `${shownDate(deposit.opened_at)} — ${deposit.maturity_at ? shownDate(deposit.maturity_at) : 'бессрочно'}`],
-          ['Выплачено', formatMoney(deposit.paid_interest, deposit.currency)],
-          ['Начислено', formatMoney(deposit.accrued_interest, deposit.currency)],
-          ...(deposit.next_payout_at && !deposit.matured ? [['Следующая выплата', shownDate(deposit.next_payout_at)] as [string, string]] : []),
-          ...(deposit.value_rub !== null ? [['В рублях с процентами', formatMoney(deposit.value_rub, 'RUB')] as [string, string]] : []),
+          ...(deposit.paid_interest !== 0 ? [['Получено на счёт', formatMoney(deposit.paid_interest, deposit.currency)] as [string, string]] : []),
+          ...(deposit.accrued_interest !== 0 ? [['Ещё не зачислено', formatMoney(deposit.accrued_interest, deposit.currency)] as [string, string]] : []),
+          ...(deposit.next_payout_at && !deposit.matured ? [['Следующие проценты', shownDate(deposit.next_payout_at)] as [string, string]] : []),
+          ...(deposit.currency !== 'RUB' && deposit.value_rub !== null ? [['С процентами в рублях', formatMoney(deposit.value_rub, 'RUB')] as [string, string]] : []),
         ]} />
         <label>
           Счёт
