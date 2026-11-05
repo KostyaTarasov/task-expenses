@@ -130,7 +130,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
           <section className="cards account-cards">
             {active.map(account => (
               <div className="card account" key={`${account.user_id}-${account.id}`}>
-                <span className="account-name">
+                <span className="account-name" title={account.name}>
                   {family && `${names.get(account.user_id) ?? account.user_id} · `}
                   {account.name}
                   {account.archived && <> <span className="tag">в архиве</span></>}
@@ -158,7 +158,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
                   </button>
                   {account.id !== 0 && (account.archived
                     ? <button className="text" onClick={() => archive(account, false)}>Вернуть</button>
-                    : <button className="text" onClick={() => archive(account, true)}>В архив</button>)}
+                    : null)}
                   {account.id !== 0 && <button className="text danger" onClick={() => remove(account)}>Удалить</button>}
                 </div>
               </div>
