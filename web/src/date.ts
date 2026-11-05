@@ -40,6 +40,12 @@ export function periodAt(unit: Unit, date: string): Period {
   return { unit, from, to: addDays(from, 6) }
 }
 
+export function periodAfterDateChange(period: Period, previousToday: string, today: string): Period {
+  if (period.unit === 'all') return allTimePeriod(today)
+  if (period.unit && period.from === periodAt(period.unit, previousToday).from) return periodAt(period.unit, today)
+  return period
+}
+
 export function shiftPeriod(period: Period, step: number): Period {
   if (period.unit === 'all') return period
   if (!period.unit) {

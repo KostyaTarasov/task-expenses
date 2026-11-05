@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allTimePeriod, comparablePeriod, periodAt, periodTitle, shiftPeriod } from '../src/date.ts'
+import { allTimePeriod, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod } from '../src/date.ts'
 
 test('period navigation keeps calendar boundaries', () => {
   assert.deepEqual(periodAt('week', '2026-11-03'), { unit: 'week', from: '2026-11-02', to: '2026-11-08' })
@@ -23,4 +23,12 @@ test('all time covers every valid operation date without navigation', () => {
   assert.deepEqual(period, { unit: 'all', from: '2000-01-01', to: '2026-11-05' })
   assert.equal(periodTitle(period, '2026-11-05'), 'За всё время')
   assert.deepEqual(shiftPeriod(period, -1), period)
+})
+
+test('a new server date follows only the current period', () => {
+  assert.deepEqual(periodAfterDateChange(periodAt('month', '2026-11-30'), '2026-11-30', '2026-12-01'), periodAt('month', '2026-12-01'))
+  assert.deepEqual(periodAfterDateChange(periodAt('week', '2026-11-08'), '2026-11-08', '2026-11-09'), periodAt('week', '2026-11-09'))
+  assert.deepEqual(periodAfterDateChange(periodAt('month', '2026-09-01'), '2026-11-30', '2026-12-01'), periodAt('month', '2026-09-01'))
+  assert.deepEqual(periodAfterDateChange({ unit: null, from: '2026-09-10', to: '2026-09-20' }, '2026-11-30', '2026-12-01'), { unit: null, from: '2026-09-10', to: '2026-09-20' })
+  assert.deepEqual(periodAfterDateChange(allTimePeriod('2026-11-30'), '2026-11-30', '2026-12-01'), allTimePeriod('2026-12-01'))
 })

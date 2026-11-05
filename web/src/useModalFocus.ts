@@ -1,0 +1,34 @@
+import { useEffect, useRef, type KeyboardEvent } from 'react'
+
+export function handleModalKey(event: KeyboardEvent<HTMLElement>, modal: HTMLElement | null, active: Element | null, close: () => void) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    close()
+  }
+  if (event.key !== 'Tab') return
+  const items = Array.from(modal?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? [])
+    .filter(item => item.getClientRects().length > 0)
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!first) event.preventDefault()
+  else if (event.shiftKey && (active === first || active === modal)) { event.preventDefault(); last.focus() }
+  else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus() }
+}
+
+export function useModalFocus(open: boolean, onClose: () => void) {
+  const modal = useRef<HTMLElement | null>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+
+  useEffect(() => {
+    if (!open) return
+    const opener = document.activeElement
+    const element = modal.current
+    const first = element?.querySelector<HTMLElement>('[data-modal-focus]') ?? element?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]')
+    ;(first ?? element)?.focus()
+    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus() }
+  }, [open])
+
+  return { ref: (element: HTMLElement | null) => { modal.current = element }, onKeyDown: (event: KeyboardEvent<HTMLElement>) => handleModalKey(event, modal.current, document.activeElement, () => close.current()) }
+}

@@ -1,9 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { depositEventTitle, upcomingDepositEvents } from '../src/depositDates.ts'
+import { depositEventTitle, depositRubles, upcomingDepositEvents } from '../src/depositDates.ts'
 import { daysBetween, relativeDay } from '../src/date.ts'
 
 const deposit = (id, fields = {}) => ({ id, user_id: 1, bank: 'Яндекс Банк', payout: 'monthly', closed_at: null, maturity_at: null, next_payout_at: null, matured: false, ...fields })
+
+test('deposit groups omit a ruble total when one rate is missing', () => {
+  assert.equal(depositRubles([{ value_rub: 10000 }, { value_rub: null }]), undefined)
+  assert.equal(depositRubles([{ value_rub: 10000 }, { value_rub: 2500 }]), 12500)
+})
 
 test('a two-week deposit ending tomorrow is prominent and its final payout is not duplicated', () => {
   const item = deposit(1, { term_days: 14, term_months: null, opened_at: '2026-10-22', maturity_at: '2026-11-05', next_payout_at: '2026-11-05' })

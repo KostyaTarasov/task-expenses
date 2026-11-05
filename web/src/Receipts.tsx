@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { loadReceiptList } from './receiptLoading'
 import type { SharedReceiptView } from './types'
 
 const states = { setup: 'подготовка', collecting: 'сбор ответов', review: 'проверка итога', committed: 'сохранён' }
@@ -7,22 +8,28 @@ const states = { setup: 'подготовка', collecting: 'сбор ответ
 export function Receipts({ today, onLoaded }: { today: string; onLoaded?: (items: SharedReceiptView[]) => void }) {
   const [items, setItems] = useState<SharedReceiptView[] | null>(null)
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [retry, setRetry] = useState(0)
   const [busy, setBusy] = useState(false)
   const [showClosed, setShowClosed] = useState(false)
   const [closed, setClosed] = useState<SharedReceiptView[] | null>(null)
+  const [closedLoading, setClosedLoading] = useState(false)
+  const [closedError, setClosedError] = useState('')
+  const [closedRetry, setClosedRetry] = useState(0)
 
   useEffect(() => {
     let current = true
-    api.sharedReceipts()
-      .then(response => { if (current) { setItems(response.items); onLoaded?.(response.items) } })
-      .catch((cause: Error) => { if (current) setError(cause.message) })
+    void loadReceiptList(api.sharedReceipts, () => current, items => { setItems(items); onLoaded?.(items) }, setLoadError, setLoading)
     return () => { current = false }
-  }, [])
+  }, [retry])
 
   useEffect(() => {
     if (!showClosed || closed) return
-    api.closedReceipts().then(response => setClosed(response.items)).catch((cause: Error) => setError(cause.message))
-  }, [showClosed, closed])
+    let current = true
+    void loadReceiptList(api.closedReceipts, () => current, setClosed, setClosedError, setClosedLoading)
+    return () => { current = false }
+  }, [showClosed, closed, closedRetry])
 
   const create = () => {
     setBusy(true)
@@ -37,10 +44,13 @@ export function Receipts({ today, onLoaded }: { today: string; onLoaded?: (items
     <div className="filters"><div className="actions push"><button disabled={busy} onClick={create}>Новый чек</button></div></div>
     <p className="hint">Чтобы бот сам прочитал позиции, отправьте ему фото чека и выберите «Разделить чек». «Новый чек» открывает ручной ввод.</p>
     {error && <p className="error">{error}</p>}
+    {loading && <p className="notice" role="status">Загружаю чеки…</p>}
+    {loadError && <p className="error">{loadError} <button type="button" className="text" onClick={() => setRetry(value => value + 1)}>Повторить</button></p>}
     {items && !items.length && <p className="empty">Незавершённых совместных чеков нет.</p>}
     {items && items.length > 0 && <ReceiptList items={items} />}
     <label className="check receipts-closed"><input type="checkbox" checked={showClosed} onChange={event => setShowClosed(event.target.checked)} />Показать завершённые чеки</label>
-    {showClosed && !closed && <p className="notice" role="status">Загружаю завершённые чеки…</p>}
+    {showClosed && closedLoading && <p className="notice" role="status">Загружаю завершённые чеки…</p>}
+    {showClosed && closedError && <p className="error">{closedError} <button type="button" className="text" onClick={() => setClosedRetry(value => value + 1)}>Повторить</button></p>}
     {showClosed && closed && !closed.length && <p className="empty">Завершённых чеков пока нет.</p>}
     {showClosed && closed && closed.length > 0 && <><h3>Завершённые</h3><ReceiptList items={closed} /></>}
   </section>

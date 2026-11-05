@@ -1,4 +1,5 @@
 import { useRequestGuard } from './useRequestGuard'
+import { useModalFocus } from './useModalFocus'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { formatMoney } from './Entries'
@@ -15,6 +16,7 @@ export function Credits({ users, today, userID, onLoaded }: Props) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
+  const dialog = useModalFocus(modalOpen, () => setModalOpen(false))
   const [editing, setEditing] = useState<CreditResponse | null>(null)
   const [form, setForm] = useState<CreditForm>(() => blankForm(''))
   const [saving, setSaving] = useState(false)
@@ -133,7 +135,7 @@ export function Credits({ users, today, userID, onLoaded }: Props) {
         <div className="overlay" onMouseDown={event => {
           if (event.target === event.currentTarget) setModalOpen(false)
         }}>
-          <form className="modal" onSubmit={save}>
+          <form className="modal" role="dialog" aria-modal="true" aria-label={editing ? 'Изменить график кредита' : 'Новый график кредита'} {...dialog} onSubmit={save}>
             <h2>{editing ? 'Изменить график кредита' : 'Новый график кредита'}</h2>
             {formUsers.length > 0 && (
               <label>
@@ -148,7 +150,7 @@ export function Credits({ users, today, userID, onLoaded }: Props) {
             )}
             <label>
               Название
-              <input required maxLength={80} autoFocus value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} placeholder="Ипотека" />
+              <input required maxLength={80} data-modal-focus value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} placeholder="Ипотека" />
             </label>
             <label>
               Ежемесячный платёж, ₽

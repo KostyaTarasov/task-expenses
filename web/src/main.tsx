@@ -16,6 +16,7 @@ import './style.css'
 import './navigation.css'
 import { primaryTabs, restoreTab, type OperationSectionID, type Tab } from './navigation'
 import { setupAppUpdate } from './appUpdate'
+import { loadInitialData } from './initialLoad'
 import { onTelegramActivated } from './telegram'
 
 setupAppUpdate(onTelegramActivated)
@@ -128,8 +129,7 @@ function App() {
   }, [viewer?.admin, refreshFeedbackCount])
 
   useEffect(() => {
-    ;(telegramInitData ? api.webAppLogin(telegramInitData) : Promise.resolve())
-      .then(() => Promise.all([api.me(), api.users(), api.meta()]))
+    loadInitialData(telegramInitData, api)
       .then(([me, userResponse, metaResponse]) => {
         setViewer(me)
         setUsers(userResponse.items)
@@ -180,19 +180,20 @@ function App() {
       </header>
 
       {error && <p className="error">{error}</p>}
+      {!loaded && <p role="status">Загрузка…</p>}
       {viewer && !family && !receiptID && tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
-      {loaded && !receiptID && !users.length && (
+      {loaded && viewer && !receiptID && !users.length && (
         <p className="notice">Пока нет членов семьи. Отправьте первое сообщение боту или включите SEED_DEMO.</p>
       )}
 
       {receiptID && viewer && <><button type="button" className="text receipt-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
-      {!receiptID && <Fragment key={family ? 'family' : 'own'}>
+      {!receiptID && viewer && <Fragment key={family ? 'family' : 'own'}>
         {tab === 'operations' && <Entries key={operationsFocus ? `${operationsFocus.section}:${operationsFocus.year ?? ''}` : 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialSection={operationsFocus?.section ?? null} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} />}
         {tab === 'finances' && <Finances users={users} today={today} />}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Fragment>}
-      {!receiptID && <BottomNavigation tab={tab} onSelect={selectTab} />}
+      {!receiptID && viewer && <BottomNavigation tab={tab} onSelect={selectTab} />}
     </main>
   )
 }

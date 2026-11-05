@@ -3,6 +3,12 @@ import type { Deposit } from './types'
 
 export type UpcomingDepositEvent = { deposit: Deposit; kind: 'maturity' | 'payout'; date: string; days: number }
 
+export function depositRubles(deposits: Pick<Deposit, 'value_rub'>[]): number | undefined {
+  return deposits.every(deposit => deposit.value_rub !== null)
+    ? deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)
+    : undefined
+}
+
 export function upcomingDepositEvents(deposits: Deposit[], today: string): UpcomingDepositEvent[] {
   const events: UpcomingDepositEvent[] = []
   for (const deposit of deposits) {

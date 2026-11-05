@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useRequestGuard } from './useRequestGuard'
 import { api } from './api'
 import { Badge, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
 import { chartDay } from './date'
@@ -25,23 +26,39 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
   const option = options.find(item => item.key === selection) ?? options[0]
   const [usd, setUSD] = useState(true)
   const currency = option.crypto && usd ? 'USD' : 'RUB'
-  const [history, setHistory] = useState<PortfolioHistory>()
-  const [error, setError] = useState('')
+  const requestKey = `${userID}:${option.key}:${currency}`
+  const beginRequest = useRequestGuard(requestKey)
+  const [result, setResult] = useState<{ key: string; history?: PortfolioHistory; error?: string }>()
+  const history = result?.key === requestKey ? result.history : undefined
+  const error = result?.key === requestKey ? result.error : undefined
   const total = option.key.endsWith(':')
   const { range, setRange, shown, active, setActive, selected } = useRange(history?.points, total)
 
   useEffect(() => {
     const [type = '', ticker = ''] = option.key.split(':')
-    let current = true
-    setError('')
+    const current = beginRequest()
     api.portfolioHistory(userID, type, ticker, currency)
-      .then(response => { if (current) setHistory(response) })
-      .catch((cause: Error) => { if (current) setError(cause.message) })
-    return () => { current = false }
-  }, [userID, option.key, currency])
+      .then(response => { if (current()) setResult({ key: requestKey, history: response }) })
+      .catch((cause: Error) => { if (current()) setResult({ key: requestKey, error: cause.message }) })
+  }, [beginRequest, userID, option.key, currency, requestKey])
 
-  if (error) return <p className="error">{error}</p>
-  if (!history) return <p>Загрузка графика…</p>
+  const controls = <div className="chart-controls">
+    <select value={option.key} onChange={event => setSelection(event.target.value)}>
+      <optgroup label="Сколько у меня денег">
+        {options.filter(item => item.key in totals).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+      </optgroup>
+      <optgroup label={assetType === 'crypto' ? 'Крипта · цена за 1 шт.' : 'Акции · цена за 1 шт.'}>
+        {options.filter(item => !(item.key in totals)).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+      </optgroup>
+    </select>
+    {option.crypto && (
+      <div className="segmented">
+        <button className={usd ? 'active' : ''} onClick={() => setUSD(true)}>$</button>
+        <button className={usd ? '' : 'active'} onClick={() => setUSD(false)}>₽</button>
+      </div>
+    )}
+  </div>
+  if (error || !history) return <section className="chart">{controls}<p className={error ? 'error' : undefined} role={error ? 'alert' : 'status'}>{error || 'Загрузка графика…'}</p></section>
 
   const first = shown[0]
   const ticker = option.key.split(':')[1]
@@ -61,22 +78,7 @@ export function PortfolioChart({ userID, positions, assetType }: { userID: strin
 
   return (
     <section className="chart">
-      <div className="chart-controls">
-        <select value={option.key} onChange={event => setSelection(event.target.value)}>
-          <optgroup label="Сколько у меня денег">
-            {options.filter(item => item.key in totals).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
-          </optgroup>
-          <optgroup label={assetType === 'crypto' ? 'Крипта · цена за 1 шт.' : 'Акции · цена за 1 шт.'}>
-            {options.filter(item => !(item.key in totals)).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
-          </optgroup>
-        </select>
-        {option.crypto && (
-          <div className="segmented">
-            <button className={usd ? 'active' : ''} onClick={() => setUSD(true)}>$</button>
-            <button className={usd ? '' : 'active'} onClick={() => setUSD(false)}>₽</button>
-          </div>
-        )}
-      </div>
+      {controls}
       {history.warning && <p className="notice">{history.warning}</p>}
       {selected && (
         <>

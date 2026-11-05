@@ -1,4 +1,5 @@
 import { useRequestGuard } from './useRequestGuard'
+import { useModalFocus } from './useModalFocus'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { confirmAction } from './telegram'
@@ -7,7 +8,7 @@ import { formatMoney, formatPrice } from './Entries'
 import { PortfolioChart } from './PortfolioChart'
 import { CapitalMonthlyInvested } from './CapitalMonthlyInvested'
 import { chartDay, daysBetween, relativeDay } from './date'
-import { depositEventTitle, upcomingDepositEvents } from './depositDates'
+import { depositEventTitle, depositRubles, upcomingDepositEvents } from './depositDates'
 import { WorkspaceSection } from './WorkspaceSections'
 import type { CapitalSectionID } from './navigation'
 import { NavigationIcon } from './BottomNavigation'
@@ -44,6 +45,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<Deposit>()
   const [editingPosition, setEditingPosition] = useState<Position>()
+  const positionDialog = useModalFocus(!!editingPosition, () => setEditingPosition(undefined))
 
   const names = useMemo(
     () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
@@ -111,12 +113,13 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
   const family = users.length > 1 && !userID
   const currentDeposits = userID ? deposits.filter(deposit => String(deposit.user_id) === userID) : deposits
   const depositEvents = upcomingDepositEvents(currentDeposits, today)
+  const depositTotal = depositRubles(deposits)
 
   return (
     <>
       {error && <p className="error">{error}</p>}
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
-      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={deposits.length && deposits.every(deposit => deposit.value_rub !== null) ? formatMoney(deposits.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0)) : undefined} open={openSection === 'deposits'} onToggle={onSectionToggle}>
+      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={deposits.length && depositTotal !== undefined ? formatMoney(depositTotal) : undefined} open={openSection === 'deposits'} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">Загрузка…</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
         <h2>Ближайшее по вкладам</h2>
@@ -132,17 +135,19 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
           <section>
             {!loading && !deposits.length && <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев».</p>}
             {deposits.length > 0 && (
-              ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => !!list.length && (
-                <div key={title}>
-                  <p className="hint group-title deposit-group-title"><span>{title}</span><span>{formatMoney(list.reduce((sum, deposit) => sum + (deposit.value_rub ?? 0), 0), 'RUB')}</span></p>
-                  <ul className="deposit-list">
-                    {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
-                      <span className="deposit-info"><strong>{deposit.bank || 'Вклад'}</strong><small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? 'due' : ''}>{term(deposit, today)}</small>{family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
-                      <span className="deposit-amount"><strong>{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
-                    </button></li>)}
-                  </ul>
-                </div>
-              ))
+              ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
+                const total = depositRubles(list)
+                return !!list.length && (
+                  <div key={title}>
+                    <p className="hint group-title deposit-group-title"><span>{title}</span><span>{total === undefined ? '— (нет курса)' : formatMoney(total, 'RUB')}</span></p>
+                    <ul className="deposit-list">
+                      {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
+                        <span className="deposit-info"><strong>{deposit.bank || 'Вклад'}</strong><small>{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? 'due' : ''}>{term(deposit, today)}</small>{family && <small>{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
+                        <span className="deposit-amount"><strong>{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
+                      </button></li>)}
+                    </ul>
+                  </div>
+                )})
             )}
           </section>
       </WorkspaceSection>
@@ -163,11 +168,13 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
                           {positions.map(position => (
                             <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
                               <td>
+                                <button type="button" className="row-action" aria-label={`Открыть ${position.ticker}`} onClick={event => { event.stopPropagation(); setEditingPosition(position) }}>
                                 <strong>{position.ticker}</strong>
                                 <small className="sub" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
                                   {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
                                 </small>
                                 {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
+                                </button>
                               </td>
                               <td className="num">
                                 <strong>{position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}</strong>
@@ -196,8 +203,10 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
                       {closed.map(position => (
                         <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
                           <td>
+                            <button type="button" className="row-action" aria-label={`Открыть ${position.ticker}`} onClick={event => { event.stopPropagation(); setEditingPosition(position) }}>
                             <strong>{position.ticker}</strong>
                             {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
+                            </button>
                           </td>
                           <td className="num">
                             <strong className={position.realized >= 0 ? 'profit' : 'loss'}>{signedMoney(position.realized, position.cost_currency)}</strong>
@@ -216,7 +225,7 @@ export function Investments({ users, today, userID, revision, onRefresh, openSec
       {notice && <p className="notice-ok" role="status">{notice}</p>}
       {editingPosition && (
         <div className="overlay">
-          <div className="modal">
+          <div className="modal" role="dialog" aria-modal="true" aria-label={editingPosition.ticker} {...positionDialog}>
             <h2>{editingPosition.ticker}</h2>
             <Details rows={[
               ['Цена за 1 шт.', editingPosition.price === null ? '—' : formatPrice(editingPosition.price, editingPosition.cost_currency)],
@@ -303,6 +312,7 @@ type DepositModalProps = {
 }
 
 function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClose, onSaved, onError }: DepositModalProps) {
+  const dialog = useModalFocus(true, onClose)
   const [kind, setKind] = useState<DepositEventKind>('correction')
   const [balance, setBalance] = useState(deposit.balance.toFixed(2))
   const [amount, setAmount] = useState('')
@@ -339,7 +349,7 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
 
   return (
     <div className="overlay">
-      <form className="modal" onSubmit={submit}>
+      <form className="modal" role="dialog" aria-modal="true" aria-label={`Вклад «${title}»`} {...dialog} onSubmit={submit}>
         <h2>Вклад «{title}»</h2>
         <Details rows={[
           ['Ставка', `${(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%`],

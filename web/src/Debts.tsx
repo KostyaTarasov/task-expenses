@@ -30,6 +30,7 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
   )
   const family = users.length > 1 && !userID
   const [selected, setSelected] = useState('')
+  const openPerson = (key: string) => { setSelected(key); if (onPersonOpen) onPersonOpen(); else window.scrollTo(0, 0) }
   const people = useMemo(() => groupByPerson(list?.items ?? [], today), [list, today])
   const person = people.find(item => item.key === selected)
 
@@ -161,8 +162,9 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
               <table className="compact wrap">
                 <tbody>
                   {people.map(item => (
-                    <tr key={item.key} className="clickable" onClick={() => { setSelected(item.key); if (onPersonOpen) onPersonOpen(); else window.scrollTo(0, 0) }}>
+                    <tr key={item.key} className="clickable" onClick={() => openPerson(item.key)}>
                       <td>
+                        <button type="button" className="row-action" aria-label={`Открыть долги: ${item.name}`} onClick={event => { event.stopPropagation(); openPerson(item.key) }}>
                         <strong>{item.name}</strong>
                         {family && <small className="sub">{names.get(item.userID) ?? item.userID}</small>}
                         {item.owed > 0 && item.owe > 0 && <small className="sub">мне должен {formatMoney(item.owed / 100)} · я должен {formatMoney(item.owe / 100)}</small>}
@@ -170,6 +172,7 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
                         {item.overdue > 0
                           ? <small className="sub loss">просрочено: {item.overdue}</small>
                           : item.nextDue && <small className={`sub${daysBetween(today, item.nextDue) <= 7 ? ' due' : ''}`}>Срок возврата {chartDay(item.nextDue).toLocaleDateString('ru-RU')} · {relativeDay(item.nextDue, today)}</small>}
+                        </button>
                       </td>
                       <td className="num">
                         <strong className={netClass(item)}>{netText(item)}</strong>

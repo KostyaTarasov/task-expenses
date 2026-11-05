@@ -260,7 +260,11 @@ export const api = {
     body: JSON.stringify(data),
   }),
   removeAccount: (id: number) => request<void>(`/accounts/${id}`, { method: 'DELETE' }),
-  transfers: (userID: string) => request<TransferList>(`/transfers?limit=100${userID ? `&user_id=${userID}` : ''}`),
+  transfers: (userID: string, offset = 0) => {
+    const params = new URLSearchParams({ limit: '100', offset: String(offset) })
+    if (userID) params.set('user_id', userID)
+    return request<TransferList>(`/transfers?${params}`)
+  },
   createTransfer: (data: TransferPayload) => request<TransferResult>('/transfers', {
     method: 'POST',
     body: JSON.stringify(data),

@@ -1,8 +1,10 @@
 import { OperationKey } from './operationKey'
 import { useRequestGuard } from './useRequestGuard'
+import { useModalFocus } from './useModalFocus'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { OpeningBalances } from './OpeningBalances'
+import { appendTransferPage, type TransferPage } from './transferPages'
 import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
@@ -13,7 +15,9 @@ const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED
 
 export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
-  const [transfers, setTransfers] = useState<Transfer[]>([])
+  const [transferState, setTransferState] = useState<TransferPage>()
+  const [moreLoading, setMoreLoading] = useState(false)
+  const [moreError, setMoreError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -25,24 +29,48 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
     [users],
   )
 
-  const beginRequest = useRequestGuard(userID)
+  const loadKey = `${userID}:${revision}`
+  const beginRequest = useRequestGuard(loadKey)
+  const transfers = transferState?.key === loadKey ? transferState.items : []
+  const transferCount = transferState?.key === loadKey ? transferState.total : 0
   const load = () => {
     const current = beginRequest()
     if (!current()) return
     setLoading(true)
     setError('')
+    setMoreLoading(false)
+    setMoreError('')
     Promise.all([api.accounts(userID), api.transfers(userID)])
       .then(([accountResponse, transferResponse]) => {
         if (!current()) return
         setAccounts(accountResponse)
         onLoaded(accountResponse)
-        setTransfers(transferResponse.items)
+        setTransferState({ key: loadKey, items: transferResponse.items, total: transferResponse.total_count, nextOffset: transferResponse.items.length })
       })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
       .finally(() => { if (current()) setLoading(false) })
   }
 
   useEffect(load, [userID, revision])
+
+  const loadMore = () => {
+    if (!transferState || transferState.key !== loadKey || moreLoading) return
+    const offset = transferState.nextOffset
+    const current = beginRequest()
+    if (!current()) return
+    setMoreLoading(true)
+    setMoreError('')
+    api.transfers(userID, offset)
+      .then(response => {
+        if (!current()) return
+        setTransferState(previous => {
+          if (!previous || previous.key !== loadKey) return previous
+          return appendTransferPage(previous, response, offset)
+        })
+      })
+      .catch((cause: Error) => { if (current()) setMoreError(cause.message) })
+      .finally(() => { if (current()) setMoreLoading(false) })
+  }
 
   const family = users.length > 1 && !userID
   const items = accounts?.items ?? []
@@ -161,8 +189,8 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
           )}
 
           <details className="capital-secondary">
-          <summary>Переводы и обмен{transfers.length > 0 && ` · ${transfers.length}`}</summary>
-          {!transfers.length ? (
+          <summary>Переводы и обмен{transferCount > 0 && ` · ${transferCount}`}</summary>
+          {transferState?.key !== loadKey && loading ? <p role="status">Загрузка переводов…</p> : !transfers.length ? (
             <p className="empty">Переводов пока нет.</p>
           ) : (
             <div className="table-wrap">
@@ -195,6 +223,8 @@ export function Accounts({ users, today, userID, revision, onRefresh, onLoaded }
               </table>
             </div>
           )}
+          {moreError && <p className="error">{moreError}</p>}
+          {transferState?.key === loadKey && transferState.nextOffset < transferCount && <button type="button" className="text" disabled={moreLoading} onClick={loadMore}>{moreLoading ? 'Загружаю…' : 'Показать ещё'}</button>}
           <p className="hint">
             Разница между списанным и полученным по курсу ЦБ на день перевода (вместе с комиссией) записывается расходом
             «комиссии переводов», а если обмен вышел выгоднее ЦБ — доходом «прочее». Перевод — не трата: в бюджет
@@ -262,6 +292,7 @@ type AccountModalProps = {
 }
 
 function AccountModal({ users, userID, today, onClose, onSaved, onError }: AccountModalProps) {
+  const dialog = useModalFocus(true, onClose)
   const [form, setForm] = useState(() => ({
     user_id: userID || (users[0] ? String(users[0].telegram_id) : ''),
     name: '',
@@ -286,7 +317,7 @@ function AccountModal({ users, userID, today, onClose, onSaved, onError }: Accou
 
   return (
     <div className="overlay">
-      <form className="modal" onSubmit={submit}>
+      <form className="modal" role="dialog" aria-modal="true" aria-label="Новый счёт" {...dialog} onSubmit={submit}>
         <h2>Новый счёт</h2>
         {!userID && users.length > 1 && (
           <label>
@@ -353,6 +384,7 @@ type TransferModalProps = {
 }
 
 function TransferModal({ users, userID, accounts, today, onClose, onSaved, onError }: TransferModalProps) {
+  const dialog = useModalFocus(true, onClose)
   const sending = useRef(false)
   const [saving, setSaving] = useState(false)
   const operation = useRef(new OperationKey())
@@ -403,7 +435,7 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
 
   return (
     <div className="overlay">
-      <form className="modal" onSubmit={submit}>
+      <form className="modal" role="dialog" aria-modal="true" aria-label="Перевод или обмен" {...dialog} onSubmit={submit}>
         <h2>Перевод или обмен</h2>
         {!userID && users.length > 1 && (
           <label>
@@ -507,6 +539,7 @@ type EditAccountModalProps = {
 }
 
 function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountModalProps) {
+  const dialog = useModalFocus(true, onClose)
   const main = account.id === 0
   const [name, setName] = useState(account.name)
   const [balance, setBalance] = useState(account.balance.toFixed(2))
@@ -541,7 +574,7 @@ function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountMod
 
   return (
     <div className="overlay">
-      <form className="modal" onSubmit={submit}>
+      <form className="modal" role="dialog" aria-modal="true" aria-label={`Счёт «${account.name}»`} {...dialog} onSubmit={submit}>
         <h2>Счёт «{account.name}»</h2>
         {!main && (
           <label>

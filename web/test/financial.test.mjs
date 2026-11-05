@@ -29,6 +29,23 @@ test('late response cannot replace current filter or change unmounted screen', a
   assert.equal(unmounted(), false)
 })
 
+test('ticker and currency changes reject delayed history responses', async () => {
+  const requests = new RequestGeneration()
+  let resolveBTC, resolveETH
+  requests.select('1:crypto:BTC:USD')
+  const btcCurrent = requests.begin()
+  const btc = new Promise(resolve => { resolveBTC = resolve }).then(value => btcCurrent() ? value : undefined)
+  requests.select('1:crypto:ETH:USD')
+  const ethCurrent = requests.begin()
+  const eth = new Promise(resolve => { resolveETH = resolve }).then(value => ethCurrent() ? value : undefined)
+  resolveBTC('BTC')
+  assert.equal(await btc, undefined)
+  resolveETH('ETH')
+  assert.equal(await eth, 'ETH')
+  requests.select('1:crypto:ETH:RUB')
+  assert.equal(ethCurrent(), false)
+})
+
 test('completion of old mutation cannot reload a different filter', () => {
   const requests = new RequestGeneration()
   requests.select('A')

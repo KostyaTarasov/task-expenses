@@ -1,5 +1,6 @@
 import { entryAmount, entryDate, entryFields } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
+import { useModalFocus } from './useModalFocus'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
 import { Plot } from './Chart'
@@ -11,7 +12,7 @@ import { NavigationIcon } from './BottomNavigation'
 import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { categoryColor, categoryShade, otherColor } from './categoryColors'
-import { allTimePeriod, capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
+import { allTimePeriod, capitalize, chartDay, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
 import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
@@ -95,6 +96,7 @@ type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[
 
 export function Entries({ users, today, viewerID, initialYear, initialSection, onChanged, onAddToHome }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today))
+  const previousToday = useRef(today)
   const [userID, setUserID] = useState('')
   const [picking, setPicking] = useState(false)
   const [rangeFrom, setRangeFrom] = useState('')
@@ -114,7 +116,10 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
     setCurrencyScopes(current => current[kind]?.scope === scope && current[kind]?.values.join(',') === valid.join(',') ? current : { ...current, [kind]: { scope, values: valid } })
   }, [])
 
-  useEffect(() => setPeriod(current => current.unit === 'all' ? allTimePeriod(today) : periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today)), [today, initialYear])
+  useEffect(() => {
+    setPeriod(current => periodAfterDateChange(current, previousToday.current, today))
+    previousToday.current = today
+  }, [today])
   useEffect(() => {
     let active = true
     currencyEdited.current = false
@@ -711,6 +716,7 @@ function EntryAccount({ entry, account, shownMoney }: { entry: Entry; account?: 
 }
 
 function EntryModal({ config, users, categories, entry, today, onClose, onSaved, onError, onRemove }: ModalProps) {
+  const dialog = useModalFocus(true, onClose)
   const [form, setForm] = useState(() => (
     entry
       ? { user_id: String(entry.user_id), amount: entryAmount(entry), category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
@@ -753,7 +759,7 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
 
   return (
     <div className="overlay">
-      <form className="modal" onSubmit={submit}>
+      <form className="modal" role="dialog" aria-modal="true" aria-label={entry ? `Изменить ${config.one}` : config.add} {...dialog} onSubmit={submit}>
         <h2>{entry ? `Изменить ${config.one}` : config.add}</h2>
         {accountError && <p className="error">{accountError}</p>}
         {!ready && !accountError && <p>Загрузка счетов…</p>}
