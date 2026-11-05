@@ -56,6 +56,25 @@ func TestAddDepositAsksForPayoutBeforeCreating(t *testing.T) {
 	}
 }
 
+func TestDepositOperationWithoutUserDateUsesTodayInsteadOfModelDate(t *testing.T) {
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	repo := &dayDepositRepo{agentInvestRepo: agentInvestRepo{deposits: []domain.Deposit{{
+		ID: 7, UserID: 42, Principal: 1000000, RateBP: 1350,
+		OpenedAt: domain.Date{Time: today}, Payout: domain.PayoutMonthly,
+	}}}}
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).
+		WithInvestments(invest.New(repo, usdQuotes{}, time.Hour, time.UTC))
+	ctx := withUserText(context.Background(), "Пополнил вклад который под 13.5 процентов на 10000 рублей")
+
+	result := a.depositOperation(ctx, 42, `{"id":7,"kind":"topup","amount":10000,"date":"2000-01-01"}`)
+
+	if strings.Contains(result, `"error"`) || len(repo.deposits[0].Events) != 1 ||
+		!repo.deposits[0].Events[0].HappenedAt.Equal(today) {
+		t.Fatalf("events=%+v result=%s; expected one top-up dated today", repo.deposits[0].Events, result)
+	}
+}
+
 func TestDepositToolsAcceptDayTermsAndExactEndDate(t *testing.T) {
 	for _, tool := range []tool{addDepositTool, updateDepositTool} {
 		data, err := json.Marshal(tool.spec.Function.Parameters)

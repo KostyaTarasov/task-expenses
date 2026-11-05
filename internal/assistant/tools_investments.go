@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -11,9 +12,10 @@ import (
 )
 
 var (
-	assetTypes        = names([]domain.AssetType{domain.CryptoAsset, domain.StockAsset})
-	holdingCurrencies = names([]domain.Currency{domain.RUB, domain.USD})
-	payouts           = names([]domain.Payout{domain.PayoutDaily, domain.PayoutMonthly, domain.PayoutQuarterly, domain.PayoutYearly, domain.PayoutAtEnd})
+	assetTypes         = names([]domain.AssetType{domain.CryptoAsset, domain.StockAsset})
+	holdingCurrencies  = names([]domain.Currency{domain.RUB, domain.USD})
+	payouts            = names([]domain.Payout{domain.PayoutDaily, domain.PayoutMonthly, domain.PayoutQuarterly, domain.PayoutYearly, domain.PayoutAtEnd})
+	depositDateMention = regexp.MustCompile(`\b(?:сегодня|вчера|позавчера|завтра|понедельник\w*|вторник\w*|сред[ауеуы]\w*|четверг\w*|пятниц\w*|суббот\w*|воскресень\w*|январ\w*|феврал\w*|март\w*|апрел\w*|ма[йя]\w*|июн\w*|июл\w*|август\w*|сентябр\w*|октябр\w*|ноябр\w*|декабр\w*|прошл\w*|позапрошл\w*)\b|\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b(?:с|от|за|в|на)\s+\d{1,2}[./-]\d{1,2}\b`)
 )
 
 var holdingItem = objectSchema(map[string]jsonSchema{
@@ -163,7 +165,7 @@ var depositOperationTool = tool{
 		"kind":   {Type: "string", Enum: []string{string(domain.DepositTopUp), string(domain.DepositWithdrawal), string(domain.DepositRateChange), string(domain.DepositCapitalize), string(domain.DepositPayOut)}, Description: "topup — пополнение, withdrawal — снятие части, rate — новая ставка, capitalize — проценты с этой даты прибавляются к вкладу, pay_out — проценты с этой даты выплачиваются на счёт"},
 		"amount": {Type: "number", Description: "Сумма пополнения или снятия в валюте вклада"},
 		"rate":   {Type: "number", Description: "Новая годовая ставка в процентах для kind=rate"},
-		"date":   {Type: "string", Description: "YYYY-MM-DD, если пользователь назвал дату; иначе не передавай — будет сегодня"},
+		"date":   {Type: "string", Description: "YYYY-MM-DD только если пользователь явно назвал дату; если даты в сообщении нет, не передавай — система использует сегодня. Не подставляй дату открытия вклада или догадку"},
 	}, "id", "kind")),
 	run: (*Agent).depositOperation,
 }
@@ -644,7 +646,11 @@ func (a *Agent) depositOperation(ctx context.Context, userID int64, raw string) 
 			return toolError(err)
 		}
 	}
-	if event.HappenedAt, err = parseToolDate(in.Date, a.expenses); err != nil {
+	if !depositDateMention.MatchString(strings.ReplaceAll(strings.ToLower(userText(ctx)), "ё", "е")) {
+		event.HappenedAt = a.expenses.Today()
+	} else if in.Date == nil {
+		return encoded(map[string]string{"clarification_required": "Уточните, пожалуйста, дату пополнения вклада."})
+	} else if event.HappenedAt, err = parseToolDate(in.Date, a.expenses); err != nil {
 		return toolError(err)
 	}
 	deposit, err := a.investments.AddDepositEvent(ctx, event)
