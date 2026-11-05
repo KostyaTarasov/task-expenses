@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupByPerson } from '../src/debtGroups.ts'
+import { groupByPerson, personNetText } from '../src/debtGroups.ts'
 
 const debt = (id, fields) => ({
   user_id: 1, id, direction: 'owed_to_me', counterparty: 'Roman', currency: 'RUB', amount: 100, repaid: 0,
@@ -23,4 +23,14 @@ test('groupByPerson merges debts with one person and sorts overdue people first'
   assert.equal(roman.net, -10)
   assert.equal(roman.unknown, true)
   assert.equal(people[0].overdue, 1)
+})
+
+test('a debt without an exchange rate is not shown as a zero balance', () => {
+  const [person] = groupByPerson([debt(1, { currency: 'GEL', remaining_rub: null })], '2026-11-03')
+  assert.equal(personNetText(person, String), 'нет курса')
+})
+
+test('a known zero balance remains zero', () => {
+  const [person] = groupByPerson([debt(1, { remaining: 0, remaining_rub: 0 })], '2026-11-03')
+  assert.equal(personNetText(person, String), '0 ₽')
 })

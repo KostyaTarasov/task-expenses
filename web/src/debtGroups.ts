@@ -49,3 +49,8 @@ export function groupByPerson(items: (Debt & { user_id: number })[], today: stri
 export function overdue(debt: Debt, today: string) {
   return debt.due_at !== null && debt.remaining > 0 && debt.due_at < today
 }
+
+export function personNetText(person: Person, format: (value: number) => string) {
+  if (person.net === 0) return person.unknown ? 'нет курса' : '0 ₽'
+  return format(Math.abs(person.net) / 100)
+}

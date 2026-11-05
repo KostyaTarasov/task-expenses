@@ -4,7 +4,7 @@ import { api } from './api'
 import { AccountSelect } from './Accounts'
 import { formatMoney } from './Entries'
 import { showBackButton } from './telegram'
-import { groupByPerson, overdue, type Person } from './debtGroups'
+import { groupByPerson, overdue, personNetText, type Person } from './debtGroups'
 import { chartDay, daysBetween, relativeDay } from './date'
 import type { AccountBalance, Debt, DebtList, DebtStatus, User } from './types'
 
@@ -133,7 +133,7 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
               <section className="cards">
                 <div className="card">
                   <span>{person.net > 0 ? 'Итого должен мне' : person.net < 0 ? 'Итого я должен' : 'В расчёте'}</span>
-                  <strong className={netClass(person)}>{netText(person)}</strong>
+                  <strong className={netClass(person)}>{personNetText(person, formatMoney)}</strong>
                   {person.owed > 0 && person.owe > 0 && <small>мне должен {formatMoney(person.owed / 100)} · я должен {formatMoney(person.owe / 100)}</small>}
                   {person.unknown && <small>В итоге не учтены долги без курса</small>}
                 </div>
@@ -186,7 +186,7 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
                         </button>
                       </td>
                       <td className="num">
-                        <strong className={netClass(item)}>{netText(item)}</strong>
+                        <strong className={netClass(item)}>{personNetText(item, formatMoney)}</strong>
                         <small className="sub">{item.net > 0 ? 'должен мне' : item.net < 0 ? 'я должен' : 'в расчёте'}</small>
                         {(item.owed > 0 || item.owe > 0) && <small className="sub">{debtCount(item.debts.length)}</small>}
                       </td>
@@ -205,10 +205,6 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
       )}
     </>
   )
-}
-
-function netText(person: Person) {
-  return person.net === 0 ? '0 ₽' : formatMoney(Math.abs(person.net) / 100)
 }
 
 function netClass(person: Person) {
