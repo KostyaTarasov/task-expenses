@@ -71,9 +71,10 @@ export function PortfolioChart({ userID, assetType, ticker, onSelectPortfolio }:
           <div className="chart-head">
             <strong className="chart-head-value">{show(metric(selected))}</strong>
             <div className="chart-head-row">
-              <span>{total ? `Доходность ${periodTitles[range]}` : `Изменение цены ${periodTitles[range]}`}</span>
+              {total && <span>Доходность {periodTitles[range]}</span>}
               <span className={`chart-head-result ${change >= 0 ? 'profit' : 'loss'}`}>
                 <strong className="chart-head-number">{signed(change, show)}</strong>
+                {!total && <small className="chart-period">{periodTitles[range]}</small>}
                 <Badge part={change} whole={base} />
               </span>
             </div>
