@@ -176,20 +176,13 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
     setPeriod(periodAt('month', month))
     showSection('expenses')
   }
-  const openYear = (year: number) => {
-    setPicking(false)
-    setFilterReset(value => value + 1)
-    setPeriod(periodAt('year', `${year}-01-01`))
-    showSection('expenses')
-  }
-
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} selected={openSection} onSelect={showSection} label="Разделы операций" />
     <WorkspaceToolbar label="Период, член семьи и валюта операций">
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
-      <OperationActions period={period} today={today} onRefresh={refresh} onYear={openYear} onAddToHome={onAddToHome} />
+      <OperationActions period={period} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
     {accountsError && <p className="error" role="alert">Не удалось загрузить счета: {accountsError} <button type="button" className="text" onClick={() => setAccountsRevision(value => value + 1)}>Повторить</button></p>}
     {picking && <section className="filters ops-range" aria-label="Выбор периода">

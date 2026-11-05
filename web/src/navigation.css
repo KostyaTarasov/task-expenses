@@ -52,10 +52,6 @@ html {
   margin: 0;
 }
 
-.operations-workspace .workspace-toolbar > .chip {
-  max-width: calc(100% - 72px - 44px - 16px);
-}
-
 .workspace-toolbar > input,
 .workspace-toolbar > select,
 .workspace-toolbar > .chip {
@@ -88,8 +84,7 @@ html {
   background: var(--app-background);
 }
 
-.workspace-icon-button,
-.workspace-actions > summary {
+.workspace-icon-button {
   display: grid;
   width: 44px;
   min-height: 44px;
@@ -99,55 +94,37 @@ html {
   color: var(--app-accent);
 }
 
-.workspace-icon-button svg,
-.workspace-actions svg {
+.workspace-icon-button svg {
   width: 23px;
   height: 23px;
 }
 
-.workspace-actions {
-  position: relative;
+.workspace-excel-button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
   flex: none;
   margin-left: auto;
+  padding: 0 12px;
+  border: 1px solid var(--app-button);
+  border-radius: 12px;
+  background: var(--app-button);
+  color: white;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
-.workspace-actions > summary {
-  list-style: none;
-  cursor: pointer;
+.workspace-excel-button:disabled {
+  opacity: .7;
 }
 
-.workspace-actions > summary::-webkit-details-marker {
-  display: none;
-}
-
-.workspace-actions[open] > summary {
-  background: var(--app-surface-soft);
-}
-
-.workspace-actions-menu {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 6px);
-  right: 0;
-  display: grid;
-  min-width: 210px;
-  max-width: calc(100vw - 28px);
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid var(--app-border);
-  border-radius: 14px;
-  background: var(--app-surface);
-  box-shadow: 0 8px 24px var(--dock-shadow);
-}
-
-.app-shell .workspace-actions-menu button {
-  min-height: 44px;
-  padding: 10px 12px;
-  text-align: left;
-}
-
-.workspace-actions-menu button:hover {
-  background: var(--app-surface-soft);
+.workspace-excel-button svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
 }
 
 .workspace-month {
@@ -400,7 +377,8 @@ html {
 }
 
 .bottom-nav button:focus-visible,
-.workspace-actions > summary:focus-visible,
+.workspace-icon-button:focus-visible,
+.workspace-excel-button:focus-visible,
 .app-shell button:focus-visible,
 .app-shell select:focus-visible {
   outline: 3px solid var(--dock-accent);

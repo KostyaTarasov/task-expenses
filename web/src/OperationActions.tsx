@@ -2,22 +2,17 @@ import { useEffect, useState } from 'react'
 import { api, downloadMonth } from './api'
 import { canShareFile, saveFile } from './download'
 import { inTelegram } from './telegram'
-import { WorkspaceActions } from './WorkspaceToolbar'
 import { useRequestGuard } from './useRequestGuard'
 import { periodAt, type Period } from './date'
 
 type Props = {
   period: Period
-  today: string
-  onRefresh: () => void
-  onYear: (year: number) => void
   onAddToHome?: () => void
 }
 
-export function OperationActions({ period, today, onRefresh, onYear, onAddToHome }: Props) {
+export function OperationActions({ period, onAddToHome }: Props) {
   const wholeMonth = periodAt('month', period.from)
   const month = period.from === wholeMonth.from && period.to === wholeMonth.to ? period.from.slice(0, 7) : null
-  const year = period.from.slice(0, 4)
   const [exporting, setExporting] = useState(false)
   const [exportFile, setExportFile] = useState<{ month: string; file: File }>()
   const [hint, setHint] = useState('')
@@ -53,7 +48,7 @@ export function OperationActions({ period, today, onRefresh, onYear, onAddToHome
       if (!current()) return
       if (canShareFile(file)) {
         setExportFile({ month, file })
-        setHint('Файл готов. Нажмите «Сохранить мой Excel», затем «Сохранить в Файлы» или выберите приложение.')
+        setHint('Файл готов. Нажмите «Сохранить Excel», затем «Сохранить в Файлы» или выберите приложение.')
       } else {
         await saveFile(file)
         if (current()) setHint('Если скачивание не началось, откройте панель в Safari или Chrome через меню браузера Telegram и повторите.')
@@ -66,12 +61,8 @@ export function OperationActions({ period, today, onRefresh, onYear, onAddToHome
   }
 
   return <>
-    <WorkspaceActions label="Действия операций" busy={exporting}>
-      <button className="text" onClick={onRefresh}>Обновить</button>
-      {month && <button className="text" title="Таблица за выбранный месяц только с вашими записями; суммы в рублях" disabled={exporting} onClick={exportMonth}>{exporting ? 'Подготовка…' : exportFile?.month === month ? 'Сохранить мой Excel' : 'Скачать мой Excel'}</button>}
-      {period.unit !== 'year' && period.unit !== 'all' && year >= '2000' && year <= today.slice(0, 4) && <button className="text" onClick={() => onYear(Number(year))}>Итоги {year} года</button>}
-      {onAddToHome && <button className="text" onClick={onAddToHome}>На экран «Домой»</button>}
-    </WorkspaceActions>
+    {onAddToHome && <button type="button" className="workspace-icon-button workspace-home-button" aria-label="На экран «Домой»" title="На экран «Домой»" onClick={onAddToHome}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7" /></svg></button>}
+    {month && <button type="button" className="workspace-excel-button" title="Скачать таблицу за выбранный месяц; суммы в рублях" disabled={exporting} onClick={exportMonth}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7M8 14l4 4m0-4-4 4" /></svg><span>{exporting ? 'Подготовка…' : exportFile?.month === month ? 'Сохранить Excel' : 'Скачать Excel'}</span></button>}
     {error && <p className="error workspace-action-status">{error}</p>}
     {hint && <p className="hint workspace-action-status" role="status">{hint}</p>}
   </>
