@@ -5,7 +5,7 @@ export function WorkspaceToolbar({ children, label, sticky = false }: { children
   return <div className={`workspace-toolbar${sticky ? ' is-sticky' : ''}`} role="group" aria-label={label}>{children}</div>
 }
 
-export function WorkspaceActions({ children, label }: { children: ReactNode; label: string }) {
+export function WorkspaceActions({ children, label, busy = false }: { children: ReactNode; label: string; busy?: boolean }) {
   const menu = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     const outside = (event: PointerEvent) => {
@@ -24,7 +24,7 @@ export function WorkspaceActions({ children, label }: { children: ReactNode; lab
       document.removeEventListener('keydown', escape)
     }
   }, [])
-  return <details ref={menu} className="workspace-actions" onClick={event => {
+  return <details ref={menu} className="workspace-actions" aria-busy={busy || undefined} onClick={event => {
     const button = event.target instanceof Element ? event.target.closest('button') : null
     if (button && !button.disabled && menu.current) menu.current.open = false
   }}>

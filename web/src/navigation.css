@@ -47,6 +47,15 @@ html {
   margin: 0 0 12px;
 }
 
+.workspace-toolbar > .workspace-action-status {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.operations-workspace .workspace-toolbar > .chip {
+  max-width: calc(100% - 72px - 44px - 16px);
+}
+
 .workspace-toolbar > input,
 .workspace-toolbar > select,
 .workspace-toolbar > .chip {
@@ -871,18 +880,6 @@ html {
 }
 
 @media (max-width: 360px) {
-  .workspace-section-body .workspace-toolbar {
-    gap: 4px;
-  }
-
-  .workspace-toolbar > select.ops-currency {
-    width: 60px;
-  }
-
-  .workspace-toolbar > .workspace-month {
-    padding-inline: 6px;
-  }
-
   .budget-totals .card {
     padding: 10px;
   }

@@ -6,6 +6,7 @@ import { Plot } from './Chart'
 import { YearSummary } from './YearSummary'
 import { BudgetSection } from './BudgetSection'
 import { OperationCurrencySelect } from './OperationCurrencySelect'
+import { OperationActions } from './OperationActions'
 import { NavigationIcon } from './BottomNavigation'
 import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
@@ -160,20 +161,21 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
 
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} selected={openSection} onSelect={showSection} label="Разделы операций" />
-    {openSection !== 'budget' && <WorkspaceToolbar label="Период, член семьи и валюта операций">
+    <WorkspaceToolbar label="Период, член семьи и валюта операций">
       <Chip active={changedPeriod} onClick={() => setPicking(value => !value)} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
-      <button type="button" className="text workspace-icon-button" aria-label="Обновить операции" title="Обновить операции" onClick={refresh}><NavigationIcon name="refresh" /></button>
-    </WorkspaceToolbar>}
-    {openSection !== 'budget' && picking && <section className="filters ops-range">
+      <OperationActions period={period} today={today} onRefresh={refresh} onYear={openYear} onAddToHome={onAddToHome} />
+    </WorkspaceToolbar>
+    {picking && <section className="filters ops-range">
+      <label>Месяц<input className="workspace-month" aria-label="Месяц операций" type="month" value={period.unit === 'month' ? period.from.slice(0, 7) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('month', `${event.target.value}-01`)); setPicking(false) } }} /></label>
       <label>С даты<input type="date" value={period.from} max={period.to} onChange={event => event.target.value && setPeriod({ unit: null, from: event.target.value, to: period.to })} /></label>
       <label>По дату<input type="date" value={period.to} min={period.from} onChange={event => event.target.value && setPeriod({ unit: null, from: period.from, to: event.target.value })} /></label>
     </section>}
     {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} onMonth={openMonth} />}
     <div className="workspace-sections">
       {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} />)}
-      <BudgetSection key="budget" users={users} today={today} userID={userID} onUserChange={setUserID} currency={currency} currencies={currencies} onCurrencyChange={selectCurrency} revision={version} open={openSection === 'budget'} onToggle={toggleSection} onYear={openYear} onAddToHome={onAddToHome} />
+      <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} open={openSection === 'budget'} onToggle={toggleSection} />
     </div>
   </section>
 }
