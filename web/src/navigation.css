@@ -767,13 +767,6 @@ html {
   white-space: nowrap;
 }
 
-.workspace-summary-period {
-  align-self: center;
-  color: var(--app-muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
 .workspace-chevron {
   grid-column: -1;
   width: 20px;

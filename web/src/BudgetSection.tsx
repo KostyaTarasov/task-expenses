@@ -13,6 +13,8 @@ import { formatMoney } from './Entries'
 import type { OperationSectionID } from './navigation'
 import type { User } from './types'
 
+const monthFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
+
 type Props = {
   users: User[]
   today: string
@@ -35,7 +37,7 @@ export function BudgetSection({ users, today, userID, onUserChange, currency, cu
   const [exportFile, setExportFile] = useState<{ month: string; file: File }>()
   const [exportHint, setExportHint] = useState('')
   const [exportError, setExportError] = useState('')
-  const monthTitle = chartDay(`${month}-01`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
+  const monthName = monthFormatter.formatToParts(chartDay(`${month}-01`)).find(part => part.type === 'month')?.value ?? ''
 
   useEffect(() => {
     setExportFile(undefined)
@@ -73,7 +75,7 @@ export function BudgetSection({ users, today, userID, onUserChange, currency, cu
     }
   }
 
-  return <WorkspaceSection group="operations" id="budget" title="Итоги месяца" description={`Доходы минус расходы · ${currency}`} icon={<NavigationIcon name="operations" />} amount={<span className="workspace-section-summary">{budget && <span className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved, currency)}</span>}<span className="workspace-summary-period" title={monthTitle}>{month.split('-').reverse().join('.')}</span></span>} open={open} onToggle={onToggle}>
+  return <WorkspaceSection group="operations" id="budget" title={`Итоги ${monthName}`} description={`Доходы минус расходы · ${currency}`} icon={<NavigationIcon name="operations" />} amount={budget ? <span className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved, currency)}</span> : undefined} open={open} onToggle={onToggle}>
     <div aria-busy={exporting}>
       <WorkspaceToolbar label="Месяц и действия итогов">
         {users.length > 1 && <select className="chip-select" aria-label="Член семьи" value={userID} onChange={event => onUserChange(event.target.value)}>
