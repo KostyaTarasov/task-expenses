@@ -34,6 +34,7 @@ export function Finances({ users, today }: Props) {
   const { openSection, toggleSection, showSection, resetSections } = useWorkspaceSections<CapitalSectionID>('capital')
   const [accounts, setAccounts] = useState<AccountList>()
   const [worth, setWorth] = useState<NetWorth>()
+  const [worthLoading, setWorthLoading] = useState(true)
   const [error, setError] = useState('')
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [requestedDeposit, setRequestedDeposit] = useState<Deposit | null>(null)
@@ -43,9 +44,11 @@ export function Finances({ users, today }: Props) {
   useEffect(() => {
     const current = beginRequest()
     setError('')
+    setWorthLoading(true)
     api.netWorth(userID)
       .then(response => { if (current()) setWorth(response) })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .finally(() => { if (current()) setWorthLoading(false) })
   }, [beginRequest, revision, today])
   const nextEvent = upcomingDepositEvents(deposits, today)[0]
   const changeUser = (id: string) => {
@@ -61,7 +64,10 @@ export function Finances({ users, today }: Props) {
     <section className="workspace section-workspace capital-workspace" aria-labelledby="page-title">
       <WorkspaceShortcuts group="capital" items={capitalSections} selected={openSection} onSelect={showSection} label="Разделы капитала" />
       <WorkspaceToolbar label="Капитал и выбор члена семьи">
-        {worth && !worth.warning && <div className="capital-total"><span>Всего денег</span><strong>{formatMoney(worth.total)}</strong></div>}
+        <div className="capital-total" aria-busy={worthLoading || undefined}>
+          <span>Всего денег</span>
+          <strong>{worth && !worth.warning ? formatMoney(worth.total) : worthLoading ? '…' : '—'}</strong>
+        </div>
         <ScopeFilter users={users} userID={userID} onChange={changeUser} label="Чей капитал" />
       </WorkspaceToolbar>
       {error && <p className="error">{error}</p>}

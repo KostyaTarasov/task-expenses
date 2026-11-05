@@ -611,6 +611,7 @@ html {
 }
 
 .capital-total strong {
+  min-width: 12ch;
   font-size: 22px;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
