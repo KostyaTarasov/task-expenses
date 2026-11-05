@@ -3,7 +3,6 @@ package excel
 import (
 	"archive/zip"
 	"bytes"
-	"image/png"
 	"io"
 	"strings"
 	"testing"
@@ -94,33 +93,89 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if share := cell("C" + itoa(structure+1)); !strings.HasPrefix(share, "0.54") {
 		t.Fatalf("share of food = %q; want about 54%%", share)
 	}
-	if !bytes.Contains(drawing(t, file), []byte(`<a:off x="`)) || bytes.Contains(drawing(t, file), []byte(`<a:off x="0" y="0">`)) {
-		t.Fatalf("picture must carry its sheet position for viewers that ignore the cell anchor: %s", drawing(t, file))
+	if visible, err := f.GetColVisible(sheet, "AI"); err != nil || visible {
+		t.Fatalf("chart data column should be hidden: visible=%v err=%v", visible, err)
 	}
-	pictures, err := f.GetPictures(sheet, "E"+itoa(structure))
-	if err != nil || len(pictures) != 1 || pictures[0].Extension != ".png" {
-		t.Fatalf("pie picture = %d %v", len(pictures), err)
+	if cell("AI"+itoa(structure)) != chartTitle || cell("AI"+itoa(structure+1)) != "Продукты" || cell("AJ"+itoa(structure+1)) != "1175.00" {
+		t.Fatalf("chart source: %q %q %q", cell("AI"+itoa(structure)), cell("AI"+itoa(structure+1)), cell("AJ"+itoa(structure+1)))
 	}
-	pie, err := png.Decode(bytes.NewReader(pictures[0].File))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, a := pie.At(pie.Bounds().Dx()/2+50, pie.Bounds().Dy()/2+50).RGBA(); a == 0 {
-		t.Fatal("pie picture is empty inside the circle")
-	}
-	if _, _, _, a := pie.At(1, 1).RGBA(); a != 0 {
-		t.Fatal("pie picture corner must stay transparent")
+	chart := chartXML(t, file)
+	for _, feature := range []string{`<showCatName val="1">`, `<showPercent val="1">`, `<showLeaderLines val="1">`, `<dLblPos val="outEnd">`} {
+		if !strings.Contains(chart, feature) {
+			t.Fatalf("pie chart is missing %s: %s", feature, chart)
+		}
 	}
 }
 
-func drawing(t *testing.T, file []byte) []byte {
+func TestMonthWorkbookLabelsTopExpensesAndGroupsRest(t *testing.T) {
+	file, err := MonthWorkbook(domain.MonthReport{
+		Month: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+		Days:  31,
+		Expenses: map[domain.Category]map[int]domain.Money{
+			domain.Food:      {1: 50000},
+			domain.Transport: {1: 40000},
+			domain.FastFood:  {1: 30000},
+			domain.Cafes:     {1: 20000},
+			domain.Health:    {1: 10000},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	rows, err := f.GetRows("Октябрь 2026", excelize.Options{RawCellValue: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var structure int
+	for i, row := range rows {
+		if len(row) > 0 && row[0] == chartTitle {
+			structure = i + 1
+			break
+		}
+	}
+	if structure == 0 {
+		t.Fatal("no expense chart data")
+	}
+	for i, want := range []struct {
+		label string
+		value string
+	}{
+		{"Продукты", "500.00"},
+		{"Транспорт", "400.00"},
+		{"Фастфуд и перекусы", "300.00"},
+		{"Остальные", "300.00"},
+	} {
+		row := structure + i + 1
+		label, err := f.GetCellValue("Октябрь 2026", "AI"+itoa(row), excelize.Options{RawCellValue: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := f.GetCellValue("Октябрь 2026", "AJ"+itoa(row), excelize.Options{RawCellValue: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if label != want.label || value != want.value {
+			t.Fatalf("pie slice %d = %q %q, want %q %q", i, label, value, want.label, want.value)
+		}
+	}
+	if rows[structure+3][0] != "Кафе и рестораны" || rows[structure+4][0] != "Здоровье и аптека" {
+		t.Fatalf("full expense legend lost categories: %q %q", rows[structure+3][0], rows[structure+4][0])
+	}
+}
+
+func chartXML(t *testing.T, file []byte) string {
 	t.Helper()
 	archive, err := zip.NewReader(bytes.NewReader(file), int64(len(file)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range archive.File {
-		if entry.Name == "xl/drawings/drawing1.xml" {
+		if strings.HasPrefix(entry.Name, "xl/charts/chart") && strings.HasSuffix(entry.Name, ".xml") {
 			reader, err := entry.Open()
 			if err != nil {
 				t.Fatal(err)
@@ -130,11 +185,11 @@ func drawing(t *testing.T, file []byte) []byte {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return content
+			return string(content)
 		}
 	}
-	t.Fatal("no drawing")
-	return nil
+	t.Fatal("no chart")
+	return ""
 }
 
 func itoa(n int) string {

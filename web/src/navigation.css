@@ -110,9 +110,19 @@ html {
   border-radius: 8px;
   background: transparent;
   place-items: center;
+  transition: transform 110ms ease, background-color 110ms ease;
 }
 
 .workspace-excel-button:hover:not(:disabled) {
+  background: var(--app-background);
+}
+
+.workspace-excel-button:active:not(:disabled) {
+  transform: scale(.88);
+  background: var(--app-background);
+}
+
+.workspace-excel-button.is-exporting {
   background: var(--app-background);
 }
 
@@ -569,7 +579,8 @@ html {
   .bottom-nav-bubble,
   .bottom-nav button,
   .bottom-nav button svg,
-  .workspace-chevron {
+  .workspace-chevron,
+  .workspace-excel-button {
     transition: none;
   }
 
@@ -580,6 +591,17 @@ html {
   .bottom-nav[data-dragging="true"] button.active svg {
     transform: none;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-excel-button.is-exporting svg {
+    animation: workspace-excel-pulse 700ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes workspace-excel-pulse {
+  from { transform: scale(.92); opacity: .72; }
+  to { transform: scale(1.05); opacity: 1; }
 }
 
 .capital-total {
