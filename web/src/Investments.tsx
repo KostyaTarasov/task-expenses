@@ -325,10 +325,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
           accounts={accounts}
           onMove={id => { setEditing(undefined); moveDeposit(editing, id) }}
           onCloseDeposit={() => { setEditing(undefined); closeDeposit(editing) }}
-          onClose={() => {
-            setEditing(undefined)
-            onRefresh()
-          }}
+          onClose={() => setEditing(undefined)}
           onSaved={message => {
             setEditing(undefined)
             setNotice(message)
@@ -438,9 +435,12 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
   }
 
   return (
-    <div className="overlay">
-      <form className="modal" role="dialog" aria-modal="true" aria-label={`Вклад «${title}»`} {...dialog} onSubmit={submit}>
-        <h2>Вклад «{title}»</h2>
+    <div className="overlay deposit-overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
+      <form className="modal deposit-modal" role="dialog" aria-modal="true" aria-label={`Вклад «${title}»`} {...dialog} onSubmit={submit}>
+        <div className="position-modal-heading">
+          <h2>Вклад «{title}»</h2>
+          <button type="button" className="position-modal-close" aria-label="Закрыть без сохранения" onClick={onClose}>×</button>
+        </div>
         <Details rows={[
           ['На вкладе', formatMoney(deposit.balance, deposit.currency)],
           ...(deposit.expected_interest !== null ? [['Доход за срок', formatMoney(deposit.expected_interest, deposit.currency)] as [string, string]] : []),
