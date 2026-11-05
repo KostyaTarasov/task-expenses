@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { NavigationIcon } from './BottomNavigation'
 
 type SectionLink<ID extends string> = { id: ID; title: string; icon: ComponentProps<typeof NavigationIcon>['name'] }
@@ -37,9 +37,58 @@ export function WorkspaceShortcuts<ID extends string>({ group, items, selected, 
   onSelect: (id: ID) => void
   label: string
 }) {
-  return <nav className="workspace-section-nav" aria-label={label}>
-    {items.map(item => <button type="button" key={item.id} aria-expanded={selected === item.id} aria-controls={`${group}-${item.id}-content`} className={selected === item.id ? 'active' : ''} onClick={() => onSelect(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
-  </nav>
+  const anchor = useRef<HTMLDivElement>(null)
+  const nav = useRef<HTMLElement>(null)
+  const [visible, setVisible] = useState(false)
+  const targetID = selected
+
+  useLayoutEffect(() => {
+    const slot = anchor.current
+    const heading = targetID ? document.getElementById(`${group}-${targetID}-title`)?.closest('.workspace-section-heading') : null
+    if (!slot || !heading) {
+      setVisible(false)
+      return
+    }
+    let observer: IntersectionObserver | undefined
+    let edge = NaN
+    const refresh = () => {
+      const nextEdge = parseFloat(getComputedStyle(slot).top) || 0
+      if (nextEdge !== edge) {
+        edge = nextEdge
+        observer?.disconnect()
+        observer = new IntersectionObserver(([entry]) => {
+          setVisible(!entry.isIntersecting && entry.boundingClientRect.bottom < edge)
+        }, { rootMargin: `${-edge}px 0px 0px 0px`, threshold: 0 })
+        observer.observe(heading)
+      }
+      setVisible(heading.getBoundingClientRect().bottom < edge)
+    }
+    const resize = new ResizeObserver(refresh)
+    resize.observe(heading)
+    resize.observe(document.documentElement)
+    window.addEventListener('resize', refresh)
+    window.visualViewport?.addEventListener('resize', refresh)
+    refresh()
+    return () => {
+      observer?.disconnect()
+      resize.disconnect()
+      window.removeEventListener('resize', refresh)
+      window.visualViewport?.removeEventListener('resize', refresh)
+    }
+  }, [group, targetID])
+
+  useLayoutEffect(() => {
+    const element = nav.current
+    if (!element) return
+    if (!visible && element.contains(document.activeElement)) document.getElementById(`${group}-${targetID}-title`)?.focus({ preventScroll: true })
+    element.inert = !visible
+  }, [group, targetID, visible])
+
+  return <div className="workspace-shortcuts" ref={anchor}>
+    <nav ref={nav} className="workspace-section-nav" data-visible={visible} aria-label={label}>
+      {items.map(item => <button type="button" key={item.id} aria-expanded={selected === item.id} aria-controls={`${group}-${item.id}-content`} className={selected === item.id ? 'active' : ''} onClick={() => onSelect(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
+    </nav>
+  </div>
 }
 
 type Props<ID extends string> = {

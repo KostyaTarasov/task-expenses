@@ -642,19 +642,35 @@ html {
   margin: 0 0 12px;
 }
 
-.workspace-section-nav {
+.workspace-shortcuts {
   position: sticky;
   z-index: 20;
   top: calc(8px + var(--top-inset));
+  height: 0;
+  pointer-events: none;
+}
+
+.workspace-section-nav {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
-  margin: 0 0 12px;
+  margin: 0;
   padding: 4px;
   border: 1px solid var(--app-panel-border);
   border-radius: 14px;
   background: var(--app-background);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+
+.workspace-section-nav[data-visible="true"] {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
 .workspace-section-nav button {
@@ -690,7 +706,7 @@ html {
 
 .workspace-section.workspace-panel {
   padding: 0;
-  scroll-margin-top: calc(76px + var(--top-inset));
+  scroll-margin-top: var(--top-inset);
 }
 
 .workspace-section-heading {
@@ -765,6 +781,14 @@ html {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .workspace-section-nav {
+    transition: opacity 160ms ease, transform 160ms ease, visibility 0s linear 160ms;
+  }
+
+  .workspace-section-nav[data-visible="true"] {
+    transition-delay: 0s;
+  }
+
   .workspace-chevron {
     transition: transform 180ms;
   }
@@ -801,7 +825,7 @@ html {
 }
 
 @media (max-width: 640px) {
-.workspace-section-nav button {
+  .workspace-section-nav button {
     gap: 5px;
     font-size: 13px;
   }
