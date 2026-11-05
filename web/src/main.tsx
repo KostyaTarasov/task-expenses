@@ -18,6 +18,7 @@ import { primaryTabs, restoreTab, type OperationSectionID, type Tab } from './na
 import { setupAppUpdate } from './appUpdate'
 import { loadInitialData } from './initialLoad'
 import { onTelegramActivated } from './telegram'
+import { canLeaveReceipt } from './receiptNavigation'
 
 setupAppUpdate(onTelegramActivated)
 setupAppearance()
@@ -111,14 +112,21 @@ function App() {
   }, [])
 
   useEffect(() => {
-    const changed = () => setReceiptID(new URLSearchParams(window.location.hash.slice(1)).get('receipt'))
+    const changed = () => {
+      const next = new URLSearchParams(window.location.hash.slice(1)).get('receipt')
+      if (receiptID && receiptID !== next && !canLeaveReceipt()) {
+        window.history.pushState(null, '', `${window.location.pathname}${window.location.search}#receipt=${encodeURIComponent(receiptID)}`)
+        return
+      }
+      setReceiptID(next)
+      if (!next) selectTab('settlements')
+    }
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
-  }, [])
+  }, [receiptID])
 
   const closeReceipt = () => {
     window.location.hash = ''
-    selectTab('settlements')
   }
 
   useEffect(() => receiptID ? showBackButton(closeReceipt) : undefined, [receiptID])

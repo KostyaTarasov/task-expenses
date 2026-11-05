@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
 import { openReceiptInBot } from './telegram'
 import { ReceiptPhoto } from './ReceiptPhoto'
+import { setReceiptNavigationGuard } from './receiptNavigation'
 import type { ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
 
 type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
@@ -100,6 +101,21 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     return () => controller.abort()
   }, [id, reload])
 
+  useEffect(() => {
+    if (!dirty) return
+    return setReceiptNavigationGuard(() => window.confirm('Есть несохранённые изменения чека. Покинуть страницу без сохранения?'))
+  }, [dirty])
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
   const edit = (update: (current: Form) => Form) => {
     setForm(current => current && { ...update(current), needs_review: true })
     setDirty(true)
@@ -176,12 +192,15 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   </section>
 
   return <section className="receipt-editor section-title" aria-busy={busy}>
-    {sharedSetup ? <button className="text" onClick={onBack ?? onSharedChange}>← К совместному чеку</button> : <a href="#">← В панель</a>}
+    {sharedSetup ? <button className="text" onClick={() => { if (!dirty || window.confirm('Есть несохранённые изменения чека. Покинуть страницу без сохранения?')) (onBack ?? onSharedChange)?.() }}>← К совместному чеку</button> : <a href="#">← В панель</a>}
     <h2>{sharedSetup ? 'Проверить чек перед приглашением' : 'Разделить чек'}</h2>
     <p className="hint">{sharedSetup ? 'Сверьте позиции, валюту, дату, сервис и чаевые. После отправки приглашений изменить эти данные можно будет только после отмены сбора.' : 'Проверьте распознанные суммы, укажите, кто что ел, и отдельно распределите сервис и чаевые. До финального подтверждения расходы и долги не создаются.'}</p>
     <p className="hint">Черновик доступен до {new Date(draft.expires_at).toLocaleString()}.</p>
     <ReceiptPhoto id={id} />
-    {error && <div className="error" role="alert">{error}<p><button className="text" disabled={busy} onClick={() => setReload(current => current + 1)}>Загрузить сохранённую версию заново</button></p></div>}
+    {error && <div className="error" role="alert">{error}<p><button className="text" disabled={busy} onClick={() => {
+      if (dirty && !window.confirm('Заменить несохранённые изменения сохранённой версией?')) return
+      setReload(current => current + 1)
+    }}>Загрузить сохранённую версию заново</button></p></div>}
     <fieldset className="receipt-form" disabled={busy}>
       <div className="receipt-fields">
         <label>Итог, напечатанный в чеке<input inputMode="decimal" value={form.total} onChange={event => edit(current => ({ ...current, total: event.target.value }))} /></label>
