@@ -149,6 +149,33 @@ func TestAddDepositEventValidates(t *testing.T) {
 	}
 }
 
+func TestDepositOperationOnOpeningCalendarDayAllowsLocalTimezone(t *testing.T) {
+	s, repo, _, now := newTestInvestments()
+	zone := time.FixedZone("UTC+4", 4*60*60)
+	*now = time.Date(2026, 11, 5, 12, 0, 0, 0, zone)
+	s.location = zone
+	repo.deposits = []domain.Deposit{{
+		ID: 1, UserID: 1, Principal: 1000000, RateBP: 1350,
+		OpenedAt: domain.Date{Time: time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)},
+		Payout:   domain.PayoutMonthly,
+	}}
+
+	eventDate := time.Date(2026, 11, 5, 0, 0, 0, 0, zone)
+	view, err := s.AddDepositEvent(context.Background(), domain.CreateDepositEvent{
+		UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 1000000, HappenedAt: eventDate,
+	})
+	if err != nil || len(view.Events) != 1 || view.Events[0].HappenedAt.Format(domain.DateLayout) != "2026-11-05" {
+		t.Fatalf("view=%+v err=%v; same opening date should be allowed", view, err)
+	}
+
+	beforeOpening := time.Date(2026, 11, 4, 23, 0, 0, 0, zone)
+	if _, err := s.AddDepositEvent(context.Background(), domain.CreateDepositEvent{
+		UserID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 1000000, HappenedAt: beforeOpening,
+	}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("operation before opening date err=%v; want validation error", err)
+	}
+}
+
 func TestBackdatedWithdrawalCannotOverdrawLaterBalance(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	ctx := context.Background()

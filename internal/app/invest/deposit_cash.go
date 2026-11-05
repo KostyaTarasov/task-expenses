@@ -113,7 +113,7 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 	if in.HappenedAt.After(s.today()) {
 		return domain.DepositView{}, fmt.Errorf("%w: дата операции не может быть в будущем", domain.ErrValidation)
 	}
-	if in.HappenedAt.Before(deposit.OpenedAt.Time) {
+	if in.HappenedAt.Format(domain.DateLayout) < deposit.OpenedAt.Format(domain.DateLayout) {
 		return domain.DepositView{}, fmt.Errorf("%w: вклад открыт %s, операция не может быть раньше", domain.ErrValidation, deposit.OpenedAt.Format(domain.DateLayout))
 	}
 	if maturity := deposit.MaturityAt(); maturity != nil && !in.HappenedAt.Before(*maturity) {
@@ -142,7 +142,7 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 		if current.ClosedAt != nil {
 			return fmt.Errorf("%w: вклад уже закрыт", domain.ErrValidation)
 		}
-		if in.HappenedAt.Before(current.OpenedAt.Time) {
+		if in.HappenedAt.Format(domain.DateLayout) < current.OpenedAt.Format(domain.DateLayout) {
 			return fmt.Errorf("%w: операция раньше открытия вклада", domain.ErrValidation)
 		}
 		if maturity := current.MaturityAt(); maturity != nil && !in.HappenedAt.Before(*maturity) {
