@@ -69,7 +69,7 @@ export function OperationActions({ period, today, onRefresh, onYear, onAddToHome
     <WorkspaceActions label="Действия операций" busy={exporting}>
       <button className="text" onClick={onRefresh}>Обновить</button>
       {month && <button className="text" title="Таблица за выбранный месяц только с вашими записями; суммы в рублях" disabled={exporting} onClick={exportMonth}>{exporting ? 'Подготовка…' : exportFile?.month === month ? 'Сохранить мой Excel' : 'Скачать мой Excel'}</button>}
-      {period.unit !== 'year' && year >= '2000' && year <= today.slice(0, 4) && <button className="text" onClick={() => onYear(Number(year))}>Итоги {year} года</button>}
+      {period.unit !== 'year' && period.unit !== 'all' && year >= '2000' && year <= today.slice(0, 4) && <button className="text" onClick={() => onYear(Number(year))}>Итоги {year} года</button>}
       {onAddToHome && <button className="text" onClick={onAddToHome}>На экран «Домой»</button>}
     </WorkspaceActions>
     {error && <p className="error workspace-action-status">{error}</p>}

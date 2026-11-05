@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { comparablePeriod, periodAt, shiftPeriod } from '../src/date.ts'
+import { allTimePeriod, comparablePeriod, periodAt, periodTitle, shiftPeriod } from '../src/date.ts'
 
 test('period navigation keeps calendar boundaries', () => {
   assert.deepEqual(periodAt('week', '2026-11-03'), { unit: 'week', from: '2026-11-02', to: '2026-11-08' })
@@ -16,4 +16,11 @@ test('current period is compared with the same number of days before it', () => 
   assert.deepEqual(comparablePeriod(periodAt('month', '2026-03-30'), '2026-03-30'), { unit: 'month', from: '2026-02-01', to: '2026-02-28' })
   assert.deepEqual(comparablePeriod(periodAt('month', '2026-08-01'), '2026-11-03'), { unit: 'month', from: '2026-07-01', to: '2026-07-31' })
   assert.deepEqual(comparablePeriod(periodAt('year', '2026-11-03'), '2026-11-03'), { unit: null, from: '2025-01-01', to: '2025-11-03' })
+})
+
+test('all time covers every valid operation date without navigation', () => {
+  const period = allTimePeriod('2026-11-05')
+  assert.deepEqual(period, { unit: 'all', from: '2000-01-01', to: '2026-11-05' })
+  assert.equal(periodTitle(period, '2026-11-05'), 'За всё время')
+  assert.deepEqual(shiftPeriod(period, -1), period)
 })

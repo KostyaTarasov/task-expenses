@@ -11,7 +11,7 @@ import { NavigationIcon } from './BottomNavigation'
 import { WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { categoryColor, categoryShade, otherColor } from './categoryColors'
-import { capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
+import { allTimePeriod, capitalize, chartDay, comparablePeriod, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
 import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
@@ -68,7 +68,12 @@ const kinds: Record<EntryKind, KindConfig> = {
 const maxSlices = 8
 const other = ' other'
 const noComment = 'Без комментария'
-const units: { id: Unit; title: string }[] = [{ id: 'week', title: 'Нед' }, { id: 'month', title: 'Мес' }, { id: 'year', title: 'Год' }]
+const units: { id: Unit | 'all'; title: string; full: string }[] = [
+  { id: 'week', title: 'Нед', full: 'Неделя' },
+  { id: 'month', title: 'Мес', full: 'Месяц' },
+  { id: 'year', title: 'Год', full: 'Год' },
+  { id: 'all', title: 'Всё', full: 'За всё время' },
+]
 
 type Slice = { key: string; label: string; amount: number; color: string }
 type Chart = 'ring' | 'bars'
@@ -92,6 +97,8 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
   const [period, setPeriod] = useState<Period>(() => periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today))
   const [userID, setUserID] = useState('')
   const [picking, setPicking] = useState(false)
+  const [rangeFrom, setRangeFrom] = useState('')
+  const [rangeTo, setRangeTo] = useState('')
   const [version, setVersion] = useState(0)
   const [filterReset, setFilterReset] = useState(0)
   const [currency, setCurrency] = useState('RUB')
@@ -107,7 +114,7 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
     setCurrencyScopes(current => current[kind]?.scope === scope && current[kind]?.values.join(',') === valid.join(',') ? current : { ...current, [kind]: { scope, values: valid } })
   }, [])
 
-  useEffect(() => setPeriod(periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today)), [today, initialYear])
+  useEffect(() => setPeriod(current => current.unit === 'all' ? allTimePeriod(today) : periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today)), [today, initialYear])
   useEffect(() => {
     let active = true
     currencyEdited.current = false
@@ -137,14 +144,20 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
   const initial = periodAt('month', today)
   const changedPeriod = period.from !== initial.from || period.to !== initial.to
   const move = (step: number) => {
+    if (period.unit === 'all') return
     setPicking(false)
     const next = shiftPeriod(period, step)
     if (period.unit === 'year' && next.from < '2000-01-01') return
     setPeriod(next)
   }
-  const chooseUnit = (unit: Unit) => {
+  const chooseUnit = (unit: Unit | 'all') => {
     setPicking(false)
-    setPeriod(periodAt(unit, period.to < today ? period.to : today))
+    setPeriod(unit === 'all' ? allTimePeriod(today) : periodAt(unit, period.to < today ? period.to : today))
+  }
+  const togglePicker = () => {
+    setRangeFrom(period.from)
+    setRangeTo(period.to < today ? period.to : today)
+    setPicking(value => !value)
   }
   const openMonth = (month: string) => {
     setPicking(false)
@@ -162,15 +175,20 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, o
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} selected={openSection} onSelect={showSection} label="Разделы операций" />
     <WorkspaceToolbar label="Период, член семьи и валюта операций">
-      <Chip active={changedPeriod} onClick={() => setPicking(value => !value)} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
+      <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => setUserID(event.target.value)}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       <OperationActions period={period} today={today} onRefresh={refresh} onYear={openYear} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
-    {picking && <section className="filters ops-range">
-      <label>Месяц<input className="workspace-month" aria-label="Месяц операций" type="month" value={period.unit === 'month' ? period.from.slice(0, 7) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('month', `${event.target.value}-01`)); setPicking(false) } }} /></label>
-      <label>С даты<input type="date" value={period.from} max={period.to} onChange={event => event.target.value && setPeriod({ unit: null, from: event.target.value, to: period.to })} /></label>
-      <label>По дату<input type="date" value={period.to} min={period.from} onChange={event => event.target.value && setPeriod({ unit: null, from: period.from, to: event.target.value })} /></label>
+    {picking && <section className="filters ops-range" aria-label="Выбор периода">
+      <div className="segmented" role="group" aria-label="Быстрый период">
+        {units.map(unit => <button key={unit.id} type="button" className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} onClick={() => chooseUnit(unit.id)}>{unit.full}</button>)}
+      </div>
+      <label>Месяц<input className="workspace-month" aria-label="Месяц операций" type="month" min="2000-01" max={today.slice(0, 7)} value={period.unit === 'month' ? period.from.slice(0, 7) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('month', `${event.target.value}-01`)); setPicking(false) } }} /></label>
+      <label>Год<select aria-label="Год операций" value={period.unit === 'year' ? period.from.slice(0, 4) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('year', `${event.target.value}-01-01`)); setPicking(false) } }}><option value="">Выберите год</option>{Array.from({ length: Number(today.slice(0, 4)) - 1999 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map(year => <option key={year} value={year}>{year}</option>)}</select></label>
+      <label>С даты<input type="date" min="2000-01-01" max={today} value={rangeFrom} onChange={event => setRangeFrom(event.target.value)} /></label>
+      <label>По дату<input type="date" min="2000-01-01" max={today} value={rangeTo} onChange={event => setRangeTo(event.target.value)} /></label>
+      <button type="button" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo || rangeFrom < '2000-01-01' || rangeTo > today} onClick={() => { setPeriod({ unit: null, from: rangeFrom, to: rangeTo }); setPicking(false) }}>Показать диапазон</button>
     </section>}
     {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} onMonth={openMonth} />}
     <div className="workspace-sections">
@@ -194,7 +212,7 @@ type EntrySectionProps = {
   kind: EntryKind
   period: Period
   onMove: (step: number) => void
-  onUnitChange: (unit: Unit) => void
+  onUnitChange: (unit: Unit | 'all') => void
   userID: string
   currency: string
   accounts: AccountBalance[]
@@ -218,7 +236,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
   const [chart, setChart] = useState<Chart>('ring')
   const [activeBar, setActiveBar] = useState<number | null>(null)
   const [listState, setData] = useState<EntryList & { key: string }>()
-  const [reportState, setReport] = useState<{ current: OperationsReport; previous: OperationsReport; compared: Period; key: string }>()
+  const [reportState, setReport] = useState<{ current: OperationsReport; previous?: OperationsReport; compared: Period | null; key: string }>()
   const [listError, setListError] = useState<{ key: string; message: string }>()
   const [reportError, setReportError] = useState<{ key: string; message: string }>()
   const [loading, setLoading] = useState(true)
@@ -277,15 +295,14 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
   useEffect(() => {
     let active = true
     const controller = new AbortController()
-    const compared = comparablePeriod(period, today)
+    const compared = period.unit === 'all' ? null : comparablePeriod(period, today)
     setReportError(undefined)
-    Promise.all([
-      api.operationsReport(kind, userID, period.from, period.to, category, currency, controller.signal),
-      api.operationsReport(kind, userID, compared.from, compared.to, category, currency, controller.signal),
-    ])
+    const requests = [api.operationsReport(kind, userID, period.from, period.to, category, currency, controller.signal)]
+    if (compared) requests.push(api.operationsReport(kind, userID, compared.from, compared.to, category, currency, controller.signal))
+    Promise.all(requests)
       .then(([current, previous]) => {
         if (!active) return
-        if (current.currency !== currency || previous.currency !== currency) throw new Error('Не удалось получить итоги в выбранной валюте. Повторите загрузку.')
+        if (current.currency !== currency || previous && previous.currency !== currency) throw new Error('Не удалось получить итоги в выбранной валюте. Повторите загрузку.')
         setReport({ current, previous, compared, key: reportKey })
       })
       .catch((cause: Error) => { if (active) setReportError({ key: reportKey, message: cause.message }) })
@@ -301,7 +318,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
   }, [kind])
 
   useEffect(() => {
-    if (report) onCurrencies(kind, currencyScope, [...report.current.currencies, ...report.previous.currencies])
+    if (report) onCurrencies(kind, currencyScope, [...report.current.currencies, ...(report.previous?.currencies ?? [])])
   }, [report, kind, currencyScope, onCurrencies])
 
   const accountByID = useMemo(() => new Map(accounts.filter(account => account.id).map(account => [account.id, account])), [accounts])
@@ -309,7 +326,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
 
   const current = report?.current
   const shownTotal = current?.amount ?? 0
-  const before = report?.previous.amount ?? 0
+  const before = report?.previous?.amount ?? 0
   const change = before > 0 ? shownTotal - before : 0
   const limits = new Map((current?.limits ?? []).map(item => [item.category, item.amount]))
   const monthly = kind === 'expenses' && period.unit === 'month'
@@ -345,7 +362,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
   const swipeStart = (event: PointerEvent) => { swipe.current = { x: event.clientX, moved: false } }
   const swipeEnd = (event: PointerEvent) => {
     const distance = event.clientX - swipe.current.x
-    if (Math.abs(distance) < 50) return
+    if (Math.abs(distance) < 50 || period.unit === 'all') return
     swipe.current.moved = true
     if (distance > 0 || shiftPeriod(period, 1).from <= today) move(distance < 0 ? 1 : -1)
   }
@@ -403,7 +420,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
           </div>
           <span className="hint">
             {category ? capitalize(category) : config.title}
-            {report && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${money(before)}`}
+            {report?.compared && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${money(before)}`}
           </span>
           {monthly && category && report && (
             <LimitEditor key={`${category}:${userID}`} spent={current?.rub_amount ?? 0} limit={limits.get(category) ?? 0} canEdit={ownLimits} onSave={saveLimit} />
@@ -413,7 +430,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
         {reportError?.key === reportKey && <p className="error" role="alert">{reportError.message} <button className="text" onClick={() => onRefresh()}>Повторить</button></p>}
         {!report && reportError?.key !== reportKey && <p role="status">Загрузка итогов…</p>}
         {report && <section className={`ops-chart${chart === 'bars' ? ' wide' : ''}`}>
-          <button className="text ops-arrow" aria-label="Предыдущий период" disabled={period.unit === 'year' && period.from.slice(0, 4) <= '2000'} onClick={() => move(-1)}>‹</button>
+          <button className="text ops-arrow" aria-label="Предыдущий период" disabled={period.unit === 'all' || period.unit === 'year' && period.from.slice(0, 4) <= '2000'} onClick={() => move(-1)}>‹</button>
           {chart === 'ring' ? (
             <div
               className="donut-wrap"
@@ -442,7 +459,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
               )}
             </div>
           )}
-          <button className="text ops-arrow" aria-label="Следующий период" disabled={shiftPeriod(period, 1).from > today} onClick={() => move(1)}>›</button>
+          <button className="text ops-arrow" aria-label="Следующий период" disabled={period.unit === 'all' || shiftPeriod(period, 1).from > today} onClick={() => move(1)}>›</button>
         </section>}
 
         <div className="ops-controls">

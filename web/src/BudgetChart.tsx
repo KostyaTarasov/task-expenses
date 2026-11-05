@@ -5,11 +5,13 @@ import { chartDay } from './date'
 import { formatMoney } from './Entries'
 import type { BudgetTotals, BudgetHistory } from './types'
 
-export function BudgetChart({ userID, budget }: { userID: string; budget: BudgetTotals }) {
+export function BudgetChart({ userID, budget, allTime }: { userID: string; budget: BudgetTotals; allTime: boolean }) {
   const currency = budget.currency
   const [history, setHistory] = useState<BudgetHistory>()
   const [error, setError] = useState('')
   const { range, setRange, shown, active, setActive, selected } = useRange(history?.points, true)
+
+  useEffect(() => setRange(allTime ? 0 : 30), [allTime, setRange])
 
   useEffect(() => {
     let current = true

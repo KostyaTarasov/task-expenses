@@ -6,7 +6,9 @@ export function localDateString(date: Date): string {
 }
 
 export type Unit = 'week' | 'month' | 'year'
-export type Period = { unit: Unit | null; from: string; to: string }
+export type Period = { unit: Unit | 'all' | null; from: string; to: string }
+
+export const allTimePeriod = (today: string): Period => ({ unit: 'all', from: '2000-01-01', to: today })
 
 export const chartDay = (date: string) => {
   const [year, month, dayOfMonth] = date.split('-').map(Number)
@@ -39,6 +41,7 @@ export function periodAt(unit: Unit, date: string): Period {
 }
 
 export function shiftPeriod(period: Period, step: number): Period {
+  if (period.unit === 'all') return period
   if (!period.unit) {
     const days = (daysBetween(period.from, period.to) + 1) * step
     return { unit: null, from: addDays(period.from, days), to: addDays(period.to, days) }
@@ -61,6 +64,7 @@ export function comparablePeriod(period: Period, today: string): Period {
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 export function periodTitle(period: Period, today: string) {
+  if (period.unit === 'all') return 'За всё время'
   const from = chartDay(period.from)
   const year = from.getFullYear()
   if (period.unit === 'year') return String(year)

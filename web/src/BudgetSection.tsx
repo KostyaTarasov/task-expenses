@@ -21,6 +21,6 @@ export function BudgetSection({ today, userID, period, currency, revision, open,
   return <WorkspaceSection group="operations" id="budget" title="Итоги" description={`Доходы минус расходы · ${currency}`} icon={<NavigationIcon name="operations" />} amount={budget ? <span className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved, currency)}</span> : undefined} open={open} onToggle={onToggle}>
     {error && <p className="error">{error}</p>}
     {loading && !budget && <p role="status">Загрузка…</p>}
-    {budget && open && <BudgetChart userID={userID} budget={budget} />}
+    {budget && open && <BudgetChart userID={userID} budget={budget} allTime={period.unit === 'all'} />}
   </WorkspaceSection>
 }
