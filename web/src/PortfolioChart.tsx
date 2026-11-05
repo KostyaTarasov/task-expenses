@@ -60,9 +60,9 @@ export function PortfolioChart({ userID, assetType, ticker, onEdit }: { userID: 
             <div className="chart-head-row">
               {total && <span>Доходность {periodTitles[range]}</span>}
               <span className={`chart-head-result ${change >= 0 ? 'profit' : 'loss'}`}>
+                <Badge part={change} whole={base} />
                 <strong className="chart-head-number">{signed(change, show)}</strong>
                 {!total && <small className="chart-period">{periodTitles[range]}</small>}
-                <Badge part={change} whole={base} />
               </span>
             </div>
           </div>

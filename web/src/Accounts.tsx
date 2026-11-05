@@ -92,8 +92,15 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   }
 
   const remove = async (account: AccountBalance) => {
-    if (!await confirmAction(`Удалить счёт «${account.name}»? Удалить можно только счёт без операций.`)) return
-    api.removeAccount(account.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
+    if (!await confirmAction(`Удалить счёт «${account.name}»? Удалить можно только счёт без операций.`)) return false
+    try {
+      await api.removeAccount(account.id)
+      onRefresh()
+      return true
+    } catch (cause) {
+      setError((cause as Error).message)
+      return false
+    }
   }
 
   const removeTransfer = async (transfer: Transfer) => {
@@ -159,7 +166,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
                   {account.id !== 0 && (account.archived
                     ? <button className="text" onClick={() => archive(account, false)}>Вернуть</button>
                     : null)}
-                  {account.id !== 0 && <button className="text danger" onClick={() => remove(account)}>Удалить</button>}
                 </div>
               </div>
             ))}
@@ -251,6 +257,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
             setNotice(message)
             onRefresh()
           }}
+          onRemove={() => remove(editing)}
           onError={setError}
         />
       )}
@@ -530,10 +537,11 @@ type EditAccountModalProps = {
   account: AccountBalance
   onClose: () => void
   onSaved: (message: string) => void
+  onRemove: () => Promise<boolean>
   onError: (message: string) => void
 }
 
-function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountModalProps) {
+function EditAccountModal({ account, onClose, onSaved, onRemove, onError }: EditAccountModalProps) {
   const dialog = useModalFocus(true, onClose)
   const sending = useRef(false)
   const [saving, setSaving] = useState(false)
@@ -543,6 +551,18 @@ function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountMod
   const [fixOpening, setFixOpening] = useState(false)
   const parsed = Number(balance.replace(/\s/g, '').replace(',', '.'))
   const difference = balance.trim() && Number.isFinite(parsed) ? Math.round((parsed - account.balance) * 100) / 100 : 0
+
+  const removeAccount = async () => {
+    if (sending.current) return
+    sending.current = true
+    setSaving(true)
+    try {
+      if (await onRemove()) onClose()
+    } finally {
+      sending.current = false
+      setSaving(false)
+    }
+  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -608,6 +628,7 @@ function EditAccountModal({ account, onClose, onSaved, onError }: EditAccountMod
           </>
         )}
         <div className="actions">
+          {!main && <button className="text danger" type="button" disabled={saving} onClick={removeAccount}>Удалить счёт</button>}
           <button className="text" type="button" onClick={onClose}>Отмена</button>
           <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
