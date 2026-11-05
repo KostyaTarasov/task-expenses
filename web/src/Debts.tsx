@@ -197,10 +197,6 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
               </table>
             </div>
           )}
-          <p className="hint">
-            Записывать, возвращать и отправлять долги второму человеку можно в боте: раздел «🤝 Долги». Счёт — откуда
-            ушли или куда пришли деньги долга; возвраты идут через тот же счёт.
-          </p>
         </> : <p className="error" role="alert">Список долгов недоступен.</p>
       )}
     </>

@@ -42,7 +42,7 @@ export function Receipts({ today, onLoaded }: { today: string; onLoaded?: (items
 
   return <section aria-label="Ваши совместные чеки">
     <div className="filters"><div className="actions push"><button disabled={busy} onClick={create}>Новый чек</button></div></div>
-    <p className="hint">Чтобы бот сам прочитал позиции, отправьте ему фото чека и выберите «Разделить чек». «Новый чек» открывает ручной ввод.</p>
+    <p className="hint">Отправьте боту фото и выберите «Разделить чек» для распознавания позиций. «Новый чек» — ручной ввод.</p>
     {error && <p className="error">{error}</p>}
     {loading && <p className="notice" role="status">Загружаю чеки…</p>}
     {loadError && <p className="error">{loadError} <button type="button" className="text" onClick={() => setRetry(value => value + 1)}>Повторить</button></p>}

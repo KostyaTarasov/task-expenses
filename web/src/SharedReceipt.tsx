@@ -96,11 +96,11 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     <h2>Совместный чек</h2>
     <p><strong>{modes[view.mode]}</strong> · {input.date} · {input.currency}</p>
     <p>Оплатил: <strong>{view.payer_name || 'Плательщик'}</strong></p>
-    <p className="hint">{view.owner ? 'Вы — плательщик.' : `Ваша доля: ${self?.name ?? 'участник'}.`} Этот чек не меняет другие долги и не мешает обычным сообщениям боту.</p>
+    <p className="hint">{view.owner ? 'Вы — плательщик.' : `Ваша доля: ${self?.name ?? 'участник'}.`} Этот чек не меняет другие долги.</p>
     <p className="hint">Доступен до {new Date(view.expires_at).toLocaleString('ru-RU')}. Можно вернуться по той же кнопке в Telegram.</p>
     {error && <p className="error" role="alert">{error} <button className="text" disabled={busy} onClick={refresh}>Обновить данные</button></p>}
     {message && <p className="shared-receipt-saved" role="status">{message}</p>}
-    <div className="receipt-actions"><button className="text" disabled={busy} onClick={refresh}>Обновить ответы</button><span className="hint">Обновите, чтобы увидеть последние ответы.</span></div>
+    <div className="receipt-actions"><button className="text" disabled={busy} onClick={refresh}>Обновить ответы</button></div>
 
     {view.state === 'setup' && view.owner && <section className="receipt-review">
       <h3>Подготовка приглашений</h3>
