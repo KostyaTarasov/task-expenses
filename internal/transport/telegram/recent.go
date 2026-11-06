@@ -127,11 +127,7 @@ func entryParts(comment, category string) (string, string) {
 	if displayCurrency == "" {
 		displayCurrency = currency
 	}
-	displayAmount := strings.TrimPrefix(recentMoney(amount), "+")
-	if !strings.Contains(displayAmount, ",") {
-		displayAmount += ",00"
-	}
-	return text, displayAmount + " " + displayCurrency
+	return text, strings.TrimPrefix(recentMoney(amount), "+") + " " + displayCurrency
 }
 
 func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
@@ -293,9 +289,6 @@ func recentMoney(m domain.Money) string {
 	sign := "+"
 	if value < 0 {
 		sign, value = "-", -value
-	}
-	if value%100 == 0 {
-		return sign + tableDigits(value/100)
 	}
 	return fmt.Sprintf("%s%s,%02d", sign, tableDigits(value/100), value%100)
 }

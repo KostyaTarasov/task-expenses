@@ -31,12 +31,12 @@ func savedShare(saved, income domain.Money) string {
 	return fmt.Sprintf(" (%d%%)", (int64(saved)*200/int64(income)+1)/2)
 }
 
-// budgetMoney — сумма в рублях без «,00», если копеек нет, как в итоге дня.
 func budgetMoney(m domain.Money) string {
+	sign := ""
 	if m < 0 {
-		return "−" + rubles(-m)
+		sign, m = "−", -m
 	}
-	return rubles(m)
+	return fmt.Sprintf("%s%s,%02d ₽", sign, groupDigits(int64(m)/100), int64(m)%100)
 }
 
 // budgetIncome — поступление со знаком «+», если оно не нулевое.

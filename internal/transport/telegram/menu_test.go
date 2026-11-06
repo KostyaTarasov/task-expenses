@@ -205,7 +205,7 @@ func TestSavedShare(t *testing.T) {
 
 func TestFormatBudgetShowsAllLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, InvestedInCrypto: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasStocks: true, HasDeposits: true})
-	if want := "За октябрь:\n💰 Получено: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n🐷 Накоплено: +100 000 ₽ (67%)"; text != want {
+	if want := "За октябрь:\n💰 Получено: 150 000,00 ₽\n💸 Потрачено: −50 000,00 ₽\n🐷 Накоплено: +100 000,00 ₽ (67%)"; text != want {
 		t.Fatalf("text = %q", text)
 	}
 }
@@ -512,14 +512,14 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		"💰 Получено: 150 000 ₽\n" +
 		"💸 Потрачено: −1 250,50 ₽\n<pre>" +
 		"Сегодня\n" +
-		"    -350     еда\n" +
-		"+150 000     зарплата за октябрь и пр… 🟢\n" +
+		"    -350,00  еда\n" +
+		"+150 000,00  зарплата за октябрь и пр… 🟢\n" +
 		"\n" +
 		"Вчера\n" +
 		"    -994,20  такси\n" +
 		"\n" +
 		"Пн, 19 октября\n" +
-		"   +1200     &lt;возврат&gt; 🟢\n" +
+		"   +1200,00  &lt;возврат&gt; 🟢\n" +
 		"…</pre>"
 	if text != want {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
@@ -594,7 +594,7 @@ func TestRecentButtonCountsHiddenEntries(t *testing.T) {
 	}
 	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	text, err := handler.menuText(ctx, 1, actionRecent)
-	if err != nil || !strings.Contains(text, "💸 Потрачено: −303 ₽") || !strings.HasSuffix(text, "-108  хлеб\n…</pre>") {
+	if err != nil || !strings.Contains(text, "💸 Потрачено: −303 ₽") || !strings.HasSuffix(text, "-108,00  хлеб\n…</pre>") {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 }
@@ -612,7 +612,7 @@ func TestRecentButtonReadsOwnEntries(t *testing.T) {
 	}
 	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	text, err := handler.menuText(ctx, 1, actionRecent)
-	if err != nil || !strings.Contains(text, "-350  кофе") || strings.Contains(text, "чужое") {
+	if err != nil || !strings.Contains(text, "-350,00  кофе") || strings.Contains(text, "чужое") {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 }
@@ -642,7 +642,7 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n🐷 Накоплено: −350 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350  кофе &lt;латте&gt;</pre>"
+	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: −350,00 ₽\n🐷 Накоплено: −350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>"
 	if text != want {
 		t.Fatalf("text = %q; want the month budget and the entries", text)
 	}
@@ -680,7 +680,7 @@ func TestBudgetShowsCapitalMovesAmongEntries(t *testing.T) {
 		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
 	}})
 	sent := calls["sendMessage"]
-	if !strings.Contains(sent, "-350  кофе") || !strings.Contains(sent, "-100 000  🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) {
+	if !strings.Contains(sent, "-350,00  кофе") || !strings.Contains(sent, "-100 000,00  🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) {
 		t.Fatalf("budget message = %q; want the deposit among the entries and no buttons", sent)
 	}
 	handler.Handle(context.Background(), client, &models.Update{CallbackQuery: &models.CallbackQuery{
@@ -713,7 +713,7 @@ func TestCapitalMovesInRecentEntries(t *testing.T) {
 		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveSold, Amount: 500000, Title: "BTC"}),
 	}
 	text := formatRecent(entries, day, domain.Summary{}, 0, true)
-	for _, want := range []string{"-29 128,05  📈 покупка SBER", "+1230     💹 проценты\n", "+5000     💱 продажа BTC"} {
+	for _, want := range []string{"-29 128,05  📈 покупка SBER", "+1230,00  💹 проценты\n", "+5000,00  💱 продажа BTC"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
