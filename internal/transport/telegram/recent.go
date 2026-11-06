@@ -38,6 +38,7 @@ type recentEntry struct {
 	original string
 	what     string
 	capital  bool
+	plain    bool
 }
 
 func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (string, error) {
@@ -118,7 +119,7 @@ func moveEntry(m domain.CapitalMove) recentEntry {
 	if m.Kind == domain.MoveStocks || m.Kind == domain.MoveCrypto || m.Kind == domain.MoveDeposit {
 		amount = -amount
 	}
-	return recentEntry{date: m.Date, amount: amount, what: strings.TrimSpace(textMoveLabels[m.Kind] + " " + m.Title), capital: true}
+	return recentEntry{date: m.Date, amount: amount, what: strings.TrimSpace(textMoveLabels[m.Kind] + " " + strings.ReplaceAll(m.Title, " ", "\u00a0")), capital: true, plain: m.Kind != domain.MoveInterest}
 }
 
 func entryParts(comment, category string) (string, string) {
@@ -174,6 +175,9 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	amountWidth, currency := 0, 0
 	for i, entry := range entries {
 		amounts[i] = recentMoney(entry.amount)
+		if entry.plain {
+			amounts[i] = amounts[i][1:]
+		}
 		amountWidth = max(amountWidth, utf8.RuneCountInString(amounts[i]))
 		currency = max(currency, utf8.RuneCountInString(entry.original))
 	}
@@ -223,7 +227,7 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 			case j == 1 && below:
 				head = entry.original
 			}
-			table = append(table, strings.TrimRight(pad(head, width, true)+gap+line, " "))
+			table = append(table, strings.TrimRight(pad(head, width, true)+gap+strings.ReplaceAll(line, "\u00a0", " "), " "))
 		}
 	}
 	if more > 0 {
@@ -252,7 +256,7 @@ func wrapCells(text string, room int) []string {
 	room = max(room, 1)
 	var lines []string
 	line := ""
-	for _, word := range strings.Fields(text) {
+	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return r == ' ' }) {
 		for cells(word) > room {
 			if line != "" {
 				lines, line = append(lines, line), ""

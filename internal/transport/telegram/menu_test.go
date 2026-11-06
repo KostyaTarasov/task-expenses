@@ -206,7 +206,7 @@ func TestSavedShare(t *testing.T) {
 
 func TestFormatBudgetShowsAllLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, InvestedInCrypto: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasStocks: true, HasDeposits: true})
-	if want := "За октябрь:\n💰 Получено: 150 000,00 ₽\n💸 Потрачено: −50 000,00 ₽\n🐷 Накоплено: +100 000,00 ₽ (67%)"; text != want {
+	if want := "За октябрь:\n💰 Получено: 150 000,00 ₽\n💸 Потрачено: 50 000,00 ₽\n🐷 Накоплено: +100 000,00 ₽ (67%)"; text != want {
 		t.Fatalf("text = %q", text)
 	}
 }
@@ -647,7 +647,7 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: −350,00 ₽\n🐷 Накоплено: −350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>"
+	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: 350,00 ₽\n📉 Расходы больше доходов на 350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>"
 	if text != want {
 		t.Fatalf("text = %q; want the month budget and the entries", text)
 	}
@@ -685,7 +685,7 @@ func TestBudgetShowsCapitalMovesAmongEntries(t *testing.T) {
 		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
 	}})
 	sent := calls["sendMessage"]
-	if !strings.Contains(sent, "-350,00  кофе") || !strings.Contains(sent, "-100 000,00  🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) {
+	if !strings.Contains(sent, "-350,00  кофе") || !strings.Contains(sent, "100 000,00  🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) {
 		t.Fatalf("budget message = %q; want the deposit among the entries and no buttons", sent)
 	}
 	handler.Handle(context.Background(), client, &models.Update{CallbackQuery: &models.CallbackQuery{
@@ -718,7 +718,7 @@ func TestCapitalMovesInRecentEntries(t *testing.T) {
 		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveSold, Amount: 500000, Title: "BTC"}),
 	}
 	text := formatRecent(entries, day, domain.Summary{}, 0, true)
-	for _, want := range []string{"-29 128,05  📈 покупка SBER", "+1230,00  💹 проценты\n", "+5000,00  💱 продажа BTC"} {
+	for _, want := range []string{"29 128,05  📈 покупка SBER", "+1230,00  💹 проценты\n", "5000,00  💱 продажа BTC"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
@@ -743,7 +743,7 @@ func TestRecentLinesFitNarrowPhones(t *testing.T) {
 			t.Fatalf("line %q takes %d cells; want at most %d", line, cells(line), recentWidth)
 		}
 	}
-	for _, want := range []string{"11,45₾", "+1 234 567,89", "Bank of", "Georgia", "🏦 во вклад", "Яндекс Банк"} {
+	for _, want := range []string{"11,45₾", "1 234 567,89", "Bank of", "Georgia", "🏦 во вклад", "Яндекс Банк"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q whole", text, want)
 		}
@@ -780,7 +780,7 @@ func TestRecentMovesForeignAmountBelowWhenColumnsDoNotFit(t *testing.T) {
 		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveReturned, Amount: 123456789, Title: "Яндекс Банк"}),
 		{date: day, amount: -36004, what: "продукты", original: "11,45₾"},
 	}, day, domain.Summary{}, 0, true)
-	want := "<pre>Сегодня\n+1 234 567,89  ↩️ со вклада\n               Яндекс Банк\n      -360,04  продукты\n       11,45₾</pre>"
+	want := "<pre>Сегодня\n1 234 567,89  ↩️ со вклада\n              Яндекс Банк\n     -360,04  продукты\n      11,45₾</pre>"
 	if !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
