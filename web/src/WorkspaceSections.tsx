@@ -1,5 +1,6 @@
 import { isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { NavigationIcon } from './BottomNavigation'
+import { hapticSelection } from './telegram'
 
 type SectionLink<ID extends string> = { id: ID; title: string; icon: ComponentProps<typeof NavigationIcon>['name'] }
 
@@ -47,7 +48,21 @@ export function WorkspaceShortcuts<ID extends string>({ group, items, isOpen, on
   const nav = useRef<HTMLElement>(null)
   const [visible, setVisible] = useState(false)
   const [active, setActive] = useState<ID | null>(null)
+  const [chosen, setChosen] = useState<ID | null>(null)
   const anyOpen = items.some(item => isOpen(item.id))
+
+  useEffect(() => {
+    if (!chosen) return
+    const release = () => setChosen(null)
+    window.addEventListener('touchstart', release, { passive: true })
+    window.addEventListener('wheel', release, { passive: true })
+    window.addEventListener('keydown', release)
+    return () => {
+      window.removeEventListener('touchstart', release)
+      window.removeEventListener('wheel', release)
+      window.removeEventListener('keydown', release)
+    }
+  }, [chosen])
 
   useLayoutEffect(() => {
     const slot = anchor.current
@@ -63,10 +78,12 @@ export function WorkspaceShortcuts<ID extends string>({ group, items, isOpen, on
       const line = edge + (nav.current?.offsetHeight ?? 0)
       const first = document.getElementById(`${group}-${items[0].id}-title`)?.getBoundingClientRect()
       setVisible(!!first && first.bottom < edge)
-      setActive(items.find(item => {
+      const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2
+      const visibleSections = items.filter(item => {
         const section = document.getElementById(`${group}-${item.id}`)?.getBoundingClientRect()
-        return section && section.top <= line && section.bottom > line
-      })?.id ?? null)
+        return section && (atBottom ? section.top < window.innerHeight : section.top <= line && section.bottom > line)
+      })
+      setActive(visibleSections[visibleSections.length - 1]?.id ?? null)
     }
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update)
@@ -89,13 +106,13 @@ export function WorkspaceShortcuts<ID extends string>({ group, items, isOpen, on
   useLayoutEffect(() => {
     const element = nav.current
     if (!element) return
-    if (!visible && element.contains(document.activeElement)) document.getElementById(`${group}-${active ?? items[0].id}-title`)?.focus({ preventScroll: true })
+    if (!visible && element.contains(document.activeElement)) document.getElementById(`${group}-${chosen ?? active ?? items[0].id}-title`)?.focus({ preventScroll: true })
     element.inert = !visible
-  }, [group, items, active, visible])
+  }, [group, items, chosen, active, visible])
 
   return <div className="workspace-shortcuts" ref={anchor}>
     <nav ref={nav} className="workspace-section-nav" data-visible={visible} aria-label={label}>
-      {items.map(item => <button type="button" key={item.id} aria-expanded={isOpen(item.id)} aria-controls={`${group}-${item.id}-content`} className={active === item.id ? 'active' : ''} onClick={() => onSelect(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
+      {items.map(item => <button type="button" key={item.id} aria-expanded={isOpen(item.id)} aria-controls={`${group}-${item.id}-content`} className={(chosen ?? active) === item.id ? 'active' : ''} onClick={() => { hapticSelection(); setChosen(item.id); onSelect(item.id) }}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
     </nav>
   </div>
 }

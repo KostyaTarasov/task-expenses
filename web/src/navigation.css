@@ -944,6 +944,15 @@ input[type="date"]::-webkit-date-and-time-value {
   color: white;
 }
 
+.workspace-section-nav button {
+  transition: background-color .15s, color .15s, transform .1s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.workspace-section-nav button:active {
+  transform: scale(.94);
+}
+
 .workspace-section-nav svg {
   width: 19px;
   height: 19px;
@@ -958,6 +967,10 @@ input[type="date"]::-webkit-date-and-time-value {
 
 .workspace-section.workspace-panel {
   padding: 0;
+  scroll-margin-top: calc(var(--top-inset) + 56px);
+}
+
+.workspace-section.workspace-panel:first-child {
   scroll-margin-top: var(--top-inset);
 }
 
