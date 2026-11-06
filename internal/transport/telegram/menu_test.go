@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -513,7 +514,7 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		"💸 Потрачено: −1 250,50 ₽\n<pre>" +
 		"Сегодня\n" +
 		"    -350,00  еда\n" +
-		"+150 000,00  зарплата за октябрь и пр… 🟢\n" +
+		"+150 000,00  зарплата за октя… 🟢\n" +
 		"\n" +
 		"Вчера\n" +
 		"    -994,20  такси\n" +
@@ -555,7 +556,7 @@ func TestPickRecentKeepsWholeToday(t *testing.T) {
 	}
 }
 
-func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
+func TestFormatRecentShowsOriginalCurrencyAfterLabel(t *testing.T) {
 	day := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	var entries []recentEntry
 	for i, c := range [][2]string{
@@ -569,11 +570,11 @@ func TestFormatRecentShowsCurrencyColumn(t *testing.T) {
 		entries = append(entries, recentEntry{date: day, added: day.Add(-time.Duration(i) * time.Minute), id: int64(i), amount: -77168, original: original, what: what})
 	}
 	want := "<pre>Сегодня\n" +
-		"-771,68    24,20 ₾  азиатская володар…\n" +
-		"-771,68    79,00 ₾  транспорт\n" +
-		"-771,68     1,63 ₾  еда\n" +
-		"-771,68             кофе\n" +
-		"-771,68  1234,50 $  ноутбук</pre>"
+		"-771,68  азиатская волод… 24,20 ₾\n" +
+		"-771,68  транспорт 79,00 ₾\n" +
+		"-771,68  еда 1,63 ₾\n" +
+		"-771,68  кофе\n" +
+		"-771,68  ноутбук 1234,50 $</pre>"
 	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0, true); !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
@@ -720,5 +721,25 @@ func TestCapitalMovesInRecentEntries(t *testing.T) {
 	}
 	if strings.Contains(text, "🟢") {
 		t.Fatalf("text = %q; capital moves are not incomes", text)
+	}
+}
+
+func TestRecentLinesFitNarrowPhones(t *testing.T) {
+	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+	entries := []recentEntry{
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveReturned, Amount: 123456789, Title: "Bank of Georgia"}),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveDeposit, Amount: 1500000, Title: "Яндекс Банк"}),
+		{date: day, amount: -36004, what: "продукты в супермаркете у дома", original: "11,45 ₾"},
+		{date: day, amount: 1500000, what: "зарплата за октябрь и премия"},
+	}
+	text := formatRecent(entries, day, domain.Summary{}, 0, true)
+	table := text[strings.Index(text, "<pre>")+len("<pre>") : strings.Index(text, "</pre>")]
+	for _, line := range strings.Split(html.UnescapeString(table), "\n") {
+		if cells(line) > recentWidth {
+			t.Fatalf("line %q takes %d cells; want at most %d", line, cells(line), recentWidth)
+		}
+	}
+	if !strings.Contains(text, "11,45 ₾") || !strings.Contains(text, "+1 234 567,89") {
+		t.Fatalf("text = %q; the currency and big amounts must stay whole", text)
 	}
 }

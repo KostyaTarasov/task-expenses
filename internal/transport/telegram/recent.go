@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"html"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,7 +16,7 @@ import (
 const (
 	recentLimit    = 10
 	recentMax      = 50
-	recentWidth    = 38
+	recentWidth    = 33
 	recentMinLabel = 10
 )
 
@@ -164,50 +163,30 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	if !withTable {
 		return strings.Join(lines, "\n")
 	}
-	withCurrency := slices.ContainsFunc(entries, func(e recentEntry) bool { return e.original != "" })
-	rows := make([][]string, len(entries))
+	amounts := make([]string, len(entries))
+	width := 0
 	for i, entry := range entries {
-		rows[i] = []string{recentMoney(entry.amount)}
-		if withCurrency {
-			rows[i] = append(rows[i], entry.original)
-		}
-		rows[i] = append(rows[i], entry.what)
+		amounts[i] = recentMoney(entry.amount)
+		width = max(width, utf8.RuneCountInString(amounts[i]))
 	}
-	columns := len(rows[0]) - 1
-	for column := range columns {
-		alignDecimals(rows, column, column > 0)
-	}
-	widths := make([]int, columns)
-	used := 0
-	for column := range columns {
-		for _, row := range rows {
-			widths[column] = max(widths[column], utf8.RuneCountInString(row[column]))
-		}
-		used += widths[column] + 2
-	}
-	limit := max(recentMinLabel, recentWidth-used)
 	var table []string
-	for i, row := range rows {
-		if i == 0 || dayKey(entries[i].date) != dayKey(entries[i-1].date) {
+	for i, entry := range entries {
+		if i == 0 || dayKey(entry.date) != dayKey(entries[i-1].date) {
 			if i > 0 {
 				table = append(table, "")
 			}
-			title, _ := dayName(entries[i].date, today)
+			title, _ := dayName(entry.date, today)
 			table = append(table, title)
 		}
-		label := []rune(row[columns])
-		if len(label) > limit {
-			label = []rune(strings.TrimRight(string(label[:limit-1]), " ") + "…")
+		tail := ""
+		if entry.original != "" {
+			tail = " " + entry.original
 		}
-		cells := make([]string, 0, len(row))
-		for column := range columns {
-			cells = append(cells, pad(row[column], widths[column], column == 0))
+		if entry.amount > 0 && !entry.capital {
+			tail += textRecentIncomeMark
 		}
-		line := strings.Join(append(cells, string(label)), "  ")
-		if entries[i].amount > 0 && !entries[i].capital {
-			line += textRecentIncomeMark
-		}
-		table = append(table, strings.TrimRight(line, " "))
+		label := fitCells(entry.what, max(recentMinLabel, recentWidth-width-2-cells(tail)))
+		table = append(table, pad(amounts[i], width, true)+"  "+label+tail)
 	}
 	if more > 0 {
 		table = append(table, "…")
@@ -216,46 +195,30 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	return strings.Join(lines, "\n")
 }
 
-func alignDecimals(rows [][]string, column int, withCurrency bool) {
-	if !slices.ContainsFunc(rows, func(row []string) bool { return strings.Contains(row[column], ",") }) {
-		return
-	}
-	if withCurrency {
-		integerWidth := 0
-		for _, row := range rows {
-			cell := row[column]
-			if cell == "" {
-				continue
-			}
-			cut := strings.LastIndex(cell, " ")
-			number := cell[:cut]
-			if comma := strings.IndexByte(number, ','); comma >= 0 {
-				number = number[:comma]
-			}
-			integerWidth = max(integerWidth, utf8.RuneCountInString(number))
+func cells(text string) int {
+	n := 0
+	for _, r := range text {
+		switch {
+		case r == 0xFE0F:
+			n++
+		case r >= 0x1F000:
+			n += 2
+		default:
+			n++
 		}
-		for _, row := range rows {
-			cell := row[column]
-			if cell == "" {
-				continue
-			}
-			cut := strings.LastIndex(cell, " ")
-			number := cell[:cut]
-			if comma := strings.IndexByte(number, ','); comma >= 0 {
-				number = number[:comma]
-			}
-			padding := strings.Repeat(" ", integerWidth-utf8.RuneCountInString(number))
-			row[column] = padding + cell
-		}
-		return
 	}
-	for _, row := range rows {
-		cell := row[column]
-		if cell == "" || strings.Contains(cell, ",") {
-			continue
-		}
-		row[column] = cell + "   "
+	return n
+}
+
+func fitCells(text string, room int) string {
+	if cells(text) <= room {
+		return text
 	}
+	runes := []rune(text)
+	for len(runes) > 0 && cells(string(runes))+1 > room {
+		runes = runes[:len(runes)-1]
+	}
+	return strings.TrimRight(string(runes), " ") + "…"
 }
 
 func dayKey(t time.Time) string {
