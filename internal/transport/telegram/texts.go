@@ -103,11 +103,10 @@ const (
 	buttonUndoKeep         = "Оставить"
 	PanelButton            = "Веб-панель"
 
-	textBudgetTitle     = "За %s:"
-	textBudgetEarned    = "💰 Получено: "
-	textBudgetSpent     = "💸 Потрачено: "
-	textBudgetSaved     = "🐷 Накоплено: "
-	textBudgetOverspent = "📉 Перерасход: "
+	textBudgetTitle  = "За %s:"
+	textBudgetEarned = "💰 Получено: "
+	textBudgetSpent  = "💸 Потрачено: "
+	textBudgetSaved  = "🐷 Накоплено: "
 
 	textWorthTitle    = "💰 Всего денег: "
 	textWorthCash     = "Деньги на руках: "

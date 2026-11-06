@@ -18,9 +18,6 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		textBudgetSpent + budgetMoney(b.ExpenseAmount),
 		textBudgetSaved + budgetIncome(b.Saved) + savedShare(b.Saved, b.IncomeAmount),
 	}
-	if b.Saved < 0 {
-		lines[3] = textBudgetOverspent + budgetMoney(-b.Saved)
-	}
 	if b.Warning != "" {
 		lines = append(lines, "", textWarning+b.Warning)
 	}

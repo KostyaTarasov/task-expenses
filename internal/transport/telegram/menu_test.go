@@ -647,7 +647,7 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: 350,00 ₽\n📉 Перерасход: 350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>"
+	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: 350,00 ₽\n🐷 Накоплено: −350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>"
 	if text != want {
 		t.Fatalf("text = %q; want the month budget and the entries", text)
 	}
