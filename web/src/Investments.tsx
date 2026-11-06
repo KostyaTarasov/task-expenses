@@ -150,7 +150,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
       {loadErrors.deposits && <p className="error" role="alert">Не удалось загрузить вклады: {loadErrors.deposits} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {loadErrors.accounts && <p className="error" role="alert">Не удалось загрузить счета: {loadErrors.accounts} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
-      <WorkspaceSection onAdd={users.length ? () => { setNotice(''); setAdding({ kind: 'deposit' }) } : undefined} addLabel="Новый вклад" group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={!summariesVisible || !isSummarySettled('deposits') ? <SummaryPlaceholder /> : loadErrors.deposits ? '—' : deposits.length ? depositTotal !== undefined ? formatMoney(depositTotal) : '—' : formatMoney(0)} open={openSection === 'deposits'} onToggle={onSectionToggle}>
+      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={!summariesVisible || !isSummarySettled('deposits') ? <SummaryPlaceholder /> : loadErrors.deposits ? '—' : deposits.length ? depositTotal !== undefined ? formatMoney(depositTotal) : '—' : formatMoney(0)} open={openSection === 'deposits'} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">Загрузка…</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
         <h2>Ближайшее по вкладам</h2>
@@ -164,13 +164,16 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
         </button>)}
       </section>}
           <section>
-            {!loading && !loadErrors.deposits && !deposits.length && <p className="empty">Вкладов пока нет. Нажмите «+» в заголовке или напишите боту: «открыл вклад 300к под 18% на 6 месяцев».</p>}
+            {!loading && !loadErrors.deposits && !deposits.length && <>
+              <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ Вклад</button></p>
+              <p className="empty">Вкладов пока нет. Нажмите «+ Вклад» или напишите боту: «открыл вклад 300к под 18% на 6 месяцев».</p>
+            </>}
             {deposits.length > 0 && (
-              ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
-                const total = depositRubles(list)
+              ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list], index, groups) => {
+                const first = groups.findIndex(([, items]) => items.length) === index
                 return !!list.length && (
                   <div key={title}>
-                    <p className="hint group-title deposit-group-title"><span>{title}</span><span>{total === undefined ? '— (нет курса)' : formatMoney(total, 'RUB')}</span></p>
+                    <p className="hint group-title deposit-group-title section-row"><span>{title}</span>{first && <button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ Вклад</button>}</p>
                     <ul className="deposit-list">
                       {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
                         <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || 'Вклад'}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, today)}</small>{family && <small className="capital-list-detail">{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
@@ -189,10 +192,12 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
           ? <SummaryPlaceholder />
           : portfolio && !portfolio.warning && value !== undefined ? formatMoney(value) : '—'
         const chartTicker = chartSelection[type]
-        return <WorkspaceSection onAdd={users.length ? () => { setNotice(''); setAdding({ kind: type }) } : undefined} addLabel={type === 'crypto' ? 'Купить крипту' : 'Купить акции'} key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={openSection === type} onToggle={onSectionToggle}>
+        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={openSection === type} onToggle={onSectionToggle}>
           {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
-            {!positions.length && !closed.length ? (
+            {!positions.length && !closed.length ? (<>
+              <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ Покупка</button></p>
               <p className="empty">{type === 'crypto' ? 'Криптовалюты' : 'Акций'} пока нет.</p>
+            </>
             ) : !!positions.length && (
               <>
                 <div className="portfolio-chart-controls">
@@ -212,7 +217,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                     ticker={null}
                   />
                 )}
-                <p className="hint portfolio-chart-help">Выберите актив, чтобы открыть его график.</p>
+                <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ Покупка</button></p>
                 <div className="portfolio-position-list">
                   {positions.map(position => {
                     const selected = chartTicker === position.ticker
