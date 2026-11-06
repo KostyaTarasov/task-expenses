@@ -30,7 +30,8 @@ export function useWorkspaceSections<ID extends string>(group: string, initialSe
     const top = pending && document.getElementById(`${group}-${pending.id}`)?.getBoundingClientRect().top
     if (!pending || top === undefined) return
     if (top !== pending.top) window.scrollBy(0, top - pending.top)
-    if (openSection === pending.id) reveal(pending.id)
+    const section = openSection === pending.id ? document.getElementById(`${group}-${pending.id}`)?.getBoundingClientRect() : undefined
+    if (section && (section.top < 0 || section.top > window.innerHeight * 0.4 && section.bottom > window.innerHeight)) reveal(pending.id)
   }, [openSection, group, reveal])
   const showSection = useCallback((id: ID) => {
     cancelScroll()
