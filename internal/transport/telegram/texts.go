@@ -163,6 +163,7 @@ const (
 
 	textRecentEmpty      = "🕒 Записей пока нет. Напишите, например: «кофе 350»."
 	textRecentTitle      = "<b>Сегодня:</b>"
+	textRecentEntries    = "<b>Последние записи:</b>"
 	textRecentReceived   = "💰 Получено: "
 	textRecentSpent      = "💸 Потрачено: "
 	textRecentToday      = "Сегодня"
@@ -232,8 +233,8 @@ const (
 	buttonSkipInvite        = "⏭ Пропустить"
 	textInviteBatch         = "👥 <b>Долг %d из %d</b> — после отправки сразу предложу следующий.\n"
 	textInviteSkipped       = "Пропустил: этот долг никому не отправлен, отменить его можно в разделе «🤝 Долги и чеки»."
-	buttonShowRecent        = "📋 Последние записи"
-	buttonHideRecent        = "🔼 Скрыть записи"
+	buttonShowInvested      = "📈 Вложения за месяц"
+	buttonHideInvested      = "🔼 Скрыть вложения"
 	buttonCardAccept        = "✅ Подтвердить"
 	buttonCardReject        = "✖️ Отклонить"
 	buttonCardBorrowed      = "✅ Да, мне дали деньги"

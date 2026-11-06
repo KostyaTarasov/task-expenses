@@ -18,9 +18,13 @@ func formatBudget(month time.Time, b domain.Budget) string {
 		textBudgetSpent + budgetMoney(-b.ExpenseAmount),
 		textBudgetSaved + budgetIncome(b.Saved) + savedShare(b.Saved, b.IncomeAmount),
 	}
-	// Ниже — куда ушли накопления: вложения без минуса, потому что деньги не потеряны, а лежат в акциях,
-	// крипте и на вкладах. Строки видны даже нулевые, чтобы экран каждый месяц выглядел одинаково, но только
-	// если у пользователя вообще есть акции, крипта или вклады.
+	if b.Warning != "" {
+		lines = append(lines, "", textWarning+b.Warning)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func budgetInvested(b domain.Budget) []string {
 	var invested []string
 	if b.HasStocks || b.InvestedInStocks != 0 {
 		invested = append(invested, textBudgetToStocks+budgetMoney(b.InvestedInStocks))
@@ -34,33 +38,20 @@ func formatBudget(month time.Time, b domain.Budget) string {
 			textBudgetInterest+budgetIncome(b.DepositPaidOut),
 		)
 	}
-	// Возврат тела вклада бывает редко, раз в полгода-год, поэтому строка видна только в месяц возврата.
 	if b.DepositReturned != 0 {
 		invested = append(invested, textBudgetReturned+budgetIncome(b.DepositReturned))
 	}
 	if b.AssetsSold != 0 {
 		invested = append(invested, textBudgetSold+budgetIncome(b.AssetsSold))
 	}
-	if len(invested) > 0 {
-		lines = append(append(lines, ""), invested...)
-	}
-	if b.Warning != "" {
-		lines = append(lines, "", textWarning+b.Warning)
-	}
-	return strings.Join(lines, "\n")
+	return invested
 }
 
-// savedShare — какая доля дохода накоплена, в целых процентах: « (67%)», при перерасходе « (−3%)».
-// Без дохода доли нет.
 func savedShare(saved, income domain.Money) string {
-	if income <= 0 {
+	if income <= 0 || saved < 0 {
 		return ""
 	}
-	value, sign := int64(saved), ""
-	if value < 0 {
-		value, sign = -value, "−"
-	}
-	return fmt.Sprintf(" (%s%d%%)", sign, (value*200/int64(income)+1)/2)
+	return fmt.Sprintf(" (%d%%)", (int64(saved)*200/int64(income)+1)/2)
 }
 
 // budgetMoney — сумма в рублях без «,00», если копеек нет, как в итоге дня.

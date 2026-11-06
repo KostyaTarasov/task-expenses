@@ -192,7 +192,7 @@ func TestSavedShare(t *testing.T) {
 		want          string
 	}{
 		{10000000, 15000000, " (67%)"},
-		{-500000, 15000000, " (−3%)"},
+		{-500000, 15000000, ""},
 		{0, 15000000, " (0%)"},
 		{-35000, 0, ""},
 	}
@@ -205,16 +205,18 @@ func TestSavedShare(t *testing.T) {
 
 func TestFormatBudgetShowsAllLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, InvestedInCrypto: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasStocks: true, HasDeposits: true})
-	want := "За октябрь:\n💰 Получено: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n🐷 Накоплено: +100 000 ₽ (67%)\n\n" +
-		"📈 Вложено в акции: 0 ₽\n💎 Вложено в крипту: 10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽"
-	if text != want {
+	if want := "За октябрь:\n💰 Получено: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n🐷 Накоплено: +100 000 ₽ (67%)"; text != want {
 		t.Fatalf("text = %q", text)
 	}
-	if text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 100, HasCrypto: true}); strings.Contains(text, "вклад") || strings.Contains(text, "акции") || !strings.HasSuffix(text, "💎 Вложено в крипту: 0 ₽") {
-		t.Fatalf("only assets = %q", text)
+	invested := strings.Join(budgetInvested(domain.Budget{InvestedInCrypto: 1000000, DepositPaidOut: 50050, HasStocks: true, HasDeposits: true}), "\n")
+	if want := "📈 Вложено в акции: 0 ₽\n💎 Вложено в крипту: 10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽"; invested != want {
+		t.Fatalf("invested = %q", invested)
 	}
-	if text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 100}); strings.Contains(text, "Вложено") || strings.Contains(text, "\n\n") {
-		t.Fatalf("nothing invested = %q", text)
+	if lines := budgetInvested(domain.Budget{HasCrypto: true}); len(lines) != 1 || lines[0] != "💎 Вложено в крипту: 0 ₽" {
+		t.Fatalf("only crypto = %q", lines)
+	}
+	if lines := budgetInvested(domain.Budget{IncomeAmount: 100}); len(lines) != 0 {
+		t.Fatalf("nothing invested = %q", lines)
 	}
 }
 
@@ -650,18 +652,19 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "<b>Сегодня:</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n\n<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n🐷 Накоплено: −350 ₽"
-	if text != want ||
-		len(rows) != 1 || rows[0][0].CallbackData != cbBudgetShow {
-		t.Fatalf("text = %q, rows = %+v; want the month budget, today's total and a button to show the entries", text, rows)
-	}
-	text, rows, err = handler.budgetScreen(context.Background(), 42, true)
-	if err != nil || !strings.Contains(text, "<pre>") || !strings.Contains(text, "&lt;латте&gt;") || rows[0][0].CallbackData != cbBudgetHide {
-		t.Fatalf("expanded text = %q, rows = %+v, err = %v", text, rows, err)
+	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n🐷 Накоплено: −350 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350  кофе &lt;латте&gt;</pre>"
+	if text != want || len(rows) != 0 {
+		t.Fatalf("text = %q, rows = %+v; want the month budget and the entries without buttons", text, rows)
 	}
 }
 
-func TestBudgetButtonsToggleEntries(t *testing.T) {
+type oneDepositRepo struct{ depositsOnlyRepo }
+
+func (oneDepositRepo) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
+	return []domain.Deposit{{ID: 1, UserID: 42, Currency: "RUB", Payout: domain.PayoutMonthly}}, nil
+}
+
+func TestBudgetButtonsToggleInvestments(t *testing.T) {
 	calls := map[string]string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err == nil {
@@ -680,19 +683,19 @@ func TestBudgetButtonsToggleEntries(t *testing.T) {
 	if _, err := expenses.Create(context.Background(), domain.CreateExpense{UserID: 42, Amount: 35000, Category: domain.Food, Comment: "кофе"}); err != nil {
 		t.Fatal(err)
 	}
-	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
+	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(oneDepositRepo{}, nil, time.Hour, time.UTC))
 	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
 		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
 	}})
-	if sent := calls["sendMessage"]; strings.Contains(sent, "<pre>") || !strings.Contains(sent, cbBudgetShow) {
-		t.Fatalf("budget message = %q; want entries hidden behind a button", sent)
+	if sent := calls["sendMessage"]; !strings.Contains(sent, "кофе") || strings.Contains(sent, "Вложено") || !strings.Contains(sent, cbBudgetShow) {
+		t.Fatalf("budget message = %q; want the entries shown and investments behind a button", sent)
 	}
 	handler.Handle(context.Background(), client, &models.Update{CallbackQuery: &models.CallbackQuery{
 		ID: "1", From: models.User{ID: 42}, Data: cbBudgetShow,
 		Message: models.MaybeInaccessibleMessage{Type: models.MaybeInaccessibleMessageTypeMessage, Message: &models.Message{ID: 7, Chat: models.Chat{ID: 42}}},
 	}})
-	if edited := calls["editMessageText"]; !strings.Contains(edited, "<pre>") || !strings.Contains(edited, "кофе") || !strings.Contains(edited, cbBudgetHide) {
-		t.Fatalf("edited message = %q; want the entries and a hide button", edited)
+	if edited := calls["editMessageText"]; !strings.Contains(edited, "🏦 Вложено во вклады") || !strings.Contains(edited, "кофе") || !strings.Contains(edited, cbBudgetHide) {
+		t.Fatalf("edited message = %q; want investments, the entries and a hide button", edited)
 	}
 }
 

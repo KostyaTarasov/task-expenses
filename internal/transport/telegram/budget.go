@@ -16,8 +16,6 @@ const (
 	cbBudgetHide = "budget_hide"
 )
 
-// budgetScreen — бюджет месяца и последние записи: итоги сверху, под ними итог дня, а таблица записей
-// раскрывается кнопкой. rows пусты, если записей нет.
 func (h *Handler) budgetScreen(ctx context.Context, userID int64, expanded bool) (string, [][]models.InlineKeyboardButton, error) {
 	today := h.service.Today()
 	from := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
@@ -30,25 +28,27 @@ func (h *Handler) budgetScreen(ctx context.Context, userID int64, expanded bool)
 	if err != nil {
 		return "", nil, err
 	}
-	recent, err := h.recentText(ctx, userID, expanded)
+	recent, err := h.recentText(ctx, userID, true)
 	if err != nil {
 		return "", nil, err
 	}
-	// Сначала итог дня, потом бюджет месяца, ниже — раскрытая таблица записей.
-	// Заголовок месяца жирный, как «Сегодня:» над ним.
 	title, lines, _ := strings.Cut(html.EscapeString(formatBudget(from, budget)), "\n")
-	month := "<b>" + title + "</b>\n" + lines
+	text := "<b>" + title + "</b>\n" + lines
+	invested := budgetInvested(budget)
+	if expanded && len(invested) > 0 {
+		text += "\n\n" + html.EscapeString(strings.Join(invested, "\n"))
+	}
 	if recent == textRecentEmpty {
-		return month + "\n\n" + recent, nil, nil
+		text += "\n\n" + recent
+	} else if _, entries, ok := strings.Cut(recent, "\n<pre>"); ok {
+		text += "\n\n" + textRecentEntries + "\n<pre>" + entries
 	}
-	day, entries, _ := strings.Cut(recent, "\n<pre>")
-	text := day + "\n\n" + month
-	if entries != "" {
-		text += "\n\n<pre>" + entries
+	if len(invested) == 0 {
+		return text, nil, nil
 	}
-	button := models.InlineKeyboardButton{Text: buttonShowRecent, CallbackData: cbBudgetShow}
+	button := models.InlineKeyboardButton{Text: buttonShowInvested, CallbackData: cbBudgetShow}
 	if expanded {
-		button = models.InlineKeyboardButton{Text: buttonHideRecent, CallbackData: cbBudgetHide}
+		button = models.InlineKeyboardButton{Text: buttonHideInvested, CallbackData: cbBudgetHide}
 	}
 	return text, [][]models.InlineKeyboardButton{{button}}, nil
 }
@@ -70,7 +70,6 @@ func (h *Handler) sendBudget(ctx context.Context, b *bot.Bot, chatID, userID int
 	}
 }
 
-// toggleBudget раскрывает или сворачивает записи в уже отправленном бюджете, пересчитав его заново.
 func (h *Handler) toggleBudget(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {
 	h.answer(ctx, b, q.ID, "", false)
 	message := q.Message.Message
