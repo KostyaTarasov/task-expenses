@@ -841,7 +841,7 @@ func TestLongReminderDigestIsSplit(t *testing.T) {
 func TestShareTextFromSenderSide(t *testing.T) {
 	due := domain.Date{Time: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}
 	got := shareText(domain.Debt{Direction: domain.OwedToMe, Remaining: 500000, Currency: "RUB", DueAt: &due})
-	if got != "Привет! Записываю наши долги в семейном боте: с тебя 5 000 ₽, вернуть до 15.11.2026. Подтверди, пожалуйста, по ссылке." {
+	if got != "Привет! Записываю наши долги в боте учёта расходов: с тебя 5 000 ₽, вернуть до 15.11.2026. Подтверди, пожалуйста, по ссылке." {
 		t.Fatalf("got %q", got)
 	}
 	if got := shareText(domain.Debt{Direction: domain.IOwe, Remaining: 30000, Currency: "GEL"}); !strings.Contains(got, "с меня 300") || strings.Contains(got, "вернуть до") {
