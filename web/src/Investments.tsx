@@ -23,7 +23,7 @@ type Props = {
   revision: number
   active: boolean
   onRefresh: () => void
-  openSection: CapitalSectionID | null
+  isOpen: (id: CapitalSectionID) => boolean
   onSectionToggle: (id: CapitalSectionID) => void
   onDepositsLoaded: (deposits: Deposit[]) => void
   requestedDeposit: Deposit | null
@@ -41,7 +41,7 @@ const payoutLabels: Record<Deposit['payout'], string> = {
   end: 'в конце срока',
 }
 
-export function Investments({ users, today, userID, revision, active, onRefresh, openSection, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
+export function Investments({ users, today, userID, revision, active, onRefresh, isOpen, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -150,7 +150,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
       {loadErrors.deposits && <p className="error" role="alert">Не удалось загрузить вклады: {loadErrors.deposits} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {loadErrors.accounts && <p className="error" role="alert">Не удалось загрузить счета: {loadErrors.accounts} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
-      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={!summariesVisible || !isSummarySettled('deposits') ? <SummaryPlaceholder /> : loadErrors.deposits ? '—' : deposits.length ? depositTotal !== undefined ? formatMoney(depositTotal) : '—' : formatMoney(0)} open={openSection === 'deposits'} onToggle={onSectionToggle}>
+      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={!summariesVisible || !isSummarySettled('deposits') ? <SummaryPlaceholder /> : loadErrors.deposits ? '—' : deposits.length ? depositTotal !== undefined ? formatMoney(depositTotal) : '—' : formatMoney(0)} open={isOpen('deposits')} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">Загрузка…</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
         <h2>Ближайшее по вкладам</h2>
@@ -189,7 +189,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
           ? <SummaryPlaceholder />
           : portfolio && !portfolio.warning && value !== undefined ? formatMoney(value) : '—'
         const chartTicker = chartSelection[type]
-        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={openSection === type} onToggle={onSectionToggle}>
+        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={isOpen(type)} onToggle={onSectionToggle}>
           {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
             {!positions.length && !closed.length ? (<>
               <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ Покупка</button></p>

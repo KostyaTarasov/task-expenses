@@ -8,6 +8,7 @@ const sectionMotion = 220
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function useWorkspaceSections<ID extends string>(group: string, initialSection: ID | null = null) {
+  const [openSections, setOpenSections] = useState<ID[]>(initialSection ? [initialSection] : [])
   const [openSection, setOpenSection] = useState<ID | null>(initialSection)
   const scrollFrame = useRef<number>()
   const cancelScroll = useCallback(() => {
@@ -15,44 +16,28 @@ export function useWorkspaceSections<ID extends string>(group: string, initialSe
     scrollFrame.current = undefined
   }, [])
   useEffect(() => cancelScroll, [cancelScroll])
-  const reveal = useCallback((id: ID) => {
+  const isOpen = useCallback((id: ID) => openSections.includes(id), [openSections])
+  const toggleSection = useCallback((id: ID) => {
+    cancelScroll()
+    const opening = !openSections.includes(id)
+    setOpenSections(current => opening ? [...current, id] : current.filter(item => item !== id))
+    setOpenSection(current => opening ? id : current === id ? null : current)
+  }, [openSections, cancelScroll])
+  const showSection = useCallback((id: ID) => {
+    cancelScroll()
+    setOpenSections(current => current.includes(id) ? current : [...current, id])
+    setOpenSection(id)
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = undefined
       document.getElementById(`${group}-${id}`)?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' })
     })
-  }, [group])
-  const current = useRef(openSection)
-  current.current = openSection
-  const toggleSection = useCallback((id: ID) => {
-    cancelScroll()
-    const opening = current.current !== id
-    const target = document.getElementById(`${group}-${id}`)?.getBoundingClientRect().top
-    setOpenSection(opening ? id : null)
-    if (target === undefined) return
-    const until = performance.now() + sectionMotion + 40
-    const follow = () => {
-      const section = document.getElementById(`${group}-${id}`)?.getBoundingClientRect()
-      if (section && Math.abs(section.top - target) > 0.5) window.scrollBy(0, section.top - target)
-      if (performance.now() < until) {
-        scrollFrame.current = requestAnimationFrame(follow)
-        return
-      }
-      scrollFrame.current = undefined
-      const settled = document.getElementById(`${group}-${id}`)?.getBoundingClientRect()
-      if (opening && settled && (settled.top < 0 || settled.top > window.innerHeight * 0.4 && settled.bottom > window.innerHeight)) reveal(id)
-    }
-    scrollFrame.current = requestAnimationFrame(follow)
-  }, [group, cancelScroll, reveal])
-  const showSection = useCallback((id: ID) => {
-    cancelScroll()
-    setOpenSection(id)
-    reveal(id)
-  }, [cancelScroll, reveal])
+  }, [group, cancelScroll])
   const resetSections = useCallback(() => {
     cancelScroll()
+    setOpenSections([])
     setOpenSection(null)
   }, [cancelScroll])
-  return { openSection, toggleSection, showSection, resetSections }
+  return { openSection, isOpen, toggleSection, showSection, resetSections }
 }
 
 export function WorkspaceShortcuts<ID extends string>({ group, items, selected, onSelect, label }: {

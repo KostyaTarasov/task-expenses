@@ -112,7 +112,7 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, a
   const [currencyScopes, setCurrencyScopes] = useState<CurrencyScopes>({})
   const currencyEdited = useRef(false)
   const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
-  const { openSection, toggleSection, showSection } = useWorkspaceSections<OperationSectionID>('operations', initialYear ? 'expenses' : initialSection)
+  const { openSection, isOpen, toggleSection, showSection } = useWorkspaceSections<OperationSectionID>('operations', initialYear ? 'expenses' : initialSection)
   const currencyScope = JSON.stringify([userID, period.from, period.to, currency, version])
   const summaryScope = JSON.stringify([userID, period.from, period.to, period.unit, today, currency, version])
   const { visible: summariesVisible, isSettled: summarySettled, markSettled } = useSummaryReveal(summaryScope, operationSummarySources)
@@ -196,10 +196,10 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, a
       <label>По дату<input type="date" min="2000-01-01" max={today} value={rangeTo} onChange={event => setRangeTo(event.target.value)} /></label>
       <button type="button" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo || rangeFrom < '2000-01-01' || rangeTo > today} onClick={() => { setPeriod({ unit: null, from: rangeFrom, to: rangeTo }); setPicking(false) }}>Показать диапазон</button>
     </section>}
-    {openSection !== 'budget' && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} active={active} onMonth={openMonth} />}
+    {!isOpen('budget') && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} active={active} onMonth={openMonth} />}
     <div className="workspace-sections">
-      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={openSection === item.id} active={active} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />)}
-      <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} active={active} open={openSection === 'budget'} onToggle={toggleSection} summariesVisible={summariesVisible} isSummarySettled={summarySettled('budget')} onSummarySettled={markSettled} />
+      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={isOpen(item.id)} active={active} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />)}
+      <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} active={active} open={isOpen('budget')} onToggle={toggleSection} summariesVisible={summariesVisible} isSummarySettled={summarySettled('budget')} onSummarySettled={markSettled} />
     </div>
   </section>
 }
