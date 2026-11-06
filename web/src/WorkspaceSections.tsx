@@ -1,4 +1,4 @@
-import { isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type TouchEvent } from 'react'
 import { NavigationIcon } from './BottomNavigation'
 import { hapticSelection } from './telegram'
 
@@ -50,6 +50,24 @@ export function WorkspaceShortcuts<ID extends string>({ group, items, isOpen, on
   const [active, setActive] = useState<ID | null>(null)
   const [chosen, setChosen] = useState<ID | null>(null)
   const anyOpen = items.some(item => isOpen(item.id))
+  const touch = useRef<{ x: number; y: number; time: number }>()
+  const select = (id: ID) => {
+    hapticSelection()
+    setChosen(id)
+    onSelect(id)
+  }
+  const touchStart = (event: TouchEvent<HTMLButtonElement>) => {
+    const point = event.touches[0]
+    touch.current = { x: point.clientX, y: point.clientY, time: event.timeStamp }
+  }
+  const touchEnd = (event: TouchEvent<HTMLButtonElement>, id: ID) => {
+    const start = touch.current
+    touch.current = undefined
+    const point = event.changedTouches[0]
+    if (!start || Math.hypot(point.clientX - start.x, point.clientY - start.y) > 10 || event.timeStamp - start.time > 600) return
+    event.preventDefault()
+    select(id)
+  }
 
   useEffect(() => {
     if (!chosen) return
@@ -112,7 +130,7 @@ export function WorkspaceShortcuts<ID extends string>({ group, items, isOpen, on
 
   return <div className="workspace-shortcuts" ref={anchor}>
     <nav ref={nav} className="workspace-section-nav" data-visible={visible} aria-label={label}>
-      {items.map(item => <button type="button" key={item.id} aria-expanded={isOpen(item.id)} aria-controls={`${group}-${item.id}-content`} className={(chosen ?? active) === item.id ? 'active' : ''} onClick={() => { hapticSelection(); setChosen(item.id); onSelect(item.id) }}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
+      {items.map(item => <button type="button" key={item.id} aria-expanded={isOpen(item.id)} aria-controls={`${group}-${item.id}-content`} className={(chosen ?? active) === item.id ? 'active' : ''} onTouchStart={touchStart} onTouchEnd={event => touchEnd(event, item.id)} onClick={() => select(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
     </nav>
   </div>
 }
