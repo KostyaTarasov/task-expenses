@@ -1,4 +1,5 @@
 import { api } from './api'
+import { backStack } from './backStack'
 
 type WebApp = {
   initData: string
@@ -144,14 +145,12 @@ export function confirmAction(message: string): Promise<boolean> {
   return Promise.resolve(window.confirm(message))
 }
 
+export const hasBackButton = !!webApp && inTelegram && webApp.isVersionAtLeast('6.1')
+
+const pushBackButton = webApp && hasBackButton ? backStack(webApp.BackButton) : undefined
+
 export function showBackButton(onBack: () => void) {
-  if (!webApp || !inTelegram || !webApp.isVersionAtLeast('6.1')) return undefined
-  webApp.BackButton.onClick(onBack)
-  webApp.BackButton.show()
-  return () => {
-    webApp.BackButton.offClick(onBack)
-    webApp.BackButton.hide()
-  }
+  return pushBackButton?.(onBack)
 }
 
 export function openReceiptInBot(event: { preventDefault: () => void }, id: string) {
