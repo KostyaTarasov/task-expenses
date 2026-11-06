@@ -751,10 +751,6 @@ html:has(.app-shell .overlay) {
   margin: 0 0 8px;
 }
 
-.section-row > :last-child {
-  margin-left: auto;
-}
-
 .app-shell button.section-add {
   min-height: 0;
   padding: 6px 0;
@@ -963,6 +959,7 @@ input[type="date"]::-webkit-date-and-time-value {
 .workspace-sections {
   display: grid;
   gap: 12px;
+  overflow-anchor: none;
 }
 
 .workspace-section.workspace-panel {

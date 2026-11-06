@@ -164,16 +164,13 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
         </button>)}
       </section>}
           <section>
-            {!loading && !loadErrors.deposits && !deposits.length && <>
-              <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ Вклад</button></p>
-              <p className="empty">Вкладов пока нет. Нажмите «+ Вклад» или напишите боту: «открыл вклад 300к под 18% на 6 месяцев».</p>
-            </>}
+            {!loadErrors.deposits && <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ Вклад</button></p>}
+            {!loading && !loadErrors.deposits && !deposits.length && <p className="empty">Вкладов пока нет. Нажмите «+ Вклад» или напишите боту: «открыл вклад 300к под 18% на 6 месяцев».</p>}
             {deposits.length > 0 && (
-              ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list], index, groups) => {
-                const first = groups.findIndex(([, items]) => items.length) === index
+              ([['', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
                 return !!list.length && (
-                  <div key={title}>
-                    <p className="hint group-title deposit-group-title section-row"><span>{title}</span>{first && <button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ Вклад</button>}</p>
+                  <div key={title || 'term'}>
+                    {title && <p className="hint group-title deposit-group-title"><span>{title}</span></p>}
                     <ul className="deposit-list">
                       {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
                         <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || 'Вклад'}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, today)}</small>{family && <small className="capital-list-detail">{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>

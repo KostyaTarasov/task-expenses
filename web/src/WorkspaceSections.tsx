@@ -11,10 +11,19 @@ export function useWorkspaceSections<ID extends string>(group: string, initialSe
     scrollFrame.current = undefined
   }, [])
   useEffect(() => cancelScroll, [cancelScroll])
+  const anchor = useRef<{ id: ID; top: number }>()
   const toggleSection = useCallback((id: ID) => {
     cancelScroll()
+    const top = document.getElementById(`${group}-${id}`)?.getBoundingClientRect().top
+    anchor.current = top === undefined ? undefined : { id, top }
     setOpenSection(current => current === id ? null : id)
-  }, [cancelScroll])
+  }, [group, cancelScroll])
+  useLayoutEffect(() => {
+    const pending = anchor.current
+    anchor.current = undefined
+    const top = pending && document.getElementById(`${group}-${pending.id}`)?.getBoundingClientRect().top
+    if (pending && top !== undefined && top !== pending.top) window.scrollBy(0, top - pending.top)
+  }, [openSection, group])
   const showSection = useCallback((id: ID) => {
     cancelScroll()
     setOpenSection(id)

@@ -113,8 +113,8 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   return (
     <>
       <p className="section-row">
-        <button className="text section-add" disabled={!users.length} onClick={() => setModal('transfer')}>⇄ Перевод / обмен</button>
         <button className="text section-add" disabled={!users.length} onClick={() => { setEditing(null); setModal('account') }}>+ Счёт</button>
+        <button className="text section-add" disabled={!users.length} onClick={() => setModal('transfer')}>⇄ Перевод / обмен</button>
       </p>
 
       {error && <p className="error">{error}</p>}
