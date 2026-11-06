@@ -556,16 +556,6 @@ html {
   padding: 6px 8px;
 }
 
-.modal .account-edit-actions {
-  justify-content: flex-end;
-}
-
-.account-edit-submit-actions {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
 .workspace-panel .account > strong {
   font-size: 16px;
 }
@@ -592,14 +582,16 @@ html {
   z-index: 100;
   align-items: start;
   padding-top: calc(52px + var(--top-inset));
+  padding-bottom: 12px;
+}
+
+.app-shell .modal {
+  max-height: calc(100vh - 68px - var(--top-inset));
+  padding: 0 18px;
 }
 
 .modal:focus {
   outline: none;
-}
-
-.app-shell .modal {
-  padding-bottom: 0;
 }
 
 .app-shell .modal::after {
@@ -612,66 +604,26 @@ html {
   pointer-events: none;
 }
 
-.deposit-overlay {
-  padding-bottom: 12px;
-}
-
-.sale-form {
-  display: grid;
-  gap: 15px;
-  padding-top: 15px;
-  border-top: 1px solid var(--app-divider);
-}
-
-.sale-form > p {
-  margin: 0;
-}
-
-input[type="date"] {
-  display: block;
-  min-height: 40px;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-input[type="date"]::-webkit-date-and-time-value {
-  margin: 0;
-  text-align: left;
-}
-
-.deposit-modal {
-  max-height: calc(100vh - 68px - var(--top-inset));
-  padding: 0 18px 18px;
-}
-
-.deposit-modal .position-modal-heading {
+.modal-heading {
   position: sticky;
   top: 0;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0 -18px;
   padding: 18px;
   background: var(--app-surface);
 }
 
-.position-modal {
-  max-height: calc(100vh - 68px - var(--top-inset));
-  padding: 18px;
-}
-
-.position-modal-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.position-modal-heading h2 {
+.modal-heading h2 {
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.modal .position-modal-close {
+.modal .modal-close {
   display: grid;
   width: 44px;
   min-width: 44px;
@@ -685,10 +637,56 @@ input[type="date"]::-webkit-date-and-time-value {
   font-size: 26px;
 }
 
-.position-modal .actions > button {
+.modal p {
+  margin: 0;
+}
+
+.modal label + .hint {
+  margin-top: -9px;
+}
+
+.modal > .actions {
+  justify-content: flex-end;
+}
+
+.modal .actions > button {
   min-height: 48px;
   padding: 10px 16px;
   font-size: 15px;
+}
+
+.modal .capital-secondary {
+  margin-top: 0;
+}
+
+.modal .capital-secondary + .capital-secondary {
+  margin-top: -15px;
+}
+
+.modal-fields {
+  display: grid;
+  gap: 15px;
+}
+
+.capital-secondary > .modal-fields {
+  padding-bottom: 12px;
+}
+
+.sale-form {
+  padding-top: 15px;
+  border-top: 1px solid var(--app-divider);
+}
+
+input[type="date"] {
+  display: block;
+  min-height: 40px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: left;
 }
 
 .app-shell:has(.overlay) .bottom-nav {

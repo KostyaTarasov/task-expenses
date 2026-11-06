@@ -1,5 +1,6 @@
 import { useRequestGuard } from './useRequestGuard'
 import { useModalFocus } from './useModalFocus'
+import { ModalHeading } from './ModalHeading'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { formatMoney } from './Entries'
@@ -136,7 +137,7 @@ export function Credits({ users, today, userID, onLoaded }: Props) {
           if (event.target === event.currentTarget) setModalOpen(false)
         }}>
           <form className="modal" role="dialog" aria-modal="true" aria-label={editing ? 'Изменить график кредита' : 'Новый график кредита'} {...dialog} onSubmit={save}>
-            <h2>{editing ? 'Изменить график кредита' : 'Новый график кредита'}</h2>
+            <ModalHeading title={editing ? 'Изменить график кредита' : 'Новый график кредита'} onClose={() => setModalOpen(false)} />
             {formUsers.length > 0 && (
               <label>
                 Член семьи
@@ -162,7 +163,6 @@ export function Credits({ users, today, userID, onLoaded }: Props) {
             </label>
             <p className="hint">Если такого числа в месяце нет, напоминание придёт в последний день месяца.</p>
             <div className="actions">
-              <button className="text" type="button" onClick={() => setModalOpen(false)}>Отмена</button>
               <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
             </div>
           </form>

@@ -1,5 +1,6 @@
 import { useRequestGuard } from './useRequestGuard'
 import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
+import { ModalHeading } from './ModalHeading'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { OperationKey } from './operationKey'
@@ -282,11 +283,8 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
       {notice && <p className="notice-ok" role="status">{notice}</p>}
       {editingPosition && (
         <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, () => setEditingPosition(undefined))}>
-          <div className="modal position-modal" role="dialog" aria-modal="true" aria-label={editingPosition.ticker} {...positionDialog}>
-            <div className="position-modal-heading">
-              <h2>{editingPosition.ticker}</h2>
-              <button type="button" className="position-modal-close" aria-label="Закрыть без сохранения" onClick={() => setEditingPosition(undefined)}>×</button>
-            </div>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={editingPosition.ticker} {...positionDialog}>
+            <ModalHeading title={editingPosition.ticker} onClose={() => setEditingPosition(undefined)} />
             <Details rows={[
               ['Цена за 1 шт.', editingPosition.price === null ? '—' : formatPrice(editingPosition.price, editingPosition.cost_currency)],
               ['Количество', editingPosition.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })],
@@ -304,8 +302,8 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
               <SaleForm position={editingPosition} today={today} onSaved={() => { setEditingPosition(undefined); onRefresh() }} />
             )}
             {!!editingPosition.sales.length && (
-              <div>
-                <p className="hint">Продажи</p>
+              <details className="capital-secondary">
+                <summary>Продажи · {editingPosition.sales.length}</summary>
                 {editingPosition.sales.map(sale => (
                   <div className="actions" key={sale.id}>
                     <span>
@@ -315,7 +313,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                     <button className="text danger" onClick={() => { setEditingPosition(undefined); removeSale(sale.id) }}>Удалить</button>
                   </div>
                 ))}
-              </div>
+              </details>
             )}
             <div className="actions">
               {!!editingPosition.lots.length && (
@@ -444,12 +442,9 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
   }
 
   return (
-    <div className="overlay deposit-overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
-      <form className="modal deposit-modal" role="dialog" aria-modal="true" aria-label={`Вклад «${title}»`} {...dialog} onSubmit={submit}>
-        <div className="position-modal-heading">
-          <h2>Вклад «{title}»</h2>
-          <button type="button" className="position-modal-close" aria-label="Закрыть без сохранения" onClick={onClose}>×</button>
-        </div>
+    <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
+      <form className="modal" role="dialog" aria-modal="true" aria-label={`Вклад «${title}»`} {...dialog} onSubmit={submit}>
+        <ModalHeading title={`Вклад «${title}»`} onClose={onClose} />
         <Details rows={[
           ['На вкладе', formatMoney(deposit.balance, deposit.currency)],
           ...(deposit.expected_interest !== null ? [['Доход за срок', formatMoney(deposit.expected_interest, deposit.currency)] as [string, string]] : []),
@@ -461,27 +456,6 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
           ...(deposit.next_payout_at && !deposit.matured ? [['Следующие проценты', shownDate(deposit.next_payout_at)] as [string, string]] : []),
           ...(deposit.currency !== 'RUB' && deposit.value_rub !== null ? [['С процентами в рублях', formatMoney(deposit.value_rub, 'RUB')] as [string, string]] : []),
         ]} />
-        <label>
-          Название вклада
-          <input value={bank} onChange={event => setBank(event.target.value)} placeholder="Например, Альфа-Банк" />
-        </label>
-        <label>
-          Выплата процентов
-          <select value={payout} onChange={event => setPayout(event.target.value as Deposit['payout'])}>
-            <option value="daily">Ежедневно</option>
-            <option value="monthly">Ежемесячно</option>
-            <option value="quarterly">Ежеквартально</option>
-            <option value="yearly">Ежегодно</option>
-            <option value="end">В конце срока</option>
-          </select>
-        </label>
-        {payout === 'end' && (
-          <label>
-            Дата окончания вклада
-            <input type="date" min={deposit.opened_at} value={maturityAt} onChange={event => setMaturityAt(event.target.value)} />
-          </label>
-        )}
-        <button type="button" className="text" disabled={saving} onClick={saveDepositSettings}>{saving ? 'Сохранение…' : 'Сохранить параметры вклада'}</button>
         <label>
           Счёт
           <AccountSelect accounts={accounts} userID={deposit.user_id} value={deposit.account_id ?? 0} onChange={onMove} />
@@ -500,10 +474,7 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
               Сейчас на вкладе, {deposit.currency}
               <input required inputMode="decimal" value={balance} onChange={event => setBalance(event.target.value)} />
             </label>
-            <p className="hint">
-              Сумма вклада по данным банка, без начисленных, но ещё не выплаченных процентов. Поправится только стоимость
-              вклада — деньги на счетах и бюджет не изменятся.
-            </p>
+            <p className="hint">Как в приложении банка, без ещё не зачисленных процентов. Счета и бюджет не изменятся.</p>
           </>
         )}
         {(kind === 'topup' || kind === 'withdrawal') && (
@@ -513,7 +484,7 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
               <input required inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} />
             </label>
             <p className="hint">
-              {kind === 'topup' ? 'Деньги спишутся' : 'Деньги придут'} на счёт вклада; проценты с этой даты считаются на новую сумму.
+              {kind === 'topup' ? 'Деньги спишутся со счёта вклада' : 'Деньги придут на счёт вклада'}, проценты с этой даты — на новую сумму.
             </p>
           </>
         )}
@@ -543,6 +514,32 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
             ))}
           </details>
         )}
+        <details className="capital-secondary">
+          <summary>Название и выплата процентов</summary>
+          <div className="modal-fields">
+            <label>
+              Название вклада
+              <input value={bank} onChange={event => setBank(event.target.value)} placeholder="Например, Альфа-Банк" />
+            </label>
+            <label>
+              Выплата процентов
+              <select value={payout} onChange={event => setPayout(event.target.value as Deposit['payout'])}>
+                <option value="daily">Ежедневно</option>
+                <option value="monthly">Ежемесячно</option>
+                <option value="quarterly">Ежеквартально</option>
+                <option value="yearly">Ежегодно</option>
+                <option value="end">В конце срока</option>
+              </select>
+            </label>
+            {payout === 'end' && (
+              <label>
+                Дата окончания вклада
+                <input type="date" min={deposit.opened_at} value={maturityAt} onChange={event => setMaturityAt(event.target.value)} />
+              </label>
+            )}
+            <button type="button" disabled={saving} onClick={saveDepositSettings}>{saving ? 'Сохранение…' : 'Сохранить название и выплату'}</button>
+          </div>
+        </details>
         <div className="actions">
           <button className="text danger" type="button" onClick={onCloseDeposit}>Закрыть вклад</button>
           <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : kind === 'correction' ? 'Сверить остаток' : 'Сохранить операцию'}</button>
@@ -574,7 +571,7 @@ function SaleForm({ position, today, onSaved }: { position: Position; today: str
   }
 
   return (
-    <form className="sale-form" onSubmit={submit}>
+    <form className="modal-fields sale-form" onSubmit={submit}>
       <p className="hint">Продать</p>
       <label>
         Сколько продано, шт.

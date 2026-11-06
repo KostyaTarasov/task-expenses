@@ -1,6 +1,7 @@
 import { entryAmount, entryDate, entryFields } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
 import { useModalFocus } from './useModalFocus'
+import { ModalHeading } from './ModalHeading'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
 import { Plot } from './Chart'
@@ -768,7 +769,7 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
   return (
     <div className="overlay">
       <form className="modal" role="dialog" aria-modal="true" aria-label={entry ? `Изменить ${config.one}` : config.add} {...dialog} onSubmit={submit}>
-        <h2>{entry ? `Изменить ${config.one}` : config.add}</h2>
+        <ModalHeading title={entry ? `Изменить ${config.one}` : config.add} onClose={onClose} />
         {accountError && <p className="error">{accountError}</p>}
         {!ready && !accountError && <p>Загрузка счетов…</p>}
         <label>
@@ -820,7 +821,6 @@ function EntryModal({ config, users, categories, entry, today, onClose, onSaved,
         </label>
         <div className="actions">
           {entry && <button className="text danger" type="button" onClick={() => onRemove(entry)}>Удалить</button>}
-          <button className="text" type="button" onClick={onClose}>Отмена</button>
           <button type="submit" disabled={!ready || saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
       </form>

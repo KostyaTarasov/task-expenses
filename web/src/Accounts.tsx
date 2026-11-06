@@ -1,6 +1,7 @@
 import { OperationKey } from './operationKey'
 import { useRequestGuard } from './useRequestGuard'
 import { useModalFocus } from './useModalFocus'
+import { ModalHeading } from './ModalHeading'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { OpeningBalances } from './OpeningBalances'
@@ -320,7 +321,7 @@ function AccountModal({ users, userID, today, onClose, onSaved, onError }: Accou
   return (
     <div className="overlay">
       <form className="modal" role="dialog" aria-modal="true" aria-label="Новый счёт" {...dialog} onSubmit={submit}>
-        <h2>Новый счёт</h2>
+        <ModalHeading title="Новый счёт" onClose={onClose} />
         {!userID && users.length > 1 && (
           <label>
             Член семьи
@@ -367,7 +368,6 @@ function AccountModal({ users, userID, today, onClose, onSaved, onError }: Accou
           Операции после указанной даты записывайте на этот счёт.
         </p>
         <div className="actions">
-          <button className="text" type="button" onClick={onClose}>Отмена</button>
           <button type="submit">Сохранить</button>
         </div>
       </form>
@@ -438,7 +438,7 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
   return (
     <div className="overlay">
       <form className="modal" role="dialog" aria-modal="true" aria-label="Перевод или обмен" {...dialog} onSubmit={submit}>
-        <h2>Перевод или обмен</h2>
+        <ModalHeading title="Перевод или обмен" onClose={onClose} />
         {!userID && users.length > 1 && (
           <label>
             Член семьи
@@ -507,7 +507,6 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
         </label>
         <p className="hint">Разницу с курсом ЦБ вместе с комиссией сервис посчитает сам и запишет расходом «комиссии переводов».</p>
         <div className="actions">
-          <button className="text" type="button" onClick={onClose}>Отмена</button>
           <button type="submit" disabled={!form.to || saving}>{saving ? 'Сохранение…' : 'Записать'}</button>
         </div>
       </form>
@@ -598,7 +597,7 @@ function EditAccountModal({ account, onClose, onSaved, onRemove, onError }: Edit
   return (
     <div className="overlay">
       <form className="modal" role="dialog" aria-modal="true" aria-label={`Счёт «${account.name}»`} {...dialog} onSubmit={submit}>
-        <h2>Счёт «{account.name}»</h2>
+        <ModalHeading title={`Счёт «${account.name}»`} onClose={onClose} />
         {!main && (
           <label>
             Название
@@ -627,12 +626,9 @@ function EditAccountModal({ account, onClose, onSaved, onRemove, onError }: Edit
             {main && !fixOpening && <p className="hint">Если стартовые накопления ещё не указывали, разница запишется ими, а не доходом.</p>}
           </>
         )}
-        <div className="actions account-edit-actions">
+        <div className="actions">
           {!main && <button className="text danger" type="button" disabled={saving} onClick={removeAccount}>Удалить счёт</button>}
-          <div className="account-edit-submit-actions">
-            <button className="text" type="button" onClick={onClose}>Отмена</button>
-            <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
-          </div>
+          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
       </form>
     </div>
