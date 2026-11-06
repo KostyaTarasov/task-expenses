@@ -580,13 +580,11 @@ html {
 
 .app-shell .overlay {
   z-index: 100;
-  align-items: start;
-  padding-top: calc(52px + var(--top-inset));
-  padding-bottom: 12px;
+  padding-top: calc(12px + var(--top-inset));
+  padding-bottom: calc(12px + var(--bottom-inset));
 }
 
 .app-shell .modal {
-  max-height: calc(100vh - 68px - var(--top-inset));
   padding: 0 18px;
 }
 
