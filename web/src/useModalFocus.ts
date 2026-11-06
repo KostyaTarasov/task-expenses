@@ -29,10 +29,11 @@ export function useModalFocus(open: boolean, onClose: () => void) {
     if (!open) return
     const opener = document.activeElement
     const element = modal.current
-    const first = element?.querySelector<HTMLElement>('[data-modal-focus]') ?? element?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]')
-    ;(first ?? element)?.focus()
+    const touch = window.matchMedia('(pointer: coarse)').matches
+    const first = touch ? null : element?.querySelector<HTMLElement>('[data-modal-focus]') ?? element?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]')
+    ;(first ?? element)?.focus({ preventScroll: true })
     return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus() }
   }, [open])
 
-  return { ref: (element: HTMLElement | null) => { modal.current = element }, onKeyDown: (event: KeyboardEvent<HTMLElement>) => handleModalKey(event, modal.current, document.activeElement, () => close.current()) }
+  return { ref: (element: HTMLElement | null) => { modal.current = element }, tabIndex: -1, onKeyDown: (event: KeyboardEvent<HTMLElement>) => handleModalKey(event, modal.current, document.activeElement, () => close.current()) }
 }

@@ -281,7 +281,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
       })}
       {notice && <p className="notice-ok" role="status">{notice}</p>}
       {editingPosition && (
-        <div className="overlay position-overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, () => setEditingPosition(undefined))}>
+        <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, () => setEditingPosition(undefined))}>
           <div className="modal position-modal" role="dialog" aria-modal="true" aria-label={editingPosition.ticker} {...positionDialog}>
             <div className="position-modal-heading">
               <h2>{editingPosition.ticker}</h2>
@@ -323,7 +323,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                   {editingPosition.lots.length > 1 ? 'Удалить последнюю покупку' : 'Удалить'}
                 </button>
               )}
-              <button className="text" onClick={() => setEditingPosition(undefined)}>Сохранить</button>
             </div>
           </div>
         </div>
@@ -576,7 +575,7 @@ function SaleForm({ position, today, onSaved }: { position: Position; today: str
   }
 
   return (
-    <form onSubmit={submit}>
+    <form className="sale-form" onSubmit={submit}>
       <p className="hint">Продать</p>
       <label>
         Сколько продано, шт.

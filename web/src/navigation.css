@@ -590,17 +590,39 @@ html {
 
 .app-shell .overlay {
   z-index: 100;
-}
-
-.position-overlay {
   align-items: start;
   padding-top: calc(52px + var(--top-inset));
+}
+
+.modal:focus {
+  outline: none;
 }
 
 .deposit-overlay {
-  align-items: start;
-  padding-top: calc(52px + var(--top-inset));
   padding-bottom: 12px;
+}
+
+.sale-form {
+  display: grid;
+  gap: 15px;
+  padding-top: 15px;
+  border-top: 1px solid var(--app-divider);
+}
+
+.sale-form > p {
+  margin: 0;
+}
+
+input[type="date"] {
+  display: block;
+  min-height: 40px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: left;
 }
 
 .deposit-modal {
