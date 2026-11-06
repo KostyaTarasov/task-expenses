@@ -143,3 +143,29 @@ func TestIncomeDisplayUsesTheSameConversionAndScope(t *testing.T) {
 		t.Fatalf("report = %+v, err = %v", report, err)
 	}
 }
+
+type fakeInterest struct{ rows []domain.OperationTotal }
+
+func (f fakeInterest) DepositInterest(context.Context, *int64, *time.Time, *time.Time) ([]domain.OperationTotal, error) {
+	return f.rows, nil
+}
+
+func TestBudgetTotalsCountPaidDepositInterestAsIncome(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	date := time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)
+	if _, err := repo.CreateIncome(ctx, domain.CreateIncome{UserID: 1, Amount: 60000, Category: domain.Salary, ReceivedAt: date}); err != nil {
+		t.Fatal(err)
+	}
+	user := int64(1)
+	s := New(repo, time.UTC).WithRates(displayRates{}).WithInterest(fakeInterest{rows: []domain.OperationTotal{{Date: date, Category: "проценты по вкладам", Amount: 4000}}})
+	filter := domain.SummaryFilter{UserID: &user, From: &date, To: &date}
+	rub, err := s.BudgetTotalsInCurrency(ctx, filter, "RUB")
+	if err != nil || rub.IncomeAmount != 64000 || rub.Saved != 64000 {
+		t.Fatalf("rub = %+v, err = %v", rub, err)
+	}
+	gel, err := s.BudgetTotalsInCurrency(ctx, filter, "GEL")
+	if err != nil || gel.IncomeAmount != 1600 {
+		t.Fatalf("gel = %+v, err = %v; want 15 GEL salary plus 1 GEL interest", gel, err)
+	}
+}

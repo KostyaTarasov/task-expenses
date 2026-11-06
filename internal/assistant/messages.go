@@ -86,7 +86,7 @@ var internalNames = map[string]string{
 	"opening_cash":             "стартовые накопления",
 	"invested_in_assets":       "вложено в активы",
 	"invested_in_deposits":     "вложено во вклады",
-	"deposit_paid_out":         "выплаченные проценты и доход при закрытии вкладов",
+	"deposit_paid_out":         "выплаченные проценты и доход при закрытии вкладов (уже входят в доходы)",
 	"deposit_returned":         "возвращённое со вкладов (снятия и тело при закрытии)",
 	"asset_type":               "тип актива",
 	"bought_at":                "дата покупки",

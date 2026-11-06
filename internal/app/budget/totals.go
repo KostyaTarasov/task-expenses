@@ -8,12 +8,23 @@ import (
 )
 
 func (s *Service) operationTotalsInCurrency(ctx context.Context, filter domain.SummaryFilter, income bool, currency string) ([]domain.OperationTotal, error) {
+	var interest []domain.OperationTotal
+	if income && s.interest != nil {
+		var err error
+		if interest, err = s.interest.DepositInterest(ctx, filter.UserID, filter.From, filter.To); err != nil {
+			return nil, err
+		}
+	}
 	if currency == "RUB" {
-		return s.repo.OperationTotals(ctx, filter, income)
+		rows, err := s.repo.OperationTotals(ctx, filter, income)
+		return append(rows, interest...), err
 	}
 	rows, err := s.repo.OperationDetails(ctx, domain.OperationFilter{SummaryFilter: filter}, income)
 	if err != nil {
 		return nil, err
+	}
+	for _, row := range interest {
+		rows = append(rows, domain.OperationDetail{OperationTotal: row})
 	}
 	values, err := s.convertOperations(ctx, rows, currency)
 	if err != nil {

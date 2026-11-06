@@ -38,6 +38,16 @@ type Service struct {
 	rates         *RateCache
 	limitEvents   LimitEventRepository
 	limitNotifier LimitNotifier
+	interest      InterestSource
+}
+
+type InterestSource interface {
+	DepositInterest(ctx context.Context, userID *int64, from, to *time.Time) ([]domain.OperationTotal, error)
+}
+
+func (s *Service) WithInterest(source InterestSource) *Service {
+	s.interest = source
+	return s
 }
 
 func New(repo Repository, location *time.Location) *Service {

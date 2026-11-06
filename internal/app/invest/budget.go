@@ -9,6 +9,8 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+const DepositInterestCategory = "проценты по вкладам"
+
 func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time, summary domain.Summary) (domain.Budget, error) {
 	if from != nil && !budget.ValidDate(*from) || to != nil && !budget.ValidDate(*to) {
 		return domain.Budget{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
@@ -61,25 +63,57 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 			}
 		}
 	}
+	cash := s.depositsCash(ctx, deposits, openings, from, to)
+	budget.InvestedInDeposits = cash.invested
+	budget.DepositReturned = cash.returned
+	budget.DepositPaidOut = cash.paidOut
+	budget.Moves = append(budget.Moves, cash.moves...)
+	if cash.warning != "" {
+		budget.Warning = cash.warning
+	}
+	budget.IncomeAmount += budget.DepositPaidOut
+	budget.Saved = budget.IncomeAmount - budget.ExpenseAmount
+	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositReturned + budget.AssetsSold
+	return budget, nil
+}
+
+func (s *Service) DepositInterest(ctx context.Context, userID *int64, from, to *time.Time) ([]domain.OperationTotal, error) {
+	deposits, err := s.repo.ListDeposits(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	openings, err := s.openings(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	var rows []domain.OperationTotal
+	for _, move := range s.depositsCash(ctx, deposits, openings, from, to).moves {
+		if move.Kind == domain.MoveInterest {
+			rows = append(rows, domain.OperationTotal{Date: move.Date, Category: DepositInterestCategory, Amount: move.Amount})
+		}
+	}
+	return rows, nil
+}
+
+func (s *Service) depositsCash(ctx context.Context, deposits []domain.Deposit, openings map[int64]domain.Opening, from, to *time.Time) depositCash {
 	upper := s.today()
-	if to != nil && to.Format("2006-01-02") < upper.Format("2006-01-02") {
+	if to != nil && to.Format(domain.DateLayout) < upper.Format(domain.DateLayout) {
 		upper = *to
 	}
+	var total depositCash
 	for _, deposit := range deposits {
 		lower := deposit.OpenedAt.AddDate(0, 0, -1)
 		if from != nil {
 			lower = from.AddDate(0, 0, -1)
 		}
 		cash := s.depositCash(ctx, deposit, openings[deposit.UserID], lower, upper, nil)
-		budget.InvestedInDeposits += cash.invested
-		budget.DepositReturned += cash.returned
-		budget.DepositPaidOut += cash.paidOut
-		budget.Moves = append(budget.Moves, cash.moves...)
+		total.invested += cash.invested
+		total.returned += cash.returned
+		total.paidOut += cash.paidOut
+		total.moves = append(total.moves, cash.moves...)
 		if cash.warning != "" {
-			budget.Warning = cash.warning
+			total.warning = cash.warning
 		}
 	}
-	budget.Saved = budget.IncomeAmount - budget.ExpenseAmount
-	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositReturned + budget.DepositPaidOut + budget.AssetsSold
-	return budget, nil
+	return total
 }
