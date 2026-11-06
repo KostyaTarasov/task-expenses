@@ -727,6 +727,22 @@ html:has(.app-shell .overlay) {
   margin-top: -15px;
 }
 
+.deposit-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.deposit-actions > button {
+  min-height: 48px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: var(--app-surface);
+  color: var(--app-accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .modal-fields {
   display: grid;
   gap: 15px;
