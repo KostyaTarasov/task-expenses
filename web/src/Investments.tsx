@@ -530,22 +530,21 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
           </label>
         )}
         {!!events.length && (
-          <div>
-            <p className="hint">Операции по вкладу</p>
+          <details className="capital-secondary">
+            <summary>История операций · {events.length}</summary>
             {events.map(item => (
               <div className="actions" key={item.id}>
                 <span>
                   {shownDate(item.happened_at)} · {operationLabels[item.kind]}{' '}
                   {item.kind === 'rate' ? `${item.rate_bp / 100}%` : item.kind === 'capitalize' || item.kind === 'pay_out' ? '' : formatMoney(item.amount, deposit.currency)}
                 </span>
-                <button className="text danger" type="button" onClick={() => removeEvent(item.id)}>Удалить</button>
+                <button className="text danger" type="button" aria-label={`Удалить операцию от ${shownDate(item.happened_at)}`} onClick={() => removeEvent(item.id)}>Удалить</button>
               </div>
             ))}
-          </div>
+          </details>
         )}
         <div className="actions">
           <button className="text danger" type="button" onClick={onCloseDeposit}>Закрыть вклад</button>
-          <button className="text" type="button" onClick={onClose}>Отмена</button>
           <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : kind === 'correction' ? 'Сверить остаток' : 'Сохранить операцию'}</button>
         </div>
       </form>

@@ -598,6 +598,20 @@ html {
   outline: none;
 }
 
+.app-shell .modal {
+  padding-bottom: 0;
+}
+
+.app-shell .modal::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  height: 40px;
+  margin-top: -15px;
+  background: linear-gradient(to bottom, transparent, var(--app-surface) 80%);
+  pointer-events: none;
+}
+
 .deposit-overlay {
   padding-bottom: 12px;
 }
@@ -657,7 +671,7 @@ input[type="date"]::-webkit-date-and-time-value {
   overflow-wrap: anywhere;
 }
 
-.position-modal .position-modal-close {
+.modal .position-modal-close {
   display: grid;
   width: 44px;
   min-width: 44px;
