@@ -100,19 +100,22 @@ type Props<ID extends string> = {
   amount?: ReactNode
   open: boolean
   onToggle: (id: ID) => void
+  onAdd?: () => void
+  addLabel?: string
   children: ReactNode
 }
 
-export function WorkspaceSection<ID extends string>({ group, id, title, description, icon, amount, open, onToggle, children }: Props<ID>) {
+export function WorkspaceSection<ID extends string>({ group, id, title, description, icon, amount, open, onToggle, onAdd, addLabel, children }: Props<ID>) {
   const sectionID = `${group}-${id}`
   return <section id={sectionID} className="workspace-panel workspace-section" aria-labelledby={`${sectionID}-title`}>
-    <h3 className="workspace-section-heading">
+    <h3 className={`workspace-section-heading${onAdd ? ' has-add' : ''}`}>
       <button type="button" className="workspace-section-trigger" id={`${sectionID}-title`} aria-expanded={open} aria-controls={`${sectionID}-content`} onClick={() => onToggle(id)}>
         <span className="workspace-icon">{icon}</span>
         <span className="workspace-section-text"><strong>{title}</strong><small>{description}</small></span>
         {amount !== undefined && <span className="workspace-section-amount" key={isValidElement(amount) && amount.type === SummaryPlaceholder ? 'pending' : 'value'}>{amount}</span>}
         <svg className="workspace-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
       </button>
+      {onAdd && <button type="button" className="workspace-section-add" aria-label={addLabel} title={addLabel} onClick={onAdd}>+</button>}
     </h3>
     <div className="workspace-section-body" id={`${sectionID}-content`} hidden={!open}>{children}</div>
   </section>

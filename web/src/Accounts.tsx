@@ -10,11 +10,11 @@ import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './Entries'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; revision: number; screenActive: boolean; onRefresh: () => void; onLoaded: (accounts: AccountList) => void; onSummarySettled: () => void }
+type Props = { users: User[]; today: string; userID: string; revision: number; screenActive: boolean; addRequest: number; onRefresh: () => void; onLoaded: (accounts: AccountList) => void; onSummarySettled: () => void }
 
 const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
 
-export function Accounts({ users, today, userID, revision, screenActive, onRefresh, onLoaded, onSummarySettled }: Props) {
+export function Accounts({ users, today, userID, revision, screenActive, addRequest, onRefresh, onLoaded, onSummarySettled }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
   const [transferState, setTransferState] = useState<TransferPage>()
   const [transferError, setTransferError] = useState('')
@@ -25,6 +25,11 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   const [notice, setNotice] = useState('')
   const [modal, setModal] = useState<'account' | 'edit' | 'transfer' | null>(null)
   const [editing, setEditing] = useState<AccountBalance | null>(null)
+  useEffect(() => {
+    if (!addRequest) return
+    setEditing(null)
+    setModal('account')
+  }, [addRequest])
 
   const names = useMemo(
     () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
@@ -115,16 +120,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
       <section className="filters">
         <div className="actions push">
           <button className="text" onClick={onRefresh} disabled={loading}>Обновить</button>
-          <button
-            className="text"
-            disabled={!users.length}
-            onClick={() => {
-              setEditing(null)
-              setModal('account')
-            }}
-          >
-            + Счёт
-          </button>
           <button disabled={!users.length} onClick={() => setModal('transfer')}>Перевод / обмен</button>
         </div>
       </section>

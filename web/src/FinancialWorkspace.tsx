@@ -34,6 +34,7 @@ export function Finances({ users, today, active }: Props & { active: boolean }) 
   const [userID, setUserID] = useState('')
   const [revision, setRevision] = useState(0)
   const { openSection, toggleSection, showSection, resetSections } = useWorkspaceSections<CapitalSectionID>('capital')
+  const [accountAdd, setAccountAdd] = useState(0)
   const [accounts, setAccounts] = useState<AccountList>()
   const [worth, setWorth] = useState<NetWorth>()
   const [worthLoading, setWorthLoading] = useState(true)
@@ -89,8 +90,8 @@ export function Finances({ users, today, active }: Props & { active: boolean }) 
         </button>
       </section>}
       <div className="workspace-sections" key={`sections-${userID}`}>
-        <WorkspaceSection group="capital" id="accounts" title="Счета" description="Карты, наличные и переводы" icon={<NavigationIcon name="finances" />} amount={!summariesVisible || !summarySettled('accounts') ? <SummaryPlaceholder /> : accounts && !accounts.warning ? formatMoney(accounts.total_rub) : '—'} open={openSection === 'accounts'} onToggle={toggleSection}>
-          <Accounts users={users} today={today} userID={userID} revision={revision} screenActive={active} onRefresh={refresh} onLoaded={setAccounts} onSummarySettled={settleAccountsSummary} />
+        <WorkspaceSection onAdd={users.length ? () => { showSection('accounts'); setAccountAdd(count => count + 1) } : undefined} addLabel="Новый счёт" group="capital" id="accounts" title="Счета" description="Карты, наличные и переводы" icon={<NavigationIcon name="finances" />} amount={!summariesVisible || !summarySettled('accounts') ? <SummaryPlaceholder /> : accounts && !accounts.warning ? formatMoney(accounts.total_rub) : '—'} open={openSection === 'accounts'} onToggle={toggleSection}>
+          <Accounts users={users} today={today} userID={userID} revision={revision} screenActive={active} addRequest={accountAdd} onRefresh={refresh} onLoaded={setAccounts} onSummarySettled={settleAccountsSummary} />
         </WorkspaceSection>
         <Investments users={users} today={today} userID={userID} revision={revision} active={active} onRefresh={refresh} openSection={openSection} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />
       </div>
