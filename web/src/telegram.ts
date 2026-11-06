@@ -3,11 +3,9 @@ import { backStack } from './backStack'
 
 type WebApp = {
   initData: string
-  platform: string
   isVersionAtLeast: (version: string) => boolean
   ready: () => void
   expand: () => void
-  requestFullscreen: () => void
   disableVerticalSwipes: () => void
   setHeaderColor: (color: string) => void
   setBackgroundColor: (color: string) => void
@@ -54,7 +52,7 @@ export function setupTelegram() {
   webApp.ready()
   webApp.expand()
   if (webApp.isVersionAtLeast('7.7')) webApp.disableVerticalSwipes()
-  if ((webApp.platform === 'ios' || webApp.platform === 'android') && webApp.isVersionAtLeast('8.0')) webApp.requestFullscreen()
+  document.documentElement.classList.toggle('tg-pages', hasBackButton)
   if (webApp.isVersionAtLeast('6.2')) {
     const forms = '.modal, .receipt-form'
     document.addEventListener('input', event => {
