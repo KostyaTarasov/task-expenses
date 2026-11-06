@@ -785,3 +785,17 @@ func TestRecentMovesForeignAmountBelowWhenColumnsDoNotFit(t *testing.T) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
 }
+
+func TestRecentSurvivesHugeAmounts(t *testing.T) {
+	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+	text := formatRecent([]recentEntry{
+		{date: day, amount: 9_000_000_000_000_000, what: "огромный доход"},
+		{date: day, amount: -36004, what: "продукты", original: "11,45₾"},
+	}, day, domain.Summary{}, 0, true)
+	if !strings.Contains(text, "огромный") || !strings.Contains(text, "🟢") {
+		t.Fatalf("text = %q", text)
+	}
+	if lines := wrapCells("слово", 0); len(lines) == 0 {
+		t.Fatal("a zero room must still wrap")
+	}
+}

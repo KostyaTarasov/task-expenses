@@ -191,7 +191,7 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	case currency > 0:
 		width += len(gap) + currency
 	}
-	room := recentWidth - width - len(gap)
+	room := max(recentMinLabel, recentWidth-width-len(gap))
 	var table []string
 	for i, entry := range entries {
 		if i == 0 || dayKey(entry.date) != dayKey(entries[i-1].date) {
@@ -249,6 +249,7 @@ func cells(text string) int {
 }
 
 func wrapCells(text string, room int) []string {
+	room = max(room, 1)
 	var lines []string
 	line := ""
 	for _, word := range strings.Fields(text) {
