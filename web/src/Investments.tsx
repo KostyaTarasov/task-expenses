@@ -474,7 +474,7 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
               Сейчас на вкладе, {deposit.currency}
               <input required inputMode="decimal" value={balance} onChange={event => setBalance(event.target.value)} />
             </label>
-            <p className="hint">Как в приложении банка, без ещё не зачисленных процентов. Счета и бюджет не изменятся.</p>
+            {deposit.accrued_interest !== 0 && <p className="hint">Без процентов, которые ещё не зачислены ({formatMoney(deposit.accrued_interest, deposit.currency)})</p>}
           </>
         )}
         {(kind === 'topup' || kind === 'withdrawal') && (
