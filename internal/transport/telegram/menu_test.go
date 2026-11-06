@@ -187,26 +187,9 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 	}
 }
 
-func TestSavedShare(t *testing.T) {
-	cases := []struct {
-		saved, income domain.Money
-		want          string
-	}{
-		{10000000, 15000000, " (67%)"},
-		{-500000, 15000000, ""},
-		{0, 15000000, " (0%)"},
-		{-35000, 0, ""},
-	}
-	for _, c := range cases {
-		if got := savedShare(c.saved, c.income); got != c.want {
-			t.Fatalf("savedShare(%d, %d) = %q; want %q", c.saved, c.income, got, c.want)
-		}
-	}
-}
-
 func TestFormatBudgetShowsAllLines(t *testing.T) {
 	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, InvestedInCrypto: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasStocks: true, HasDeposits: true})
-	if want := "За октябрь:\n💰 Получено: 150 000,00 ₽\n💸 Потрачено: 50 000,00 ₽\n🐷 Накоплено: +100 000,00 ₽ (67%)"; text != want {
+	if want := "За октябрь: +100 000,00 ₽\n💰 Получено: 150 000,00 ₽\n💸 Потрачено: 50 000,00 ₽"; text != want {
 		t.Fatalf("text = %q", text)
 	}
 }
@@ -647,7 +630,7 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: 350,00 ₽\n🐷 Накоплено: −350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>"
+	want := "<b>За " + months[expenses.Today().Month()-1] + ": −350,00 ₽</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: 350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>"
 	if text != want {
 		t.Fatalf("text = %q; want the month budget and the entries", text)
 	}

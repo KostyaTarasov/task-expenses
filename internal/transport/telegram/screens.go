@@ -13,22 +13,14 @@ import (
 
 func formatBudget(month time.Time, b domain.Budget) string {
 	lines := []string{
-		fmt.Sprintf(textBudgetTitle, months[month.Month()-1]),
+		fmt.Sprintf(textBudgetTitle, months[month.Month()-1]) + " " + budgetIncome(b.Saved),
 		textBudgetEarned + budgetMoney(b.IncomeAmount),
 		textBudgetSpent + budgetMoney(b.ExpenseAmount),
-		textBudgetSaved + budgetIncome(b.Saved) + savedShare(b.Saved, b.IncomeAmount),
 	}
 	if b.Warning != "" {
 		lines = append(lines, "", textWarning+b.Warning)
 	}
 	return strings.Join(lines, "\n")
-}
-
-func savedShare(saved, income domain.Money) string {
-	if income <= 0 || saved < 0 {
-		return ""
-	}
-	return fmt.Sprintf(" (%d%%)", (int64(saved)*200/int64(income)+1)/2)
 }
 
 func budgetMoney(m domain.Money) string {
