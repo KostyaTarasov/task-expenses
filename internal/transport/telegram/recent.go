@@ -18,6 +18,7 @@ const (
 	recentMax      = 50
 	recentWidth    = 33
 	recentMinLabel = 12
+	recentMaxLines = 3
 )
 
 var textMoveLabels = map[domain.CapitalMoveKind]string{
@@ -56,10 +57,16 @@ func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (str
 	var entries []recentEntry
 	for _, e := range expenses.Items {
 		what, original := entryParts(e.Comment, string(e.Category))
+		if label, ok := transferLabel(e.Comment, false); ok && e.Category == domain.TransferFees {
+			what = label
+		}
 		entries = append(entries, recentEntry{date: e.SpentAt.Time, added: e.CreatedAt, id: e.ID, amount: -e.Amount, original: original, what: what})
 	}
 	for _, i := range incomes.Items {
 		what, original := entryParts(i.Comment, string(i.Category))
+		if label, ok := transferLabel(i.Comment, true); ok {
+			what = label
+		}
 		entries = append(entries, recentEntry{date: i.ReceivedAt.Time, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, what: what})
 	}
 	moves, err := h.capitalMoves(ctx, userID)
@@ -251,7 +258,31 @@ func wrapCells(text string, room int) []string {
 			lines, line = append(lines, line), word
 		}
 	}
-	return append(lines, line)
+	lines = append(lines, line)
+	if len(lines) <= recentMaxLines {
+		return lines
+	}
+	last := []rune(lines[recentMaxLines-1])
+	for len(last) > 0 && cells(string(last))+1 > room {
+		last = last[:len(last)-1]
+	}
+	return append(lines[:recentMaxLines-1], strings.TrimRight(string(last), " ")+"…")
+}
+
+func transferLabel(comment string, income bool) (string, bool) {
+	kind, rest, ok := strings.Cut(comment, " ")
+	if !ok || !strings.Contains(rest, " → ") || !strings.Contains(rest, ": ") {
+		return "", false
+	}
+	switch {
+	case kind == "Обмен" && income:
+		return textRecentExchangeGain, true
+	case kind == "Обмен":
+		return textRecentExchangeFee, true
+	case kind == "Перевод" && !income:
+		return textRecentTransferFee, true
+	}
+	return "", false
 }
 
 func dayKey(t time.Time) string {

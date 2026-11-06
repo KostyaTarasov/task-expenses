@@ -748,3 +748,27 @@ func TestRecentLinesFitNarrowPhones(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentShortensTransferNotesAndLongLabels(t *testing.T) {
+	cases := []struct {
+		comment string
+		income  bool
+		want    string
+	}{
+		{"Обмен Основной → BOG: 8000.00 RUB → 233.00 GEL, комиссия 39.80 RUB", false, "комиссия обмена"},
+		{"Обмен Основной → BOG: 8000.00 RUB → 260.00 GEL", true, "выгода обмена"},
+		{"Перевод Основной → Т-Банк: 1000.00 RUB → 1000.00 RUB, комиссия 30.00 RUB", false, "комиссия перевода"},
+	}
+	for _, c := range cases {
+		if got, ok := transferLabel(c.comment, c.income); !ok || got != c.want {
+			t.Fatalf("transferLabel(%q) = %q, %v; want %q", c.comment, got, ok, c.want)
+		}
+	}
+	if _, ok := transferLabel("Обмен валюты в обменнике", false); ok {
+		t.Fatal("a plain comment must stay as is")
+	}
+	lines := wrapCells("продукты в пятёрочке на неделю для всей семьи", 12)
+	if len(lines) != recentMaxLines || !strings.HasSuffix(lines[len(lines)-1], "…") {
+		t.Fatalf("lines = %q; want at most %d lines ending with an ellipsis", lines, recentMaxLines)
+	}
+}
