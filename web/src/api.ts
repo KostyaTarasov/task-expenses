@@ -33,6 +33,7 @@ import type {
   Portfolio,
   PortfolioHistory,
   Payout,
+  Holding,
   OperationsReport,
   Summary,
   Reconciliation,
@@ -231,6 +232,10 @@ export const api = {
   },
   portfolio: (userID: string) => request<Portfolio>(`/portfolio${userID ? `?user_id=${userID}` : ''}`),
   removeHolding: (id: number) => request<void>(`/holdings/${id}`, { method: 'DELETE' }),
+  createHolding: (data: { user_id: number; asset_type: string; ticker: string; quantity?: string; cost?: string; cost_currency: string; bought_at: string; account_id?: number; fee_percent?: string }) =>
+    request<Holding>('/holdings', { method: 'POST', body: JSON.stringify(data) }),
+  createDeposit: (data: { user_id: number; bank: string; principal: string; currency: string; rate: string; opened_at: string; term_months?: number; payout: Payout; capitalization: boolean; account_id: number }) =>
+    request<Deposit>('/deposits', { method: 'POST', body: JSON.stringify(data) }),
   sellHolding: (data: { user_id: number; asset_type: string; ticker: string; currency: string; quantity?: string; proceeds?: string; sold_at: string; fee_percent?: string }) =>
     request<unknown>('/holdings/sales', { method: 'POST', body: JSON.stringify(data) }),
   removeSale: (id: number) => request<void>(`/holding-sales/${id}`, { method: 'DELETE' }),

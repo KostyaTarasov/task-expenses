@@ -51,6 +51,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<Deposit>()
   const [editingPosition, setEditingPosition] = useState<Position>()
+  const [adding, setAdding] = useState<{ kind: 'deposit' } | { kind: 'stock' | 'crypto'; ticker?: string; currency?: string; userID?: number }>()
   const [positionStatus, setPositionStatus] = useState<{ text: string; failed: boolean }>()
   const [chartSelection, setChartSelection] = useState<Partial<Record<'stock' | 'crypto', string | null>>>({})
   const positionDialog = useModalFocus(!!editingPosition, () => setEditingPosition(undefined))
@@ -163,7 +164,12 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
         </button>)}
       </section>}
           <section>
-            {!loading && !loadErrors.deposits && !deposits.length && <p className="empty">Вкладов пока нет. Напишите боту, например: «открыл вклад 300к под 18% на 6 месяцев».</p>}
+            <section className="filters">
+              <div className="actions push">
+                <button className="text" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ Вклад</button>
+              </div>
+            </section>
+            {!loading && !loadErrors.deposits && !deposits.length && <p className="empty">Вкладов пока нет. Нажмите «+ Вклад» или напишите боту: «открыл вклад 300к под 18% на 6 месяцев».</p>}
             {deposits.length > 0 && (
               ([['Срочные вклады', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
                 const total = depositRubles(list)
@@ -190,6 +196,11 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
         const chartTicker = chartSelection[type]
         return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={openSection === type} onToggle={onSectionToggle}>
           {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
+            <section className="filters">
+              <div className="actions push">
+                <button className="text" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ Покупка</button>
+              </div>
+            </section>
             {!positions.length && !closed.length ? (
               <p className="empty">{type === 'crypto' ? 'Криптовалюты' : 'Акций'} пока нет.</p>
             ) : !!positions.length && (
@@ -327,10 +338,33 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                   {editingPosition.lots.length > 1 ? 'Удалить последнюю покупку' : 'Удалить'}
                 </button>
               )}
+              <button className="text" type="button" onClick={() => { setEditingPosition(undefined); setAdding({ kind: editingPosition.asset_type, ticker: editingPosition.ticker, currency: editingPosition.cost_currency, userID: editingPosition.user_id }) }}>＋ Докупить</button>
             </div>
           </div>
         </div>
       )}
+      {adding && (adding.kind === 'deposit' ? (
+        <NewDepositModal
+          owner={userID ? Number(userID) : users[0]?.telegram_id ?? 0}
+          users={!userID && users.length > 1 ? users : []}
+          accounts={accounts}
+          today={today}
+          onClose={() => setAdding(undefined)}
+          onSaved={message => { setAdding(undefined); setNotice(message); onRefresh() }}
+        />
+      ) : (
+        <PurchaseModal
+          type={adding.kind}
+          ticker={adding.ticker}
+          currency={adding.currency}
+          owner={adding.userID ?? (userID ? Number(userID) : users[0]?.telegram_id ?? 0)}
+          users={!adding.userID && !userID && users.length > 1 ? users : []}
+          accounts={accounts}
+          today={today}
+          onClose={() => setAdding(undefined)}
+          onSaved={message => { setAdding(undefined); setNotice(message); onRefresh() }}
+        />
+      ))}
       {editing && (
         <DepositModal
           deposit={editing}
@@ -563,6 +597,201 @@ const depositScreens: Record<DepositAction, { button: string; title: string; fie
   withdrawal: { button: '− Снять', title: 'Снятие со вклада', field: 'Сколько сняли', hint: 'Деньги придут на счёт вклада, проценты с этой даты — на новую сумму.' },
   rate: { button: '% Новая ставка', title: 'Новая ставка', field: 'Ставка' },
   correction: { button: '✎ Точная сумма', title: 'Точная сумма', field: 'Сколько сейчас на вкладе', hint: 'Если в банке сумма отличается от той, что здесь.' },
+}
+
+type PurchaseModalProps = {
+  type: 'stock' | 'crypto'
+  ticker?: string
+  currency?: string
+  owner: number
+  users: User[]
+  accounts: AccountBalance[]
+  today: string
+  onClose: () => void
+  onSaved: (message: string) => void
+}
+
+function PurchaseModal({ type, ticker: fixedTicker, currency: fixedCurrency, owner, users, accounts, today, onClose, onSaved }: PurchaseModalProps) {
+  const dialog = useModalFocus(true, onClose)
+  const [userID, setUserID] = useState(owner)
+  const [ticker, setTicker] = useState(fixedTicker ?? '')
+  const [quantity, setQuantity] = useState('')
+  const [cost, setCost] = useState('')
+  const [currency, setCurrency] = useState(fixedCurrency ?? (type === 'crypto' ? 'USD' : 'RUB'))
+  const [date, setDate] = useState(today)
+  const [fee, setFee] = useState('')
+  const [accountID, setAccountID] = useState<number>()
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const title = fixedTicker ? `Докупить ${fixedTicker}` : type === 'crypto' ? 'Покупка крипты' : 'Покупка акций'
+  const shownAccount = accountID ?? accounts.find(account => account.user_id === userID && account.currency === currency && !account.archived)?.id ?? 0
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const holding = await api.createHolding({ user_id: userID, asset_type: type, ticker: ticker.trim().toUpperCase(), quantity: quantity.trim() || undefined, cost: cost.trim() || undefined, cost_currency: currency, bought_at: date, account_id: accountID, fee_percent: fee.trim() || undefined })
+      onSaved(`Записана покупка ${holding.ticker}: ${holding.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} шт. за ${formatMoney(holding.cost, holding.cost_currency)}.`)
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
+      <form className="modal" role="dialog" aria-modal="true" aria-label={title} {...dialog} onSubmit={submit}>
+        <ModalHeading title={title} onClose={onClose} />
+        {users.length > 1 && (
+          <label>
+            Член семьи
+            <select value={userID} onChange={event => { setUserID(Number(event.target.value)); setAccountID(undefined) }}>
+              {users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}
+            </select>
+          </label>
+        )}
+        {!fixedTicker && (
+          <label>
+            Тикер
+            <input required autoCapitalize="characters" placeholder={type === 'crypto' ? 'BTC' : 'SBER'} value={ticker} onChange={event => setTicker(event.target.value)} />
+          </label>
+        )}
+        <label>
+          Количество, шт.
+          <input inputMode="decimal" placeholder="или по сумме" value={quantity} onChange={event => setQuantity(event.target.value)} />
+        </label>
+        <label>
+          Сколько заплачено, {currency}
+          <span className="actions">
+            <input inputMode="decimal" placeholder="по текущей цене" value={cost} onChange={event => setCost(event.target.value)} />
+            {type === 'crypto' && !fixedCurrency && (
+              <select value={currency} onChange={event => { setCurrency(event.target.value); setAccountID(undefined) }}>
+                <option value="USD">USD</option>
+                <option value="RUB">RUB</option>
+              </select>
+            )}
+          </span>
+        </label>
+        <label>
+          Дата покупки
+          <input required type="date" max={today} value={date} onChange={event => setDate(event.target.value)} />
+        </label>
+        <label>
+          Комиссия брокера или биржи, %
+          <input inputMode="decimal" placeholder="0" value={fee} onChange={event => setFee(event.target.value)} />
+        </label>
+        <label>
+          Счёт, с которого заплачено
+          <AccountSelect accounts={accounts} userID={userID} value={shownAccount} onChange={setAccountID} />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="actions">
+          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+type NewDepositModalProps = {
+  owner: number
+  users: User[]
+  accounts: AccountBalance[]
+  today: string
+  onClose: () => void
+  onSaved: (message: string) => void
+}
+
+function NewDepositModal({ owner, users, accounts, today, onClose, onSaved }: NewDepositModalProps) {
+  const dialog = useModalFocus(true, onClose)
+  const [userID, setUserID] = useState(owner)
+  const [bank, setBank] = useState('')
+  const [amount, setAmount] = useState('')
+  const [rate, setRate] = useState('')
+  const [months, setMonths] = useState('')
+  const [payout, setPayout] = useState<Deposit['payout']>('monthly')
+  const [capitalization, setCapitalization] = useState(false)
+  const [date, setDate] = useState(today)
+  const [accountID, setAccountID] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const currency = accounts.find(account => account.id === accountID && account.user_id === userID)?.currency ?? 'RUB'
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const deposit = await api.createDeposit({ user_id: userID, bank, principal: amount, currency, rate, opened_at: date, term_months: months.trim() ? Number(months) : undefined, payout, capitalization, account_id: accountID })
+      onSaved(`Вклад «${deposit.bank || 'Вклад'}» открыт: ${formatMoney(deposit.principal, deposit.currency)} под ${rate}%.`)
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
+      <form className="modal" role="dialog" aria-modal="true" aria-label="Новый вклад" {...dialog} onSubmit={submit}>
+        <ModalHeading title="Новый вклад" onClose={onClose} />
+        {users.length > 1 && (
+          <label>
+            Член семьи
+            <select value={userID} onChange={event => { setUserID(Number(event.target.value)); setAccountID(0) }}>
+              {users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}
+            </select>
+          </label>
+        )}
+        <label>
+          Банк
+          <input value={bank} placeholder="Например, Альфа-Банк" onChange={event => setBank(event.target.value)} />
+        </label>
+        <label>
+          Сумма, {currency}
+          <input required inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} />
+        </label>
+        <label>
+          Ставка, %
+          <input required inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} />
+        </label>
+        <label>
+          Срок, мес.
+          <input type="number" min="1" max="120" placeholder="без срока — накопительный счёт" value={months} onChange={event => setMonths(event.target.value)} />
+        </label>
+        <label>
+          Выплата процентов
+          <select value={payout} onChange={event => setPayout(event.target.value as Deposit['payout'])}>
+            <option value="monthly">Ежемесячно</option>
+            <option value="daily">Ежедневно</option>
+            <option value="quarterly">Ежеквартально</option>
+            <option value="yearly">Ежегодно</option>
+            <option value="end">В конце срока</option>
+          </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={capitalization} onChange={event => setCapitalization(event.target.checked)} />
+          Проценты прибавляются к вкладу
+        </label>
+        <label>
+          Дата открытия
+          <input required type="date" max={today} value={date} onChange={event => setDate(event.target.value)} />
+        </label>
+        <label>
+          Счёт, с которого внесены деньги
+          <AccountSelect accounts={accounts} userID={userID} value={accountID} onChange={setAccountID} />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="actions">
+          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+        </div>
+      </form>
+    </div>
+  )
 }
 
 function SaleForm({ position, today, onSaved }: { position: Position; today: string; onSaved: () => void }) {

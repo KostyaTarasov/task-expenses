@@ -115,6 +115,107 @@ func (a *API) deleteHolding(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type holdingInput struct {
+	UserID       int64            `json:"user_id"`
+	AssetType    domain.AssetType `json:"asset_type"`
+	Ticker       string           `json:"ticker"`
+	Quantity     json.RawMessage  `json:"quantity"`
+	Cost         json.RawMessage  `json:"cost"`
+	CostCurrency domain.Currency  `json:"cost_currency"`
+	BoughtAt     *string          `json:"bought_at"`
+	AccountID    *int64           `json:"account_id"`
+	Fee          string           `json:"fee_percent"`
+}
+
+func (a *API) createHolding(w http.ResponseWriter, r *http.Request) {
+	var input holdingInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	in := domain.CreateHolding{UserID: input.UserID, AssetType: input.AssetType, Ticker: input.Ticker, CostCurrency: input.CostCurrency, AccountID: input.AccountID}
+	if self := a.scope(r); self != nil {
+		in.UserID = *self
+	}
+	var err error
+	if raw := strings.TrimSpace(string(input.Quantity)); raw != "" && raw != "null" {
+		if in.Quantity, err = domain.ParseQuantityJSON(input.Quantity); err != nil {
+			a.error(w, err)
+			return
+		}
+	}
+	if in.Cost, err = optionalMoney(input.Cost); err != nil {
+		a.error(w, err)
+		return
+	}
+	if in.FeeRate, err = domain.ParseFeePercent(input.Fee); err != nil {
+		a.error(w, err)
+		return
+	}
+	date, err := a.optionalDate(input.BoughtAt)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if date != nil {
+		in.BoughtAt = *date
+	}
+	holding, err := a.investments.CreateHolding(r.Context(), in)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, holding)
+}
+
+type depositInput struct {
+	UserID         int64           `json:"user_id"`
+	Bank           string          `json:"bank"`
+	Principal      json.RawMessage `json:"principal"`
+	Currency       string          `json:"currency"`
+	Rate           json.RawMessage `json:"rate"`
+	OpenedAt       *string         `json:"opened_at"`
+	TermMonths     *int            `json:"term_months"`
+	Payout         domain.Payout   `json:"payout"`
+	Capitalization bool            `json:"capitalization"`
+	AccountID      *int64          `json:"account_id"`
+}
+
+func (a *API) createDeposit(w http.ResponseWriter, r *http.Request) {
+	var input depositInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	in := domain.CreateDeposit{UserID: input.UserID, Bank: strings.TrimSpace(input.Bank), Currency: input.Currency, TermMonths: input.TermMonths, Payout: input.Payout, Capitalization: input.Capitalization, AccountID: input.AccountID}
+	if self := a.scope(r); self != nil {
+		in.UserID = *self
+	}
+	var err error
+	if in.Principal, err = domain.ParseMoneyJSON(input.Principal); err != nil {
+		a.error(w, err)
+		return
+	}
+	if in.RateBP, err = domain.ParseRateJSON(input.Rate); err != nil {
+		a.error(w, err)
+		return
+	}
+	date, err := a.optionalDate(input.OpenedAt)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	if date != nil {
+		in.OpenedAt = *date
+	}
+	deposit, err := a.investments.CreateDeposit(r.Context(), in)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, depositDTO(deposit))
+}
+
 type holdingSaleInput struct {
 	UserID    int64            `json:"user_id"`
 	AssetType domain.AssetType `json:"asset_type"`
