@@ -197,7 +197,7 @@ function App() {
         <p className="notice">Пока нет членов семьи. Отправьте первое сообщение боту или включите SEED_DEMO.</p>
       )}
 
-      {receiptID && viewer && <><button type="button" className="text receipt-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
+      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && viewer && <Fragment key={family ? 'family' : 'own'}>
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries key={operationsFocus ? `${operationsFocus.section}:${operationsFocus.year ?? ''}` : 'operations'} active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialSection={operationsFocus?.section ?? null} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} /></div>}

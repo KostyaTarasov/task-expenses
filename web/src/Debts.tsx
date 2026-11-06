@@ -125,7 +125,7 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
             <p className="empty">Долгов нет. Напишите боту, например: «дал Васе в долг 5000 до 15 ноября».</p>
           ) : person ? (
             <section>
-              <button className="text back" onClick={() => setSelected('')}>← Все люди</button>
+              <button className="text back page-back" onClick={() => setSelected('')}>← Все люди</button>
               <h3 className="person-title">
                 {person.name}
                 {family && <small className="sub">{names.get(person.userID) ?? person.userID}</small>}

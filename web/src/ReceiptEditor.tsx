@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
-import { openReceiptInBot } from './telegram'
+import { openReceiptInBot, showBackButton } from './telegram'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { setReceiptNavigationGuard } from './receiptNavigation'
 import type { ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
@@ -101,6 +101,10 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     return () => controller.abort()
   }, [id, reload])
 
+  const leaveSharedSetup = () => { if (!dirty || window.confirm('Есть несохранённые изменения чека. Покинуть страницу без сохранения?')) (onBack ?? onSharedChange)?.() }
+
+  useEffect(() => sharedSetup ? showBackButton(leaveSharedSetup) : undefined, [sharedSetup, dirty])
+
   useEffect(() => {
     if (!dirty) return
     return setReceiptNavigationGuard(() => window.confirm('Есть несохранённые изменения чека. Покинуть страницу без сохранения?'))
@@ -176,7 +180,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
 
   if (needLogin) return <section className="section-title"><p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(id)}`}>Откройте бота и получите новую ссылку на чек.</a></p></section>
   if (loading) return <p className="notice" role="status">Загружаю чек…</p>
-  if (!draft || !form) return <section className="section-title"><a href="#">← В панель</a><p className="error" role="alert">{error || 'Чек недоступен.'}</p><button onClick={() => setReload(current => current + 1)}>Повторить</button></section>
+  if (!draft || !form) return <section className="section-title"><p className="error" role="alert">{error || 'Чек недоступен.'}</p><button onClick={() => setReload(current => current + 1)}>Повторить</button></section>
 
   if (result) return <section className="receipt-editor section-title">
     <h2>Расчёт сохранён</h2>
@@ -192,7 +196,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   </section>
 
   return <section className="receipt-editor section-title" aria-busy={busy}>
-    {sharedSetup ? <button className="text" onClick={() => { if (!dirty || window.confirm('Есть несохранённые изменения чека. Покинуть страницу без сохранения?')) (onBack ?? onSharedChange)?.() }}>← К совместному чеку</button> : <a href="#">← В панель</a>}
+    {sharedSetup && <button className="text page-back" onClick={leaveSharedSetup}>← К совместному чеку</button>}
     <h2>{sharedSetup ? 'Проверить чек перед приглашением' : 'Разделить чек'}</h2>
     <p className="hint">{sharedSetup ? 'Сверьте позиции, валюту, дату, сервис и чаевые. После отправки приглашений изменить эти данные можно будет только после отмены сбора.' : 'Проверьте распознанные суммы, укажите, кто что ел, и отдельно распределите сервис и чаевые. До финального подтверждения расходы и долги не создаются.'}</p>
     <p className="hint">Черновик доступен до {new Date(draft.expires_at).toLocaleString()}.</p>

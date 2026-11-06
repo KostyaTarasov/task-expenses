@@ -653,7 +653,8 @@ html:has(.app-shell .overlay) {
   background: var(--app-background);
 }
 
-.tg-pages .modal .modal-close {
+.tg-pages .modal .modal-close,
+.tg-pages .page-back {
   display: none;
 }
 

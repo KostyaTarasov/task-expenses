@@ -92,7 +92,6 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   </section>
 
   return <section className="receipt-editor section-title shared-receipt" aria-busy={busy}>
-    <a href="#">← В панель</a>
     <h2>Совместный чек</h2>
     <p><strong>{modes[view.mode]}</strong> · {input.date} · {input.currency}</p>
     <p>Оплатил: <strong>{view.payer_name || 'Плательщик'}</strong></p>
