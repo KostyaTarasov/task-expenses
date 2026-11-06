@@ -9,8 +9,6 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-const DepositInterestCategory = "проценты по вкладам"
-
 func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time, summary domain.Summary) (domain.Budget, error) {
 	if from != nil && !budget.ValidDate(*from) || to != nil && !budget.ValidDate(*to) {
 		return domain.Budget{}, fmt.Errorf("%w: даты должны быть в формате YYYY-MM-DD", domain.ErrValidation)
@@ -89,7 +87,7 @@ func (s *Service) DepositInterest(ctx context.Context, userID *int64, from, to *
 	var rows []domain.OperationTotal
 	for _, move := range s.depositsCash(ctx, deposits, openings, from, to).moves {
 		if move.Kind == domain.MoveInterest {
-			rows = append(rows, domain.OperationTotal{Date: move.Date, Category: DepositInterestCategory, Amount: move.Amount})
+			rows = append(rows, domain.OperationTotal{Date: move.Date, Category: string(domain.DepositInterest), Amount: move.Amount})
 		}
 	}
 	return rows, nil

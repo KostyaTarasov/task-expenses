@@ -168,4 +168,18 @@ func TestBudgetTotalsCountPaidDepositInterestAsIncome(t *testing.T) {
 	if err != nil || gel.IncomeAmount != 1600 {
 		t.Fatalf("gel = %+v, err = %v; want 15 GEL salary plus 1 GEL interest", gel, err)
 	}
+	report, err := s.OperationsReportInCurrency(ctx, filter, true, "", "RUB")
+	if err != nil || report.Total != 64000 || len(report.Categories) != 2 {
+		t.Fatalf("report = %+v, err = %v; want salary and interest in the incomes report", report, err)
+	}
+	only, err := s.OperationsReportInCurrency(ctx, filter, true, string(domain.DepositInterest), "RUB")
+	if err != nil || only.Amount != 4000 {
+		t.Fatalf("interest report = %+v, err = %v", only, err)
+	}
+	list, err := s.ListIncomes(ctx, domain.IncomeFilter{UserID: &user, Category: ptr(domain.DepositInterest)})
+	if err != nil || list.TotalCount != 0 {
+		t.Fatalf("list = %+v, err = %v; the interest category has no records but must not fail", list, err)
+	}
 }
+
+func ptr[T any](value T) *T { return &value }

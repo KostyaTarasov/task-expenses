@@ -526,7 +526,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
         {listError?.key === listKey && !data ? null : !data ? (
           <p role="status">Загрузка операций…</p>
         ) : !data?.items.length ? (
-          <p className="empty">{config.empty}</p>
+          <p className="empty">{category === 'проценты по вкладам' ? 'Проценты по вкладам бот считает сам по условиям вкладов. Подробности — в «Капитал» → «Вклады».' : config.empty}</p>
         ) : (
           <>
             {days.map(group => (

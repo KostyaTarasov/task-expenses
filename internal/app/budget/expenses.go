@@ -416,7 +416,7 @@ func (s *Service) GetIncome(ctx context.Context, id int64, userID *int64) (domai
 }
 
 func (s *Service) ListIncomes(ctx context.Context, f domain.IncomeFilter) (domain.IncomeList, error) {
-	if f.Category != nil && !f.Category.Valid() {
+	if f.Category != nil && !f.Category.Valid() && *f.Category != domain.DepositInterest {
 		return domain.IncomeList{}, fmt.Errorf("%w: недопустимая категория дохода", domain.ErrValidation)
 	}
 	if f.From != nil && !ValidDate(*f.From) || f.To != nil && !ValidDate(*f.To) {
