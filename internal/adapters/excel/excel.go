@@ -22,12 +22,12 @@ var (
 	expensePalette  = palette{label: "9FC5E8", cell: "CFE2F3", total: "3D85C6", font: "FFFFFF"}
 	incomePalette   = palette{label: "B6D7A8", cell: "D9EAD3", total: "93C47D", font: "000000"}
 	businessPalette = palette{label: "E06666", cell: "F4CCCC", total: "CC0000", font: "FFFFFF"}
+	investedPalette = palette{label: "D9D9D9", cell: "F3F3F3", total: "B7B7B7", font: "000000"}
 )
 
 type line struct {
-	label    string
-	values   map[int]domain.Money
-	invested bool
+	label  string
+	values map[int]domain.Money
 }
 
 func FileName(month string) string {
@@ -52,10 +52,8 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 			continue
 		}
 		expenses = append(expenses, line{label: title(string(category)), values: r.Expenses[category]})
-		if category == domain.Other {
-			expenses = append(expenses, line{label: "Инвестиции и вклады", values: r.Invested, invested: true})
-		}
 	}
+	expenses = append(expenses, line{label: title(string(domain.AssetLoss)), values: r.Expenses[domain.AssetLoss]})
 	expenseEnd, err := b.block(2, expenses, expensePalette)
 	if err != nil {
 		return nil, err
@@ -69,7 +67,7 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 		}
 		incomes = append(incomes, line{label: title(string(category)), values: values})
 	}
-	incomes = append(incomes, line{label: "Продажи и возвраты вложений", values: r.Returned})
+	incomes = append(incomes, line{label: title(string(domain.AssetProfit)), values: r.Incomes[domain.AssetProfit]})
 	incomeEnd, err := b.block(expenseEnd+3, incomes, incomePalette)
 	if err != nil {
 		return nil, err
@@ -86,17 +84,24 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 		return nil, err
 	}
 
+	investedEnd, err := b.block(businessEnd+3, []line{
+		{label: "Вложено в акции, крипту и вклады (не входит в итог)", values: r.Invested},
+		{label: "Возвращено с продаж и вкладов (не входит в итог)", values: r.Returned},
+	}, investedPalette)
+	if err != nil {
+		return nil, err
+	}
+
 	net := total(incomes) - total(business)
 	spent := total(expenses)
-	summary := businessEnd + 3
+	summary := investedEnd + 3
 	rows := []struct {
 		label      string
 		value      domain.Money
 		fill, font string
 	}{
 		{"Чистый доход", net, "38761D", "FFFFFF"},
-		{"Расходы полностью", spent, "CC0000", "FFFFFF"},
-		{"Расходы без инвестиций", spent - sum(r.Invested), "D9D9D9", "000000"},
+		{"Расходы", spent, "CC0000", "FFFFFF"},
 		{"Итог за месяц", net - spent, "00FF00", "000000"},
 	}
 	for i, row := range rows {
@@ -341,7 +346,7 @@ func (b builder) chart(start int, expenses []line) ([]float64, error) {
 	var slices []line
 	var spent domain.Money
 	for _, l := range expenses {
-		if !l.invested && sum(l.values) > 0 {
+		if sum(l.values) > 0 {
 			slices = append(slices, l)
 			spent += sum(l.values)
 		}

@@ -82,6 +82,10 @@ func (s *Service) monthFlows(ctx context.Context, userID int64, start, end time.
 			report.Returned[move.Date.Day()] += move.Amount
 		case domain.MoveInterest:
 			report.DepositInterest[move.Date.Day()] += move.Amount
+		case domain.MoveProfit:
+			add(report.Incomes, domain.AssetProfit, move.Date.Day(), move.Amount)
+		case domain.MoveLoss:
+			add(report.Expenses, domain.AssetLoss, move.Date.Day(), move.Amount)
 		}
 	}
 	return nil

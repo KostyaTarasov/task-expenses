@@ -24,6 +24,7 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 		},
 		Incomes:         map[domain.IncomeCategory]map[int]domain.Money{domain.Freelance: {2: 300000}},
 		Invested:        map[int]domain.Money{5: 100000},
+		Returned:        map[int]domain.Money{20: 70000},
 		DepositInterest: map[int]domain.Money{10: 50000},
 	})
 	if err != nil {
@@ -59,17 +60,16 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 			rows[row[0]] = i + 1
 		}
 	}
-	for _, label := range []string{"Инвестиции и вклады", "Подработка", "Проценты по вкладам", "Бизнес: реклама и услуги", "Жильё и ЖКХ"} {
+	for _, label := range []string{"Вложено в акции, крипту и вклады (не входит в итог)", "Возвращено с продаж и вкладов (не входит в итог)", "Подработка", "Проценты по вкладам", "Прибыль от продажи активов", "Убыток от продажи активов", "Бизнес: реклама и услуги", "Жильё и ЖКХ"} {
 		if rows[label] == 0 {
 			t.Fatalf("no row %q", label)
 		}
 	}
 	cases := map[string]string{
-		"Продукты":               "1175.00",
-		"Чистый доход":           "1682.00",
-		"Расходы полностью":      "3175.00",
-		"Расходы без инвестиций": "2175.00",
-		"Итог за месяц":          "-1493.00",
+		"Продукты":      "1175.00",
+		"Чистый доход":  "1682.00",
+		"Расходы":       "2175.00",
+		"Итог за месяц": "-493.00",
 	}
 	for label, want := range cases {
 		row := rows[label]
