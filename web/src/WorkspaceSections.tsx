@@ -3,6 +3,10 @@ import { NavigationIcon } from './BottomNavigation'
 
 type SectionLink<ID extends string> = { id: ID; title: string; icon: ComponentProps<typeof NavigationIcon>['name'] }
 
+const sectionMotion = 220
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
 export function useWorkspaceSections<ID extends string>(group: string, initialSection: ID | null = null) {
   const [openSection, setOpenSection] = useState<ID | null>(initialSection)
   const scrollFrame = useRef<number>()
@@ -14,25 +18,31 @@ export function useWorkspaceSections<ID extends string>(group: string, initialSe
   const reveal = useCallback((id: ID) => {
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = undefined
-      document.getElementById(`${group}-${id}`)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      document.getElementById(`${group}-${id}`)?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' })
     })
   }, [group])
-  const anchor = useRef<{ id: ID; top: number }>()
+  const current = useRef(openSection)
+  current.current = openSection
   const toggleSection = useCallback((id: ID) => {
     cancelScroll()
-    const top = document.getElementById(`${group}-${id}`)?.getBoundingClientRect().top
-    anchor.current = top === undefined ? undefined : { id, top }
-    setOpenSection(current => current === id ? null : id)
-  }, [group, cancelScroll])
-  useLayoutEffect(() => {
-    const pending = anchor.current
-    anchor.current = undefined
-    const top = pending && document.getElementById(`${group}-${pending.id}`)?.getBoundingClientRect().top
-    if (!pending || top === undefined) return
-    if (top !== pending.top) window.scrollBy(0, top - pending.top)
-    const section = openSection === pending.id ? document.getElementById(`${group}-${pending.id}`)?.getBoundingClientRect() : undefined
-    if (section && (section.top < 0 || section.top > window.innerHeight * 0.4 && section.bottom > window.innerHeight)) reveal(pending.id)
-  }, [openSection, group, reveal])
+    const opening = current.current !== id
+    const target = document.getElementById(`${group}-${id}`)?.getBoundingClientRect().top
+    setOpenSection(opening ? id : null)
+    if (target === undefined) return
+    const until = performance.now() + sectionMotion + 40
+    const follow = () => {
+      const section = document.getElementById(`${group}-${id}`)?.getBoundingClientRect()
+      if (section && Math.abs(section.top - target) > 0.5) window.scrollBy(0, section.top - target)
+      if (performance.now() < until) {
+        scrollFrame.current = requestAnimationFrame(follow)
+        return
+      }
+      scrollFrame.current = undefined
+      const settled = document.getElementById(`${group}-${id}`)?.getBoundingClientRect()
+      if (opening && settled && (settled.top < 0 || settled.top > window.innerHeight * 0.4 && settled.bottom > window.innerHeight)) reveal(id)
+    }
+    scrollFrame.current = requestAnimationFrame(follow)
+  }, [group, cancelScroll, reveal])
   const showSection = useCallback((id: ID) => {
     cancelScroll()
     setOpenSection(id)
@@ -120,6 +130,33 @@ type Props<ID extends string> = {
 
 export function WorkspaceSection<ID extends string>({ group, id, title, description, icon, amount, open, onToggle, children }: Props<ID>) {
   const sectionID = `${group}-${id}`
+  const body = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(open)
+  if (open && !visible) setVisible(true)
+  const wasOpen = useRef(open)
+  useLayoutEffect(() => {
+    const element = body.current
+    const changed = wasOpen.current !== open
+    wasOpen.current = open
+    if (!changed) return
+    if (!element || reducedMotion()) {
+      setVisible(open)
+      return
+    }
+    const style = getComputedStyle(element)
+    const full = { height: `${element.offsetHeight}px`, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom }
+    const none = { height: '0px', paddingTop: '0px', paddingBottom: '0px' }
+    element.style.overflow = 'hidden'
+    const animation = element.animate(open ? [none, full] : [full, none], { duration: sectionMotion, easing: 'cubic-bezier(.2, 0, 0, 1)', fill: open ? 'none' : 'forwards' })
+    animation.onfinish = () => {
+      if (open) element.style.overflow = ''
+      else setVisible(false)
+    }
+    return () => {
+      animation.cancel()
+      element.style.overflow = ''
+    }
+  }, [open])
   return <section id={sectionID} className="workspace-panel workspace-section" aria-labelledby={`${sectionID}-title`}>
     <h3 className="workspace-section-heading">
       <button type="button" className="workspace-section-trigger" id={`${sectionID}-title`} aria-expanded={open} aria-controls={`${sectionID}-content`} onClick={() => onToggle(id)}>
@@ -129,7 +166,7 @@ export function WorkspaceSection<ID extends string>({ group, id, title, descript
         <svg className="workspace-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
       </button>
     </h3>
-    <div className="workspace-section-body" id={`${sectionID}-content`} hidden={!open}>{children}</div>
+    <div className="workspace-section-body" id={`${sectionID}-content`} hidden={!visible} ref={body}>{children}</div>
   </section>
 }
 
