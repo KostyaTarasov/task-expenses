@@ -145,7 +145,7 @@ export function confirmAction(message: string): Promise<boolean> {
   return Promise.resolve(window.confirm(message))
 }
 
-export const hasBackButton = !!webApp && inTelegram && webApp.isVersionAtLeast('6.1')
+const hasBackButton = !!webApp && inTelegram && webApp.isVersionAtLeast('6.1')
 
 const pushBackButton = webApp && hasBackButton ? backStack(webApp.BackButton) : undefined
 
