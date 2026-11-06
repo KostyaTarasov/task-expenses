@@ -9,7 +9,6 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 
 export function useWorkspaceSections<ID extends string>(group: string, initialSection: ID | null = null) {
   const [openSections, setOpenSections] = useState<ID[]>(initialSection ? [initialSection] : [])
-  const [openSection, setOpenSection] = useState<ID | null>(initialSection)
   const scrollFrame = useRef<number>()
   const cancelScroll = useCallback(() => {
     if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)
@@ -21,12 +20,10 @@ export function useWorkspaceSections<ID extends string>(group: string, initialSe
     cancelScroll()
     const opening = !openSections.includes(id)
     setOpenSections(current => opening ? [...current, id] : current.filter(item => item !== id))
-    setOpenSection(current => opening ? id : current === id ? null : current)
   }, [openSections, cancelScroll])
   const showSection = useCallback((id: ID) => {
     cancelScroll()
     setOpenSections(current => current.includes(id) ? current : [...current, id])
-    setOpenSection(id)
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = undefined
       document.getElementById(`${group}-${id}`)?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' })
@@ -35,68 +32,70 @@ export function useWorkspaceSections<ID extends string>(group: string, initialSe
   const resetSections = useCallback(() => {
     cancelScroll()
     setOpenSections([])
-    setOpenSection(null)
   }, [cancelScroll])
-  return { openSection, isOpen, toggleSection, showSection, resetSections }
+  return { isOpen, toggleSection, showSection, resetSections }
 }
 
-export function WorkspaceShortcuts<ID extends string>({ group, items, selected, onSelect, label }: {
+export function WorkspaceShortcuts<ID extends string>({ group, items, isOpen, onSelect, label }: {
   group: string
   items: readonly SectionLink<ID>[]
-  selected: ID | null
+  isOpen: (id: ID) => boolean
   onSelect: (id: ID) => void
   label: string
 }) {
   const anchor = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLElement>(null)
   const [visible, setVisible] = useState(false)
-  const targetID = selected
+  const [active, setActive] = useState<ID | null>(null)
+  const anyOpen = items.some(item => isOpen(item.id))
 
   useLayoutEffect(() => {
     const slot = anchor.current
-    const heading = targetID ? document.getElementById(`${group}-${targetID}-title`)?.closest('.workspace-section-heading') : null
-    if (!slot || !heading) {
+    if (!slot || !anyOpen) {
       setVisible(false)
+      setActive(null)
       return
     }
-    let observer: IntersectionObserver | undefined
-    let edge = NaN
-    const refresh = () => {
-      const nextEdge = parseFloat(getComputedStyle(slot).top) || 0
-      if (nextEdge !== edge) {
-        edge = nextEdge
-        observer?.disconnect()
-        observer = new IntersectionObserver(([entry]) => {
-          setVisible(!entry.isIntersecting && entry.boundingClientRect.bottom < edge)
-        }, { rootMargin: `${-edge}px 0px 0px 0px`, threshold: 0 })
-        observer.observe(heading)
-      }
-      setVisible(heading.getBoundingClientRect().bottom < edge)
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const edge = parseFloat(getComputedStyle(slot).top) || 0
+      const line = edge + (nav.current?.offsetHeight ?? 0)
+      const first = document.getElementById(`${group}-${items[0].id}-title`)?.getBoundingClientRect()
+      setVisible(!!first && first.bottom < edge)
+      setActive(items.find(item => {
+        const section = document.getElementById(`${group}-${item.id}`)?.getBoundingClientRect()
+        return section && section.top <= line && section.bottom > line
+      })?.id ?? null)
     }
-    const resize = new ResizeObserver(refresh)
-    resize.observe(heading)
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    const resize = new ResizeObserver(schedule)
     resize.observe(document.documentElement)
-    window.addEventListener('resize', refresh)
-    window.visualViewport?.addEventListener('resize', refresh)
-    refresh()
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    window.visualViewport?.addEventListener('resize', schedule)
+    update()
     return () => {
-      observer?.disconnect()
+      if (frame) cancelAnimationFrame(frame)
       resize.disconnect()
-      window.removeEventListener('resize', refresh)
-      window.visualViewport?.removeEventListener('resize', refresh)
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      window.visualViewport?.removeEventListener('resize', schedule)
     }
-  }, [group, targetID])
+  }, [group, items, anyOpen])
 
   useLayoutEffect(() => {
     const element = nav.current
     if (!element) return
-    if (!visible && element.contains(document.activeElement)) document.getElementById(`${group}-${targetID}-title`)?.focus({ preventScroll: true })
+    if (!visible && element.contains(document.activeElement)) document.getElementById(`${group}-${active ?? items[0].id}-title`)?.focus({ preventScroll: true })
     element.inert = !visible
-  }, [group, targetID, visible])
+  }, [group, items, active, visible])
 
   return <div className="workspace-shortcuts" ref={anchor}>
     <nav ref={nav} className="workspace-section-nav" data-visible={visible} aria-label={label}>
-      {items.map(item => <button type="button" key={item.id} aria-expanded={selected === item.id} aria-controls={`${group}-${item.id}-content`} className={selected === item.id ? 'active' : ''} onClick={() => onSelect(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
+      {items.map(item => <button type="button" key={item.id} aria-expanded={isOpen(item.id)} aria-controls={`${group}-${item.id}-content`} className={active === item.id ? 'active' : ''} onClick={() => onSelect(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
     </nav>
   </div>
 }

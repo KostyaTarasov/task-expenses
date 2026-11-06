@@ -33,7 +33,7 @@ const capitalSummarySources = ['netWorth', 'accounts', 'portfolio', 'deposits']
 export function Finances({ users, today, active }: Props & { active: boolean }) {
   const [userID, setUserID] = useState('')
   const [revision, setRevision] = useState(0)
-  const { openSection, isOpen, toggleSection, showSection, resetSections } = useWorkspaceSections<CapitalSectionID>('capital')
+  const { isOpen, toggleSection, showSection, resetSections } = useWorkspaceSections<CapitalSectionID>('capital')
   const [accounts, setAccounts] = useState<AccountList>()
   const [worth, setWorth] = useState<NetWorth>()
   const [worthLoading, setWorthLoading] = useState(true)
@@ -73,7 +73,7 @@ export function Finances({ users, today, active }: Props & { active: boolean }) 
   }
   return (
     <section className="workspace section-workspace capital-workspace" aria-labelledby="page-title">
-      <WorkspaceShortcuts group="capital" items={capitalSections} selected={openSection} onSelect={showSection} label="Разделы капитала" />
+      <WorkspaceShortcuts group="capital" items={capitalSections} isOpen={isOpen} onSelect={showSection} label="Разделы капитала" />
       <WorkspaceToolbar label="Капитал и выбор члена семьи">
         <div className="capital-total" aria-busy={worthLoading || undefined}>
           <span>Всего денег</span>
@@ -109,7 +109,7 @@ export function Settlements({ users, today }: Props) {
   const [debts, setDebts] = useState<DebtList | null>()
   const [receipts, setReceipts] = useState<SharedReceiptView[] | null>()
   const [credits, setCredits] = useState<CreditResponse[] | null>()
-  const { openSection, isOpen, toggleSection, showSection, resetSections } = useWorkspaceSections<SettlementSectionID>('settlement')
+  const { isOpen, toggleSection, showSection, resetSections } = useWorkspaceSections<SettlementSectionID>('settlement')
   const changeUser = (id: string) => {
     setUserID(id)
     setDebts(undefined)
@@ -118,7 +118,7 @@ export function Settlements({ users, today }: Props) {
   }
   return (
     <section className="workspace section-workspace settlements-workspace" aria-labelledby="page-title">
-      <WorkspaceShortcuts group="settlement" items={settlementSections} selected={openSection} onSelect={showSection} label="Разделы долгов" />
+      <WorkspaceShortcuts group="settlement" items={settlementSections} isOpen={isOpen} onSelect={showSection} label="Разделы долгов" />
       {users.length > 1 && <WorkspaceToolbar label="Выбор члена семьи"><ScopeFilter users={users} userID={userID} onChange={changeUser} label="Долги и кредиты" /></WorkspaceToolbar>}
       <div className="workspace-sections">
         <WorkspaceSection group="settlement" id="debts" title="Долги" description="Мне должны и я должен" icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debts.owed_to_me_rub > 0 ? 'profit' : undefined}>Мне {formatMoney(debts.owed_to_me_rub)}</span><span className={debts.i_owe_rub ? 'loss' : undefined}>Я {formatMoney(debts.i_owe_rub)}</span></span> : '—'} open={isOpen('debts')} onToggle={toggleSection}>

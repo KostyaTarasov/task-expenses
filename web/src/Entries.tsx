@@ -112,7 +112,7 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, a
   const [currencyScopes, setCurrencyScopes] = useState<CurrencyScopes>({})
   const currencyEdited = useRef(false)
   const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
-  const { openSection, isOpen, toggleSection, showSection } = useWorkspaceSections<OperationSectionID>('operations', initialYear ? 'expenses' : initialSection)
+  const { isOpen, toggleSection, showSection } = useWorkspaceSections<OperationSectionID>('operations', initialYear ? 'expenses' : initialSection)
   const currencyScope = JSON.stringify([userID, period.from, period.to, currency, version])
   const summaryScope = JSON.stringify([userID, period.from, period.to, period.unit, today, currency, version])
   const { visible: summariesVisible, isSettled: summarySettled, markSettled } = useSummaryReveal(summaryScope, operationSummarySources)
@@ -178,7 +178,7 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, a
     showSection('expenses')
   }
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
-    <WorkspaceShortcuts group="operations" items={operationSections} selected={openSection} onSelect={showSection} label="Разделы операций" />
+    <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label="Разделы операций" />
     <WorkspaceToolbar label="Период, член семьи и валюта операций">
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => { setAccounts([]); setAccountsError(''); setUserID(event.target.value) }}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
