@@ -30,6 +30,7 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 		return domain.Budget{}, err
 	}
 	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, HasDeposits: len(deposits) > 0}
+	var profit, loss domain.Money
 	for _, position := range portfolio.All() {
 		invested, kind := &budget.InvestedInStocks, domain.MoveStocks
 		budget.HasStocks = budget.HasStocks || position.AssetType == domain.StockAsset
@@ -56,6 +57,17 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 			if proceeds := s.saleRUB(ctx, position, sale); proceeds != nil {
 				budget.AssetsSold += *proceeds
 				budget.Moves = append(budget.Moves, domain.CapitalMove{Date: sale.SoldAt.Time, Kind: domain.MoveSold, Amount: *proceeds, Title: position.Ticker})
+				if result := s.amountRUB(ctx, position, sale.Profit, sale.Currency, sale.SoldAt); result != nil && *result != 0 {
+					budget.AssetsResult += *result
+					move := domain.CapitalMove{Date: sale.SoldAt.Time, Kind: domain.MoveProfit, Amount: *result, Title: position.Ticker}
+					if *result < 0 {
+						move.Kind, move.Amount = domain.MoveLoss, -*result
+						loss += move.Amount
+					} else {
+						profit += move.Amount
+					}
+					budget.Moves = append(budget.Moves, move)
+				}
 			} else {
 				budget.Warning = "Для части валютных продаж нет курса, они не учтены в свободных деньгах"
 			}
@@ -69,28 +81,34 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 	if cash.warning != "" {
 		budget.Warning = cash.warning
 	}
-	budget.IncomeAmount += budget.DepositPaidOut
+	budget.IncomeAmount += budget.DepositPaidOut + profit
+	budget.ExpenseAmount += loss
 	budget.Saved = budget.IncomeAmount - budget.ExpenseAmount
-	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositReturned + budget.AssetsSold
+	budget.FreeCash = budget.Saved - budget.InvestedInAssets - budget.InvestedInDeposits + budget.DepositReturned + budget.AssetsSold - budget.AssetsResult
 	return budget, nil
 }
 
-func (s *Service) DepositInterest(ctx context.Context, userID *int64, from, to *time.Time) ([]domain.OperationTotal, error) {
-	deposits, err := s.repo.ListDeposits(ctx, userID)
+func (s *Service) InvestmentResults(ctx context.Context, userID *int64, from, to *time.Time) ([]domain.OperationTotal, []domain.OperationTotal, error) {
+	budget, err := s.Budget(ctx, userID, from, to, domain.Summary{})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	openings, err := s.openings(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	var rows []domain.OperationTotal
-	for _, move := range s.depositsCash(ctx, deposits, openings, from, to).moves {
-		if move.Kind == domain.MoveInterest {
-			rows = append(rows, domain.OperationTotal{Date: move.Date, Category: string(domain.DepositInterest), Amount: move.Amount})
+	var incomes, expenses []domain.OperationTotal
+	for _, move := range budget.Moves {
+		row := domain.OperationTotal{Date: move.Date, Amount: move.Amount}
+		switch move.Kind {
+		case domain.MoveInterest:
+			row.Category = string(domain.Deposits)
+			incomes = append(incomes, row)
+		case domain.MoveProfit:
+			row.Category, row.Comment = string(domain.AssetProfit), move.Title
+			incomes = append(incomes, row)
+		case domain.MoveLoss:
+			row.Category, row.Comment = string(domain.AssetLoss), move.Title
+			expenses = append(expenses, row)
 		}
 	}
-	return rows, nil
+	return incomes, expenses, nil
 }
 
 func (s *Service) depositsCash(ctx context.Context, deposits []domain.Deposit, openings map[int64]domain.Opening, from, to *time.Time) depositCash {

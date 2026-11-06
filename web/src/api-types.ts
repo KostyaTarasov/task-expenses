@@ -390,6 +390,7 @@ export type Budget = {
   deposit_returned: number
   deposit_paid_out: number
   assets_sold: number
+  assets_result: number
   free_cash: number
   has_crypto: boolean
   has_stocks: boolean

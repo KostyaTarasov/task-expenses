@@ -38,16 +38,27 @@ type Service struct {
 	rates         *RateCache
 	limitEvents   LimitEventRepository
 	limitNotifier LimitNotifier
-	interest      InterestSource
+	investments   InvestmentResults
 }
 
-type InterestSource interface {
-	DepositInterest(ctx context.Context, userID *int64, from, to *time.Time) ([]domain.OperationTotal, error)
+type InvestmentResults interface {
+	InvestmentResults(ctx context.Context, userID *int64, from, to *time.Time) (incomes, expenses []domain.OperationTotal, err error)
 }
 
-func (s *Service) WithInterest(source InterestSource) *Service {
-	s.interest = source
+func (s *Service) WithInvestmentResults(source InvestmentResults) *Service {
+	s.investments = source
 	return s
+}
+
+func (s *Service) investmentRows(ctx context.Context, filter domain.SummaryFilter, income bool) ([]domain.OperationTotal, error) {
+	if s.investments == nil {
+		return nil, nil
+	}
+	incomes, expenses, err := s.investments.InvestmentResults(ctx, filter.UserID, filter.From, filter.To)
+	if income {
+		return incomes, err
+	}
+	return expenses, err
 }
 
 func New(repo Repository, location *time.Location) *Service {
@@ -238,7 +249,7 @@ func (s *Service) Get(ctx context.Context, id int64, userID *int64) (domain.Expe
 }
 
 func (s *Service) List(ctx context.Context, f domain.ExpenseFilter) (domain.ExpenseList, error) {
-	if f.Category != nil && !f.Category.Valid() {
+	if f.Category != nil && !f.Category.Valid() && *f.Category != domain.AssetLoss {
 		return domain.ExpenseList{}, fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)
 	}
 	if f.From != nil && !ValidDate(*f.From) || f.To != nil && !ValidDate(*f.To) {
@@ -416,7 +427,7 @@ func (s *Service) GetIncome(ctx context.Context, id int64, userID *int64) (domai
 }
 
 func (s *Service) ListIncomes(ctx context.Context, f domain.IncomeFilter) (domain.IncomeList, error) {
-	if f.Category != nil && !f.Category.Valid() && *f.Category != domain.DepositInterest {
+	if f.Category != nil && !f.Category.Valid() && *f.Category != domain.AssetProfit {
 		return domain.IncomeList{}, fmt.Errorf("%w: недопустимая категория дохода", domain.ErrValidation)
 	}
 	if f.From != nil && !ValidDate(*f.From) || f.To != nil && !ValidDate(*f.To) {

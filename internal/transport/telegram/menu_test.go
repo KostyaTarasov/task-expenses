@@ -782,3 +782,19 @@ func TestRecentSurvivesHugeAmounts(t *testing.T) {
 		t.Fatal("a zero room must still wrap")
 	}
 }
+
+func TestSaleResultsShowWithSign(t *testing.T) {
+	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+	text := formatRecent([]recentEntry{
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveProfit, Amount: 120000, Title: "SBER"}),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveLoss, Amount: 80000, Title: "BTC"}),
+	}, day, domain.Summary{}, 0, true)
+	for _, want := range []string{"+1200,00  💰 прибыль SBER", "-800,00  📉 убыток BTC"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+	if strings.Contains(text, "🟢") {
+		t.Fatalf("text = %q; sale results are not recorded incomes", text)
+	}
+}

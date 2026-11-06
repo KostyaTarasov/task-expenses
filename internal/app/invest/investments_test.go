@@ -406,8 +406,8 @@ func TestBudgetCountsDepositPayoutsInPeriodButNotFutureOnes(t *testing.T) {
 	if september.IncomeAmount != 10000000+101917 || september.Saved != 10000000+101917 {
 		t.Fatalf("september income = %v, saved = %v; want recorded income plus paid interest", september.IncomeAmount, september.Saved)
 	}
-	rows, err := s.DepositInterest(context.Background(), &user, from, to)
-	if err != nil || len(rows) != 1 || rows[0].Amount != 101917 || rows[0].Category != string(domain.DepositInterest) {
+	rows, _, err := s.InvestmentResults(context.Background(), &user, from, to)
+	if err != nil || len(rows) != 1 || rows[0].Amount != 101917 || rows[0].Category != string(domain.Deposits) {
 		t.Fatalf("interest rows = %+v, err = %v", rows, err)
 	}
 	from, to = month(time.October)

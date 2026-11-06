@@ -144,10 +144,10 @@ func TestIncomeDisplayUsesTheSameConversionAndScope(t *testing.T) {
 	}
 }
 
-type fakeInterest struct{ rows []domain.OperationTotal }
+type fakeInvestments struct{ incomes, expenses []domain.OperationTotal }
 
-func (f fakeInterest) DepositInterest(context.Context, *int64, *time.Time, *time.Time) ([]domain.OperationTotal, error) {
-	return f.rows, nil
+func (f fakeInvestments) InvestmentResults(context.Context, *int64, *time.Time, *time.Time) ([]domain.OperationTotal, []domain.OperationTotal, error) {
+	return f.incomes, f.expenses, nil
 }
 
 func TestBudgetTotalsCountPaidDepositInterestAsIncome(t *testing.T) {
@@ -158,10 +158,13 @@ func TestBudgetTotalsCountPaidDepositInterestAsIncome(t *testing.T) {
 		t.Fatal(err)
 	}
 	user := int64(1)
-	s := New(repo, time.UTC).WithRates(displayRates{}).WithInterest(fakeInterest{rows: []domain.OperationTotal{{Date: date, Category: "проценты по вкладам", Amount: 4000}}})
+	s := New(repo, time.UTC).WithRates(displayRates{}).WithInvestmentResults(fakeInvestments{
+		incomes:  []domain.OperationTotal{{Date: date, Category: string(domain.Deposits), Amount: 4000}},
+		expenses: []domain.OperationTotal{{Date: date, Category: string(domain.AssetLoss), Comment: "SBER", Amount: 1000}},
+	})
 	filter := domain.SummaryFilter{UserID: &user, From: &date, To: &date}
 	rub, err := s.BudgetTotalsInCurrency(ctx, filter, "RUB")
-	if err != nil || rub.IncomeAmount != 64000 || rub.Saved != 64000 {
+	if err != nil || rub.IncomeAmount != 64000 || rub.ExpenseAmount != 1000 || rub.Saved != 63000 {
 		t.Fatalf("rub = %+v, err = %v", rub, err)
 	}
 	gel, err := s.BudgetTotalsInCurrency(ctx, filter, "GEL")
@@ -172,13 +175,19 @@ func TestBudgetTotalsCountPaidDepositInterestAsIncome(t *testing.T) {
 	if err != nil || report.Total != 64000 || len(report.Categories) != 2 {
 		t.Fatalf("report = %+v, err = %v; want salary and interest in the incomes report", report, err)
 	}
-	only, err := s.OperationsReportInCurrency(ctx, filter, true, string(domain.DepositInterest), "RUB")
+	only, err := s.OperationsReportInCurrency(ctx, filter, true, string(domain.Deposits), "RUB")
 	if err != nil || only.Amount != 4000 {
 		t.Fatalf("interest report = %+v, err = %v", only, err)
 	}
-	list, err := s.ListIncomes(ctx, domain.IncomeFilter{UserID: &user, Category: ptr(domain.DepositInterest)})
-	if err != nil || list.TotalCount != 0 {
-		t.Fatalf("list = %+v, err = %v; the interest category has no records but must not fail", list, err)
+	loss, err := s.OperationsReportInCurrency(ctx, filter, false, string(domain.AssetLoss), "RUB")
+	if err != nil || loss.Amount != 1000 || len(loss.Places) != 1 || loss.Places[0].Place != "SBER" {
+		t.Fatalf("loss report = %+v, err = %v", loss, err)
+	}
+	if list, err := s.List(ctx, domain.ExpenseFilter{UserID: &user, Category: ptr(domain.AssetLoss)}); err != nil || list.TotalCount != 0 {
+		t.Fatalf("list = %+v, err = %v; the loss category has no records but must not fail", list, err)
+	}
+	if list, err := s.ListIncomes(ctx, domain.IncomeFilter{UserID: &user, Category: ptr(domain.AssetProfit)}); err != nil || list.TotalCount != 0 {
+		t.Fatalf("list = %+v, err = %v; the profit category has no records but must not fail", list, err)
 	}
 }
 

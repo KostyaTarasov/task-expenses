@@ -20,7 +20,7 @@ const (
 
 var IncomeCategories = []IncomeCategory{Salary, Freelance, BusinessIncome, Sales, Gift, Refund, Investment, Deposits, OtherIncome, IncomeCorrection}
 
-const DepositInterest IncomeCategory = "проценты по вкладам"
+const AssetProfit IncomeCategory = "прибыль от продажи активов"
 
 func (c IncomeCategory) Valid() bool {
 	for _, allowed := range IncomeCategories {

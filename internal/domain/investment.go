@@ -395,6 +395,7 @@ type Budget struct {
 	DepositReturned    Money         `json:"deposit_returned"`
 	DepositPaidOut     Money         `json:"deposit_paid_out"`
 	AssetsSold         Money         `json:"assets_sold"`
+	AssetsResult       Money         `json:"assets_result"`
 	FreeCash           Money         `json:"free_cash"`
 	HasCrypto          bool          `json:"has_crypto"`
 	HasStocks          bool          `json:"has_stocks"`
@@ -412,6 +413,8 @@ const (
 	MoveDeposit  CapitalMoveKind = "deposit"
 	MoveInterest CapitalMoveKind = "interest"
 	MoveReturned CapitalMoveKind = "returned"
+	MoveProfit   CapitalMoveKind = "profit"
+	MoveLoss     CapitalMoveKind = "loss"
 )
 
 type CapitalMove struct {

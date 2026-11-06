@@ -59,6 +59,8 @@ var Categories = []Category{
 
 func (c Category) Business() bool { return c == BusinessGoods || c == BusinessAds }
 
+const AssetLoss Category = "убыток от продажи активов"
+
 func (c Category) Valid() bool {
 	for _, allowed := range Categories {
 		if c == allowed {

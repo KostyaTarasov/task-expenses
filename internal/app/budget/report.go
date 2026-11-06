@@ -92,7 +92,7 @@ func (s *Service) OperationsReportInCurrency(ctx context.Context, f domain.Summa
 	if f.From == nil || f.To == nil {
 		return domain.OperationsReport{}, fmt.Errorf("%w: укажите период from и to", domain.ErrValidation)
 	}
-	if category != "" && (income && !domain.IncomeCategory(category).Valid() && category != string(domain.DepositInterest) || !income && !domain.Category(category).Valid()) {
+	if category != "" && (income && !domain.IncomeCategory(category).Valid() && category != string(domain.AssetProfit) || !income && !domain.Category(category).Valid() && category != string(domain.AssetLoss)) {
 		return domain.OperationsReport{}, fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)
 	}
 	currency, err := displayCurrency(currency)
@@ -103,14 +103,12 @@ func (s *Service) OperationsReportInCurrency(ctx context.Context, f domain.Summa
 	if err != nil {
 		return domain.OperationsReport{}, err
 	}
-	if income && s.interest != nil {
-		interest, err := s.interest.DepositInterest(ctx, f.UserID, f.From, f.To)
-		if err != nil {
-			return domain.OperationsReport{}, err
-		}
-		for _, row := range interest {
-			rows = append(rows, domain.OperationDetail{OperationTotal: row})
-		}
+	investments, err := s.investmentRows(ctx, f, income)
+	if err != nil {
+		return domain.OperationsReport{}, err
+	}
+	for _, row := range investments {
+		rows = append(rows, domain.OperationDetail{OperationTotal: row})
 	}
 	values, err := s.convertOperations(ctx, rows, currency)
 	if err != nil {

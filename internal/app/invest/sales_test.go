@@ -103,6 +103,13 @@ func TestFullSaleClosesPositionAndReturnsCash(t *testing.T) {
 	if err != nil || budget.InvestedInStocks != 200000 || budget.AssetsSold != 300000 || budget.FreeCash != 100000 {
 		t.Fatalf("budget=%+v err=%v", budget, err)
 	}
+	if budget.AssetsResult != 100000 || budget.IncomeAmount != 100000 || budget.Saved != 100000 {
+		t.Fatalf("budget=%+v; want the sale profit counted as income without changing free cash", budget)
+	}
+	incomes, expenses, err := s.InvestmentResults(ctx, &user, &from, &to)
+	if err != nil || len(incomes) != 1 || incomes[0].Category != string(domain.AssetProfit) || incomes[0].Amount != 100000 || incomes[0].Comment != "SBER" || len(expenses) != 0 {
+		t.Fatalf("incomes=%+v expenses=%+v err=%v", incomes, expenses, err)
+	}
 	if _, err := s.DeleteHoldingSale(ctx, sale.ID, &user); err != nil {
 		t.Fatal(err)
 	}
@@ -146,5 +153,24 @@ func TestSaleOnPurchaseDayInLocalTimeZone(t *testing.T) {
 	}
 	if _, err := s.SellHolding(context.Background(), domain.CreateHoldingSale{UserID: 1, Ticker: "SBER", Quantity: 400000000, Proceeds: 120000}); !errors.Is(err, domain.ErrDuplicate) {
 		t.Fatalf("repeated sale must be a duplicate: %v", err)
+	}
+}
+
+func TestSaleLossCountsAsExpense(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	repo.holdings = []domain.Holding{sberLot(1, 10, 200000, 2)}
+	if _, err := s.SellHolding(ctx, domain.CreateHoldingSale{UserID: 1, Ticker: "SBER", Quantity: 1000000000, Proceeds: 150000, SoldAt: october(10)}); err != nil {
+		t.Fatal(err)
+	}
+	user := int64(1)
+	from, to := october(1), october(31)
+	budget, err := s.Budget(ctx, &user, &from, &to, domain.Summary{})
+	if err != nil || budget.AssetsResult != -50000 || budget.ExpenseAmount != 50000 || budget.IncomeAmount != 0 || budget.FreeCash != -50000 {
+		t.Fatalf("budget=%+v err=%v", budget, err)
+	}
+	_, expenses, err := s.InvestmentResults(ctx, &user, &from, &to)
+	if err != nil || len(expenses) != 1 || expenses[0].Category != string(domain.AssetLoss) || expenses[0].Amount != 50000 {
+		t.Fatalf("expenses=%+v err=%v", expenses, err)
 	}
 }

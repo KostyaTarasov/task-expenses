@@ -28,6 +28,8 @@ var textMoveLabels = map[domain.CapitalMoveKind]string{
 	domain.MoveDeposit:  "🏦 во вклад",
 	domain.MoveInterest: "💹 проценты",
 	domain.MoveReturned: "↩️ со вклада",
+	domain.MoveProfit:   "💰 прибыль",
+	domain.MoveLoss:     "📉 убыток",
 }
 
 type recentEntry struct {
@@ -116,10 +118,10 @@ func (h *Handler) capitalMoves(ctx context.Context, userID int64) ([]domain.Capi
 
 func moveEntry(m domain.CapitalMove) recentEntry {
 	amount := m.Amount
-	if m.Kind == domain.MoveStocks || m.Kind == domain.MoveCrypto || m.Kind == domain.MoveDeposit {
+	if m.Kind == domain.MoveStocks || m.Kind == domain.MoveCrypto || m.Kind == domain.MoveDeposit || m.Kind == domain.MoveLoss {
 		amount = -amount
 	}
-	return recentEntry{date: m.Date, amount: amount, what: strings.TrimSpace(textMoveLabels[m.Kind] + " " + strings.ReplaceAll(m.Title, " ", "\u00a0")), capital: true, plain: m.Kind != domain.MoveInterest}
+	return recentEntry{date: m.Date, amount: amount, what: strings.TrimSpace(textMoveLabels[m.Kind] + " " + strings.ReplaceAll(m.Title, " ", "\u00a0")), capital: true, plain: m.Kind != domain.MoveInterest && m.Kind != domain.MoveProfit && m.Kind != domain.MoveLoss}
 }
 
 func entryParts(comment, category string) (string, string) {

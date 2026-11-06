@@ -526,7 +526,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
         {listError?.key === listKey && !data ? null : !data ? (
           <p role="status">Загрузка операций…</p>
         ) : !data?.items.length ? (
-          <p className="empty">{category === 'проценты по вкладам' ? 'Проценты по вкладам бот считает сам по условиям вкладов. Подробности — в «Капитал» → «Вклады».' : config.empty}</p>
+          <p className="empty">{automaticCategories.includes(category) ? 'Эти суммы бот считает сам: проценты — по условиям вкладов, прибыль и убыток — по продажам акций и крипты. Подробности — в «Капитал».' : config.empty}</p>
         ) : (
           <>
             {days.map(group => (
@@ -834,6 +834,8 @@ export function formatPrice(value: number, currency: string) {
   const digits = Math.abs(value) >= 1 || !value ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumSignificantDigits: 2, maximumSignificantDigits: 3 }
   return new Intl.NumberFormat('ru-RU', { style: 'currency', currency, ...digits }).format(value)
 }
+
+const automaticCategories = ['проценты по вкладам', 'прибыль от продажи активов', 'убыток от продажи активов']
 
 export function formatMoney(value: number, currency = 'RUB') {
   return new Intl.NumberFormat('ru-RU', { style: 'currency', currency }).format(value)
