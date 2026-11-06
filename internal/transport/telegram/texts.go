@@ -107,7 +107,7 @@ const (
 	textBudgetEarned    = "💰 Получено: "
 	textBudgetSpent     = "💸 Потрачено: "
 	textBudgetSaved     = "🐷 Накоплено: "
-	textBudgetOverspent = "📉 Расходы больше доходов на "
+	textBudgetOverspent = "📉 Перерасход: "
 
 	textWorthTitle    = "💰 Всего денег: "
 	textWorthCash     = "Деньги на руках: "
