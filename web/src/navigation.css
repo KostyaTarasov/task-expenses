@@ -609,6 +609,11 @@ html {
 
 .app-shell .modal {
   padding: 0 18px;
+  overscroll-behavior: contain;
+}
+
+html:has(.app-shell .overlay) {
+  overflow: hidden;
 }
 
 .modal:focus {
