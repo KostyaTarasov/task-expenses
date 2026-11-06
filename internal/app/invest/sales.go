@@ -164,6 +164,9 @@ func (s *Service) SellHolding(ctx context.Context, in domain.CreateHoldingSale) 
 	if !tickerPattern.MatchString(in.Ticker) {
 		return domain.HoldingSale{}, fmt.Errorf("%w: некорректный тикер", domain.ErrValidation)
 	}
+	if !in.FeeRate.Valid() {
+		return domain.HoldingSale{}, fmt.Errorf("%w: комиссия должна быть от 0 до 10%%", domain.ErrValidation)
+	}
 	if in.AssetType != "" && !in.AssetType.Valid() {
 		return domain.HoldingSale{}, fmt.Errorf("%w: тип актива должен быть crypto или stock", domain.ErrValidation)
 	}
@@ -270,6 +273,10 @@ func (s *Service) SellHolding(ctx context.Context, in domain.CreateHoldingSale) 
 	}
 	if in.Quantity <= 0 {
 		return domain.HoldingSale{}, fmt.Errorf("%w: количество проданного должно быть больше нуля", domain.ErrValidation)
+	}
+	if fee := in.FeeRate.Of(in.Proceeds); fee > 0 {
+		in.Proceeds -= fee
+		in.Comment = budget.WithNote(in.Comment, fmt.Sprintf("за вычетом комиссии %s: %s %s", in.FeeRate, fee, in.Currency))
 	}
 	if in.Quantity > held {
 		return domain.HoldingSale{}, fmt.Errorf("%w: на %s было только %s %s, а продано %s", domain.ErrValidation, in.SoldAt.Format(domain.DateLayout), held, in.Ticker, in.Quantity)

@@ -3,6 +3,7 @@ package invest
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,5 +173,31 @@ func TestSaleLossCountsAsExpense(t *testing.T) {
 	_, expenses, err := s.InvestmentResults(ctx, &user, &from, &to)
 	if err != nil || len(expenses) != 1 || expenses[0].Category != string(domain.AssetLoss) || expenses[0].Amount != 50000 {
 		t.Fatalf("expenses=%+v err=%v", expenses, err)
+	}
+}
+
+func TestFeesRaisePurchaseCostAndLowerSaleProceeds(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	ctx := context.Background()
+	fee, err := domain.ParseFeePercent("0,05%")
+	if err != nil || fee.String() != "0,05%" {
+		t.Fatalf("fee = %v, err = %v", fee, err)
+	}
+	if _, err := domain.ParseFeePercent("15"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("a fee above 10%% must be rejected: %v", err)
+	}
+	holding, err := s.CreateHolding(ctx, domain.CreateHolding{UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 1000000000, Cost: 1000000, BoughtAt: october(2), FeeRate: fee})
+	if err != nil || holding.Cost != 1000500 || !strings.Contains(holding.Comment, "комиссия 0,05%") {
+		t.Fatalf("holding = %+v, err = %v; want 10 000 ₽ plus 5 ₽ fee", holding, err)
+	}
+	repo.holdings = []domain.Holding{holding}
+	sale, err := s.SellHolding(ctx, domain.CreateHoldingSale{UserID: 1, Ticker: "SBER", Quantity: 1000000000, Proceeds: 1200000, SoldAt: october(10), FeeRate: fee})
+	if err != nil || sale.Proceeds != 1199400 || !strings.Contains(sale.Comment, "комиссии 0,05%") {
+		t.Fatalf("sale = %+v, err = %v; want 12 000 ₽ minus 6 ₽ fee", sale, err)
+	}
+	user := int64(1)
+	portfolio, err := s.Portfolio(ctx, &user)
+	if err != nil || len(portfolio.Closed) != 1 || portfolio.Closed[0].Realized != 1199400-1000500 {
+		t.Fatalf("portfolio = %+v, err = %v; want profit after both fees", portfolio, err)
 	}
 }

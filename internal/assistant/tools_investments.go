@@ -28,6 +28,7 @@ var holdingItem = objectSchema(map[string]jsonSchema{
 	"profit":                {Type: "number", Description: "Прибыль сейчас в валюте cost_currency, убыток со знаком минус; передавай вместе с current_value или quantity"},
 	"purchase_date_unknown": {Type: "boolean", Description: "true, если пользователь не помнит дату покупки; тогда bought_at не передавай"},
 	"bought_at":             {Type: "string", Description: "YYYY-MM-DD"},
+	"fee_percent":           {Type: "number", Description: "Комиссия брокера или биржи в процентах от суммы покупки, только если пользователь её назвал: 0.05 — это 0,05%"},
 	"comment":               {Type: "string"},
 	"account":               accountParameter,
 	"confirm_duplicate":     {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
@@ -100,6 +101,7 @@ var sellHoldingTool = tool{
 		"currency":          {Type: "string", Enum: holdingCurrencies, Description: "Валюта proceeds; сам не конвертируй"},
 		"sold_at":           {Type: "string", Description: "Дата продажи YYYY-MM-DD; не передавай, если пользователь её не назвал, — будет сегодня"},
 		"comment":           {Type: "string"},
+		"fee_percent":       {Type: "number", Description: "Комиссия брокера или биржи в процентах от суммы продажи, только если пользователь её назвал: 0.1 — это 0,1%"},
 		"account":           {Type: "string", Description: "Счёт или карта, куда пришли деньги, только если пользователь назвал; иначе не передавай — выберется по валюте"},
 		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
 	}, "ticker")),
@@ -205,6 +207,7 @@ type addHoldingArgs struct {
 	BoughtAt            *string          `json:"bought_at"`
 	Comment             string           `json:"comment"`
 	Account             string           `json:"account"`
+	FeePercent          json.RawMessage  `json:"fee_percent"`
 }
 
 func (a *Agent) addHolding(ctx context.Context, userID int64, raw string) string {
@@ -264,11 +267,15 @@ func (a *Agent) addHoldingItem(ctx context.Context, userID int64, in addHoldingA
 			in.CostCurrency = currency
 		}
 	}
+	fee, err := feePercent(in.FeePercent)
+	if err != nil {
+		return toolError(err)
+	}
 	account, err := a.accountID(ctx, userID, in.Account)
 	if err != nil {
 		return toolError(err)
 	}
-	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, CurrentValue: currentValue, Profit: profit, DateUnknown: in.PurchaseDateUnknown, AccountID: account})
+	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, CurrentValue: currentValue, Profit: profit, DateUnknown: in.PurchaseDateUnknown, AccountID: account, FeeRate: fee})
 	if err != nil {
 		return writeError(err)
 	}
@@ -352,12 +359,16 @@ func (a *Agent) sellHolding(ctx context.Context, userID int64, raw string) strin
 		Comment          string           `json:"comment"`
 		Account          string           `json:"account"`
 		ConfirmDuplicate bool             `json:"confirm_duplicate"`
+		FeePercent       json.RawMessage  `json:"fee_percent"`
 	}
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
 	}
 	sale := domain.CreateHoldingSale{UserID: userID, Ticker: in.Ticker, AssetType: in.AssetType, Currency: in.Currency, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate}
 	var err error
+	if sale.FeeRate, err = feePercent(in.FeePercent); err != nil {
+		return toolError(err)
+	}
 	if len(in.Quantity) > 0 && string(in.Quantity) != "null" {
 		if sale.Quantity, err = domain.ParseQuantityJSON(in.Quantity); err != nil {
 			return toolError(err)
@@ -722,4 +733,12 @@ func (a *Agent) setHoldingQuantity(ctx context.Context, userID int64, raw string
 		return toolError(err)
 	}
 	return encoded(result)
+}
+
+func feePercent(raw json.RawMessage) (domain.FeeRate, error) {
+	text := strings.Trim(strings.TrimSpace(string(raw)), "\"")
+	if text == "null" {
+		return 0, nil
+	}
+	return domain.ParseFeePercent(text)
 }

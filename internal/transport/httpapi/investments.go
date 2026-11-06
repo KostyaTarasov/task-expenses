@@ -125,6 +125,7 @@ type holdingSaleInput struct {
 	SoldAt    *string          `json:"sold_at"`
 	AccountID *int64           `json:"account_id"`
 	Comment   string           `json:"comment"`
+	Fee       string           `json:"fee_percent"`
 }
 
 func (a *API) sellHolding(w http.ResponseWriter, r *http.Request) {
@@ -145,6 +146,10 @@ func (a *API) sellHolding(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.Proceeds, err = optionalMoney(input.Proceeds); err != nil {
+		a.error(w, err)
+		return
+	}
+	if in.FeeRate, err = domain.ParseFeePercent(input.Fee); err != nil {
 		a.error(w, err)
 		return
 	}

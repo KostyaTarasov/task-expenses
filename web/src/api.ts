@@ -231,7 +231,7 @@ export const api = {
   },
   portfolio: (userID: string) => request<Portfolio>(`/portfolio${userID ? `?user_id=${userID}` : ''}`),
   removeHolding: (id: number) => request<void>(`/holdings/${id}`, { method: 'DELETE' }),
-  sellHolding: (data: { user_id: number; asset_type: string; ticker: string; currency: string; quantity?: string; proceeds?: string; sold_at: string }) =>
+  sellHolding: (data: { user_id: number; asset_type: string; ticker: string; currency: string; quantity?: string; proceeds?: string; sold_at: string; fee_percent?: string }) =>
     request<unknown>('/holdings/sales', { method: 'POST', body: JSON.stringify(data) }),
   removeSale: (id: number) => request<void>(`/holding-sales/${id}`, { method: 'DELETE' }),
   deposits: (userID: string) => request<{ items: Deposit[] }>(`/deposits${userID ? `?user_id=${userID}` : ''}`),

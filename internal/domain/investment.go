@@ -125,6 +125,33 @@ func ParseDecimal(input string) (int64, error) {
 	return n.Int64(), nil
 }
 
+type FeeRate int64
+
+const maxFeeRate FeeRate = 10 * decimalFactor
+
+func ParseFeePercent(input string) (FeeRate, error) {
+	text := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(input), "%"))
+	if text == "" {
+		return 0, nil
+	}
+	value, err := ParseDecimal(text)
+	if err != nil || !FeeRate(value).Valid() {
+		return 0, fmt.Errorf("%w: комиссия должна быть от 0 до 10%%", ErrValidation)
+	}
+	return FeeRate(value), nil
+}
+
+func (r FeeRate) Valid() bool { return r >= 0 && r <= maxFeeRate }
+
+func (r FeeRate) Of(amount Money) Money {
+	product := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(int64(r)))
+	divisor := big.NewInt(100 * decimalFactor)
+	product.Add(product, new(big.Int).Quo(divisor, big.NewInt(2)))
+	return Money(product.Quo(product, divisor).Int64())
+}
+
+func (r FeeRate) String() string { return strings.ReplaceAll(formatDecimal(int64(r)), ".", ",") + "%" }
+
 func formatDecimal(value int64) string {
 	sign := ""
 	if value < 0 {
@@ -273,6 +300,7 @@ type CreateHolding struct {
 	Profit         Money
 	DateUnknown    bool
 	PreStart       bool
+	FeeRate        FeeRate
 	// AccountID — счёт, с которого заплачено: nil — выбрать по валюте покупки, 0 — основной.
 	AccountID *int64
 }
@@ -315,6 +343,7 @@ type CreateHoldingSale struct {
 	Comment        string
 	AllowDuplicate bool
 	AccountID      *int64
+	FeeRate        FeeRate
 }
 
 // HoldingReconciliation — итог сверки количества актива: сколько было и сколько стало по всем покупкам.

@@ -568,6 +568,7 @@ const depositScreens: Record<DepositAction, { button: string; title: string; fie
 function SaleForm({ position, today, onSaved }: { position: Position; today: string; onSaved: () => void }) {
   const [quantity, setQuantity] = useState('')
   const [proceeds, setProceeds] = useState('')
+  const [fee, setFee] = useState('')
   const [date, setDate] = useState(today)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -577,7 +578,7 @@ function SaleForm({ position, today, onSaved }: { position: Position; today: str
     setBusy(true)
     setError('')
     try {
-      await api.sellHolding({ user_id: position.user_id, asset_type: position.asset_type, ticker: position.ticker, currency: position.cost_currency, quantity, proceeds: proceeds || undefined, sold_at: date })
+      await api.sellHolding({ user_id: position.user_id, asset_type: position.asset_type, ticker: position.ticker, currency: position.cost_currency, quantity, proceeds: proceeds || undefined, sold_at: date, fee_percent: fee.trim() || undefined })
       onSaved()
     } catch (cause) {
       setError((cause as Error).message)
@@ -599,6 +600,10 @@ function SaleForm({ position, today, onSaved }: { position: Position; today: str
       <label>
         Получено, {position.cost_currency}
         <input inputMode="decimal" required={date !== today} placeholder={date === today ? 'по текущей цене' : ''} value={proceeds} onChange={event => setProceeds(event.target.value)} />
+      </label>
+      <label>
+        Комиссия брокера или биржи, %
+        <input inputMode="decimal" placeholder="0" value={fee} onChange={event => setFee(event.target.value)} />
       </label>
       <label>
         Дата продажи

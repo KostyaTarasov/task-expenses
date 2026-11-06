@@ -36,6 +36,9 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 	if in.AssetType == domain.StockAsset && in.CostCurrency != domain.RUB {
 		return domain.Holding{}, fmt.Errorf("%w: акции Мосбиржи покупаются в рублях", domain.ErrValidation)
 	}
+	if !in.FeeRate.Valid() {
+		return domain.Holding{}, fmt.Errorf("%w: комиссия должна быть от 0 до 10%%", domain.ErrValidation)
+	}
 	if in.Cost < 0 || in.Quantity < 0 || in.CurrentValue < 0 {
 		return domain.Holding{}, fmt.Errorf("%w: сумма и количество должны быть больше нуля", domain.ErrValidation)
 	}
@@ -94,6 +97,10 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 		if in.Quantity <= 0 {
 			return domain.Holding{}, fmt.Errorf("%w: не удалось вычислить количество, укажите его явно", domain.ErrValidation)
 		}
+	}
+	if fee := in.FeeRate.Of(in.Cost); fee > 0 {
+		in.Cost += fee
+		in.Comment = budget.WithNote(in.Comment, fmt.Sprintf("в т.ч. комиссия %s: %s %s", in.FeeRate, fee, in.CostCurrency))
 	}
 	if in.AccountID, err = s.purchaseAccount(ctx, in); err != nil {
 		return domain.Holding{}, err
