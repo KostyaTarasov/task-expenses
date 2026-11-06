@@ -16,7 +16,7 @@ import (
 const (
 	recentLimit    = 10
 	recentMax      = 50
-	recentWidth    = 33
+	recentWidth    = 31
 	recentMinLabel = 12
 	recentMaxLines = 3
 )
@@ -178,16 +178,20 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 		currency = max(currency, utf8.RuneCountInString(entry.original))
 	}
 	gap := "  "
-	width := func() int {
-		if currency == 0 {
-			return amountWidth
-		}
-		return amountWidth + len(gap) + currency
-	}
-	if recentWidth-width()-len(gap) < recentMinLabel {
+	if currency > 0 && recentWidth-amountWidth-currency-2*len(gap) < recentMinLabel {
 		gap = " "
 	}
-	room := max(recentMinLabel, recentWidth-width()-len(gap))
+	below := currency > 0 && recentWidth-amountWidth-currency-2*len(gap) < recentMinLabel
+	width := amountWidth
+	switch {
+	case below:
+		gap = "  "
+		amountWidth = max(amountWidth, currency)
+		width = amountWidth
+	case currency > 0:
+		width += len(gap) + currency
+	}
+	room := recentWidth - width - len(gap)
 	var table []string
 	for i, entry := range entries {
 		if i == 0 || dayKey(entry.date) != dayKey(entries[i-1].date) {
@@ -197,19 +201,29 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 			title, _ := dayName(entry.date, today)
 			table = append(table, title)
 		}
-		head := pad(amounts[i], amountWidth, true)
-		if currency > 0 {
-			head += gap + pad(entry.original, currency, true)
-		}
-		what := entry.what
+		mark := ""
 		if entry.amount > 0 && !entry.capital {
-			what += textRecentIncomeMark
+			mark = textRecentIncomeMark
 		}
-		for j, line := range wrapCells(what, room) {
-			if j > 0 {
-				head = ""
+		lines := wrapCells(entry.what, room)
+		if last := lines[len(lines)-1]; cells(last)+cells(mark) > room {
+			lines = append(lines[:len(lines)-1], wrapCells(last, room-cells(mark))...)
+		}
+		lines[len(lines)-1] += mark
+		if below && entry.original != "" && len(lines) == 1 {
+			lines = append(lines, "")
+		}
+		for j, line := range lines {
+			head := ""
+			switch {
+			case j == 0 && currency > 0 && !below:
+				head = pad(amounts[i], amountWidth, true) + gap + pad(entry.original, currency, true)
+			case j == 0:
+				head = amounts[i]
+			case j == 1 && below:
+				head = entry.original
 			}
-			table = append(table, pad(head, width(), true)+gap+line)
+			table = append(table, strings.TrimRight(pad(head, width, true)+gap+line, " "))
 		}
 	}
 	if more > 0 {

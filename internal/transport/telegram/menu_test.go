@@ -514,8 +514,9 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		"💸 Потрачено: −1 250,50 ₽\n<pre>" +
 		"Сегодня\n" +
 		"    -350,00  еда\n" +
-		"+150 000,00  зарплата за октябрь\n" +
-		"             и премия 🟢\n" +
+		"+150 000,00  зарплата за\n" +
+		"             октябрь и\n" +
+		"             премия 🟢\n" +
 		"\n" +
 		"Вчера\n" +
 		"    -994,20  такси\n" +
@@ -572,8 +573,8 @@ func TestFormatRecentShowsOriginalCurrencyColumn(t *testing.T) {
 	}
 	want := "<pre>Сегодня\n" +
 		"-771,68    24,20₾  азиатская\n" +
-		"                   володарского и\n" +
-		"                   вок\n" +
+		"                   володарского\n" +
+		"                   и вок\n" +
 		"-771,68    79,00₾  транспорт\n" +
 		"-771,68     1,63₾  еда\n" +
 		"-771,68            кофе\n" +
@@ -770,5 +771,17 @@ func TestRecentShortensTransferNotesAndLongLabels(t *testing.T) {
 	lines := wrapCells("продукты в пятёрочке на неделю для всей семьи", 12)
 	if len(lines) != recentMaxLines || !strings.HasSuffix(lines[len(lines)-1], "…") {
 		t.Fatalf("lines = %q; want at most %d lines ending with an ellipsis", lines, recentMaxLines)
+	}
+}
+
+func TestRecentMovesForeignAmountBelowWhenColumnsDoNotFit(t *testing.T) {
+	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+	text := formatRecent([]recentEntry{
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveReturned, Amount: 123456789, Title: "Яндекс Банк"}),
+		{date: day, amount: -36004, what: "продукты", original: "11,45₾"},
+	}, day, domain.Summary{}, 0, true)
+	want := "<pre>Сегодня\n+1 234 567,89  ↩️ со вклада\n               Яндекс Банк\n      -360,04  продукты\n       11,45₾</pre>"
+	if !strings.Contains(text, want) {
+		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
 }
