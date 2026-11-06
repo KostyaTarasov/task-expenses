@@ -8,6 +8,7 @@ type MonthReport struct {
 	Expenses        map[Category]map[int]Money
 	Incomes         map[IncomeCategory]map[int]Money
 	Invested        map[int]Money
+	Returned        map[int]Money
 	DepositInterest map[int]Money
 	Debts           []Debt
 	Warning         string

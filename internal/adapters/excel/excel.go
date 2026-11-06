@@ -69,6 +69,7 @@ func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 		}
 		incomes = append(incomes, line{label: title(string(category)), values: values})
 	}
+	incomes = append(incomes, line{label: "Продажи и возвраты вложений", values: r.Returned})
 	incomeEnd, err := b.block(expenseEnd+3, incomes, incomePalette)
 	if err != nil {
 		return nil, err

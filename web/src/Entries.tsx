@@ -435,7 +435,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
             {category ? capitalize(category) : config.title}
             {report?.compared && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${money(before)}`}
           </span>
-          {monthly && category && report && (
+          {monthly && category && !automaticCategories.includes(category) && report && (
             <LimitEditor key={`${category}:${userID}`} spent={current?.rub_amount ?? 0} limit={limits.get(category) ?? 0} canEdit={ownLimits} onSave={saveLimit} />
           )}
         </section>}

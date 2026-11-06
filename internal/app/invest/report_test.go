@@ -68,3 +68,26 @@ func TestMonthReportGroupsOwnEntriesByDay(t *testing.T) {
 		}
 	}
 }
+
+func TestMonthReportCountsTopUpsSalesAndReturns(t *testing.T) {
+	ctx := context.Background()
+	investments, repo, _, _ := newTestInvestments()
+	repo.holdings = []domain.Holding{sberLot(1, 10, 200000, 2)}
+	if _, err := investments.SellHolding(ctx, domain.CreateHoldingSale{UserID: 1, Ticker: "SBER", Quantity: 1000000000, Proceeds: 150000, SoldAt: october(12)}); err != nil {
+		t.Fatal(err)
+	}
+	repo.deposits = []domain.Deposit{{ID: 1, UserID: 1, Principal: 10000000, Currency: "RUB", RateBP: 1200, OpenedAt: domain.Date{Time: time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)}, Payout: domain.PayoutMonthly, Events: []domain.DepositEvent{
+		{ID: 1, DepositID: 1, Kind: domain.DepositTopUp, Amount: 500000, HappenedAt: domain.Date{Time: october(15)}},
+		{ID: 2, DepositID: 1, Kind: domain.DepositWithdrawal, Amount: 200000, HappenedAt: domain.Date{Time: october(16)}},
+	}}}
+	report, err := MonthReport(ctx, budget.New(memory.New(), time.UTC), investments, 1, "2026-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Invested[2] != 200000 || report.Invested[15] != 500000 {
+		t.Fatalf("invested = %v; want the purchase and the top-up", report.Invested)
+	}
+	if report.Returned[12] != 150000 || report.Returned[16] != 200000 {
+		t.Fatalf("returned = %v; want the sale and the withdrawal", report.Returned)
+	}
+}

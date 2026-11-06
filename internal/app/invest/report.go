@@ -26,6 +26,7 @@ func MonthReport(ctx context.Context, expenses *budget.Service, investments *Ser
 		Expenses:        map[domain.Category]map[int]domain.Money{},
 		Incomes:         map[domain.IncomeCategory]map[int]domain.Money{},
 		Invested:        map[int]domain.Money{},
+		Returned:        map[int]domain.Money{},
 		DepositInterest: map[int]domain.Money{},
 	}
 	for offset := 0; ; offset += reportPage {
@@ -68,58 +69,19 @@ func add[K comparable](totals map[K]map[int]domain.Money, key K, day int, amount
 }
 
 func (s *Service) monthFlows(ctx context.Context, userID int64, start, end time.Time, report *domain.MonthReport) error {
-	inMonth := func(date time.Time) bool {
-		day := date.Format("2006-01-02")
-		return day >= start.Format("2006-01-02") && day <= end.Format("2006-01-02")
-	}
-	portfolio, err := s.portfolio(ctx, &userID, false)
+	budget, err := s.Budget(ctx, &userID, &start, &end, domain.Summary{})
 	if err != nil {
 		return err
 	}
-	deposits, err := s.repo.ListDeposits(ctx, &userID)
-	if err != nil {
-		return err
-	}
-	openings, err := s.openings(ctx, &userID)
-	if err != nil {
-		return err
-	}
-	opening := openings[userID]
-	for _, position := range portfolio.All() {
-		for _, lot := range position.Lots {
-			if !inMonth(lot.BoughtAt.Time) || opening.Owned(lot.PreStart, lot.BoughtAt.Time) {
-				continue
-			}
-			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
-				report.Invested[lot.BoughtAt.Day()] += *cost
-			} else {
-				report.Warning = "Для части валютных покупок нет курса, они не учтены во вложениях"
-			}
-		}
-	}
-	today := s.today().Format("2006-01-02")
-	for _, deposit := range deposits {
-		owned := opening.Owned(deposit.PreStart, deposit.OpenedAt.Time)
-		if inMonth(deposit.OpenedAt.Time) && !owned {
-			if principal, ok := s.rubles(ctx, deposit.Principal, deposit.Currency, deposit.OpenedAt.Time); ok {
-				report.Invested[deposit.OpenedAt.Day()] += principal
-			}
-		}
-		for day := start; !day.After(end) && day.Format("2006-01-02") <= today; day = day.AddDate(0, 0, 1) {
-			previous := day.AddDate(0, 0, -1)
-			if previous.Format("2006-01-02") < deposit.OpenedAt.AddDate(0, 0, -1).Format("2006-01-02") {
-				continue
-			}
-			if owned && previous.Format("2006-01-02") < opening.StartedAt.Format("2006-01-02") {
-				continue
-			}
-			paid := deposit.StateAt(day).PaidInterest - deposit.StateAt(previous).PaidInterest
-			if paid == 0 {
-				continue
-			}
-			if rubles, ok := s.rubles(ctx, paid, deposit.Currency, day); ok {
-				report.DepositInterest[day.Day()] += rubles
-			}
+	report.Warning = budget.Warning
+	for _, move := range budget.Moves {
+		switch move.Kind {
+		case domain.MoveStocks, domain.MoveCrypto, domain.MoveDeposit:
+			report.Invested[move.Date.Day()] += move.Amount
+		case domain.MoveSold, domain.MoveReturned:
+			report.Returned[move.Date.Day()] += move.Amount
+		case domain.MoveInterest:
+			report.DepositInterest[move.Date.Day()] += move.Amount
 		}
 	}
 	return nil
