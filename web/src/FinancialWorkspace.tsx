@@ -77,7 +77,7 @@ export function Finances({ users, today, active }: Props & { active: boolean }) 
       <WorkspaceToolbar label="Капитал и выбор члена семьи">
         <div className="capital-total" aria-busy={worthLoading || undefined}>
           <span>Всего денег</span>
-          <strong>{!summariesVisible || !summarySettled('netWorth') ? <SummaryPlaceholder /> : worth && !worth.warning ? formatMoney(worth.total) : '—'}</strong>
+          {!summariesVisible || !summarySettled('netWorth') ? <strong key="pending"><SummaryPlaceholder /></strong> : <strong key="value">{worth && !worth.warning ? formatMoney(worth.total) : '—'}</strong>}
         </div>
         <ScopeFilter users={users} userID={userID} onChange={changeUser} label="Чей капитал" />
       </WorkspaceToolbar>

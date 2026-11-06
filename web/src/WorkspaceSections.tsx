@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { NavigationIcon } from './BottomNavigation'
 
 type SectionLink<ID extends string> = { id: ID; title: string; icon: ComponentProps<typeof NavigationIcon>['name'] }
@@ -110,7 +110,7 @@ export function WorkspaceSection<ID extends string>({ group, id, title, descript
       <button type="button" className="workspace-section-trigger" id={`${sectionID}-title`} aria-expanded={open} aria-controls={`${sectionID}-content`} onClick={() => onToggle(id)}>
         <span className="workspace-icon">{icon}</span>
         <span className="workspace-section-text"><strong>{title}</strong><small>{description}</small></span>
-        {amount !== undefined && <span className="workspace-section-amount">{amount}</span>}
+        {amount !== undefined && <span className="workspace-section-amount" key={isValidElement(amount) && amount.type === SummaryPlaceholder ? 'pending' : 'value'}>{amount}</span>}
         <svg className="workspace-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
       </button>
     </h3>
@@ -119,5 +119,5 @@ export function WorkspaceSection<ID extends string>({ group, id, title, descript
 }
 
 export function SummaryPlaceholder() {
-  return <span className="workspace-summary-pending" aria-label="Итог загружается">…</span>
+  return <span className="workspace-summary-pending" role="img" aria-label="Загружается" />
 }

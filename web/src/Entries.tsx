@@ -424,7 +424,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
 
         {(category || Math.abs(change) >= 0.01) && <section className="ops-head">
           <div className="ops-total">
-            {category && <strong>{report ? money(shownTotal) : '…'}</strong>}
+            {category && <strong>{report ? money(shownTotal) : <SummaryPlaceholder />}</strong>}
             {report && Math.abs(change) >= 0.01 && (
               <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>
                 {change > 0 ? '↑' : '↓'} {money(Math.abs(change))}

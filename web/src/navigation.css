@@ -151,9 +151,32 @@ html {
 
 .workspace-summary-pending {
   display: inline-block;
-  min-width: 4ch;
-  text-align: right;
-  color: var(--app-muted);
+  width: 6em;
+  height: .9em;
+  border-radius: 6px;
+  vertical-align: middle;
+  background: rgb(127 127 127 / .18);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-summary-pending {
+    background: linear-gradient(90deg, rgb(127 127 127 / .14) 30%, rgb(127 127 127 / .32) 50%, rgb(127 127 127 / .14) 70%) 0 0 / 300% 100%;
+    animation: summary-shimmer 1.4s linear infinite;
+  }
+
+  .workspace-section-amount,
+  .capital-total strong {
+    animation: summary-in .25s ease-out;
+  }
+}
+
+@keyframes summary-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+@keyframes summary-in {
+  from { opacity: 0; }
 }
 
 .workspace-toolbar > select.ops-currency {
@@ -785,7 +808,7 @@ input[type="date"]::-webkit-date-and-time-value {
   gap: 3px 10px;
 }
 
-.capital-total span {
+.capital-total > span {
   color: var(--app-muted);
   font-size: 12px;
 }
