@@ -415,9 +415,9 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
     <>
       <WorkspaceSection group="operations" id={kind} title={config.title} description={kind === 'expenses' ? 'Покупки, категории и лимиты' : 'Поступления, источники и история'} icon={<NavigationIcon name={kind} />} amount={!summariesVisible || !isSummarySettled(kind) ? <SummaryPlaceholder /> : report ? money(report.current.total) : '—'} open={open} onToggle={onToggle}>
         <section className="ops-filters">
+          <button className="text section-add" onClick={() => edit(null)} disabled={!users.length}>+ {capitalize(config.one)}</button>
           {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(category)}</Chip>}
           <input className="ops-search" type="search" placeholder="Поиск" aria-label="Поиск по комментарию" value={search} onChange={event => setSearch(event.target.value)} />
-          <button className="ops-add" onClick={() => edit(null)} disabled={!users.length}>{config.add}</button>
         </section>
 
         {error && <p className="error">{error}</p>}

@@ -93,12 +93,9 @@ export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
 
   return (
     <>
-      <section className="filters">
-        <div className="actions push">
-          <button className="text" onClick={load} disabled={loading}>Обновить</button>
-          <button onClick={openCreate} disabled={!users.length}>+ График кредита</button>
-        </div>
-      </section>
+      <p className="section-row">
+        <button className="text section-add" onClick={openCreate} disabled={!users.length}>+ Кредит</button>
+      </p>
 
       <p className="hint">Напоминания приходят после 10:00 в день платежа. При подтверждении в Telegram расход записывается за эту дату. Автоматического списания и подключения к банкам нет.</p>
       {error && <p className="error">{error}</p>}

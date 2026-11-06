@@ -236,12 +236,6 @@ html {
   flex: 1 1 100px;
 }
 
-.workspace-section-body .ops-add {
-  min-height: 44px;
-  flex: 0 1 auto;
-  white-space: normal;
-}
-
 .workspace-section-body .ops-filters .chip {
   max-width: 100%;
 }

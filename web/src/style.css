@@ -173,7 +173,7 @@ table.compact td a { color: inherit; text-decoration: none; }
 .ops-filters { display: flex; align-items: center; gap: 8px; margin: 24px -24px 16px; padding: 2px 24px; overflow-x: auto; scrollbar-width: none; } .ops-filters::-webkit-scrollbar { display: none; } .ops-filters > * { flex: none; }
 .chip { display: inline-flex; align-items: center; border-radius: 99px; background: var(--app-surface); border: 1px solid var(--app-border); } .chip button { background: transparent; color: var(--app-text); padding: 8px 14px; border-radius: 99px; white-space: nowrap; } .chip button + button { padding-left: 2px; } .chip.active { background: var(--app-button); border-color: transparent; } .chip.active button { color: white; }
 select.chip-select, input.ops-search { min-width: 0; border-radius: 99px; padding: 8px 14px; } select.chip-select.active { background: var(--app-button); color: white; border-color: transparent; } input.ops-search { width: 160px; }
-.ops-add { margin-left: auto; border-radius: 99px; white-space: nowrap; }
+
 .filters.ops-range { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-top: 0; }
 .ops-range > .segmented { grid-column: 1 / -1; gap: 8px; }
 .ops-range > .segmented button { flex: 1 1 130px; }

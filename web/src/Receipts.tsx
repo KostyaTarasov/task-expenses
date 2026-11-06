@@ -41,8 +41,8 @@ export function Receipts({ today, onLoaded, onFailed }: { today: string; onLoade
   }
 
   return <section aria-label="Ваши совместные чеки">
-    <div className="filters"><div className="actions push"><button disabled={busy} onClick={create}>Новый чек</button></div></div>
-    <p className="hint">Отправьте боту фото и выберите «Разделить чек» для распознавания позиций. «Новый чек» — ручной ввод.</p>
+    <p className="section-row"><button className="text section-add" disabled={busy} onClick={create}>+ Чек</button></p>
+    <p className="hint">Отправьте боту фото и выберите «Разделить чек» для распознавания позиций. «+ Чек» — ручной ввод.</p>
     {error && <p className="error">{error}</p>}
     {loading && <p className="notice" role="status">Загружаю чеки…</p>}
     {loadError && <p className="error">{loadError} <button type="button" className="text" onClick={() => setRetry(value => value + 1)}>Повторить</button></p>}
