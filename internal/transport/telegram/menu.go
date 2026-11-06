@@ -108,8 +108,6 @@ func actionFor(text string) menuAction {
 		return actionStocks
 	case buttonCrypto:
 		return actionCrypto
-	case buttonRecent:
-		return actionRecent
 	case buttonPanel:
 		return actionPanel
 	case buttonDebts, buttonDebtsOld:

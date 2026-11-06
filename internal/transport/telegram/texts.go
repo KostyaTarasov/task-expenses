@@ -14,13 +14,12 @@ import (
 )
 
 const (
-	buttonBudget         = "📊 Бюджет"
+	buttonBudget         = "🕒 История"
 	buttonCapital        = "💰 Всего"
 	buttonWealth         = "💼 Финансы"
 	buttonDeposits       = "🏦 Вклады"
 	buttonStocks         = "📈 Акции"
 	buttonCrypto         = "💎 Крипта"
-	buttonRecent         = "🕒 История"
 	buttonPanel          = "🌐 Веб-панель"
 	buttonDebts          = "🤝 Долги и чеки"
 	buttonDebtsOld       = "🤝 Долги"
@@ -43,6 +42,7 @@ var legacyButtons = map[string]menuAction{
 	"📈 Портфель":       actionPortfolio,
 	"₿ Крипта":         actionCrypto,
 	"🪙 Крипта":         actionCrypto,
+	"📊 Бюджет":         actionBudget,
 	"🕒 Последние":      actionRecent,
 	"🧾 Последние":      actionRecent,
 	"🔐 Веб-панель":     actionPanel,
@@ -96,7 +96,7 @@ const (
 	textUndoAsk            = "Отменить записи из этого сообщения?"
 	textUndoDone           = "↩️ Отменил:"
 	textUndoKept           = "Оставил как есть."
-	textUndoExpired        = "Отменить уже нельзя: запись удалена или бот перезапускался. Удалите её в разделе «📊 Бюджет» или в веб-панели."
+	textUndoExpired        = "Отменить уже нельзя: запись удалена или бот перезапускался. Удалите её в веб-панели."
 	textUndoExpense        = "расход"
 	textUndoIncome         = "доход"
 	buttonUndoDelete       = "🗑 Удалить"

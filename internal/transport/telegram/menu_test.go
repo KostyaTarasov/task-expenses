@@ -55,7 +55,7 @@ func TestActionFor(t *testing.T) {
 		"📈 Крипта и акции":        actionPortfolio,
 		"📈 Акции":                 actionStocks,
 		"💎 Крипта":                actionCrypto,
-		"🕒 История":               actionRecent,
+		"🕒 История":               actionBudget,
 		"🕒 Последние":             actionRecent,
 		"💰 Всего":                 actionCapital,
 		"/recent":                 actionRecent,
