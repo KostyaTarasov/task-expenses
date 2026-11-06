@@ -17,7 +17,7 @@ const (
 	recentLimit    = 10
 	recentMax      = 50
 	recentWidth    = 33
-	recentMinLabel = 10
+	recentMinLabel = 12
 )
 
 var textMoveLabels = map[domain.CapitalMoveKind]string{
@@ -124,9 +124,9 @@ func entryParts(comment, category string) (string, string) {
 	}
 	displayCurrency := currencySigns[currency]
 	if displayCurrency == "" {
-		displayCurrency = currency
+		displayCurrency = " " + currency
 	}
-	return text, strings.TrimPrefix(recentMoney(amount), "+") + " " + displayCurrency
+	return text, strings.TrimPrefix(recentMoney(amount), "+") + displayCurrency
 }
 
 func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
@@ -164,11 +164,23 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 		return strings.Join(lines, "\n")
 	}
 	amounts := make([]string, len(entries))
-	width := 0
+	amountWidth, currency := 0, 0
 	for i, entry := range entries {
 		amounts[i] = recentMoney(entry.amount)
-		width = max(width, utf8.RuneCountInString(amounts[i]))
+		amountWidth = max(amountWidth, utf8.RuneCountInString(amounts[i]))
+		currency = max(currency, utf8.RuneCountInString(entry.original))
 	}
+	gap := "  "
+	width := func() int {
+		if currency == 0 {
+			return amountWidth
+		}
+		return amountWidth + len(gap) + currency
+	}
+	if recentWidth-width()-len(gap) < recentMinLabel {
+		gap = " "
+	}
+	room := max(recentMinLabel, recentWidth-width()-len(gap))
 	var table []string
 	for i, entry := range entries {
 		if i == 0 || dayKey(entry.date) != dayKey(entries[i-1].date) {
@@ -178,15 +190,20 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 			title, _ := dayName(entry.date, today)
 			table = append(table, title)
 		}
-		tail := ""
-		if entry.original != "" {
-			tail = " " + entry.original
+		head := pad(amounts[i], amountWidth, true)
+		if currency > 0 {
+			head += gap + pad(entry.original, currency, true)
 		}
+		what := entry.what
 		if entry.amount > 0 && !entry.capital {
-			tail += textRecentIncomeMark
+			what += textRecentIncomeMark
 		}
-		label := fitCells(entry.what, max(recentMinLabel, recentWidth-width-2-cells(tail)))
-		table = append(table, pad(amounts[i], width, true)+"  "+label+tail)
+		for j, line := range wrapCells(what, room) {
+			if j > 0 {
+				head = ""
+			}
+			table = append(table, pad(head, width(), true)+gap+line)
+		}
 	}
 	if more > 0 {
 		table = append(table, "…")
@@ -210,15 +227,31 @@ func cells(text string) int {
 	return n
 }
 
-func fitCells(text string, room int) string {
-	if cells(text) <= room {
-		return text
+func wrapCells(text string, room int) []string {
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(text) {
+		for cells(word) > room {
+			if line != "" {
+				lines, line = append(lines, line), ""
+			}
+			runes := []rune(word)
+			cut := len(runes)
+			for cut > 1 && cells(string(runes[:cut])) > room {
+				cut--
+			}
+			lines, word = append(lines, string(runes[:cut])), string(runes[cut:])
+		}
+		switch {
+		case line == "":
+			line = word
+		case cells(line)+1+cells(word) <= room:
+			line += " " + word
+		default:
+			lines, line = append(lines, line), word
+		}
 	}
-	runes := []rune(text)
-	for len(runes) > 0 && cells(string(runes))+1 > room {
-		runes = runes[:len(runes)-1]
-	}
-	return strings.TrimRight(string(runes), " ") + "…"
+	return append(lines, line)
 }
 
 func dayKey(t time.Time) string {

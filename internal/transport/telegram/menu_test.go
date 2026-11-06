@@ -514,7 +514,8 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		"💸 Потрачено: −1 250,50 ₽\n<pre>" +
 		"Сегодня\n" +
 		"    -350,00  еда\n" +
-		"+150 000,00  зарплата за октя… 🟢\n" +
+		"+150 000,00  зарплата за октябрь\n" +
+		"             и премия 🟢\n" +
 		"\n" +
 		"Вчера\n" +
 		"    -994,20  такси\n" +
@@ -556,7 +557,7 @@ func TestPickRecentKeepsWholeToday(t *testing.T) {
 	}
 }
 
-func TestFormatRecentShowsOriginalCurrencyAfterLabel(t *testing.T) {
+func TestFormatRecentShowsOriginalCurrencyColumn(t *testing.T) {
 	day := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	var entries []recentEntry
 	for i, c := range [][2]string{
@@ -570,11 +571,13 @@ func TestFormatRecentShowsOriginalCurrencyAfterLabel(t *testing.T) {
 		entries = append(entries, recentEntry{date: day, added: day.Add(-time.Duration(i) * time.Minute), id: int64(i), amount: -77168, original: original, what: what})
 	}
 	want := "<pre>Сегодня\n" +
-		"-771,68  азиатская волод… 24,20 ₾\n" +
-		"-771,68  транспорт 79,00 ₾\n" +
-		"-771,68  еда 1,63 ₾\n" +
-		"-771,68  кофе\n" +
-		"-771,68  ноутбук 1234,50 $</pre>"
+		"-771,68    24,20₾  азиатская\n" +
+		"                   володарского и\n" +
+		"                   вок\n" +
+		"-771,68    79,00₾  транспорт\n" +
+		"-771,68     1,63₾  еда\n" +
+		"-771,68            кофе\n" +
+		"-771,68  1234,50$  ноутбук</pre>"
 	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0, true); !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
@@ -620,9 +623,9 @@ func TestRecentButtonReadsOwnEntries(t *testing.T) {
 
 func TestEntryPartsSplitsRateNote(t *testing.T) {
 	cases := [][4]string{
-		{"ламаджо (26.00 GEL по курсу ЦБ 31.8869)", "еда", "ламаджо", "26,00 ₾"},
-		{"1.00 GEL по курсу ЦБ 31.89", "транспорт", "транспорт", "1,00 ₾"},
-		{"такси (12.50 USD по курсу ЦБ 82.85)", "транспорт", "такси", "12,50 $"},
+		{"ламаджо (26.00 GEL по курсу ЦБ 31.8869)", "еда", "ламаджо", "26,00₾"},
+		{"1.00 GEL по курсу ЦБ 31.89", "транспорт", "транспорт", "1,00₾"},
+		{"такси (12.50 USD по курсу ЦБ 82.85)", "транспорт", "такси", "12,50$"},
 		{"кофе", "еда", "кофе", ""},
 		{"", "еда", "еда", ""},
 	}
@@ -729,7 +732,7 @@ func TestRecentLinesFitNarrowPhones(t *testing.T) {
 	entries := []recentEntry{
 		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveReturned, Amount: 123456789, Title: "Bank of Georgia"}),
 		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveDeposit, Amount: 1500000, Title: "Яндекс Банк"}),
-		{date: day, amount: -36004, what: "продукты в супермаркете у дома", original: "11,45 ₾"},
+		{date: day, amount: -36004, what: "продукты в супермаркете у дома", original: "11,45₾"},
 		{date: day, amount: 1500000, what: "зарплата за октябрь и премия"},
 	}
 	text := formatRecent(entries, day, domain.Summary{}, 0, true)
@@ -739,7 +742,9 @@ func TestRecentLinesFitNarrowPhones(t *testing.T) {
 			t.Fatalf("line %q takes %d cells; want at most %d", line, cells(line), recentWidth)
 		}
 	}
-	if !strings.Contains(text, "11,45 ₾") || !strings.Contains(text, "+1 234 567,89") {
-		t.Fatalf("text = %q; the currency and big amounts must stay whole", text)
+	for _, want := range []string{"11,45₾", "+1 234 567,89", "Bank of", "Georgia", "🏦 во вклад", "Яндекс Банк"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q whole", text, want)
+		}
 	}
 }
