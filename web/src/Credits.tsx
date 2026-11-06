@@ -7,12 +7,12 @@ import { formatMoney } from './Entries'
 import { chartDay, daysBetween, relativeDay } from './date'
 import type { CreditResponse, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; onLoaded?: (items: CreditResponse[]) => void }
+type Props = { users: User[]; today: string; userID: string; onLoaded?: (items: CreditResponse[]) => void; onFailed?: () => void }
 type CreditForm = { user_id: string; name: string; amount: string; due_day: string }
 
 const blankForm = (userID: string): CreditForm => ({ user_id: userID, name: '', amount: '', due_day: '' })
 
-export function Credits({ users, today, userID, onLoaded }: Props) {
+export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
   const [items, setItems] = useState<CreditResponse[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -35,7 +35,7 @@ export function Credits({ users, today, userID, onLoaded }: Props) {
     setError('')
     api.credits(userID)
       .then(response => { if (current()) { setItems(response.items); onLoaded?.(response.items) } })
-      .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .catch((cause: Error) => { if (current()) { setError(cause.message); onFailed?.() } })
       .finally(() => { if (current()) setLoading(false) })
   }
 

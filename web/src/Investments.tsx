@@ -51,6 +51,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<Deposit>()
   const [editingPosition, setEditingPosition] = useState<Position>()
+  const [positionStatus, setPositionStatus] = useState<{ text: string; failed: boolean }>()
   const [chartSelection, setChartSelection] = useState<Partial<Record<'stock' | 'crypto', string | null>>>({})
   const positionDialog = useModalFocus(!!editingPosition, () => setEditingPosition(undefined))
 
@@ -78,6 +79,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
         if (!current()) return
         const activeDeposits = depositResponse.items.filter(deposit => !deposit.closed_at).sort((a, b) => (a.maturity_at ?? '9999').localeCompare(b.maturity_at ?? '9999'))
         setDeposits(activeDeposits)
+        setEditing(previous => previous && (activeDeposits.find(item => item.id === previous.id) ?? previous))
         onDepositsLoaded(activeDeposits)
       })
       .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, deposits: cause.message })) })
@@ -120,11 +122,14 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
   }
 
   const movePosition = (position: Position, accountID: number) => {
-    api.moveHoldings(position.lots.map(lot => lot.id), accountID).then(onRefresh).catch((cause: Error) => setError(cause.message))
-  }
-
-  const moveDeposit = (deposit: Deposit, accountID: number) => {
-    api.moveDeposit(deposit.id, accountID).then(onRefresh).catch((cause: Error) => setError(cause.message))
+    setPositionStatus(undefined)
+    api.moveHoldings(position.lots.map(lot => lot.id), accountID)
+      .then(() => {
+        setEditingPosition(current => current && { ...current, lots: current.lots.map(lot => ({ ...lot, account_id: accountID })) })
+        setPositionStatus({ text: `Перенесено на счёт «${accounts.find(account => account.id === accountID)?.name ?? ''}».`, failed: false })
+        onRefresh()
+      })
+      .catch((cause: Error) => setPositionStatus({ text: cause.message, failed: true }))
   }
 
   const positionAccount = (position: Position) => {
@@ -240,7 +245,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                             userID={userID}
                             assetType={type}
                             ticker={position.ticker}
-                            onEdit={() => setEditingPosition(position)}
+                            onEdit={() => { setPositionStatus(undefined); setEditingPosition(position) }}
                           />
                         )}
                       </div>
@@ -259,9 +264,9 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                   <table className="compact">
                     <tbody>
                       {closed.map(position => (
-                        <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => setEditingPosition(position)}>
+                        <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => { setPositionStatus(undefined); setEditingPosition(position) }}>
                           <td>
-                            <button type="button" className="row-action" aria-label={`Открыть ${position.ticker}`} onClick={event => { event.stopPropagation(); setEditingPosition(position) }}>
+                            <button type="button" className="row-action" aria-label={`Открыть ${position.ticker}`} onClick={event => { event.stopPropagation(); { setPositionStatus(undefined); setEditingPosition(position) } }}>
                             <strong>{position.ticker}</strong>
                             {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
                             </button>
@@ -296,8 +301,9 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
             ]} />
             <label>
               Счёт
-              <AccountSelect accounts={accounts} userID={editingPosition.user_id} value={positionAccount(editingPosition)} onChange={id => { setEditingPosition(undefined); movePosition(editingPosition, id) }} />
+              <AccountSelect accounts={accounts} userID={editingPosition.user_id} value={positionAccount(editingPosition)} onChange={id => movePosition(editingPosition, id)} />
             </label>
+            {positionStatus && <p className={positionStatus.failed ? 'error' : 'hint'} role="status">{positionStatus.text}</p>}
             {editingPosition.quantity > 0 && (
               <SaleForm position={editingPosition} today={today} onSaved={() => { setEditingPosition(undefined); onRefresh() }} />
             )}
@@ -330,7 +336,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
           deposit={editing}
           today={today}
           accounts={accounts}
-          onMove={id => { setEditing(undefined); moveDeposit(editing, id) }}
           onCloseDeposit={() => { setEditing(undefined); closeDeposit(editing) }}
           onClose={() => setEditing(undefined)}
           onSaved={message => {
@@ -338,7 +343,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
             setNotice(message)
             onRefresh()
           }}
-          onError={setError}
+          onChanged={onRefresh}
         />
       )}
     </>
@@ -358,14 +363,13 @@ type DepositModalProps = {
   deposit: Deposit
   today: string
   accounts: AccountBalance[]
-  onMove: (accountID: number) => void
   onCloseDeposit: () => void
   onClose: () => void
   onSaved: (message: string) => void
-  onError: (message: string) => void
+  onChanged: () => void
 }
 
-function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClose, onSaved, onError }: DepositModalProps) {
+function DepositModal({ deposit, today, accounts, onCloseDeposit, onClose, onSaved, onChanged }: DepositModalProps) {
   const dialog = useModalFocus(true, onClose)
   const sending = useRef(false)
   const operation = useRef(new OperationKey())
@@ -379,55 +383,53 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
   const [bank, setBank] = useState(deposit.bank)
   const [payout, setPayout] = useState(deposit.payout)
   const [maturityAt, setMaturityAt] = useState(deposit.maturity_at ?? '')
+  const [accountID, setAccountID] = useState(deposit.account_id ?? 0)
+  const [error, setError] = useState('')
+  useEffect(() => setBalance(deposit.balance.toFixed(2)), [deposit.balance])
+  useEffect(() => setEvents(deposit.events), [deposit.events])
   const title = deposit.bank || formatMoney(deposit.principal, deposit.currency)
-
-  const saveDepositSettings = async () => {
-    if (sending.current) return
-    if (payout === 'end' && !maturityAt) {
-      onError('Для выплаты процентов в конце срока укажите дату окончания вклада.')
-      return
-    }
-    const data: { bank?: string; payout?: Deposit['payout']; maturity_at?: string } = {}
-    if (bank !== deposit.bank) data.bank = bank
-    if (payout !== deposit.payout) data.payout = payout
-    if (payout === 'end' && maturityAt !== (deposit.maturity_at ?? '')) data.maturity_at = maturityAt
-    if (!Object.keys(data).length) {
-      onError('Параметры вклада не изменились.')
-      return
-    }
-    sending.current = true
-    setSaving(true)
-    try {
-      await api.updateDeposit(deposit.id, data)
-      onSaved('Параметры вклада сохранены.')
-    } catch (cause) {
-      onError((cause as Error).message)
-    } finally {
-      sending.current = false
-      setSaving(false)
-    }
-  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (sending.current) return
+    if (payout === 'end' && !maturityAt) {
+      setError('Для выплаты процентов в конце срока укажите дату окончания вклада.')
+      return
+    }
+    const settings: { bank?: string; payout?: Deposit['payout']; maturity_at?: string } = {}
+    if (bank !== deposit.bank) settings.bank = bank
+    if (payout !== deposit.payout) settings.payout = payout
+    if (payout === 'end' && maturityAt !== (deposit.maturity_at ?? '')) settings.maturity_at = maturityAt
+    const messages: string[] = []
     sending.current = true
     setSaving(true)
+    setError('')
     try {
-      if (kind === 'correction') {
-        const result = await api.depositBalance(deposit.id, { user_id: deposit.user_id, balance })
-        onSaved(result.difference === 0
-          ? 'Остаток вклада совпадает, ничего не изменилось.'
-          : `Остаток вклада «${title}»: ${formatMoney(result.after, result.currency)}, поправка ${result.difference > 0 ? '+' : '−'}${formatMoney(Math.abs(result.difference), result.currency)}.`)
-        return
+      if (Object.keys(settings).length) {
+        await api.updateDeposit(deposit.id, settings)
+        messages.push('Название и выплата процентов сохранены.')
       }
-      const request = JSON.stringify([deposit.id, kind, kind === 'rate' ? undefined : amount, kind === 'rate' ? rate : undefined, date])
-      await api.depositOperation(deposit.id, { user_id: deposit.user_id, kind, amount: kind === 'rate' ? undefined : amount, rate: kind === 'rate' ? rate : undefined, happened_at: date, request_key: operation.current.getFor(request) })
-      onSaved(kind === 'rate'
-        ? `Ставка вклада «${title}» с ${date}: ${rate}%.`
-        : `Вклад «${title}»: ${operationLabels[kind]} ${amount} ${deposit.currency} от ${date}.`)
+      if (accountID !== (deposit.account_id ?? 0)) {
+        await api.moveDeposit(deposit.id, accountID)
+        messages.push('Вклад перенесён на другой счёт.')
+      }
+      if (kind === 'correction' && balance.trim() !== deposit.balance.toFixed(2)) {
+        const result = await api.depositBalance(deposit.id, { user_id: deposit.user_id, balance })
+        messages.push(result.difference === 0
+          ? 'Остаток вклада совпадает.'
+          : `Остаток вклада «${title}»: ${formatMoney(result.after, result.currency)}, поправка ${result.difference > 0 ? '+' : '−'}${formatMoney(Math.abs(result.difference), result.currency)}.`)
+      }
+      if (kind !== 'correction') {
+        const request = JSON.stringify([deposit.id, kind, kind === 'rate' ? undefined : amount, kind === 'rate' ? rate : undefined, date])
+        await api.depositOperation(deposit.id, { user_id: deposit.user_id, kind, amount: kind === 'rate' ? undefined : amount, rate: kind === 'rate' ? rate : undefined, happened_at: date, request_key: operation.current.getFor(request) })
+        messages.push(kind === 'rate'
+          ? `Ставка вклада «${title}» с ${date}: ${rate}%.`
+          : `Вклад «${title}»: ${operationLabels[kind]} ${amount} ${deposit.currency} от ${date}.`)
+      }
+      onSaved(messages.join(' ') || 'Изменений нет.')
     } catch (cause) {
-      onError((cause as Error).message)
+      setError((cause as Error).message)
+      if (messages.length) onChanged()
     } finally {
       sending.current = false
       setSaving(false)
@@ -437,8 +439,11 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
   const removeEvent = async (id: number) => {
     if (!await confirmAction('Удалить операцию по вкладу?')) return
     api.removeDepositOperation(id)
-      .then(() => setEvents(events.filter(item => item.id !== id)))
-      .catch((cause: Error) => onError(cause.message))
+      .then(() => {
+        setEvents(events.filter(item => item.id !== id))
+        onChanged()
+      })
+      .catch((cause: Error) => setError(cause.message))
   }
 
   return (
@@ -458,7 +463,7 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
         ]} />
         <label>
           Счёт
-          <AccountSelect accounts={accounts} userID={deposit.user_id} value={deposit.account_id ?? 0} onChange={onMove} />
+          <AccountSelect accounts={accounts} userID={deposit.user_id} value={accountID} onChange={setAccountID} />
         </label>
         <div className="segmented">
           {(['correction', 'topup', 'withdrawal', 'rate'] as const).map(item => (
@@ -537,12 +542,12 @@ function DepositModal({ deposit, today, accounts, onMove, onCloseDeposit, onClos
                 <input type="date" min={deposit.opened_at} value={maturityAt} onChange={event => setMaturityAt(event.target.value)} />
               </label>
             )}
-            <button type="button" disabled={saving} onClick={saveDepositSettings}>{saving ? 'Сохранение…' : 'Сохранить название и выплату'}</button>
           </div>
         </details>
+        {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
           <button className="text danger" type="button" onClick={onCloseDeposit}>Закрыть вклад</button>
-          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : kind === 'correction' ? 'Сверить остаток' : 'Сохранить операцию'}</button>
+          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
       </form>
     </div>

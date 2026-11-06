@@ -106,9 +106,9 @@ const settlementSections = [
 
 export function Settlements({ users, today }: Props) {
   const [userID, setUserID] = useState('')
-  const [debts, setDebts] = useState<DebtList>()
-  const [receipts, setReceipts] = useState<SharedReceiptView[]>()
-  const [credits, setCredits] = useState<CreditResponse[]>()
+  const [debts, setDebts] = useState<DebtList | null>()
+  const [receipts, setReceipts] = useState<SharedReceiptView[] | null>()
+  const [credits, setCredits] = useState<CreditResponse[] | null>()
   const { openSection, toggleSection, showSection, resetSections } = useWorkspaceSections<SettlementSectionID>('settlement')
   const changeUser = (id: string) => {
     setUserID(id)
@@ -121,14 +121,14 @@ export function Settlements({ users, today }: Props) {
       <WorkspaceShortcuts group="settlement" items={settlementSections} selected={openSection} onSelect={showSection} label="Разделы долгов" />
       {users.length > 1 && <WorkspaceToolbar label="Выбор члена семьи"><ScopeFilter users={users} userID={userID} onChange={changeUser} label="Долги и кредиты" /></WorkspaceToolbar>}
       <div className="workspace-sections">
-        <WorkspaceSection group="settlement" id="debts" title="Долги" description="Мне должны и я должен" icon={<NavigationIcon name="debts" />} amount={debts && !debts.warning ? <span className="workspace-section-summary"><span className={debts.owed_to_me_rub > 0 ? 'profit' : undefined}>Мне {formatMoney(debts.owed_to_me_rub)}</span><span className={debts.i_owe_rub ? 'loss' : undefined}>Я {formatMoney(debts.i_owe_rub)}</span></span> : undefined} open={openSection === 'debts'} onToggle={toggleSection}>
-          <Debts key={`debts-${userID}`} users={users} today={today} userID={userID} active={openSection === 'debts'} onLoaded={setDebts} onPersonOpen={() => showSection('debts')} />
+        <WorkspaceSection group="settlement" id="debts" title="Долги" description="Мне должны и я должен" icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debts.owed_to_me_rub > 0 ? 'profit' : undefined}>Мне {formatMoney(debts.owed_to_me_rub)}</span><span className={debts.i_owe_rub ? 'loss' : undefined}>Я {formatMoney(debts.i_owe_rub)}</span></span> : '—'} open={openSection === 'debts'} onToggle={toggleSection}>
+          <Debts key={`debts-${userID}`} users={users} today={today} userID={userID} active={openSection === 'debts'} onLoaded={setDebts} onFailed={() => setDebts(null)} onPersonOpen={() => showSection('debts')} />
         </WorkspaceSection>
-        <WorkspaceSection group="settlement" id="receipts" title="Чеки" description="Ваши совместные покупки и позиции" icon={<NavigationIcon name="receipts" />} amount={receipts ? `В работе: ${receipts.length}` : undefined} open={openSection === 'receipts'} onToggle={toggleSection}>
-          <Receipts today={today} onLoaded={setReceipts} />
+        <WorkspaceSection group="settlement" id="receipts" title="Чеки" description="Ваши совместные покупки и позиции" icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? `В работе: ${receipts.length}` : '—'} open={openSection === 'receipts'} onToggle={toggleSection}>
+          <Receipts today={today} onLoaded={setReceipts} onFailed={() => setReceipts(null)} />
         </WorkspaceSection>
-        <WorkspaceSection group="settlement" id="credits" title="Кредиты" description="Графики платежей и напоминания" icon={<NavigationIcon name="credits" />} amount={credits ? `Активных: ${credits.filter(item => item.active).length}` : undefined} open={openSection === 'credits'} onToggle={toggleSection}>
-          <Credits key={`credits-${userID}`} users={users} today={today} userID={userID} onLoaded={setCredits} />
+        <WorkspaceSection group="settlement" id="credits" title="Кредиты" description="Графики платежей и напоминания" icon={<NavigationIcon name="credits" />} amount={credits === undefined ? <SummaryPlaceholder /> : credits ? `Активных: ${credits.filter(item => item.active).length}` : '—'} open={openSection === 'credits'} onToggle={toggleSection}>
+          <Credits key={`credits-${userID}`} users={users} today={today} userID={userID} onLoaded={setCredits} onFailed={() => setCredits(null)} />
         </WorkspaceSection>
       </div>
     </section>

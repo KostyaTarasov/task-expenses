@@ -5,7 +5,7 @@ import type { SharedReceiptView } from './types'
 
 const states = { setup: 'подготовка', collecting: 'сбор ответов', review: 'проверка итога', committed: 'сохранён' }
 
-export function Receipts({ today, onLoaded }: { today: string; onLoaded?: (items: SharedReceiptView[]) => void }) {
+export function Receipts({ today, onLoaded, onFailed }: { today: string; onLoaded?: (items: SharedReceiptView[]) => void; onFailed?: () => void }) {
   const [items, setItems] = useState<SharedReceiptView[] | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -20,7 +20,7 @@ export function Receipts({ today, onLoaded }: { today: string; onLoaded?: (items
 
   useEffect(() => {
     let current = true
-    void loadReceiptList(api.sharedReceipts, () => current, items => { setItems(items); onLoaded?.(items) }, setLoadError, setLoading)
+    void loadReceiptList(api.sharedReceipts, () => current, items => { setItems(items); onLoaded?.(items) }, message => { setLoadError(message); if (message) onFailed?.() }, setLoading)
     return () => { current = false }
   }, [retry])
 

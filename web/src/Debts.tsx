@@ -8,7 +8,7 @@ import { groupByPerson, overdue, personNetText, type Person } from './debtGroups
 import { chartDay, daysBetween, relativeDay } from './date'
 import type { AccountBalance, Debt, DebtList, DebtStatus, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; active?: boolean; onLoaded?: (list: DebtList) => void; onPersonOpen?: () => void }
+type Props = { users: User[]; today: string; userID: string; active?: boolean; onLoaded?: (list: DebtList) => void; onFailed?: () => void; onPersonOpen?: () => void }
 
 const statusLabels: Record<DebtStatus, string> = {
   personal: 'только у вас',
@@ -17,7 +17,7 @@ const statusLabels: Record<DebtStatus, string> = {
   rejected: 'отклонён',
 }
 
-export function Debts({ users, today, userID, active = true, onLoaded, onPersonOpen }: Props) {
+export function Debts({ users, today, userID, active = true, onLoaded, onFailed, onPersonOpen }: Props) {
   const [closed, setClosed] = useState(false)
   const [list, setList] = useState<DebtList>()
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -53,7 +53,7 @@ export function Debts({ users, today, userID, active = true, onLoaded, onPersonO
         setList(debtResponse)
         onLoaded?.(debtResponse)
       })
-      .catch((cause: Error) => { if (current()) setDebtError(cause.message) })
+      .catch((cause: Error) => { if (current()) { setDebtError(cause.message); onFailed?.() } })
     const accountRequest = api.accounts(userID)
       .then(accountResponse => {
         if (!current()) return
