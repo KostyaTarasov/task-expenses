@@ -11,6 +11,12 @@ export function useWorkspaceSections<ID extends string>(group: string, initialSe
     scrollFrame.current = undefined
   }, [])
   useEffect(() => cancelScroll, [cancelScroll])
+  const reveal = useCallback((id: ID) => {
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = undefined
+      document.getElementById(`${group}-${id}`)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    })
+  }, [group])
   const anchor = useRef<{ id: ID; top: number }>()
   const toggleSection = useCallback((id: ID) => {
     cancelScroll()
@@ -22,16 +28,15 @@ export function useWorkspaceSections<ID extends string>(group: string, initialSe
     const pending = anchor.current
     anchor.current = undefined
     const top = pending && document.getElementById(`${group}-${pending.id}`)?.getBoundingClientRect().top
-    if (pending && top !== undefined && top !== pending.top) window.scrollBy(0, top - pending.top)
-  }, [openSection, group])
+    if (!pending || top === undefined) return
+    if (top !== pending.top) window.scrollBy(0, top - pending.top)
+    if (openSection === pending.id) reveal(pending.id)
+  }, [openSection, group, reveal])
   const showSection = useCallback((id: ID) => {
     cancelScroll()
     setOpenSection(id)
-    scrollFrame.current = requestAnimationFrame(() => {
-      scrollFrame.current = undefined
-      document.getElementById(`${group}-${id}`)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-    })
-  }, [group, cancelScroll])
+    reveal(id)
+  }, [cancelScroll, reveal])
   const resetSections = useCallback(() => {
     cancelScroll()
     setOpenSection(null)
