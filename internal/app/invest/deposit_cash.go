@@ -20,6 +20,7 @@ type depositCash struct {
 	paidOut  domain.Money
 	returned domain.Money
 	warning  string
+	moves    []domain.CapitalMove
 }
 
 func after(date, bound time.Time) bool {
@@ -38,8 +39,7 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 		return cash
 	}
 	inWindow := func(date time.Time) bool { return after(date, lower) && !after(date, upper) }
-	// move учитывает деньги: sign −1 — ушли со счёта во вклад, +1 — пришли со вклада на счёт.
-	move := func(target *domain.Money, sign domain.Money, amount domain.Money, date time.Time) {
+	move := func(target *domain.Money, kind domain.CapitalMoveKind, sign domain.Money, amount domain.Money, date time.Time) {
 		if amount == 0 {
 			return
 		}
@@ -49,10 +49,11 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 			return
 		}
 		*target += value
+		cash.moves = append(cash.moves, domain.CapitalMove{Date: date, Kind: kind, Amount: value, Title: deposit.Bank})
 		flows.add(ctx, deposit.AccountID, sign*amount, deposit.Currency, sign*value, date)
 	}
 	if !owned && inWindow(deposit.OpenedAt.Time) {
-		move(&cash.invested, -1, deposit.Principal, deposit.OpenedAt.Time)
+		move(&cash.invested, domain.MoveDeposit, -1, deposit.Principal, deposit.OpenedAt.Time)
 	}
 	for _, event := range deposit.Events {
 		if !inWindow(event.HappenedAt.Time) || deposit.ClosedAt != nil && after(event.HappenedAt.Time, deposit.ClosedAt.Time) {
@@ -60,9 +61,9 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 		}
 		switch event.Kind {
 		case domain.DepositTopUp:
-			move(&cash.invested, -1, event.Amount, event.HappenedAt.Time)
+			move(&cash.invested, domain.MoveDeposit, -1, event.Amount, event.HappenedAt.Time)
 		case domain.DepositWithdrawal:
-			move(&cash.returned, 1, event.Amount, event.HappenedAt.Time)
+			move(&cash.returned, domain.MoveReturned, 1, event.Amount, event.HappenedAt.Time)
 		}
 	}
 	paidUntil := upper
@@ -72,7 +73,7 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 	if after(paidUntil, lower) {
 		for _, payout := range deposit.PaidPayouts(paidUntil) {
 			if after(payout.Day, lower) {
-				move(&cash.paidOut, 1, payout.Amount, payout.Day)
+				move(&cash.paidOut, domain.MoveInterest, 1, payout.Amount, payout.Day)
 			}
 		}
 	}
@@ -83,8 +84,8 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 			atStart := deposit.StateAt(beforeStart)
 			returned += atStart.Balance - atStart.Deposited
 		}
-		move(&cash.returned, 1, returned, deposit.ClosedAt.Time)
-		move(&cash.paidOut, 1, closed.Balance+closed.AccruedInterest-returned, deposit.ClosedAt.Time)
+		move(&cash.returned, domain.MoveReturned, 1, returned, deposit.ClosedAt.Time)
+		move(&cash.paidOut, domain.MoveInterest, 1, closed.Balance+closed.AccruedInterest-returned, deposit.ClosedAt.Time)
 	}
 	return cash
 }

@@ -21,6 +21,15 @@ const (
 	recentMinLabel = 10
 )
 
+var textMoveLabels = map[domain.CapitalMoveKind]string{
+	domain.MoveStocks:   "📈 покупка",
+	domain.MoveCrypto:   "💎 покупка",
+	domain.MoveSold:     "💱 продажа",
+	domain.MoveDeposit:  "🏦 во вклад",
+	domain.MoveInterest: "💹 проценты",
+	domain.MoveReturned: "↩️ со вклада",
+}
+
 type recentEntry struct {
 	date     time.Time
 	added    time.Time
@@ -28,9 +37,9 @@ type recentEntry struct {
 	amount   domain.Money
 	original string
 	what     string
+	capital  bool
 }
 
-// recentText — последние записи; без table только итог дня, сама таблица скрыта.
 func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (string, error) {
 	today := h.service.Today()
 	summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &today, To: &today})
@@ -54,6 +63,13 @@ func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (str
 		what, original := entryParts(i.Comment, string(i.Category))
 		entries = append(entries, recentEntry{date: i.ReceivedAt.Time, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, what: what})
 	}
+	moves, err := h.capitalMoves(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	for _, m := range moves {
+		entries = append(entries, moveEntry(m))
+	}
 	entries = pickRecent(entries, today)
 	more := 0
 	if len(entries) > 0 {
@@ -67,15 +83,36 @@ func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (str
 		if err != nil {
 			return "", err
 		}
-		shown := 0
-		for _, e := range entries {
-			if dayKey(e.date) == dayKey(last) {
-				shown++
+		total := dayExpenses.TotalCount + dayIncomes.TotalCount
+		for _, m := range moves {
+			if dayKey(m.Date) == dayKey(last) {
+				total++
 			}
 		}
-		more = max(0, dayExpenses.TotalCount+dayIncomes.TotalCount-shown)
+		for _, e := range entries {
+			if dayKey(e.date) == dayKey(last) {
+				total--
+			}
+		}
+		more = max(0, total)
 	}
 	return formatRecent(entries, today, summary, more, table), nil
+}
+
+func (h *Handler) capitalMoves(ctx context.Context, userID int64) ([]domain.CapitalMove, error) {
+	if h.investments == nil {
+		return nil, nil
+	}
+	all, err := h.investments.Budget(ctx, &userID, nil, nil, domain.Summary{})
+	return all.Moves, err
+}
+
+func moveEntry(m domain.CapitalMove) recentEntry {
+	amount := m.Amount
+	if m.Kind == domain.MoveStocks || m.Kind == domain.MoveCrypto || m.Kind == domain.MoveDeposit {
+		amount = -amount
+	}
+	return recentEntry{date: m.Date, amount: amount, what: strings.TrimSpace(textMoveLabels[m.Kind] + " " + m.Title), capital: true}
 }
 
 func entryParts(comment, category string) (string, string) {
@@ -171,7 +208,7 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 			cells = append(cells, pad(row[column], widths[column], column == 0))
 		}
 		line := strings.Join(append(cells, string(label)), "  ")
-		if entries[i].amount > 0 {
+		if entries[i].amount > 0 && !entries[i].capital {
 			line += textRecentIncomeMark
 		}
 		table = append(table, strings.TrimRight(line, " "))

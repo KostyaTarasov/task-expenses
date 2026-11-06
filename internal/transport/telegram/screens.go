@@ -24,29 +24,6 @@ func formatBudget(month time.Time, b domain.Budget) string {
 	return strings.Join(lines, "\n")
 }
 
-func budgetInvested(b domain.Budget) []string {
-	var invested []string
-	if b.HasStocks || b.InvestedInStocks != 0 {
-		invested = append(invested, textBudgetToStocks+budgetMoney(b.InvestedInStocks))
-	}
-	if b.HasCrypto || b.InvestedInCrypto != 0 {
-		invested = append(invested, textBudgetToCrypto+budgetMoney(b.InvestedInCrypto))
-	}
-	if b.HasDeposits || b.InvestedInDeposits != 0 || b.DepositPaidOut != 0 || b.DepositReturned != 0 {
-		invested = append(invested,
-			textBudgetToDeposits+budgetMoney(b.InvestedInDeposits),
-			textBudgetInterest+budgetIncome(b.DepositPaidOut),
-		)
-	}
-	if b.DepositReturned != 0 {
-		invested = append(invested, textBudgetReturned+budgetIncome(b.DepositReturned))
-	}
-	if b.AssetsSold != 0 {
-		invested = append(invested, textBudgetSold+budgetIncome(b.AssetsSold))
-	}
-	return invested
-}
-
 func savedShare(saved, income domain.Money) string {
 	if income <= 0 || saved < 0 {
 		return ""

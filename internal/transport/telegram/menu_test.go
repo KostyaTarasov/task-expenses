@@ -208,16 +208,6 @@ func TestFormatBudgetShowsAllLines(t *testing.T) {
 	if want := "За октябрь:\n💰 Получено: 150 000 ₽\n💸 Потрачено: −50 000 ₽\n🐷 Накоплено: +100 000 ₽ (67%)"; text != want {
 		t.Fatalf("text = %q", text)
 	}
-	invested := strings.Join(budgetInvested(domain.Budget{InvestedInCrypto: 1000000, DepositPaidOut: 50050, HasStocks: true, HasDeposits: true}), "\n")
-	if want := "📈 Вложено в акции: 0 ₽\n💎 Вложено в крипту: 10 000 ₽\n🏦 Вложено во вклады: 0 ₽\n💹 Проценты по вкладам: +500,50 ₽"; invested != want {
-		t.Fatalf("invested = %q", invested)
-	}
-	if lines := budgetInvested(domain.Budget{HasCrypto: true}); len(lines) != 1 || lines[0] != "💎 Вложено в крипту: 0 ₽" {
-		t.Fatalf("only crypto = %q", lines)
-	}
-	if lines := budgetInvested(domain.Budget{IncomeAmount: 100}); len(lines) != 0 {
-		t.Fatalf("nothing invested = %q", lines)
-	}
 }
 
 func TestMenuButtonIsAnsweredWithoutAI(t *testing.T) {
@@ -648,23 +638,25 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
-	text, rows, err := handler.budgetScreen(context.Background(), 42, false)
+	text, err := handler.budgetScreen(context.Background(), 42)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "<b>За " + months[expenses.Today().Month()-1] + ":</b>\n💰 Получено: 0 ₽\n💸 Потрачено: −350 ₽\n🐷 Накоплено: −350 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350  кофе &lt;латте&gt;</pre>"
-	if text != want || len(rows) != 0 {
-		t.Fatalf("text = %q, rows = %+v; want the month budget and the entries without buttons", text, rows)
+	if text != want {
+		t.Fatalf("text = %q; want the month budget and the entries", text)
 	}
 }
 
 type oneDepositRepo struct{ depositsOnlyRepo }
 
 func (oneDepositRepo) ListDeposits(context.Context, *int64) ([]domain.Deposit, error) {
-	return []domain.Deposit{{ID: 1, UserID: 42, Currency: "RUB", Payout: domain.PayoutMonthly}}, nil
+	now := time.Now().UTC()
+	today := domain.Date{Time: time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)}
+	return []domain.Deposit{{ID: 1, UserID: 42, Bank: "Альфа", Principal: 10000000, Currency: "RUB", Payout: domain.PayoutMonthly, OpenedAt: today}}, nil
 }
 
-func TestBudgetButtonsToggleInvestments(t *testing.T) {
+func TestBudgetShowsCapitalMovesAmongEntries(t *testing.T) {
 	calls := map[string]string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err == nil {
@@ -687,15 +679,16 @@ func TestBudgetButtonsToggleInvestments(t *testing.T) {
 	handler.Handle(context.Background(), client, &models.Update{Message: &models.Message{
 		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
 	}})
-	if sent := calls["sendMessage"]; !strings.Contains(sent, "кофе") || strings.Contains(sent, "Вложено") || !strings.Contains(sent, cbBudgetShow) {
-		t.Fatalf("budget message = %q; want the entries shown and investments behind a button", sent)
+	sent := calls["sendMessage"]
+	if !strings.Contains(sent, "-350  кофе") || !strings.Contains(sent, "-100 000  🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) {
+		t.Fatalf("budget message = %q; want the deposit among the entries and no buttons", sent)
 	}
 	handler.Handle(context.Background(), client, &models.Update{CallbackQuery: &models.CallbackQuery{
 		ID: "1", From: models.User{ID: 42}, Data: cbBudgetShow,
 		Message: models.MaybeInaccessibleMessage{Type: models.MaybeInaccessibleMessageTypeMessage, Message: &models.Message{ID: 7, Chat: models.Chat{ID: 42}}},
 	}})
-	if edited := calls["editMessageText"]; !strings.Contains(edited, "🏦 Вложено во вклады") || !strings.Contains(edited, "кофе") || !strings.Contains(edited, cbBudgetHide) {
-		t.Fatalf("edited message = %q; want investments, the entries and a hide button", edited)
+	if edited := calls["editMessageText"]; !strings.Contains(edited, "кофе") || strings.Contains(edited, "reply_markup\":{") {
+		t.Fatalf("edited message = %q; an old button must redraw the budget without buttons", edited)
 	}
 }
 
@@ -710,4 +703,22 @@ func TestStartPinsWebPanelButtonInChat(t *testing.T) {
 		}
 	}
 	t.Fatalf("no web panel menu button: %+v", f.fake.calls)
+}
+
+func TestCapitalMovesInRecentEntries(t *testing.T) {
+	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+	entries := []recentEntry{
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 2912805, Title: "SBER"}),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveInterest, Amount: 123000}),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveSold, Amount: 500000, Title: "BTC"}),
+	}
+	text := formatRecent(entries, day, domain.Summary{}, 0, true)
+	for _, want := range []string{"-29 128,05  📈 покупка SBER", "+1230     💹 проценты\n", "+5000     💱 продажа BTC"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+	if strings.Contains(text, "🟢") {
+		t.Fatalf("text = %q; capital moves are not incomes", text)
+	}
 }

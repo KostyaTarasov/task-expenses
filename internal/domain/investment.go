@@ -385,21 +385,40 @@ func (o Opening) Before(date time.Time) bool {
 }
 
 type Budget struct {
-	IncomeAmount       Money  `json:"income_amount"`
-	ExpenseAmount      Money  `json:"expense_amount"`
-	Saved              Money  `json:"saved"`
-	InvestedInAssets   Money  `json:"invested_in_assets"`
-	InvestedInCrypto   Money  `json:"invested_in_crypto"`
-	InvestedInStocks   Money  `json:"invested_in_stocks"`
-	InvestedInDeposits Money  `json:"invested_in_deposits"`
-	DepositReturned    Money  `json:"deposit_returned"`
-	DepositPaidOut     Money  `json:"deposit_paid_out"`
-	AssetsSold         Money  `json:"assets_sold"`
-	FreeCash           Money  `json:"free_cash"`
-	HasCrypto          bool   `json:"has_crypto"`
-	HasStocks          bool   `json:"has_stocks"`
-	HasDeposits        bool   `json:"has_deposits"`
-	Warning            string `json:"warning,omitempty"`
+	IncomeAmount       Money         `json:"income_amount"`
+	ExpenseAmount      Money         `json:"expense_amount"`
+	Saved              Money         `json:"saved"`
+	InvestedInAssets   Money         `json:"invested_in_assets"`
+	InvestedInCrypto   Money         `json:"invested_in_crypto"`
+	InvestedInStocks   Money         `json:"invested_in_stocks"`
+	InvestedInDeposits Money         `json:"invested_in_deposits"`
+	DepositReturned    Money         `json:"deposit_returned"`
+	DepositPaidOut     Money         `json:"deposit_paid_out"`
+	AssetsSold         Money         `json:"assets_sold"`
+	FreeCash           Money         `json:"free_cash"`
+	HasCrypto          bool          `json:"has_crypto"`
+	HasStocks          bool          `json:"has_stocks"`
+	HasDeposits        bool          `json:"has_deposits"`
+	Warning            string        `json:"warning,omitempty"`
+	Moves              []CapitalMove `json:"-"`
+}
+
+type CapitalMoveKind string
+
+const (
+	MoveStocks   CapitalMoveKind = "stocks"
+	MoveCrypto   CapitalMoveKind = "crypto"
+	MoveSold     CapitalMoveKind = "sold"
+	MoveDeposit  CapitalMoveKind = "deposit"
+	MoveInterest CapitalMoveKind = "interest"
+	MoveReturned CapitalMoveKind = "returned"
+)
+
+type CapitalMove struct {
+	Date   time.Time
+	Kind   CapitalMoveKind
+	Amount Money
+	Title  string
 }
 
 type NetWorth struct {

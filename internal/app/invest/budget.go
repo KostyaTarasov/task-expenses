@@ -31,10 +31,10 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 	}
 	budget := domain.Budget{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, HasDeposits: len(deposits) > 0}
 	for _, position := range portfolio.All() {
-		invested := &budget.InvestedInStocks
+		invested, kind := &budget.InvestedInStocks, domain.MoveStocks
 		budget.HasStocks = budget.HasStocks || position.AssetType == domain.StockAsset
 		if position.AssetType == domain.CryptoAsset {
-			invested = &budget.InvestedInCrypto
+			invested, kind = &budget.InvestedInCrypto, domain.MoveCrypto
 			budget.HasCrypto = true
 		}
 		for _, lot := range position.Lots {
@@ -44,6 +44,7 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
 				budget.InvestedInAssets += *cost
 				*invested += *cost
+				budget.Moves = append(budget.Moves, domain.CapitalMove{Date: lot.BoughtAt.Time, Kind: kind, Amount: *cost, Title: position.Ticker})
 			} else {
 				budget.Warning = "Для части валютных покупок нет курса, они не учтены во вложениях"
 			}
@@ -54,6 +55,7 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 			}
 			if proceeds := s.saleRUB(ctx, position, sale); proceeds != nil {
 				budget.AssetsSold += *proceeds
+				budget.Moves = append(budget.Moves, domain.CapitalMove{Date: sale.SoldAt.Time, Kind: domain.MoveSold, Amount: *proceeds, Title: position.Ticker})
 			} else {
 				budget.Warning = "Для части валютных продаж нет курса, они не учтены в свободных деньгах"
 			}
@@ -72,6 +74,7 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 		budget.InvestedInDeposits += cash.invested
 		budget.DepositReturned += cash.returned
 		budget.DepositPaidOut += cash.paidOut
+		budget.Moves = append(budget.Moves, cash.moves...)
 		if cash.warning != "" {
 			budget.Warning = cash.warning
 		}

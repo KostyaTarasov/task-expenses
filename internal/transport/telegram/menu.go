@@ -268,8 +268,7 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 	}
 	switch action {
 	case actionBudget:
-		text, _, err := h.budgetScreen(ctx, userID, false)
-		return text, err
+		return h.budgetScreen(ctx, userID)
 	case actionCapital:
 		worth, accounts, err := h.investments.CapitalForUser(ctx, userID, h.service)
 		if err != nil {

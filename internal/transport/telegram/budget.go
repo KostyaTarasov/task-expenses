@@ -16,58 +16,38 @@ const (
 	cbBudgetHide = "budget_hide"
 )
 
-func (h *Handler) budgetScreen(ctx context.Context, userID int64, expanded bool) (string, [][]models.InlineKeyboardButton, error) {
+func (h *Handler) budgetScreen(ctx context.Context, userID int64) (string, error) {
 	today := h.service.Today()
 	from := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
 	to := from.AddDate(0, 1, -1)
 	summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &from, To: &to})
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	budget, err := h.investments.Budget(ctx, &userID, &from, &to, summary)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	recent, err := h.recentText(ctx, userID, true)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	title, lines, _ := strings.Cut(html.EscapeString(formatBudget(from, budget)), "\n")
 	text := "<b>" + title + "</b>\n" + lines
-	invested := budgetInvested(budget)
-	if expanded && len(invested) > 0 {
-		text += "\n\n" + html.EscapeString(strings.Join(invested, "\n"))
+	if _, entries, ok := strings.Cut(recent, "\n<pre>"); ok {
+		return text + "\n\n" + textRecentEntries + "\n<pre>" + entries, nil
 	}
-	if recent == textRecentEmpty {
-		text += "\n\n" + recent
-	} else if _, entries, ok := strings.Cut(recent, "\n<pre>"); ok {
-		text += "\n\n" + textRecentEntries + "\n<pre>" + entries
-	}
-	if len(invested) == 0 {
-		return text, nil, nil
-	}
-	button := models.InlineKeyboardButton{Text: buttonShowInvested, CallbackData: cbBudgetShow}
-	if expanded {
-		button = models.InlineKeyboardButton{Text: buttonHideInvested, CallbackData: cbBudgetHide}
-	}
-	return text, [][]models.InlineKeyboardButton{{button}}, nil
+	return text + "\n\n" + recent, nil
 }
 
 func (h *Handler) sendBudget(ctx context.Context, b *bot.Bot, chatID, userID int64) {
-	text, rows, err := h.budgetScreen(ctx, userID, false)
+	text, err := h.budgetScreen(ctx, userID)
 	if err != nil {
 		h.logger.Error("не удалось подготовить бюджет", "error", err, "user_id", userID)
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
 	}
-	if len(rows) == 0 {
-		h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, menuKeyboard())
-		return
-	}
-	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}
-	if _, err := b.SendMessage(ctx, params); err != nil {
-		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
-	}
+	h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, menuKeyboard())
 }
 
 func (h *Handler) toggleBudget(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {
@@ -78,15 +58,12 @@ func (h *Handler) toggleBudget(ctx context.Context, b *bot.Bot, q *models.Callba
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
-	text, rows, err := h.budgetScreen(requestCtx, q.From.ID, q.Data == cbBudgetShow)
+	text, err := h.budgetScreen(requestCtx, q.From.ID)
 	if err != nil {
 		h.logger.Error("не удалось обновить бюджет", "error", err, "user_id", q.From.ID)
 		return
 	}
 	params := &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: models.ParseModeHTML}
-	if len(rows) > 0 {
-		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: rows}
-	}
 	if _, err := b.EditMessageText(requestCtx, params); err != nil {
 		h.logger.Warn("не удалось обновить бюджет", "error", err)
 	}
