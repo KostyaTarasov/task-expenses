@@ -199,7 +199,7 @@ func TestGreetingMentionsOnlyEnabledMedia(t *testing.T) {
 		t.Fatal("greeting changed without voice and photos")
 	}
 	voiceOnly := New(nil, nil, logger).WithMedia(assistant.NewMedia(&fakeSpeech{}, nil)).greetingText()
-	if !strings.Contains(voiceOnly, "<b>Голосом</b>\n• голосовое или кружок") || !strings.Contains(voiceOnly, "могу ошибиться") || strings.Contains(voiceOnly, "фото чека") {
+	if !strings.Contains(voiceOnly, textGreetingVoice+"\n\n<b>С чего начать</b>") || strings.Contains(voiceOnly, "фото") {
 		t.Fatalf("greeting = %q", voiceOnly)
 	}
 }

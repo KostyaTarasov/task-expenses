@@ -140,25 +140,16 @@ func withoutURL(err error) error {
 }
 
 func (h *Handler) greetingText() string {
-	hears, sees := h.media.Hears(), h.media.Sees()
-	var lines []string
-	title := "Голосом и фото"
-	switch {
-	case hears && !sees:
-		title = "Голосом"
-	case sees && !hears:
-		title = "Фото"
-	}
-	if hears {
-		lines = append(lines, "• голосовое или кружок: «кофе триста пятьдесят»")
-	}
-	if sees {
-		lines = append(lines, "• фото без подписи: сначала выберите, что с ним сделать — расход, доход, долг, разделить чек или просто прочитать", "• чек можно разделить по блюдам, общим позициям и чаевым в редакторе; ничего не запишется до подтверждения")
-	}
-	if len(lines) == 0 {
+	hint := ""
+	switch hears, sees := h.media.Hears(), h.media.Sees(); {
+	case hears && sees:
+		hint = textGreetingVoicePhoto
+	case hears:
+		hint = textGreetingVoice
+	case sees:
+		hint = textGreetingPhoto
+	default:
 		return greeting
 	}
-	lines = append(lines, "Распознаю автоматически и могу ошибиться в цифрах, поэтому сверяйте суммы в ответе.")
-	section := "<b>" + title + "</b>\n" + strings.Join(lines, "\n") + "\n\n"
-	return strings.Replace(greeting, "<b>Кнопки внизу</b>", section+"<b>Кнопки внизу</b>", 1)
+	return strings.Replace(greeting, "\n\n<b>С чего начать</b>", "\n"+hint+"\n\n<b>С чего начать</b>", 1)
 }

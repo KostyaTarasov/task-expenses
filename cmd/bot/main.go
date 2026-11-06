@@ -102,6 +102,12 @@ func main() {
 			logger.Warn("Telegram не подтвердил обновление меню команд бота", "scope", commandScope.name)
 		}
 	}
+	if _, err := b.SetMyDescription(ctx, &bot.SetMyDescriptionParams{Description: telegramadapter.BotDescription}); err != nil {
+		logger.Warn("не удалось обновить описание бота", "error", err)
+	}
+	if _, err := b.SetMyShortDescription(ctx, &bot.SetMyShortDescriptionParams{ShortDescription: telegramadapter.BotShortDescription}); err != nil {
+		logger.Warn("не удалось обновить краткое описание бота", "error", err)
+	}
 	var menuButton models.InputMenuButton = models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}
 	if strings.HasPrefix(cfg.PanelURL, "https://") {
 		menuButton = models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: telegramadapter.PanelButton, WebApp: models.WebAppInfo{URL: cfg.PanelURL + "/"}}
