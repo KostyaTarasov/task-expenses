@@ -107,6 +107,7 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("PATCH /api/deposits/{id}", a.moveDeposit)
 		mux.HandleFunc("GET /api/deposits", a.deposits)
 		mux.HandleFunc("POST /api/deposits/{id}/close", a.closeDeposit)
+		mux.HandleFunc("POST /api/deposits/{id}/prolong", a.prolongDeposit)
 		mux.HandleFunc("DELETE /api/deposits/{id}", a.closeDeposit)
 		mux.HandleFunc("POST /api/deposits/{id}/operations", a.addDepositOperation)
 		mux.HandleFunc("POST /api/deposits/{id}/balance", a.reconcileDeposit)

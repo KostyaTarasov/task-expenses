@@ -244,7 +244,90 @@ func (s *Service) CloseDeposit(ctx context.Context, id int64, userID *int64) (do
 	if id <= 0 {
 		return domain.Deposit{}, fmt.Errorf("%w: некорректный ID вклада", domain.ErrValidation)
 	}
-	return s.repo.CloseDeposit(ctx, id, userID, s.today())
+	deposits, err := s.repo.ListDeposits(ctx, userID)
+	if err != nil {
+		return domain.Deposit{}, err
+	}
+	closedAt := s.today()
+	for _, deposit := range deposits {
+		if maturity := deposit.MaturityAt(); deposit.ID == id && maturity != nil && !after(*maturity, closedAt) {
+			closedAt = budget.DateOnly(*maturity, s.location)
+		}
+	}
+	return s.repo.CloseDeposit(ctx, id, userID, closedAt)
+}
+
+func (s *Service) ProlongDeposit(ctx context.Context, id int64, userID *int64, in domain.ProlongDeposit) (domain.DepositView, error) {
+	if id <= 0 {
+		return domain.DepositView{}, fmt.Errorf("%w: некорректный ID вклада", domain.ErrValidation)
+	}
+	if in.RateBP <= 0 || in.RateBP > 100000 {
+		return domain.DepositView{}, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", domain.ErrValidation)
+	}
+	if in.Payout != nil && !in.Payout.Valid() {
+		return domain.DepositView{}, fmt.Errorf("%w: период выплат: daily, monthly, quarterly, yearly или end", domain.ErrValidation)
+	}
+	if err := validateDepositTerm(in.TermMonths, in.TermDays); err != nil {
+		return domain.DepositView{}, err
+	}
+	deposits, err := s.repo.ListDeposits(ctx, userID)
+	if err != nil {
+		return domain.DepositView{}, err
+	}
+	var owner int64
+	for _, deposit := range deposits {
+		if deposit.ID == id && (userID == nil || deposit.UserID == *userID) {
+			owner = deposit.UserID
+		}
+	}
+	if owner == 0 {
+		return domain.DepositView{}, domain.ErrDepositNotFound
+	}
+	var created domain.Deposit
+	run := func(txCtx context.Context) error {
+		current, err := s.userDeposit(txCtx, owner, id)
+		if err != nil {
+			return err
+		}
+		if current.ClosedAt != nil {
+			return fmt.Errorf("%w: вклад уже закрыт", domain.ErrValidation)
+		}
+		maturity := current.MaturityAt()
+		if maturity == nil {
+			return fmt.Errorf("%w: у вклада нет срока, продлевать нечего", domain.ErrValidation)
+		}
+		if after(*maturity, s.today()) {
+			return fmt.Errorf("%w: срок вклада закончится %s, продлить можно с этого дня", domain.ErrValidation, maturity.Format("02.01.2006"))
+		}
+		next := domain.CreateDeposit{UserID: current.UserID, Bank: current.Bank, Principal: current.Payoff(*maturity), RateBP: in.RateBP,
+			OpenedAt: budget.DateOnly(*maturity, s.location), TermMonths: current.TermMonths, TermDays: current.TermDays, Payout: current.Payout,
+			Capitalization: current.Capitalization, Comment: current.Comment, Currency: current.Currency, AccountID: current.AccountID}
+		if in.TermMonths != nil || in.TermDays != nil {
+			next.TermMonths, next.TermDays = in.TermMonths, in.TermDays
+		}
+		if in.Payout != nil {
+			next.Payout = *in.Payout
+		}
+		if in.Capitalization != nil {
+			next.Capitalization = *in.Capitalization
+		}
+		if _, err := s.repo.CloseDeposit(txCtx, current.ID, &current.UserID, next.OpenedAt); err != nil {
+			return err
+		}
+		created, err = s.repo.CreateDeposit(txCtx, next)
+		return err
+	}
+	if locker, ok := s.repo.(interface {
+		WithDepositLock(context.Context, int64, int64, func(context.Context) error) error
+	}); ok {
+		err = locker.WithDepositLock(ctx, owner, id, run)
+	} else {
+		err = run(ctx)
+	}
+	if err != nil {
+		return domain.DepositView{}, err
+	}
+	return s.depositView(ctx, created), nil
 }
 
 func (s *Service) depositCurrency(ctx context.Context, currency string) (string, error) {

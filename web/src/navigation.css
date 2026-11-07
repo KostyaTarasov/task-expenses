@@ -737,6 +737,20 @@ html:has(.app-shell .overlay) {
   font-weight: 600;
 }
 
+.deposit-matured {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--app-warning-background);
+}
+
+.deposit-matured > p {
+  margin: 0;
+  color: var(--app-warning-strong);
+  font-weight: 600;
+}
+
 .section-row {
   display: flex;
   align-items: center;

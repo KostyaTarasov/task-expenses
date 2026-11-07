@@ -41,7 +41,7 @@ test('today and tomorrow stay visible before old unclosed deposits', () => {
   ], '2026-11-04')
   assert.deepEqual(events.map(event => [event.deposit.id, event.kind]), [[3, 'maturity'], [2, 'maturity'], [1, 'maturity'], [4, 'payout'], [4, 'maturity']])
   assert.match(depositEventTitle(events[0]), /^Сегодня/)
-  assert.match(depositEventTitle(events[2]), /Срок вклада истёк/)
+  assert.match(depositEventTitle(events[2]), /Срок вклада закончился/)
 })
 
 test('an expiring deposit takes precedence over routine and monthly payouts', () => {

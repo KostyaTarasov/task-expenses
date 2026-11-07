@@ -241,6 +241,8 @@ export const api = {
   removeSale: (id: number) => request<void>(`/holding-sales/${id}`, { method: 'DELETE' }),
   deposits: (userID: string) => request<{ items: Deposit[] }>(`/deposits${userID ? `?user_id=${userID}` : ''}`),
   closeDeposit: (id: number) => request<void>(`/deposits/${id}/close`, { method: 'POST' }),
+  prolongDeposit: (id: number, data: { rate: string; term_months?: number; term_days?: number }) =>
+    request<Deposit>(`/deposits/${id}/prolong`, { method: 'POST', body: JSON.stringify(data) }),
   debts: (userID: string, closed: boolean) => {
     const params = new URLSearchParams()
     if (userID) params.set('user_id', userID)

@@ -197,6 +197,18 @@ var deleteDepositTool = tool{
 	run: (*Agent).closeDeposit,
 }
 
+var prolongDepositTool = tool{
+	spec: function("prolong_deposit", "Банк продлил вклад, у которого закончился срок: «продлил вклад под 15% на 3 месяца», «вклад продлён на тех же условиях». Старый вклад закрывается в день окончания, его сумма с процентами становится новым вкладом с этого дня на том же счёте", objectSchema(map[string]jsonSchema{
+		"id":             {Type: "integer", Description: "ID вклада из list_deposits"},
+		"rate":           {Type: "number", Description: "Новая годовая ставка в процентах; «на тех же условиях» — текущая ставка вклада"},
+		"term_months":    {Type: "integer", Description: "Новый срок в месяцах, если назван"},
+		"term_days":      {Type: "integer", Description: "Новый срок в днях вместо term_months; без срока остаётся прежний"},
+		"payout":         {Type: "string", Enum: payouts, Description: "Только если пользователь назвал новый период выплат"},
+		"capitalization": {Type: "boolean", Description: "Только если пользователь сказал, куда теперь идут проценты"},
+	}, "id", "rate")),
+	run: (*Agent).prolongDeposit,
+}
+
 type addHoldingArgs struct {
 	CurrentValue        json.RawMessage  `json:"current_value"`
 	Profit              json.RawMessage  `json:"profit"`
@@ -450,6 +462,30 @@ func (a *Agent) closeDeposit(ctx context.Context, userID int64, raw string) stri
 		return toolError(err)
 	}
 	return encoded(map[string]any{"closed": true, "deposit": deposit})
+}
+
+func (a *Agent) prolongDeposit(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		ID             int64           `json:"id"`
+		Rate           json.RawMessage `json:"rate"`
+		TermMonths     *int            `json:"term_months"`
+		TermDays       *int            `json:"term_days"`
+		Payout         *domain.Payout  `json:"payout"`
+		Capitalization *bool           `json:"capitalization"`
+	}
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return toolError(err)
+	}
+	prolong := domain.ProlongDeposit{TermMonths: in.TermMonths, TermDays: in.TermDays, Payout: in.Payout, Capitalization: in.Capitalization}
+	var err error
+	if prolong.RateBP, err = domain.ParseRateJSON(in.Rate); err != nil {
+		return toolError(err)
+	}
+	deposit, err := a.investments.ProlongDeposit(ctx, in.ID, &userID, prolong)
+	if err != nil {
+		return toolError(err)
+	}
+	return encoded(map[string]any{"prolonged": true, "new_deposit": deposit})
 }
 
 type updateHoldingArgs struct {

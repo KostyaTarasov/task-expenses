@@ -53,6 +53,9 @@ type Service struct {
 
 	history       PriceHistoryRepository
 	historySource PriceHistorySource
+
+	maturityStore    MaturityStore
+	maturityNotifier MaturityNotifier
 }
 
 // AccountPicker выбирает счёт операции: явно указанный (0 — основной), иначе единственный счёт в валюте

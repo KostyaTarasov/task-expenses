@@ -127,3 +127,28 @@ func TestListDepositsHidesClosedDeposits(t *testing.T) {
 		t.Fatalf("with include_closed = %s; want the closed deposit too", all)
 	}
 }
+
+func (r *dayDepositRepo) CloseDeposit(_ context.Context, id int64, userID *int64, closedAt time.Time) (domain.Deposit, error) {
+	if len(r.deposits) != 1 || r.deposits[0].ID != id || userID == nil || r.deposits[0].UserID != *userID {
+		return domain.Deposit{}, domain.ErrDepositNotFound
+	}
+	r.deposits[0].ClosedAt = &domain.Date{Time: closedAt}
+	return r.deposits[0], nil
+}
+
+func TestProlongDepositToolStartsNewTermWithInterest(t *testing.T) {
+	days := 14
+	repo := &dayDepositRepo{agentInvestRepo: agentInvestRepo{deposits: []domain.Deposit{{
+		ID: 4, UserID: 42, Bank: "Яндекс Банк", Principal: 10000000, RateBP: 1400, Currency: "RUB",
+		OpenedAt: domain.Date{Time: time.Date(2025, 10, 5, 0, 0, 0, 0, time.UTC)}, TermDays: &days, Payout: domain.PayoutAtEnd,
+	}}}}
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(invest.New(repo, usdQuotes{}, time.Hour, time.UTC))
+	if result := a.prolongDeposit(context.Background(), 7, `{"id":4,"rate":15}`); !strings.Contains(result, `"error"`) || repo.created.UserID != 0 {
+		t.Fatalf("foreign user prolonged the deposit: %s", result)
+	}
+	result := a.prolongDeposit(context.Background(), 42, `{"id":4,"rate":15,"term_months":3}`)
+	if strings.Contains(result, `"error"`) || repo.created.UserID != 42 || repo.created.RateBP != 1500 || repo.created.Principal != 10053698 ||
+		repo.created.TermMonths == nil || *repo.created.TermMonths != 3 || repo.created.TermDays != nil || repo.created.OpenedAt.Format("2006-01-02") != "2025-10-19" {
+		t.Fatalf("created=%+v result=%s", repo.created, result)
+	}
+}

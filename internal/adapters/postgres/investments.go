@@ -209,11 +209,11 @@ func (p *Store) UpsertPrices(ctx context.Context, prices []domain.AssetPrice) er
 	return err
 }
 
-const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, closed_at, comment, account_id, created_at, updated_at, term_days`
+const depositColumns = `id, user_id, bank, principal, currency, rate_bp, opened_at, term_months, payout, capitalization, pre_start, closed_at, comment, account_id, created_at, updated_at, term_days, maturity_reminded_on, maturity_snoozed`
 
 func scanDeposit(row pgx.Row) (domain.Deposit, error) {
 	var d domain.Deposit
-	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.ClosedAt, &d.Comment, &d.AccountID, &d.CreatedAt, &d.UpdatedAt, &d.TermDays)
+	err := row.Scan(&d.ID, &d.UserID, &d.Bank, &d.Principal, &d.Currency, &d.RateBP, &d.OpenedAt, &d.TermMonths, &d.Payout, &d.Capitalization, &d.PreStart, &d.ClosedAt, &d.Comment, &d.AccountID, &d.CreatedAt, &d.UpdatedAt, &d.TermDays, &d.RemindedOn, &d.Snoozed)
 	return d, err
 }
 
@@ -493,6 +493,19 @@ func (p *Store) CloseDeposit(ctx context.Context, id int64, userID *int64, close
 		return domain.Deposit{}, domain.ErrDepositNotFound
 	}
 	return p.depositWithEvents(ctx, d, err)
+}
+
+func (p *Store) MarkDepositReminded(ctx context.Context, id, userID int64, day time.Time) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE deposits SET maturity_reminded_on=$3, maturity_snoozed=false WHERE id=$1 AND user_id=$2`, id, userID, day)
+	return err
+}
+
+func (p *Store) SnoozeDepositReminder(ctx context.Context, id, userID int64) error {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE deposits SET maturity_snoozed=true WHERE id=$1 AND user_id=$2 AND closed_at IS NULL`, id, userID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return domain.ErrDepositNotFound
+	}
+	return err
 }
 
 func (p *Store) ListOpenings(ctx context.Context, userID *int64) ([]domain.Opening, error) {

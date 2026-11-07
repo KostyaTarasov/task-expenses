@@ -117,3 +117,55 @@ func TestCreateHoldingRejectsTooBigFee(t *testing.T) {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
 }
+
+type prolongRepository struct {
+	newDepositRepository
+	deposit domain.Deposit
+	closed  time.Time
+}
+
+func (r *prolongRepository) ListDeposits(_ context.Context, userID *int64) ([]domain.Deposit, error) {
+	if userID != nil && *userID != r.deposit.UserID {
+		return nil, nil
+	}
+	return []domain.Deposit{r.deposit}, nil
+}
+
+func (r *prolongRepository) CloseDeposit(_ context.Context, id int64, userID *int64, closedAt time.Time) (domain.Deposit, error) {
+	if id != r.deposit.ID || userID == nil || *userID != r.deposit.UserID {
+		return domain.Deposit{}, domain.ErrDepositNotFound
+	}
+	r.closed = closedAt
+	return r.deposit, nil
+}
+
+func TestProlongDepositFromPanelStartsNewTermForViewerOnly(t *testing.T) {
+	months := 6
+	repository := &prolongRepository{deposit: domain.Deposit{
+		ID: 3, UserID: 7, Bank: "Банк", Principal: 10000000, RateBP: 1200, Currency: "RUB",
+		OpenedAt:   domain.Date{Time: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+		TermMonths: &months, Payout: domain.PayoutMonthly, Capitalization: true,
+	}}
+	handler := &API{
+		service:     budget.New(nil, time.UTC),
+		investments: invest.New(repository, nil, time.Hour, time.UTC),
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	send := func(viewer int64) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/api/deposits/3/prolong", strings.NewReader(`{"rate":"15,5","term_months":3}`))
+		request.SetPathValue("id", "3")
+		request = request.WithContext(context.WithValue(request.Context(), viewerKey{}, domain.Viewer{UserID: viewer}))
+		response := httptest.NewRecorder()
+		handler.prolongDeposit(response, request)
+		return response
+	}
+	if response := send(8); response.Code != http.StatusNotFound || !repository.closed.IsZero() {
+		t.Fatalf("foreign viewer: status=%d body=%s", response.Code, response.Body.String())
+	}
+	response := send(7)
+	created := repository.created
+	if response.Code != http.StatusCreated || repository.closed.Format("2006-01-02") != "2020-07-01" || created.UserID != 7 || created.RateBP != 1550 ||
+		created.TermMonths == nil || *created.TermMonths != 3 || created.Principal <= 10000000 || created.OpenedAt.Format("2006-01-02") != "2020-07-01" {
+		t.Fatalf("status=%d closed=%s created=%+v body=%s", response.Code, repository.closed, created, response.Body.String())
+	}
+}

@@ -410,7 +410,10 @@ function DepositModal({ deposit, today, accounts, onCloseDeposit, onClose, onSav
   const [payout, setPayout] = useState(deposit.payout)
   const [maturityAt, setMaturityAt] = useState(deposit.maturity_at ?? '')
   const [accountID, setAccountID] = useState(deposit.account_id ?? 0)
+  const [term, setTerm] = useState(String(deposit.term_days ?? deposit.term_months ?? ''))
+  const [termUnit, setTermUnit] = useState<'months' | 'days'>(deposit.term_days ? 'days' : 'months')
   const [error, setError] = useState('')
+  const matured = !!deposit.maturity_at && deposit.maturity_at <= today
   useEffect(() => setBalance(deposit.balance.toFixed(2)), [deposit.balance])
   useEffect(() => setEvents(deposit.events), [deposit.events])
   const title = deposit.bank || formatMoney(deposit.principal, deposit.currency)
@@ -445,7 +448,11 @@ function DepositModal({ deposit, today, accounts, onCloseDeposit, onClose, onSav
           ? 'Остаток вклада совпадает.'
           : `Остаток вклада «${title}»: ${formatMoney(result.after, result.currency)}, поправка ${result.difference > 0 ? '+' : '−'}${formatMoney(Math.abs(result.difference), result.currency)}.`)
       }
-      if (action && action !== 'correction') {
+      if (action === 'prolong') {
+        const created = await api.prolongDeposit(deposit.id, { rate, ...(termUnit === 'days' ? { term_days: Number(term) } : { term_months: Number(term) }) })
+        messages.push(`Вклад «${title}» продлён: ${formatMoney(created.principal, created.currency)} под ${rate}%${created.maturity_at ? ` до ${shownDate(created.maturity_at)}` : ''}.`)
+      }
+      if (action && action !== 'correction' && action !== 'prolong') {
         const request = JSON.stringify([deposit.id, action, action === 'rate' ? undefined : amount, action === 'rate' ? rate : undefined, date])
         await api.depositOperation(deposit.id, { user_id: deposit.user_id, kind: action, amount: action === 'rate' ? undefined : amount, rate: action === 'rate' ? rate : undefined, happened_at: date, request_key: operation.current.getFor(request) })
         messages.push(action === 'rate'
@@ -477,6 +484,8 @@ function DepositModal({ deposit, today, accounts, onCloseDeposit, onClose, onSav
     setRate(String(deposit.current_rate_bp / 100))
     setBalance(deposit.balance.toFixed(2))
     setDate(today)
+    setTerm(String(deposit.term_days ?? deposit.term_months ?? ''))
+    setTermUnit(deposit.term_days ? 'days' : 'months')
     setError('')
     setAction(next)
   }
@@ -487,7 +496,30 @@ function DepositModal({ deposit, today, accounts, onCloseDeposit, onClose, onSav
     <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
       <form className="modal" role="dialog" aria-modal="true" aria-label={screen ? screen.title : `Вклад «${title}»`} {...dialog} onSubmit={submit}>
         <ModalHeading title={screen ? screen.title : `Вклад «${title}»`} back={!!screen} onClose={screen ? () => { setError(''); setAction(null) } : onClose} />
-        {screen ? (
+        {action === 'prolong' ? (
+          <>
+            <p className="hint">Вклад «{title}» · с процентами {formatMoney(deposit.payoff ?? deposit.balance, deposit.currency)}</p>
+            <label>
+              Новая ставка, %
+              <input required inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} />
+            </label>
+            <label>
+              Новый срок
+              <span className="actions">
+                <input required inputMode="numeric" value={term} onChange={event => setTerm(event.target.value)} />
+                <select value={termUnit} onChange={event => setTermUnit(event.target.value as 'months' | 'days')}>
+                  <option value="months">мес.</option>
+                  <option value="days">дн.</option>
+                </select>
+              </span>
+            </label>
+            {deposit.maturity_at && <p className="hint">Сумма с процентами станет новым вкладом с {shownDate(deposit.maturity_at)}.</p>}
+            {error && <p className="error" role="alert">{error}</p>}
+            <div className="actions">
+              <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Продлить'}</button>
+            </div>
+          </>
+        ) : screen ? (
           <>
             <p className="hint">Вклад «{title}» · сейчас {formatMoney(deposit.balance, deposit.currency)}</p>
             <label>
@@ -511,6 +543,15 @@ function DepositModal({ deposit, today, accounts, onCloseDeposit, onClose, onSav
           </>
         ) : (
           <>
+            {matured && deposit.maturity_at && (
+              <div className="deposit-matured">
+                <p>Срок закончился {shownDate(deposit.maturity_at)}. Что сделал банк?</p>
+                <div className="deposit-actions">
+                  <button type="button" onClick={onCloseDeposit}>💸 Деньги пришли на счёт</button>
+                  <button type="button" onClick={() => open('prolong')}>🔁 Вклад продлён</button>
+                </div>
+              </div>
+            )}
             <Details rows={[
               ['На вкладе', formatMoney(deposit.balance, deposit.currency)],
               ...(deposit.expected_interest !== null ? [['Доход за срок', formatMoney(deposit.expected_interest, deposit.currency)] as [string, string]] : []),
@@ -582,13 +623,14 @@ function DepositModal({ deposit, today, accounts, onCloseDeposit, onClose, onSav
   )
 }
 
-type DepositAction = 'topup' | 'withdrawal' | 'rate' | 'correction'
+type DepositAction = 'topup' | 'withdrawal' | 'rate' | 'correction' | 'prolong'
 
 const depositScreens: Record<DepositAction, { button: string; title: string; field: string; hint?: string }> = {
   topup: { button: '＋ Пополнить', title: 'Пополнение вклада', field: 'Сколько положили', hint: 'Деньги спишутся со счёта вклада, проценты с этой даты — на новую сумму.' },
   withdrawal: { button: '− Снять', title: 'Снятие со вклада', field: 'Сколько сняли', hint: 'Деньги придут на счёт вклада, проценты с этой даты — на новую сумму.' },
   rate: { button: '% Новая ставка', title: 'Новая ставка', field: 'Ставка' },
   correction: { button: '✎ Точная сумма', title: 'Точная сумма', field: 'Сколько сейчас на вкладе', hint: 'Если в банке сумма отличается от той, что здесь.' },
+  prolong: { button: '🔁 Продлить', title: 'Продление вклада', field: 'Новая ставка' },
 }
 
 type PurchaseModalProps = {
@@ -853,6 +895,6 @@ const shownDate = (date: string) => chartDay(date).toLocaleDateString('ru-RU')
 const term = (deposit: Deposit, today: string) => {
   if (!deposit.maturity_at) return 'без срока'
   const days = daysBetween(today, deposit.maturity_at)
-  if (days < 0) return `срок истёк ${shownDate(deposit.maturity_at)} — можно забрать`
+  if (days <= 0) return `срок закончился ${shownDate(deposit.maturity_at)}`
   return `до ${shownDate(deposit.maturity_at)}\n${relativeDay(deposit.maturity_at, today)}`
 }

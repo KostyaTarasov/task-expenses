@@ -28,7 +28,7 @@ export function upcomingDepositEvents(deposits: Deposit[], today: string): Upcom
 
 export function depositEventTitle(event: UpcomingDepositEvent) {
   const action = event.kind === 'maturity' ? 'заканчивается вклад' : 'выплата процентов'
-  if (event.days < 0) return 'Срок вклада истёк — можно забрать'
+  if (event.days < 0) return 'Срок вклада закончился — что сделал банк?'
   if (event.days === 0) return `Сегодня ${action}`
   if (event.days === 1) return `Завтра ${action}`
   return `Через ${event.days} дн. ${action}`

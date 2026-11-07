@@ -65,7 +65,7 @@ func assetTools() []tool {
 }
 
 func depositTools() []tool {
-	return []tool{getNetWorthTool, addDepositTool, listDepositsTool, updateDepositTool, depositOperationTool, setDepositBalanceTool, deleteDepositOperationTool, deleteDepositTool}
+	return []tool{getNetWorthTool, addDepositTool, listDepositsTool, updateDepositTool, depositOperationTool, setDepositBalanceTool, deleteDepositOperationTool, deleteDepositTool, prolongDepositTool}
 }
 
 func debtTools() []tool {

@@ -323,6 +323,18 @@ func (a *Agent) finishWithSummary(userID int64, messages []llm.Message, intro st
 	return answer
 }
 
+func (a *Agent) Remember(userID int64, said, asked string) {
+	now := a.now().In(a.location)
+	a.mu.Lock()
+	old := a.histories[userID]
+	a.mu.Unlock()
+	if now.Sub(old.touched) > historyTTL {
+		old = history{}
+	}
+	messages := append(append([]llm.Message(nil), old.messages...), llm.Message{Role: "user", Content: said}, llm.Message{Role: "assistant", Content: asked})
+	a.save(userID, messages, now)
+}
+
 func (a *Agent) save(userID int64, messages []llm.Message, now time.Time) {
 	messages = compactHistory(trimHistory(messages, maxHistoryMessages), maxStoredToolResultChars, maxHistoryChars)
 	a.mu.Lock()

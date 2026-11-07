@@ -32,6 +32,7 @@ type DepositResponse struct {
 	NextPayoutAt     *domain.Date          `json:"next_payout_at"`
 	MaturityAt       *domain.Date          `json:"maturity_at"`
 	ExpectedInterest *domain.Money         `json:"expected_interest"`
+	Payoff           *domain.Money         `json:"payoff"`
 	Matured          bool                  `json:"matured"`
 	Deposited        domain.Money          `json:"deposited"`
 	CurrentRateBP    int                   `json:"current_rate_bp"`
@@ -50,6 +51,10 @@ func depositDTO(d domain.DepositView) DepositResponse {
 	}
 	if response.Events == nil {
 		response.Events = []domain.DepositEvent{}
+	}
+	if maturity := d.MaturityAt(); maturity != nil && d.ClosedAt == nil {
+		payoff := d.Payoff(*maturity)
+		response.Payoff = &payoff
 	}
 	return response
 }
@@ -312,6 +317,38 @@ func (a *API) closeDeposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type prolongDepositInput struct {
+	Rate           json.RawMessage `json:"rate"`
+	TermMonths     *int            `json:"term_months"`
+	TermDays       *int            `json:"term_days"`
+	Payout         *domain.Payout  `json:"payout"`
+	Capitalization *bool           `json:"capitalization"`
+}
+
+func (a *API) prolongDeposit(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	var input prolongDepositInput
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	in := domain.ProlongDeposit{TermMonths: input.TermMonths, TermDays: input.TermDays, Payout: input.Payout, Capitalization: input.Capitalization}
+	if in.RateBP, err = domain.ParseRateJSON(input.Rate); err != nil {
+		a.error(w, err)
+		return
+	}
+	deposit, err := a.investments.ProlongDeposit(r.Context(), id, a.scope(r), in)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, depositDTO(deposit))
 }
 
 type depositOperationInput struct {

@@ -508,6 +508,8 @@ type Deposit struct {
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`
 	Events         []DepositEvent `json:"events"`
+	RemindedOn     *Date          `json:"-"`
+	Snoozed        bool           `json:"-"`
 }
 
 type CreateDeposit struct {
@@ -543,6 +545,14 @@ type UpdateDeposit struct {
 	Comment        *string
 	Currency       string
 	AccountID      *int64
+}
+
+type ProlongDeposit struct {
+	RateBP         int
+	TermMonths     *int
+	TermDays       *int
+	Payout         *Payout
+	Capitalization *bool
 }
 
 func (o Opening) Owned(preStart bool, date time.Time) bool {
@@ -615,6 +625,19 @@ func (d Deposit) StateAt(asOf time.Time) DepositState {
 		state.MaturityAt = &Date{*maturity}
 	}
 	return state
+}
+
+func (d Deposit) Payoff(at time.Time) Money {
+	state := d.StateAt(at)
+	total := state.Balance + state.AccruedInterest
+	if d.Payout == PayoutAtEnd {
+		for _, payout := range d.PaidPayouts(at) {
+			if payout.Day.Format(DateLayout) == at.Format(DateLayout) {
+				total += payout.Amount
+			}
+		}
+	}
+	return total
 }
 
 func (d Deposit) sortedEvents() []DepositEvent {

@@ -511,7 +511,7 @@ type AccountSelectProps = {
 
 export function AccountSelect({ accounts, userID, value, onChange }: AccountSelectProps) {
   const own = accounts.filter(account => account.user_id === userID && (!account.archived || account.id === value))
-  if (own.length <= 1) return <>{own[0]?.name ?? 'Основной'}</>
+  if (own.length <= 1) return <span>{own[0]?.name ?? 'Основной'}</span>
   return (
     <select className="inline" value={value ?? -1} onChange={event => onChange(Number(event.target.value))}>
       {value === -1 && <option value={-1} disabled>разные</option>}

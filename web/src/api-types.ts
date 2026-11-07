@@ -361,6 +361,7 @@ export type Deposit = {
   next_payout_at: string | null
   maturity_at: string | null
   expected_interest: number | null
+  payoff: number | null
   matured: boolean
   deposited: number
   current_rate_bp: number

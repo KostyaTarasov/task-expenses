@@ -372,8 +372,8 @@ func TestInvestmentToolGroupsDoNotLoseTools(t *testing.T) {
 			t.Fatalf("%s appears %d times among investment tools", tool.spec.Function.Name, seen[tool.spec.Function.Name])
 		}
 	}
-	if len(seen) != 16 {
-		t.Fatalf("investment tools = %d; want all 16", len(seen))
+	if len(seen) != 17 {
+		t.Fatalf("investment tools = %d; want all 17", len(seen))
 	}
 	history := []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{Function: llm.Function{Name: "list_deposits"}}}}}
 	if !aboutDeposits("с первого", history) || aboutAssets("с первого", history) {

@@ -81,6 +81,7 @@ func main() {
 	expenses.WithLimitNotifications(repo, notifier)
 	debts.WithNotifier(notifier)
 	credits.WithNotifier(notifier)
+	investments.WithMaturityReminders(repo, notifier)
 	if me, err := b.GetMe(ctx); err != nil {
 		logger.Warn("не удалось узнать имя бота, ссылки-приглашения для долгов недоступны", "error", err)
 	} else {
@@ -117,7 +118,7 @@ func main() {
 		logger.Warn("не удалось установить кнопку меню", "error", err)
 	}
 	logger.Info("Бот запущен")
-	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }); err != nil {
+	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { remindDeposits(jobCtx, investments, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }); err != nil {
 		logger.Error("бот остановлен", "error", err)
 	}
 
@@ -152,6 +153,24 @@ func remindCredits(ctx context.Context, credits *credit.Service, logger *slog.Lo
 			logger.Error("не удалось отправить напоминания о кредитах", "error", err)
 		} else if sent > 0 {
 			logger.Info("отправлены напоминания о кредитах", "payments", sent)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func remindDeposits(ctx context.Context, investments *invest.Service, logger *slog.Logger) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		sent, err := investments.SendMaturityReminders(ctx)
+		if err != nil {
+			logger.Error("не удалось отправить напоминания об окончании вкладов", "error", err)
+		} else if sent > 0 {
+			logger.Info("отправлены напоминания об окончании вкладов", "deposits", sent)
 		}
 		select {
 		case <-ctx.Done():
