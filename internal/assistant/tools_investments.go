@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -137,8 +138,10 @@ var addDepositTool = tool{
 }
 
 var listDepositsTool = tool{
-	spec: function("list_deposits", "Вклады текущего пользователя с начисленными процентами; id нужен для изменения", objectSchema(map[string]jsonSchema{})),
-	run:  (*Agent).listDeposits,
+	spec: function("list_deposits", "Открытые вклады текущего пользователя с начисленными процентами; id нужен для изменения. Закрытые вклады, с которых деньги уже забраны, не показываются", objectSchema(map[string]jsonSchema{
+		"include_closed": {Type: "boolean", Description: "true только если пользователь спрашивает именно про закрытые вклады или просит исправить старую запись закрытого вклада"},
+	})),
+	run: (*Agent).listDeposits,
 }
 
 var updateDepositTool = tool{
@@ -416,10 +419,21 @@ func (a *Agent) deleteHoldingSale(ctx context.Context, userID int64, raw string)
 	return encoded(map[string]any{"deleted": true, "sale": sale})
 }
 
-func (a *Agent) listDeposits(ctx context.Context, userID int64, _ string) string {
+func (a *Agent) listDeposits(ctx context.Context, userID int64, raw string) string {
+	var in struct {
+		IncludeClosed bool `json:"include_closed"`
+	}
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &in); err != nil {
+			return toolError(err)
+		}
+	}
 	deposits, err := a.investments.ListDeposits(ctx, &userID)
 	if err != nil {
 		return toolError(err)
+	}
+	if !in.IncludeClosed {
+		deposits = slices.DeleteFunc(deposits, func(deposit domain.DepositView) bool { return deposit.ClosedAt != nil })
 	}
 	return encoded(map[string]any{"items": deposits})
 }

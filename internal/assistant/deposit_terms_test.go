@@ -106,3 +106,24 @@ func TestDepositToolsAcceptDayTermsAndExactEndDate(t *testing.T) {
 		t.Fatalf("updated=%+v result=%s", repo.updated, result)
 	}
 }
+
+func TestListDepositsHidesClosedDeposits(t *testing.T) {
+	closed := domain.Date{Time: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
+	opened := domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}
+	repo := &agentInvestRepo{deposits: []domain.Deposit{
+		{ID: 6, UserID: 1, Bank: "Яндекс Банк", Principal: 1500000, RateBP: 1400, Currency: "RUB", OpenedAt: opened, Payout: domain.PayoutDaily},
+		{ID: 11, UserID: 1, Bank: "Яндекс Банк", Principal: 49188932, RateBP: 1400, Currency: "RUB", OpenedAt: opened, Payout: domain.PayoutAtEnd, ClosedAt: &closed},
+	}}
+	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(invest.New(repo, nil, time.Hour, time.UTC))
+	var open struct {
+		Items []struct {
+			ID int64 `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(a.listDeposits(context.Background(), 1, "{}")), &open); err != nil || len(open.Items) != 1 || open.Items[0].ID != 6 {
+		t.Fatalf("open deposits = %+v, err = %v; the closed deposit must be hidden", open, err)
+	}
+	if all := a.listDeposits(context.Background(), 1, `{"include_closed":true}`); !strings.Contains(all, `"id":11`) {
+		t.Fatalf("with include_closed = %s; want the closed deposit too", all)
+	}
+}
