@@ -37,7 +37,7 @@ func (s *Service) SendMaturityReminders(ctx context.Context) (int, error) {
 	sent := 0
 	var failed error
 	for _, deposit := range deposits {
-		if !maturityDue(deposit, today) {
+		if !maturityDue(deposit, today) || s.touchedOn(deposit, today) {
 			continue
 		}
 		err := s.maturityNotifier.NotifyDepositMatured(ctx, s.depositView(ctx, deposit))
@@ -61,6 +61,21 @@ func maturityDue(deposit domain.Deposit, today time.Time) bool {
 		return false
 	}
 	return deposit.RemindedOn == nil || deposit.Snoozed && after(today, deposit.RemindedOn.Time)
+}
+
+func (s *Service) touchedOn(deposit domain.Deposit, day time.Time) bool {
+	touched := func(at time.Time) bool {
+		return !at.IsZero() && at.In(s.location).Format(domain.DateLayout) == day.Format(domain.DateLayout)
+	}
+	if touched(deposit.CreatedAt) || touched(deposit.UpdatedAt) {
+		return true
+	}
+	for _, event := range deposit.Events {
+		if touched(event.CreatedAt) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) SnoozeMaturityReminder(ctx context.Context, id, userID int64) error {

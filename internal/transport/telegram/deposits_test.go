@@ -73,6 +73,12 @@ func TestMaturedDepositButtonsCloseProlongAndSnoozeOnlyOwnDeposit(t *testing.T) 
 	}
 	d.fake.find(t, "sendMessage", "1", "100 536,98 ₽")
 	d.fake.find(t, "sendMessage", "1", depositData(depositPaid, 1))
+	if err := notifier.NotifyDepositMatured(context.Background(), domain.DepositView{Deposit: domain.Deposit{ID: 9, UserID: 2, Bank: "Тинькофф", Principal: 100000, Currency: "RUB", RateBP: 1000, OpenedAt: opened, TermDays: &days, Payout: domain.PayoutAtEnd}}); err != nil {
+		t.Fatal(err)
+	}
+	if d.fake.sentTo("1") != 1 || d.fake.sentTo("2") != 1 {
+		t.Fatalf("reminders went to the wrong chats: user 1 got %d, user 2 got %d", d.fake.sentTo("1"), d.fake.sentTo("2"))
+	}
 
 	d.press(2, depositData(depositPaid, 1))
 	if repo.deposits[0].ClosedAt != nil {

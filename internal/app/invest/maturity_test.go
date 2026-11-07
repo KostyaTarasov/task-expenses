@@ -20,6 +20,7 @@ func (r prolongRepo) CreateDeposit(_ context.Context, in domain.CreateDeposit) (
 type maturityLog struct {
 	repo     *memoryInvestments
 	notified []int64
+	owners   map[int64]int64
 	fail     error
 }
 
@@ -28,6 +29,9 @@ func (m *maturityLog) NotifyDepositMatured(_ context.Context, deposit domain.Dep
 		return m.fail
 	}
 	m.notified = append(m.notified, deposit.ID)
+	if m.owners != nil {
+		m.owners[deposit.ID] = deposit.UserID
+	}
 	return nil
 }
 
@@ -140,5 +144,32 @@ func TestMaturityRemindersComeAtThreeOnceAndAfterSnoozeNextDay(t *testing.T) {
 	}
 	if err := s.SnoozeMaturityReminder(ctx, 1, 2); !errors.Is(err, domain.ErrDepositNotFound) {
 		t.Fatalf("foreign snooze err = %v", err)
+	}
+}
+
+func TestMaturityReminderSkipsDayWithActionAndGoesOnlyToOwner(t *testing.T) {
+	s, memory, _, now := newTestInvestments()
+	s.location = time.FixedZone("MSK", 3*60*60)
+	*now = time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+	renamed, withEvent, untouched, foreign := maturedDeposit(), maturedDeposit(), maturedDeposit(), maturedDeposit()
+	renamed.UpdatedAt = time.Date(2026, 10, 19, 6, 0, 0, 0, time.UTC)
+	withEvent.ID, withEvent.Events = 2, []domain.DepositEvent{{Kind: domain.DepositCorrection, Amount: 100, HappenedAt: withEvent.OpenedAt, CreatedAt: time.Date(2026, 10, 18, 22, 30, 0, 0, time.UTC)}}
+	untouched.ID, untouched.UpdatedAt = 3, time.Date(2026, 10, 18, 20, 0, 0, 0, time.UTC)
+	foreign.ID, foreign.UserID = 4, 2
+	memory.deposits = []domain.Deposit{renamed, withEvent, untouched, foreign}
+	log := &maturityLog{repo: memory, owners: map[int64]int64{}}
+	s.WithMaturityReminders(log, log)
+	if _, err := s.SendMaturityReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(log.notified) != 2 || log.owners[3] != 1 || log.owners[4] != 2 {
+		t.Fatalf("notified %v owners %v; deposits touched today must wait, others go to their owners", log.notified, log.owners)
+	}
+	*now = now.AddDate(0, 0, 1)
+	if _, err := s.SendMaturityReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(log.notified) != 4 || log.owners[1] != 1 || log.owners[2] != 1 {
+		t.Fatalf("next day notified %v owners %v", log.notified, log.owners)
 	}
 }

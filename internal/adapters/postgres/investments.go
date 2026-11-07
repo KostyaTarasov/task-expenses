@@ -393,6 +393,9 @@ func (p *Store) DeleteDepositEvent(ctx context.Context, id int64, userID *int64,
 	if err != nil {
 		return domain.DepositEvent{}, err
 	}
+	if _, err := tx.Exec(ctx, `UPDATE deposits SET updated_at=now() WHERE id=$1`, depositID); err != nil {
+		return domain.DepositEvent{}, err
+	}
 	if len(validators) > 0 {
 		deposit, err := scanDeposit(tx.QueryRow(ctx, `SELECT `+depositColumns+` FROM deposits WHERE id=$1`, depositID))
 		if err != nil {
