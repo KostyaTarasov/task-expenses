@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -37,10 +40,12 @@ const (
 	buttonDebtItems     = "🧾 По позициям чека"
 	buttonRepayAll      = "%s — всё, %s"
 	buttonPaymentMine   = "💳 Мои реквизиты: %s"
-	buttonPaymentDrop   = "🗑 Удалить реквизиты"
+	buttonPaymentMany   = "💳 Мои реквизиты: %d"
+	buttonPaymentDelete = "🗑 %s · …%s"
+	buttonPaymentMore   = "➕ Добавить ещё"
 	buttonPaymentSet    = "💳 Указать реквизиты для возврата"
 	paymentCallback     = "debts:pay"
-	paymentDropCallback = "debts:pay:drop"
+	paymentDelCallback  = "debts:pay:del:"
 
 	textDebtsMenu   = "🤝 Действия с долгами — на клавиатуре внизу 👇"
 	textNewDebtMenu = "➕ <b>Новый долг</b> — выберите внизу 👇\n\n" +
@@ -61,15 +66,17 @@ const (
 	textDebtRepaidMeNone   = "📥 Сейчас вам никто не должен."
 	textDebtRepaidINone    = "📤 Сейчас у вас нет долгов."
 
-	textPaymentExamples = "«Т-Банк +7 900 123-45-67»\n«Сбербанк 2202 2002 0000 0000»\n«TBC GE29TB0000000000000000»"
-	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\nКуда вам возвращать долги. Напишите банк и номер телефона или карты одним сообщением:\n" +
+	textPaymentExamples = "«Т-Банк +7 900 123-45-67»\n«Яндекс Банк 2204 3200 0000 0000»\n«Bank of Georgia GE29BG0000000000000000»"
+	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\nКуда вам возвращать долги. Напишите банк и номер телефона, карты или IBAN, несколько — каждые с новой строки:\n" +
 		textPaymentExamples + "\nДолжники увидят их в списке долгов рядом с вашим именем и скопируют номер одним нажатием."
-	textPaymentCurrent = "💳 <b>Мои реквизиты</b>\nСейчас: %s\n\nЧтобы изменить, напишите новые банк и номер:\n" + textPaymentExamples +
-		"\nДолжники видят их в списке долгов рядом с вашим именем."
-	textPaymentSaved   = "✅ Реквизиты сохранены: %s\nДолжники увидят их в списке долгов. Изменить можно кнопкой «💳 Мои реквизиты» под списком долгов."
-	textPaymentDropped = "🗑 Реквизиты удалены, должники их больше не видят."
-	textPaymentPrompt  = "💳 <b>Куда вам вернуть деньги?</b>\nУкажите банк и номер телефона или карты: должник увидит их рядом с долгом и скопирует номер одним нажатием."
-	textPersonPayTo    = "💳 Вернуть: %s"
+	textPaymentList   = "💳 <b>Мои реквизиты</b>\n%s\n\n"
+	textPaymentMore   = "Чтобы добавить ещё, напишите банк и номер, несколько — каждые с новой строки:\n" + textPaymentExamples + "\n🗑 — удалить.\n"
+	textPaymentFull   = "Сохранено максимум. Чтобы добавить новые, удалите лишние кнопкой 🗑.\n"
+	textPaymentSeen   = "Должники видят их в списке долгов рядом с вашим именем."
+	textPaymentSaved  = "✅ <b>Реквизиты сохранены</b>\n%s\n\nДолжники увидят их в списке долгов. Изменить или удалить — кнопкой «💳 Мои реквизиты» под списком долгов."
+	textPaymentPrompt = "💳 <b>Куда вам вернуть деньги?</b>\nУкажите банк и номер телефона или карты, можно несколько: должник увидит их рядом с долгом и скопирует номер одним нажатием."
+	textPersonPayTo   = "💳 Вернуть: %s"
+	textPersonPayToOr = "💳 или: %s"
 )
 
 var debtStepPrefixes = map[debtStep]string{
@@ -240,6 +247,26 @@ func paymentLine(details domain.PaymentDetails) string {
 	return html.EscapeString(details.Bank) + " · <code>" + html.EscapeString(details.Number) + "</code>"
 }
 
+func paymentList(details []domain.PaymentDetails) string {
+	lines := make([]string, len(details))
+	for i, d := range details {
+		lines[i] = fmt.Sprintf("%d. %s", i+1, paymentLine(d))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func payToLines(details []domain.PaymentDetails) []string {
+	lines := make([]string, len(details))
+	for i, d := range details {
+		format := textPersonPayToOr
+		if i == 0 {
+			format = textPersonPayTo
+		}
+		lines[i] = fmt.Sprintf(format, paymentLine(d))
+	}
+	return lines
+}
+
 func (h *Handler) paymentRow(ctx context.Context, userID int64, list domain.DebtList) []models.InlineKeyboardButton {
 	details, err := h.debts.PaymentDetails(ctx, userID)
 	if err != nil {
@@ -248,8 +275,11 @@ func (h *Handler) paymentRow(ctx context.Context, userID int64, list domain.Debt
 		}
 		return nil
 	}
-	if details.Number != "" {
-		return []models.InlineKeyboardButton{{Text: fitName(details.Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentMine, bank) }), CallbackData: paymentCallback}}
+	switch {
+	case len(details) == 1:
+		return []models.InlineKeyboardButton{{Text: fitName(details[0].Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentMine, bank) }), CallbackData: paymentCallback}}
+	case len(details) > 1:
+		return []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonPaymentMany, len(details)), CallbackData: paymentCallback}}
 	}
 	for _, group := range [][]domain.Debt{list.Items, list.Outgoing, list.Unsent} {
 		for _, d := range group {
@@ -261,6 +291,24 @@ func (h *Handler) paymentRow(ctx context.Context, userID int64, list domain.Debt
 	return nil
 }
 
+func paymentScreen(details []domain.PaymentDetails) (string, [][]models.InlineKeyboardButton) {
+	if len(details) == 0 {
+		return textPaymentAsk, nil
+	}
+	text := fmt.Sprintf(textPaymentList, paymentList(details))
+	if len(details) < debt.MaxPaymentDetails {
+		text += textPaymentMore
+	} else {
+		text += textPaymentFull
+	}
+	rows := make([][]models.InlineKeyboardButton, len(details))
+	for i, d := range details {
+		tail := string([]rune(d.Number)[max(0, len([]rune(d.Number))-4):])
+		rows[i] = []models.InlineKeyboardButton{{Style: "danger", Text: fitName(d.Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentDelete, bank, tail) }), CallbackData: paymentDelCallback + strconv.FormatInt(d.ID, 10)}}
+	}
+	return text + textPaymentSeen, rows
+}
+
 func (h *Handler) showPayment(ctx context.Context, b *bot.Bot, userID int64) {
 	details, err := h.debts.PaymentDetails(ctx, userID)
 	if err != nil {
@@ -268,10 +316,10 @@ func (h *Handler) showPayment(ctx context.Context, b *bot.Bot, userID int64) {
 		return
 	}
 	h.setDebtStep(userID, debtStepPayment)
-	params := &bot.SendMessageParams{ChatID: userID, Text: textPaymentAsk, ParseMode: models.ParseModeHTML}
-	if details.Number != "" {
-		params.Text = fmt.Sprintf(textPaymentCurrent, paymentLine(details))
-		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "danger", Text: buttonPaymentDrop, CallbackData: paymentDropCallback}}}}
+	text, rows := paymentScreen(details)
+	params := &bot.SendMessageParams{ChatID: userID, Text: text, ParseMode: models.ParseModeHTML}
+	if len(rows) > 0 {
+		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: rows}
 	}
 	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
@@ -282,13 +330,17 @@ func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Messag
 	if h.peekDebtStep(m.From.ID) != debtStepPayment {
 		return false
 	}
-	details, err := h.debts.SetPaymentDetails(ctx, m.From.ID, m.Text)
+	details, err := h.debts.AddPaymentDetails(ctx, m.From.ID, m.Text)
 	if err != nil {
 		h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
 		return true
 	}
 	h.takeDebtStep(m.From.ID)
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: fmt.Sprintf(textPaymentSaved, paymentLine(details)), ParseMode: models.ParseModeHTML}); err != nil {
+	params := &bot.SendMessageParams{ChatID: m.Chat.ID, Text: fmt.Sprintf(textPaymentSaved, paymentList(details)), ParseMode: models.ParseModeHTML}
+	if len(details) < debt.MaxPaymentDetails {
+		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: buttonPaymentMore, CallbackData: paymentCallback}}}}
+	}
+	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
 	return true
@@ -313,21 +365,29 @@ func (h *Handler) askPaymentDetails(ctx context.Context, b *bot.Bot, chatID int6
 }
 
 func (h *Handler) handlePaymentCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
-	if q.Data != paymentCallback && q.Data != paymentDropCallback {
+	raw, deleting := strings.CutPrefix(q.Data, paymentDelCallback)
+	if q.Data != paymentCallback && !deleting {
 		return false
 	}
 	h.answer(ctx, b, q.ID, "", false)
 	if q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate || h.debts == nil {
 		return true
 	}
-	if q.Data == paymentCallback {
+	if !deleting {
 		h.showPayment(ctx, b, q.From.ID)
 		return true
 	}
-	text := textPaymentDropped
-	if err := h.debts.ClearPaymentDetails(ctx, q.From.ID); err != nil {
-		text = h.userError(err, q.From.ID)
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return true
 	}
-	h.editCard(ctx, b, q.Message.Message, text)
+	details, err := h.debts.DeletePaymentDetails(ctx, q.From.ID, id)
+	if err != nil {
+		h.send(ctx, b, q.From.ID, h.userError(err, q.From.ID))
+		return true
+	}
+	h.setDebtStep(q.From.ID, debtStepPayment)
+	text, rows := paymentScreen(details)
+	h.editMarkup(ctx, b, q.Message.Message, text, rows)
 	return true
 }

@@ -36,7 +36,7 @@ type Repository struct {
 	creditsDone         time.Time
 	inviteHashes        map[int64]string
 	names               map[int64]string
-	paymentDetails      map[int64]domain.PaymentDetails
+	paymentDetails      map[int64][]domain.PaymentDetails
 	paymentPrompted     map[int64]bool
 	inviteEvents        []inviteEvent
 	reminded            map[string]map[int64]bool

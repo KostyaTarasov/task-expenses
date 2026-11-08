@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,32 +129,41 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.press(1, paymentCallback)
 	d.fake.find(t, "sendMessage", "1", "Напишите банк")
-	d.message(1, "Т-Банк +7 900 123-45-67", nil)
-	d.fake.find(t, "sendMessage", "1", "Реквизиты сохранены: Т-Банк · <code>+79001234567</code>")
+	d.message(1, "Т-Банк +7 900 123-45-67\nBank of Georgia GE29BG00000000000000", nil)
+	d.fake.find(t, "sendMessage", "1", "2. Bank of Georgia · <code>GE29BG00000000000000</code>")
+	if step := d.handler.peekDebtStep(1); step != "" {
+		t.Fatalf("step left after save: %q", step)
+	}
 	d.press(2, callback(cbDebtAccept, first, false))
 
-	line := fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code>")
+	d.fake.reset()
 	d.message(2, buttonDebts, nil)
-	d.fake.find(t, "sendMessage", "2", line)
+	d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code>")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code>"))
 
 	d.fake.reset()
 	d.message(1, buttonDebts, nil)
-	d.fake.find(t, "sendMessage", "1", fmt.Sprintf(buttonPaymentMine, "Т-Банк"))
+	d.fake.find(t, "sendMessage", "1", fmt.Sprintf(buttonPaymentMany, 2))
 	for _, call := range d.fake.calls {
-		if strings.Contains(call.form["text"], "Вернуть:") || strings.Contains(call.form["reply_markup"], "реквизит") && !strings.Contains(call.form["reply_markup"], paymentCallback) {
-			t.Fatalf("details leaked to creditor or bottom menu: %+v", call.form)
+		if strings.Contains(call.form["text"], "Вернуть:") {
+			t.Fatalf("creditor sees own details: %+v", call.form)
 		}
 	}
+	details, err := d.debts.PaymentDetails(ctx, 1)
+	if err != nil || len(details) != 2 {
+		t.Fatalf("details = %+v err %v", details, err)
+	}
 	d.press(1, paymentCallback)
-	d.fake.find(t, "sendMessage", "1", paymentDropCallback)
-	d.press(1, paymentDropCallback)
-	d.fake.find(t, "editMessageText", "1", textPaymentDropped)
+	d.fake.find(t, "sendMessage", "1", paymentDelCallback)
+	d.press(3, paymentDelCallback+strconv.FormatInt(details[0].ID, 10))
+	d.press(1, paymentDelCallback+strconv.FormatInt(details[0].ID, 10))
+	d.fake.find(t, "editMessageText", "1", "1. Bank of Georgia")
 
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
 	for _, call := range d.fake.calls {
 		if strings.Contains(call.form["text"], "+79001234567") {
-			t.Fatalf("dropped details still shown: %s", call.form["text"])
+			t.Fatalf("deleted details still shown: %s", call.form["text"])
 		}
 	}
+	d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Bank of Georgia"))
 }

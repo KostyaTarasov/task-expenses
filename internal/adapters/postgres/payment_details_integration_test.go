@@ -27,6 +27,9 @@ func TestPostgresPaymentDetails(t *testing.T) {
 		}
 	}
 	defer func() {
+		if _, err := p.pool.Exec(ctx, `DELETE FROM payment_details WHERE user_id = ANY($1)`, []int64{owner, other}); err != nil {
+			t.Error(err)
+		}
 		if _, err := p.pool.Exec(ctx, `DELETE FROM users WHERE telegram_id = ANY($1)`, []int64{owner, other}); err != nil {
 			t.Error(err)
 		}
@@ -37,24 +40,27 @@ func TestPostgresPaymentDetails(t *testing.T) {
 	if again, err := p.MarkPaymentPrompted(ctx, owner); err != nil || again {
 		t.Fatalf("second prompt = %v %v", again, err)
 	}
-	want := domain.PaymentDetails{Bank: "Т-Банк", Number: "+79001234567"}
-	if err := p.SetPaymentDetails(ctx, owner, want); err != nil {
+	if err := p.AddPaymentDetails(ctx, owner, []domain.PaymentDetails{{Bank: "Т-Банк", Number: "+79001234567"}, {Bank: "BoG", Number: "GE29BG00000000000000"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.UpsertUser(ctx, owner, "Новое имя"); err != nil {
+	if err := p.AddPaymentDetails(ctx, owner, []domain.PaymentDetails{{Bank: "Яндекс", Number: "+79001234567"}}); err != nil {
 		t.Fatal(err)
 	}
 	details, err := p.PaymentDetails(ctx, []int64{owner, other})
-	if err != nil || len(details) != 1 || details[owner] != want {
+	mine := details[owner]
+	if err != nil || len(details) != 1 || len(mine) != 2 || mine[0].Bank != "Яндекс" || mine[1].Number != "GE29BG00000000000000" {
 		t.Fatalf("details = %+v err %v", details, err)
 	}
 	if prompted, err := p.MarkPaymentPrompted(ctx, other); err != nil || !prompted {
 		t.Fatalf("other prompt = %v %v", prompted, err)
 	}
-	if err := p.SetPaymentDetails(ctx, owner, domain.PaymentDetails{}); err != nil {
+	if err := p.DeletePaymentDetails(ctx, other, mine[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if details, err = p.PaymentDetails(ctx, []int64{owner}); err != nil || len(details) != 0 {
-		t.Fatalf("cleared details = %+v err %v", details, err)
+	if err := p.DeletePaymentDetails(ctx, owner, mine[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if details, err = p.PaymentDetails(ctx, []int64{owner}); err != nil || len(details[owner]) != 1 || details[owner][0].ID != mine[1].ID {
+		t.Fatalf("after delete = %+v err %v", details, err)
 	}
 }

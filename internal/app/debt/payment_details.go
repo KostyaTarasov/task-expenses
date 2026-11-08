@@ -12,12 +12,16 @@ import (
 )
 
 type paymentRepository interface {
-	PaymentDetails(ctx context.Context, userIDs []int64) (map[int64]domain.PaymentDetails, error)
-	SetPaymentDetails(ctx context.Context, userID int64, details domain.PaymentDetails) error
+	PaymentDetails(ctx context.Context, userIDs []int64) (map[int64][]domain.PaymentDetails, error)
+	AddPaymentDetails(ctx context.Context, userID int64, details []domain.PaymentDetails) error
+	DeletePaymentDetails(ctx context.Context, userID, id int64) error
 	MarkPaymentPrompted(ctx context.Context, userID int64) (bool, error)
 }
 
-const maxBankRunes = 40
+const (
+	MaxPaymentDetails = 5
+	maxBankRunes      = 40
+)
 
 var (
 	accountNumberPattern = regexp.MustCompile(`\+?\d[\d \-()]*\d`)
@@ -72,36 +76,64 @@ func (s *Service) payments() (paymentRepository, error) {
 	return repo, nil
 }
 
-func (s *Service) PaymentDetails(ctx context.Context, userID int64) (domain.PaymentDetails, error) {
+func (s *Service) PaymentDetails(ctx context.Context, userID int64) ([]domain.PaymentDetails, error) {
 	repo, err := s.payments()
 	if err != nil {
-		return domain.PaymentDetails{}, err
+		return nil, err
 	}
 	details, err := repo.PaymentDetails(ctx, []int64{userID})
 	if err != nil {
-		return domain.PaymentDetails{}, err
+		return nil, err
 	}
 	return details[userID], nil
 }
 
-func (s *Service) SetPaymentDetails(ctx context.Context, userID int64, text string) (domain.PaymentDetails, error) {
+func (s *Service) AddPaymentDetails(ctx context.Context, userID int64, text string) ([]domain.PaymentDetails, error) {
 	repo, err := s.payments()
 	if err != nil {
-		return domain.PaymentDetails{}, err
+		return nil, err
 	}
-	details, err := ParsePaymentDetails(text)
+	current, err := s.PaymentDetails(ctx, userID)
 	if err != nil {
-		return domain.PaymentDetails{}, err
+		return nil, err
 	}
-	return details, repo.SetPaymentDetails(ctx, userID, details)
+	numbers := map[string]bool{}
+	for _, d := range current {
+		numbers[d.Number] = true
+	}
+	var added []domain.PaymentDetails
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		details, err := ParsePaymentDetails(line)
+		if err != nil {
+			return nil, err
+		}
+		added = append(added, details)
+		numbers[details.Number] = true
+	}
+	if len(added) == 0 {
+		return nil, fmt.Errorf("%w: напишите банк и номер", domain.ErrValidation)
+	}
+	if len(numbers) > MaxPaymentDetails {
+		return nil, fmt.Errorf("%w: можно сохранить не больше %d реквизитов, удалите лишние", domain.ErrValidation, MaxPaymentDetails)
+	}
+	if err := repo.AddPaymentDetails(ctx, userID, added); err != nil {
+		return nil, err
+	}
+	return s.PaymentDetails(ctx, userID)
 }
 
-func (s *Service) ClearPaymentDetails(ctx context.Context, userID int64) error {
+func (s *Service) DeletePaymentDetails(ctx context.Context, userID, id int64) ([]domain.PaymentDetails, error) {
 	repo, err := s.payments()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return repo.SetPaymentDetails(ctx, userID, domain.PaymentDetails{})
+	if err := repo.DeletePaymentDetails(ctx, userID, id); err != nil {
+		return nil, err
+	}
+	return s.PaymentDetails(ctx, userID)
 }
 
 func (s *Service) ShouldAskPaymentDetails(ctx context.Context, userID int64) (bool, error) {
@@ -134,9 +166,7 @@ func (s *Service) withPayTo(ctx context.Context, userID int64, items []domain.De
 		if !d.Debtor(userID) || d.CreditorID == nil || d.Remaining <= 0 {
 			continue
 		}
-		if found, ok := details[*d.CreditorID]; ok && found.Number != "" {
-			items[i].PayTo = &found
-		}
+		items[i].PayTo = details[*d.CreditorID]
 	}
 	return nil
 }

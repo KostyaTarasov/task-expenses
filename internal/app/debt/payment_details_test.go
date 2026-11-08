@@ -40,21 +40,34 @@ func TestPaymentDetailsShownOnlyToDebtor(t *testing.T) {
 	if ask, err := s.ShouldAskPaymentDetails(ctx, lender); err != nil || ask {
 		t.Fatalf("second ask = %v %v", ask, err)
 	}
-	if _, err := s.SetPaymentDetails(ctx, lender, "Т-Банк +7 900 123-45-67"); err != nil {
-		t.Fatal(err)
+	saved, err := s.AddPaymentDetails(ctx, lender, "Т-Банк +7 900 123-45-67\n\nBank of Georgia GE29BG00000000000000")
+	if err != nil || len(saved) != 2 {
+		t.Fatalf("saved = %+v err %v", saved, err)
+	}
+	if saved, err = s.AddPaymentDetails(ctx, lender, "Яндекс +7 900 123-45-67"); err != nil || len(saved) != 2 || saved[0].Bank != "Яндекс" {
+		t.Fatalf("same number = %+v err %v", saved, err)
+	}
+	if _, err := s.AddPaymentDetails(ctx, lender, "Сбер +7 900 000-00-01\nбез номера"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("bad line saved: %v", err)
+	}
+	if _, err := s.AddPaymentDetails(ctx, lender, "А +79000000001\nБ +79000000002\nВ +79000000003\nГ +79000000004"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("limit not checked: %v", err)
 	}
 	debtor, err := s.List(ctx, domain.DebtFilter{UserID: 3})
-	if err != nil || len(debtor.Items) != 1 || debtor.Items[0].PayTo == nil || debtor.Items[0].PayTo.Number != "+79001234567" {
+	if err != nil || len(debtor.Items) != 1 || len(debtor.Items[0].PayTo) != 2 || debtor.Items[0].PayTo[1].Number != "GE29BG00000000000000" {
 		t.Fatalf("debtor list = %+v err %v", debtor.Items, err)
 	}
 	creditor, err := s.List(ctx, domain.DebtFilter{UserID: lender})
 	if err != nil || len(creditor.Items) != 1 || creditor.Items[0].PayTo != nil {
 		t.Fatalf("creditor list = %+v err %v", creditor.Items, err)
 	}
-	if err := s.ClearPaymentDetails(ctx, lender); err != nil {
-		t.Fatal(err)
+	if left, err := s.DeletePaymentDetails(ctx, 3, saved[0].ID); err != nil || len(left) != 0 {
+		t.Fatalf("stranger deleted = %+v %v", left, err)
 	}
-	if debtor, err = s.List(ctx, domain.DebtFilter{UserID: 3}); err != nil || debtor.Items[0].PayTo != nil {
-		t.Fatalf("cleared details still shown: %+v %v", debtor.Items, err)
+	if left, err := s.DeletePaymentDetails(ctx, lender, saved[0].ID); err != nil || len(left) != 1 {
+		t.Fatalf("left = %+v err %v", left, err)
+	}
+	if debtor, err = s.List(ctx, domain.DebtFilter{UserID: 3}); err != nil || len(debtor.Items[0].PayTo) != 1 {
+		t.Fatalf("deleted details still shown: %+v %v", debtor.Items, err)
 	}
 }
