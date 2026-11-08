@@ -81,16 +81,27 @@ func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int6
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
 	}
+	if h.debts == nil {
+		h.sendWithMenu(ctx, b, chatID, text)
+		return
+	}
 	parts := screenParts(text)
-	for _, part := range parts[:len(parts)-1] {
-		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: part, ParseMode: models.ParseModeHTML}); err != nil {
+	if len(rows) > 0 && len(parts) == 1 {
+		h.sendDebtKeyboard(ctx, b, chatID, textDebtsMenu, debtsMenuKeyboard())
+	}
+	for i, part := range parts[:len(parts)-1] {
+		params := &bot.SendMessageParams{ChatID: chatID, Text: part, ParseMode: models.ParseModeHTML}
+		if i == 0 && len(rows) > 0 {
+			params.ReplyMarkup = debtsMenuKeyboard()
+		}
+		if _, err := b.SendMessage(ctx, params); err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 			return
 		}
 	}
 	last := parts[len(parts)-1]
 	if len(rows) == 0 {
-		h.sendMenuMessage(ctx, b, chatID, last, models.ParseModeHTML)
+		h.sendDebtKeyboard(ctx, b, chatID, last, debtsMenuKeyboard())
 		return
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: last, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {

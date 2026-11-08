@@ -48,6 +48,9 @@ type Handler struct {
 	inviteLocks  map[int64]*inviteMutex
 	invitesSwept time.Time
 
+	debtStepsMu sync.Mutex
+	debtSteps   map[int64]pendingDebtStep
+
 	undoMu sync.Mutex
 	undo   map[int64]map[int]undoEntry
 
@@ -217,15 +220,19 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if action := actionFor(m.Text); action != actionNone {
+		step := h.takeDebtStep(m.From.ID)
 		h.clearPending(m.From.ID)
 		h.forgetInvite(m.From.ID)
-		h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
+		if !h.debtMenu(requestCtx, b, m, action, step) {
+			h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
+		}
 		return
 	}
 	h.askAgent(ctx, b, m, nil, started)
 }
 
 func (h *Handler) clearPending(userID int64) {
+	h.takeDebtStep(userID)
 	if h.agent != nil {
 		h.agent.ClearPending(userID)
 	}
@@ -282,6 +289,9 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			}
 			return
 		}
+	}
+	if file == nil || file.voice {
+		text = debtStepPrefixes[h.takeDebtStep(m.From.ID)] + text
 	}
 	invite, terms := h.pendingDebtTerms(requestCtx, m.From.ID)
 	agentCtx, created := assistant.WithCreatedEntries(requestCtx)

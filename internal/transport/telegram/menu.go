@@ -34,6 +34,14 @@ const (
 	actionBack      menuAction = "back"
 	actionFeedback  menuAction = "feedback"
 	actionReceipt   menuAction = "receipt"
+
+	actionDebtNew      menuAction = "debt_new"
+	actionDebtOwed     menuAction = "debt_owed"
+	actionDebtOwe      menuAction = "debt_owe"
+	actionDebtSplit    menuAction = "debt_split"
+	actionDebtItems    menuAction = "debt_items"
+	actionDebtRepaidMe menuAction = "debt_repaid_me"
+	actionDebtRepaidI  menuAction = "debt_repaid_i"
 )
 
 func (h *Handler) WithMenu(investments *invest.Service) *Handler {
@@ -120,6 +128,20 @@ func actionFor(text string) menuAction {
 		return actionStart
 	case buttonBack:
 		return actionBack
+	case buttonDebtNew:
+		return actionDebtNew
+	case buttonDebtOwed:
+		return actionDebtOwed
+	case buttonDebtOwe:
+		return actionDebtOwe
+	case buttonDebtSplit:
+		return actionDebtSplit
+	case buttonDebtItems:
+		return actionDebtItems
+	case buttonDebtRepaidMe:
+		return actionDebtRepaidMe
+	case buttonDebtRepaidI:
+		return actionDebtRepaidI
 	}
 	if action, ok := legacyButtons[strings.TrimSpace(text)]; ok {
 		return action

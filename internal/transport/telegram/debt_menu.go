@@ -1,0 +1,209 @@
+package telegram
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+)
+
+type debtStep string
+
+const (
+	debtStepNew      debtStep = "new"
+	debtStepOwed     debtStep = "owed"
+	debtStepOwe      debtStep = "owe"
+	debtStepSplit    debtStep = "split"
+	debtStepRepaidMe debtStep = "repaid_me"
+	debtStepRepaidI  debtStep = "repaid_i"
+
+	debtStepTTL     = 15 * time.Minute
+	maxRepayButtons = 8
+)
+
+const (
+	buttonDebtNew      = "➕ Новый долг"
+	buttonDebtRepaidMe = "📥 Мне вернули"
+	buttonDebtRepaidI  = "📤 Я вернул"
+	buttonDebtOwed     = "📥 Мне должны"
+	buttonDebtOwe      = "📤 Я должен"
+	buttonDebtSplit    = "➗ Поровну"
+	buttonDebtItems    = "🧾 По позициям чека"
+	buttonRepayAll     = "%s — всё, %s"
+
+	textDebtsMenu   = "🤝 Действия с долгами — на клавиатуре внизу 👇"
+	textNewDebtMenu = "➕ <b>Новый долг</b> — выберите внизу 👇\n\n" +
+		"📥 <b>Мне должны</b> — вы дали деньги или заплатили за другого.\n" +
+		"📤 <b>Я должен</b> — вам дали деньги или заплатили за вас.\n" +
+		"➗ <b>Поровну</b> — вы оплатили общий счёт: ваша доля запишется расходом, остальным — долги.\n" +
+		"🧾 <b>По позициям чека</b> — каждый платит за своё: откроется редактор чека.\n\n" +
+		"Можно сразу прислать фото чека."
+	textDebtOwedPrompt = "📥 <b>Мне должны</b>\nНапишите, кто и сколько, можно со сроком и за что:\n" +
+		"«Иван 5000»\n«Вася 3000 до 15 ноября за билеты»\n«Петя 50 долларов»"
+	textDebtOwePrompt = "📤 <b>Я должен</b>\nНапишите, кому и сколько, можно со сроком и за что:\n" +
+		"«Ивану 5000»\n«Маше 2000 до пятницы за такси»"
+	textDebtSplitPrompt = "➗ <b>Поровну</b>\nНапишите, сколько заплатили и с кем делите:\n" +
+		"«ужин 6000 на троих с Иваном и Петей»\n«такси 1200 пополам с Машей»\n" +
+		"Ваша доля запишется расходом, долги остальных предложу им отправить."
+	textDebtRepaidMePrompt = "📥 <b>Мне вернули</b>\nЕсли вернули всё — выберите долг внизу 👇\nЕсли часть — напишите: «Иван вернул 2000»."
+	textDebtRepaidIPrompt  = "📤 <b>Я вернул</b>\nЕсли вернули всё — выберите долг внизу 👇\nЕсли часть — напишите: «вернул Ивану 2000»."
+	textDebtRepaidMeNone   = "📥 Сейчас вам никто не должен."
+	textDebtRepaidINone    = "📤 Сейчас у вас нет долгов."
+)
+
+var debtStepPrefixes = map[debtStep]string{
+	debtStepOwed:     "Мне должны, я дал в долг: ",
+	debtStepOwe:      "Я должен, взял в долг: ",
+	debtStepSplit:    "Разделить поровну: ",
+	debtStepRepaidMe: "Мне вернули долг: ",
+	debtStepRepaidI:  "Я вернул долг: ",
+}
+
+type pendingDebtStep struct {
+	step  debtStep
+	until time.Time
+}
+
+func debtsMenuKeyboard() models.ReplyKeyboardMarkup {
+	return models.ReplyKeyboardMarkup{
+		Keyboard: [][]models.KeyboardButton{
+			{{Text: buttonDebtNew}},
+			{{Text: buttonDebtRepaidMe}, {Text: buttonDebtRepaidI}},
+			{{Text: buttonBack}},
+		},
+		ResizeKeyboard: true,
+		IsPersistent:   true,
+	}
+}
+
+func newDebtKeyboard() models.ReplyKeyboardMarkup {
+	return models.ReplyKeyboardMarkup{
+		Keyboard: [][]models.KeyboardButton{
+			{{Text: buttonDebtOwed}, {Text: buttonDebtOwe}},
+			{{Text: buttonDebtSplit}, {Text: buttonDebtItems}},
+			{{Text: buttonBack}},
+		},
+		ResizeKeyboard: true,
+		IsPersistent:   true,
+	}
+}
+
+func backKeyboard(labels []string) models.ReplyKeyboardMarkup {
+	rows := make([][]models.KeyboardButton, 0, len(labels)+1)
+	for _, label := range labels {
+		rows = append(rows, []models.KeyboardButton{{Text: label}})
+	}
+	return models.ReplyKeyboardMarkup{Keyboard: append(rows, []models.KeyboardButton{{Text: buttonBack}}), ResizeKeyboard: true, IsPersistent: true}
+}
+
+func (h *Handler) setDebtStep(userID int64, step debtStep) {
+	h.debtStepsMu.Lock()
+	defer h.debtStepsMu.Unlock()
+	now := time.Now()
+	if h.debtSteps == nil {
+		h.debtSteps = map[int64]pendingDebtStep{}
+	}
+	for id, pending := range h.debtSteps {
+		if now.After(pending.until) {
+			delete(h.debtSteps, id)
+		}
+	}
+	h.debtSteps[userID] = pendingDebtStep{step: step, until: now.Add(debtStepTTL)}
+}
+
+func (h *Handler) takeDebtStep(userID int64) debtStep {
+	h.debtStepsMu.Lock()
+	defer h.debtStepsMu.Unlock()
+	pending, ok := h.debtSteps[userID]
+	delete(h.debtSteps, userID)
+	if !ok || time.Now().After(pending.until) {
+		return ""
+	}
+	return pending.step
+}
+
+func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, action menuAction, step debtStep) bool {
+	chatID, userID := m.Chat.ID, m.From.ID
+	if action == actionBack {
+		switch step {
+		case debtStepOwed, debtStepOwe, debtStepSplit:
+			h.setDebtStep(userID, debtStepNew)
+			h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
+		case debtStepNew, debtStepRepaidMe, debtStepRepaidI:
+			h.sendDebtKeyboard(ctx, b, chatID, textDebtsMenu, debtsMenuKeyboard())
+		default:
+			return false
+		}
+		return true
+	}
+	switch action {
+	case actionDebtNew, actionDebtOwed, actionDebtOwe, actionDebtSplit, actionDebtItems, actionDebtRepaidMe, actionDebtRepaidI:
+	default:
+		return false
+	}
+	if h.debts == nil {
+		h.sendWithMenu(ctx, b, chatID, textSectionUnavailable)
+		return true
+	}
+	switch action {
+	case actionDebtNew:
+		h.setDebtStep(userID, debtStepNew)
+		h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
+	case actionDebtItems:
+		h.createReceiptDraft(ctx, b, m, nil)
+		h.setDebtStep(userID, debtStepNew)
+	case actionDebtRepaidMe:
+		h.offerRepayment(ctx, b, chatID, userID, domain.OwedToMe)
+	case actionDebtRepaidI:
+		h.offerRepayment(ctx, b, chatID, userID, domain.IOwe)
+	case actionDebtOwed:
+		h.askDebt(ctx, b, chatID, userID, debtStepOwed, textDebtOwedPrompt)
+	case actionDebtOwe:
+		h.askDebt(ctx, b, chatID, userID, debtStepOwe, textDebtOwePrompt)
+	case actionDebtSplit:
+		h.askDebt(ctx, b, chatID, userID, debtStepSplit, textDebtSplitPrompt)
+	}
+	return true
+}
+
+func (h *Handler) askDebt(ctx context.Context, b *bot.Bot, chatID, userID int64, step debtStep, prompt string) {
+	h.setDebtStep(userID, step)
+	h.sendDebtKeyboard(ctx, b, chatID, prompt, backKeyboard(nil))
+}
+
+func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID int64, direction domain.DebtDirection) {
+	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		h.logger.Error("не удалось получить долги для возврата", "error", err, "user_id", userID)
+		h.sendDebtKeyboard(ctx, b, chatID, textMenuFailed, debtsMenuKeyboard())
+		return
+	}
+	var labels []string
+	for _, d := range list.Items {
+		if d.Direction != direction || d.Remaining <= 0 || len(labels) == maxRepayButtons {
+			continue
+		}
+		labels = append(labels, fitName(d.Counterparty, func(name string) string {
+			return fmt.Sprintf(buttonRepayAll, name, debtAmount(d.Remaining, d.Currency))
+		}))
+	}
+	step, prompt, none := debtStepRepaidMe, textDebtRepaidMePrompt, textDebtRepaidMeNone
+	if direction == domain.IOwe {
+		step, prompt, none = debtStepRepaidI, textDebtRepaidIPrompt, textDebtRepaidINone
+	}
+	if len(labels) == 0 {
+		h.sendDebtKeyboard(ctx, b, chatID, none, debtsMenuKeyboard())
+		return
+	}
+	h.setDebtStep(userID, step)
+	h.sendDebtKeyboard(ctx, b, chatID, prompt, backKeyboard(labels))
+}
+
+func (h *Handler) sendDebtKeyboard(ctx context.Context, b *bot.Bot, chatID int64, text string, keyboard models.ReplyKeyboardMarkup) {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: keyboard}); err != nil {
+		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
+	}
+}
