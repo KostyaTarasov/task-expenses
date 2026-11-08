@@ -166,4 +166,18 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 		}
 	}
 	d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Bank of Georgia"))
+
+	d.fake.reset()
+	d.press(1, paymentDelCallback+strconv.FormatInt(details[1].ID, 10))
+	call := d.fake.find(t, "editMessageText", "1", "Напишите банк")
+	if call.form["reply_markup"] != `{"inline_keyboard":[]}` {
+		t.Fatalf("last delete markup = %s", call.form["reply_markup"])
+	}
+	if left, err := d.debts.PaymentDetails(ctx, 1); err != nil || len(left) != 0 {
+		t.Fatalf("left = %+v err %v", left, err)
+	}
+
+	d.fake.reset()
+	d.press(1, "debts:pay:drop")
+	d.fake.find(t, "sendMessage", "1", "Напишите банк")
 }

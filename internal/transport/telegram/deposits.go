@@ -152,8 +152,11 @@ func (h *Handler) handleDepositCallback(ctx context.Context, b *bot.Bot, q *mode
 }
 
 func (h *Handler) editMarkup(ctx context.Context, b *bot.Bot, message *models.Message, text string, rows [][]models.InlineKeyboardButton) {
+	if rows == nil {
+		rows = [][]models.InlineKeyboardButton{}
+	}
 	if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
-		h.logger.Warn("не удалось обновить карточку вклада", "error", err)
+		h.logger.Warn("не удалось обновить сообщение с кнопками", "error", err)
 	}
 }
 

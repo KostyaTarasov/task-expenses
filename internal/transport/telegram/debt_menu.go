@@ -365,10 +365,10 @@ func (h *Handler) askPaymentDetails(ctx context.Context, b *bot.Bot, chatID int6
 }
 
 func (h *Handler) handlePaymentCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
-	raw, deleting := strings.CutPrefix(q.Data, paymentDelCallback)
-	if q.Data != paymentCallback && !deleting {
+	if !strings.HasPrefix(q.Data, paymentCallback) {
 		return false
 	}
+	raw, deleting := strings.CutPrefix(q.Data, paymentDelCallback)
 	h.answer(ctx, b, q.ID, "", false)
 	if q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate || h.debts == nil {
 		return true

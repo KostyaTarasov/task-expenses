@@ -270,10 +270,14 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.calls = append(f.calls, telegramCall{method: method, form: form})
 	messageID := len(f.calls)
 	blocked := method == "sendMessage" && f.forbidden[form["chat_id"]]
+	invalid := strings.Contains(form["reply_markup"], `"inline_keyboard":null`)
 	down := method == "sendMessage" && f.broken[form["chat_id"]]
 	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case invalid:
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: field \"inline_keyboard\" must be an Array"}`))
 	case blocked:
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":403,"description":"Forbidden: bot can't initiate conversation with a user"}`))
