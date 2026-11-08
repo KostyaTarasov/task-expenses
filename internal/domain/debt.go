@@ -82,26 +82,32 @@ type Debt struct {
 	CreditorAccountID *int64                 `json:"-"`
 	DebtorAccountID   *int64                 `json:"-"`
 	// MoneyAccountID — счёт смотрящей стороны, через который прошли деньги долга и возвратов; nil — основной.
-	MoneyAccountID *int64        `json:"money_account_id"`
-	DebtorPaidFor  bool          `json:"-"`
-	InviteeID      *int64        `json:"-"`
-	InviteUntil    *time.Time    `json:"-"`
-	Status         DebtStatus    `json:"status"`
-	Direction      DebtDirection `json:"direction"`
-	Counterparty   string        `json:"counterparty"`
-	Account        string        `json:"account,omitempty"`
-	Currency       string        `json:"currency"`
-	Amount         Money         `json:"amount"`
-	Repaid         Money         `json:"repaid"`
-	Unconfirmed    Money         `json:"awaiting_confirmation"`
-	Remaining      Money         `json:"remaining"`
-	RemainingRUB   *Money        `json:"remaining_rub,omitempty"`
-	LentAt         Date          `json:"lent_at"`
-	DueAt          *Date         `json:"due_at"`
-	Comment        string        `json:"comment"`
-	Payments       []DebtPayment `json:"payments"`
-	CreatedAt      time.Time     `json:"created_at"`
-	UpdatedAt      time.Time     `json:"updated_at"`
+	MoneyAccountID *int64          `json:"money_account_id"`
+	DebtorPaidFor  bool            `json:"-"`
+	InviteeID      *int64          `json:"-"`
+	InviteUntil    *time.Time      `json:"-"`
+	Status         DebtStatus      `json:"status"`
+	Direction      DebtDirection   `json:"direction"`
+	Counterparty   string          `json:"counterparty"`
+	Account        string          `json:"account,omitempty"`
+	Currency       string          `json:"currency"`
+	Amount         Money           `json:"amount"`
+	Repaid         Money           `json:"repaid"`
+	Unconfirmed    Money           `json:"awaiting_confirmation"`
+	Remaining      Money           `json:"remaining"`
+	RemainingRUB   *Money          `json:"remaining_rub,omitempty"`
+	LentAt         Date            `json:"lent_at"`
+	DueAt          *Date           `json:"due_at"`
+	Comment        string          `json:"comment"`
+	Payments       []DebtPayment   `json:"payments"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+	PayTo          *PaymentDetails `json:"-"`
+}
+
+type PaymentDetails struct {
+	Bank   string
+	Number string
 }
 
 func (d Debt) ViewedBy(userID int64) Debt {

@@ -1148,6 +1148,12 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 		if len(debts) > 1 || debts[0].SettlementID != nil {
 			lines = append(lines, personTotal(owed, owe))
 		}
+		for _, d := range owe {
+			if d.PayTo != nil {
+				lines = append(lines, fmt.Sprintf(textPersonPayTo, paymentLine(*d.PayTo)))
+				break
+			}
+		}
 	}
 	return lines
 }

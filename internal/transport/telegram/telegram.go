@@ -147,7 +147,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleReceiptCollaborationCallback(ctx, b, q) {
 			return
 		}
-		if h.handleReceiptListCallback(ctx, b, q) || h.handleNewReceiptCallback(ctx, b, q) || h.handleSentListCallback(ctx, b, q) || h.handleDepositCallback(ctx, b, q) {
+		if h.handleReceiptListCallback(ctx, b, q) || h.handleNewReceiptCallback(ctx, b, q) || h.handleSentListCallback(ctx, b, q) || h.handlePaymentCallback(ctx, b, q) || h.handleDepositCallback(ctx, b, q) {
 			return
 		}
 		h.handleCallback(ctx, b, q)
@@ -226,6 +226,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if !h.debtMenu(requestCtx, b, m, action, step) {
 			h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
 		}
+		return
+	}
+	if h.debts != nil && h.paymentInput(requestCtx, b, m) {
 		return
 	}
 	h.askAgent(ctx, b, m, nil, started)
@@ -330,6 +333,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		h.reofferChangedInvite(requestCtx, b, m.Chat.ID, m.From.ID, invite, terms)
 	}
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
+	h.askPaymentDetails(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
 }
 
 func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, chatID int64, err error) {

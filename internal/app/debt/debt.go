@@ -360,6 +360,9 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 	for _, request := range requests {
 		list.SettlementRequests = append(list.SettlementRequests, request.ViewedBy(f.UserID))
 	}
+	if err := s.withPayTo(ctx, f.UserID, list.Items); err != nil {
+		return domain.DebtList{}, err
+	}
 	return list, nil
 }
 

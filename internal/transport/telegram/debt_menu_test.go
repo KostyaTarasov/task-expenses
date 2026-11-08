@@ -101,3 +101,50 @@ func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 	d.message(2, buttonDebtRepaidI, nil)
 	d.fake.find(t, "sendMessage", "2", textDebtRepaidINone)
 }
+
+func TestPaymentDetailsAskedOnceAndShownToDebtor(t *testing.T) {
+	d := newDebtBot(t)
+	runner := assistant.New(&createDebtLLM{}, budget.New(d.store, time.UTC), time.UTC).WithDebts(d.debts)
+	d.handler = New(runner, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
+	ctx := context.Background()
+
+	d.message(1, "Костя должен 80 рублей", nil)
+	d.fake.find(t, "sendMessage", "1", paymentCallback)
+	d.press(1, paymentCallback)
+	d.message(1, "Т-Банк +7 900 123-45-67", nil)
+	d.fake.find(t, "sendMessage", "1", "Реквизиты сохранены: Т-Банк · <code>+79001234567</code>")
+
+	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil || len(list.Outgoing) != 1 {
+		t.Fatalf("list = %+v err %v", list, err)
+	}
+	if _, _, _, err := d.debts.InviteUser(ctx, list.Outgoing[0].ID, 1, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.debts.Accept(ctx, list.Outgoing[0].ID, 3, false); err != nil {
+		t.Fatal(err)
+	}
+	line := fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code>")
+	d.message(3, buttonDebts, nil)
+	d.fake.find(t, "sendMessage", "3", line)
+
+	d.fake.reset()
+	d.message(1, buttonDebts, nil)
+	d.message(1, buttonPayment, nil)
+	d.fake.find(t, "sendMessage", "1", buttonPaymentDrop)
+	d.message(1, buttonPaymentDrop, nil)
+	d.fake.find(t, "sendMessage", "1", textPaymentDropped)
+	for _, call := range d.fake.calls {
+		if strings.Contains(call.form["text"], "Вернуть:") {
+			t.Fatalf("creditor sees own details: %s", call.form["text"])
+		}
+	}
+
+	d.fake.reset()
+	d.message(3, buttonDebts, nil)
+	for _, call := range d.fake.calls {
+		if strings.Contains(call.form["text"], "+79001234567") {
+			t.Fatalf("dropped details still shown: %s", call.form["text"])
+		}
+	}
+}
