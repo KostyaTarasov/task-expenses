@@ -64,6 +64,9 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 		return "", nil, err
 	}
 	rows := debtsKeyboard(list, userID)
+	if row := h.paymentRow(ctx, userID, list); row != nil {
+		rows = append(rows, row)
+	}
 	if h.receipts != nil {
 		label := "🧾 Открыть чеки"
 		if open, err := h.receipts.ListCollaborations(ctx, userID); err == nil && len(open) > 0 {
@@ -289,6 +292,7 @@ func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Messag
 }
 
 func (h *Handler) reportInvite(ctx context.Context, b *bot.Bot, chatID int64, token string, d domain.Debt, delivered bool) {
+	defer h.askPaymentDetails(ctx, b, chatID, d)
 	name := who(d, textEventAccount)
 	if delivered {
 		h.sendMenuMessage(ctx, b, chatID, fmt.Sprintf(textInviteSent, name), models.ParseModeHTML)

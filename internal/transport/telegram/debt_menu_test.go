@@ -13,6 +13,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot/models"
 )
 
 type recordingLLM struct {
@@ -102,46 +103,54 @@ func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 	d.fake.find(t, "sendMessage", "2", textDebtRepaidINone)
 }
 
-func TestPaymentDetailsAskedOnceAndShownToDebtor(t *testing.T) {
+func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d := newDebtBot(t)
-	runner := assistant.New(&createDebtLLM{}, budget.New(d.store, time.UTC), time.UTC).WithDebts(d.debts)
-	d.handler = New(runner, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
 	ctx := context.Background()
-
-	d.message(1, "Костя должен 80 рублей", nil)
-	d.fake.find(t, "sendMessage", "1", paymentCallback)
-	d.press(1, paymentCallback)
-	d.message(1, "Т-Банк +7 900 123-45-67", nil)
-	d.fake.find(t, "sendMessage", "1", "Реквизиты сохранены: Т-Банк · <code>+79001234567</code>")
-
-	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1})
-	if err != nil || len(list.Outgoing) != 1 {
-		t.Fatalf("list = %+v err %v", list, err)
+	send := func(name string, partner int64) int64 {
+		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: name, Amount: 500000, AllowDuplicate: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.fake.reset()
+		d.press(1, callback(cbDebtLink, created.ID, true))
+		d.message(1, "", &models.UsersShared{RequestID: int(created.ID), Users: []models.SharedUser{{UserID: partner, FirstName: name}}})
+		return created.ID
 	}
-	if _, _, _, err := d.debts.InviteUser(ctx, list.Outgoing[0].ID, 1, 3); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.debts.Accept(ctx, list.Outgoing[0].ID, 3, false); err != nil {
-		t.Fatal(err)
-	}
-	line := fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code>")
-	d.message(3, buttonDebts, nil)
-	d.fake.find(t, "sendMessage", "3", line)
 
-	d.fake.reset()
-	d.message(1, buttonDebts, nil)
-	d.message(1, buttonPayment, nil)
-	d.fake.find(t, "sendMessage", "1", buttonPaymentDrop)
-	d.message(1, buttonPaymentDrop, nil)
-	d.fake.find(t, "sendMessage", "1", textPaymentDropped)
+	first := send("Вася", 2)
+	d.fake.find(t, "sendMessage", "1", textPaymentPrompt)
+	send("Петя", 3)
 	for _, call := range d.fake.calls {
-		if strings.Contains(call.form["text"], "Вернуть:") {
-			t.Fatalf("creditor sees own details: %s", call.form["text"])
+		if strings.Contains(call.form["text"], textPaymentPrompt) {
+			t.Fatal("details asked twice")
 		}
 	}
 
+	d.press(1, paymentCallback)
+	d.fake.find(t, "sendMessage", "1", "Напишите банк")
+	d.message(1, "Т-Банк +7 900 123-45-67", nil)
+	d.fake.find(t, "sendMessage", "1", "Реквизиты сохранены: Т-Банк · <code>+79001234567</code>")
+	d.press(2, callback(cbDebtAccept, first, false))
+
+	line := fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code>")
+	d.message(2, buttonDebts, nil)
+	d.fake.find(t, "sendMessage", "2", line)
+
 	d.fake.reset()
-	d.message(3, buttonDebts, nil)
+	d.message(1, buttonDebts, nil)
+	d.fake.find(t, "sendMessage", "1", fmt.Sprintf(buttonPaymentMine, "Т-Банк"))
+	for _, call := range d.fake.calls {
+		if strings.Contains(call.form["text"], "Вернуть:") || strings.Contains(call.form["reply_markup"], "реквизит") && !strings.Contains(call.form["reply_markup"], paymentCallback) {
+			t.Fatalf("details leaked to creditor or bottom menu: %+v", call.form)
+		}
+	}
+	d.press(1, paymentCallback)
+	d.fake.find(t, "sendMessage", "1", paymentDropCallback)
+	d.press(1, paymentDropCallback)
+	d.fake.find(t, "editMessageText", "1", textPaymentDropped)
+
+	d.fake.reset()
+	d.message(2, buttonDebts, nil)
 	for _, call := range d.fake.calls {
 		if strings.Contains(call.form["text"], "+79001234567") {
 			t.Fatalf("dropped details still shown: %s", call.form["text"])

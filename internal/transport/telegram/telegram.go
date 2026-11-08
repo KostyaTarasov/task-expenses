@@ -333,7 +333,6 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		h.reofferChangedInvite(requestCtx, b, m.Chat.ID, m.From.ID, invite, terms)
 	}
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
-	h.askPaymentDetails(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
 }
 
 func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, chatID int64, err error) {
