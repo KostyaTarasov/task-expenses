@@ -391,6 +391,7 @@ type Portfolio struct {
 	Closed        []Position `json:"closed"`
 	TotalValueRUB Money      `json:"total_value_rub"`
 	Warning       string     `json:"warning,omitempty"`
+	StalePrices   bool       `json:"stale_prices,omitempty"`
 }
 
 func (p Portfolio) All() []Position {
@@ -473,6 +474,7 @@ type NetWorth struct {
 	DebtsIOwe          Money  `json:"debts_i_owe"`
 	Total              Money  `json:"total"`
 	Warning            string `json:"warning,omitempty"`
+	StalePrices        bool   `json:"stale_prices,omitempty"`
 }
 
 type Payout string

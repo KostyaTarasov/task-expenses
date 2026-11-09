@@ -475,6 +475,28 @@ func TestCurrentPriceFallsBackToStoredPriceWhenProviderFails(t *testing.T) {
 	}
 }
 
+func TestPortfolioKeepsStalePricesUntilQuotesRecover(t *testing.T) {
+	s, repo, quotes, now := newTestInvestments()
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD}}
+	user := int64(1)
+	quotes.fail = true
+	for attempt := range 2 {
+		portfolio, err := s.Portfolio(context.Background(), &user)
+		if err != nil || !portfolio.StalePrices || portfolio.Warning == "" {
+			t.Fatalf("attempt %d: portfolio = %+v, err = %v; want stale prices", attempt, portfolio, err)
+		}
+	}
+	if len(quotes.calls) != 1 {
+		t.Fatalf("quote calls = %d; retry within a minute must not hit the provider", len(quotes.calls))
+	}
+	quotes.fail = false
+	*now = now.Add(time.Minute)
+	portfolio, err := s.Portfolio(context.Background(), &user)
+	if err != nil || portfolio.StalePrices || portfolio.Warning != "" {
+		t.Fatalf("portfolio = %+v, err = %v; want fresh prices", portfolio, err)
+	}
+}
+
 func TestCreateHoldingFromQuantityAndLoss(t *testing.T) {
 	s, _, _, _ := newTestInvestments()
 	h, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", CostCurrency: domain.USD, Quantity: 50000000, Profit: -1134, DateUnknown: true})

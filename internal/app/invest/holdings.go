@@ -256,6 +256,7 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 		stageStarted = time.Now()
 		if err := s.refreshPrices(ctx); err != nil {
 			portfolio.Warning = "Не удалось обновить часть котировок, показаны последние сохранённые цены"
+			portfolio.StalePrices = true
 		}
 		refreshDuration = time.Since(stageStarted)
 	}
@@ -424,7 +425,7 @@ func (s *Service) refreshPrices(ctx context.Context) (resultErr error) {
 	now := s.now()
 	if now.Sub(s.lastAttempt) < minRefreshInterval {
 		skipped = true
-		return nil
+		return s.lastErr
 	}
 	staleStarted := time.Now()
 	stale, err := s.repo.StaleAssets(ctx, now.Add(-s.priceTTL))
@@ -434,6 +435,7 @@ func (s *Service) refreshPrices(ctx context.Context) (resultErr error) {
 		return err
 	}
 	s.lastAttempt = now
+	defer func() { s.lastErr = resultErr }()
 	fetchStarted := time.Now()
 	fetched, fetchErr := s.quotes.Fetch(ctx, stale)
 	fetchDuration = time.Since(fetchStarted)

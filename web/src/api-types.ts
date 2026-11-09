@@ -258,6 +258,7 @@ export type Portfolio = {
   closed: Position[]
   total_value_rub: number
   warning?: string
+  stale_prices?: boolean
 }
 export type PortfolioPoint = {
   date: string
@@ -418,6 +419,7 @@ export type NetWorth = {
   debts_i_owe: number
   total: number
   warning?: string
+  stale_prices?: boolean
 }
 export type DebtPayment = {
   id: number

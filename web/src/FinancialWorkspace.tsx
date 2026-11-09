@@ -82,7 +82,7 @@ export function Finances({ users, today, active }: Props & { active: boolean }) 
         <ScopeFilter users={users} userID={userID} onChange={changeUser} label="Чей капитал" />
       </WorkspaceToolbar>
       {error && <p className="error">{error}</p>}
-      {worth?.warning && <p className="error">{worth.warning}</p>}
+      {worth?.warning && <p className="error">{worth.warning}{worth.stale_prices && <> <button type="button" className="text" onClick={refresh} disabled={worthLoading}>Повторить</button></>}</p>}
       {nextEvent && <section className="capital-upcoming" aria-label="Ближайшее событие по вкладам">
         <button type="button" className={`deposit-notice${nextEvent.days <= 1 ? ' urgent' : ''}`} onClick={() => setRequestedDeposit(nextEvent.deposit)}>
           <span><strong>{depositEventTitle(nextEvent)}</strong><small>{nextEvent.deposit.bank || 'Вклад'} · {formatMoney(nextEvent.deposit.balance, nextEvent.deposit.currency)}{users.length > 1 && !userID && ` · ${users.find(user => user.telegram_id === nextEvent.deposit.user_id)?.name || nextEvent.deposit.user_id}`}</small></span><span aria-hidden="true">›</span>

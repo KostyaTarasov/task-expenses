@@ -46,6 +46,7 @@ type Service struct {
 	refreshMu   sync.Mutex
 	fetchMu     sync.Mutex
 	lastAttempt time.Time
+	lastErr     error
 	rates       *budget.RateCache
 	debts       Debts
 	accounts    AccountPicker

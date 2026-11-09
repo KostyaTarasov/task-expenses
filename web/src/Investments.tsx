@@ -149,7 +149,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
       {loadErrors.portfolio && <p className="error" role="alert">Не удалось загрузить портфель: {loadErrors.portfolio} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {loadErrors.deposits && <p className="error" role="alert">Не удалось загрузить вклады: {loadErrors.deposits} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {loadErrors.accounts && <p className="error" role="alert">Не удалось загрузить счета: {loadErrors.accounts} <button type="button" className="text" onClick={load}>Повторить</button></p>}
-      {portfolio?.warning && <p className="error">{portfolio.warning}</p>}
+      {portfolio?.warning && !portfolio.stale_prices && <p className="error">{portfolio.warning}</p>}
       <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={!summariesVisible || !isSummarySettled('deposits') ? <SummaryPlaceholder /> : loadErrors.deposits ? '—' : deposits.length ? depositTotal !== undefined ? formatMoney(depositTotal) : '—' : formatMoney(0)} open={isOpen('deposits')} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">Загрузка…</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">

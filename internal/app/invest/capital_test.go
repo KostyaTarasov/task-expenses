@@ -314,6 +314,9 @@ func TestCapitalForUserMatchesSequentialResultsAndWarnings(t *testing.T) {
 			if kind != "empty" && kind != "complete" && gotWorth.Warning == "" {
 				t.Fatal("missing warning for partial upstream failure")
 			}
+			if gotWorth.StalePrices != (kind == "quotes unavailable" || kind == "all warnings") {
+				t.Fatalf("stale prices = %v for %s", gotWorth.StalePrices, kind)
+			}
 			if inputs.calls != [5]int{1, 1, 1, 1, 1} || oldInputs.calls != [5]int{1, 1, 1, 1, 2} {
 				t.Fatalf("query counts: parallel=%v sequential=%v", inputs.calls, oldInputs.calls)
 			}

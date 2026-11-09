@@ -35,7 +35,7 @@ func (s *Service) netWorth(ctx context.Context, userID *int64, summary domain.Su
 
 func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, accounts []domain.AccountBalance, portfolio domain.Portfolio, deposits []domain.DepositView, openings map[int64]domain.Opening) (domain.NetWorth, []domain.AccountBalance, error) {
 	flows := s.newAccountFlows(accounts)
-	worth := domain.NetWorth{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, Warning: portfolio.Warning}
+	worth := domain.NetWorth{IncomeAmount: summary.IncomeAmount, ExpenseAmount: summary.ExpenseAmount, Warning: portfolio.Warning, StalePrices: portfolio.StalePrices}
 	for _, opening := range openings {
 		worth.OpeningCash += opening.Cash
 	}
