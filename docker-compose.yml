@@ -86,7 +86,7 @@ services:
       LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-8192}
       # Около 80% mem_limit: у границы Go чаще собирает мусор, а не упирается в лимит контейнера.
       GOMEMLIMIT: 100MiB
-      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.6}
       TZ: ${TZ:-Europe/Moscow}
       CURRENCY: ${CURRENCY:-RUB}
       PRICE_TTL: ${PRICE_TTL:-10m}

@@ -51,7 +51,7 @@ func Load() (Config, error) {
 	if err != nil || outputTokens < 512 || outputTokens > 32768 {
 		return Config{}, fmt.Errorf("LLM_MAX_OUTPUT_TOKENS должен быть от 512 до 32768")
 	}
-	temperature, err := strconv.ParseFloat(value("LLM_TEMPERATURE", "0"), 64)
+	temperature, err := strconv.ParseFloat(value("LLM_TEMPERATURE", "0.6"), 64)
 	if err != nil {
 		return Config{}, fmt.Errorf("не удалось разобрать LLM_TEMPERATURE: %w", err)
 	}
