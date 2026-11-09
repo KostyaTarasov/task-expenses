@@ -238,8 +238,45 @@ func normalize(in *domain.ReceiptInput, now time.Time) error {
 	if len(in.Participants) == 0 {
 		in.Participants = []string{"Я"}
 	}
+	if err := normalizeParticipants(in.Participants); err != nil {
+		return err
+	}
+	seenIDs := map[string]bool{}
+	for i, item := range in.Items {
+		item, err := normalizeItem(item, seenIDs)
+		if err != nil {
+			return err
+		}
+		seenIDs[item.ID] = true
+		in.Items[i] = item
+	}
+	if err := validateAllocations(in.Allocations, seenIDs, len(in.Participants)); err != nil {
+		return err
+	}
+	for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
+		if err := normalizeCharge(charge); err != nil {
+			return err
+		}
+	}
+	if in.Discount.Amount < 0 || in.Discount.Amount > MaxAmount {
+		return invalid("недопустимая скидка")
+	}
+	if err := validateShares(in.Shares, len(in.Participants)); err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(in)
+	if err != nil {
+		return invalid("не удалось проверить данные чека")
+	}
+	if len(encoded) > 48<<10 {
+		return invalid("слишком большой чек: сократите длинные названия позиций")
+	}
+	return nil
+}
+
+func normalizeParticipants(participants []string) error {
 	seenNames := map[string]bool{}
-	for i, name := range in.Participants {
+	for i, name := range participants {
 		name = strings.Join(strings.Fields(name), " ")
 		if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 64 || strings.ContainsRune(name, 0) {
 			return invalid("укажите имя каждого участника до 64 символов")
@@ -249,86 +286,86 @@ func normalize(in *domain.ReceiptInput, now time.Time) error {
 			return invalid("имена участников должны отличаться")
 		}
 		seenNames[key] = true
-		in.Participants[i] = name
+		participants[i] = name
 	}
-	seenIDs := map[string]bool{}
-	for i, item := range in.Items {
-		item.ID = strings.TrimSpace(item.ID)
-		item.Name = strings.Join(strings.Fields(item.Name), " ")
-		item.OriginalName = strings.Join(strings.Fields(item.OriginalName), " ")
-		if !utf8.ValidString(item.OriginalName) || utf8.RuneCountInString(item.OriginalName) > 120 || strings.ContainsRune(item.OriginalName, 0) {
-			return invalid("проверьте оригинальное название позиции: максимум 120 символов")
-		}
-		if item.OriginalName == item.Name {
-			item.OriginalName = ""
-		}
-		if item.Quantity < 0 || item.Quantity > 999 {
-			return invalid("количество в позиции — от 1 до 999")
-		}
-		if item.Quantity == 1 {
-			item.Quantity = 0
-		}
-		if item.ID == "" || len(item.ID) > 64 || !utf8.ValidString(item.ID) || strings.ContainsRune(item.ID, 0) || seenIDs[item.ID] || item.Amount < 0 || item.Amount > MaxAmount || !utf8.ValidString(item.Name) || utf8.RuneCountInString(item.Name) > 120 || strings.ContainsRune(item.Name, 0) {
-			return invalid("проверьте название, сумму и уникальный код позиции")
-		}
-		seenIDs[item.ID] = true
-		in.Items[i] = item
+	return nil
+}
+
+func normalizeItem(item domain.ReceiptItem, seenIDs map[string]bool) (domain.ReceiptItem, error) {
+	item.ID = strings.TrimSpace(item.ID)
+	item.Name = strings.Join(strings.Fields(item.Name), " ")
+	item.OriginalName = strings.Join(strings.Fields(item.OriginalName), " ")
+	if !utf8.ValidString(item.OriginalName) || utf8.RuneCountInString(item.OriginalName) > 120 || strings.ContainsRune(item.OriginalName, 0) {
+		return item, invalid("проверьте оригинальное название позиции: максимум 120 символов")
 	}
-	if len(in.Allocations) > 60 {
+	if item.OriginalName == item.Name {
+		item.OriginalName = ""
+	}
+	if item.Quantity < 0 || item.Quantity > 999 {
+		return item, invalid("количество в позиции — от 1 до 999")
+	}
+	if item.Quantity == 1 {
+		item.Quantity = 0
+	}
+	if item.ID == "" || len(item.ID) > 64 || !utf8.ValidString(item.ID) || strings.ContainsRune(item.ID, 0) || seenIDs[item.ID] || item.Amount < 0 || item.Amount > MaxAmount || !utf8.ValidString(item.Name) || utf8.RuneCountInString(item.Name) > 120 || strings.ContainsRune(item.Name, 0) {
+		return item, invalid("проверьте название, сумму и уникальный код позиции")
+	}
+	return item, nil
+}
+
+func validateAllocations(allocations map[string][]int, seenIDs map[string]bool, participants int) error {
+	if len(allocations) > 60 {
 		return invalid("слишком много распределений")
 	}
-	for id, owners := range in.Allocations {
+	for id, owners := range allocations {
 		if !seenIDs[id] {
 			return invalid("распределение ссылается на отсутствующую позицию")
 		}
 		seen := map[int]bool{}
 		for _, owner := range owners {
-			if owner < 0 || owner >= len(in.Participants) || seen[owner] {
+			if owner < 0 || owner >= participants || seen[owner] {
 				return invalid("неверные участники у позиции")
 			}
 			seen[owner] = true
 		}
 	}
-	for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
-		if charge.Method == "" {
-			charge.Method = "proportional"
-		}
-		if charge.Amount < 0 || charge.Amount > MaxAmount {
-			return invalid("недопустимый сбор")
-		}
-		switch charge.Method {
-		case "proportional", "equal", "payer", "custom":
-		default:
-			return invalid("неверный способ распределения сбора")
-		}
-		if len(charge.Custom) > 10 {
-			return invalid("слишком много долей сбора")
-		}
-		for _, amount := range charge.Custom {
-			if amount < 0 || amount > MaxAmount {
-				return invalid("недопустимая доля сбора")
-			}
+	return nil
+}
+
+func normalizeCharge(charge *domain.ReceiptCharge) error {
+	if charge.Method == "" {
+		charge.Method = domain.ChargeProportional
+	}
+	if charge.Amount < 0 || charge.Amount > MaxAmount {
+		return invalid("недопустимый сбор")
+	}
+	switch charge.Method {
+	case domain.ChargeProportional, domain.ChargeEqual, domain.ChargePayer, domain.ChargeCustom:
+	default:
+		return invalid("неверный способ распределения сбора")
+	}
+	if len(charge.Custom) > 10 {
+		return invalid("слишком много долей сбора")
+	}
+	for _, amount := range charge.Custom {
+		if amount < 0 || amount > MaxAmount {
+			return invalid("недопустимая доля сбора")
 		}
 	}
-	if in.Discount.Amount < 0 || in.Discount.Amount > MaxAmount {
-		return invalid("недопустимая скидка")
+	return nil
+}
+
+func validateShares(shares []domain.Money, participants int) error {
+	if shares == nil {
+		return nil
 	}
-	if in.Shares != nil {
-		if len(in.Shares) != len(in.Participants) {
-			return invalid("укажите итоговую сумму каждому участнику")
+	if len(shares) != participants {
+		return invalid("укажите итоговую сумму каждому участнику")
+	}
+	for _, amount := range shares {
+		if amount < 0 || amount > MaxAmount {
+			return invalid("недопустимая доля")
 		}
-		for _, amount := range in.Shares {
-			if amount < 0 || amount > MaxAmount {
-				return invalid("недопустимая доля")
-			}
-		}
-	}
-	encoded, err := json.Marshal(in)
-	if err != nil {
-		return invalid("не удалось проверить данные чека")
-	}
-	if len(encoded) > 48<<10 {
-		return invalid("слишком большой чек: сократите длинные названия позиций")
 	}
 	return nil
 }

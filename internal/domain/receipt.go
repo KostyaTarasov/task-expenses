@@ -31,6 +31,13 @@ func (i ReceiptItem) Label() string {
 	return i.Name
 }
 
+const (
+	ChargeProportional = "proportional"
+	ChargeEqual        = "equal"
+	ChargePayer        = "payer"
+	ChargeCustom       = "custom"
+)
+
 type ReceiptCharge struct {
 	Amount   Money   `json:"amount"`
 	Included bool    `json:"included"`

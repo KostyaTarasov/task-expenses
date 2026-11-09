@@ -195,7 +195,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	}
 	var lots []domain.Holding
 	for _, holding := range all {
-		if (filter.Type == "" || holding.AssetType == filter.Type) && (filter.Ticker == "" || holding.Ticker == filter.Ticker) {
+		if assetMatches(filter, holding.AssetType, holding.Ticker) {
 			lots = append(lots, holding)
 		}
 	}
@@ -208,25 +208,84 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	}
 	var sales []domain.HoldingSale
 	for _, sale := range allSales {
-		if (filter.Type == "" || sale.AssetType == filter.Type) && (filter.Ticker == "" || sale.Ticker == filter.Ticker) {
+		if assetMatches(filter, sale.AssetType, sale.Ticker) {
 			sales = append(sales, sale)
 		}
 	}
 	sort.SliceStable(sales, func(i, j int) bool { return sales[i].SoldAt.Before(sales[j].SoldAt.Time) })
-	proceeds := make([]domain.Money, len(sales))
+	walk := historyWalk{lots: lots, sales: sales, proceeds: make([]domain.Money, len(sales))}
 	for i, sale := range sales {
 		amount, ok := s.amountIn(ctx, sale.Proceeds, sale.Currency, sale.SoldAt.Time, currency)
 		if !ok {
 			result.Warning = "Для части продаж нет курса ЦБ на день продажи, полученное посчитано по сегодняшнему курсу"
 		}
-		proceeds[i] = amount
+		walk.proceeds[i] = amount
 	}
 	sort.SliceStable(lots, func(i, j int) bool { return lots[i].BoughtAt.Before(lots[j].BoughtAt.Time) })
 	start, today := utcDay(lots[0].BoughtAt.Time), utcDay(s.today())
+	if err := s.loadHistoryPrices(ctx, &walk, start, currency); err != nil {
+		return result, err
+	}
+	walk.costs = make([]domain.Money, len(lots))
+	for i, lot := range lots {
+		cost, ok := s.costIn(ctx, lot, currency)
+		if !ok {
+			result.Warning = "Для части покупок нет курса ЦБ на день покупки, вложенное посчитано по сегодняшнему курсу"
+		}
+		walk.costs[i] = cost
+	}
+	walk.quantity = map[domain.Asset]domain.Quantity{}
+	walk.current = map[domain.Asset]domain.Price{}
+	walk.position = map[domain.Asset]int{}
+	walk.assetCost = map[domain.Asset]domain.Money{}
+	for day := start; !day.After(today); day = day.AddDate(0, 0, 1) {
+		walk.buy(day)
+		walk.sell(day)
+		rate := walk.dayRate(day)
+		value, unit, complete := walk.value(day, day.Equal(today), currency, rate)
+		if filter.Ticker == "" || len(walk.quantity) != 1 {
+			unit = 0
+		}
+		if complete {
+			result.Points = append(result.Points, domain.PortfolioPoint{Date: domain.Date{Time: day}, Value: value, Invested: walk.invested, Price: unit, Realized: walk.realized, Sold: walk.sold})
+		}
+	}
+	if len(result.Points) == 0 {
+		result.Warning = "История цен ещё загружается, загляните позже"
+	}
+	return result, nil
+}
+
+func assetMatches(filter domain.Asset, assetType domain.AssetType, ticker string) bool {
+	return (filter.Type == "" || assetType == filter.Type) && (filter.Ticker == "" || ticker == filter.Ticker)
+}
+
+type historyWalk struct {
+	lots       []domain.Holding
+	costs      []domain.Money
+	sales      []domain.HoldingSale
+	proceeds   []domain.Money
+	series     map[domain.Asset][]domain.DailyPrice
+	rates      []domain.DailyPrice
+	livePrice  map[domain.Asset]domain.Price
+	liveNative map[domain.Asset]domain.Price
+
+	quantity                 map[domain.Asset]domain.Quantity
+	current                  map[domain.Asset]domain.Price
+	position                 map[domain.Asset]int
+	assetCost                map[domain.Asset]domain.Money
+	invested, realized, sold domain.Money
+	rate                     domain.Price
+	rateDay                  time.Time
+	ratePosition             int
+	next, nextSale           int
+}
+
+func (s *Service) loadHistoryPrices(ctx context.Context, walk *historyWalk, start time.Time, currency domain.Currency) error {
 	seen := map[domain.Asset]bool{}
 	byCurrency := map[domain.Currency][]domain.Asset{}
 	var assets []domain.Asset
-	for _, lot := range lots {
+	for _, lot := range walk.lots {
 		asset := domain.Asset{Type: lot.AssetType, Ticker: lot.Ticker}
 		if !seen[asset] {
 			seen[asset] = true
@@ -234,118 +293,102 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 			byCurrency[nativeCurrency(asset)] = append(byCurrency[nativeCurrency(asset)], asset)
 		}
 	}
-	series := map[domain.Asset][]domain.DailyPrice{}
+	walk.series = map[domain.Asset][]domain.DailyPrice{}
 	for native, group := range byCurrency {
 		daily, err := s.history.ListDailyPrices(ctx, group, native, start)
 		if err != nil {
-			return result, err
+			return err
 		}
 		for _, price := range daily {
-			series[price.Asset] = append(series[price.Asset], price)
+			walk.series[price.Asset] = append(walk.series[price.Asset], price)
 		}
 	}
 	rates, err := s.history.ListDailyPrices(ctx, []domain.Asset{usdRate}, domain.RUB, start.AddDate(0, 0, -rateLead))
 	if err != nil {
-		return result, err
+		return err
 	}
+	walk.rates = rates
 	live, err := s.repo.ListPrices(ctx, assets)
 	if err != nil {
-		return result, err
+		return err
 	}
-	livePrice := map[domain.Asset]domain.Price{}
-	liveNative := map[domain.Asset]domain.Price{}
+	walk.livePrice = map[domain.Asset]domain.Price{}
+	walk.liveNative = map[domain.Asset]domain.Price{}
 	for _, price := range live {
 		if price.Currency == currency {
-			livePrice[price.Asset] = price.Price
+			walk.livePrice[price.Asset] = price.Price
 		}
 		if price.Currency == nativeCurrency(price.Asset) {
-			liveNative[price.Asset] = price.Price
+			walk.liveNative[price.Asset] = price.Price
 		}
 	}
-	costs := make([]domain.Money, len(lots))
-	for i, lot := range lots {
-		cost, ok := s.costIn(ctx, lot, currency)
+	return nil
+}
+
+func (w *historyWalk) buy(day time.Time) {
+	for w.next < len(w.lots) && !utcDay(w.lots[w.next].BoughtAt.Time).After(day) {
+		asset := domain.Asset{Type: w.lots[w.next].AssetType, Ticker: w.lots[w.next].Ticker}
+		w.quantity[asset] += w.lots[w.next].Quantity
+		w.assetCost[asset] += w.costs[w.next]
+		w.invested += w.costs[w.next]
+		w.next++
+	}
+}
+
+func (w *historyWalk) sell(day time.Time) {
+	for w.nextSale < len(w.sales) && !utcDay(w.sales[w.nextSale].SoldAt.Time).After(day) {
+		sale := w.sales[w.nextSale]
+		asset := domain.Asset{Type: sale.AssetType, Ticker: sale.Ticker}
+		held, basis := w.quantity[asset], w.assetCost[asset]
+		if sale.Quantity < held {
+			basis = domain.Money(mulDiv(int64(basis), int64(sale.Quantity), int64(held)))
+		}
+		w.quantity[asset] -= min(sale.Quantity, held)
+		w.assetCost[asset] -= basis
+		w.invested -= basis
+		w.realized += w.proceeds[w.nextSale] - basis
+		w.sold += w.proceeds[w.nextSale]
+		w.nextSale++
+	}
+}
+
+func (w *historyWalk) dayRate(day time.Time) domain.Price {
+	for w.ratePosition < len(w.rates) && !utcDay(w.rates[w.ratePosition].Day.Time).After(day) {
+		w.rate, w.rateDay = w.rates[w.ratePosition].Price, utcDay(w.rates[w.ratePosition].Day.Time)
+		w.ratePosition++
+	}
+	if w.rateDay.AddDate(0, 0, rateLead).Before(day) {
+		return 0
+	}
+	return w.rate
+}
+
+func (w *historyWalk) value(day time.Time, today bool, currency domain.Currency, rate domain.Price) (domain.Money, domain.Price, bool) {
+	var value domain.Money
+	var unit domain.Price
+	for asset, held := range w.quantity {
+		prices := w.series[asset]
+		for w.position[asset] < len(prices) && !utcDay(prices[w.position[asset]].Day.Time).After(day) {
+			w.current[asset] = prices[w.position[asset]].Price
+			w.position[asset]++
+		}
+		native, known := w.current[asset], w.position[asset] > 0
+		if today {
+			if live, ok := w.liveNative[asset]; ok {
+				native, known = live, true
+			}
+		}
+		price, ok := convertPrice(native, known, nativeCurrency(asset), currency, rate)
+		if live, found := w.livePrice[asset]; found && today {
+			price, ok = live, true
+		}
 		if !ok {
-			result.Warning = "Для части покупок нет курса ЦБ на день покупки, вложенное посчитано по сегодняшнему курсу"
+			return value, unit, false
 		}
-		costs[i] = cost
+		value += domain.Value(held, price)
+		unit = price
 	}
-	quantity := map[domain.Asset]domain.Quantity{}
-	current := map[domain.Asset]domain.Price{}
-	position := map[domain.Asset]int{}
-	var rate domain.Price
-	var rateDay time.Time
-	ratePosition := 0
-	var invested, realized, sold domain.Money
-	assetCost := map[domain.Asset]domain.Money{}
-	next, nextSale := 0, 0
-	for day := start; !day.After(today); day = day.AddDate(0, 0, 1) {
-		for next < len(lots) && !utcDay(lots[next].BoughtAt.Time).After(day) {
-			asset := domain.Asset{Type: lots[next].AssetType, Ticker: lots[next].Ticker}
-			quantity[asset] += lots[next].Quantity
-			assetCost[asset] += costs[next]
-			invested += costs[next]
-			next++
-		}
-		for nextSale < len(sales) && !utcDay(sales[nextSale].SoldAt.Time).After(day) {
-			sale := sales[nextSale]
-			asset := domain.Asset{Type: sale.AssetType, Ticker: sale.Ticker}
-			held, basis := quantity[asset], assetCost[asset]
-			if sale.Quantity < held {
-				basis = domain.Money(mulDiv(int64(basis), int64(sale.Quantity), int64(held)))
-			}
-			quantity[asset] -= min(sale.Quantity, held)
-			assetCost[asset] -= basis
-			invested -= basis
-			realized += proceeds[nextSale] - basis
-			sold += proceeds[nextSale]
-			nextSale++
-		}
-		for ratePosition < len(rates) && !utcDay(rates[ratePosition].Day.Time).After(day) {
-			rate, rateDay = rates[ratePosition].Price, utcDay(rates[ratePosition].Day.Time)
-			ratePosition++
-		}
-		dayRate := rate
-		if rateDay.AddDate(0, 0, rateLead).Before(day) {
-			dayRate = 0
-		}
-		complete := true
-		var value domain.Money
-		var unit domain.Price
-		for asset, held := range quantity {
-			prices := series[asset]
-			for position[asset] < len(prices) && !utcDay(prices[position[asset]].Day.Time).After(day) {
-				current[asset] = prices[position[asset]].Price
-				position[asset]++
-			}
-			native, known := current[asset], position[asset] > 0
-			if day.Equal(today) {
-				if live, ok := liveNative[asset]; ok {
-					native, known = live, true
-				}
-			}
-			price, ok := convertPrice(native, known, nativeCurrency(asset), currency, dayRate)
-			if live, found := livePrice[asset]; found && day.Equal(today) {
-				price, ok = live, true
-			}
-			if !ok {
-				complete = false
-				break
-			}
-			value += domain.Value(held, price)
-			unit = price
-		}
-		if filter.Ticker == "" || len(quantity) != 1 {
-			unit = 0
-		}
-		if complete {
-			result.Points = append(result.Points, domain.PortfolioPoint{Date: domain.Date{Time: day}, Value: value, Invested: invested, Price: unit, Realized: realized, Sold: sold})
-		}
-	}
-	if len(result.Points) == 0 {
-		result.Warning = "История цен ещё загружается, загляните позже"
-	}
-	return result, nil
+	return value, unit, true
 }
 
 func convertPrice(price domain.Price, known bool, from, to domain.Currency, rate domain.Price) (domain.Price, bool) {

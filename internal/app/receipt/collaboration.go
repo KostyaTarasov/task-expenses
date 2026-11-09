@@ -160,7 +160,7 @@ func validatePublishedInput(in domain.ReceiptInput, requireItems bool) error {
 		in.Allocations[item.ID] = []int{0}
 	}
 	for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
-		if charge.Method == "custom" {
+		if charge.Method == domain.ChargeCustom {
 			return invalid("до приглашения участников выберите сервис и чаевые поровну, пропорционально или за свой счёт")
 		}
 	}

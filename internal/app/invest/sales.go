@@ -157,38 +157,9 @@ func (s *Service) SellHolding(ctx context.Context, in domain.CreateHoldingSale) 
 	if !ok {
 		return domain.HoldingSale{}, fmt.Errorf("%w: продажи недоступны", domain.ErrValidation)
 	}
-	if in.UserID <= 0 {
-		return domain.HoldingSale{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
-	}
-	in.Ticker = strings.ToUpper(strings.TrimSpace(in.Ticker))
-	if !tickerPattern.MatchString(in.Ticker) {
-		return domain.HoldingSale{}, fmt.Errorf("%w: некорректный тикер", domain.ErrValidation)
-	}
-	if !in.FeeRate.Valid() {
-		return domain.HoldingSale{}, fmt.Errorf("%w: комиссия должна быть от 0 до 10%%", domain.ErrValidation)
-	}
-	if in.AssetType != "" && !in.AssetType.Valid() {
-		return domain.HoldingSale{}, fmt.Errorf("%w: тип актива должен быть crypto или stock", domain.ErrValidation)
-	}
-	if in.Currency != "" && !in.Currency.Valid() {
-		return domain.HoldingSale{}, fmt.Errorf("%w: валюта продажи должна быть RUB или USD", domain.ErrValidation)
-	}
-	if in.Quantity < 0 || in.Proceeds < 0 || in.Share < 0 || in.Share > domain.Quantity(decimalOne) {
-		return domain.HoldingSale{}, fmt.Errorf("%w: количество, доля и сумма продажи не могут быть отрицательными, доля — не больше 1", domain.ErrValidation)
-	}
-	if in.Quantity > 0 && in.Share > 0 {
-		return domain.HoldingSale{}, fmt.Errorf("%w: укажи либо количество, либо долю проданного", domain.ErrValidation)
-	}
 	today := s.today()
-	if in.SoldAt.IsZero() {
-		in.SoldAt = today
-	}
-	if !budget.ValidDate(in.SoldAt) {
-		return domain.HoldingSale{}, fmt.Errorf("%w: дата продажи должна быть в формате YYYY-MM-DD", domain.ErrValidation)
-	}
-	in.SoldAt = budget.DateOnly(in.SoldAt, s.location)
-	if in.SoldAt.After(today) {
-		return domain.HoldingSale{}, fmt.Errorf("%w: дата продажи не может быть в будущем", domain.ErrValidation)
+	if err := s.validateSale(&in, today); err != nil {
+		return domain.HoldingSale{}, err
 	}
 	holdings, err := s.repo.ListHoldings(ctx, &in.UserID)
 	if err != nil {
@@ -198,78 +169,20 @@ func (s *Service) SellHolding(ctx context.Context, in domain.CreateHoldingSale) 
 	if err != nil {
 		return domain.HoldingSale{}, err
 	}
-	var keys []positionKey
-	seen := map[positionKey]bool{}
-	for _, holding := range holdings {
-		key := lotKey(holding)
-		if holding.Ticker == in.Ticker && (in.AssetType == "" || holding.AssetType == in.AssetType) && !seen[key] {
-			seen[key] = true
-			keys = append(keys, key)
-		}
-	}
-	if len(keys) == 0 {
-		return domain.HoldingSale{}, fmt.Errorf("%w: актива %s нет в портфеле — сначала запиши его покупку", domain.ErrValidation, in.Ticker)
-	}
-	key := keys[0]
-	if len(keys) > 1 {
-		var matched []positionKey
-		for _, candidate := range keys {
-			if candidate.currency == in.Currency {
-				matched = append(matched, candidate)
-			}
-		}
-		if len(matched) != 1 {
-			return domain.HoldingSale{}, fmt.Errorf("%w: %s куплен в разных валютах или это и монета, и акция; укажи валюту и тип актива продажи", domain.ErrValidation, in.Ticker)
-		}
-		key = matched[0]
+	key, err := salePosition(holdings, in)
+	if err != nil {
+		return domain.HoldingSale{}, err
 	}
 	in.AssetType = key.asset.Type
-	var lotsAtDate []domain.Holding
-	for _, holding := range holdings {
-		if lotKey(holding) == key && calendarDay(holding.BoughtAt.Time) <= calendarDay(in.SoldAt) {
-			lotsAtDate = append(lotsAtDate, holding)
-		}
-	}
-	var salesAtDate []domain.HoldingSale
-	for _, sale := range sales {
-		if saleKey(sale) == key && calendarDay(sale.SoldAt.Time) <= calendarDay(in.SoldAt) {
-			salesAtDate = append(salesAtDate, sale)
-		}
-	}
-	held := applySales(lotsAtDate, salesAtDate).quantity
+	held := heldAt(holdings, sales, key, in.SoldAt)
 	if held <= 0 {
 		return domain.HoldingSale{}, fmt.Errorf("%w: на %s %s в портфеле нет — продавать нечего", domain.ErrValidation, in.SoldAt.Format(domain.DateLayout), in.Ticker)
 	}
 	if in.Share > 0 {
 		in.Quantity = domain.Quantity(mulDiv(int64(held), int64(in.Share), decimalOne))
 	}
-	if in.Currency != "" && in.Currency != key.currency && in.Proceeds > 0 {
-		rub, ok := s.rubles(ctx, in.Proceeds, string(in.Currency), in.SoldAt)
-		converted, back := s.fromRubles(ctx, rub, string(key.currency), in.SoldAt)
-		if !ok || !back {
-			return domain.HoldingSale{}, fmt.Errorf("%w: нет курса ЦБ на %s, укажи сумму продажи в %s", domain.ErrValidation, in.SoldAt.Format(domain.DateLayout), key.currency)
-		}
-		in.Comment = budget.WithNote(in.Comment, fmt.Sprintf("продано за %s %s", in.Proceeds, in.Currency))
-		in.Proceeds = converted
-	}
-	in.Currency = key.currency
-	if in.Quantity == 0 || in.Proceeds == 0 {
-		if !in.SoldAt.Equal(today) {
-			return domain.HoldingSale{}, fmt.Errorf("%w: для прошлой продажи укажи и количество, и полученную сумму", domain.ErrValidation)
-		}
-		if in.Quantity == 0 && in.Proceeds == 0 {
-			return domain.HoldingSale{}, fmt.Errorf("%w: укажи, сколько продано или сколько за это получено", domain.ErrValidation)
-		}
-		price, err := s.currentPrice(ctx, key.asset, key.currency)
-		if err != nil {
-			return domain.HoldingSale{}, err
-		}
-		if in.Quantity == 0 {
-			in.Quantity = domain.QuantityFor(in.Proceeds, price)
-		}
-		if in.Proceeds == 0 {
-			in.Proceeds = domain.Value(in.Quantity, price)
-		}
+	if err := s.fillSaleAmounts(ctx, &in, key, today); err != nil {
+		return domain.HoldingSale{}, err
 	}
 	if in.Quantity <= 0 {
 		return domain.HoldingSale{}, fmt.Errorf("%w: количество проданного должно быть больше нуля", domain.ErrValidation)
@@ -282,10 +195,8 @@ func (s *Service) SellHolding(ctx context.Context, in domain.CreateHoldingSale) 
 		return domain.HoldingSale{}, fmt.Errorf("%w: на %s было только %s %s, а продано %s", domain.ErrValidation, in.SoldAt.Format(domain.DateLayout), held, in.Ticker, in.Quantity)
 	}
 	if !in.AllowDuplicate {
-		for _, sale := range sales {
-			if saleKey(sale) == key && calendarDay(sale.SoldAt.Time) == calendarDay(in.SoldAt) && sale.Quantity == in.Quantity && s.now().Sub(sale.CreatedAt) < budget.DuplicateWindow {
-				return domain.HoldingSale{}, fmt.Errorf("%w: продажа %s %s за %s", domain.ErrDuplicate, sale.Ticker, sale.Quantity, sale.SoldAt.Format(domain.DateLayout))
-			}
+		if err := s.duplicateSale(sales, key, in); err != nil {
+			return domain.HoldingSale{}, err
 		}
 	}
 	candidate := domain.HoldingSale{UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: in.Quantity, Proceeds: in.Proceeds, Currency: in.Currency, SoldAt: domain.Date{Time: in.SoldAt}, ID: 1 << 62}
@@ -302,6 +213,128 @@ func (s *Service) SellHolding(ctx context.Context, in domain.CreateHoldingSale) 
 		return domain.HoldingSale{}, err
 	}
 	return repo.CreateHoldingSale(ctx, in)
+}
+
+func (s *Service) validateSale(in *domain.CreateHoldingSale, today time.Time) error {
+	if in.UserID <= 0 {
+		return fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	in.Ticker = strings.ToUpper(strings.TrimSpace(in.Ticker))
+	if !tickerPattern.MatchString(in.Ticker) {
+		return fmt.Errorf("%w: некорректный тикер", domain.ErrValidation)
+	}
+	if !in.FeeRate.Valid() {
+		return fmt.Errorf("%w: комиссия должна быть от 0 до 10%%", domain.ErrValidation)
+	}
+	if in.AssetType != "" && !in.AssetType.Valid() {
+		return fmt.Errorf("%w: тип актива должен быть crypto или stock", domain.ErrValidation)
+	}
+	if in.Currency != "" && !in.Currency.Valid() {
+		return fmt.Errorf("%w: валюта продажи должна быть RUB или USD", domain.ErrValidation)
+	}
+	if in.Quantity < 0 || in.Proceeds < 0 || in.Share < 0 || in.Share > domain.Quantity(decimalOne) {
+		return fmt.Errorf("%w: количество, доля и сумма продажи не могут быть отрицательными, доля — не больше 1", domain.ErrValidation)
+	}
+	if in.Quantity > 0 && in.Share > 0 {
+		return fmt.Errorf("%w: укажи либо количество, либо долю проданного", domain.ErrValidation)
+	}
+	if in.SoldAt.IsZero() {
+		in.SoldAt = today
+	}
+	if !budget.ValidDate(in.SoldAt) {
+		return fmt.Errorf("%w: дата продажи должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	in.SoldAt = budget.DateOnly(in.SoldAt, s.location)
+	if in.SoldAt.After(today) {
+		return fmt.Errorf("%w: дата продажи не может быть в будущем", domain.ErrValidation)
+	}
+	return nil
+}
+
+func salePosition(holdings []domain.Holding, in domain.CreateHoldingSale) (positionKey, error) {
+	var keys []positionKey
+	seen := map[positionKey]bool{}
+	for _, holding := range holdings {
+		key := lotKey(holding)
+		if holding.Ticker == in.Ticker && (in.AssetType == "" || holding.AssetType == in.AssetType) && !seen[key] {
+			seen[key] = true
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return positionKey{}, fmt.Errorf("%w: актива %s нет в портфеле — сначала запиши его покупку", domain.ErrValidation, in.Ticker)
+	}
+	if len(keys) == 1 {
+		return keys[0], nil
+	}
+	var matched []positionKey
+	for _, candidate := range keys {
+		if candidate.currency == in.Currency {
+			matched = append(matched, candidate)
+		}
+	}
+	if len(matched) != 1 {
+		return positionKey{}, fmt.Errorf("%w: %s куплен в разных валютах или это и монета, и акция; укажи валюту и тип актива продажи", domain.ErrValidation, in.Ticker)
+	}
+	return matched[0], nil
+}
+
+func heldAt(holdings []domain.Holding, sales []domain.HoldingSale, key positionKey, date time.Time) domain.Quantity {
+	var lotsAtDate []domain.Holding
+	for _, holding := range holdings {
+		if lotKey(holding) == key && calendarDay(holding.BoughtAt.Time) <= calendarDay(date) {
+			lotsAtDate = append(lotsAtDate, holding)
+		}
+	}
+	var salesAtDate []domain.HoldingSale
+	for _, sale := range sales {
+		if saleKey(sale) == key && calendarDay(sale.SoldAt.Time) <= calendarDay(date) {
+			salesAtDate = append(salesAtDate, sale)
+		}
+	}
+	return applySales(lotsAtDate, salesAtDate).quantity
+}
+
+func (s *Service) fillSaleAmounts(ctx context.Context, in *domain.CreateHoldingSale, key positionKey, today time.Time) error {
+	if in.Currency != "" && in.Currency != key.currency && in.Proceeds > 0 {
+		rub, ok := s.rubles(ctx, in.Proceeds, string(in.Currency), in.SoldAt)
+		converted, back := s.fromRubles(ctx, rub, string(key.currency), in.SoldAt)
+		if !ok || !back {
+			return fmt.Errorf("%w: нет курса ЦБ на %s, укажи сумму продажи в %s", domain.ErrValidation, in.SoldAt.Format(domain.DateLayout), key.currency)
+		}
+		in.Comment = budget.WithNote(in.Comment, fmt.Sprintf("продано за %s %s", in.Proceeds, in.Currency))
+		in.Proceeds = converted
+	}
+	in.Currency = key.currency
+	if in.Quantity != 0 && in.Proceeds != 0 {
+		return nil
+	}
+	if !in.SoldAt.Equal(today) {
+		return fmt.Errorf("%w: для прошлой продажи укажи и количество, и полученную сумму", domain.ErrValidation)
+	}
+	if in.Quantity == 0 && in.Proceeds == 0 {
+		return fmt.Errorf("%w: укажи, сколько продано или сколько за это получено", domain.ErrValidation)
+	}
+	price, err := s.currentPrice(ctx, key.asset, key.currency)
+	if err != nil {
+		return err
+	}
+	if in.Quantity == 0 {
+		in.Quantity = domain.QuantityFor(in.Proceeds, price)
+	}
+	if in.Proceeds == 0 {
+		in.Proceeds = domain.Value(in.Quantity, price)
+	}
+	return nil
+}
+
+func (s *Service) duplicateSale(sales []domain.HoldingSale, key positionKey, in domain.CreateHoldingSale) error {
+	for _, sale := range sales {
+		if saleKey(sale) == key && calendarDay(sale.SoldAt.Time) == calendarDay(in.SoldAt) && sale.Quantity == in.Quantity && s.now().Sub(sale.CreatedAt) < budget.DuplicateWindow {
+			return fmt.Errorf("%w: продажа %s %s за %s", domain.ErrDuplicate, sale.Ticker, sale.Quantity, sale.SoldAt.Format(domain.DateLayout))
+		}
+	}
+	return nil
 }
 
 func (s *Service) DeleteHoldingSale(ctx context.Context, id int64, userID *int64) (domain.HoldingSale, error) {

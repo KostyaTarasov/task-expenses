@@ -20,15 +20,7 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 	if in.Total <= 0 {
 		return domain.ReceiptPreview{}, invalid("укажите итог чека")
 	}
-	payable := in.Total
-	for _, charge := range []domain.ReceiptCharge{in.Service, in.Tip} {
-		if !charge.Included {
-			payable += charge.Amount
-		}
-	}
-	if !in.Discount.Included {
-		payable -= in.Discount.Amount
-	}
+	payable := payableTotal(in)
 	if payable <= 0 || payable > MaxAmount {
 		return domain.ReceiptPreview{}, invalid("итог к оплате должен быть положительным и допустимым")
 	}
@@ -51,29 +43,9 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 	if len(in.Items) == 0 {
 		return domain.ReceiptPreview{}, invalid("добавьте позиции или укажите итоговые доли вручную")
 	}
-	base := make([]domain.Money, len(in.Participants))
-	parts := make([][]string, len(in.Participants))
-	var gross domain.Money
-	for _, item := range in.Items {
-		if item.Name == "" || item.Amount <= 0 {
-			return domain.ReceiptPreview{}, invalid("укажите название и сумму каждой позиции")
-		}
-		owners := in.Allocations[item.ID]
-		if len(owners) == 0 {
-			return domain.ReceiptPreview{}, invalid("выберите участников для позиции «" + item.Name + "»")
-		}
-		weights := make([]domain.Money, len(base))
-		for _, index := range owners {
-			weights[index] = 1
-		}
-		values := apportion(item.Amount, weights)
-		gross += item.Amount
-		for i, value := range values {
-			base[i] += value
-			if value > 0 {
-				parts[i] = append(parts[i], fmt.Sprintf("%s %s", item.Label(), value))
-			}
-		}
+	base, parts, gross, err := itemShares(in)
+	if err != nil {
+		return domain.ReceiptPreview{}, err
 	}
 	printed := gross
 	for _, charge := range []domain.ReceiptCharge{in.Service, in.Tip} {
@@ -98,33 +70,9 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 		name   string
 		charge domain.ReceiptCharge
 	}{{"сервис", in.Service}, {"чаевые", in.Tip}} {
-		charge := entry.charge
-		values := make([]domain.Money, len(base))
-		if charge.Amount > 0 {
-			switch charge.Method {
-			case "payer":
-				values[0] = charge.Amount
-			case "equal":
-				weights := make([]domain.Money, len(base))
-				for i := range weights {
-					weights[i] = 1
-				}
-				values = apportion(charge.Amount, weights)
-			case "proportional":
-				values = apportion(charge.Amount, base)
-			case "custom":
-				if len(charge.Custom) != len(base) {
-					return domain.ReceiptPreview{}, invalid("укажите долю сбора каждому участнику")
-				}
-				var sum domain.Money
-				for i, value := range charge.Custom {
-					values[i] = value
-					sum += value
-				}
-				if sum != charge.Amount {
-					return domain.ReceiptPreview{}, invalid("сумма индивидуальных долей сбора не совпадает со сбором")
-				}
-			}
+		values, err := chargeShares(entry.charge, base)
+		if err != nil {
+			return domain.ReceiptPreview{}, err
 		}
 		for i, value := range values {
 			result.Shares[i].Amount += value
@@ -136,20 +84,84 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 	var sum domain.Money
 	for i := range result.Shares {
 		sum += result.Shares[i].Amount
-		if reductions[i] > 0 {
-			parts[i] = append(parts[i], "скидка −"+reductions[i].String())
-		}
-		text := strings.Join(parts[i], "; ")
-		runes := []rune(text)
-		if len(runes) > 420 {
-			text = string(runes[:417]) + "…"
-		}
-		result.Shares[i].Comment = "По чеку: " + text
+		result.Shares[i].Comment = shareComment(parts[i], reductions[i])
 	}
 	if sum != payable {
 		return domain.ReceiptPreview{}, invalid("итог распределения не совпал с оплатой")
 	}
 	return result, nil
+}
+
+func itemShares(in domain.ReceiptInput) ([]domain.Money, [][]string, domain.Money, error) {
+	base := make([]domain.Money, len(in.Participants))
+	parts := make([][]string, len(in.Participants))
+	var gross domain.Money
+	for _, item := range in.Items {
+		if item.Name == "" || item.Amount <= 0 {
+			return nil, nil, 0, invalid("укажите название и сумму каждой позиции")
+		}
+		owners := in.Allocations[item.ID]
+		if len(owners) == 0 {
+			return nil, nil, 0, invalid("выберите участников для позиции «" + item.Name + "»")
+		}
+		weights := make([]domain.Money, len(base))
+		for _, index := range owners {
+			weights[index] = 1
+		}
+		values := apportion(item.Amount, weights)
+		gross += item.Amount
+		for i, value := range values {
+			base[i] += value
+			if value > 0 {
+				parts[i] = append(parts[i], fmt.Sprintf("%s %s", item.Label(), value))
+			}
+		}
+	}
+	return base, parts, gross, nil
+}
+
+func chargeShares(charge domain.ReceiptCharge, base []domain.Money) ([]domain.Money, error) {
+	values := make([]domain.Money, len(base))
+	if charge.Amount <= 0 {
+		return values, nil
+	}
+	switch charge.Method {
+	case domain.ChargePayer:
+		values[0] = charge.Amount
+	case domain.ChargeEqual:
+		weights := make([]domain.Money, len(base))
+		for i := range weights {
+			weights[i] = 1
+		}
+		values = apportion(charge.Amount, weights)
+	case domain.ChargeProportional:
+		values = apportion(charge.Amount, base)
+	case domain.ChargeCustom:
+		if len(charge.Custom) != len(base) {
+			return nil, invalid("укажите долю сбора каждому участнику")
+		}
+		var sum domain.Money
+		for i, value := range charge.Custom {
+			values[i] = value
+			sum += value
+		}
+		if sum != charge.Amount {
+			return nil, invalid("сумма индивидуальных долей сбора не совпадает со сбором")
+		}
+	}
+	return values, nil
+}
+
+func shareComment(parts []string, reduction domain.Money) string {
+	if reduction > 0 {
+		parts = append(parts, "скидка −"+reduction.String())
+	}
+	text := strings.Join(parts, "; ")
+	runes := []rune(text)
+	if len(runes) > 420 {
+		text = string(runes[:417]) + "…"
+	}
+	return "По чеку: " + text
 }
 
 func apportion(amount domain.Money, weights []domain.Money) []domain.Money {

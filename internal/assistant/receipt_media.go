@@ -152,7 +152,7 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 		result.Input.Items = append(result.Input.Items, domain.ReceiptItem{ID: item.ID, Name: item.Name, OriginalName: item.OriginalName, Quantity: receiptQuantity(item.Quantity), Amount: amount})
 	}
 	charge := func(raw *receiptOCRCharge) (domain.ReceiptCharge, error) {
-		value := domain.ReceiptCharge{Method: "proportional"}
+		value := domain.ReceiptCharge{Method: domain.ChargeProportional}
 		if raw == nil {
 			return value, nil
 		}
