@@ -99,10 +99,10 @@ func (p *Store) CommitReceipt(ctx context.Context, id string, userID, revision i
 	if err != nil {
 		return domain.ReceiptResult{}, err
 	}
-	if d.Status == "committed" && d.Result != nil {
+	if d.Status == domain.ReceiptStatusCommitted && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "review" {
+	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateReview {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
 	if !now.Before(d.ExpiresAt) {

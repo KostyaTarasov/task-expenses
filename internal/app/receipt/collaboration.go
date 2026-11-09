@@ -33,13 +33,13 @@ func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revi
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
-	if d.Revision != revision || d.Status != "draft" {
+	if d.Revision != revision || d.Status != domain.ReceiptStatusDraft {
 		return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
 	}
 	if d.Collaboration != nil {
 		return domain.ReceiptCollaborationView{}, invalid("совместный чек уже открыт")
 	}
-	if mode != "equal" && mode != "items" && mode != "amounts" {
+	if mode != domain.ReceiptModeEqual && mode != domain.ReceiptModeItems && mode != domain.ReceiptModeAmounts {
 		return domain.ReceiptCollaborationView{}, invalid("выберите способ разделения")
 	}
 	var entropy [4]byte
@@ -67,7 +67,7 @@ func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revi
 			ownerName = string(runes)
 		}
 	}
-	d.Collaboration = &domain.ReceiptCollaboration{Generation: d.Revision + 1, OwnerName: ownerName, Mode: mode, State: "setup", RequestID: requestID, Members: []domain.ReceiptMember{{UserID: owner, Name: "Я", Version: 1, ItemIDs: []string{}}}}
+	d.Collaboration = &domain.ReceiptCollaboration{Generation: d.Revision + 1, OwnerName: ownerName, Mode: mode, State: domain.ReceiptStateSetup, RequestID: requestID, Members: []domain.ReceiptMember{{UserID: owner, Name: "Я", Version: 1, ItemIDs: []string{}}}}
 	d.Input.Participants = []string{"Я"}
 	d.Input.Allocations = map[string][]int{}
 	d.Input.Shares = nil
@@ -75,7 +75,7 @@ func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revi
 	return s.saveCollaboration(ctx, d, revision, owner)
 }
 func (s *Service) AddCollaborationParticipant(ctx context.Context, id string, owner, revision, userID int64, name string) (domain.ReceiptCollaborationView, error) {
-	d, err := s.ownerCollaboration(ctx, id, owner, revision, "setup")
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, domain.ReceiptStateSetup)
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
@@ -119,7 +119,7 @@ func (s *Service) PublishCollaboration(ctx context.Context, id string, owner, re
 }
 
 func (s *Service) publishCollaboration(ctx context.Context, id string, owner, revision int64) (domain.ReceiptCollaborationView, error) {
-	d, err := s.ownerCollaboration(ctx, id, owner, revision, "setup")
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, domain.ReceiptStateSetup)
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
@@ -129,14 +129,14 @@ func (s *Service) publishCollaboration(ctx context.Context, id string, owner, re
 	if d.Input.NeedsReview {
 		return domain.ReceiptCollaborationView{}, invalid("сначала проверьте распознанный чек в редакторе")
 	}
-	if err = validatePublishedInput(d.Input, d.Collaboration.Mode == "items"); err != nil {
+	if err = validatePublishedInput(d.Input, d.Collaboration.Mode == domain.ReceiptModeItems); err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
 	d.Input.Participants = memberNames(d.Collaboration)
 	d.Input.Allocations = map[string][]int{}
 	d.Input.Shares = nil
-	d.Collaboration.State = "collecting"
-	if d.Collaboration.Mode == "equal" {
+	d.Collaboration.State = domain.ReceiptStateCollecting
+	if d.Collaboration.Mode == domain.ReceiptModeEqual {
 		shares := equalShares(d.Input)
 		for i := range d.Collaboration.Members {
 			d.Collaboration.Members[i].Submitted = true
@@ -144,7 +144,7 @@ func (s *Service) publishCollaboration(ctx context.Context, id string, owner, re
 		}
 	}
 	view, err := s.saveCollaboration(ctx, d, revision, owner)
-	if err != nil || d.Collaboration.Mode != "equal" || s.debts == nil {
+	if err != nil || d.Collaboration.Mode != domain.ReceiptModeEqual || s.debts == nil {
 		return view, err
 	}
 	if _, err := s.completeCollaboration(ctx, id, owner); err != nil {
@@ -175,10 +175,10 @@ func (s *Service) Collaboration(ctx context.Context, id string, viewer int64) (d
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
-	if d.Collaboration.State == "setup" && viewer != d.UserID {
+	if d.Collaboration.State == domain.ReceiptStateSetup && viewer != d.UserID {
 		return domain.ReceiptCollaborationView{}, domain.ErrReceiptNotFound
 	}
-	if s.debts != nil && d.Status == "draft" && (d.Collaboration.State == "review" || d.Collaboration.State == "collecting" && d.Collaboration.Mode == "equal") {
+	if s.debts != nil && d.Status == domain.ReceiptStatusDraft && (d.Collaboration.State == domain.ReceiptStateReview || d.Collaboration.State == domain.ReceiptStateCollecting && d.Collaboration.Mode == domain.ReceiptModeEqual) {
 		err := s.atomic(ctx, func(ctx context.Context) error {
 			if _, err := s.completeCollaboration(ctx, id, d.UserID); err != nil {
 				return err
@@ -199,7 +199,7 @@ func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, ve
 		if err != nil {
 			return domain.ReceiptCollaborationView{}, err
 		}
-		if d.Collaboration.State != "collecting" || d.Status != "draft" {
+		if d.Collaboration.State != domain.ReceiptStateCollecting || d.Status != domain.ReceiptStatusDraft {
 			return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
 		}
 		slot := memberSlot(d.Collaboration, viewer)
@@ -219,19 +219,19 @@ func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, ve
 		}
 		amountText := ""
 		switch d.Collaboration.Mode {
-		case "items":
+		case domain.ReceiptModeItems:
 			if amount != nil {
 				return domain.ReceiptCollaborationView{}, invalid("в этом чеке выберите блюда")
 			}
-		case "amounts":
+		case domain.ReceiptModeAmounts:
 			if len(ids) != 0 || amount == nil || *amount < 0 || *amount > MaxAmount {
 				return domain.ReceiptCollaborationView{}, invalid("укажите окончательную сумму с сервисом и чаевыми")
 			}
 			amountText = amount.String()
-		case "equal":
+		case domain.ReceiptModeEqual:
 			return collaborationView(d, viewer)
 		}
-		if member.Submitted && slices.Equal(member.ItemIDs, ids) && (d.Collaboration.Mode != "amounts" || member.Amount == amountText) {
+		if member.Submitted && slices.Equal(member.ItemIDs, ids) && (d.Collaboration.Mode != domain.ReceiptModeAmounts || member.Amount == amountText) {
 			return collaborationView(d, viewer)
 		}
 		if member.Version != version {
@@ -275,14 +275,14 @@ func (s *Service) FinishCollaboration(ctx context.Context, id string, owner, rev
 		if d.Collaboration == nil {
 			return domain.ErrReceiptNotFound
 		}
-		if d.Status == "committed" {
+		if d.Status == domain.ReceiptStatusCommitted {
 			view, err = collaborationView(d, owner)
 			return err
 		}
-		if d.Revision != revision || d.Collaboration.State != "collecting" && d.Collaboration.State != "review" {
+		if d.Revision != revision || d.Collaboration.State != domain.ReceiptStateCollecting && d.Collaboration.State != domain.ReceiptStateReview {
 			return domain.ErrReceiptStale
 		}
-		if d.Collaboration.State == "collecting" && !guestsSubmitted(d.Collaboration, owner, -1) {
+		if d.Collaboration.State == domain.ReceiptStateCollecting && !guestsSubmitted(d.Collaboration, owner, -1) {
 			view, err = collaborationView(d, owner)
 			return err
 		}
@@ -303,7 +303,7 @@ func (s *Service) CancelCollaboration(ctx context.Context, id string, owner, rev
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
-	if d.Revision != revision || d.Status != "draft" || d.Collaboration == nil {
+	if d.Revision != revision || d.Status != domain.ReceiptStatusDraft || d.Collaboration == nil {
 		return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
 	}
 	d.Collaboration = nil
@@ -316,7 +316,7 @@ func (s *Service) CancelCollaboration(ctx context.Context, id string, owner, rev
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
-	return domain.ReceiptCollaborationView{ReceiptID: d.ID, Revision: d.Revision, Owner: true, State: "cancelled", Input: d.Input, ExpiresAt: d.ExpiresAt}, nil
+	return domain.ReceiptCollaborationView{ReceiptID: d.ID, Revision: d.Revision, Owner: true, State: domain.ReceiptStateCancelled, Input: d.Input, ExpiresAt: d.ExpiresAt}, nil
 }
 func (s *Service) Recipients(ctx context.Context, id string, owner int64) ([]domain.ReceiptRecipient, error) {
 	d, err := s.Get(ctx, id, owner)
@@ -339,7 +339,7 @@ func (s *Service) ContactRequest(ctx context.Context, id string, owner int64) (i
 	if err != nil {
 		return 0, err
 	}
-	if d.Collaboration == nil || d.Collaboration.State != "setup" {
+	if d.Collaboration == nil || d.Collaboration.State != domain.ReceiptStateSetup {
 		return 0, domain.ErrReceiptStale
 	}
 	return d.Collaboration.RequestID, nil
@@ -376,7 +376,7 @@ func (s *Service) collaborationDraft(ctx context.Context, id string, viewer int6
 	if err := checkCollectionGeneration(ctx, d); err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	if d.Status != "committed" && !s.now().Before(d.ExpiresAt) {
+	if d.Status != domain.ReceiptStatusCommitted && !s.now().Before(d.ExpiresAt) {
 		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
 	}
 	return d, nil
@@ -389,7 +389,7 @@ func (s *Service) ownerCollaboration(ctx context.Context, id string, owner, revi
 	if d.Collaboration == nil {
 		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
 	}
-	if d.Status != "draft" || d.Revision != revision || d.Collaboration.State != state {
+	if d.Status != domain.ReceiptStatusDraft || d.Revision != revision || d.Collaboration.State != state {
 		return domain.ReceiptDraft{}, domain.ErrReceiptStale
 	}
 	return d, nil
@@ -447,16 +447,16 @@ func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptColla
 		in.Participants[0] = name
 	}
 	view := domain.ReceiptCollaborationView{CallbackVersion: collectionGeneration(c), ReceiptID: d.ID, PayerName: name, Revision: d.Revision, Total: collaborationTotal(in), Mode: c.Mode, State: c.State, Owner: viewer == d.UserID, SelfSlot: slot, SelfVersion: c.Members[slot].Version, ExpiresAt: d.ExpiresAt, Input: in, Participants: []domain.ReceiptParticipantView{}}
-	if d.Status == "committed" {
-		view.State = "committed"
+	if d.Status == domain.ReceiptStatusCommitted {
+		view.State = domain.ReceiptStateCommitted
 	}
 	for i, m := range c.Members {
-		p := domain.ReceiptParticipantView{Slot: i, Name: m.Name, Status: "pending", ItemIDs: append([]string{}, m.ItemIDs...), Version: m.Version}
+		p := domain.ReceiptParticipantView{Slot: i, Name: m.Name, Status: domain.ReceiptParticipantPending, ItemIDs: append([]string{}, m.ItemIDs...), Version: m.Version}
 		if i == 0 && viewer != d.UserID {
 			p.Name = name
 		}
 		if m.Submitted {
-			p.Status = "submitted"
+			p.Status = domain.ReceiptParticipantSubmitted
 		}
 		if m.Amount != "" {
 			amount, err := domain.ParseMoneyOrZeroJSON([]byte(m.Amount))
@@ -475,7 +475,7 @@ func (s *Service) ClaimCollaborationNotification(ctx context.Context, id string,
 		if err != nil {
 			return domain.ReceiptRecipient{}, false, err
 		}
-		if d.Collaboration == nil || d.Collaboration.State != "collecting" || slot <= 0 || slot >= len(d.Collaboration.Members) {
+		if d.Collaboration == nil || d.Collaboration.State != domain.ReceiptStateCollecting || slot <= 0 || slot >= len(d.Collaboration.Members) {
 			return domain.ReceiptRecipient{}, false, domain.ErrReceiptStale
 		}
 		m := &d.Collaboration.Members[slot]
@@ -521,7 +521,7 @@ func (s *Service) ListCollaborations(ctx context.Context, userID int64) ([]domai
 	}
 	out := []domain.ReceiptCollaborationView{}
 	for _, d := range drafts {
-		if d.Collaboration.State == "setup" && d.UserID != userID {
+		if d.Collaboration.State == domain.ReceiptStateSetup && d.UserID != userID {
 			continue
 		}
 		view, err := collaborationView(d, userID)
@@ -567,7 +567,7 @@ func (s *Service) syncShareDebts(ctx context.Context, d *domain.ReceiptDraft, sl
 	}
 	preview, err := Calculate(in)
 	if err != nil {
-		if d.Collaboration.Mode == "amounts" {
+		if d.Collaboration.Mode == domain.ReceiptModeAmounts {
 			preview = domain.ReceiptPreview{Shares: make([]domain.ReceiptShare, len(in.Shares))}
 			for i, amount := range in.Shares {
 				preview.Shares[i] = domain.ReceiptShare{Name: in.Participants[i], Amount: amount}
@@ -615,16 +615,16 @@ func (s *Service) completeCollaboration(ctx context.Context, id string, owner in
 	if err != nil {
 		return domain.ReceiptResult{}, err
 	}
-	if d.Status == "committed" && d.Result != nil {
+	if d.Status == domain.ReceiptStatusCommitted && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Collaboration == nil || d.Status != "draft" {
+	if d.Collaboration == nil || d.Status != domain.ReceiptStatusDraft {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
-	if d.Collaboration.State == "review" {
+	if d.Collaboration.State == domain.ReceiptStateReview {
 		return s.Commit(ctx, id, owner, d.Revision)
 	}
-	if d.Collaboration.State != "collecting" {
+	if d.Collaboration.State != domain.ReceiptStateCollecting {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
 	in, err := guestInput(d, true)
@@ -635,7 +635,7 @@ func (s *Service) completeCollaboration(ctx context.Context, id string, owner in
 		return domain.ReceiptResult{}, err
 	}
 	d.Input = in
-	d.Collaboration.State = "review"
+	d.Collaboration.State = domain.ReceiptStateReview
 	view, err := s.saveCollaboration(ctx, d, d.Revision, owner)
 	if err != nil {
 		return domain.ReceiptResult{}, err
@@ -651,9 +651,9 @@ func guestInput(d domain.ReceiptDraft, final bool) (domain.ReceiptInput, error) 
 	in.NeedsReview = false
 	owner := memberSlot(d.Collaboration, d.UserID)
 	switch d.Collaboration.Mode {
-	case "equal":
+	case domain.ReceiptModeEqual:
 		in.Shares = equalShares(in)
-	case "items":
+	case domain.ReceiptModeItems:
 		for i, member := range d.Collaboration.Members {
 			if !member.Submitted {
 				continue
@@ -667,7 +667,7 @@ func guestInput(d domain.ReceiptDraft, final bool) (domain.ReceiptInput, error) 
 				in.Allocations[item.ID] = []int{owner}
 			}
 		}
-	case "amounts":
+	case domain.ReceiptModeAmounts:
 		total := payableTotal(in)
 		var others domain.Money
 		for i, member := range d.Collaboration.Members {
@@ -728,13 +728,13 @@ func sharedMember(d domain.ReceiptDraft, slot int) *domain.ReceiptMember {
 func shareDebt(d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, account *int64) domain.ReceiptShareDebt {
 	marker := "🧾 Чек №" + d.ID[len(d.ID)-6:]
 	what := strings.TrimSpace(share.Comment)
-	if d.Collaboration.Mode == "amounts" || what == "" {
+	if d.Collaboration.Mode == domain.ReceiptModeAmounts || what == "" {
 		what = "своя сумма"
 	}
-	if d.Collaboration.Mode == "equal" {
+	if d.Collaboration.Mode == domain.ReceiptModeEqual {
 		what = "поровну по чеку"
 	}
-	if (d.Collaboration.Mode == "equal" || d.Collaboration.Mode == "amounts") && len(d.Input.Items) > 0 {
+	if (d.Collaboration.Mode == domain.ReceiptModeEqual || d.Collaboration.Mode == domain.ReceiptModeAmounts) && len(d.Input.Items) > 0 {
 		items := make([]string, 0, len(d.Input.Items))
 		for _, item := range d.Input.Items {
 			items = append(items, item.Label())
@@ -777,11 +777,11 @@ func (s *Service) EqualPreview(ctx context.Context, id string, owner, revision i
 }
 
 func (s *Service) SplitEqually(ctx context.Context, id string, owner, revision int64) (domain.ReceiptResult, error) {
-	if current, err := s.Get(ctx, id, owner); err == nil && current.Status == "committed" && current.Result != nil && current.Collaboration != nil && current.Collaboration.Mode == "equal" {
+	if current, err := s.Get(ctx, id, owner); err == nil && current.Status == domain.ReceiptStatusCommitted && current.Result != nil && current.Collaboration != nil && current.Collaboration.Mode == domain.ReceiptModeEqual {
 		return *current.Result, nil
 	}
-	if current, err := s.Get(ctx, id, owner); err == nil && current.Status == "draft" && current.Collaboration != nil &&
-		current.Collaboration.Mode == "equal" && current.Collaboration.State == "review" {
+	if current, err := s.Get(ctx, id, owner); err == nil && current.Status == domain.ReceiptStatusDraft && current.Collaboration != nil &&
+		current.Collaboration.Mode == domain.ReceiptModeEqual && current.Collaboration.State == domain.ReceiptStateReview {
 		return s.Commit(ctx, id, owner, current.Revision)
 	}
 	d, err := s.equalSetup(ctx, id, owner, revision)
@@ -796,7 +796,7 @@ func (s *Service) SplitEqually(ctx context.Context, id string, owner, revision i
 	if view, err = s.PublishCollaboration(ctx, id, owner, view.Revision); err != nil {
 		return domain.ReceiptResult{}, err
 	}
-	if view.State == "committed" {
+	if view.State == domain.ReceiptStateCommitted {
 		saved, err := s.Get(ctx, id, owner)
 		if err != nil {
 			return domain.ReceiptResult{}, err
@@ -813,11 +813,11 @@ func (s *Service) SplitEqually(ctx context.Context, id string, owner, revision i
 }
 
 func (s *Service) equalSetup(ctx context.Context, id string, owner, revision int64) (domain.ReceiptDraft, error) {
-	d, err := s.ownerCollaboration(ctx, id, owner, revision, "setup")
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, domain.ReceiptStateSetup)
 	if err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	if d.Collaboration.Mode != "equal" {
+	if d.Collaboration.Mode != domain.ReceiptModeEqual {
 		return domain.ReceiptDraft{}, invalid("разделить сразу можно только поровну")
 	}
 	if len(d.Collaboration.Members) < 2 {
@@ -868,7 +868,7 @@ func (s *Service) ListClosed(ctx context.Context, userID int64) ([]domain.Receip
 	for _, d := range drafts {
 		if d.Collaboration == nil {
 			if d.UserID == userID {
-				out = append(out, domain.ReceiptCollaborationView{ReceiptID: d.ID, Revision: d.Revision, Total: payableTotal(d.Input), State: "committed", Owner: true, ExpiresAt: d.ExpiresAt, Input: d.Input, Participants: []domain.ReceiptParticipantView{}})
+				out = append(out, domain.ReceiptCollaborationView{ReceiptID: d.ID, Revision: d.Revision, Total: payableTotal(d.Input), State: domain.ReceiptStateCommitted, Owner: true, ExpiresAt: d.ExpiresAt, Input: d.Input, Participants: []domain.ReceiptParticipantView{}})
 			}
 			continue
 		}

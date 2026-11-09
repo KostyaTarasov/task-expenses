@@ -296,6 +296,12 @@ type DebtSettlementItem struct {
 	OffsetAmount      Money `json:"-"`
 }
 
+const (
+	SettlementNet      = "net"
+	SettlementBalance  = "balance"
+	SettlementIncrease = "increase"
+)
+
 type DebtSettlementRequest struct {
 	ID                  int64                `json:"id"`
 	Kind                string               `json:"kind"`
@@ -322,6 +328,24 @@ type DebtSettlementRequest struct {
 	Items               []DebtSettlementItem `json:"-"`
 	// Debts — объединяемые долги глазами получателя предложения: по ним в сообщении видно, что именно объединится.
 	Debts []Debt `json:"-"`
+}
+
+func (r DebtSettlementRequest) Residual() (creditor, debtor int64, amount Money, currency string, ok bool) {
+	ok = r.Kind == SettlementBalance && r.ResidualAmount != 0 ||
+		r.Kind == SettlementNet && (r.ResidualCurrency != "" && r.ResidualAmount != 0 || r.ResidualCurrency == "" && r.NetRUB != 0)
+	if !ok {
+		return 0, 0, 0, "", false
+	}
+	creditor, debtor, amount, currency = r.CreatorID, r.CounterpartyID, r.NetRUB, "RUB"
+	if r.Kind == SettlementBalance || r.ResidualCurrency != "" {
+		amount, currency = r.ResidualAmount, r.ResidualCurrency
+		if r.ResidualDirection == IOwe {
+			creditor, debtor = debtor, creditor
+		}
+	} else if amount < 0 {
+		creditor, debtor, amount = debtor, creditor, -amount
+	}
+	return creditor, debtor, amount, currency, true
 }
 
 func (r DebtSettlementRequest) ViewedBy(userID int64) DebtSettlementRequest {

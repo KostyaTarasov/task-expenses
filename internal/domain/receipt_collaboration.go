@@ -2,6 +2,24 @@ package domain
 
 import "time"
 
+const (
+	ReceiptStatusDraft     = "draft"
+	ReceiptStatusCommitted = "committed"
+
+	ReceiptStateSetup      = "setup"
+	ReceiptStateCollecting = "collecting"
+	ReceiptStateReview     = "review"
+	ReceiptStateCommitted  = "committed"
+	ReceiptStateCancelled  = "cancelled"
+
+	ReceiptModeEqual   = "equal"
+	ReceiptModeItems   = "items"
+	ReceiptModeAmounts = "amounts"
+
+	ReceiptParticipantPending   = "pending"
+	ReceiptParticipantSubmitted = "submitted"
+)
+
 type ReceiptCollaboration struct {
 	Generation int64           `json:"generation,omitempty"`
 	OwnerName  string          `json:"owner_name"`

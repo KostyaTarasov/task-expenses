@@ -39,7 +39,7 @@ func (r *Repository) CreateReceipt(_ context.Context, d domain.ReceiptDraft, lim
 		if old.UserID != d.UserID {
 			continue
 		}
-		if old.Status == "draft" && d.CreatedAt.Before(old.ExpiresAt) {
+		if old.Status == domain.ReceiptStatusDraft && d.CreatedAt.Before(old.ExpiresAt) {
 			active++
 		}
 		if !old.CreatedAt.Before(d.CreatedAt.Add(-time.Hour)) {
@@ -75,7 +75,7 @@ func (r *Repository) UpdateReceipt(_ context.Context, id string, userID, revisio
 	if !ok || d.UserID != userID {
 		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
 	}
-	if d.Status != "draft" || d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "setup" {
+	if d.Status != domain.ReceiptStatusDraft || d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateSetup {
 		return domain.ReceiptDraft{}, domain.ErrReceiptStale
 	}
 	if !now.Before(d.ExpiresAt) {
@@ -97,10 +97,10 @@ func (r *Repository) CommitReceipt(_ context.Context, id string, userID, revisio
 	if !ok || d.UserID != userID {
 		return domain.ReceiptResult{}, domain.ErrReceiptNotFound
 	}
-	if d.Status == "committed" && d.Result != nil {
+	if d.Status == domain.ReceiptStatusCommitted && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "review" {
+	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateReview {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
 	if !now.Before(d.ExpiresAt) {
@@ -130,7 +130,7 @@ func (r *Repository) CommitReceipt(_ context.Context, id string, userID, revisio
 		debt.CreatorName, debt.PartnerName = r.names[debt.CreatedBy], r.names[debt.Other(userID)]
 		result.Debts = append(result.Debts, debt.ViewedBy(userID))
 	}
-	d.Status = "committed"
+	d.Status = domain.ReceiptStatusCommitted
 	d.Result = &result
 	stored, err := copyReceipt(d)
 	if err != nil {

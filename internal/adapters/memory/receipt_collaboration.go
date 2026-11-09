@@ -32,7 +32,7 @@ func (r *Repository) SaveCollaborationReceipt(_ context.Context, d domain.Receip
 	if !ok || old.UserID != d.UserID {
 		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
 	}
-	if old.Status != "draft" || old.Revision != revision || !now.Before(old.ExpiresAt) {
+	if old.Status != domain.ReceiptStatusDraft || old.Revision != revision || !now.Before(old.ExpiresAt) {
 		return domain.ReceiptDraft{}, domain.ErrReceiptStale
 	}
 	if d.Collaboration != nil {
@@ -65,11 +65,11 @@ func (r *Repository) ListCollaborationReceipts(_ context.Context, userID int64, 
 	defer r.mu.Unlock()
 	out := []domain.ReceiptDraft{}
 	for _, d := range r.receipts {
-		if d.Status != "draft" || d.Collaboration == nil || !now.Before(d.ExpiresAt) {
+		if d.Status != domain.ReceiptStatusDraft || d.Collaboration == nil || !now.Before(d.ExpiresAt) {
 			continue
 		}
 		allowed := d.UserID == userID
-		if d.Collaboration.State != "setup" {
+		if d.Collaboration.State != domain.ReceiptStateSetup {
 			for _, member := range d.Collaboration.Members {
 				allowed = allowed || member.UserID == userID
 			}
@@ -140,7 +140,7 @@ func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64) (s
 		return "", nil, domain.ErrReceiptNotFound
 	}
 	allowed := d.UserID == viewer
-	if d.Collaboration != nil && d.Collaboration.State != "setup" {
+	if d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateSetup {
 		for _, member := range d.Collaboration.Members {
 			allowed = allowed || member.UserID == viewer
 		}
@@ -156,11 +156,11 @@ func (r *Repository) ListClosedReceipts(_ context.Context, userID int64, limit i
 	defer r.mu.Unlock()
 	out := []domain.ReceiptDraft{}
 	for _, d := range r.receipts {
-		if d.Status != "committed" {
+		if d.Status != domain.ReceiptStatusCommitted {
 			continue
 		}
 		allowed := d.UserID == userID
-		if d.Collaboration != nil && d.Collaboration.State != "setup" {
+		if d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateSetup {
 			for _, member := range d.Collaboration.Members {
 				allowed = allowed || member.UserID == userID
 			}

@@ -84,7 +84,7 @@ func (s *Service) Create(ctx context.Context, userID int64, in domain.ReceiptInp
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: hex.EncodeToString(entropy[:]), UserID: userID, Input: in, Revision: 1, Status: "draft", CreatedAt: s.now(), ExpiresAt: s.now().Add(24 * time.Hour)}, 20)
+	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: hex.EncodeToString(entropy[:]), UserID: userID, Input: in, Revision: 1, Status: domain.ReceiptStatusDraft, CreatedAt: s.now(), ExpiresAt: s.now().Add(24 * time.Hour)}, 20)
 }
 func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
 	if !ValidID(id) || userID <= 0 {
@@ -97,7 +97,7 @@ func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.Rece
 	if err := checkCollectionGeneration(ctx, d); err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	if d.Status != "committed" && !s.now().Before(d.ExpiresAt) {
+	if d.Status != domain.ReceiptStatusCommitted && !s.now().Before(d.ExpiresAt) {
 		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
 	}
 	return d, nil
@@ -108,7 +108,7 @@ func (s *Service) Update(ctx context.Context, id string, userID, revision int64,
 		return domain.ReceiptDraft{}, err
 	}
 	if d.Collaboration != nil {
-		if d.Collaboration.State != "setup" {
+		if d.Collaboration.State != domain.ReceiptStateSetup {
 			return domain.ReceiptDraft{}, domain.ErrReceiptStale
 		}
 		in.Participants = memberNames(d.Collaboration)
@@ -128,7 +128,7 @@ func (s *Service) Preview(ctx context.Context, id string, userID, revision int64
 	if err != nil {
 		return domain.ReceiptPreview{}, err
 	}
-	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "review" {
+	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateReview {
 		return domain.ReceiptPreview{}, domain.ErrReceiptStale
 	}
 	return Calculate(d.Input)
@@ -138,10 +138,10 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 	if err != nil {
 		return domain.ReceiptResult{}, err
 	}
-	if d.Status == "committed" && d.Result != nil {
+	if d.Status == domain.ReceiptStatusCommitted && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != "review" {
+	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateReview {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
 	preview, err := Calculate(d.Input)

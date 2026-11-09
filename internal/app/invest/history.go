@@ -359,7 +359,7 @@ func convertPrice(price domain.Price, known bool, from, to domain.Currency, rate
 	case to == domain.RUB:
 		return domain.ConvertPrice(price, rate), true
 	default:
-		return domain.Price(domain.DivideAt(domain.Money(price), rate)), true
+		return domain.Price(domain.ConvertBack(domain.Money(price), rate)), true
 	}
 }
 
@@ -385,5 +385,5 @@ func (s *Service) amountIn(ctx context.Context, amount domain.Money, from domain
 	if currency == domain.RUB {
 		return domain.ConvertAt(amount, rate), exact
 	}
-	return domain.DivideAt(amount, rate), exact
+	return domain.ConvertBack(amount, rate), exact
 }

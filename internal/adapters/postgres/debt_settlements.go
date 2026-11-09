@@ -17,8 +17,8 @@ type settlementDebtSnapshot struct {
 
 func (p *Store) CreateDebtSettlement(ctx context.Context, request domain.DebtSettlementRequest) (domain.DebtSettlementRequest, error) {
 	if request.CreatorID <= 0 || request.CounterpartyID <= 0 || request.CreatorID == request.CounterpartyID ||
-		len(request.Items) == 0 || request.Kind != "" && request.Kind != "net" && request.Kind != "balance" ||
-		request.Kind == "balance" && (request.AdditionalAmount <= 0 || request.Currency == "" ||
+		len(request.Items) == 0 || request.Kind != "" && request.Kind != domain.SettlementNet && request.Kind != domain.SettlementBalance ||
+		request.Kind == domain.SettlementBalance && (request.AdditionalAmount <= 0 || request.Currency == "" ||
 			request.AdditionalDirection != domain.OwedToMe && request.AdditionalDirection != domain.IOwe ||
 			request.ResidualCurrency == "" || request.ResidualDirection != domain.OwedToMe && request.ResidualDirection != domain.IOwe) {
 		return domain.DebtSettlementRequest{}, domain.ErrValidation
@@ -100,7 +100,7 @@ func (p *Store) CreateDebtIncreaseRequest(ctx context.Context, request domain.De
 	if err := tx.Commit(ctx); err != nil {
 		return domain.DebtSettlementRequest{}, settlementError(err)
 	}
-	request.Kind, request.Status, request.DebtCount = "increase", "pending", 1
+	request.Kind, request.Status, request.DebtCount = domain.SettlementIncrease, "pending", 1
 	return request, nil
 }
 
@@ -131,7 +131,7 @@ func (p *Store) ListDebtSettlements(ctx context.Context, userID int64) ([]domain
 	}
 	rows.Close()
 	for i := range requests {
-		if requests[i].Kind == "increase" {
+		if requests[i].Kind == domain.SettlementIncrease {
 			requests[i].DebtCount = 1
 			continue
 		}
@@ -164,14 +164,14 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 		return domain.DebtSettlementRequest{}, settlementError(err)
 	}
 	var items []domain.DebtSettlementItem
-	if request.Kind == "net" || request.Kind == "balance" {
+	if request.Kind == domain.SettlementNet || request.Kind == domain.SettlementBalance {
 		items, err = settlementItems(ctx, tx, id)
 		if err != nil {
 			return domain.DebtSettlementRequest{}, settlementError(err)
 		}
 	}
 	request.Items, request.DebtCount = items, len(items)
-	if request.Kind == "increase" {
+	if request.Kind == domain.SettlementIncrease {
 		request.DebtCount = 1
 	}
 	if !accept {
@@ -183,7 +183,7 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 		}
 		return request, nil
 	}
-	if request.Kind == "increase" {
+	if request.Kind == domain.SettlementIncrease {
 		var current string
 		if err := tx.QueryRow(ctx, `SELECT comment FROM debts WHERE id=$1`, request.TargetDebtID).Scan(&current); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return domain.DebtSettlementRequest{}, settlementError(err)
@@ -242,26 +242,7 @@ func (p *Store) RespondDebtSettlement(ctx context.Context, id, userID int64, acc
 			return domain.DebtSettlementRequest{}, settlementError(err)
 		}
 	}
-	createResidual := request.Kind == "balance" && request.ResidualAmount != 0 ||
-		request.Kind == "net" && (request.ResidualCurrency != "" && request.ResidualAmount != 0 ||
-			request.ResidualCurrency == "" && request.NetRUB != 0)
-	if createResidual {
-		creditor, debtor := request.CreatorID, request.CounterpartyID
-		amount := request.NetRUB
-		currency := "RUB"
-		if request.Kind == "balance" {
-			amount, currency = request.ResidualAmount, request.ResidualCurrency
-			if request.ResidualDirection == domain.IOwe {
-				creditor, debtor = debtor, creditor
-			}
-		} else if request.ResidualCurrency != "" {
-			amount, currency = request.ResidualAmount, request.ResidualCurrency
-			if request.ResidualDirection == domain.IOwe {
-				creditor, debtor = debtor, creditor
-			}
-		} else if request.NetRUB < 0 {
-			creditor, debtor, amount = debtor, creditor, -amount
-		}
+	if creditor, debtor, amount, currency, ok := request.Residual(); ok {
 		comment, err := residualComment(ctx, tx, request, items, creditor)
 		if err != nil {
 			return domain.DebtSettlementRequest{}, settlementError(err)
@@ -391,7 +372,7 @@ func settlementError(err error) error {
 
 func settlementKind(kind string) string {
 	if kind == "" {
-		return "net"
+		return domain.SettlementNet
 	}
 	return kind
 }
@@ -430,7 +411,7 @@ func residualComment(ctx context.Context, tx pgx.Tx, request domain.DebtSettleme
 		d := debts[item.DebtID]
 		parts = append(parts, domain.SettlementPart{Amount: item.RemainingSnapshot, Currency: d.currency, Comment: d.comment, Plus: d.creditor == creditor})
 	}
-	if request.Kind == "balance" && request.AdditionalAmount > 0 {
+	if request.Kind == domain.SettlementBalance && request.AdditionalAmount > 0 {
 		newCreditor := request.CreatorID
 		if request.AdditionalDirection == domain.IOwe {
 			newCreditor = request.CounterpartyID

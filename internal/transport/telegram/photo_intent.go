@@ -558,7 +558,7 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек не найден, истёк или принадлежит другому пользователю.")
 		return
 	}
-	if draft.Status != "committed" || draft.Result == nil {
+	if draft.Status != domain.ReceiptStatusCommitted || draft.Result == nil {
 		if h.auth == nil || h.panel == "" {
 			h.sendWithMenu(ctx, b, m.Chat.ID, "Чек ещё не подтверждён. Завершите его в редакторе.")
 			return

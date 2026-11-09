@@ -332,8 +332,8 @@ func (r *Repository) CreateDebtSettlement(_ context.Context, request domain.Debt
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if request.CreatorID <= 0 || request.CounterpartyID <= 0 || request.CreatorID == request.CounterpartyID ||
-		len(request.Items) == 0 || request.Kind != "" && request.Kind != "net" && request.Kind != "balance" ||
-		request.Kind == "balance" && (request.AdditionalAmount <= 0 || request.Currency == "" ||
+		len(request.Items) == 0 || request.Kind != "" && request.Kind != domain.SettlementNet && request.Kind != domain.SettlementBalance ||
+		request.Kind == domain.SettlementBalance && (request.AdditionalAmount <= 0 || request.Currency == "" ||
 			request.AdditionalDirection != domain.OwedToMe && request.AdditionalDirection != domain.IOwe ||
 			request.ResidualCurrency == "" || request.ResidualDirection != domain.OwedToMe && request.ResidualDirection != domain.IOwe) {
 		return domain.DebtSettlementRequest{}, domain.ErrValidation
@@ -372,7 +372,7 @@ func (r *Repository) CreateDebtSettlement(_ context.Context, request domain.Debt
 	request.ID = r.nextSettlementID
 	request.Status = "pending"
 	if request.Kind == "" {
-		request.Kind = "net"
+		request.Kind = domain.SettlementNet
 	}
 	request.CreatedAt = time.Now()
 	request.Items = append([]domain.DebtSettlementItem(nil), request.Items...)
@@ -403,7 +403,7 @@ func (r *Repository) CreateDebtIncreaseRequest(_ context.Context, request domain
 	}
 	request.ID = r.nextSettlementID + 1
 	r.nextSettlementID = request.ID
-	request.Kind, request.Status, request.CreatedAt, request.DebtCount = "increase", "pending", time.Now(), 1
+	request.Kind, request.Status, request.CreatedAt, request.DebtCount = domain.SettlementIncrease, "pending", time.Now(), 1
 	r.settlements[request.ID] = request
 	return request, nil
 }
@@ -416,11 +416,11 @@ func (r *Repository) ListDebtSettlements(_ context.Context, userID int64) ([]dom
 		if request.Status != "pending" || request.CreatorID != userID && request.CounterpartyID != userID {
 			continue
 		}
-		if request.Kind == "increase" {
+		if request.Kind == domain.SettlementIncrease {
 			request.DebtCount = 1
 		}
 		if request.Kind == "" {
-			request.Kind = "net"
+			request.Kind = domain.SettlementNet
 		}
 		request.Items = append([]domain.DebtSettlementItem(nil), request.Items...)
 		requests = append(requests, request)
@@ -441,7 +441,7 @@ func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, 
 		r.settlements[id] = request
 		return request, nil
 	}
-	if request.Kind == "increase" {
+	if request.Kind == domain.SettlementIncrease {
 		d, exists := r.debts[request.TargetDebtID]
 		if !exists || d.Status != domain.DebtConfirmed || !sameDebtPair(d, request.CreatorID, request.CounterpartyID) ||
 			d.Amount != request.DebtAmountSnapshot || d.Currency != request.Currency {
@@ -495,27 +495,8 @@ func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, 
 			CreatedAt: time.Now(), SettlementID: &request.ID,
 		}
 	}
-	createResidual := request.Kind == "balance" && request.ResidualAmount != 0 ||
-		request.Kind == "net" && (request.ResidualCurrency != "" && request.ResidualAmount != 0 ||
-			request.ResidualCurrency == "" && request.NetRUB != 0)
-	if createResidual {
+	if creditor, debtor, amount, currency, ok := request.Residual(); ok {
 		r.nextDebtID++
-		creditor, debtor := request.CreatorID, request.CounterpartyID
-		amount, currency := request.NetRUB, "RUB"
-		if request.Kind == "balance" {
-			amount, currency = request.ResidualAmount, request.ResidualCurrency
-			if request.ResidualDirection == domain.IOwe {
-				creditor, debtor = debtor, creditor
-			}
-		} else if request.ResidualCurrency != "" {
-			amount, currency = request.ResidualAmount, request.ResidualCurrency
-			if request.ResidualDirection == domain.IOwe {
-				creditor, debtor = debtor, creditor
-			}
-		} else if request.NetRUB < 0 {
-			creditor, debtor = debtor, creditor
-			amount = -amount
-		}
 		creator, partner := request.CreatorID, request.CounterpartyID
 		d := domain.Debt{
 			ID: r.nextDebtID, CreatedBy: creator, CreatorName: r.names[creator], PartnerName: r.names[partner],
@@ -746,7 +727,7 @@ func (r *Repository) residualComment(request domain.DebtSettlementRequest, credi
 		d := r.debts[item.DebtID]
 		parts = append(parts, domain.SettlementPart{Amount: item.RemainingSnapshot, Currency: d.Currency, Comment: d.Comment, Plus: d.CreditorID != nil && *d.CreditorID == creditor})
 	}
-	if request.Kind == "balance" && request.AdditionalAmount > 0 {
+	if request.Kind == domain.SettlementBalance && request.AdditionalAmount > 0 {
 		newCreditor := request.CreatorID
 		if request.AdditionalDirection == domain.IOwe {
 			newCreditor = request.CounterpartyID
