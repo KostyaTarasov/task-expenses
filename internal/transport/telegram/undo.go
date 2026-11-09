@@ -2,6 +2,8 @@ package telegram
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,9 +43,12 @@ func (h *Handler) rememberUndo(chatID int64, messageIDs []int, expenses, incomes
 	}
 	now := time.Now()
 	for id, entry := range chat {
-		if now.After(entry.until) || len(chat) >= undoPerChat {
+		if now.After(entry.until) {
 			delete(chat, id)
 		}
+	}
+	for len(chat) >= undoPerChat {
+		delete(chat, slices.Min(slices.Collect(maps.Keys(chat))))
 	}
 	for _, id := range messageIDs {
 		chat[id] = undoEntry{expenses: expenses, incomes: incomes, until: now.Add(undoTTL)}
