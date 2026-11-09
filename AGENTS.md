@@ -10,7 +10,15 @@
 - Check every returned error and close database rows.
 - Run `make fmt vet test` after Go changes. Do not add dependencies without a clear need.
 - Create commits as `KostyaTarasov <mixtmneon@gmail.com>`. Never mention AI assistants in commits, pull requests, code, or comments
-- Write commit messages in Russian, following the project's style (`Добавил…`, `Исправил…`, `Ускорил…`), without periods at the end of lines. For multiline commit messages, every line after the first must start with `- ` (hyphen followed by a space). Do not use blank lines or `•` or `*` bullet markers
+- Write commit messages in Russian, following the project's style (`Добавил…`, `Исправил…`, `Ускорил…`), without periods at the end of lines
+- By default a commit message is one line that names the change. Tests, regenerated files and small edits needed for that change are part of it and are not listed
+- Add lines only when the commit also contains other, separate changes that do not fit in the first line. Each extra line starts with `- ` and names one more change; it never repeats, details or explains the first line. Do not use blank lines or `•` or `*` bullet markers
+- Keep the message short: the first line up to about 50 characters, at most three `- ` lines, each a short phrase without reasons, file names or implementation details. If there is more to name, describe it more generally in fewer lines, and put unrelated changes into separate commits
+
+  ```
+  Исправил вытеснение записей для отмены через 👎
+  - Добавил в помощь подсказку про 👎
+  ```
 - Always respond in Russian, briefly and in a structured format
 - Never add comments to the code. Remove existing comments when modifying the affected code, without changing its behavior
 
