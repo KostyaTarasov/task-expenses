@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"math/big"
@@ -218,6 +219,7 @@ func checkState(ctx context.Context, store *memory.Repository, p phrase, user in
 func main() {
 	filter := flag.String("filter", "", "Регулярное выражение для выбора сценариев")
 	limit := flag.Int("limit", 5, "Максимум сценариев за запуск; 0 — все")
+	pause := flag.Duration("pause", 0, "Пауза перед каждым сообщением, кроме первого, чтобы не упираться в лимит токенов в минуту")
 	flag.Parse()
 	matcher, err := regexp.Compile(*filter)
 	if err != nil || *limit < 0 {
@@ -242,6 +244,7 @@ func main() {
 	client := &recordingClient{inner: llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithOutputLimit(cfg.LLMMaxOutputTokens).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)}
 	failed := false
 	processed := 0
+	var wait time.Duration
 	for index, p := range set.Phrases {
 		if !matcher.MatchString(p.Text + strings.Join(p.Turns, " ")) {
 			continue
@@ -272,15 +275,14 @@ func main() {
 		}
 		var resultErr error
 		for _, text := range turns {
+			time.Sleep(wait)
+			wait = *pause
 			if _, resultErr = runner.Handle(ctx, user, text); resultErr != nil {
 				break
 			}
 		}
 		if resultErr == nil {
-			resultErr = checkCalls(p, client.got())
-		}
-		if resultErr == nil {
-			resultErr = checkState(ctx, store, p, user)
+			resultErr = errors.Join(checkCalls(p, client.got()), checkState(ctx, store, p, user))
 		}
 		status := "УСПЕХ"
 		if resultErr != nil {
