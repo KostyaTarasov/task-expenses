@@ -113,19 +113,7 @@ func (r *Repository) ListExpenses(_ context.Context, filter domain.ExpenseFilter
 
 	result := domain.ExpenseList{Items: []domain.Expense{}}
 	for _, expense := range r.expenses {
-		if filter.UserID != nil && expense.UserID != *filter.UserID {
-			continue
-		}
-		if filter.Category != nil && expense.Category != *filter.Category {
-			continue
-		}
-		if filter.From != nil && expense.SpentAt.Before(*filter.From) {
-			continue
-		}
-		if filter.To != nil && expense.SpentAt.After(*filter.To) {
-			continue
-		}
-		if !strings.Contains(strings.ToLower(expense.Comment), strings.ToLower(strings.TrimSpace(filter.Query))) {
+		if !operationMatches(filter.UserID, filter.Category, filter.From, filter.To, filter.Query, expense.UserID, expense.Category, expense.SpentAt.Time, expense.Comment) {
 			continue
 		}
 		result.Items = append(result.Items, expense)
@@ -218,19 +206,7 @@ func (r *Repository) ListIncomes(_ context.Context, filter domain.IncomeFilter) 
 
 	result := domain.IncomeList{Items: []domain.Income{}}
 	for _, income := range r.incomes {
-		if filter.UserID != nil && income.UserID != *filter.UserID {
-			continue
-		}
-		if filter.Category != nil && income.Category != *filter.Category {
-			continue
-		}
-		if filter.From != nil && income.ReceivedAt.Before(*filter.From) {
-			continue
-		}
-		if filter.To != nil && income.ReceivedAt.After(*filter.To) {
-			continue
-		}
-		if !strings.Contains(strings.ToLower(income.Comment), strings.ToLower(strings.TrimSpace(filter.Query))) {
+		if !operationMatches(filter.UserID, filter.Category, filter.From, filter.To, filter.Query, income.UserID, income.Category, income.ReceivedAt.Time, income.Comment) {
 			continue
 		}
 		result.Items = append(result.Items, income)
@@ -374,6 +350,14 @@ func placement(accountID *int64, amount domain.Money) (*int64, *domain.Money) {
 	}
 	id := *accountID
 	return &id, &amount
+}
+
+func operationMatches[C comparable](userID *int64, category *C, from, to *time.Time, query string, owner int64, value C, date time.Time, comment string) bool {
+	return (userID == nil || owner == *userID) &&
+		(category == nil || value == *category) &&
+		(from == nil || !date.Before(*from)) &&
+		(to == nil || !date.After(*to)) &&
+		strings.Contains(strings.ToLower(comment), strings.ToLower(strings.TrimSpace(query)))
 }
 
 func moved(currentID *int64, currentAmount *domain.Money, accountID *int64, amount *domain.Money) (*int64, *domain.Money) {

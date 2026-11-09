@@ -106,82 +106,19 @@ func (p *Store) CreateExpense(ctx context.Context, in domain.CreateExpense) (dom
 }
 
 func (p *Store) GetExpense(ctx context.Context, id int64, userID *int64) (domain.Expense, error) {
-	query, args := `SELECT `+expenseColumns+` FROM expenses WHERE id=$1`, []any{id}
-	if userID != nil {
-		query += ` AND user_id=$2`
-		args = append(args, *userID)
-	}
-	e, err := scanExpense(p.db(ctx).QueryRow(ctx, query, args...))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Expense{}, domain.ErrNotFound
-	}
-	return e, err
+	return operationRow(ctx, p, `SELECT `+expenseColumns+` FROM expenses WHERE id=$1`, "", id, userID, scanExpense, domain.ErrNotFound)
 }
 
 func (p *Store) ListExpenses(ctx context.Context, f domain.ExpenseFilter) (domain.ExpenseList, error) {
 	where, args := buildWhere(f)
-	total := domain.ExpenseList{Items: []domain.Expense{}}
-	if err := p.db(ctx).QueryRow(ctx, `SELECT count(*), coalesce(sum(amount),0) FROM expenses`+where, args...).Scan(&total.TotalCount, &total.TotalAmount); err != nil {
-		return total, err
-	}
-	order := "spent_at DESC, id DESC"
-	if f.Order == "by_added" {
-		order = "created_at DESC, id DESC"
-	}
-	limit, offset := f.Limit, f.Offset
-	if limit <= 0 || limit > 100 {
-		limit = 50
-	}
-	if offset < 0 {
-		offset = 0
-	}
-	listArgs := append(append([]any{}, args...), limit, offset)
-	rows, err := p.db(ctx).Query(ctx, `SELECT `+expenseColumns+` FROM expenses`+where+` ORDER BY `+order+fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(args)+1, len(args)+2), listArgs...)
-	if err != nil {
-		return total, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		e, err := scanExpense(rows)
-		if err != nil {
-			return total, err
-		}
-		total.Items = append(total.Items, e)
-	}
-	if err := rows.Err(); err != nil {
-		return total, err
-	}
-	if total.Items == nil {
-		total.Items = []domain.Expense{}
-	}
-	return total, nil
+	list := domain.ExpenseList{}
+	var err error
+	list.Items, list.TotalCount, list.TotalAmount, err = listOperations(ctx, p, "expenses", expenseColumns, "spent_at", where, args, f.Order, f.Limit, f.Offset, scanExpense)
+	return list, err
 }
 
 func buildWhere(f domain.ExpenseFilter) (string, []any) {
-	conditions, args := []string{}, []any{}
-	add := func(condition string, value any) {
-		args = append(args, value)
-		conditions = append(conditions, fmt.Sprintf(condition, len(args)))
-	}
-	if f.UserID != nil {
-		add("user_id=$%d", *f.UserID)
-	}
-	if f.Category != nil {
-		add("category=$%d", *f.Category)
-	}
-	if f.From != nil {
-		add("spent_at >= $%d", *f.From)
-	}
-	if f.To != nil {
-		add("spent_at <= $%d", *f.To)
-	}
-	if strings.TrimSpace(f.Query) != "" {
-		add("comment ILIKE $%d", "%"+escapeSearch(f.Query)+"%")
-	}
-	if len(conditions) == 0 {
-		return "", args
-	}
-	return " WHERE " + strings.Join(conditions, " AND "), args
+	return operationWhere("spent_at", f.UserID, f.Category, f.From, f.To, f.Query)
 }
 
 func escapeSearch(query string) string {
@@ -189,52 +126,12 @@ func escapeSearch(query string) string {
 }
 
 func (p *Store) UpdateExpense(ctx context.Context, id int64, userID *int64, in domain.UpdateExpense) (domain.Expense, error) {
-	sets, args := []string{}, []any{}
-	add := func(column string, value any) {
-		args = append(args, value)
-		sets = append(sets, fmt.Sprintf("%s=$%d", column, len(args)))
-	}
-	if in.Amount != nil {
-		add("amount", *in.Amount)
-	}
-	if in.Category != nil {
-		add("category", *in.Category)
-	}
-	if in.SpentAt != nil {
-		add("spent_at", *in.SpentAt)
-	}
-	if in.Comment != nil {
-		add("comment", *in.Comment)
-	}
-	if in.Source != nil {
-		add("source", in.Source)
-	}
-	addPlacement(add, in.AccountID, in.AccountAmount)
-	sets = append(sets, "updated_at=now()")
-	args = append(args, id)
-	where := fmt.Sprintf("id=$%d", len(args))
-	if userID != nil {
-		args = append(args, *userID)
-		where += fmt.Sprintf(" AND user_id=$%d", len(args))
-	}
-	e, err := scanExpense(p.db(ctx).QueryRow(ctx, `UPDATE expenses SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING `+expenseColumns, args...))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Expense{}, domain.ErrNotFound
-	}
-	return e, err
+	change := operationChange[domain.Category]{Amount: in.Amount, Category: in.Category, Date: in.SpentAt, Comment: in.Comment, Source: in.Source, AccountID: in.AccountID, AccountAmount: in.AccountAmount}
+	return updateOperation(ctx, p, "expenses", expenseColumns, "spent_at", id, userID, change, scanExpense, domain.ErrNotFound)
 }
 
 func (p *Store) DeleteExpense(ctx context.Context, id int64, userID *int64) (domain.Expense, error) {
-	query, args := `DELETE FROM expenses WHERE id=$1`, []any{id}
-	if userID != nil {
-		query += ` AND user_id=$2`
-		args = append(args, *userID)
-	}
-	e, err := scanExpense(p.db(ctx).QueryRow(ctx, query+` RETURNING `+expenseColumns, args...))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Expense{}, domain.ErrNotFound
-	}
-	return e, err
+	return operationRow(ctx, p, `DELETE FROM expenses WHERE id=$1`, ` RETURNING `+expenseColumns, id, userID, scanExpense, domain.ErrNotFound)
 }
 
 func (p *Store) CreateIncome(ctx context.Context, in domain.CreateIncome) (domain.Income, error) {
@@ -245,131 +142,28 @@ func (p *Store) CreateIncome(ctx context.Context, in domain.CreateIncome) (domai
 }
 
 func (p *Store) GetIncome(ctx context.Context, id int64, userID *int64) (domain.Income, error) {
-	query, args := `SELECT `+incomeColumns+` FROM incomes WHERE id=$1`, []any{id}
-	if userID != nil {
-		query += ` AND user_id=$2`
-		args = append(args, *userID)
-	}
-	income, err := scanIncome(p.db(ctx).QueryRow(ctx, query, args...))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Income{}, domain.ErrIncomeNotFound
-	}
-	return income, err
+	return operationRow(ctx, p, `SELECT `+incomeColumns+` FROM incomes WHERE id=$1`, "", id, userID, scanIncome, domain.ErrIncomeNotFound)
 }
 
 func (p *Store) ListIncomes(ctx context.Context, f domain.IncomeFilter) (domain.IncomeList, error) {
 	where, args := buildIncomeWhere(f)
-	total := domain.IncomeList{Items: []domain.Income{}}
-	if err := p.db(ctx).QueryRow(ctx, `SELECT count(*), coalesce(sum(amount),0) FROM incomes`+where, args...).Scan(&total.TotalCount, &total.TotalAmount); err != nil {
-		return total, err
-	}
-	order := "received_at DESC, id DESC"
-	if f.Order == "by_added" {
-		order = "created_at DESC, id DESC"
-	}
-	limit, offset := f.Limit, f.Offset
-	if limit <= 0 || limit > 100 {
-		limit = 50
-	}
-	if offset < 0 {
-		offset = 0
-	}
-	listArgs := append(append([]any{}, args...), limit, offset)
-	rows, err := p.db(ctx).Query(ctx, `SELECT `+incomeColumns+` FROM incomes`+where+` ORDER BY `+order+fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(args)+1, len(args)+2), listArgs...)
-	if err != nil {
-		return total, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		income, err := scanIncome(rows)
-		if err != nil {
-			return total, err
-		}
-		total.Items = append(total.Items, income)
-	}
-	if err := rows.Err(); err != nil {
-		return total, err
-	}
-	if total.Items == nil {
-		total.Items = []domain.Income{}
-	}
-	return total, nil
+	list := domain.IncomeList{}
+	var err error
+	list.Items, list.TotalCount, list.TotalAmount, err = listOperations(ctx, p, "incomes", incomeColumns, "received_at", where, args, f.Order, f.Limit, f.Offset, scanIncome)
+	return list, err
 }
 
 func buildIncomeWhere(f domain.IncomeFilter) (string, []any) {
-	conditions, args := []string{}, []any{}
-	add := func(condition string, value any) {
-		args = append(args, value)
-		conditions = append(conditions, fmt.Sprintf(condition, len(args)))
-	}
-	if f.UserID != nil {
-		add("user_id=$%d", *f.UserID)
-	}
-	if f.Category != nil {
-		add("category=$%d", *f.Category)
-	}
-	if f.From != nil {
-		add("received_at >= $%d", *f.From)
-	}
-	if f.To != nil {
-		add("received_at <= $%d", *f.To)
-	}
-	if strings.TrimSpace(f.Query) != "" {
-		add("comment ILIKE $%d", "%"+escapeSearch(f.Query)+"%")
-	}
-	if len(conditions) == 0 {
-		return "", args
-	}
-	return " WHERE " + strings.Join(conditions, " AND "), args
+	return operationWhere("received_at", f.UserID, f.Category, f.From, f.To, f.Query)
 }
 
 func (p *Store) UpdateIncome(ctx context.Context, id int64, userID *int64, in domain.UpdateIncome) (domain.Income, error) {
-	sets, args := []string{}, []any{}
-	add := func(column string, value any) {
-		args = append(args, value)
-		sets = append(sets, fmt.Sprintf("%s=$%d", column, len(args)))
-	}
-	if in.Amount != nil {
-		add("amount", *in.Amount)
-	}
-	if in.Category != nil {
-		add("category", *in.Category)
-	}
-	if in.ReceivedAt != nil {
-		add("received_at", *in.ReceivedAt)
-	}
-	if in.Comment != nil {
-		add("comment", *in.Comment)
-	}
-	if in.Source != nil {
-		add("source", in.Source)
-	}
-	addPlacement(add, in.AccountID, in.AccountAmount)
-	sets = append(sets, "updated_at=now()")
-	args = append(args, id)
-	where := fmt.Sprintf("id=$%d", len(args))
-	if userID != nil {
-		args = append(args, *userID)
-		where += fmt.Sprintf(" AND user_id=$%d", len(args))
-	}
-	income, err := scanIncome(p.db(ctx).QueryRow(ctx, `UPDATE incomes SET `+strings.Join(sets, ", ")+` WHERE `+where+` RETURNING `+incomeColumns, args...))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Income{}, domain.ErrIncomeNotFound
-	}
-	return income, err
+	change := operationChange[domain.IncomeCategory]{Amount: in.Amount, Category: in.Category, Date: in.ReceivedAt, Comment: in.Comment, Source: in.Source, AccountID: in.AccountID, AccountAmount: in.AccountAmount}
+	return updateOperation(ctx, p, "incomes", incomeColumns, "received_at", id, userID, change, scanIncome, domain.ErrIncomeNotFound)
 }
 
 func (p *Store) DeleteIncome(ctx context.Context, id int64, userID *int64) (domain.Income, error) {
-	query, args := `DELETE FROM incomes WHERE id=$1`, []any{id}
-	if userID != nil {
-		query += ` AND user_id=$2`
-		args = append(args, *userID)
-	}
-	income, err := scanIncome(p.db(ctx).QueryRow(ctx, query+` RETURNING `+incomeColumns, args...))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Income{}, domain.ErrIncomeNotFound
-	}
-	return income, err
+	return operationRow(ctx, p, `DELETE FROM incomes WHERE id=$1`, ` RETURNING `+incomeColumns, id, userID, scanIncome, domain.ErrIncomeNotFound)
 }
 
 func (p *Store) Summary(ctx context.Context, f domain.SummaryFilter) (domain.Summary, error) {

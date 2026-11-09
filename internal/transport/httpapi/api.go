@@ -298,27 +298,12 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	var update domain.UpdateExpense
-	if input.Amount != nil {
-		v, err := domain.ParseMoneyJSON(input.Amount)
-		if err != nil {
-			a.error(w, err)
-			return
-		}
-		update.Amount = &v
+	amount, spentAt, err := a.updateValues(input.Amount, input.SpentAt)
+	if err != nil {
+		a.error(w, err)
+		return
 	}
-	update.Category = input.Category
-	update.Comment = input.Comment
-	update.AccountID = input.AccountID
-	update.Currency = input.Currency
-	if input.SpentAt != nil {
-		v, err := a.service.ParseDate(*input.SpentAt)
-		if err != nil {
-			a.error(w, err)
-			return
-		}
-		update.SpentAt = &v
-	}
+	update := domain.UpdateExpense{Amount: amount, Currency: input.Currency, Category: input.Category, SpentAt: spentAt, Comment: input.Comment, AccountID: input.AccountID}
 	e, err := a.service.Update(r.Context(), id, a.scope(r), update)
 	if err != nil {
 		a.error(w, err)
@@ -326,6 +311,33 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, e)
 }
+func (a *API) updateValues(rawAmount json.RawMessage, rawDate *string) (*domain.Money, *time.Time, error) {
+	var amount *domain.Money
+	if rawAmount != nil {
+		value, err := domain.ParseMoneyJSON(rawAmount)
+		if err != nil {
+			return nil, nil, err
+		}
+		amount = &value
+	}
+	if rawDate == nil {
+		return amount, nil, nil
+	}
+	date, err := a.service.ParseDate(*rawDate)
+	if err != nil {
+		return nil, nil, err
+	}
+	return amount, &date, nil
+}
+
+func categoryOf[C ~string](value string) *C {
+	if value == "" {
+		return nil
+	}
+	category := C(value)
+	return &category
+}
+
 func (a *API) delete(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -401,11 +413,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	f := domain.ExpenseFilter{UserID: input.UserID, From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset, DisplayCurrency: input.DisplayCurrency}
-	if input.Category != "" {
-		category := domain.Category(input.Category)
-		f.Category = &category
-	}
+	f := domain.ExpenseFilter{UserID: input.UserID, Category: categoryOf[domain.Category](input.Category), From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset, DisplayCurrency: input.DisplayCurrency}
 	result, err := a.service.List(r.Context(), f)
 	if err != nil {
 		a.error(w, err)
@@ -477,27 +485,12 @@ func (a *API) updateIncome(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	var update domain.UpdateIncome
-	if input.Amount != nil {
-		value, err := domain.ParseMoneyJSON(input.Amount)
-		if err != nil {
-			a.error(w, err)
-			return
-		}
-		update.Amount = &value
+	amount, receivedAt, err := a.updateValues(input.Amount, input.ReceivedAt)
+	if err != nil {
+		a.error(w, err)
+		return
 	}
-	update.Category = input.Category
-	update.Comment = input.Comment
-	update.AccountID = input.AccountID
-	update.Currency = input.Currency
-	if input.ReceivedAt != nil {
-		value, err := a.service.ParseDate(*input.ReceivedAt)
-		if err != nil {
-			a.error(w, err)
-			return
-		}
-		update.ReceivedAt = &value
-	}
+	update := domain.UpdateIncome{Amount: amount, Currency: input.Currency, Category: input.Category, ReceivedAt: receivedAt, Comment: input.Comment, AccountID: input.AccountID}
 	income, err := a.service.UpdateIncome(r.Context(), id, a.scope(r), update)
 	if err != nil {
 		a.error(w, err)
@@ -525,11 +518,7 @@ func (a *API) listIncomes(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	f := domain.IncomeFilter{UserID: input.UserID, From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset, DisplayCurrency: input.DisplayCurrency}
-	if input.Category != "" {
-		category := domain.IncomeCategory(input.Category)
-		f.Category = &category
-	}
+	f := domain.IncomeFilter{UserID: input.UserID, Category: categoryOf[domain.IncomeCategory](input.Category), From: input.From, To: input.To, Query: input.Query, Order: input.Order, Limit: input.Limit, Offset: input.Offset, DisplayCurrency: input.DisplayCurrency}
 	result, err := a.service.ListIncomes(r.Context(), f)
 	if err != nil {
 		a.error(w, err)
