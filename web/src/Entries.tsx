@@ -1,8 +1,6 @@
-import { entryAmount, entryDate, entryFields } from './entryPatch'
+import { entryDate } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
-import { useModalFocus } from './useModalFocus'
-import { ModalHeading } from './ModalHeading'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
 import { Plot } from './Chart'
 import { YearSummary } from './YearSummary'
@@ -19,10 +17,13 @@ import { confirmAction, hapticSelection, loadSetting, saveSetting } from './tele
 import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
 import type { OperationSectionID } from './navigation'
+import { LimitEditor } from './LimitEditor'
+import { Donut } from './Donut'
+import { EntryModal } from './EntryModal'
 
 const perPage = 30
 
-type KindConfig = {
+export type KindConfig = {
   dateKey: 'spent_at' | 'received_at'
   title: string
   sign: string
@@ -78,11 +79,11 @@ const units: { id: Unit | 'all'; title: string; full: string }[] = [
   { id: 'all', title: 'Всё', full: 'За всё время' },
 ]
 
-type Slice = { key: string; label: string; amount: number; color: string }
+export type Slice = { key: string; label: string; amount: number; color: string }
 type Chart = 'ring' | 'bars'
 
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
-const formatRubles = (value: number) => rubles.format(value)
+export const formatRubles = (value: number) => rubles.format(value)
 
 function topSlices(items: { key: string; label: string; amount: number }[], color: (key: string, index: number) => string) {
   const top = items.length > maxSlices ? items.slice(0, maxSlices - 1) : items
@@ -611,74 +612,6 @@ function LegendChip({ color, label, amount, currency, limit, active, onClick }: 
   )
 }
 
-function LimitEditor({ spent, limit, canEdit, onSave }: { spent: number; limit: number; canEdit: boolean; onSave: (amount: string) => Promise<void> }) {
-  const [editing, setEditing] = useState(false)
-  const [value, setValue] = useState('')
-  const [saving, setSaving] = useState(false)
-  const save = (amount: string) => {
-    setSaving(true)
-    onSave(amount).then(() => setEditing(false), () => undefined).finally(() => setSaving(false))
-  }
-  if (editing) {
-    return (
-      <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); save(value.trim() || '0') }}>
-        <input inputMode="decimal" autoFocus placeholder="Лимит на месяц, ₽" aria-label="Лимит на месяц в рублях" value={value} onChange={event => setValue(event.target.value)} />
-        <button type="submit" disabled={saving}>Сохранить</button>
-        {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>Убрать</button>}
-        <button type="button" className="text" onClick={() => setEditing(false)}>Отмена</button>
-      </form>
-    )
-  }
-  const start = () => {
-    setValue(limit ? String(limit) : '')
-    setEditing(true)
-  }
-  if (!limit) {
-    return canEdit
-      ? <button className="text ops-limit-add" onClick={start}>+ Лимит на месяц в ₽</button>
-      : <span className="hint">Лимит можно поставить только себе.</span>
-  }
-  const left = limit - spent
-  return (
-    <div className="ops-limit">
-      <div className="ops-limit-bar" role="progressbar" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={spent}>
-        <span className={left < 0 ? 'over' : ''} style={{ width: `${Math.min(100, (spent / limit) * 100)}%` }} />
-      </div>
-      <span className={left < 0 ? 'loss' : 'hint'}>
-        {left >= 0 ? `Осталось ${formatRubles(left)} из ${formatRubles(limit)}` : `Лимит ${formatRubles(limit)} превышен на ${formatRubles(-left)}`}
-      </span>
-      {canEdit && <button className="text" onClick={start}>Изменить</button>}
-    </div>
-  )
-}
-
-const radius = 80
-const circumference = 2 * Math.PI * radius
-
-function Donut({ slices, total, active, onSelect, currency }: { slices: Slice[]; total: number; active: string; onSelect: (key: string) => void; currency: string }) {
-  const gap = slices.length > 1 ? 2 : 0
-  let start = 0
-  return (
-    <svg className="donut" viewBox="-125 -125 250 250" role="img" aria-label={slices.map(slice => `${slice.label}: ${formatMoney(slice.amount, currency)}`).join(', ') || 'Нет операций'}>
-      {!slices.length && <circle className="donut-empty" r={radius} />}
-      {slices.map(slice => {
-        const share = total ? slice.amount / total : 0
-        const length = share * circumference
-        const angle = ((start + length / 2) / circumference) * 2 * Math.PI - Math.PI / 2
-        const offset = start
-        start += length
-        return (
-          <g key={slice.key} className={`donut-slice${active && active !== slice.key ? ' dim' : ''}`} onClick={() => onSelect(slice.key)}>
-            <title>{`${slice.label}: ${formatMoney(slice.amount, currency)}`}</title>
-            <circle r={radius} stroke={slice.color} strokeDasharray={`${Math.max(length - gap, 0.5)} ${circumference}`} strokeDashoffset={-offset} transform="rotate(-90)" />
-            {slices.length > 1 && share >= 0.04 && <text x={Math.cos(angle) * (radius + 30)} y={Math.sin(angle) * (radius + 30)}>{Math.round(share * 100)}%</text>}
-          </g>
-        )
-      })}
-    </svg>
-  )
-}
-
 type OperationProps = { entry: Entry; sign: string; income: boolean; owner: string; account?: AccountBalance; currency: string; onClick: () => void }
 
 function Operation({ entry, sign, income, owner, account, currency, onClick }: OperationProps) {
@@ -701,18 +634,6 @@ function Operation({ entry, sign, income, owner, account, currency, onClick }: O
   return <button className="op" onClick={onClick}>{content}</button>
 }
 
-type ModalProps = {
-  config: KindConfig
-  users: User[]
-  categories: string[]
-  entry: Entry | null
-  today: string
-  onClose: () => void
-  onSaved: () => void
-  onError: (message: string) => void
-  onRemove: (entry: Entry) => void
-}
-
 function EntryAccount({ entry, account, shownMoney }: { entry: Entry; account?: AccountBalance; shownMoney: { amount: number; currency: string }[] }) {
   if (!entry.account_id || entry.account_amount == null) return null
   const currency = account?.currency
@@ -721,110 +642,6 @@ function EntryAccount({ entry, account, shownMoney }: { entry: Entry; account?: 
       {currency && !shownMoney.some(money => money.currency === currency && money.amount === entry.account_amount) && `${formatMoney(entry.account_amount, currency)} · `}
       {account?.name ?? 'другой счёт'}
     </small>
-  )
-}
-
-function EntryModal({ config, users, categories, entry, today, onClose, onSaved, onError, onRemove }: ModalProps) {
-  const dialog = useModalFocus(true, onClose)
-  const [form, setForm] = useState(() => (
-    entry
-      ? { user_id: String(entry.user_id), amount: entryAmount(entry), category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
-      : { user_id: users[0] ? String(users[0].telegram_id) : '', amount: '', category: config.defaultCategory, date: today, comment: '', account_id: 0 }
-  ))
-  const [accounts, setAccounts] = useState<AccountBalance[]>([])
-  const [accountOwner, setAccountOwner] = useState('')
-  const [accountError, setAccountError] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    setAccountOwner('')
-    setAccountError('')
-    if (form.user_id) api.accounts(form.user_id).then(response => {
-      if (active) { setAccounts(response.items); setAccountOwner(form.user_id) }
-    }).catch(() => { if (active) setAccountError('Не удалось загрузить счета. Закройте форму и попробуйте ещё раз.') })
-    return () => { active = false }
-  }, [form.user_id])
-
-  const options = accounts.filter(account => !account.archived || account.id === (entry?.account_id ?? 0))
-  const amountAccountID = entry ? (entry.account_id ?? 0) : form.account_id
-  const currency = amountAccountID === 0 ? 'RUB' : accounts.find(account => account.id === amountAccountID)?.currency
-  const selectedCurrency = form.account_id === 0 ? 'RUB' : accounts.find(account => account.id === form.account_id)?.currency
-  const ready = accountOwner === form.user_id && !!currency && !!selectedCurrency
-
-  const changeAccount = (value: string) => setForm({ ...form, account_id: Number(value) })
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!ready || saving) return
-    const fields = entryFields(form, entry, config.dateKey, currency!)
-    if (entry && Object.keys(fields).length === 0) { onSaved(); return }
-    setSaving(true)
-    const request = entry
-      ? config.update(entry.id, fields)
-      : config.create({ ...fields, user_id: Number(form.user_id) })
-    request.then(onSaved).catch((cause: Error) => onError(cause.message)).finally(() => setSaving(false))
-  }
-
-  return (
-    <div className="overlay">
-      <form className="modal" role="dialog" aria-modal="true" aria-label={entry ? `Изменить ${config.one}` : config.add} {...dialog} onSubmit={submit}>
-        <ModalHeading title={entry ? `Изменить ${config.one}` : config.add} onClose={onClose} />
-        {accountError && <p className="error">{accountError}</p>}
-        {!ready && !accountError && <p>Загрузка счетов…</p>}
-        <label>
-          Член семьи
-          <select
-            required
-            disabled={!!entry}
-            value={form.user_id}
-            onChange={event => setForm({ ...form, user_id: event.target.value, account_id: 0 })}
-          >
-            <option value="" disabled>Выберите</option>
-            {users.map(user => (
-              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-            ))}
-          </select>
-        </label>
-        {options.length > 1 && (
-          <label>
-            Счёт
-            <select value={form.account_id} onChange={event => changeAccount(event.target.value)}>
-              {options.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
-            </select>
-          </label>
-        )}
-        <label>
-          Сумма{currency && currency !== 'RUB' && `, ${currency}`}
-          <input
-            required
-            inputMode="decimal"
-            value={form.amount}
-            onChange={event => setForm({ ...form, amount: event.target.value })}
-            placeholder="350.00"
-          />
-        </label>
-        {entry && ready && selectedCurrency !== currency && <p>Сумма указана в {currency}. При переносе на счёт в {selectedCurrency} она будет пересчитана по курсу на дату операции.</p>}
-        <label>
-          Категория
-          <select value={form.category} onChange={event => setForm({ ...form, category: event.target.value })}>
-            {categories.map(category => <option key={category}>{category}</option>)}
-          </select>
-        </label>
-        <label>
-          Дата
-          <input required type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} />
-        </label>
-        <label>
-          Комментарий
-          <input value={form.comment} onChange={event => setForm({ ...form, comment: event.target.value })} />
-        </label>
-        <div className="actions">
-          {entry && <button className="text danger" type="button" onClick={() => onRemove(entry)}>Удалить</button>}
-          <button type="submit" disabled={!ready || saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
-        </div>
-      </form>
-    </div>
   )
 }
 

@@ -20,6 +20,8 @@ const addDays = (date: string, days: number) => {
   return localDateString(new Date(value.getFullYear(), value.getMonth(), value.getDate() + days))
 }
 
+export const shownDate = (date: string) => chartDay(date).toLocaleDateString('ru-RU')
+
 export const daysBetween = (from: string, to: string) => Math.round((chartDay(to).getTime() - chartDay(from).getTime()) / 86400000)
 
 export function relativeDay(date: string, today: string) {
