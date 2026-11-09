@@ -267,31 +267,10 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 	parts := strings.Split(q.Data, ":")
 	var generation int64
 	if bound {
-		if len(parts) < 4 {
-			h.answer(ctx, b, q.ID, "Кнопка устарела. Откройте /receipts.", true)
+		var problem string
+		if parts, generation, problem = boundReceiptParts(parts); problem != "" {
+			h.answer(ctx, b, q.ID, problem, true)
 			return true
-		}
-		var parseErr error
-		generation, parseErr = strconv.ParseInt(parts[2], 36, 64)
-		if parseErr != nil {
-			h.answer(ctx, b, q.ID, "Кнопка устарела. Откройте /receipts.", true)
-			return true
-		}
-		parts = append(parts[:2], parts[3:]...)
-		if parts[2] == "s" {
-			parts[2] = "send"
-		}
-		if parts[2] == "mode" {
-			h.answer(ctx, b, q.ID, "Кнопка устарела.", true)
-			return true
-		}
-		if parts[2] == "a" && len(parts) == 4 {
-			id, err := strconv.ParseInt(parts[3], 36, 64)
-			if err != nil {
-				h.answer(ctx, b, q.ID, "Кнопка устарела.", true)
-				return true
-			}
-			parts[2], parts[3] = "add", strconv.FormatInt(id, 10)
 		}
 	}
 	if h.receipts == nil || len(parts) < 3 || !receipt.ValidID(parts[1]) || q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate || q.Message.Message.Chat.ID != q.From.ID {
@@ -331,39 +310,9 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.answer(ctx, b, q.ID, "", false)
 		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 	case "debt":
-		if len(parts) != 4 || view.State != domain.ReceiptStateCommitted {
-			h.answer(ctx, b, q.ID, "Доля учитывается сразу после ответа участника. Посмотрите запись в разделе «Долги».", true)
-			return true
-		}
-		slot, parseErr := strconv.Atoi(parts[3])
-		if parseErr != nil || slot <= 0 {
-			h.answer(ctx, b, q.ID, "Участник недоступен.", true)
-			return true
-		}
-		h.answer(ctx, b, q.ID, "", false)
-		h.sendSharedReceiptDebt(requestCtx, b, q.From.ID, id, slot)
+		h.receiptDebtAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "eq", "eqok":
-		retry := action == "eqok" && view.State == domain.ReceiptStateReview && view.Mode == domain.ReceiptModeEqual
-		if len(parts) != 4 || view.Mode != domain.ReceiptModeEqual || view.State != domain.ReceiptStateSetup && !retry {
-			h.answer(ctx, b, q.ID, "Чек изменился. Откройте актуальную карточку через /receipts.", true)
-			return true
-		}
-		revision, parseErr := strconv.ParseInt(parts[3], 36, 64)
-		if parseErr != nil || revision != view.Revision && !retry {
-			h.answer(ctx, b, q.ID, "Участники или чек изменились. Откройте актуальную карточку и проверьте доли ещё раз.", true)
-			return true
-		}
-		if _, splitErr := h.receipts.SplitEqually(requestCtx, id, q.From.ID, revision); splitErr != nil {
-			h.answer(ctx, b, q.ID, h.userError(splitErr, q.From.ID), true)
-			return true
-		}
-		h.answer(ctx, b, q.ID, "Чек сохранён", false)
-		saved, getErr := h.receipts.Collaboration(requestCtx, id, q.From.ID)
-		if getErr != nil {
-			h.sendWithMenu(ctx, b, q.From.ID, h.userError(getErr, q.From.ID))
-			return true
-		}
-		h.sendReceiptInvitations(requestCtx, b, q.From.ID, saved)
+		h.receiptEqualAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "debtall":
 		if view.State != domain.ReceiptStateCommitted {
 			h.answer(ctx, b, q.ID, "Доли учитываются сразу после ответов участников. Посмотрите записи в разделе «Долги».", true)
@@ -375,142 +324,245 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.answer(ctx, b, q.ID, "", false)
 		h.receiptRecentPartners(requestCtx, b, q.From.ID, view)
 	case "contacts":
-		requestID, requestErr := h.receipts.ContactRequest(requestCtx, id, q.From.ID)
-		if requestErr != nil {
-			h.answer(ctx, b, q.ID, h.userError(requestErr, q.From.ID), true)
-			return true
-		}
-		h.answer(ctx, b, q.ID, "", false)
-		keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: 9, RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, OneTimeKeyboard: true}
-		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Выберите людей для чека №" + id[len(id)-6:] + ". Пока приглашения не отправляются. Вернуться к этому чеку можно по его карточке.", ReplyMarkup: keyboard}); err != nil {
-			h.logger.Warn("не удалось предложить контакты чека", "error", err)
-		}
+		h.receiptContactsAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "add":
-		if len(parts) != 4 {
-			h.answer(ctx, b, q.ID, "Выбор устарел.", true)
-			return true
-		}
-		partnerID, parseErr := strconv.ParseInt(parts[3], 10, 64)
-		if parseErr != nil || h.debts == nil {
-			h.answer(ctx, b, q.ID, "Выберите человека из контактов.", true)
-			return true
-		}
-		partners, listErr := h.debts.RecentPartners(requestCtx, q.From.ID)
-		if listErr != nil {
-			h.answer(ctx, b, q.ID, "Не удалось загрузить недавних участников.", true)
-			return true
-		}
-		found := false
-		for _, partner := range partners {
-			if partner.UserID != partnerID {
-				continue
-			}
-			found = true
-			name := partner.Name
-			if name == "" {
-				name = partner.Label
-			}
-			view, err = h.receipts.AddCollaborationParticipant(requestCtx, id, q.From.ID, view.Revision, partnerID, name)
-			break
-		}
-		if !found {
-			h.answer(ctx, b, q.ID, "Этого человека больше нет среди недавних. Выберите его из контактов.", true)
-			return true
-		}
-		if err != nil {
-			h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
-			return true
-		}
-		h.answer(ctx, b, q.ID, "Участник добавлен; приглашение пока не отправлено.", false)
-		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+		h.receiptAddAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "send":
-		if view.State == domain.ReceiptStateCommitted {
-			h.answer(ctx, b, q.ID, "Долги уже записаны", false)
-			h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
-			return true
-		}
-		if view.State == domain.ReceiptStateSetup {
-			if len(parts) != 4 {
-				h.answer(ctx, b, q.ID, "Состав участников изменился. Откройте актуальную карточку.", true)
-				return true
-			}
-			expected, parseErr := strconv.ParseInt(parts[3], 36, 64)
-			if parseErr != nil || expected != view.Revision {
-				h.answer(ctx, b, q.ID, "Состав участников или чек изменились. Проверьте актуальную карточку.", true)
-				return true
-			}
-		}
-		if view.State == domain.ReceiptStateSetup {
-			view, err = h.receipts.PublishCollaboration(requestCtx, id, q.From.ID, view.Revision)
-			if err != nil {
-				h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
-				return true
-			}
-		}
-		h.answer(ctx, b, q.ID, "", false)
-		h.sendReceiptInvitations(requestCtx, b, q.From.ID, view)
+		h.receiptSendAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "resend":
-		if len(parts) != 4 || view.State != domain.ReceiptStateCollecting {
-			h.answer(ctx, b, q.ID, "Сбор ответов уже завершён.", true)
-			return true
-		}
-		slot, parseErr := strconv.Atoi(parts[3])
-		if parseErr != nil {
-			h.answer(ctx, b, q.ID, "Откройте актуальную карточку чека.", true)
-			return true
-		}
-		recipients, listErr := h.receipts.Recipients(requestCtx, id, q.From.ID)
-		if listErr != nil {
-			h.answer(ctx, b, q.ID, h.userError(listErr, q.From.ID), true)
-			return true
-		}
-		for _, person := range recipients {
-			if person.Slot != slot {
-				continue
-			}
-			if !h.deliverReceiptInvitation(requestCtx, b, q.From.ID, view, person, true) {
-				h.answer(ctx, b, q.ID, "Не удалось доставить — ниже ссылка, чтобы передать её вручную.", false)
-				return true
-			}
-			h.answer(ctx, b, q.ID, "🔔 Напоминание отправлено: "+person.Name, false)
-			if message := q.Message.Message; message != nil {
-				h.editCard(requestCtx, b, message, "🔔 Напоминание про чек №"+id[len(id)-6:]+" отправлено: "+html.EscapeString(person.Name)+". Когда ответит, его долг запишется сам.")
-			}
-			return true
-		}
-		h.answer(ctx, b, q.ID, "Участник недоступен.", true)
+		h.receiptResendAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "resends":
-		if view.State != domain.ReceiptStateCollecting {
-			h.answer(ctx, b, q.ID, "Сбор ответов уже завершён.", true)
-			return true
-		}
-		recipients, listErr := h.receipts.Recipients(requestCtx, id, q.From.ID)
-		if listErr != nil {
-			h.answer(ctx, b, q.ID, h.userError(listErr, q.From.ID), true)
-			return true
-		}
-		answered := map[int]bool{}
-		for _, participant := range view.Participants {
-			answered[participant.Slot] = participant.Status == domain.ReceiptParticipantSubmitted
-		}
-		var rows [][]models.InlineKeyboardButton
-		for _, person := range recipients {
-			if !answered[person.Slot] {
-				rows = append(rows, []models.InlineKeyboardButton{{Text: "🔔 " + person.Name, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}})
-			}
-		}
-		if len(rows) == 0 {
-			h.answer(ctx, b, q.ID, "Все участники уже ответили.", true)
-			return true
-		}
-		h.answer(ctx, b, q.ID, "", false)
-		if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Кому напомнить про чек №" + id[len(id)-6:] + "? Здесь только те, кто ещё не ответил; напоминание придёт только выбранному человеку.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
-			h.logger.Warn("не удалось предложить повторное приглашение", "error", err)
-		}
+		h.receiptResendsAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	default:
 		h.answer(ctx, b, q.ID, "Откройте актуальную карточку чека.", true)
 	}
 	return true
+}
+
+type receiptAction struct {
+	ctx     context.Context
+	request context.Context
+	b       *bot.Bot
+	q       *models.CallbackQuery
+	id      string
+	action  string
+	parts   []string
+	view    domain.ReceiptCollaborationView
+}
+
+func boundReceiptParts(parts []string) ([]string, int64, string) {
+	if len(parts) < 4 {
+		return nil, 0, "Кнопка устарела. Откройте /receipts."
+	}
+	generation, err := strconv.ParseInt(parts[2], 36, 64)
+	if err != nil {
+		return nil, 0, "Кнопка устарела. Откройте /receipts."
+	}
+	parts = append(parts[:2], parts[3:]...)
+	if parts[2] == "s" {
+		parts[2] = "send"
+	}
+	if parts[2] == "mode" {
+		return nil, 0, "Кнопка устарела."
+	}
+	if parts[2] == "a" && len(parts) == 4 {
+		id, err := strconv.ParseInt(parts[3], 36, 64)
+		if err != nil {
+			return nil, 0, "Кнопка устарела."
+		}
+		parts[2], parts[3] = "add", strconv.FormatInt(id, 10)
+	}
+	return parts, generation, ""
+}
+
+func (h *Handler) receiptDebtAction(a receiptAction) {
+	ctx, requestCtx, b, q, id, parts, view := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view
+	if len(parts) != 4 || view.State != domain.ReceiptStateCommitted {
+		h.answer(ctx, b, q.ID, "Доля учитывается сразу после ответа участника. Посмотрите запись в разделе «Долги».", true)
+		return
+	}
+	slot, parseErr := strconv.Atoi(parts[3])
+	if parseErr != nil || slot <= 0 {
+		h.answer(ctx, b, q.ID, "Участник недоступен.", true)
+		return
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	h.sendSharedReceiptDebt(requestCtx, b, q.From.ID, id, slot)
+}
+
+func (h *Handler) receiptEqualAction(a receiptAction) {
+	ctx, requestCtx, b, q, id, parts, view, action := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view, a.action
+	retry := action == "eqok" && view.State == domain.ReceiptStateReview && view.Mode == domain.ReceiptModeEqual
+	if len(parts) != 4 || view.Mode != domain.ReceiptModeEqual || view.State != domain.ReceiptStateSetup && !retry {
+		h.answer(ctx, b, q.ID, "Чек изменился. Откройте актуальную карточку через /receipts.", true)
+		return
+	}
+	revision, parseErr := strconv.ParseInt(parts[3], 36, 64)
+	if parseErr != nil || revision != view.Revision && !retry {
+		h.answer(ctx, b, q.ID, "Участники или чек изменились. Откройте актуальную карточку и проверьте доли ещё раз.", true)
+		return
+	}
+	if _, splitErr := h.receipts.SplitEqually(requestCtx, id, q.From.ID, revision); splitErr != nil {
+		h.answer(ctx, b, q.ID, h.userError(splitErr, q.From.ID), true)
+		return
+	}
+	h.answer(ctx, b, q.ID, "Чек сохранён", false)
+	saved, getErr := h.receipts.Collaboration(requestCtx, id, q.From.ID)
+	if getErr != nil {
+		h.sendWithMenu(ctx, b, q.From.ID, h.userError(getErr, q.From.ID))
+		return
+	}
+	h.sendReceiptInvitations(requestCtx, b, q.From.ID, saved)
+}
+
+func (h *Handler) receiptAddAction(a receiptAction) {
+	ctx, requestCtx, b, q, id, parts, view := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view
+	var err error
+	if len(parts) != 4 {
+		h.answer(ctx, b, q.ID, "Выбор устарел.", true)
+		return
+	}
+	partnerID, parseErr := strconv.ParseInt(parts[3], 10, 64)
+	if parseErr != nil || h.debts == nil {
+		h.answer(ctx, b, q.ID, "Выберите человека из контактов.", true)
+		return
+	}
+	partners, listErr := h.debts.RecentPartners(requestCtx, q.From.ID)
+	if listErr != nil {
+		h.answer(ctx, b, q.ID, "Не удалось загрузить недавних участников.", true)
+		return
+	}
+	found := false
+	for _, partner := range partners {
+		if partner.UserID != partnerID {
+			continue
+		}
+		found = true
+		name := partner.Name
+		if name == "" {
+			name = partner.Label
+		}
+		view, err = h.receipts.AddCollaborationParticipant(requestCtx, id, q.From.ID, view.Revision, partnerID, name)
+		break
+	}
+	if !found {
+		h.answer(ctx, b, q.ID, "Этого человека больше нет среди недавних. Выберите его из контактов.", true)
+		return
+	}
+	if err != nil {
+		h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
+		return
+	}
+	h.answer(ctx, b, q.ID, "Участник добавлен; приглашение пока не отправлено.", false)
+	h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+}
+
+func (h *Handler) receiptSendAction(a receiptAction) {
+	ctx, requestCtx, b, q, id, parts, view := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view
+	var err error
+	if view.State == domain.ReceiptStateCommitted {
+		h.answer(ctx, b, q.ID, "Долги уже записаны", false)
+		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+		return
+	}
+	if view.State == domain.ReceiptStateSetup {
+		if len(parts) != 4 {
+			h.answer(ctx, b, q.ID, "Состав участников изменился. Откройте актуальную карточку.", true)
+			return
+		}
+		expected, parseErr := strconv.ParseInt(parts[3], 36, 64)
+		if parseErr != nil || expected != view.Revision {
+			h.answer(ctx, b, q.ID, "Состав участников или чек изменились. Проверьте актуальную карточку.", true)
+			return
+		}
+	}
+	if view.State == domain.ReceiptStateSetup {
+		view, err = h.receipts.PublishCollaboration(requestCtx, id, q.From.ID, view.Revision)
+		if err != nil {
+			h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
+			return
+		}
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	h.sendReceiptInvitations(requestCtx, b, q.From.ID, view)
+}
+
+func (h *Handler) receiptResendAction(a receiptAction) {
+	ctx, requestCtx, b, q, id, parts, view := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view
+	if len(parts) != 4 || view.State != domain.ReceiptStateCollecting {
+		h.answer(ctx, b, q.ID, "Сбор ответов уже завершён.", true)
+		return
+	}
+	slot, parseErr := strconv.Atoi(parts[3])
+	if parseErr != nil {
+		h.answer(ctx, b, q.ID, "Откройте актуальную карточку чека.", true)
+		return
+	}
+	recipients, listErr := h.receipts.Recipients(requestCtx, id, q.From.ID)
+	if listErr != nil {
+		h.answer(ctx, b, q.ID, h.userError(listErr, q.From.ID), true)
+		return
+	}
+	for _, person := range recipients {
+		if person.Slot != slot {
+			continue
+		}
+		if !h.deliverReceiptInvitation(requestCtx, b, q.From.ID, view, person, true) {
+			h.answer(ctx, b, q.ID, "Не удалось доставить — ниже ссылка, чтобы передать её вручную.", false)
+			return
+		}
+		h.answer(ctx, b, q.ID, "🔔 Напоминание отправлено: "+person.Name, false)
+		if message := q.Message.Message; message != nil {
+			h.editCard(requestCtx, b, message, "🔔 Напоминание про чек №"+id[len(id)-6:]+" отправлено: "+html.EscapeString(person.Name)+". Когда ответит, его долг запишется сам.")
+		}
+		return
+	}
+	h.answer(ctx, b, q.ID, "Участник недоступен.", true)
+}
+
+func (h *Handler) receiptResendsAction(a receiptAction) {
+	ctx, requestCtx, b, q, id, view := a.ctx, a.request, a.b, a.q, a.id, a.view
+	if view.State != domain.ReceiptStateCollecting {
+		h.answer(ctx, b, q.ID, "Сбор ответов уже завершён.", true)
+		return
+	}
+	recipients, listErr := h.receipts.Recipients(requestCtx, id, q.From.ID)
+	if listErr != nil {
+		h.answer(ctx, b, q.ID, h.userError(listErr, q.From.ID), true)
+		return
+	}
+	answered := map[int]bool{}
+	for _, participant := range view.Participants {
+		answered[participant.Slot] = participant.Status == domain.ReceiptParticipantSubmitted
+	}
+	var rows [][]models.InlineKeyboardButton
+	for _, person := range recipients {
+		if !answered[person.Slot] {
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "🔔 " + person.Name, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}})
+		}
+	}
+	if len(rows) == 0 {
+		h.answer(ctx, b, q.ID, "Все участники уже ответили.", true)
+		return
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Кому напомнить про чек №" + id[len(id)-6:] + "? Здесь только те, кто ещё не ответил; напоминание придёт только выбранному человеку.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+		h.logger.Warn("не удалось предложить повторное приглашение", "error", err)
+	}
+}
+
+func (h *Handler) receiptContactsAction(a receiptAction) {
+	ctx, requestCtx, b, q, id := a.ctx, a.request, a.b, a.q, a.id
+	requestID, requestErr := h.receipts.ContactRequest(requestCtx, id, q.From.ID)
+	if requestErr != nil {
+		h.answer(ctx, b, q.ID, h.userError(requestErr, q.From.ID), true)
+		return
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: 9, RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, OneTimeKeyboard: true}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Выберите людей для чека №" + id[len(id)-6:] + ". Пока приглашения не отправляются. Вернуться к этому чеку можно по его карточке.", ReplyMarkup: keyboard}); err != nil {
+		h.logger.Warn("не удалось предложить контакты чека", "error", err)
+	}
 }
 
 func sharedReceiptDebt(draft domain.ReceiptDraft, person domain.ReceiptRecipient) (domain.Debt, bool) {

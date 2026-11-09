@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import { capitalize, chartDay } from './date'
-import { formatMoney } from './Entries'
+import { formatMoney } from './format'
 import { useRequestGuard } from './useRequestGuard'
 import type { MonthTotals, YearReport } from './types'
 

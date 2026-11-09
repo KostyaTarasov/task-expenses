@@ -3,7 +3,7 @@ import { useRequestGuard } from './useRequestGuard'
 import { api } from './api'
 import { Badge, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
 import { chartDay } from './date'
-import { formatMoney, formatPrice } from './Entries'
+import { formatMoney, formatPrice } from './format'
 import { portfolioBreakdown } from './portfolioBreakdown'
 import type { AssetType, PortfolioHistory, PortfolioPoint } from './types'
 

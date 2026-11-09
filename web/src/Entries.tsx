@@ -17,6 +17,7 @@ import { confirmAction, hapticSelection, loadSetting, saveSetting } from './tele
 import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
 import type { OperationSectionID } from './navigation'
+import { formatMoney, formatRubles } from './format'
 import { LimitEditor } from './LimitEditor'
 import { Donut } from './Donut'
 import { EntryModal } from './EntryModal'
@@ -81,9 +82,6 @@ const units: { id: Unit | 'all'; title: string; full: string }[] = [
 
 export type Slice = { key: string; label: string; amount: number; color: string }
 type Chart = 'ring' | 'bars'
-
-const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
-export const formatRubles = (value: number) => rubles.format(value)
 
 function topSlices(items: { key: string; label: string; amount: number }[], color: (key: string, index: number) => string) {
   const top = items.length > maxSlices ? items.slice(0, maxSlices - 1) : items
@@ -645,15 +643,4 @@ function EntryAccount({ entry, account, shownMoney }: { entry: Entry; account?: 
   )
 }
 
-export const accountLabel = (account: Pick<AccountBalance, 'name' | 'currency'>) => `${account.name} · ${account.currency}`
-
-export function formatPrice(value: number, currency: string) {
-  const digits = Math.abs(value) >= 1 || !value ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumSignificantDigits: 2, maximumSignificantDigits: 3 }
-  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency, ...digits }).format(value)
-}
-
 const automaticCategories = ['проценты по вкладам', 'прибыль от продажи активов', 'убыток от продажи активов']
-
-export function formatMoney(value: number, currency = 'RUB') {
-  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency }).format(value)
-}

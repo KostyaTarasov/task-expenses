@@ -144,149 +144,190 @@ func (h *Handler) handleFeedback(ctx context.Context, b *bot.Bot, m *models.Mess
 	s.mu.Unlock()
 	requestCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if !active && !expired {
-		intake, err := h.feedback.Intake(requestCtx, m.From.ID)
-		if err != nil {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось проверить режим предложения. Сообщение не обработано, попробуйте позже.")
-			return true
-		}
-		if intake.BoundaryID > 0 {
-			s.mu.Lock()
-			s.boundary(m.From.ID, int(intake.BoundaryID))
-			s.mu.Unlock()
-			if m.ID > 0 && int64(m.ID) <= intake.BoundaryID {
-				return true
-			}
-		}
-		if intake.Active {
-			expired = true
-			s.mu.Lock()
-			if len(s.drafts)+len(s.expired)+len(s.receipts) < maxFeedbackMetadata {
-				s.expired[m.From.ID] = now.Add(24 * time.Hour)
-			}
-			s.mu.Unlock()
-		}
-	}
-	if start {
-		if h.auth.IsAdmin(m.From.ID) {
-			if active || expired {
-				if active {
-					entry.draft.mu.Lock()
-					defer entry.draft.mu.Unlock()
-				}
-				if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
-					h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось закрыть черновик предложения. Попробуйте ещё раз.")
-					return true
-				}
-				s.mu.Lock()
-				s.remove(m.From.ID)
-				delete(s.expired, m.From.ID)
-				s.boundary(m.From.ID, m.ID)
-				s.mu.Unlock()
-				h.sendWithMenu(ctx, b, m.Chat.ID, "Режим отправки закрыт. Открываю обращения пользователей.")
-			}
-			h.sendAdminFeedbackList(requestCtx, b, m.From.ID, 0)
-			return true
-		}
-		s.mu.Lock()
-		full := !active && (len(s.drafts) >= maxFeedbackDrafts || len(s.drafts)+len(s.expired)+len(s.receipts) >= maxFeedbackMetadata)
-		s.mu.Unlock()
-		if full {
-			h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackBusy)
-			return true
-		}
-		err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName))
-		if err == nil {
-			err = h.feedback.SetIntake(requestCtx, m.From.ID, true, int64(m.ID))
-		}
-		var intake domain.FeedbackIntake
-		if err == nil {
-			intake, err = h.feedback.Intake(requestCtx, m.From.ID)
-		}
-		if err != nil {
-			s.mu.Lock()
-			if !active && len(s.drafts)+len(s.expired)+len(s.receipts) < maxFeedbackMetadata {
-				s.expired[m.From.ID] = now.Add(24 * time.Hour)
-			}
-			s.mu.Unlock()
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось открыть режим предложения. Сообщения не будут обработаны как расходы; попробуйте ещё раз или выйдите кнопкой меню.")
-			return true
-		}
-		if !intake.Active || intake.BoundaryID > int64(m.ID) {
-			return true
-		}
-		s.mu.Lock()
-		delete(s.expired, m.From.ID)
-		if _, ok := s.drafts[m.From.ID]; !ok {
-			if len(s.drafts) >= maxFeedbackDrafts || len(s.drafts)+len(s.expired)+len(s.receipts) >= maxFeedbackMetadata {
-				s.mu.Unlock()
-				h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackBusy+" Нажмите любую кнопку меню для обычного учёта.")
-				return true
-			}
-			s.drafts[m.From.ID] = feedbackEntry{draft: &feedbackDraft{seen: make(map[int]bool)}, until: now.Add(feedbackTTL)}
-		}
-		s.boundary(m.From.ID, m.ID)
-		s.mu.Unlock()
-		h.sendKeyboardMessage(ctx, b, m.Chat.ID, textFeedbackStart, models.ParseModeHTML, feedbackKeyboard())
+	t := &feedbackTurn{ctx: ctx, request: requestCtx, b: b, m: m, text: text, store: s, now: now, entry: entry, active: active, expired: expired}
+	if !active && !expired && h.restoreFeedbackIntake(t) {
 		return true
 	}
-	if (active || expired) && (text == buttonFeedbackCancel || text == "/cancel") {
-		if active {
-			entry.draft.mu.Lock()
-			defer entry.draft.mu.Unlock()
-		}
-		if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
-			h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось закрыть режим предложения. Попробуйте ещё раз; сообщение не передано в учёт.")
-			return true
-		}
-		s.mu.Lock()
-		current, exists := s.drafts[m.From.ID]
-		cancelled := exists && (!active || current.draft == entry.draft)
-		uncertain := active && entry.draft.submissionID != 0
-		if cancelled {
-			s.remove(m.From.ID)
-		}
-		delete(s.expired, m.From.ID)
-		s.boundary(m.From.ID, m.ID)
-		s.mu.Unlock()
-		if uncertain {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Режим закрыт. Если отправка уже началась, предложение могло сохраниться у администратора; закрытие режима его не удаляет.")
-		} else if cancelled {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Предложение отменено. Можно снова вести учёт.")
-		} else {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Режим предложения завершён. Уже отправленные предложения сохраняются у администратора.")
-		}
-		return true
-	}
-	if (active || expired) && actionFor(text) != actionNone {
-		if active {
-			entry.draft.mu.Lock()
-			defer entry.draft.mu.Unlock()
-		}
-		if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
-			h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось закрыть режим предложения. Попробуйте ещё раз; сообщение не передано в учёт.")
-			return true
-		}
-		s.mu.Lock()
-		if current, exists := s.drafts[m.From.ID]; exists && (!active || current.draft == entry.draft) {
-			s.remove(m.From.ID)
-		}
-		delete(s.expired, m.From.ID)
-		s.boundary(m.From.ID, m.ID)
-		s.mu.Unlock()
-		return false
-	}
-	if expired {
+	switch {
+	case start:
+		return h.startFeedback(t)
+	case (t.active || t.expired) && (text == buttonFeedbackCancel || text == "/cancel"):
+		return h.cancelFeedback(t)
+	case (t.active || t.expired) && actionFor(text) != actionNone:
+		return h.leaveFeedback(t)
+	case t.expired:
 		h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackExpired)
 		return true
-	}
-	if !active {
+	case !active:
 		if text == buttonFeedbackSend {
 			h.sendWithMenu(ctx, b, m.Chat.ID, "Черновика нет. Откройте «❔ Помощь» → «Предложить идею», чтобы написать новое предложение.")
 			return true
 		}
 		return false
 	}
+	return h.collectFeedback(t)
+}
+
+type feedbackTurn struct {
+	ctx     context.Context
+	request context.Context
+	b       *bot.Bot
+	m       *models.Message
+	text    string
+	store   *feedbackState
+	now     time.Time
+	entry   feedbackEntry
+	active  bool
+	expired bool
+}
+
+func (s *feedbackState) used() int { return len(s.drafts) + len(s.expired) + len(s.receipts) }
+
+func (h *Handler) restoreFeedbackIntake(t *feedbackTurn) bool {
+	ctx, b, m, s, now, requestCtx := t.ctx, t.b, t.m, t.store, t.now, t.request
+	intake, err := h.feedback.Intake(requestCtx, m.From.ID)
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось проверить режим предложения. Сообщение не обработано, попробуйте позже.")
+		return true
+	}
+	if intake.BoundaryID > 0 {
+		s.mu.Lock()
+		s.boundary(m.From.ID, int(intake.BoundaryID))
+		s.mu.Unlock()
+		if m.ID > 0 && int64(m.ID) <= intake.BoundaryID {
+			return true
+		}
+	}
+	if intake.Active {
+		t.expired = true
+		s.mu.Lock()
+		if s.used() < maxFeedbackMetadata {
+			s.expired[m.From.ID] = now.Add(24 * time.Hour)
+		}
+		s.mu.Unlock()
+	}
+	return false
+}
+
+func (h *Handler) startFeedback(t *feedbackTurn) bool {
+	ctx, b, m, s, now, requestCtx, entry, active, expired := t.ctx, t.b, t.m, t.store, t.now, t.request, t.entry, t.active, t.expired
+	if h.auth.IsAdmin(m.From.ID) {
+		if active || expired {
+			if active {
+				entry.draft.mu.Lock()
+				defer entry.draft.mu.Unlock()
+			}
+			if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
+				h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось закрыть черновик предложения. Попробуйте ещё раз.")
+				return true
+			}
+			s.mu.Lock()
+			s.remove(m.From.ID)
+			delete(s.expired, m.From.ID)
+			s.boundary(m.From.ID, m.ID)
+			s.mu.Unlock()
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Режим отправки закрыт. Открываю обращения пользователей.")
+		}
+		h.sendAdminFeedbackList(requestCtx, b, m.From.ID, 0)
+		return true
+	}
+	s.mu.Lock()
+	full := !active && (len(s.drafts) >= maxFeedbackDrafts || s.used() >= maxFeedbackMetadata)
+	s.mu.Unlock()
+	if full {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackBusy)
+		return true
+	}
+	err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName))
+	if err == nil {
+		err = h.feedback.SetIntake(requestCtx, m.From.ID, true, int64(m.ID))
+	}
+	var intake domain.FeedbackIntake
+	if err == nil {
+		intake, err = h.feedback.Intake(requestCtx, m.From.ID)
+	}
+	if err != nil {
+		s.mu.Lock()
+		if !active && s.used() < maxFeedbackMetadata {
+			s.expired[m.From.ID] = now.Add(24 * time.Hour)
+		}
+		s.mu.Unlock()
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось открыть режим предложения. Сообщения не будут обработаны как расходы; попробуйте ещё раз или выйдите кнопкой меню.")
+		return true
+	}
+	if !intake.Active || intake.BoundaryID > int64(m.ID) {
+		return true
+	}
+	s.mu.Lock()
+	delete(s.expired, m.From.ID)
+	if _, ok := s.drafts[m.From.ID]; !ok {
+		if len(s.drafts) >= maxFeedbackDrafts || s.used() >= maxFeedbackMetadata {
+			s.mu.Unlock()
+			h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackBusy+" Нажмите любую кнопку меню для обычного учёта.")
+			return true
+		}
+		s.drafts[m.From.ID] = feedbackEntry{draft: &feedbackDraft{seen: make(map[int]bool)}, until: now.Add(feedbackTTL)}
+	}
+	s.boundary(m.From.ID, m.ID)
+	s.mu.Unlock()
+	h.sendKeyboardMessage(ctx, b, m.Chat.ID, textFeedbackStart, models.ParseModeHTML, feedbackKeyboard())
+	return true
+
+}
+
+func (h *Handler) closeFeedbackIntake(t *feedbackTurn) (bool, error) {
+	m, s := t.m, t.store
+	if err := h.feedback.SetIntake(t.request, m.From.ID, false, int64(m.ID)); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	current, exists := s.drafts[m.From.ID]
+	removed := exists && (!t.active || current.draft == t.entry.draft)
+	if removed {
+		s.remove(m.From.ID)
+	}
+	delete(s.expired, m.From.ID)
+	s.boundary(m.From.ID, m.ID)
+	s.mu.Unlock()
+	return removed, nil
+}
+
+func (h *Handler) cancelFeedback(t *feedbackTurn) bool {
+	ctx, b, m := t.ctx, t.b, t.m
+	if t.active {
+		t.entry.draft.mu.Lock()
+		defer t.entry.draft.mu.Unlock()
+	}
+	cancelled, err := h.closeFeedbackIntake(t)
+	if err != nil {
+		h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось закрыть режим предложения. Попробуйте ещё раз; сообщение не передано в учёт.")
+		return true
+	}
+	uncertain := t.active && t.entry.draft.submissionID != 0
+	if uncertain {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Режим закрыт. Если отправка уже началась, предложение могло сохраниться у администратора; закрытие режима его не удаляет.")
+	} else if cancelled {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Предложение отменено. Можно снова вести учёт.")
+	} else {
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Режим предложения завершён. Уже отправленные предложения сохраняются у администратора.")
+	}
+	return true
+}
+
+func (h *Handler) leaveFeedback(t *feedbackTurn) bool {
+	if t.active {
+		t.entry.draft.mu.Lock()
+		defer t.entry.draft.mu.Unlock()
+	}
+	if _, err := h.closeFeedbackIntake(t); err != nil {
+		h.feedbackReply(t.ctx, t.b, t.m.Chat.ID, "Не удалось закрыть режим предложения. Попробуйте ещё раз; сообщение не передано в учёт.")
+		return true
+	}
+	return false
+}
+
+func (h *Handler) collectFeedback(t *feedbackTurn) bool {
+	ctx, b, m, s, requestCtx, entry, text := t.ctx, t.b, t.m, t.store, t.request, t.entry, t.text
 	draft := entry.draft
 	draft.mu.Lock()
 	defer draft.mu.Unlock()
@@ -302,38 +343,7 @@ func (h *Handler) handleFeedback(ctx context.Context, b *bot.Bot, m *models.Mess
 		return true
 	}
 	if text == buttonFeedbackSend {
-		if draft.text == "" && len(draft.uploads) == 0 {
-			h.feedbackReply(ctx, b, m.Chat.ID, "Сначала напишите предложение или приложите скриншот.")
-			return true
-		}
-		if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
-			h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось отправить предложение. Черновик сохранён, попробуйте ещё раз.")
-			return true
-		}
-		if draft.submissionID == 0 {
-			draft.submissionID = m.ID
-		}
-		_, err := h.feedback.SubmitMessage(requestCtx, m.From.ID, int64(draft.submissionID), draft.text, draft.uploads)
-		if err != nil {
-			message := "Не удалось отправить предложение. Черновик сохранён, попробуйте ещё раз."
-			if errors.Is(err, domain.ErrFeedbackRateLimit) {
-				message = "Можно отправить не больше 5 предложений в час. Черновик сохранён до окончания его 15 минут."
-			}
-			h.feedbackReply(ctx, b, m.Chat.ID, message)
-			return true
-		}
-		if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
-			h.feedbackReply(ctx, b, m.Chat.ID, "Предложение могло сохраниться, но режим отправки не удалось закрыть. Нажмите «Отправить предложение» ещё раз: повторная запись не создастся.")
-			return true
-		}
-		s.mu.Lock()
-		if current, ok := s.drafts[m.From.ID]; ok && current.draft == draft {
-			s.remove(m.From.ID)
-		}
-		s.boundary(m.From.ID, m.ID)
-		s.mu.Unlock()
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Спасибо! Предложение сохранено для администратора. Можно снова вести учёт.")
-		return true
+		return h.submitFeedback(t, draft)
 	}
 	if draft.submissionID != 0 {
 		h.feedbackReply(ctx, b, m.Chat.ID, "Отправка уже начата. Нажмите «Отправить предложение» для повторной попытки или «Отмена». Содержимое этого черновика больше не меняется.")
@@ -412,6 +422,43 @@ func (h *Handler) handleFeedback(ctx context.Context, b *bot.Bot, m *models.Mess
 	}
 	h.feedbackReply(ctx, b, m.Chat.ID, fmt.Sprintf("Добавлено в черновик: %d символов, скриншотов %d из 3. Можно дописать текст, приложить ещё скриншот или нажать «Отправить предложение».", utf8.RuneCountInString(draft.text), len(draft.uploads)))
 	return true
+}
+
+func (h *Handler) submitFeedback(t *feedbackTurn, draft *feedbackDraft) bool {
+	ctx, b, m, s, requestCtx := t.ctx, t.b, t.m, t.store, t.request
+	if draft.text == "" && len(draft.uploads) == 0 {
+		h.feedbackReply(ctx, b, m.Chat.ID, "Сначала напишите предложение или приложите скриншот.")
+		return true
+	}
+	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
+		h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось отправить предложение. Черновик сохранён, попробуйте ещё раз.")
+		return true
+	}
+	if draft.submissionID == 0 {
+		draft.submissionID = m.ID
+	}
+	_, err := h.feedback.SubmitMessage(requestCtx, m.From.ID, int64(draft.submissionID), draft.text, draft.uploads)
+	if err != nil {
+		message := "Не удалось отправить предложение. Черновик сохранён, попробуйте ещё раз."
+		if errors.Is(err, domain.ErrFeedbackRateLimit) {
+			message = "Можно отправить не больше 5 предложений в час. Черновик сохранён до окончания его 15 минут."
+		}
+		h.feedbackReply(ctx, b, m.Chat.ID, message)
+		return true
+	}
+	if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
+		h.feedbackReply(ctx, b, m.Chat.ID, "Предложение могло сохраниться, но режим отправки не удалось закрыть. Нажмите «Отправить предложение» ещё раз: повторная запись не создастся.")
+		return true
+	}
+	s.mu.Lock()
+	if current, ok := s.drafts[m.From.ID]; ok && current.draft == draft {
+		s.remove(m.From.ID)
+	}
+	s.boundary(m.From.ID, m.ID)
+	s.mu.Unlock()
+	h.sendWithMenu(ctx, b, m.Chat.ID, "Спасибо! Предложение сохранено для администратора. Можно снова вести учёт.")
+	return true
+
 }
 
 func feedbackFile(m *models.Message) (string, bool) {

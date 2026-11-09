@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from './api'
 import { Plot, RangeSwitch, useRange } from './Chart'
 import { chartDay } from './date'
-import { formatMoney } from './Entries'
+import { formatMoney } from './format'
 import type { BudgetTotals, BudgetHistory } from './types'
 
 export function BudgetChart({ userID, budget, allTime }: { userID: string; budget: BudgetTotals; allTime: boolean }) {

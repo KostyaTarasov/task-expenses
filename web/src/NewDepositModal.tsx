@@ -3,7 +3,7 @@ import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { api } from './api'
 import { AccountSelect } from './Accounts'
-import { formatMoney } from './Entries'
+import { formatMoney } from './format'
 import type { AccountBalance, Deposit, User } from './types'
 
 type NewDepositModalProps = {

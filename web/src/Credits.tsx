@@ -3,7 +3,7 @@ import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api'
-import { formatMoney } from './Entries'
+import { formatMoney } from './format'
 import { chartDay, daysBetween, relativeDay } from './date'
 import type { CreditResponse, User } from './types'
 

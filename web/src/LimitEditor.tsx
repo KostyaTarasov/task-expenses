@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatRubles } from './Entries'
+import { formatRubles } from './format'
 
 export function LimitEditor({ spent, limit, canEdit, onSave }: { spent: number; limit: number; canEdit: boolean; onSave: (amount: string) => Promise<void> }) {
   const [editing, setEditing] = useState(false)

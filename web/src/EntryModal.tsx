@@ -3,7 +3,8 @@ import { entryAmount, entryDate, entryFields } from './entryPatch'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { api } from './api'
-import { accountLabel, type KindConfig } from './Entries'
+import { accountLabel } from './format'
+import type { KindConfig } from './Entries'
 import type { AccountBalance, Entry, User } from './types'
 
 type ModalProps = {

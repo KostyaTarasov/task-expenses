@@ -1,4 +1,5 @@
-import { formatMoney, type Slice } from './Entries'
+import { formatMoney } from './format'
+import type { Slice } from './Entries'
 
 const radius = 80
 const circumference = 2 * Math.PI * radius

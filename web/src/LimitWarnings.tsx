@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import { formatMoney } from './Entries'
+import { formatMoney } from './format'
 import { capitalize, chartDay } from './date'
 import { onTelegramActivated } from './telegram'
 import type { CategoryLimitStatuses } from './types'

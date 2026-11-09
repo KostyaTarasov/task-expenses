@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
-import { formatMoney } from './Entries'
+import { formatMoney } from './format'
 import { useRequestGuard } from './useRequestGuard'
 import type { Opening, User } from './types'
 

@@ -3,7 +3,7 @@ import { BudgetChart } from './BudgetChart'
 import { NavigationIcon } from './BottomNavigation'
 import { SummaryPlaceholder, WorkspaceSection } from './WorkspaceSections'
 import { useBudgetTotals } from './useMonthlyBudget'
-import { formatMoney } from './Entries'
+import { formatMoney } from './format'
 import type { Period } from './date'
 import type { OperationSectionID } from './navigation'
 

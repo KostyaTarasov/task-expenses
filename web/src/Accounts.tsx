@@ -7,7 +7,7 @@ import { api } from './api'
 import { OpeningBalances } from './OpeningBalances'
 import { appendTransferPage, type TransferPage } from './transferPages'
 import { confirmAction } from './telegram'
-import { accountLabel, formatMoney } from './Entries'
+import { accountLabel, formatMoney } from './format'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
 type Props = { users: User[]; today: string; userID: string; revision: number; screenActive: boolean; onRefresh: () => void; onLoaded: (accounts: AccountList) => void; onSummarySettled: () => void }

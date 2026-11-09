@@ -1,0 +1,111 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html"
+	"log/slog"
+	"strings"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+)
+
+type Notifier struct {
+	bot    *bot.Bot
+	logger *slog.Logger
+}
+
+func NewNotifier(b *bot.Bot, logger *slog.Logger) *Notifier {
+	return &Notifier{bot: b, logger: logger}
+}
+
+func (n *Notifier) NotifyDebt(ctx context.Context, recipientID int64, event domain.DebtEvent) error {
+	text, markup := debtEvent(event)
+	if text == "" {
+		return nil
+	}
+	params := &bot.SendMessageParams{ChatID: recipientID, Text: text, ParseMode: models.ParseModeHTML}
+	if markup != nil {
+		params.ReplyMarkup = markup
+	}
+	if _, err := n.bot.SendMessage(ctx, params); err != nil {
+		n.logger.Warn("не удалось отправить уведомление о долге", "error", err, "user_id", recipientID, "event", event.Kind)
+		return deliveryError(err)
+	}
+	return nil
+}
+
+func (n *Notifier) NotifyReminders(ctx context.Context, recipientID int64, reminders []domain.DebtEvent) error {
+	if len(reminders) == 0 {
+		return nil
+	}
+	for i, part := range screenParts(reminderDigest(reminders)) {
+		if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: recipientID, Text: part, ParseMode: models.ParseModeHTML}); err != nil {
+			n.logger.Warn("не удалось отправить напоминание о долгах", "error", err, "user_id", recipientID, "part", i+1)
+			if i > 0 {
+				return nil
+			}
+			return deliveryError(err)
+		}
+	}
+	return nil
+}
+
+func (n *Notifier) NotifyCreditReminders(ctx context.Context, recipientID int64, payments []domain.CreditPayment) error {
+	if len(payments) == 0 {
+		return nil
+	}
+	lines := []string{"💳 Платежи по кредитам:"}
+	rows := make([][]models.InlineKeyboardButton, 0, len(payments))
+	for _, payment := range payments {
+		lines = append(lines, fmt.Sprintf("• <b>%s</b> — %s, до %s.",
+			html.EscapeString(payment.CreditName), rubles(payment.Amount), payment.DueAt.Format("02.01.2006")))
+		rows = append(rows, []models.InlineKeyboardButton{{
+			Text:         "✅ Оплатил — " + payment.DueAt.Format("02.01"),
+			CallbackData: callback(cbCreditPaid, payment.ID, false),
+		}})
+	}
+	markup := models.InlineKeyboardMarkup{InlineKeyboard: rows}
+	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID: recipientID, Text: strings.Join(lines, "\n"), ParseMode: models.ParseModeHTML, ReplyMarkup: markup,
+	}); err != nil {
+		n.logger.Warn("не удалось отправить напоминание о кредите", "error", err, "user_id", recipientID, "payments", len(payments))
+		return deliveryError(err)
+	}
+	return nil
+}
+
+func deliveryError(err error) error {
+	if errors.Is(err, bot.ErrorForbidden) || errors.Is(err, bot.ErrorBadRequest) {
+		return fmt.Errorf("%w: %w", domain.ErrUnreachable, err)
+	}
+	return err
+}
+
+func reminderDigest(reminders []domain.DebtEvent) string {
+	lines := []string{textRemindersTitle}
+	for _, event := range reminders {
+		d := event.Debt
+		owed := textInviteCardOwe
+		if d.Direction == domain.OwedToMe {
+			owed = textInviteCardOwed
+		}
+		name, sum := who(d, textEventAccount), html.EscapeString(debtSum(d))
+		if event.Kind == domain.DebtOverdue && d.DueAt != nil {
+			lines = append(lines, fmt.Sprintf(textReminderOverdue, d.DueAt.Format("02.01.2006"), owed, name, sum))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf(textReminderDue, owed, name, sum))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
