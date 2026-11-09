@@ -168,29 +168,11 @@ func (a *Agent) updateIncome(ctx context.Context, userID int64, raw string) stri
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
 	}
-	var update domain.UpdateIncome
-	if in.Amount != nil {
-		value, err := domain.ParseMoneyJSON(in.Amount)
-		if err != nil {
-			return toolError(err)
-		}
-		update.Amount = &value
-	}
-	update.Currency = in.Currency
-	update.Category = in.Category
-	update.Comment = in.Comment
-	account, err := a.accountID(ctx, userID, in.Account)
+	amount, account, receivedAt, err := a.updateValues(ctx, userID, in.Amount, in.Account, in.ReceivedAt)
 	if err != nil {
 		return toolError(err)
 	}
-	update.AccountID = account
-	if in.ReceivedAt != nil {
-		value, err := parseToolDate(in.ReceivedAt, a.expenses)
-		if err != nil {
-			return toolError(err)
-		}
-		update.ReceivedAt = &value
-	}
+	update := domain.UpdateIncome{Amount: amount, Currency: in.Currency, Category: in.Category, ReceivedAt: receivedAt, Comment: in.Comment, AccountID: account}
 	income, err := a.expenses.UpdateIncome(ctx, in.ID, &userID, update)
 	if err != nil {
 		return toolError(err)

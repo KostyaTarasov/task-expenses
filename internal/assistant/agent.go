@@ -149,17 +149,84 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if reply, debts, handled := a.correctCurrency(ctx, userID, text, old.messages, now); handled {
 		return reply, debts, nil
 	}
-	ctx = withDeletion(ctx, security.explicit)
-	ctx = withCurrency(ctx, currencyStated(text, old.messages))
-	ctx = withRecentText(ctx, recentUserText(text, old.messages))
-	if direction, ok := debtDirectionStated(text, old.messages); ok {
-		ctx = withDebtDirection(ctx, direction)
-	}
+	ctx = withTurnText(ctx, text, old.messages, security.explicit)
 	topic := photoTopics(ctx, a.topicsFor(text, routingHistory(text, old.messages)))
 	topicNames = topic.names()
-	prompt, err := systemPrompt(now, a.location)
+	prompt, err := a.turnPrompt(now, topic, text)
 	if err != nil {
 		return "", nil, err
+	}
+	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
+	messages = append(messages, llm.Message{Role: "user", Content: text})
+	var steps, done []string
+	var createdDebts []int64
+	failed, nudged := 0, false
+	toolCalls := 0
+	for iteration := 0; iteration < maxIterations; iteration++ {
+		chatStarted := time.Now()
+		response, err := a.chatOnce(ctx, messages, topic)
+		llmTime += time.Since(chatStarted)
+		if err != nil {
+			return a.chatFailed(userID, messages, done, createdDebts, now, err)
+		}
+		if len(response.ToolCalls) == 0 {
+			reply, nudge := a.answerWithoutTools(userID, security, messages, response, done, failed, nudged, now)
+			if !nudge {
+				return reply, createdDebts, nil
+			}
+			nudged = true
+			messages = append(messages, llm.Message{Role: "user", Content: falseClaimNudge})
+			continue
+		}
+		if len(response.ToolCalls) > maxToolCallsPerBatch || toolCalls+len(response.ToolCalls) > maxToolCallsPerTurn {
+			a.logger.Warn("модель превысила лимит инструментов", "user_id", userID, "calls", len(response.ToolCalls))
+			if len(done) > 0 {
+				return a.finishWithSummary(userID, messages, replyPartial, done, now), createdDebts, nil
+			}
+			return a.saveReply(userID, messages, replyTooComplex, now), createdDebts, nil
+		}
+		toolCalls += len(response.ToolCalls)
+		messages = append(messages, response)
+		toolsStarted := time.Now()
+		results, freshCalls, freshResults := a.runCalls(ctx, userID, response.ToolCalls)
+		toolsTime += time.Since(toolsStarted)
+		messages = append(messages, results...)
+		createdDebts = append(createdDebts, successfulDebtIDs(freshCalls, freshResults)...)
+		createdDebts = append(createdDebts, offeredDebtIDs(response.ToolCalls, results)...)
+		recordCreatedEntries(ctx, freshCalls, freshResults)
+		done = append(done, writtenToday(freshCalls, freshResults, now)...)
+		if choice := balanceChoiceFrom(ctx); choice != nil && choice.Name != "" {
+			return a.saveReply(userID, messages, withDone(done, "Как учесть разницу: корректировкой за этот месяц или исправлением стартового остатка?"), now), createdDebts, nil
+		}
+		names, failures := toolTrace(response.ToolCalls, results)
+		failed += len(failures)
+		steps = append(steps, strings.Join(names, ","))
+		a.logStep(userID, iteration+1, names, failures)
+		if reply := firstStepReply(iteration, done, failed, text, freshCalls, freshResults, now); reply != "" {
+			return a.saveReply(userID, messages, reply, now), createdDebts, nil
+		}
+	}
+	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
+	if len(done) > 0 {
+		return a.finishWithSummary(userID, messages, replyPartial, done, now), createdDebts, nil
+	}
+	return replyTooComplex, createdDebts, nil
+}
+
+func withTurnText(ctx context.Context, text string, history []llm.Message, deletion bool) context.Context {
+	ctx = withDeletion(ctx, deletion)
+	ctx = withCurrency(ctx, currencyStated(text, history))
+	ctx = withRecentText(ctx, recentUserText(text, history))
+	if direction, ok := debtDirectionStated(text, history); ok {
+		ctx = withDebtDirection(ctx, direction)
+	}
+	return ctx
+}
+
+func (a *Agent) turnPrompt(now time.Time, topic topics, text string) (string, error) {
+	prompt, err := systemPrompt(now, a.location)
+	if err != nil {
+		return "", err
 	}
 	if topic.deposits || topic.assets {
 		prompt += "\n" + investmentsPrompt
@@ -182,129 +249,116 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if strings.Contains(text, photoMarker) {
 		prompt += "\n" + photoPrompt
 	}
-	messages := append([]llm.Message{{Role: "system", Content: prompt}}, old.messages...)
-	messages = append(messages, llm.Message{Role: "user", Content: text})
-	var steps, done []string
-	var createdDebts []int64
-	failed, nudged := 0, false
-	toolCalls := 0
-	for iteration := 0; iteration < maxIterations; iteration++ {
-		chatStarted := time.Now()
-		tools := photoTools(ctx, a.tools(topic))
-		reserve := modelOutputReserveChars
-		if client, ok := a.client.(interface{ OutputLimit() int }); ok {
-			reserve = client.OutputLimit() * 2
-		}
-		modelInput, err := modelMessagesWithReserve(messages, tools, reserve)
-		var response llm.Message
-		if err == nil {
-			response, err = a.client.Chat(ctx, modelInput, tools)
-		}
-		llmTime += time.Since(chatStarted)
-		if err != nil {
-			if len(done) == 0 {
-				return "", nil, err
-			}
-			a.logger.Error("модель не ответила после сохранения", "user_id", userID, "error", err)
-			return a.finishWithSummary(userID, messages, replyOverloaded, done, now), createdDebts, nil
-		}
-		if len(response.ToolCalls) == 0 {
-			if question := security.confirmationQuestion(); question != "" {
-				response.Content = question
-				if len(done) > 0 {
-					response.Content = replyDone + "\n✅ " + strings.Join(done, "\n✅ ") + "\n\n" + question
-				}
-			}
-		}
-		if len(response.ToolCalls) == 0 && len(done) == 0 && security.confirmationQuestion() == "" && claimsWrite(response.Content) {
-			if nudged {
-				a.logger.Warn("модель снова сообщила о сохранении без вызова инструментов", "user_id", userID)
-				a.save(userID, forHistory(messages), now)
-				return replyNotSaved, createdDebts, nil
-			}
-			a.logger.Warn("модель сообщила о сохранении без вызова инструментов", "user_id", userID)
-			nudged = true
-			messages = append(messages, llm.Message{Role: "user", Content: falseClaimNudge})
-			continue
-		}
-		if len(response.ToolCalls) == 0 {
-			reply := withoutIDs(fixAmounts(humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(response.Content)))))
-			cleaned, leaked := withoutReasoning(reply)
-			if leaked {
-				a.logger.Warn("в ответ модели попали её рассуждения", "user_id", userID)
-			}
-			if len(done) > 0 && (leaked || failed == 0 && looksBroken(reply)) {
-				a.logger.Warn("модель ответила сбоем после успешного сохранения", "user_id", userID)
-				reply = replyDone + "\n✅ " + strings.Join(done, "\n✅ ")
-			} else if leaked {
-				reply = cleaned
-			}
-			security.prompted = strings.Contains(reply, "?") || strings.Contains(strings.ToLower(reply), "уточните")
-			response.Content = reply
-			messages = append(messages, response)
-			a.save(userID, forHistory(messages), now)
-			if strings.TrimSpace(reply) == "" {
-				return replyEmpty, createdDebts, nil
-			}
-			return reply, createdDebts, nil
-		}
-		if len(response.ToolCalls) > maxToolCallsPerBatch || toolCalls+len(response.ToolCalls) > maxToolCallsPerTurn {
-			a.logger.Warn("модель превысила лимит инструментов", "user_id", userID, "calls", len(response.ToolCalls))
-			if len(done) > 0 {
-				return a.finishWithSummary(userID, messages, replyPartial, done, now), createdDebts, nil
-			}
-			messages = append(messages, llm.Message{Role: "assistant", Content: replyTooComplex})
-			a.save(userID, forHistory(messages), now)
-			return replyTooComplex, createdDebts, nil
-		}
-		toolCalls += len(response.ToolCalls)
-		messages = append(messages, response)
-		toolsStarted := time.Now()
-		results, freshCalls, freshResults := a.runCalls(ctx, userID, response.ToolCalls)
-		toolsTime += time.Since(toolsStarted)
-		messages = append(messages, results...)
-		createdDebts = append(createdDebts, successfulDebtIDs(freshCalls, freshResults)...)
-		createdDebts = append(createdDebts, offeredDebtIDs(response.ToolCalls, results)...)
-		recordCreatedEntries(ctx, freshCalls, freshResults)
-		for _, write := range completedWrites(freshCalls, freshResults) {
-			done = append(done, strings.TrimSuffix(write, " за "+now.Format("2006-01-02")))
-		}
-		if choice := balanceChoiceFrom(ctx); choice != nil && choice.Name != "" {
-			reply := "Как учесть разницу: корректировкой за этот месяц или исправлением стартового остатка?"
-			if len(done) > 0 {
-				reply = replyDone + "\n✅ " + strings.Join(done, "\n✅ ") + "\n\n" + reply
-			}
-			messages = append(messages, llm.Message{Role: "assistant", Content: reply})
-			a.save(userID, forHistory(messages), now)
-			return reply, createdDebts, nil
-		}
-		names, failures := toolTrace(response.ToolCalls, results)
-		failed += len(failures)
-		steps = append(steps, strings.Join(names, ","))
-		a.logger.Info("шаг агента", "user_id", userID, "step", iteration+1, "tools", names)
-		for _, failure := range failures {
-			a.logger.Warn("инструмент вернул ошибку", "user_id", userID, "step", iteration+1, "tool", failure[0], "error", failure[1])
-		}
-		if iteration == 0 && len(done) == 1 && failed == 0 {
-			if reply := expenseReply(text, freshCalls, freshResults, now); reply != "" {
-				messages = append(messages, llm.Message{Role: "assistant", Content: reply})
-				a.save(userID, forHistory(messages), now)
-				return reply, createdDebts, nil
-			}
-		}
+	return prompt, nil
+}
+
+func (a *Agent) chatOnce(ctx context.Context, messages []llm.Message, topic topics) (llm.Message, error) {
+	tools := photoTools(ctx, a.tools(topic))
+	reserve := modelOutputReserveChars
+	if client, ok := a.client.(interface{ OutputLimit() int }); ok {
+		reserve = client.OutputLimit() * 2
 	}
-	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
-	if len(done) > 0 {
-		return a.finishWithSummary(userID, messages, replyPartial, done, now), createdDebts, nil
+	modelInput, err := modelMessagesWithReserve(messages, tools, reserve)
+	if err != nil {
+		return llm.Message{}, err
 	}
-	return replyTooComplex, createdDebts, nil
+	return a.client.Chat(ctx, modelInput, tools)
+}
+
+func (a *Agent) finalText(userID int64, content string, done []string, failed int) string {
+	reply := withoutIDs(fixAmounts(humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(content)))))
+	cleaned, leaked := withoutReasoning(reply)
+	if leaked {
+		a.logger.Warn("в ответ модели попали её рассуждения", "user_id", userID)
+	}
+	if len(done) > 0 && (leaked || failed == 0 && looksBroken(reply)) {
+		a.logger.Warn("модель ответила сбоем после успешного сохранения", "user_id", userID)
+		return doneList(replyDone, done)
+	}
+	if leaked {
+		return cleaned
+	}
+	return reply
+}
+
+func writtenToday(calls []llm.ToolCall, results []llm.Message, now time.Time) []string {
+	var done []string
+	for _, write := range completedWrites(calls, results) {
+		done = append(done, strings.TrimSuffix(write, " за "+now.Format("2006-01-02")))
+	}
+	return done
+}
+
+func (a *Agent) logStep(userID int64, step int, names []string, failures [][2]string) {
+	a.logger.Info("шаг агента", "user_id", userID, "step", step, "tools", names)
+	for _, failure := range failures {
+		a.logger.Warn("инструмент вернул ошибку", "user_id", userID, "step", step, "tool", failure[0], "error", failure[1])
+	}
+}
+
+func doneList(intro string, done []string) string {
+	return intro + "\n✅ " + strings.Join(done, "\n✅ ")
 }
 
 func (a *Agent) finishWithSummary(userID int64, messages []llm.Message, intro string, done []string, now time.Time) string {
-	answer := intro + "\n✅ " + strings.Join(done, "\n✅ ")
-	messages = append(messages, llm.Message{Role: "assistant", Content: answer})
+	return a.saveReply(userID, messages, doneList(intro, done), now)
+}
+
+func (a *Agent) saveReply(userID int64, messages []llm.Message, reply string, now time.Time) string {
+	messages = append(messages, llm.Message{Role: "assistant", Content: reply})
 	a.save(userID, forHistory(messages), now)
-	return answer
+	return reply
+}
+
+func (a *Agent) replyWithoutTools(userID int64, security *turnSecurity, messages []llm.Message, response llm.Message, done []string, failed int, now time.Time) string {
+	reply := a.finalText(userID, response.Content, done, failed)
+	security.prompted = strings.Contains(reply, "?") || strings.Contains(strings.ToLower(reply), "уточните")
+	response.Content = reply
+	messages = append(messages, response)
+	a.save(userID, forHistory(messages), now)
+	if strings.TrimSpace(reply) == "" {
+		return replyEmpty
+	}
+	return reply
+}
+
+func (a *Agent) chatFailed(userID int64, messages []llm.Message, done []string, createdDebts []int64, now time.Time, err error) (string, []int64, error) {
+	if len(done) == 0 {
+		return "", nil, err
+	}
+	a.logger.Error("модель не ответила после сохранения", "user_id", userID, "error", err)
+	return a.finishWithSummary(userID, messages, replyOverloaded, done, now), createdDebts, nil
+}
+
+func (a *Agent) answerWithoutTools(userID int64, security *turnSecurity, messages []llm.Message, response llm.Message, done []string, failed int, nudged bool, now time.Time) (string, bool) {
+	question := security.confirmationQuestion()
+	if question != "" {
+		response.Content = withDone(done, question)
+	}
+	if len(done) == 0 && question == "" && claimsWrite(response.Content) {
+		if nudged {
+			a.logger.Warn("модель снова сообщила о сохранении без вызова инструментов", "user_id", userID)
+			a.save(userID, forHistory(messages), now)
+			return replyNotSaved, false
+		}
+		a.logger.Warn("модель сообщила о сохранении без вызова инструментов", "user_id", userID)
+		return "", true
+	}
+	return a.replyWithoutTools(userID, security, messages, response, done, failed, now), false
+}
+
+func firstStepReply(iteration int, done []string, failed int, text string, calls []llm.ToolCall, results []llm.Message, now time.Time) string {
+	if iteration != 0 || len(done) != 1 || failed != 0 {
+		return ""
+	}
+	return expenseReply(text, calls, results, now)
+}
+
+func withDone(done []string, text string) string {
+	if len(done) > 0 {
+		return doneList(replyDone, done) + "\n\n" + text
+	}
+	return text
 }
 
 func (a *Agent) Remember(userID int64, said, asked string) {

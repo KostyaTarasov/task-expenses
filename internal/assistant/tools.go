@@ -185,6 +185,29 @@ func (a *Agent) runTool(ctx context.Context, userID int64, call llm.ToolCall) st
 	return toolError(fmt.Errorf("неизвестный инструмент"))
 }
 
+func (a *Agent) updateValues(ctx context.Context, userID int64, rawAmount json.RawMessage, account string, rawDate *string) (*domain.Money, *int64, *time.Time, error) {
+	var amount *domain.Money
+	if rawAmount != nil {
+		value, err := domain.ParseMoneyJSON(rawAmount)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		amount = &value
+	}
+	accountID, err := a.accountID(ctx, userID, account)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if rawDate == nil {
+		return amount, accountID, nil, nil
+	}
+	date, err := parseToolDate(rawDate, a.expenses)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return amount, accountID, &date, nil
+}
+
 func parseToolDate(v *string, expenses *budget.Service) (time.Time, error) {
 	if v == nil {
 		return time.Time{}, nil
