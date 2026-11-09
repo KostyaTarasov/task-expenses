@@ -121,3 +121,13 @@ phrases:
     arguments: ['{"amount":150000,"category":"зарплата и премии"}']
     expected:
       incomes: [{amount: "150000.00", category: "зарплата и премии"}]
+  - turns: ["мне должен Иван 500", "обед 450", "хлеб 60", "Иван отдал 300"]
+    calls: ["add_debt", "add_expense", "add_expense", "list_debts", "repay_debt"]
+    expected:
+      debts: [{amount: "500.00", currency: "RUB", direction: "owed_to_me", counterparty: "Иван"}]
+      expenses: [{amount: "450.00"}, {amount: "60.00"}]
+  - turns: ["мне должен Иван 500", "обед 450", "хлеб 60", "Иван взял ещё 200"]
+    calls: ["add_debt", "add_expense", "add_expense", "add_debt"]
+    expected:
+      debts: [{amount: "500.00", currency: "RUB", direction: "owed_to_me", counterparty: "Иван"}, {amount: "200.00", currency: "RUB", direction: "owed_to_me", counterparty: "Иван"}]
+      expenses: [{amount: "450.00"}, {amount: "60.00"}]

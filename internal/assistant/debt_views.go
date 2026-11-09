@@ -42,8 +42,8 @@ func debtListView(list domain.DebtList, in debtListArgs, userID int64, aliases m
 	groups := []struct {
 		name  string
 		debts []domain.Debt
-	}{{"items", list.Items}, {"outgoing", list.Outgoing}, {"invites", list.Invites}}
-	out := map[string]any{"items": []debtSummary{}, "outgoing": []debtSummary{}, "invites": []debtSummary{}, "settlement_requests": []domain.DebtSettlementRequest{}, "owed_to_me_rub": list.OwedToMe, "i_owe_rub": list.IOwe, "offset": in.Offset, "limit": in.Limit}
+	}{{"items", list.Items}, {"outgoing", list.Outgoing}, {"unsent", list.Unsent}, {"invites", list.Invites}}
+	out := map[string]any{"items": []debtSummary{}, "outgoing": []debtSummary{}, "unsent": []debtSummary{}, "invites": []debtSummary{}, "settlement_requests": []domain.DebtSettlementRequest{}, "owed_to_me_rub": list.OwedToMe, "i_owe_rub": list.IOwe, "offset": in.Offset, "limit": in.Limit}
 	name := strings.ToLower(strings.TrimSpace(in.Counterparty))
 	direct := func(d domain.Debt) bool {
 		return strings.Contains(strings.ToLower(d.Counterparty), name) || strings.Contains(strings.ToLower(d.Account), name)

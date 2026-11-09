@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -69,6 +70,11 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	if a.investments != nil && mentionsOpening(userText(ctx)) {
 		return toolError(fmt.Errorf("доход не записан: это стартовые накопления, их нужно записать через set_opening_balance"))
 	}
+	if debtor, err := a.debtorNamed(ctx, userID, ownWords(userText(ctx))); err != nil {
+		return toolError(err)
+	} else if debtor != "" {
+		return toolError(fmt.Errorf("доход не записан: %s должен пользователю, деньги от должника — возврат долга. Найди долг через list_debts и вызови repay_debt; если это точно не возврат, спроси пользователя и запиши доход после его ответа", debtor))
+	}
 	var in addIncomeArgs
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
@@ -93,6 +99,22 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 		return writeError(err)
 	}
 	return encoded(income)
+}
+
+func (a *Agent) debtorNamed(ctx context.Context, userID int64, text string) (string, error) {
+	if a.debts == nil || text == "" {
+		return "", nil
+	}
+	list, err := a.debts.List(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		return "", err
+	}
+	for _, d := range slices.Concat(list.Items, list.Outgoing, list.Unsent) {
+		if d.Direction == domain.OwedToMe && d.Remaining > 0 && mentionsName(text, d.Counterparty, d.Account) {
+			return d.Counterparty, nil
+		}
+	}
+	return "", nil
 }
 
 type listIncomeArgs struct {

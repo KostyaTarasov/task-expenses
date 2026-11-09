@@ -40,7 +40,7 @@ func TestMentionsDebts(t *testing.T) {
 			t.Fatalf("%q got debt tools", text)
 		}
 	}
-	for _, text := range []string{"одолжил Пете 1000", "взял взаймы у брата 10к", "Петя отдаст долг 15-го", "мама вернёт в пятницу", "я должна Свете 500"} {
+	for _, text := range []string{"одолжил Пете 1000", "взял взаймы у брата 10к", "Петя отдаст долг 15-го", "мама вернёт в пятницу", "я должна Свете 500", "Иван отдал 300", "Володя скинул 54,38"} {
 		if !mentionsDebts(text) {
 			t.Fatalf("%q lost debt tools", text)
 		}
@@ -80,6 +80,30 @@ func TestDebtToolsRecordAndRepayForCurrentUser(t *testing.T) {
 	closed, err := debts.Get(context.Background(), id, 7)
 	if err != nil || closed.Remaining != 0 {
 		t.Fatalf("closed = %+v, err = %v", closed, err)
+	}
+}
+
+func TestIncomeFromDebtorIsRefused(t *testing.T) {
+	store := memory.New()
+	debts := debt.New(store, time.UTC)
+	ctx := context.Background()
+	if _, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: "Иван", Amount: 50000, Currency: "RUB", LentAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithDebts(debts)
+	if result := a.listDebts(ctx, 7, `{}`); !strings.Contains(result, `"unsent":[{"amount":500.00,"counterparty":"Иван"`) {
+		t.Fatalf("unsent debt hidden from the model: %s", result)
+	}
+	if result := a.addIncome(withUserText(ctx, "Иван отдал 300"), 7, `{"amount":300,"category":"прочее"}`); !strings.Contains(result, "repay_debt") {
+		t.Fatalf("income from debtor saved: %s", result)
+	}
+	for text, amount := range map[string]string{"Пётр отдал 300": "300", "это доход": "301"} {
+		if result := a.addIncome(withUserText(ctx, text), 7, `{"amount":`+amount+`,"category":"прочее"}`); strings.Contains(result, "error") {
+			t.Fatalf("%q: %s", text, result)
+		}
+	}
+	if result := a.addIncome(withUserText(ctx, "Иван отдал 300"), 8, `{"amount":300,"category":"прочее"}`); strings.Contains(result, "error") {
+		t.Fatalf("other user's debtor blocked income: %s", result)
 	}
 }
 
