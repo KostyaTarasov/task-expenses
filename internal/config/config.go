@@ -24,7 +24,6 @@ type Config struct {
 	LLMTimeout          time.Duration
 	LLMConcurrency      int
 	LLMMaxOutputTokens  int
-	NarrowTopics        bool
 	Temperature         float64
 	DatabaseURL         string
 	HTTPAddr            string
@@ -51,10 +50,6 @@ func Load() (Config, error) {
 	outputTokens, err := strconv.Atoi(value("LLM_MAX_OUTPUT_TOKENS", "8192"))
 	if err != nil || outputTokens < 512 || outputTokens > 32768 {
 		return Config{}, fmt.Errorf("LLM_MAX_OUTPUT_TOKENS должен быть от 512 до 32768")
-	}
-	narrowTopics, err := strconv.ParseBool(value("LLM_NARROW_TOPICS", "false"))
-	if err != nil {
-		return Config{}, fmt.Errorf("не удалось разобрать LLM_NARROW_TOPICS: %w", err)
 	}
 	temperature, err := strconv.ParseFloat(value("LLM_TEMPERATURE", "0"), 64)
 	if err != nil {
@@ -93,7 +88,7 @@ func Load() (Config, error) {
 		LLMFallbackBaseURL: strings.TrimRight(os.Getenv("LLM_FALLBACK_BASE_URL"), "/"), LLMFallbackAPIKey: os.Getenv("LLM_FALLBACK_API_KEY"),
 		LLMFallbackModels: os.Getenv("LLM_FALLBACK_MODELS"),
 		LLMSpeechModel:    strings.TrimSpace(os.Getenv("LLM_SPEECH_MODEL")), LLMVisionModel: strings.TrimSpace(os.Getenv("LLM_VISION_MODEL")),
-		LLMMaxOutputTokens: outputTokens, LLMTimeout: timeout, LLMConcurrency: concurrency, NarrowTopics: narrowTopics, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
+		LLMMaxOutputTokens: outputTokens, LLMTimeout: timeout, LLMConcurrency: concurrency, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
 		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, PriceTTL: priceTTL,
 	}, nil

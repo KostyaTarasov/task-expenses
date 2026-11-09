@@ -60,7 +60,7 @@ func main() {
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
-	runner := assistant.New(chat, expenses, cfg.Location).WithEffects(repo).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger).WithNarrowTopics(cfg.NarrowTopics)
+	runner := assistant.New(chat, expenses, cfg.Location).WithEffects(repo).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger)
 	var speech assistant.Transcriber
 	if cfg.LLMSpeechModel != "" {
 		speech = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMSpeechModel, cfg.LLMTimeout, 0).WithLogger(logger)

@@ -36,21 +36,20 @@ type history struct {
 }
 
 type Agent struct {
-	effects      EffectStore
-	client       llm.Client
-	expenses     *budget.Service
-	investments  *invest.Service
-	debts        *debt.Service
-	credits      *credit.Service
-	location     *time.Location
-	now          func() time.Time
-	mu           sync.Mutex
-	histories    map[int64]history
-	swept        time.Time
-	narrowTopics bool
-	locks        map[int64]*userTurnLock
-	security     map[int64]deletionMemory
-	logger       *slog.Logger
+	effects     EffectStore
+	client      llm.Client
+	expenses    *budget.Service
+	investments *invest.Service
+	debts       *debt.Service
+	credits     *credit.Service
+	location    *time.Location
+	now         func() time.Time
+	mu          sync.Mutex
+	histories   map[int64]history
+	swept       time.Time
+	locks       map[int64]*userTurnLock
+	security    map[int64]deletionMemory
+	logger      *slog.Logger
 }
 
 func New(client llm.Client, expenses *budget.Service, location *time.Location) *Agent {
@@ -75,14 +74,6 @@ func (a *Agent) WithDebts(debts *debt.Service) *Agent {
 
 func (a *Agent) WithCredits(credits *credit.Service) *Agent {
 	a.credits = credits
-	return a
-}
-
-// WithNarrowTopics включает темы по двум последним сообщениям вместо всей истории: запросы к модели короче,
-// но разговор, вернувшийся к теме после нескольких других сообщений, может остаться без её инструментов.
-// По умолчанию выключено, в лог «агент ответил» пишется, что изменилось бы.
-func (a *Agent) WithNarrowTopics(on bool) *Agent {
-	a.narrowTopics = on
 	return a
 }
 
@@ -164,15 +155,8 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if direction, ok := debtDirectionStated(text, old.messages); ok {
 		ctx = withDebtDirection(ctx, direction)
 	}
-	topic, narrow := a.topicsFor(text, routingHistory(text, old.messages)), a.topicsFor(text, recentTurns(old.messages))
-	if a.narrowTopics && len(routingHistory(text, old.messages)) > 0 && !pendingTopicQuestion(old.messages) {
-		topic = narrow
-	}
-	topic = photoTopics(ctx, topic)
+	topic := photoTopics(ctx, a.topicsFor(text, routingHistory(text, old.messages)))
 	topicNames = topic.names()
-	if narrow != topic {
-		topicNames += " (по двум последним сообщениям было бы: " + narrow.names() + ")"
-	}
 	prompt, err := systemPrompt(now, a.location)
 	if err != nil {
 		return "", nil, err

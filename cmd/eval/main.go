@@ -253,7 +253,7 @@ func main() {
 		client.reset()
 		store := memory.New()
 		expenses := budget.New(store, cfg.Location)
-		runner := assistant.New(client, expenses, cfg.Location).WithDebts(debt.New(store, cfg.Location)).WithNarrowTopics(cfg.NarrowTopics)
+		runner := assistant.New(client, expenses, cfg.Location).WithDebts(debt.New(store, cfg.Location))
 		ctx, cancel := context.WithTimeout(context.Background(), cfg.LLMTimeout*6*time.Duration(max(1, len(p.Turns))))
 		user := int64(index + 1)
 		started := time.Now()
