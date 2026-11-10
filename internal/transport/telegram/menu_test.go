@@ -357,10 +357,11 @@ func TestMenuCommandRestoresPersistentKeyboard(t *testing.T) {
 
 func testPortfolio() domain.Portfolio {
 	money := func(v domain.Money) *domain.Money { return &v }
+	price := func(v domain.Price) *domain.Price { return &v }
 	updated := time.Date(2026, 10, 21, 9, 5, 0, 0, time.UTC)
 	return domain.Portfolio{
 		Positions: []domain.Position{
-			{AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100 * 100000000, Cost: 3000000, CostCurrency: "RUB", Value: money(3105000), Profit: money(105000), ValueRUB: money(3105000), PriceUpdatedAt: &updated},
+			{AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100 * 100000000, Cost: 3000000, CostCurrency: "RUB", Price: price(31050000000), Value: money(3105000), Profit: money(105000), ValueRUB: money(3105000), PriceUpdatedAt: &updated},
 			{AssetType: domain.CryptoAsset, Ticker: "BTC", Quantity: 312084, Cost: 21957, CostCurrency: "USD", Value: money(21045), Profit: money(-912), ValueRUB: money(1704645), PriceUpdatedAt: &updated},
 			{AssetType: domain.CryptoAsset, Ticker: "XAUT", Quantity: 23313487, Cost: 109829, CostCurrency: "USD", Value: money(95935), Profit: money(-13894), PriceUpdatedAt: &updated},
 			{AssetType: domain.CryptoAsset, Ticker: "XLM", Quantity: 150000000, Cost: 50, CostCurrency: "USD", Value: money(45), Profit: money(-5), PriceUpdatedAt: &updated},
@@ -384,9 +385,9 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 			"-------------------------------\n" +
 			"Итого    1170      -148   -11,2</pre>",
 		"<b>Акции</b>\n<pre>" +
-			"Акция Кол-во Сумма ₽ Прибыль ₽   %\n" +
-			"-----------------------------------\n" +
-			"SBER   100   31 050    +1050   +3,5</pre>",
+			"Акция Цена Сумма ₽ Прибыль ₽   %\n" +
+			"---------------------------------\n" +
+			"SBER  311  31 050    +1050   +3,5</pre>",
 		"Всего в рублях: <b>48 096,45 ₽</b>",
 		"Цены на 21.10 12:05",
 		"⚠️ котировки &lt;MOEX&gt; недоступны",
@@ -423,25 +424,6 @@ func TestFormatPortfolioSeparateButtons(t *testing.T) {
 	}
 	if empty := formatPortfolio(domain.Portfolio{Positions: testPortfolio().Positions[1:]}, actionStocks, msk); !strings.HasPrefix(empty, "📈 Акций пока нет") {
 		t.Fatalf("empty stocks: %s", empty)
-	}
-}
-
-func TestShortQuantity(t *testing.T) {
-	cases := map[domain.Quantity]string{
-		312084:        "0,00312",
-		23313487:      "0,233",
-		12:            "0,00000012",
-		99996000:      "1",
-		150000000:     "1,5",
-		1234560000:    "12,35",
-		1000000000:    "10",
-		123456700000:  "1235",
-		1234567800000: "12 346",
-	}
-	for q, want := range cases {
-		if got := shortQuantity(q); got != want {
-			t.Fatalf("shortQuantity(%d) = %q; want %q", q, got, want)
-		}
 	}
 }
 

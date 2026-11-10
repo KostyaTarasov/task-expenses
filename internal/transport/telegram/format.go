@@ -90,35 +90,6 @@ func tablePercent(profit, cost domain.Money) string {
 	return strings.TrimSuffix(strings.ReplaceAll(percent(profit, cost), "−", "-"), "%")
 }
 
-func shortQuantity(q domain.Quantity) string {
-	const scale = 100_000_000
-	value := int64(q)
-	if value <= 0 {
-		return "0"
-	}
-	if value >= 1000*scale {
-		return tableDigits((value + scale/2) / scale)
-	}
-	decimals := 2
-	if value < scale {
-		decimals = 3
-		for limit := int64(scale / 10); value < limit && decimals < 8; limit /= 10 {
-			decimals++
-		}
-	}
-	unit := int64(1)
-	for i := decimals; i < 8; i++ {
-		unit *= 10
-	}
-	rounded := (value + unit/2) / unit
-	divisor := scale / unit
-	fraction := strings.TrimRight(fmt.Sprintf("%0*d", decimals, rounded%divisor), "0")
-	if fraction == "" {
-		return tableDigits(rounded / divisor)
-	}
-	return tableDigits(rounded/divisor) + "," + fraction
-}
-
 func table(rows [][]string, footer bool, leftColumns ...int) string {
 	return tableWithSeparator(rows, footer, "  ", leftColumns...)
 }

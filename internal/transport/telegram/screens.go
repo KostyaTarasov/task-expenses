@@ -133,12 +133,14 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 		if sign == "" {
 			sign = string(g.currency)
 		}
-		// У крипты количество монет без цены мало что говорит, поэтому колонки «Кол-во» нет: только сумма, прибыль и процент.
 		crypto := g.assetType == domain.CryptoAsset
-		rows := [][]string{{first, textAssetQuantity, textAssetValue + " " + sign, textAssetProfit + " " + sign, textAssetPercent}}
+		rows := [][]string{{first, textAssetPrice, textAssetValue + " " + sign, textAssetProfit + " " + sign, textAssetPercent}}
 		var value, profit, cost domain.Money
 		for _, position := range g.positions {
-			row := []string{position.Ticker, shortQuantity(position.Quantity), "—", "—", "—"}
+			row := []string{position.Ticker, "—", "—", "—", "—"}
+			if position.Price != nil {
+				row[1] = tableMoney(domain.Value(domain.Quantity(100_000_000), *position.Price), false)
+			}
 			if position.Value != nil {
 				row[2] = tableMoney(*position.Value, false)
 				value += *position.Value
