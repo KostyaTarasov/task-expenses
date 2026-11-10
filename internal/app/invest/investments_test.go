@@ -497,6 +497,23 @@ func TestPortfolioKeepsStalePricesUntilQuotesRecover(t *testing.T) {
 	}
 }
 
+func TestPortfolioIgnoresRefreshCanceledByCaller(t *testing.T) {
+	s, repo, quotes, _ := newTestInvestments()
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD}}
+	user := int64(1)
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	quotes.fail = true
+	if _, err := s.Portfolio(canceled, &user); err != nil {
+		t.Fatal(err)
+	}
+	quotes.fail = false
+	portfolio, err := s.Portfolio(context.Background(), &user)
+	if err != nil || portfolio.StalePrices || portfolio.Warning != "" || len(quotes.calls) != 2 {
+		t.Fatalf("portfolio = %+v, err = %v, calls = %d; canceled refresh must not be remembered", portfolio, err, len(quotes.calls))
+	}
+}
+
 func TestCreateHoldingFromQuantityAndLoss(t *testing.T) {
 	s, _, _, _ := newTestInvestments()
 	h, err := s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", CostCurrency: domain.USD, Quantity: 50000000, Profit: -1134, DateUnknown: true})

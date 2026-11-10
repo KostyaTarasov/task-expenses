@@ -434,8 +434,11 @@ func (s *Service) refreshPrices(ctx context.Context) (resultErr error) {
 	if err != nil || len(stale) == 0 {
 		return err
 	}
-	s.lastAttempt = now
-	defer func() { s.lastErr = resultErr }()
+	defer func() {
+		if ctx.Err() == nil {
+			s.lastAttempt, s.lastErr = now, resultErr
+		}
+	}()
 	fetchStarted := time.Now()
 	fetched, fetchErr := s.quotes.Fetch(ctx, stale)
 	fetchDuration = time.Since(fetchStarted)
