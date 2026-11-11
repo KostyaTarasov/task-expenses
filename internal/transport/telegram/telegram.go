@@ -18,6 +18,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -42,6 +43,7 @@ type Handler struct {
 	feedbackDownloads chan struct{}
 	receipts          *receipt.Service
 	photoChoices      *photoChoiceStore
+	widgets           *widget.Service
 
 	invitesMu    sync.Mutex
 	invites      map[int64]pendingInvite
@@ -138,6 +140,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 			return
 		}
 		if h.handleAdminFeedbackCallback(ctx, b, q) {
+			return
+		}
+		if h.handleWidgetCallback(ctx, b, q) {
 			return
 		}
 		h.clearPending(q.From.ID)

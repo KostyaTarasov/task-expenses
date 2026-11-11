@@ -99,7 +99,7 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 	if page == "home" {
 		text += "\n\n📖 <b>Подробнее по темам</b> 👇"
 	}
-	if !h.sendHelpMessage(ctx, b, chatID, text, h.helpButtons(page)) || page != "home" || h.botUsername == "" || h.feedback == nil {
+	if !h.sendHelpMessage(ctx, b, chatID, text, h.helpButtons(page, chatID)) || page != "home" || h.botUsername == "" || h.feedback == nil {
 		return
 	}
 	invite := "💡 <b>Есть идея, как сделать бота удобнее, или нашли ошибку?</b>"
@@ -139,15 +139,19 @@ func (h *Handler) handleHelpCallback(ctx context.Context, b *bot.Bot, q *models.
 	return true
 }
 
-func (h *Handler) helpButtons(page string) [][]models.InlineKeyboardButton {
+func (h *Handler) helpButtons(page string, chatID int64) [][]models.InlineKeyboardButton {
 	topic := func(key, label string) models.InlineKeyboardButton {
 		return models.InlineKeyboardButton{Text: label, CallbackData: "help:" + key}
 	}
 	if page != "home" {
 		return [][]models.InlineKeyboardButton{{topic("home", "← К помощи")}}
 	}
-	return [][]models.InlineKeyboardButton{
+	rows := [][]models.InlineKeyboardButton{
 		{topic("budget", "💸 Траты и доходы"), topic("debts", "🤝 Долги и чеки")},
 		{topic("accounts", "💳 Счета и кредиты"), topic("invest", "📈 Инвестиции")},
 	}
+	if h.widgets != nil && h.auth.IsAdmin(chatID) {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: "🧩 Живые карточки", CallbackData: widgetShowCallback}})
+	}
+	return rows
 }

@@ -30,6 +30,7 @@ type Config struct {
 	Location            *time.Location
 	Currency            string
 	SeedDemo            bool
+	WidgetsDisabled     bool
 	PriceTTL            time.Duration
 	// AdminToken открывает служебные /api/admin/sql и /api/admin/logs, AdminDatabaseURL — подключение
 	// роли agent_rw для SQL, LogDir — папка, куда бот и API дублируют логи.
@@ -71,6 +72,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("не удалось разобрать SEED_DEMO: %w", err)
 	}
+	widgetsDisabled, err := strconv.ParseBool(value("WIDGETS_DISABLED", "false"))
+	if err != nil {
+		return Config{}, fmt.Errorf("не удалось разобрать WIDGETS_DISABLED: %w", err)
+	}
 	priceTTL, err := time.ParseDuration(value("PRICE_TTL", "10m"))
 	if err != nil || priceTTL <= 0 {
 		return Config{}, fmt.Errorf("PRICE_TTL должен быть положительной длительностью")
@@ -90,7 +95,7 @@ func Load() (Config, error) {
 		LLMSpeechModel:    strings.TrimSpace(os.Getenv("LLM_SPEECH_MODEL")), LLMVisionModel: strings.TrimSpace(os.Getenv("LLM_VISION_MODEL")),
 		LLMMaxOutputTokens: outputTokens, LLMTimeout: timeout, LLMConcurrency: concurrency, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
-		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, PriceTTL: priceTTL,
+		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, WidgetsDisabled: widgetsDisabled, PriceTTL: priceTTL,
 	}, nil
 }
 

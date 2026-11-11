@@ -21,3 +21,15 @@ test('initial data waits for a delayed login before any protected request', asyn
   assert.equal(users.items[0].telegram_id, 42)
   assert.equal(meta.today, '2026-11-05')
 })
+
+test('initial login passes the Telegram app version for widgets', async () => {
+  const logins = []
+  const client = {
+    webAppLogin: async (...args) => { logins.push(args) },
+    me: async () => ({}),
+    users: async () => ({}),
+    meta: async () => ({}),
+  }
+  await loadInitialData('fake-login', client, { version: '10.4', platform: 'ios' })
+  assert.deepEqual(logins, [['fake-login', { version: '10.4', platform: 'ios' }]])
+})

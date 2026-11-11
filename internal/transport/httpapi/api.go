@@ -20,6 +20,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -34,6 +35,7 @@ type API struct {
 	logger       *slog.Logger
 	botUsername  string
 	sendDocument DocumentSender
+	widgets      *widget.Service
 	requestID    atomic.Uint64
 }
 

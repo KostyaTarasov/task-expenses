@@ -1,0 +1,71 @@
+package widget
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestSettingsEnableWidgetsByTelegramVersionAndMode(t *testing.T) {
+	ctx := context.Background()
+	for name, test := range map[string]struct {
+		version     string
+		mode        domain.WidgetMode
+		switchedOff bool
+		want        bool
+	}{
+		"never opened":       {"", domain.WidgetModeAuto, false, false},
+		"old app":            {"10.1", domain.WidgetModeAuto, false, false},
+		"patch below":        {"10.3.9", domain.WidgetModeAuto, false, false},
+		"exact":              {"10.4", domain.WidgetModeAuto, false, true},
+		"two digit minor":    {"10.10", domain.WidgetModeAuto, false, true},
+		"next major":         {"11", domain.WidgetModeAuto, false, true},
+		"admin on":           {"9.1", domain.WidgetModeOn, false, true},
+		"admin off":          {"10.4", domain.WidgetModeOff, false, false},
+		"server switch":      {"10.4", domain.WidgetModeAuto, true, false},
+		"server switch wins": {"10.4", domain.WidgetModeOn, true, false},
+	} {
+		service := New(memory.New()).WithSwitchedOff(test.switchedOff)
+		if test.version != "" {
+			if err := service.RecordClient(ctx, 7, test.version, "ios"); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if err := service.SetMode(ctx, 7, test.mode); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		settings, err := service.Settings(ctx, 7)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if settings.Enabled != test.want || settings.SwitchedOff != test.switchedOff {
+			t.Fatalf("%s: %+v; want enabled %v", name, settings, test.want)
+		}
+	}
+}
+
+func TestRecordClientRejectsUntrustedInput(t *testing.T) {
+	service := New(memory.New())
+	for name, input := range map[string][3]string{
+		"empty version":  {"7", "", "ios"},
+		"text version":   {"7", "10.4<b>", "ios"},
+		"long version":   {"7", "10.4.1.2.3", "ios"},
+		"empty platform": {"7", "10.4", ""},
+		"html platform":  {"7", "10.4", "<i>ios</i>"},
+		"no user":        {"0", "10.4", "ios"},
+	} {
+		userID := int64(7)
+		if input[0] == "0" {
+			userID = 0
+		}
+		if err := service.RecordClient(context.Background(), userID, input[1], input[2]); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("%s: err %v", name, err)
+		}
+	}
+	if err := service.SetMode(context.Background(), 7, "always"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown mode accepted: %v", err)
+	}
+}

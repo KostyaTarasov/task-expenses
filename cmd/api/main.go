@@ -20,6 +20,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/KostyaTarasov/task-expenses/internal/transport/httpapi"
@@ -63,7 +64,7 @@ func main() {
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithDebts(debts).WithAccounts(expenses).WithPriceHistory(repo, quoteClient)
 	expenses.WithInvestmentResults(investments)
 	handler := http.NewServeMux()
-	var options []httpapi.Option
+	options := []httpapi.Option{httpapi.WithWidgets(widget.New(repo))}
 	receipts := receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location).WithShareDebts(debts)
 	if cfg.TelegramToken != "" {
 		telegram, err := bot.New(cfg.TelegramToken, bot.WithSkipGetMe())

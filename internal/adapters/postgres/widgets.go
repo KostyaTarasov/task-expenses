@@ -1,0 +1,46 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/jackc/pgx/v5"
+)
+
+func (p *Store) WidgetSettings(ctx context.Context, userID int64) (domain.WidgetSettings, error) {
+	var mode string
+	var seen *time.Time
+	settings := domain.WidgetSettings{Mode: domain.WidgetModeAuto}
+	err := p.db(ctx).QueryRow(ctx, `SELECT widget_mode, telegram_version, telegram_platform, telegram_seen_at FROM users WHERE telegram_id=$1`, userID).
+		Scan(&mode, &settings.TelegramVersion, &settings.TelegramPlatform, &seen)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return settings, nil
+	}
+	if err != nil {
+		return domain.WidgetSettings{}, err
+	}
+	settings.Mode = domain.WidgetMode(mode)
+	if seen != nil {
+		settings.SeenAt = *seen
+	}
+	return settings, nil
+}
+
+func (p *Store) SaveTelegramClient(ctx context.Context, userID int64, version, platform string, at time.Time) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET telegram_version=$2, telegram_platform=$3, telegram_seen_at=$4 WHERE telegram_id=$1`, userID, version, platform, at)
+	return err
+}
+
+func (p *Store) SetWidgetMode(ctx context.Context, userID int64, mode domain.WidgetMode) error {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_mode=$2 WHERE telegram_id=$1`, userID, string(mode))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: пользователь не найден", domain.ErrValidation)
+	}
+	return nil
+}

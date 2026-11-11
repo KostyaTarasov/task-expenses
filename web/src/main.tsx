@@ -9,7 +9,7 @@ import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
 import { useRequestGuard } from './useRequestGuard'
-import { addToHomeScreen, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
+import { addToHomeScreen, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './theme.css'
 import './style.css'
@@ -121,7 +121,7 @@ function App() {
   }, [viewer?.admin, refreshFeedbackCount])
 
   useEffect(() => {
-    loadInitialData(telegramInitData, api)
+    loadInitialData(telegramInitData, api, telegramClient)
       .then(([me, userResponse, metaResponse]) => {
         setViewer(me)
         setUsers(userResponse.items)

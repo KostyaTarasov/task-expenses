@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -99,6 +100,12 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 
 type webAppLoginInput struct {
 	InitData string `json:"init_data"`
+	Version  string `json:"version"`
+	Platform string `json:"platform"`
+}
+
+func WithWidgets(service *widget.Service) Option {
+	return func(a *API) { a.widgets = service }
 }
 
 type webAppLoginResponse struct {
@@ -136,6 +143,11 @@ func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		a.error(w, fmt.Errorf("%w: вы уже вошли в другой аккаунт, сначала выйдите из него", domain.ErrForbidden))
 		return
+	}
+	if a.widgets != nil && input.Version != "" {
+		if err := a.widgets.RecordClient(r.Context(), viewer.UserID, input.Version, input.Platform); err != nil {
+			a.logger.Warn("не удалось сохранить версию Telegram", "user_id", viewer.UserID, "error", err)
+		}
 	}
 	a.setSessionCookie(w, r, session)
 	w.Header().Set("Cache-Control", "no-store")

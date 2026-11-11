@@ -1,0 +1,53 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+func TestWidgetSettings(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user, missing := time.Now().UnixNano(), time.Now().UnixNano()+1
+	if err := p.UpsertUser(ctx, user, "widgets"); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err := p.WidgetSettings(ctx, user); err != nil || settings.Mode != domain.WidgetModeAuto || !settings.SeenAt.IsZero() {
+		t.Fatalf("defaults %+v %v", settings, err)
+	}
+	seen := time.Now().Truncate(time.Second)
+	if err := p.SaveTelegramClient(ctx, user, "10.4", "ios", seen); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetWidgetMode(ctx, user, domain.WidgetModeOff); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := p.WidgetSettings(ctx, user)
+	if err != nil || settings.Mode != domain.WidgetModeOff || settings.TelegramVersion != "10.4" || settings.TelegramPlatform != "ios" || !settings.SeenAt.Equal(seen) {
+		t.Fatalf("saved %+v %v", settings, err)
+	}
+	if err := p.SaveTelegramClient(ctx, missing, "10.4", "ios", seen); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err := p.WidgetSettings(ctx, missing); err != nil || settings.TelegramVersion != "" {
+		t.Fatalf("unknown user stored %+v %v", settings, err)
+	}
+	if err := p.SetWidgetMode(ctx, missing, domain.WidgetModeOn); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown user mode: %v", err)
+	}
+}

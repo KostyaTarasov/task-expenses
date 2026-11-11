@@ -84,6 +84,7 @@ services:
       LLM_TIMEOUT: ${LLM_TIMEOUT:-30s}
       LLM_CONCURRENCY: ${LLM_CONCURRENCY:-6}
       LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-8192}
+      WIDGETS_DISABLED: ${WIDGETS_DISABLED:-false}
       # Около 80% mem_limit: у границы Go чаще собирает мусор, а не упирается в лимит контейнера.
       GOMEMLIMIT: 100MiB
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.6}

@@ -1,0 +1,84 @@
+package widget
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+const MinTelegramVersion = "10.4"
+
+var (
+	versionPattern  = regexp.MustCompile(`^\d{1,4}(\.\d{1,4}){0,3}$`)
+	platformPattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+)
+
+type Repository interface {
+	WidgetSettings(context.Context, int64) (domain.WidgetSettings, error)
+	SaveTelegramClient(context.Context, int64, string, string, time.Time) error
+	SetWidgetMode(context.Context, int64, domain.WidgetMode) error
+}
+
+type Service struct {
+	repo        Repository
+	switchedOff bool
+	now         func() time.Time
+}
+
+func New(repo Repository) *Service { return &Service{repo: repo, now: time.Now} }
+
+func (s *Service) WithSwitchedOff(off bool) *Service {
+	s.switchedOff = off
+	return s
+}
+
+func (s *Service) RecordClient(ctx context.Context, userID int64, version, platform string) error {
+	if userID <= 0 || !versionPattern.MatchString(version) || !platformPattern.MatchString(platform) {
+		return fmt.Errorf("%w: неверная версия или платформа Telegram", domain.ErrValidation)
+	}
+	return s.repo.SaveTelegramClient(ctx, userID, version, platform, s.now())
+}
+
+func (s *Service) Settings(ctx context.Context, userID int64) (domain.WidgetSettings, error) {
+	settings, err := s.repo.WidgetSettings(ctx, userID)
+	if err != nil {
+		return domain.WidgetSettings{}, err
+	}
+	settings.SwitchedOff = s.switchedOff
+	settings.Enabled = !s.switchedOff && (settings.Mode == domain.WidgetModeOn ||
+		settings.Mode == domain.WidgetModeAuto && versionAtLeast(settings.TelegramVersion, MinTelegramVersion))
+	return settings, nil
+}
+
+func (s *Service) SetMode(ctx context.Context, userID int64, mode domain.WidgetMode) error {
+	if userID <= 0 || mode != domain.WidgetModeAuto && mode != domain.WidgetModeOn && mode != domain.WidgetModeOff {
+		return fmt.Errorf("%w: неизвестный режим карточек", domain.ErrValidation)
+	}
+	return s.repo.SetWidgetMode(ctx, userID, mode)
+}
+
+func versionAtLeast(version, min string) bool {
+	have, need := strings.Split(version, "."), strings.Split(min, ".")
+	for i := range max(len(have), len(need)) {
+		if a, b := versionPart(have, i), versionPart(need, i); a != b {
+			return a > b
+		}
+	}
+	return true
+}
+
+func versionPart(parts []string, i int) int {
+	if i >= len(parts) {
+		return 0
+	}
+	n, err := strconv.Atoi(parts[i])
+	if err != nil {
+		return -1
+	}
+	return n
+}

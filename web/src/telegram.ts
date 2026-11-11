@@ -3,6 +3,8 @@ import { backStack } from './backStack'
 
 type WebApp = {
   initData: string
+  version: string
+  platform: string
   isVersionAtLeast: (version: string) => boolean
   ready: () => void
   expand: () => void
@@ -26,7 +28,14 @@ type WebApp = {
 
 const webApp = (window as { Telegram?: { WebApp?: WebApp } }).Telegram?.WebApp
 
-export const telegramInitData = new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData')
+const launchParams = new URLSearchParams(window.location.hash.slice(1))
+
+export const telegramInitData = launchParams.get('tgWebAppData')
+
+export const telegramClient = {
+  version: launchParams.get('tgWebAppVersion') || webApp?.version || '',
+  platform: launchParams.get('tgWebAppPlatform') || webApp?.platform || 'unknown',
+}
 
 export const inTelegram = !!(telegramInitData || webApp?.initData)
 
