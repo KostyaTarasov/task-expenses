@@ -22,6 +22,7 @@
   ```
 - Always respond in Russian, briefly and in a structured format
 - Never add comments to the code. Remove existing comments when modifying the affected code, without changing its behavior
+- At the end of every task, update `notes-todo.md` to reflect the completed work and current status.
 
 ## Admin access: SQL and logs
 
