@@ -129,3 +129,52 @@ func TestQuickExpensesDeduplicatesAndQuickSpendPreventsDuplicates(t *testing.T) 
 		t.Fatalf("duplicate quick spend created=%v row %d != %d", createdSecond, second.ID, first.ID)
 	}
 }
+
+func TestRememberedCategoryPrefersCorrectionAndIsolatesByUser(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	svc := New(repo, time.UTC)
+
+	first, err := svc.Create(ctx, domain.CreateExpense{
+		UserID:   7,
+		Amount:   1200_00,
+		Category: domain.Cafes,
+		Comment:  "ВкусВилл",
+		SpentAt:  time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, domain.CreateExpense{
+		UserID:   8,
+		Amount:   5000_00,
+		Category: domain.BusinessGoods,
+		Comment:  "ВкусВилл",
+		SpentAt:  time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cat, ok := svc.RememberedCategory(ctx, 7, "  вкусвилл ")
+	if !ok || cat != domain.Cafes {
+		t.Fatalf("initial remembered category: ok=%v cat=%q", ok, cat)
+	}
+
+	food := domain.Food
+	if _, err := svc.Update(ctx, first.ID, &first.UserID, domain.UpdateExpense{Category: &food}); err != nil {
+		t.Fatal(err)
+	}
+
+	cat, ok = svc.RememberedCategory(ctx, 7, "ВкусВилл")
+	if !ok || cat != domain.Food {
+		t.Fatalf("corrected remembered category: ok=%v cat=%q", ok, cat)
+	}
+
+	otherCat, ok := svc.RememberedCategory(ctx, 8, "ВкусВилл")
+	if !ok || otherCat != domain.BusinessGoods {
+		t.Fatalf("other user category must stay isolated: ok=%v cat=%q", ok, otherCat)
+	}
+	if _, ok := svc.RememberedCategory(ctx, 9, "ВкусВилл"); ok {
+		t.Fatal("user 9 must not inherit foreign user categories")
+	}
+}

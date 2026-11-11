@@ -153,6 +153,11 @@ func (r *Repository) UpdateExpense(
 		expense.Comment = *update.Comment
 	}
 	expense.AccountID, expense.AccountAmount = moved(expense.AccountID, expense.AccountAmount, update.AccountID, update.AccountAmount)
+	now := time.Now()
+	if !now.After(expense.CreatedAt) {
+		now = expense.CreatedAt.Add(time.Millisecond)
+	}
+	expense.UpdatedAt = now
 	r.expenses[id] = expense
 	return expense, nil
 }

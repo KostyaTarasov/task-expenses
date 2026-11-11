@@ -157,7 +157,7 @@ func (s *Service) QuickExpenses(ctx context.Context, userID int64) ([]domain.Qui
 	}
 	byExact := make(map[candidateKey]*quickCandidate)
 	for _, e := range list.Items {
-		if e.Category == domain.TransferFees || e.Category == domain.AssetLoss || !e.Category.Valid() {
+		if e.UserID != userID || e.Category == domain.TransferFees || e.Category == domain.AssetLoss || !e.Category.Valid() {
 			continue
 		}
 		clean, noteAmount, noteCurrency := SplitRateNote(strings.TrimSpace(e.Comment))
@@ -304,4 +304,55 @@ func formatQuickLabel(name string, amount domain.Money, currency string) string 
 		return fmt.Sprintf("%s %s ₽", string(runes), num)
 	}
 	return fmt.Sprintf("%s %s %s", string(runes), num, sign)
+}
+
+func (s *Service) RememberedCategory(ctx context.Context, userID int64, comment string) (domain.Category, bool) {
+	if userID <= 0 {
+		return "", false
+	}
+	clean, _, _ := SplitRateNote(strings.TrimSpace(comment))
+	target := strings.ToLower(strings.Join(strings.Fields(clean), " "))
+	if target == "" {
+		return "", false
+	}
+	list, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{
+		UserID: &userID,
+		Query:  clean,
+		Order:  "by_added",
+		Limit:  quickHistoryWindow,
+	})
+	if err != nil {
+		return "", false
+	}
+	var best domain.Expense
+	var bestCorrected, found bool
+	for _, e := range list.Items {
+		if e.UserID != userID || !e.Category.Valid() || e.Category == domain.TransferFees || e.Category == domain.BalanceCorrection || e.Category == domain.AssetLoss {
+			continue
+		}
+		itemClean, _, _ := SplitRateNote(strings.TrimSpace(e.Comment))
+		if strings.ToLower(strings.Join(strings.Fields(itemClean), " ")) != target {
+			continue
+		}
+		corrected := e.UpdatedAt.After(e.CreatedAt)
+		if !found || (corrected && !bestCorrected) || (corrected == bestCorrected && newerRememberedExpense(e, best)) {
+			best = e
+			bestCorrected = corrected
+			found = true
+		}
+	}
+	if !found {
+		return "", false
+	}
+	return best.Category, true
+}
+
+func newerRememberedExpense(a, b domain.Expense) bool {
+	if !a.UpdatedAt.Equal(b.UpdatedAt) {
+		return a.UpdatedAt.After(b.UpdatedAt)
+	}
+	if !a.SpentAt.Time.Equal(b.SpentAt.Time) {
+		return a.SpentAt.Time.After(b.SpentAt.Time)
+	}
+	return a.ID > b.ID
 }

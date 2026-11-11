@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { quickTemplates, rememberedCategory } from '../src/entryPatch.ts'
+
+test('rememberedCategory prefers corrected user entry and ignores foreign users', () => {
+  const entries = [
+    { id: 4, user_id: 2, amount: 500, category: 'развлечения', spent_at: '2026-11-04', comment: 'Магнит у дома', created_at: '2026-11-04T10:00:00Z', updated_at: '2026-11-04T12:00:00Z' },
+    { id: 3, user_id: 1, amount: 300, category: 'продукты', spent_at: '2026-11-03', comment: 'Магнит у дома', created_at: '2026-11-03T10:00:00Z', updated_at: '2026-11-03T10:00:00Z' },
+    { id: 2, user_id: 1, amount: 450, category: 'дом и ремонт', spent_at: '2026-11-02', comment: 'магнит у дома', created_at: '2026-11-02T10:00:00Z', updated_at: '2026-11-02T11:00:00Z' },
+  ]
+  const categories = ['продукты', 'дом и ремонт', 'кафе']
+  assert.equal(rememberedCategory(entries, 1, '  Магнит   у дома ', categories), 'дом и ремонт')
+  assert.equal(rememberedCategory(entries, 1, 'Чужой магазин', categories), null)
+})
+
+test('quickTemplates returns only repeated operations of the current user', () => {
+  const entries = [
+    { id: 1, user_id: 1, amount: 250, category: 'кафе', spent_at: '2026-11-04', comment: 'Кофе' },
+    { id: 2, user_id: 1, amount: 250, category: 'кафе', spent_at: '2026-11-03', comment: 'Кофе' },
+    { id: 3, user_id: 1, amount: 900, category: 'продукты', spent_at: '2026-11-02', comment: 'Разовая покупка' },
+    { id: 4, user_id: 2, amount: 400, category: 'такси', spent_at: '2026-11-04', comment: 'Такси' },
+    { id: 5, user_id: 2, amount: 400, category: 'такси', spent_at: '2026-11-03', comment: 'Такси' },
+  ]
+  const templates = quickTemplates(entries, 1, ['кафе', 'продукты', 'такси'])
+  assert.equal(templates.length, 1)
+  assert.equal(templates[0].comment, 'Кофе')
+})

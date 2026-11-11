@@ -26,7 +26,7 @@ export function BudgetChart({ userID, budget, allTime }: { userID: string; budge
   return (
     <section className="chart budget-chart" aria-label="Результат бюджета и график">
       <div className="budget-month-result">
-        <div><span>За выбранный период</span><small>Доходы минус расходы</small></div>
+        <div><span>За выбранный период</span><small>Доходы минус расходы по записанным операциям</small></div>
         <strong className={budget.saved < 0 ? 'loss' : 'profit'}>{formatMoney(budget.saved, currency)}</strong>
       </div>
       {error && <p className="error">{error}</p>}

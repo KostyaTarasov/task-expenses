@@ -35,6 +35,9 @@ func MonthReport(ctx context.Context, expenses *budget.Service, investments *Ser
 			return domain.MonthReport{}, err
 		}
 		for _, e := range page.Items {
+			if e.UserID != userID || !e.Category.Valid() {
+				continue
+			}
 			add(report.Expenses, e.Category, e.SpentAt.Day(), e.Amount)
 		}
 		if len(page.Items) == 0 || offset+len(page.Items) >= page.TotalCount {
@@ -47,6 +50,9 @@ func MonthReport(ctx context.Context, expenses *budget.Service, investments *Ser
 			return domain.MonthReport{}, err
 		}
 		for _, income := range page.Items {
+			if income.UserID != userID || !income.Category.Valid() {
+				continue
+			}
 			add(report.Incomes, income.Category, income.ReceivedAt.Day(), income.Amount)
 		}
 		if len(page.Items) == 0 || offset+len(page.Items) >= page.TotalCount {

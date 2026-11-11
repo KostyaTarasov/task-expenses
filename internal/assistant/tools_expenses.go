@@ -93,6 +93,11 @@ func (a *Agent) add(ctx context.Context, userID int64, raw string) string {
 		return toolError(err)
 	}
 	in.Category = householdCategory(ctx, in.Category, in.Comment)
+	if !explicitCategoryInText(ctx) && a.expenses != nil {
+		if remembered, ok := a.expenses.RememberedCategory(ctx, userID, in.Comment); ok {
+			in.Category = remembered
+		}
+	}
 	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
 		return writeError(err)

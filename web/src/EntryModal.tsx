@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { entryAmount, entryDate, entryFields } from './entryPatch'
+import { entryAmount, entryDate, entryFields, quickTemplates, rememberedCategory } from './entryPatch'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { api } from './api'
@@ -12,6 +12,7 @@ type ModalProps = {
   users: User[]
   categories: string[]
   entry: Entry | null
+  recentEntries?: Entry[]
   today: string
   onClose: () => void
   onSaved: () => void
@@ -19,7 +20,7 @@ type ModalProps = {
   onRemove: (entry: Entry) => void
 }
 
-export function EntryModal({ config, users, categories, entry, today, onClose, onSaved, onError, onRemove }: ModalProps) {
+export function EntryModal({ config, users, categories, entry, recentEntries = [], today, onClose, onSaved, onError, onRemove }: ModalProps) {
   const dialog = useModalFocus(true, onClose)
   const [form, setForm] = useState(() => (
     entry
@@ -30,6 +31,7 @@ export function EntryModal({ config, users, categories, entry, today, onClose, o
   const [accountOwner, setAccountOwner] = useState('')
   const [accountError, setAccountError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [categoryTouched, setCategoryTouched] = useState(Boolean(entry))
 
   useEffect(() => {
     let active = true
@@ -48,6 +50,28 @@ export function EntryModal({ config, users, categories, entry, today, onClose, o
   const ready = accountOwner === form.user_id && !!currency && !!selectedCurrency
 
   const changeAccount = (value: string) => setForm({ ...form, account_id: Number(value) })
+  const templates = entry ? [] : quickTemplates(recentEntries, Number(form.user_id), categories)
+
+  const applyTemplate = (item: Entry) => {
+    const accountID = item.account_id && options.some(account => account.id === item.account_id) ? item.account_id : 0
+    setCategoryTouched(true)
+    setForm({ ...form, amount: entryAmount(item), category: item.category, comment: item.comment, account_id: accountID })
+  }
+
+  const changeComment = (comment: string) => {
+    const remembered = !entry && !categoryTouched ? rememberedCategory(recentEntries, Number(form.user_id), comment, categories) : null
+    setForm({ ...form, comment, ...(remembered ? { category: remembered } : {}) })
+  }
+
+  const repeatToday = () => {
+    if (!ready || saving || !entry) return
+    const fields = entryFields({ ...form, date: today }, null, config.dateKey, currency!)
+    setSaving(true)
+    config.create({ ...fields, user_id: Number(form.user_id) })
+      .then(onSaved)
+      .catch((cause: Error) => onError(cause.message))
+      .finally(() => setSaving(false))
+  }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -67,6 +91,15 @@ export function EntryModal({ config, users, categories, entry, today, onClose, o
         <ModalHeading title={entry ? `Изменить ${config.one}` : config.add} onClose={onClose} />
         {accountError && <p className="error">{accountError}</p>}
         {!ready && !accountError && <p>Загрузка счетов…</p>}
+        {templates.length > 0 && (
+          <div className="quick-templates" role="group" aria-label="Частые операции">
+            {templates.map(item => (
+              <button key={item.id} type="button" className="text" onClick={() => applyTemplate(item)}>
+                {item.comment} · {entryAmount(item)}
+              </button>
+            ))}
+          </div>
+        )}
         {options.length > 1 && (
           <label>
             Счёт
@@ -88,7 +121,7 @@ export function EntryModal({ config, users, categories, entry, today, onClose, o
         {entry && ready && selectedCurrency !== currency && <p>Сумма указана в {currency}. При переносе на счёт в {selectedCurrency} она будет пересчитана по курсу на дату операции.</p>}
         <label>
           Категория
-          <select value={form.category} onChange={event => setForm({ ...form, category: event.target.value })}>
+          <select value={form.category} onChange={event => { setCategoryTouched(true); setForm({ ...form, category: event.target.value }) }}>
             {categories.map(category => <option key={category}>{category}</option>)}
           </select>
         </label>
@@ -98,10 +131,11 @@ export function EntryModal({ config, users, categories, entry, today, onClose, o
         </label>
         <label>
           Комментарий
-          <input value={form.comment} onChange={event => setForm({ ...form, comment: event.target.value })} />
+          <input value={form.comment} onChange={event => changeComment(event.target.value)} />
         </label>
         <div className="actions">
           {entry && <button className="text danger" type="button" onClick={() => onRemove(entry)}>Удалить</button>}
+          {entry && <button className="text" type="button" disabled={!ready || saving} onClick={repeatToday}>Повторить сегодня</button>}
           <button type="submit" disabled={!ready || saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         </div>
       </form>

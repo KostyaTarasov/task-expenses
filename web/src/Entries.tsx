@@ -560,6 +560,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
           users={users}
           categories={categories}
           entry={editing}
+          recentEntries={data?.items ?? []}
           today={today}
           onClose={() => setModalOpen(false)}
           onSaved={() => {

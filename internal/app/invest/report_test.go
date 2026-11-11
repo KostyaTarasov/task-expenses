@@ -91,3 +91,48 @@ func TestMonthReportCountsTopUpsSalesAndReturns(t *testing.T) {
 		t.Fatalf("returned = %v; want the sale and the withdrawal", report.Returned)
 	}
 }
+
+type unfilteredExpenseRepo struct {
+	*memory.Repository
+}
+
+func (u unfilteredExpenseRepo) ListExpenses(ctx context.Context, f domain.ExpenseFilter) (domain.ExpenseList, error) {
+	f.UserID = nil
+	return u.Repository.ListExpenses(ctx, f)
+}
+
+func (u unfilteredExpenseRepo) ListIncomes(ctx context.Context, f domain.IncomeFilter) (domain.IncomeList, error) {
+	f.UserID = nil
+	return u.Repository.ListIncomes(ctx, f)
+}
+
+func TestMonthReportNeverPullsForeignUserCategoriesIntoExcelReport(t *testing.T) {
+	ctx := context.Background()
+	base := memory.New()
+	expenses := budget.New(unfilteredExpenseRepo{Repository: base}, time.UTC)
+	day := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+
+	if _, err := expenses.Create(ctx, domain.CreateExpense{UserID: 1, Amount: 500_00, Category: domain.Food, Comment: "Кофе", SpentAt: day}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := expenses.Create(ctx, domain.CreateExpense{UserID: 2, Amount: 9000_00, Category: domain.BusinessGoods, Comment: "Кофе", SpentAt: day}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := expenses.CreateIncome(ctx, domain.CreateIncome{UserID: 2, Amount: 50000_00, Category: domain.Freelance, Comment: "Чужой доход", ReceivedAt: day}); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := MonthReport(ctx, expenses, nil, 1, "2026-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Expenses) != 1 || report.Expenses[domain.Food][5] != 500_00 {
+		t.Fatalf("expected only user 1 Food expense, got %+v", report.Expenses)
+	}
+	if _, leaked := report.Expenses[domain.BusinessGoods]; leaked {
+		t.Fatalf("foreign user category leaked into MonthReport: %+v", report.Expenses)
+	}
+	if len(report.Incomes) != 0 {
+		t.Fatalf("foreign user incomes leaked into MonthReport: %+v", report.Incomes)
+	}
+}
