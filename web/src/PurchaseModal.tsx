@@ -4,23 +4,21 @@ import { ModalHeading } from './ModalHeading'
 import { api } from './api'
 import { AccountSelect } from './Accounts'
 import { formatMoney } from './format'
-import type { AccountBalance, User } from './types'
+import type { AccountBalance } from './types'
 
 type PurchaseModalProps = {
   type: 'stock' | 'crypto'
   ticker?: string
   currency?: string
   owner: number
-  users: User[]
   accounts: AccountBalance[]
   today: string
   onClose: () => void
   onSaved: (message: string) => void
 }
 
-export function PurchaseModal({ type, ticker: fixedTicker, currency: fixedCurrency, owner, users, accounts, today, onClose, onSaved }: PurchaseModalProps) {
+export function PurchaseModal({ type, ticker: fixedTicker, currency: fixedCurrency, owner: userID, accounts, today, onClose, onSaved }: PurchaseModalProps) {
   const dialog = useModalFocus(true, onClose)
-  const [userID, setUserID] = useState(owner)
   const [ticker, setTicker] = useState(fixedTicker ?? '')
   const [quantity, setQuantity] = useState('')
   const [cost, setCost] = useState('')
@@ -52,14 +50,6 @@ export function PurchaseModal({ type, ticker: fixedTicker, currency: fixedCurren
     <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
       <form className="modal" role="dialog" aria-modal="true" aria-label={title} {...dialog} onSubmit={submit}>
         <ModalHeading title={title} onClose={onClose} />
-        {users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={userID} onChange={event => { setUserID(Number(event.target.value)); setAccountID(undefined) }}>
-              {users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}
-            </select>
-          </label>
-        )}
         {!fixedTicker && (
           <label>
             Тикер

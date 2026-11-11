@@ -1,7 +1,7 @@
 import { useRequestGuard } from './useRequestGuard'
 import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from './api'
 import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
@@ -51,11 +51,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
   const [positionStatus, setPositionStatus] = useState<{ text: string; failed: boolean }>()
   const [chartSelection, setChartSelection] = useState<Partial<Record<'stock' | 'crypto', string | null>>>({})
   const positionDialog = useModalFocus(!!editingPosition, () => setEditingPosition(undefined))
-
-  const names = useMemo(
-    () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
-    [users],
-  )
 
   const beginRequest = useRequestGuard(userID)
   const load = () => {
@@ -134,7 +129,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
     return ids.size === 1 ? [...ids][0] : -1
   }
 
-  const family = users.length > 1 && !userID
   const currentDeposits = userID ? deposits.filter(deposit => String(deposit.user_id) === userID) : deposits
   const depositEvents = upcomingDepositEvents(currentDeposits, today)
   const depositTotal = depositRubles(deposits)
@@ -153,7 +147,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
         {depositEvents.map(event => <button type="button" className={`deposit-notice${event.days <= 1 ? ' urgent' : ''}`} key={`${event.deposit.id}-${event.kind}`} onClick={() => { setNotice(''); setEditing(event.deposit) }}>
           <span>
             <strong>{depositEventTitle(event)}</strong>
-            <small>{event.deposit.bank || 'Вклад'} · {formatMoney(event.deposit.balance, event.deposit.currency)}{family && ` · ${names.get(event.deposit.user_id) ?? event.deposit.user_id}`}</small>
+            <small>{event.deposit.bank || 'Вклад'} · {formatMoney(event.deposit.balance, event.deposit.currency)}</small>
             <small>{shownDate(event.date)}</small>
           </span>
           <span aria-hidden="true">›</span>
@@ -169,7 +163,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                     {title && <p className="hint group-title deposit-group-title"><span>{title}</span></p>}
                     <ul className="deposit-list">
                       {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
-                        <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || 'Вклад'}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, today)}</small>{family && <small className="capital-list-detail">{names.get(deposit.user_id) ?? deposit.user_id}</small>}</span>
+                        <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || 'Вклад'}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, today)}</small></span>
                         <span className="deposit-amount"><strong className="capital-list-value">{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="capital-list-detail profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
                       </button></li>)}
                     </ul>
@@ -227,7 +221,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                             <small className="sub capital-list-detail" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
                               {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
                             </small>
-                            {family && <small className="sub capital-list-detail">{names.get(position.user_id) ?? position.user_id}</small>}
                           </span>
                           <span className="portfolio-position-value">
                             <strong className="capital-list-value">{position.value === null ? '—' : formatMoney(position.value, position.cost_currency)}</strong>
@@ -267,7 +260,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                           <td>
                             <button type="button" className="row-action" aria-label={`Открыть ${position.ticker}`} onClick={event => { event.stopPropagation(); { setPositionStatus(undefined); setEditingPosition(position) } }}>
                             <strong>{position.ticker}</strong>
-                            {family && <small className="sub">{names.get(position.user_id) ?? position.user_id}</small>}
                             </button>
                           </td>
                           <td className="num">
@@ -334,7 +326,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
       {adding && (adding.kind === 'deposit' ? (
         <NewDepositModal
           owner={userID ? Number(userID) : users[0]?.telegram_id ?? 0}
-          users={!userID && users.length > 1 ? users : []}
           accounts={accounts}
           today={today}
           onClose={() => setAdding(undefined)}
@@ -346,7 +337,6 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
           ticker={adding.ticker}
           currency={adding.currency}
           owner={adding.userID ?? (userID ? Number(userID) : users[0]?.telegram_id ?? 0)}
-          users={!adding.userID && !userID && users.length > 1 ? users : []}
           accounts={accounts}
           today={today}
           onClose={() => setAdding(undefined)}

@@ -11,7 +11,6 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-// listAccounts отдаёт счета вместе с основным; для всей семьи — по каждому члену семьи.
 func (a *API) listAccounts(w http.ResponseWriter, r *http.Request) {
 	input, err := a.parseListParameters(r)
 	if err != nil {

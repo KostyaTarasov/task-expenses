@@ -67,20 +67,6 @@ export function EntryModal({ config, users, categories, entry, today, onClose, o
         <ModalHeading title={entry ? `Изменить ${config.one}` : config.add} onClose={onClose} />
         {accountError && <p className="error">{accountError}</p>}
         {!ready && !accountError && <p>Загрузка счетов…</p>}
-        <label>
-          Член семьи
-          <select
-            required
-            disabled={!!entry}
-            value={form.user_id}
-            onChange={event => setForm({ ...form, user_id: event.target.value, account_id: 0 })}
-          >
-            <option value="" disabled>Выберите</option>
-            {users.map(user => (
-              <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-            ))}
-          </select>
-        </label>
         {options.length > 1 && (
           <label>
             Счёт

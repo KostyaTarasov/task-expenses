@@ -2,7 +2,7 @@ import { OperationKey } from './operationKey'
 import { useRequestGuard } from './useRequestGuard'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { OpeningBalances } from './OpeningBalances'
 import { appendTransferPage, type TransferPage } from './transferPages'
@@ -25,11 +25,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   const [notice, setNotice] = useState('')
   const [modal, setModal] = useState<'account' | 'edit' | 'transfer' | null>(null)
   const [editing, setEditing] = useState<AccountBalance | null>(null)
-
-  const names = useMemo(
-    () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
-    [users],
-  )
 
   const loadKey = `${userID}:${revision}`
   const beginRequest = useRequestGuard(loadKey)
@@ -83,7 +78,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
       .finally(() => { if (current()) setMoreLoading(false) })
   }
 
-  const family = users.length > 1 && !userID
   const items = accounts?.items ?? []
   const active = items.filter(account => !account.archived || account.balance !== 0)
   const archived = items.filter(account => account.archived && account.balance === 0)
@@ -116,18 +110,15 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
         <button className="text section-add" disabled={!users.length} onClick={() => { setEditing(null); setModal('account') }}>+ Счёт</button>
         <button className="text section-add" disabled={!users.length} onClick={() => setModal('transfer')}>⇄ Перевод / обмен</button>
       </p>
-
       {error && <p className="error">{error}</p>}
       {accounts?.warning && <p className="error">{accounts.warning}</p>}
       {notice && <p className="notice-ok">{notice}</p>}
-
       {loading && !accounts ? <p>Загрузка…</p> : (
         <>
           <section className="cards account-cards">
             {active.map(account => (
               <div className="card account" key={`${account.user_id}-${account.id}`}>
                 <span className="account-name capital-list-name" title={account.name}>
-                  {family && `${names.get(account.user_id) ?? account.user_id} · `}
                   {account.name}
                   {account.archived && <> <span className="tag">в архиве</span></>}
                 </span>
@@ -177,7 +168,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
             </p>
           )}
 
-          <OpeningBalances userID={userID} users={users} today={today} onSaved={() => { setNotice('Стартовые накопления сохранены'); onRefresh() }} onError={setError} />
+          <OpeningBalances userID={userID} today={today} onSaved={() => { setNotice('Стартовые накопления сохранены'); onRefresh() }} onError={setError} />
           <details className="capital-secondary">
           <summary>Переводы и обмен{transferCount > 0 && ` · ${transferCount}`}</summary>
           {transferError && <p className="error" role="alert">{transferError} <button type="button" className="text" onClick={load}>Повторить</button></p>}
@@ -191,7 +182,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
                     <tr key={transfer.id}>
                       <td>
                         <strong>{transfer.from_name} → {transfer.to_name}</strong>
-                        <small className="sub">{transfer.made_at}{family && ` · ${names.get(transfer.user_id) ?? transfer.user_id}`}</small>
+                        <small className="sub">{transfer.made_at}</small>
                         {transfer.comment && <small className="sub">{transfer.comment}</small>}
                         <div className="card-actions">
                           <button className="text danger" onClick={() => removeTransfer(transfer)}>Удалить</button>
@@ -310,16 +301,6 @@ function AccountModal({ users, userID, today, onClose, onSaved, onError }: Accou
     <div className="overlay">
       <form className="modal" role="dialog" aria-modal="true" aria-label="Новый счёт" {...dialog} onSubmit={submit}>
         <ModalHeading title="Новый счёт" onClose={onClose} />
-        {!userID && users.length > 1 && (
-          <label>
-            Член семьи
-            <select required value={form.user_id} onChange={event => setForm({ ...form, user_id: event.target.value })}>
-              {users.map(user => (
-                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-              ))}
-            </select>
-          </label>
-        )}
         <label>
           Название
           <input required maxLength={40} placeholder="TBC лари" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} />
@@ -378,7 +359,7 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
   const sending = useRef(false)
   const [saving, setSaving] = useState(false)
   const operation = useRef(new OperationKey())
-  const [owner, setOwner] = useState(() => {
+  const [owner] = useState(() => {
     const withAccounts = accounts.find(account => account.id !== 0)
     return userID || String(withAccounts?.user_id ?? users[0]?.telegram_id ?? '')
   })
@@ -427,16 +408,6 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
     <div className="overlay">
       <form className="modal" role="dialog" aria-modal="true" aria-label="Перевод или обмен" {...dialog} onSubmit={submit}>
         <ModalHeading title="Перевод или обмен" onClose={onClose} />
-        {!userID && users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={owner} onChange={event => setOwner(event.target.value)}>
-              {users.map(user => (
-                <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-              ))}
-            </select>
-          </label>
-        )}
         <label>
           Со счёта
           <select value={form.from} onChange={event => setForm({ ...form, from: event.target.value })}>

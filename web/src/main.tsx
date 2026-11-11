@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, HttpError, setFamilyView } from './api'
+import { api, HttpError } from './api'
 import { BottomNavigation, NavigationIcon } from './BottomNavigation'
 import { Finances, Settlements } from './FinancialWorkspace'
 import { Entries } from './Entries'
@@ -8,7 +8,6 @@ import { LimitWarnings } from './LimitWarnings'
 import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
-import { useRequestGuard } from './useRequestGuard'
 import { addToHomeScreen, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './theme.css'
@@ -59,8 +58,6 @@ function App() {
   const [needLogin, setNeedLogin] = useState(false)
   const [receiptID, setReceiptID] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('receipt'))
   const [newFeedback, setNewFeedback] = useState<number | null>(null)
-  const [family, setFamily] = useState(false)
-  const beginUsersRequest = useRequestGuard(family ? 'family' : 'own')
 
   useEffect(() => {
     let active = true
@@ -76,20 +73,6 @@ function App() {
       stopTelegram?.()
     }
   }, [])
-
-  const showFamily = (value: boolean) => {
-    setFamilyView(value)
-    setFamily(value)
-    if (!value) setUsers(current => current.filter(user => user.telegram_id === viewer?.user_id))
-  }
-
-  useEffect(() => {
-    if (!viewer?.admin) return
-    const current = beginUsersRequest()
-    api.users()
-      .then(response => { if (current()) setUsers(response.items) })
-      .catch((cause: Error) => { if (current()) setError(cause.message) })
-  }, [beginUsersRequest])
 
   const refreshFeedbackCount = useCallback(() => {
     api.feedback('new', 1, 0).then(response => setNewFeedback(response.total_count)).catch(() => setNewFeedback(null))
@@ -139,7 +122,7 @@ function App() {
     return (
       <main>
         <section className="login">
-          <h1>Семейный бюджет</h1>
+          <h1>Личный бюджет</h1>
           {expired && <p className="error">Ссылка для входа устарела или уже использована.</p>}
           {new URLSearchParams(window.location.search).get('login') === 'telegram-unavailable' ? (
             <p className="error">Не удалось открыть Telegram-бота. Попробуйте позже.</p>
@@ -160,9 +143,6 @@ function App() {
         <h1 id="page-title">{receiptID ? 'Чек' : tab === 'feedback' ? 'Предложения' : primaryTabs.find(item => item.id === tab)?.title}</h1>
         {viewer && (
           <div className="header-tools">
-            {viewer.admin && viewer.user_id > 0 && (
-              <select className="viewer-scope" aria-label="Чьи данные показывать" value={family ? 'family' : 'own'} onChange={event => showFamily(event.target.value === 'family')}><option value="own">Мои</option><option value="family">Вся семья</option></select>
-            )}
             {viewer.admin && !receiptID && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} title="Предложения" aria-label={newFeedback ? `Предложения, новых: ${newFeedback}` : 'Предложения'} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
               <NavigationIcon name="feedback" />
               {newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
@@ -173,18 +153,18 @@ function App() {
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">Загрузка…</p>}
-      {viewer && !family && !receiptID && tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
+      {viewer && !receiptID && tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
       {loaded && viewer && !receiptID && !users.length && (
-        <p className="notice">Пока нет членов семьи. Отправьте первое сообщение боту или включите SEED_DEMO.</p>
+        <p className="notice">Пока нет данных. Отправьте первое сообщение боту.</p>
       )}
 
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
-      {!receiptID && viewer && <Fragment key={family ? 'family' : 'own'}>
+      {!receiptID && viewer && <>
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} /></div>}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
-      </Fragment>}
+      </>}
       {!receiptID && viewer && <BottomNavigation tab={tab} onSelect={selectTab} />}
     </main>
   )

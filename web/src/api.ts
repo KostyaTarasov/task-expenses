@@ -53,15 +53,9 @@ export class HttpError extends Error {
 }
 
 let session = ''
-let familyView = false
-
-export const setFamilyView = (value: boolean) => {
-  familyView = value
-}
 
 const authHeaders = (): Record<string, string> => ({
   ...(session ? { Authorization: `Bearer ${session}` } : {}),
-  ...(familyView ? { 'X-Family-View': '1' } : {}),
 })
 
 export async function receiptImage(id: string, signal?: AbortSignal): Promise<Blob | null> {

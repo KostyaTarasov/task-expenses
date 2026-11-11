@@ -6,9 +6,9 @@ import { formatMoney } from './format'
 import { showBackButton } from './telegram'
 import { groupByPerson, overdue, personNetText, type Person } from './debtGroups'
 import { chartDay, daysBetween, relativeDay } from './date'
-import type { AccountBalance, Debt, DebtList, DebtStatus, User } from './types'
+import type { AccountBalance, Debt, DebtList, DebtStatus } from './types'
 
-type Props = { users: User[]; today: string; userID: string; active?: boolean; onLoaded?: (list: DebtList) => void; onFailed?: () => void; onPersonOpen?: () => void }
+type Props = { today: string; userID: string; active?: boolean; onLoaded?: (list: DebtList) => void; onFailed?: () => void; onPersonOpen?: () => void }
 
 const statusLabels: Record<DebtStatus, string> = {
   personal: 'только у вас',
@@ -17,7 +17,7 @@ const statusLabels: Record<DebtStatus, string> = {
   rejected: 'отклонён',
 }
 
-export function Debts({ users, today, userID, active = true, onLoaded, onFailed, onPersonOpen }: Props) {
+export function Debts({ today, userID, active = true, onLoaded, onFailed, onPersonOpen }: Props) {
   const [closed, setClosed] = useState(false)
   const [list, setList] = useState<DebtList>()
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -26,11 +26,6 @@ export function Debts({ users, today, userID, active = true, onLoaded, onFailed,
   const [debtError, setDebtError] = useState('')
   const [accountError, setAccountError] = useState('')
 
-  const names = useMemo(
-    () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
-    [users],
-  )
-  const family = users.length > 1 && !userID
   const [selected, setSelected] = useState('')
   const openPerson = (key: string) => { setSelected(key); if (onPersonOpen) onPersonOpen(); else window.scrollTo(0, 0) }
   const people = useMemo(() => groupByPerson(list?.items ?? [], today), [list, today])
@@ -77,7 +72,6 @@ export function Debts({ users, today, userID, active = true, onLoaded, onFailed,
           Показывать возвращённые
         </label>
       </section>
-
       {error && <p className="error">{error}</p>}
       {debtError && <p className="error" role="alert">{debtError} <button type="button" className="text" onClick={load}>Повторить</button></p>}
       {accountError && <p className="error" role="alert">Не удалось загрузить счета: {accountError} <button type="button" className="text" onClick={load}>Повторить</button></p>}
@@ -101,7 +95,7 @@ export function Debts({ users, today, userID, active = true, onLoaded, onFailed,
               <ul>
                 {list.settlement_requests.map(request => (
                   <li key={`${request.user_id}-${request.id}`}>
-                    {family && `${names.get(request.user_id) ?? request.user_id}: `}{request.kind === 'increase'
+                    {request.kind === 'increase'
                       ? request.additional_amount === undefined
                         ? request.incoming
                           ? `${request.counterparty} предлагает увеличить существующий долг`
@@ -128,7 +122,6 @@ export function Debts({ users, today, userID, active = true, onLoaded, onFailed,
               <button className="text back page-back" onClick={() => setSelected('')}>← Все люди</button>
               <h3 className="person-title">
                 {person.name}
-                {family && <small className="sub">{names.get(person.userID) ?? person.userID}</small>}
               </h3>
               <section className="cards">
                 <div className="card">
@@ -177,7 +170,6 @@ export function Debts({ users, today, userID, active = true, onLoaded, onFailed,
                       <td>
                         <button type="button" className="row-action" aria-label={`Открыть долги: ${item.name}`} onClick={event => { event.stopPropagation(); openPerson(item.key) }}>
                         <strong>{item.name}</strong>
-                        {family && <small className="sub">{names.get(item.userID) ?? item.userID}</small>}
                         {item.owed > 0 && item.owe > 0 && <small className="sub">мне должен {formatMoney(item.owed / 100)} · я должен {formatMoney(item.owe / 100)}</small>}
                         {!item.owed && !item.owe && <small className="sub">{debtCount(item.debts.length)}</small>}
                         {item.overdue > 0

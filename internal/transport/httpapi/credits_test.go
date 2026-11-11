@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 
@@ -62,8 +61,8 @@ func TestCreditsAPIIsScopedAndSupportsManagingSchedules(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	amount, err := strconv.ParseFloat(response.Amount.String(), 64)
-	if err != nil || response.UserID != 2 || response.Name != "Ипотека" || amount != 35000 || response.DueDay != 31 {
+	amount, err := domain.ParseMoney(response.Amount.String())
+	if err != nil || response.UserID != 2 || response.Name != "Ипотека" || amount != 3500000 || response.DueDay != 31 {
 		t.Fatalf("created response = %+v", response)
 	}
 	if want := (domain.Credit{DueDay: 31}).NextDueAt(budget.DateOnly(time.Now(), time.UTC)).Format(domain.DateLayout); response.NextDueAt != want {
@@ -101,17 +100,11 @@ func TestCreditsAPIIsScopedAndSupportsManagingSchedules(t *testing.T) {
 	}
 	family := httptest.NewRequest(http.MethodPatch, "/api/credits/1", bytes.NewBufferString(`{"user_id":2,"active":true}`))
 	family.AddCookie(admin)
-	family.Header.Set(familyViewHeader, "1")
+	family.Header.Set("X-Family-View", "1")
 	foreignUpdate := httptest.NewRecorder()
 	handler.ServeHTTP(foreignUpdate, family)
-	if foreignUpdate.Code != http.StatusOK {
+	if foreignUpdate.Code != http.StatusNotFound {
 		t.Fatalf("admin update status=%d body=%s", foreignUpdate.Code, foreignUpdate.Body.String())
-	}
-	if err := json.Unmarshal(foreignUpdate.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	if !response.Active || response.UserID != 2 {
-		t.Fatalf("admin update response = %+v", response)
 	}
 
 	invalid := request(http.MethodPost, "/api/credits", `{"name":"bad","amount":"100","due_day":32}`, member)

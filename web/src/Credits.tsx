@@ -1,7 +1,7 @@
 import { useRequestGuard } from './useRequestGuard'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { formatMoney } from './format'
 import { chartDay, daysBetween, relativeDay } from './date'
@@ -21,11 +21,6 @@ export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
   const [editing, setEditing] = useState<CreditResponse | null>(null)
   const [form, setForm] = useState<CreditForm>(() => blankForm(''))
   const [saving, setSaving] = useState(false)
-
-  const names = useMemo(
-    () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
-    [users],
-  )
 
   const beginRequest = useRequestGuard(userID)
   const load = () => {
@@ -88,15 +83,11 @@ export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
       .catch((cause: Error) => setError(cause.message))
   }
 
-  const family = users.length > 1 && !userID
-  const formUsers = users.length > 1 ? users : []
-
   return (
     <>
       <p className="section-row">
         <button className="text section-add" onClick={openCreate} disabled={!users.length}>+ Кредит</button>
       </p>
-
       <p className="hint">Напоминания приходят после 10:00 в день платежа. При подтверждении в Telegram расход записывается за эту дату. Автоматического списания и подключения к банкам нет.</p>
       {error && <p className="error">{error}</p>}
       {loading && !items.length ? <p>Загрузка…</p> : !items.length ? (
@@ -109,7 +100,6 @@ export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
                 <tr key={`${item.user_id}-${item.id}`}>
                   <td>
                     <strong>{item.name}</strong>
-                    {family && <small className="sub">{names.get(item.user_id) ?? item.user_id}</small>}
                     <small className={`sub${item.active && daysBetween(today, item.next_due_at) <= 7 ? ' due' : ''}`}>
                       {item.active ? `Следующий платёж ${chartDay(item.next_due_at).toLocaleDateString('ru-RU')} · ${relativeDay(item.next_due_at, today)}` : `до ${item.due_day}-го числа каждого месяца`}
                     </small>
@@ -135,17 +125,6 @@ export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
         }}>
           <form className="modal" role="dialog" aria-modal="true" aria-label={editing ? 'Изменить график кредита' : 'Новый график кредита'} {...dialog} onSubmit={save}>
             <ModalHeading title={editing ? 'Изменить график кредита' : 'Новый график кредита'} onClose={() => setModalOpen(false)} />
-            {formUsers.length > 0 && (
-              <label>
-                Член семьи
-                <select required value={form.user_id} onChange={event => setForm({ ...form, user_id: event.target.value })}>
-                  <option value="">Выберите пользователя</option>
-                  {formUsers.map(user => (
-                    <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>
-                  ))}
-                </select>
-              </label>
-            )}
             <label>
               Название
               <input required maxLength={80} data-modal-focus value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} placeholder="Ипотека" />

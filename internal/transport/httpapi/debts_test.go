@@ -18,7 +18,6 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-// confirmDebt подтверждает долг от имени второй стороны: панель показывает только подтверждённые долги.
 func confirmDebt(t *testing.T, store *memory.Repository, d domain.Debt, partner int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -59,7 +58,7 @@ func TestDebtsEndpointIsScopedToViewer(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.AddCookie(cookie)
 		if len(family) > 0 && family[0] {
-			r.Header.Set(familyViewHeader, "1")
+			r.Header.Set("X-Family-View", "1")
 		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -83,7 +82,7 @@ func TestDebtsEndpointIsScopedToViewer(t *testing.T) {
 	if list := get("/api/debts?user_id=1", member, true); len(list.Items) != 1 || list.Items[0].Counterparty != "Петя" {
 		t.Fatalf("member family list = %+v", list)
 	}
-	if list := get("/api/debts?user_id=2", admin, true); len(list.Items) != 1 || list.Items[0].Counterparty != "Петя" {
+	if list := get("/api/debts?user_id=2", admin, true); len(list.Items) != 1 || list.Items[0].Counterparty != "Вася" || list.Items[0].UserID != 1 {
 		t.Fatalf("admin filtered list = %+v", list)
 	}
 	if list := get("/api/debts", admin); len(list.Items) != 1 || list.Items[0].Counterparty != "Вася" || list.OwedToMe != "5000.00" {

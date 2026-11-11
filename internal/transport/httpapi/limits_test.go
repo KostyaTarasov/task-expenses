@@ -17,7 +17,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-func TestLimitStatusesAlwaysBelongToViewerEvenInFamilyMode(t *testing.T) {
+func TestLimitStatusesIgnoreLegacyFamilyHeader(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
 	for _, input := range []struct{ user, spent int64 }{{1, 80000}, {2, 20000}, {3, 99999999}} {
@@ -44,7 +44,7 @@ func TestLimitStatusesAlwaysBelongToViewerEvenInFamilyMode(t *testing.T) {
 		cookie := loginAs(t, handler, login, tc.user)
 		request := httptest.NewRequest(http.MethodGet, "/api/limits/status?user_id="+strconv.FormatInt(tc.forged, 10), nil)
 		request.AddCookie(cookie)
-		request.Header.Set(familyViewHeader, "1")
+		request.Header.Set("X-Family-View", "1")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {

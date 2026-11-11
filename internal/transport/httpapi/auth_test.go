@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -132,7 +133,7 @@ func loginAs(t *testing.T, handler http.Handler, auth *auth.Service, userID int6
 	return nil
 }
 
-func TestAuthScopesMemberToOwnData(t *testing.T) {
+func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 	store := &scopedRepo{repo: repo{entries: map[int64]domain.Expense{
 		1: {ID: 1, UserID: 1, Amount: 100, Category: domain.Food},
 		2: {ID: 2, UserID: 2, Amount: 200, Category: domain.Food},
@@ -151,7 +152,7 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 		r := httptest.NewRequest(method, path, nil)
 		r.AddCookie(cookie)
 		if family {
-			r.Header.Set(familyViewHeader, "1")
+			r.Header.Set("X-Family-View", "1")
 		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -197,7 +198,7 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 	setLimit := func(cookie *http.Cookie, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPut, "/api/limits", strings.NewReader(body))
 		r.AddCookie(cookie)
-		r.Header.Set(familyViewHeader, "1")
+		r.Header.Set("X-Family-View", "1")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
@@ -235,16 +236,16 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 	if ids := userIDs(request(http.MethodGet, "/api/users", admin)); len(ids) != 1 || ids[0] != 1 {
 		t.Fatalf("admin own users = %v", ids)
 	}
-	if w := family(http.MethodGet, "/api/expenses?user_id=2", admin); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 2 {
+	if w := family(http.MethodGet, "/api/expenses?user_id=2", admin); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 1 {
 		t.Fatalf("admin filter %+v", store.lastFilter.UserID)
 	}
-	if w := family(http.MethodGet, "/api/expenses", admin); w.Code != http.StatusOK || store.lastFilter.UserID != nil {
+	if w := family(http.MethodGet, "/api/expenses", admin); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 1 {
 		t.Fatalf("admin all filter %+v", store.lastFilter.UserID)
 	}
-	if w := family(http.MethodGet, "/api/expenses/2", admin); w.Code != http.StatusOK {
+	if w := family(http.MethodGet, "/api/expenses/2", admin); w.Code != http.StatusNotFound {
 		t.Fatalf("admin read: %d", w.Code)
 	}
-	if ids := userIDs(family(http.MethodGet, "/api/users", admin)); len(ids) < 2 {
+	if ids := userIDs(family(http.MethodGet, "/api/users", admin)); len(ids) != 1 || ids[0] != 1 {
 		t.Fatalf("admin family users = %v", ids)
 	}
 	if w := setLimit(admin, `{"category":"продукты","amount":"700"}`); w.Code != http.StatusNoContent || store.lastLimit.UserID != 1 || store.lastLimit.Amount != 70000 {
@@ -256,6 +257,64 @@ func TestAuthScopesMemberToOwnData(t *testing.T) {
 	}
 	if w := request(http.MethodGet, "/api/expenses", member); w.Code != http.StatusUnauthorized {
 		t.Fatalf("after logout %d", w.Code)
+	}
+}
+
+func TestLegacyFamilyHeaderKeepsMutationsScoped(t *testing.T) {
+	for _, userID := range []int64{1, 2} {
+		for _, kind := range []string{"expenses", "incomes"} {
+			t.Run(strconv.FormatInt(userID, 10)+"/"+kind, func(t *testing.T) {
+				ctx := context.Background()
+				store := memory.New()
+				foreignUser := 3 - userID
+				if _, err := store.CreateExpense(ctx, domain.CreateExpense{UserID: foreignUser, Amount: 12500, Category: domain.Food, SpentAt: time.Now()}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.CreateIncome(ctx, domain.CreateIncome{UserID: foreignUser, Amount: 12500, Category: domain.Salary, ReceivedAt: time.Now()}); err != nil {
+					t.Fatal(err)
+				}
+				authentication := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
+				handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authentication, "")
+				cookie := loginAs(t, handler, authentication, userID)
+				request := func(method, path, body string) *httptest.ResponseRecorder {
+					r := httptest.NewRequest(method, path, strings.NewReader(body))
+					r.AddCookie(cookie)
+					r.Header.Set("X-Family-View", "1")
+					w := httptest.NewRecorder()
+					handler.ServeHTTP(w, r)
+					return w
+				}
+				for _, method := range []string{http.MethodGet, http.MethodPatch, http.MethodDelete} {
+					if w := request(method, "/api/"+kind+"/1", `{"amount":"999"}`); w.Code != http.StatusNotFound {
+						t.Fatalf("foreign %s %s: %d %s", method, kind, w.Code, w.Body)
+					}
+				}
+				category := string(domain.Food)
+				if kind == "incomes" {
+					category = string(domain.Salary)
+				}
+				body, err := json.Marshal(map[string]any{"user_id": foreignUser, "amount": "10", "category": category})
+				if err != nil {
+					t.Fatal(err)
+				}
+				w := request(http.MethodPost, "/api/"+kind, string(body))
+				var created struct {
+					UserID int64 `json:"user_id"`
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+					t.Fatal(err)
+				}
+				if w.Code != http.StatusCreated || created.UserID != userID {
+					t.Fatalf("create %s: %d %s", kind, w.Code, w.Body)
+				}
+				if expense, err := store.GetExpense(ctx, 1, &foreignUser); err != nil || expense.Amount != 12500 {
+					t.Fatalf("foreign expense changed: %+v %v", expense, err)
+				}
+				if income, err := store.GetIncome(ctx, 1, &foreignUser); err != nil || income.Amount != 12500 {
+					t.Fatalf("foreign income changed: %+v %v", income, err)
+				}
+			})
+		}
 	}
 }
 

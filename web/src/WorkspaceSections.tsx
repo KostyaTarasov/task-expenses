@@ -30,11 +30,7 @@ export function useWorkspaceSections<ID extends string>(group: string) {
       document.getElementById(`${group}-${id}`)?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' })
     })
   }, [group, cancelScroll])
-  const resetSections = useCallback(() => {
-    cancelScroll()
-    setOpenSections([])
-  }, [cancelScroll])
-  return { isOpen, toggleSection, showSection, resetSections }
+  return { isOpen, toggleSection, showSection }
 }
 
 export function WorkspaceShortcuts<ID extends string>({ group, items, isOpen, onSelect, label }: {

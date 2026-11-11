@@ -98,7 +98,7 @@ type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[
 export function Entries({ users, today, viewerID, active, onChanged, onAddToHome }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
-  const [userID, setUserID] = useState('')
+  const userID = String(viewerID || '')
   const [picking, setPicking] = useState(false)
   const [rangeFrom, setRangeFrom] = useState('')
   const [rangeTo, setRangeTo] = useState('')
@@ -178,9 +178,8 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
   }
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label="Разделы операций" />
-    <WorkspaceToolbar label="Период, член семьи и валюта операций">
+    <WorkspaceToolbar label="Период и валюта операций">
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
-      {users.length > 1 && <select className={`chip-select${userID ? ' active' : ''}`} aria-label="Член семьи" value={userID} onChange={event => { setAccounts([]); setAccountsError(''); setUserID(event.target.value) }}><option value="">Все члены семьи</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>}
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       <OperationActions period={period} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
@@ -254,11 +253,6 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
   const [editing, setEditing] = useState<Entry | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const listController = useRef<AbortController>()
-
-  const names = useMemo(
-    () => new Map(users.map(user => [user.telegram_id, user.name || `Пользователь ${user.telegram_id}`])),
-    [users],
-  )
 
   useEffect(() => {
     setCategory('')
@@ -541,7 +535,6 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
                         entry={entry}
                         sign={config.sign}
                         income={kind === 'incomes'}
-                        owner={users.length > 1 ? names.get(entry.user_id) ?? String(entry.user_id) : ''}
                         account={entry.account_id ? accountByID.get(entry.account_id) : undefined}
                         currency={currency}
                         onClick={() => edit(entry)}
@@ -610,16 +603,16 @@ function LegendChip({ color, label, amount, currency, limit, active, onClick }: 
   )
 }
 
-type OperationProps = { entry: Entry; sign: string; income: boolean; owner: string; account?: AccountBalance; currency: string; onClick: () => void }
+type OperationProps = { entry: Entry; sign: string; income: boolean; account?: AccountBalance; currency: string; onClick: () => void }
 
-function Operation({ entry, sign, income, owner, account, currency, onClick }: OperationProps) {
+function Operation({ entry, sign, income, account, currency, onClick }: OperationProps) {
   const { primary, secondary } = displayedOperationMoney(entry, currency)
   const content = (
     <>
       <span className="op-icon" style={{ background: categoryColor(entry.category) }} aria-hidden="true">{entry.category.charAt(0).toUpperCase()}</span>
       <span className="op-text">
         <strong>{entry.comment || capitalize(entry.category)}</strong>
-        <small>{[entry.comment && capitalize(entry.category), owner].filter(Boolean).join(' · ')}</small>
+        <small>{entry.comment && capitalize(entry.category)}</small>
       </span>
       <span className="op-sum">
         <strong className={income ? 'profit' : ''}>{sign}{formatMoney(primary.amount, primary.currency)}</strong>

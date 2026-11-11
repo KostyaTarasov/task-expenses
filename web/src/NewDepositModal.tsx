@@ -4,20 +4,18 @@ import { ModalHeading } from './ModalHeading'
 import { api } from './api'
 import { AccountSelect } from './Accounts'
 import { formatMoney } from './format'
-import type { AccountBalance, Deposit, User } from './types'
+import type { AccountBalance, Deposit } from './types'
 
 type NewDepositModalProps = {
   owner: number
-  users: User[]
   accounts: AccountBalance[]
   today: string
   onClose: () => void
   onSaved: (message: string) => void
 }
 
-export function NewDepositModal({ owner, users, accounts, today, onClose, onSaved }: NewDepositModalProps) {
+export function NewDepositModal({ owner: userID, accounts, today, onClose, onSaved }: NewDepositModalProps) {
   const dialog = useModalFocus(true, onClose)
-  const [userID, setUserID] = useState(owner)
   const [bank, setBank] = useState('')
   const [amount, setAmount] = useState('')
   const [rate, setRate] = useState('')
@@ -49,14 +47,6 @@ export function NewDepositModal({ owner, users, accounts, today, onClose, onSave
     <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
       <form className="modal" role="dialog" aria-modal="true" aria-label="Новый вклад" {...dialog} onSubmit={submit}>
         <ModalHeading title="Новый вклад" onClose={onClose} />
-        {users.length > 1 && (
-          <label>
-            Член семьи
-            <select value={userID} onChange={event => { setUserID(Number(event.target.value)); setAccountID(0) }}>
-              {users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}
-            </select>
-          </label>
-        )}
         <label>
           Банк
           <input value={bank} placeholder="Например, Альфа-Банк" onChange={event => setBank(event.target.value)} />

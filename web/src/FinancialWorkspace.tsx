@@ -17,11 +17,6 @@ import type { AccountList, CreditResponse, DebtList, Deposit, NetWorth, SharedRe
 
 type Props = { users: User[]; today: string }
 
-function ScopeFilter({ users, userID, onChange, label }: { users: User[]; userID: string; onChange: (value: string) => void; label: string }) {
-  if (users.length < 2) return null
-  return <select className="workspace-scope" aria-label={label} title={label} value={userID} onChange={event => onChange(event.target.value)}><option value="">Вся семья</option>{users.map(user => <option key={user.telegram_id} value={user.telegram_id}>{user.name || user.telegram_id}</option>)}</select>
-}
-
 const capitalSections = [
   { id: 'accounts', title: 'Счета', icon: 'finances' },
   { id: 'deposits', title: 'Вклады', icon: 'credits' },
@@ -31,9 +26,9 @@ const capitalSections = [
 const capitalSummarySources = ['netWorth', 'accounts', 'portfolio', 'deposits']
 
 export function Finances({ users, today, active }: Props & { active: boolean }) {
-  const [userID, setUserID] = useState('')
+  const userID = String(users[0]?.telegram_id ?? '')
   const [revision, setRevision] = useState(0)
-  const { isOpen, toggleSection, showSection, resetSections } = useWorkspaceSections<CapitalSectionID>('capital')
+  const { isOpen, toggleSection, showSection } = useWorkspaceSections<CapitalSectionID>('capital')
   const [accounts, setAccounts] = useState<AccountList>()
   const [worth, setWorth] = useState<NetWorth>()
   const [worthLoading, setWorthLoading] = useState(true)
@@ -62,30 +57,20 @@ export function Finances({ users, today, active }: Props & { active: boolean }) 
       })
   }, [active, beginRequest, markSettled, revision, today])
   const nextEvent = upcomingDepositEvents(deposits, today)[0]
-  const changeUser = (id: string) => {
-    setUserID(id)
-    setAccounts(undefined)
-    setWorth(undefined)
-    setError('')
-    setDeposits([])
-    setRequestedDeposit(null)
-    resetSections()
-  }
   return (
     <section className="workspace section-workspace capital-workspace" aria-labelledby="page-title">
       <WorkspaceShortcuts group="capital" items={capitalSections} isOpen={isOpen} onSelect={showSection} label="Разделы капитала" />
-      <WorkspaceToolbar label="Капитал и выбор члена семьи">
+      <WorkspaceToolbar label="Капитал">
         <div className="capital-total" aria-busy={worthLoading || undefined}>
           <span>Всего денег</span>
           {!summariesVisible || !summarySettled('netWorth') ? <strong key="pending"><SummaryPlaceholder /></strong> : <strong key="value">{worth && !worth.warning ? formatMoney(worth.total) : '—'}</strong>}
         </div>
-        <ScopeFilter users={users} userID={userID} onChange={changeUser} label="Чей капитал" />
       </WorkspaceToolbar>
       {error && <p className="error">{error}</p>}
       {worth?.warning && <p className="error">{worth.warning}{worth.stale_prices && <> <button type="button" className="text" onClick={refresh} disabled={worthLoading}>Повторить</button></>}</p>}
       {nextEvent && <section className="capital-upcoming" aria-label="Ближайшее событие по вкладам">
         <button type="button" className={`deposit-notice${nextEvent.days <= 1 ? ' urgent' : ''}`} onClick={() => setRequestedDeposit(nextEvent.deposit)}>
-          <span><strong>{depositEventTitle(nextEvent)}</strong><small>{nextEvent.deposit.bank || 'Вклад'} · {formatMoney(nextEvent.deposit.balance, nextEvent.deposit.currency)}{users.length > 1 && !userID && ` · ${users.find(user => user.telegram_id === nextEvent.deposit.user_id)?.name || nextEvent.deposit.user_id}`}</small></span><span aria-hidden="true">›</span>
+          <span><strong>{depositEventTitle(nextEvent)}</strong><small>{nextEvent.deposit.bank || 'Вклад'} · {formatMoney(nextEvent.deposit.balance, nextEvent.deposit.currency)}</small></span><span aria-hidden="true">›</span>
         </button>
       </section>}
       <div className="workspace-sections" key={`sections-${userID}`}>
@@ -105,24 +90,17 @@ const settlementSections = [
 ] as const
 
 export function Settlements({ users, today }: Props) {
-  const [userID, setUserID] = useState('')
+  const userID = String(users[0]?.telegram_id ?? '')
   const [debts, setDebts] = useState<DebtList | null>()
   const [receipts, setReceipts] = useState<SharedReceiptView[] | null>()
   const [credits, setCredits] = useState<CreditResponse[] | null>()
-  const { isOpen, toggleSection, showSection, resetSections } = useWorkspaceSections<SettlementSectionID>('settlement')
-  const changeUser = (id: string) => {
-    setUserID(id)
-    setDebts(undefined)
-    setCredits(undefined)
-    resetSections()
-  }
+  const { isOpen, toggleSection, showSection } = useWorkspaceSections<SettlementSectionID>('settlement')
   return (
     <section className="workspace section-workspace settlements-workspace" aria-labelledby="page-title">
       <WorkspaceShortcuts group="settlement" items={settlementSections} isOpen={isOpen} onSelect={showSection} label="Разделы долгов" />
-      {users.length > 1 && <WorkspaceToolbar label="Выбор члена семьи"><ScopeFilter users={users} userID={userID} onChange={changeUser} label="Долги и кредиты" /></WorkspaceToolbar>}
       <div className="workspace-sections">
         <WorkspaceSection group="settlement" id="debts" title="Долги" description="Мне должны и я должен" icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debts.owed_to_me_rub > 0 ? 'profit' : undefined}>Мне {formatMoney(debts.owed_to_me_rub)}</span><span className={debts.i_owe_rub ? 'loss' : undefined}>Я {formatMoney(debts.i_owe_rub)}</span></span> : '—'} open={isOpen('debts')} onToggle={toggleSection}>
-          <Debts key={`debts-${userID}`} users={users} today={today} userID={userID} active={isOpen('debts')} onLoaded={setDebts} onFailed={() => setDebts(null)} onPersonOpen={() => showSection('debts')} />
+          <Debts key={`debts-${userID}`} today={today} userID={userID} active={isOpen('debts')} onLoaded={setDebts} onFailed={() => setDebts(null)} onPersonOpen={() => showSection('debts')} />
         </WorkspaceSection>
         <WorkspaceSection group="settlement" id="receipts" title="Чеки" description="Ваши совместные покупки и позиции" icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? `В работе: ${receipts.length}` : '—'} open={isOpen('receipts')} onToggle={toggleSection}>
           <Receipts today={today} onLoaded={setReceipts} onFailed={() => setReceipts(null)} />

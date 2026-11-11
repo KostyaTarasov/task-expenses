@@ -16,10 +16,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-const (
-	sessionCookie    = "budget_session"
-	familyViewHeader = "X-Family-View"
-)
+const sessionCookie = "budget_session"
 
 func (a *API) telegramBot(w http.ResponseWriter, r *http.Request) {
 	if a.botUsername == "" {
@@ -55,7 +52,7 @@ func sessionToken(r *http.Request) string {
 
 func (a *API) scope(r *http.Request) *int64 {
 	viewer, ok := r.Context().Value(viewerKey{}).(domain.Viewer)
-	if !ok || viewer.Admin && r.Header.Get(familyViewHeader) == "1" {
+	if !ok {
 		return nil
 	}
 	id := viewer.UserID
