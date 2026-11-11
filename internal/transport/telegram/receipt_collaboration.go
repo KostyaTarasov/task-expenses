@@ -153,6 +153,9 @@ func (h *Handler) receiptCollaborationResult(ctx context.Context, b *bot.Bot, m 
 		h.sendWithMenu(ctx, b, m.Chat.ID, textUnavailable)
 		return true
 	}
+	if err := h.receipts.RecordParticipantOpen(ctx, id, m.From.ID); err != nil {
+		h.logger.Warn("не удалось учесть открытие совместного чека", "error", err)
+	}
 	if view.Owner && view.State != domain.ReceiptStateSetup && view.State != domain.ReceiptStateCollecting {
 		if draft, getErr := h.receipts.Get(ctx, id, m.From.ID); getErr == nil && draft.Status == domain.ReceiptStatusCommitted {
 			h.sendSharedReceiptDebts(ctx, b, m.Chat.ID, m.From.ID, draft)
@@ -864,6 +867,9 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	text += "\nОткройте свой чек по кнопке ниже. Обычные сообщения и другие долги работают как всегда."
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Открыть свой чек", URL: link}}}}})
 	if err == nil {
+		if err := h.receipts.RecordInvitationSent(ctx, view.ReceiptID, ownerID, person.UserID); err != nil {
+			h.logger.Warn("не удалось учесть отправку приглашения в чек", "error", err)
+		}
 		return true
 	}
 	h.logger.Warn("не удалось доставить приглашение в совместный чек", "error", err, "receipt_id", view.ReceiptID, "user_id", person.UserID)

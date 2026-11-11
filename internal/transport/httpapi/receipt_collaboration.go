@@ -17,6 +17,9 @@ func (a *API) receiptCollaboration(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
+	if err := a.receipts.RecordParticipantOpen(r.Context(), view.ReceiptID, userID); err != nil {
+		a.logger.Warn("не удалось учесть открытие совместного чека", "error", err)
+	}
 	writeJSON(w, http.StatusOK, view)
 }
 
