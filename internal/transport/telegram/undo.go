@@ -13,11 +13,12 @@ import (
 )
 
 const (
-	undoPrefix   = "undo:"
-	undoKeep     = "undo_keep"
-	undoTTL      = 48 * time.Hour
-	undoPerChat  = 50
-	undoReaction = "👎"
+	undoPrefix       = "undo:"
+	undoDirectPrefix = "undo_ops:"
+	undoKeep         = "undo_keep"
+	undoTTL          = 48 * time.Hour
+	undoPerChat      = 50
+	undoReaction     = "👎"
 )
 
 type undoEntry struct {
@@ -26,7 +27,107 @@ type undoEntry struct {
 	until    time.Time
 }
 
-// shortcut: связь ответа с записями хранится в памяти и теряется при перезапуске бота, хранить в базе, если этого станет мало.
+func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, text string, expenses, incomes []int64) []int {
+	if len(expenses)+len(incomes) == 0 {
+		return h.sendWithMenu(ctx, b, chatID, text)
+	}
+	markup, ok := h.undoReplyKeyboard(expenses, incomes)
+	if !ok {
+		ids := h.sendWithMenu(ctx, b, chatID, text)
+		h.rememberUndo(chatID, ids, expenses, incomes)
+		return ids
+	}
+	var ids []int
+	for len(text) > 0 {
+		part, rest := nextMessageChunk(text)
+		params := &bot.SendMessageParams{ChatID: chatID, Text: part}
+		if rest == "" {
+			params.ReplyMarkup = markup
+		}
+		sent, err := b.SendMessage(ctx, params)
+		if err != nil {
+			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
+			break
+		}
+		ids = append(ids, sent.ID)
+		text = rest
+	}
+	h.rememberUndo(chatID, ids, expenses, incomes)
+	return ids
+}
+
+func (h *Handler) undoReplyKeyboard(expenses, incomes []int64) (models.InlineKeyboardMarkup, bool) {
+	data, ok := encodeUndoDirect(expenses, incomes)
+	if !ok {
+		return models.InlineKeyboardMarkup{}, false
+	}
+	row := []models.InlineKeyboardButton{{
+		Text:         buttonUndoReply,
+		CallbackData: data,
+	}}
+	if app := h.panelApp(); app != "" {
+		row = append(row, models.InlineKeyboardButton{
+			Text:   buttonEditInPanel,
+			WebApp: &models.WebAppInfo{URL: app + "?tab=operations"},
+		})
+	}
+	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{row}}, true
+}
+
+func encodeUndoDirect(expenses, incomes []int64) (string, bool) {
+	if len(expenses)+len(incomes) == 0 {
+		return "", false
+	}
+	parts := make([]string, 0, len(expenses)+len(incomes))
+	for _, id := range expenses {
+		if id > 0 {
+			parts = append(parts, "e"+strconv.FormatInt(id, 10))
+		}
+	}
+	for _, id := range incomes {
+		if id > 0 {
+			parts = append(parts, "i"+strconv.FormatInt(id, 10))
+		}
+	}
+	if len(parts) == 0 {
+		return "", false
+	}
+	data := undoDirectPrefix + strings.Join(parts, ",")
+	if len(data) > 64 {
+		return "", false
+	}
+	return data, true
+}
+
+func parseUndoDirect(data string) (undoEntry, bool) {
+	raw, ok := strings.CutPrefix(data, undoDirectPrefix)
+	if !ok || raw == "" {
+		return undoEntry{}, false
+	}
+	var entry undoEntry
+	for _, token := range strings.Split(raw, ",") {
+		if len(token) < 2 {
+			return undoEntry{}, false
+		}
+		id, err := strconv.ParseInt(token[1:], 10, 64)
+		if err != nil || id <= 0 {
+			return undoEntry{}, false
+		}
+		switch token[0] {
+		case 'e':
+			entry.expenses = append(entry.expenses, id)
+		case 'i':
+			entry.incomes = append(entry.incomes, id)
+		default:
+			return undoEntry{}, false
+		}
+	}
+	if len(entry.expenses)+len(entry.incomes) == 0 {
+		return undoEntry{}, false
+	}
+	return entry, true
+}
+
 func (h *Handler) rememberUndo(chatID int64, messageIDs []int, expenses, incomes []int64) {
 	if len(messageIDs) == 0 || len(expenses)+len(incomes) == 0 {
 		return
@@ -70,6 +171,16 @@ func (h *Handler) undoEntry(chatID int64, messageID int, take bool) (undoEntry, 
 		}
 	}
 	return entry, true
+}
+
+func (h *Handler) forgetUndoByIDs(chatID int64, target undoEntry) {
+	h.undoMu.Lock()
+	defer h.undoMu.Unlock()
+	for id, other := range h.undo[chatID] {
+		if slices.Equal(other.expenses, target.expenses) && slices.Equal(other.incomes, target.incomes) {
+			delete(h.undo[chatID], id)
+		}
+	}
 }
 
 func sameUndo(a, b undoEntry) bool {
@@ -139,13 +250,51 @@ func undoLine(kind, comment, category string, amount interface{ String() string 
 	return "• " + kind + " «" + what + "» — " + original
 }
 
+func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry undoEntry) {
+	for _, id := range entry.expenses {
+		if _, err := h.service.Delete(ctx, id, &userID); err != nil {
+			h.logger.Warn("не удалось отменить расход", "error", err, "id", id)
+		}
+	}
+	for _, id := range entry.incomes {
+		if _, err := h.service.DeleteIncome(ctx, id, &userID); err != nil {
+			h.logger.Warn("не удалось отменить доход", "error", err, "id", id)
+		}
+	}
+}
+
 func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
-	if q.Data != undoKeep && !strings.HasPrefix(q.Data, undoPrefix) {
+	if q.Data != undoKeep && !strings.HasPrefix(q.Data, undoPrefix) && !strings.HasPrefix(q.Data, undoDirectPrefix) {
 		return false
 	}
 	message := q.Message.Message
 	if message == nil || message.Chat.Type != models.ChatTypePrivate || message.Chat.ID != q.From.ID {
 		h.answer(ctx, b, q.ID, "", false)
+		return true
+	}
+	if strings.HasPrefix(q.Data, undoDirectPrefix) {
+		entry, ok := parseUndoDirect(q.Data)
+		if !ok || h.service == nil {
+			h.answer(ctx, b, q.ID, textUndoExpired, true)
+			return true
+		}
+		h.forgetUndoByIDs(message.Chat.ID, entry)
+		lines := h.undoLines(ctx, q.From.ID, entry)
+		if len(lines) == 0 {
+			h.answer(ctx, b, q.ID, textUndoExpired, true)
+			_, _ = b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: message.Chat.ID, MessageID: message.ID})
+			return true
+		}
+		h.deleteUndoRecords(ctx, q.From.ID, entry)
+		h.syncDashboard(ctx, b, message.Chat.ID, q.From.ID, false)
+		h.answer(ctx, b, q.ID, "", false)
+		text := textUndoDone + "\n" + strings.Join(lines, "\n")
+		if strings.TrimSpace(message.Text) != "" {
+			text = message.Text + "\n\n" + text
+		}
+		if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text}); err != nil {
+			h.logger.Warn("не удалось обновить сообщение об отмене", "error", err)
+		}
 		return true
 	}
 	text := textUndoKept
@@ -157,16 +306,11 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 			return true
 		}
 		lines := h.undoLines(ctx, q.From.ID, entry)
-		for _, id := range entry.expenses {
-			if _, err := h.service.Delete(ctx, id, &q.From.ID); err != nil {
-				h.logger.Warn("не удалось отменить расход", "error", err, "id", id)
-			}
+		if len(lines) == 0 {
+			h.answer(ctx, b, q.ID, textUndoExpired, true)
+			return true
 		}
-		for _, id := range entry.incomes {
-			if _, err := h.service.DeleteIncome(ctx, id, &q.From.ID); err != nil {
-				h.logger.Warn("не удалось отменить доход", "error", err, "id", id)
-			}
-		}
+		h.deleteUndoRecords(ctx, q.From.ID, entry)
 		text = textUndoDone + "\n" + strings.Join(lines, "\n")
 		h.syncDashboard(ctx, b, message.Chat.ID, q.From.ID, false)
 	}

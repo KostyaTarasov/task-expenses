@@ -1,9 +1,12 @@
 package telegram
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
 )
 
@@ -38,4 +41,80 @@ func TestReactionSurvivesInboxQueue(t *testing.T) {
 	if user, _ := inboxRoute(&queued); user != 1 || !addedReaction(queued.MessageReaction, undoReaction) {
 		t.Fatalf("reaction lost in queue: %s", raw)
 	}
+}
+
+func TestDirectUndoButtonSurvivesRestartAndIncludesEditLink(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	created, err := f.h.service.Create(ctx, domain.CreateExpense{
+		UserID:   42,
+		Amount:   350_00,
+		Category: domain.Food,
+		Comment:  "кофе",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := f.h.sendEntryReply(ctx, f.b, 42, "Записано: 350,00 ₽ на продукты.", []int64{created.ID}, nil)
+	if len(ids) != 1 {
+		t.Fatalf("expected 1 message id, got %v", ids)
+	}
+	sent := f.fake.find(t, "sendMessage", "42", "undo_ops:e")
+	if !strings.Contains(sent.form["reply_markup"], buttonUndoReply) || !strings.Contains(sent.form["reply_markup"], buttonEditInPanel) || !strings.Contains(sent.form["reply_markup"], "?tab=operations") {
+		t.Fatalf("missing undo or edit buttons: %s", sent.form["reply_markup"])
+	}
+
+	f.h.undo = nil
+	data, ok := encodeUndoDirect([]int64{created.ID}, nil)
+	if !ok {
+		t.Fatal("encodeUndoDirect failed")
+	}
+
+	f.h.Handle(ctx, f.b, &models.Update{
+		CallbackQuery: &models.CallbackQuery{
+			ID:   "cb-stranger",
+			From: models.User{ID: 99},
+			Data: data,
+			Message: models.MaybeInaccessibleMessage{
+				Message: &models.Message{ID: ids[0], Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: "Записано: 350,00 ₽ на продукты."},
+			},
+		},
+	})
+	userID := int64(42)
+	if list, err := f.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID}); err != nil || list.TotalCount != 1 {
+		t.Fatalf("stranger deleted expense: %+v %v", list, err)
+	}
+
+	f.fake.reset()
+	f.h.Handle(ctx, f.b, &models.Update{
+		CallbackQuery: &models.CallbackQuery{
+			ID:   "cb-owner",
+			From: models.User{ID: 42},
+			Data: data,
+			Message: models.MaybeInaccessibleMessage{
+				Message: &models.Message{ID: ids[0], Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: "Записано: 350,00 ₽ на продукты."},
+			},
+		},
+	})
+	if list, err := f.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID}); err != nil || list.TotalCount != 0 {
+		t.Fatalf("owner undo after restart did not delete expense: %+v %v", list, err)
+	}
+	edited := f.fake.find(t, "editMessageText", "42", "↩️ Отменил:")
+	if !strings.Contains(edited.form["text"], "Записано: 350,00 ₽ на продукты.") || !strings.Contains(edited.form["text"], "кофе") {
+		t.Fatalf("unexpected edited text: %q", edited.form["text"])
+	}
+
+	f.fake.reset()
+	f.h.Handle(ctx, f.b, &models.Update{
+		CallbackQuery: &models.CallbackQuery{
+			ID:   "cb-again",
+			From: models.User{ID: 42},
+			Data: data,
+			Message: models.MaybeInaccessibleMessage{
+				Message: &models.Message{ID: ids[0], Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}},
+			},
+		},
+	})
+	f.fake.find(t, "answerCallbackQuery", "", textUndoExpired)
 }

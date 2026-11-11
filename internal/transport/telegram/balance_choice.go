@@ -113,7 +113,6 @@ func (h *Handler) handleBalanceChoice(ctx context.Context, b *bot.Bot, q *models
 	if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: pending.chatID, MessageID: pending.messageID}); err != nil {
 		h.logger.Warn("не удалось убрать кнопки сверки", "error", err)
 	}
-	ids := h.sendWithMenu(ctx, b, pending.chatID, fmt.Sprintf("«%s»: было %s, стало %s. Разница %s — %s.", result.Name, money(result.Before, result.Currency), money(result.After, result.Currency), money(result.Difference, result.Currency), label))
 	var expenses, incomes []int64
 	if result.Expense != nil {
 		expenses = append(expenses, result.Expense.ID)
@@ -121,6 +120,6 @@ func (h *Handler) handleBalanceChoice(ctx context.Context, b *bot.Bot, q *models
 	if result.Income != nil {
 		incomes = append(incomes, result.Income.ID)
 	}
-	h.rememberUndo(pending.chatID, ids, expenses, incomes)
+	h.sendEntryReply(ctx, b, pending.chatID, fmt.Sprintf("«%s»: было %s, стало %s. Разница %s — %s.", result.Name, money(result.Before, result.Currency), money(result.After, result.Currency), money(result.Difference, result.Currency), label), expenses, incomes)
 	return true
 }

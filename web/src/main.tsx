@@ -22,6 +22,9 @@ import { canLeaveReceipt } from './receiptNavigation'
 setupAppUpdate(onTelegramActivated)
 setupAppearance()
 
+const requestedTab = new URLSearchParams(window.location.search).get('tab')
+const initialTab: Tab = requestedTab === 'operations' || requestedTab === 'finances' || requestedTab === 'settlements' ? requestedTab : defaultTab
+
 if (inTelegram) {
   const receipt = new URLSearchParams(window.location.search).get('receipt')
   window.history.replaceState(null, '', window.location.pathname + (receipt ? `#receipt=${encodeURIComponent(receipt)}` : ''))
@@ -33,8 +36,8 @@ function App() {
   const [today, setToday] = useState(() => localDateString(new Date()))
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState<Tab>(defaultTab)
-  const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set([defaultTab]))
+  const [tab, setTab] = useState<Tab>(initialTab)
+  const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set([initialTab]))
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)
 
@@ -128,7 +131,7 @@ function App() {
             <p className="error">Не удалось открыть Telegram-бота. Попробуйте позже.</p>
           ) : (
             <>
-              <p>Сессия завершилась. Откройте бота — он пришлёт новую ссылку для входа в панель.</p>
+              <p>Войдите через Telegram-бота — он пришлёт ссылку для доступа к чеку и панели.</p>
               <a className="login-button" href={receiptID ? `/api/auth/telegram?receipt=${encodeURIComponent(receiptID)}` : '/api/auth/telegram'}>🌐 Открыть бота и получить ссылку</a>
             </>
           )}

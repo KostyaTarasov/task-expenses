@@ -59,9 +59,8 @@ func TestWidgetSettings(t *testing.T) {
 	if err := p.SaveDashboardMessage(ctx, user, 108, true); err != nil {
 		t.Fatal(err)
 	}
-	disabled, err := p.DisableUnseenWidgets(ctx, user)
-	if err != nil || !disabled {
-		t.Fatalf("disable unseen: %v %v", disabled, err)
+	if err := p.DisableUnseenWidgets(ctx, user); err != nil {
+		t.Fatalf("disable unseen: %v", err)
 	}
 	settings, err = p.WidgetSettings(ctx, user)
 	if err != nil || !settings.UnseenFallback || settings.AwaitingWidgetSeen || settings.Mode != domain.WidgetModeOff || settings.DashboardMessageID != 108 || !settings.DashboardIsWidget {

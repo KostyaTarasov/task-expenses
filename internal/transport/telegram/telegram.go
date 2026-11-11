@@ -329,8 +329,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	if balanceChoice.Name != "" {
 		expenses, incomes := created.IDs()
 		if len(expenses)+len(incomes)+len(createdDebts) > 0 || strings.HasPrefix(answer, "Готово.") {
-			sent := h.sendWithMenu(ctx, b, m.Chat.ID, answer)
-			h.rememberUndo(m.Chat.ID, sent, expenses, incomes)
+			h.sendEntryReply(ctx, b, m.Chat.ID, answer, expenses, incomes)
 			if len(expenses)+len(incomes) > 0 {
 				h.syncDashboard(requestCtx, b, m.Chat.ID, m.From.ID, true)
 			}
@@ -346,9 +345,8 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	case file != nil:
 		reply += "\n\n" + textPhotoNotice
 	}
-	sent := h.sendWithMenu(ctx, b, m.Chat.ID, reply)
 	expenses, incomes := created.IDs()
-	h.rememberUndo(m.Chat.ID, sent, expenses, incomes)
+	h.sendEntryReply(ctx, b, m.Chat.ID, reply, expenses, incomes)
 	if len(expenses)+len(incomes) > 0 {
 		h.syncDashboard(requestCtx, b, m.Chat.ID, m.From.ID, true)
 	}

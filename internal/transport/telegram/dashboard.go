@@ -427,8 +427,7 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 		}
 		toast = "✓ " + chosen.Label
 		if createdNew {
-			sent := h.sendWithMenu(requestCtx, b, userID, fmt.Sprintf("Записал расход: %s (%s)", chosen.Label, chosen.Category))
-			h.rememberUndo(userID, sent, []int64{expense.ID}, nil)
+			h.sendEntryReply(requestCtx, b, userID, fmt.Sprintf("Записал расход: %s (%s)", chosen.Label, chosen.Category), []int64{expense.ID}, nil)
 		}
 	}
 	dash, err := h.buildDashboard(requestCtx, userID)
@@ -493,8 +492,7 @@ func (h *Handler) handleDashboardCallback(ctx context.Context, b *bot.Bot, q *mo
 	}
 	h.answer(requestCtx, b, q.ID, "✓ "+chosen.Label, false)
 	if createdNew {
-		sent := h.sendWithMenu(requestCtx, b, q.From.ID, fmt.Sprintf("Записал расход: %s (%s)", chosen.Label, chosen.Category))
-		h.rememberUndo(q.From.ID, sent, []int64{expense.ID}, nil)
+		h.sendEntryReply(requestCtx, b, q.From.ID, fmt.Sprintf("Записал расход: %s (%s)", chosen.Label, chosen.Category), []int64{expense.ID}, nil)
 	}
 	h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
 	return true
