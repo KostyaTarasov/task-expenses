@@ -88,6 +88,8 @@ func TestHelpInlineLinksOpenTopicsWithoutDatabaseOrModel(t *testing.T) {
 	}
 	f.message(3, 7, "/help_invest", false)
 	f.fake.find(t, "sendMessage", "7", "Инвестиции и вклады")
+	f.message(4, 7, "/help_privacy", false)
+	f.fake.find(t, "sendMessage", "7", "Приватность, выгрузка и удаление")
 	if len(f.chat.asks) != 0 {
 		t.Fatal("help link called model")
 	}
