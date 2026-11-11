@@ -94,16 +94,10 @@ func shortRubles(m domain.Money) string {
 }
 
 func dashboardCaption(dash domain.DailyDashboard) string {
-	var head string
 	if dash.HasBudgetBase {
-		head = fmt.Sprintf("Можно сегодня: %s · месяц %d%%", shortRubles(dash.CanSpendToday), dash.MonthPercent)
-	} else {
-		head = fmt.Sprintf("Сегодня: %s · месяц %s", shortRubles(dash.TodaySpent), shortRubles(dash.MonthSpent))
+		return fmt.Sprintf("Остаток лимита на день: %s · по записанным тратам %d%%", shortRubles(dash.CanSpendToday), dash.MonthPercent)
 	}
-	if dash.StreakDays > 0 {
-		head += fmt.Sprintf(" · 🔥 %d", dash.StreakDays)
-	}
-	return head
+	return fmt.Sprintf("По записанным тратам: сегодня %s · месяц %s", shortRubles(dash.TodaySpent), shortRubles(dash.MonthSpent))
 }
 
 func formatDashboardText(dash domain.DailyDashboard) string {
@@ -171,17 +165,16 @@ func capitalizeFirst(s string) string {
 
 func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error) {
 	payload := widgetDashboardPayload{
-		Streak: dash.StreakDays,
-		Toast:  toast,
+		Toast: toast,
 	}
 	if dash.HasBudgetBase {
 		payload.HasBase = true
-		payload.Title = "Можно сегодня"
+		payload.Title = "Остаток лимита на день"
 		payload.Main = shortRubles(dash.CanSpendToday)
-		payload.Sub = fmt.Sprintf("Месяц: %s из %s · %d%%", shortRubles(dash.MonthSpent), shortRubles(dash.MonthBase), dash.MonthPercent)
+		payload.Sub = fmt.Sprintf("По записанным тратам: %s из %s · %d%%", shortRubles(dash.MonthSpent), shortRubles(dash.MonthBase), dash.MonthPercent)
 		payload.Percent = dash.MonthPercent
 	} else {
-		payload.Title = "Потрачено сегодня"
+		payload.Title = "По записанным тратам сегодня"
 		payload.Main = shortRubles(dash.TodaySpent)
 		payload.Sub = fmt.Sprintf("За месяц: %s · задайте лимит или доход", shortRubles(dash.MonthSpent))
 	}
@@ -281,6 +274,9 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 		return
 	}
 	if !pinIfNew && settings.DashboardMessageID <= 0 {
+		return
+	}
+	if !settings.Enabled && settings.DashboardMessageID <= 0 {
 		return
 	}
 	dash, err := h.buildDashboard(ctx, userID)

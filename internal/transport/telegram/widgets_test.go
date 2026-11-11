@@ -18,7 +18,7 @@ func TestWidgetModeSwitchIsAdminOnly(t *testing.T) {
 	f.handler.WithPanel(auth.New(nil, map[int64]struct{}{42: {}}), "").WithWidgets(widgets)
 	ctx := context.Background()
 
-	if rows := f.handler.helpButtons("home", 7); len(rows) != 2 {
+	if rows := f.handler.helpButtons("home", 7); len(rows) != 3 || rows[len(rows)-1][0].CallbackData == widgetShowCallback {
 		t.Fatalf("user sees admin buttons: %+v", rows)
 	}
 	if rows := f.handler.helpButtons("home", 42); rows[len(rows)-1][0].CallbackData != widgetShowCallback {
@@ -139,7 +139,7 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
 
 	sentWidgets := callsOf(f.fake, "sendWidget")
-	if len(sentWidgets) != 1 || !strings.Contains(sentWidgets[0].form["caption"], "Можно сегодня:") || !strings.Contains(sentWidgets[0].form["chat_data"], "кофе 250 ₽") || !strings.Contains(sentWidgets[0].form["reply_markup"], "qe:0") {
+	if len(sentWidgets) != 1 || !strings.Contains(sentWidgets[0].form["caption"], "Остаток лимита на день:") || !strings.Contains(sentWidgets[0].form["chat_data"], "кофе 250 ₽") || !strings.Contains(sentWidgets[0].form["reply_markup"], "qe:0") {
 		t.Fatalf("unexpected sendWidget calls: %+v", sentWidgets)
 	}
 	if pins := callsOf(f.fake, "pinChatMessage"); len(pins) != 1 {

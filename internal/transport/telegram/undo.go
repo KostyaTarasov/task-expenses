@@ -45,6 +45,10 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 			params.ReplyMarkup = markup
 		}
 		sent, err := b.SendMessage(ctx, params)
+		if err != nil && ctx.Err() == nil && strings.Contains(err.Error(), "GOAWAY") {
+			h.logger.Warn("повтор отправки сообщения после разрыва HTTP/2")
+			sent, err = b.SendMessage(ctx, params)
+		}
 		if err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 			break
@@ -311,6 +315,7 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 			return true
 		}
 		h.deleteUndoRecords(ctx, q.From.ID, entry)
+		_, _ = b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: message.Chat.ID, MessageID: messageID})
 		text = textUndoDone + "\n" + strings.Join(lines, "\n")
 		h.syncDashboard(ctx, b, message.Chat.ID, q.From.ID, false)
 	}
