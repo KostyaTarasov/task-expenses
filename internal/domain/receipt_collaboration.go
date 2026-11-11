@@ -39,13 +39,14 @@ type ReceiptMember struct {
 	DebtID    int64    `json:"debt_id,omitempty"`
 }
 type ReceiptParticipantView struct {
-	Slot    int      `json:"slot"`
-	Name    string   `json:"name"`
-	Status  string   `json:"status"`
-	ItemIDs []string `json:"item_ids"`
-	Amount  *Money   `json:"amount,omitempty"`
-	Comment string   `json:"comment,omitempty"`
-	Version int64    `json:"version"`
+	Slot      int      `json:"slot"`
+	Name      string   `json:"name"`
+	Status    string   `json:"status"`
+	ItemIDs   []string `json:"item_ids"`
+	Amount    *Money   `json:"amount,omitempty"`
+	Comment   string   `json:"comment,omitempty"`
+	Version   int64    `json:"version"`
+	ExpenseID int64    `json:"expense_id,omitempty"`
 }
 type ReceiptCollaborationView struct {
 	CallbackVersion int64                    `json:"-"`
@@ -89,4 +90,5 @@ type ReceiptShareDebt struct {
 	Amount    Money
 	LentAt    time.Time
 	AccountID *int64
+	Expensed  bool
 }

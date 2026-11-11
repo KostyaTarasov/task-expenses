@@ -75,6 +75,28 @@ func (a *API) submitReceiptCollaboration(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, view)
 }
 
+func (a *API) saveReceiptCollaborationExpense(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Category domain.Category `json:"category"`
+	}
+	if r.ContentLength != 0 {
+		if err := decode(w, r, &input); err != nil {
+			a.error(w, err)
+			return
+		}
+	}
+	view, err := a.receipts.SaveCollaborationExpense(r.Context(), r.PathValue("id"), userID, input.Category)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
 func (a *API) finishReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {

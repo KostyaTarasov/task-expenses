@@ -131,6 +131,9 @@ func (r *Repository) UpdateDebt(_ context.Context, id, userID int64, in domain.U
 	if in.Comment != nil {
 		d.Comment = *in.Comment
 	}
+	if in.DebtorPaidFor != nil {
+		d.DebtorPaidFor = *in.DebtorPaidFor
+	}
 	if in.AccountID != nil {
 		account, _ := placement(in.AccountID, 0)
 		if d.Creditor(userID) {

@@ -144,6 +144,7 @@ export type ReceiptParticipantView = {
   amount?: number | null
   comment?: string
   version: number
+  expense_id?: number
 }
 export type ReceiptCollaborationView = {
   payer_name: string

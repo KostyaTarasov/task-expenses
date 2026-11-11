@@ -125,6 +125,9 @@ export const api = {
   submitSharedReceipt: (id: string, version: number, item_ids: string[], amount?: string) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/submit`, {
     method: 'POST', body: JSON.stringify({ version, item_ids, ...(amount !== undefined ? { amount } : {}) }),
   }),
+  saveSharedReceiptExpense: (id: string, category?: Category) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/expense`, {
+    method: 'POST', body: JSON.stringify(category ? { category } : {}),
+  }),
   finishSharedReceipt: (id: string, revision: number) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/finish`, {
     method: 'POST', body: JSON.stringify({ revision }),
   }),

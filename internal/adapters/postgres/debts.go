@@ -160,8 +160,10 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	if in.Comment != nil {
 		add("comment", *in.Comment)
 	}
+	if in.DebtorPaidFor != nil {
+		add("debtor_paid_for", *in.DebtorPaidFor)
+	}
 	if in.AccountID != nil {
-		// Счёт меняется только у стороны пользователя.
 		args = append(args, accountRef(in.AccountID), userID)
 		account, user := len(args)-1, len(args)
 		sets = append(sets,

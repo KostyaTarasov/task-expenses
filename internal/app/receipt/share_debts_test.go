@@ -223,3 +223,117 @@ func TestClosedReceiptsListOnlyShowsSavedReceiptsToTheirPeople(t *testing.T) {
 		t.Fatalf("saved receipt still open: %+v, err = %v", open, err)
 	}
 }
+
+func TestParticipantVoluntarilySavesShareAsPersonalExpenseWithoutDoubleCounting(t *testing.T) {
+	ctx := context.Background()
+	in := domain.ReceiptInput{
+		Currency: "RUB",
+		Total:    3500,
+		Items: []domain.ReceiptItem{
+			{ID: "a", Name: "Пицца", Amount: 1000},
+			{ID: "b", Name: "Стейк", Amount: 2000},
+			{ID: "c", Name: "Чай", Amount: 500},
+		},
+	}
+	s, repo, view, _ := sharedWithDebts(t, "items", in)
+	debts := debt.New(repo, time.UTC)
+	vasyaID := int64(2)
+
+	if _, err := s.SaveCollaborationExpense(ctx, view.ReceiptID, 1, domain.Cafes); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("owner should not use guest expense endpoint, err = %v", err)
+	}
+	if _, err := s.SaveCollaborationExpense(ctx, view.ReceiptID, vasyaID, domain.Cafes); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("guest before submit should be rejected, err = %v", err)
+	}
+
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, vasyaID, 1, []string{"a", "b"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	beforeBalance, err := debts.Balance(ctx, vasyaID, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeBalance.IOwe != 3000 || beforeBalance.CashShift != 0 {
+		t.Fatalf("before saving expense: balance = %+v, want IOwe=3000 CashShift=0", beforeBalance)
+	}
+
+	savedView, err := s.SaveCollaborationExpense(ctx, view.ReceiptID, vasyaID, domain.Cafes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expenseID := savedView.Participants[savedView.SelfSlot].ExpenseID
+	if expenseID <= 0 {
+		t.Fatalf("expected non-zero ExpenseID on self participant, got %+v", savedView.Participants[savedView.SelfSlot])
+	}
+
+	againView, err := s.SaveCollaborationExpense(ctx, view.ReceiptID, vasyaID, domain.Cafes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if againView.Participants[againView.SelfSlot].ExpenseID != expenseID {
+		t.Fatalf("idempotent call changed ExpenseID: got %d, want %d", againView.Participants[againView.SelfSlot].ExpenseID, expenseID)
+	}
+	expenses, err := repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &vasyaID})
+	if err != nil || len(expenses.Items) != 1 || expenses.Items[0].Amount != 3000 {
+		t.Fatalf("vasya expenses after save = %+v, err = %v", expenses.Items, err)
+	}
+
+	afterSaveBalance, err := debts.Balance(ctx, vasyaID, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterSaveBalance.IOwe != 3000 || afterSaveBalance.CashShift != 3000 {
+		t.Fatalf("after saving expense: balance = %+v, want IOwe=3000 CashShift=3000", afterSaveBalance)
+	}
+	if freeCashDelta := -expenses.TotalAmount + afterSaveBalance.CashShift; freeCashDelta != 0 {
+		t.Fatalf("free cash changed before debt repayment: delta = %d, want 0", freeCashDelta)
+	}
+	if netWorthDelta := -expenses.TotalAmount + afterSaveBalance.CashShift - afterSaveBalance.IOwe; netWorthDelta != -3000 {
+		t.Fatalf("net worth double-counted: delta = %d, want -3000", netWorthDelta)
+	}
+
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 3, 1, []string{"a"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	expenses, err = repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &vasyaID})
+	if err != nil || len(expenses.Items) != 1 || expenses.Items[0].Amount != 2500 {
+		t.Fatalf("vasya expense after shared item recalculation = %+v, err = %v", expenses.Items, err)
+	}
+	afterCommitBalance, err := debts.Balance(ctx, vasyaID, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterCommitBalance.IOwe != 2500 || afterCommitBalance.CashShift != 2500 {
+		t.Fatalf("after commit recalculation: balance = %+v, want IOwe=2500 CashShift=2500", afterCommitBalance)
+	}
+
+	vasyaDebts := owed(t, repo, vasyaID)
+	if len(vasyaDebts) != 1 {
+		t.Fatalf("vasya debts = %+v", vasyaDebts)
+	}
+	payment, err := repo.AddDebtPayment(ctx, domain.CreateDebtPayment{
+		DebtID:    vasyaDebts[0].ID,
+		UserID:    1,
+		Amount:    2500,
+		PaidAt:    time.Now().UTC(),
+		Confirmed: true,
+	})
+	if err != nil || payment.ID == 0 {
+		t.Fatalf("add confirmed repayment: payment=%+v, err=%v", payment, err)
+	}
+
+	afterRepayBalance, err := debts.Balance(ctx, vasyaID, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterRepayBalance.IOwe != 0 || afterRepayBalance.CashShift != 0 {
+		t.Fatalf("after repayment: balance = %+v, want IOwe=0 CashShift=0", afterRepayBalance)
+	}
+	if freeCashDelta := -expenses.TotalAmount + afterRepayBalance.CashShift; freeCashDelta != -2500 {
+		t.Fatalf("free cash after repayment subtracted twice: delta = %d, want -2500", freeCashDelta)
+	}
+	if netWorthDelta := -expenses.TotalAmount + afterRepayBalance.CashShift - afterRepayBalance.IOwe; netWorthDelta != -2500 {
+		t.Fatalf("net worth after repayment subtracted twice: delta = %d, want -2500", netWorthDelta)
+	}
+}

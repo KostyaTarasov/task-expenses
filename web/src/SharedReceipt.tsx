@@ -103,12 +103,29 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     const draft = await api.createReceipt({ currency: input.currency || 'RUB', date: input.date, total: '0', participants: ['Я'], needs_review: true })
     window.location.hash = `receipt=${encodeURIComponent(draft.id)}`
   })
+  const savePersonalExpense = () => run(async () => {
+    const response = await api.saveSharedReceiptExpense(view.receipt_id)
+    setView(response)
+    setMessage('Ваша доля добавлена в личные расходы (раздел «Операции»). При возврате долга баланс повторно не уменьшится.')
+  })
   const summary = <section className="receipt-review" aria-live="polite">
     <h3>{progress.title}</h3>
     {view.state !== 'setup' && <p>Ответили участников: {progress.answered} из {progress.total}.</p>}
     {self?.amount != null && <p>{progress.complete ? 'Ваша итоговая доля' : 'Ваша записанная доля'}: <strong>{money(self.amount, input.currency)}</strong></p>}
     {self?.comment && <p className="hint">{self.comment}</p>}
     {!view.owner && self?.amount != null && self.amount > 0 && <p>Расчёт с плательщиком: {view.payer_name || 'Плательщик'}. Остаток долга с учётом возвратов и подтверждение оплаты — в разделе «Долги» в Telegram.</p>}
+    {!view.owner && self?.amount != null && self.amount > 0 && (self.status === 'submitted' || progress.complete) && (
+      self.expense_id ? (
+        <p className="hint">✓ Ваша доля учтена в ваших личных расходах (раздел «Операции»). Возврат долга не уменьшит баланс повторно.</p>
+      ) : (
+        <div className="receipt-personal-expense">
+          <button type="button" className="text" disabled={busy || dirty} onClick={savePersonalExpense}>
+            Записать мою долю в личные расходы
+          </button>
+          <p className="hint">По желанию: добавит трату в ваш личный учёт («Операции»), а возврат этого долга не спишет деньги со счёта второй раз.</p>
+        </div>
+      )
+    )}
     {!progress.complete && view.state === 'collecting' && <p className="hint">Записанные доли уже учтены в долгах. Общий расчёт завершится после ответов всех участников.{view.mode === 'items' && ' Пока сбор открыт, доля общего блюда может измениться после новых ответов.'}</p>}
     {progress.canFinish && <><p>Проверьте ответы и повторите сохранение. Если в суммах ошибка, участник может исправить свою долю, пока сбор открыт.</p>{dirty && <p>Сначала сохраните свой выбор кнопкой «Записать мою долю» или «Обновить мою долю».</p>}<button disabled={busy || dirty} onClick={() => run(async () => { setView(await api.finishSharedReceipt(view.receipt_id, view.revision)) })}>{busy ? 'Сохраняю…' : 'Повторить завершение расчёта'}</button></>}
     {progress.complete && <p>Суммы зафиксированы. Завершение расчёта не означает, что участники уже вернули деньги.</p>}

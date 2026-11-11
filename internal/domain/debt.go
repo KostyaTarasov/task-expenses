@@ -203,21 +203,19 @@ type CreateDebt struct {
 	AccountID *int64
 }
 
-// UpdateDebt: AccountID меняет счёт только стороны пользователя; 0 — основной.
 type UpdateDebt struct {
-	Expected     *Debt
-	CancelInvite bool
-	Counterparty *string
-	PartnerLabel *string
-	Amount       *Money
-	Currency     string
-	LentAt       *time.Time
-	DueAt        *time.Time
-	Comment      *string
-	AccountID    *int64
-	// Status — статус, который видел сервис при проверке правил; если задан, а у долга уже другой, запись
-	// не меняется (ErrDebtChanged).
-	Status DebtStatus
+	Expected      *Debt
+	CancelInvite  bool
+	Counterparty  *string
+	PartnerLabel  *string
+	Amount        *Money
+	Currency      string
+	LentAt        *time.Time
+	DueAt         *time.Time
+	Comment       *string
+	AccountID     *int64
+	DebtorPaidFor *bool
+	Status        DebtStatus
 }
 
 type CreateDebtPayment struct {

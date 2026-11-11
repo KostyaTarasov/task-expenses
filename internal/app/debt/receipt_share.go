@@ -22,6 +22,11 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 		if found {
 			if current.Status == domain.DebtConfirmed && current.Amount == in.Amount && current.Comment == in.Comment {
 				id = current.ID
+				if in.Expensed && current.DebtorPaidFor {
+					paidFor := false
+					_, err := s.repo.UpdateDebt(ctx, current.ID, in.Owner, domain.UpdateDebt{DebtorPaidFor: &paidFor, Status: domain.DebtConfirmed})
+					return err
+				}
 				return nil
 			}
 			if current.Status != domain.DebtConfirmed || current.SettlementID != nil || len(current.Payments) > 0 {
@@ -32,7 +37,12 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 				return err
 			}
 			id = current.ID
-			_, err := s.repo.UpdateDebt(ctx, current.ID, in.Owner, domain.UpdateDebt{Amount: &in.Amount, Comment: &in.Comment, Status: domain.DebtConfirmed})
+			update := domain.UpdateDebt{Amount: &in.Amount, Comment: &in.Comment, Status: domain.DebtConfirmed}
+			if in.Expensed && current.DebtorPaidFor {
+				paidFor := false
+				update.DebtorPaidFor = &paidFor
+			}
+			_, err := s.repo.UpdateDebt(ctx, current.ID, in.Owner, update)
 			return err
 		}
 		if in.Amount == 0 {
@@ -61,7 +71,7 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 		if _, err := s.repo.SetDebtInvite(ctx, created.ID, in.Owner, domain.DebtInvite{InviteeID: &debtor}); err != nil {
 			return err
 		}
-		if _, err := s.repo.AcceptDebtInvite(ctx, created.ID, in.Debtor, true); err != nil {
+		if _, err := s.repo.AcceptDebtInvite(ctx, created.ID, in.Debtor, !in.Expensed); err != nil {
 			return err
 		}
 		id = created.ID
