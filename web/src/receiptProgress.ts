@@ -1,0 +1,10 @@
+import type { SharedReceiptView } from './types'
+
+export function receiptProgress(view: SharedReceiptView) {
+  const guests = view.participants.filter(person => person.slot !== 0)
+  const answered = guests.filter(person => person.status === 'submitted').length
+  const complete = view.state === 'committed'
+  const ready = view.state === 'review' || view.state === 'collecting' && guests.length > 0 && answered === guests.length
+  const title = complete ? 'Расчёт завершён' : view.state === 'setup' ? 'Чек готовится к отправке' : ready ? 'Ответы собраны, расчёт ещё не завершён' : 'Сбор долей открыт'
+  return { answered, total: guests.length, complete, canFinish: view.owner && ready, title }
+}

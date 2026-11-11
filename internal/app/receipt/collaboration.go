@@ -447,8 +447,14 @@ func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptColla
 		in.Participants[0] = name
 	}
 	view := domain.ReceiptCollaborationView{CallbackVersion: collectionGeneration(c), ReceiptID: d.ID, PayerName: name, Revision: d.Revision, Total: collaborationTotal(in), Mode: c.Mode, State: c.State, Owner: viewer == d.UserID, SelfSlot: slot, SelfVersion: c.Members[slot].Version, ExpiresAt: d.ExpiresAt, Input: in, Participants: []domain.ReceiptParticipantView{}}
+	var shares []domain.ReceiptShare
 	if d.Status == domain.ReceiptStatusCommitted {
 		view.State = domain.ReceiptStateCommitted
+		preview, err := Calculate(d.Input)
+		if err != nil {
+			return view, err
+		}
+		shares = preview.Shares
 	}
 	for i, m := range c.Members {
 		p := domain.ReceiptParticipantView{Slot: i, Name: m.Name, Status: domain.ReceiptParticipantPending, ItemIDs: append([]string{}, m.ItemIDs...), Version: m.Version}
@@ -464,6 +470,10 @@ func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptColla
 				return view, err
 			}
 			p.Amount = &amount
+		}
+		if i < len(shares) {
+			p.Amount = &shares[i].Amount
+			p.Comment = shares[i].Comment
 		}
 		view.Participants = append(view.Participants, p)
 	}

@@ -44,6 +44,7 @@ type ReceiptParticipantView struct {
 	Status  string   `json:"status"`
 	ItemIDs []string `json:"item_ids"`
 	Amount  *Money   `json:"amount,omitempty"`
+	Comment string   `json:"comment,omitempty"`
 	Version int64    `json:"version"`
 }
 type ReceiptCollaborationView struct {

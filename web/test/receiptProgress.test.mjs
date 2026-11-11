@@ -1,0 +1,34 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { receiptProgress } from '../src/receiptProgress.ts'
+
+const participants = [
+  { slot: 0, status: 'pending' },
+  { slot: 1, status: 'submitted' },
+  { slot: 2, status: 'pending' },
+]
+
+test('a saved share does not mark the whole receipt complete', () => {
+  const progress = receiptProgress({ state: 'collecting', owner: true, participants })
+  assert.equal(progress.answered, 1)
+  assert.equal(progress.total, 2)
+  assert.equal(progress.complete, false)
+  assert.equal(progress.canFinish, false)
+})
+
+test('only the payer can retry completion after every guest answered', () => {
+  const answered = participants.map(person => ({ ...person, status: person.slot === 0 ? 'pending' : 'submitted' }))
+  for (const state of ['collecting', 'review']) {
+    assert.equal(receiptProgress({ state, owner: true, participants: answered }).canFinish, true)
+    assert.equal(receiptProgress({ state, owner: false, participants: answered }).canFinish, false)
+  }
+  assert.equal(receiptProgress({ state: 'collecting', owner: true, participants: [] }).canFinish, false)
+})
+
+test('setup and committed receipts never offer completion again', () => {
+  for (const state of ['setup', 'committed']) {
+    const progress = receiptProgress({ state, owner: true, participants })
+    assert.equal(progress.canFinish, false)
+    assert.equal(progress.complete, state === 'committed')
+  }
+})

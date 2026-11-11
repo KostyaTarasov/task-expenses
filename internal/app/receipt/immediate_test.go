@@ -7,9 +7,87 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
+
+func TestFinalCollaborationShowsEveryShareInReceiptCurrency(t *testing.T) {
+	for _, currency := range []string{"RUB", "GEL"} {
+		for _, mode := range []string{"items", "equal", "amounts"} {
+			t.Run(currency+"/"+mode, func(t *testing.T) {
+				ctx := context.Background()
+				repo := memory.New()
+				s := New(repo).WithRates(fixedRate{}).WithShareDebts(debt.New(repo, time.UTC))
+				in := domain.ReceiptInput{
+					Currency: currency, Total: 1001, Participants: []string{"Я"},
+					Items:    []domain.ReceiptItem{{ID: "a", Name: "Пицца", Amount: 1001}},
+					Service:  domain.ReceiptCharge{Amount: 9, Method: domain.ChargeEqual},
+					Tip:      domain.ReceiptCharge{Amount: 5, Method: domain.ChargeProportional},
+					Discount: domain.ReceiptDiscount{Amount: 3},
+				}
+				draft, err := s.Create(ctx, 1, in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				view, err := s.StartCollaboration(ctx, draft.ID, 1, draft.Revision, mode)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for user, name := range []string{"Вася", "Петя"} {
+					view, err = s.AddCollaborationParticipant(ctx, draft.ID, 1, view.Revision, int64(user+2), name)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				view, err = s.PublishCollaboration(ctx, draft.ID, 1, view.Revision)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode != "equal" {
+					for _, user := range []int64{1, 2, 3} {
+						var amount *domain.Money
+						ids := []string{"a"}
+						if mode == "amounts" {
+							value := domain.Money(333)
+							amount, ids = &value, nil
+						}
+						if _, err := s.SubmitCollaboration(ctx, draft.ID, user, 1, ids, amount); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				for _, user := range []int64{1, 2, 3} {
+					view, err = s.Collaboration(ctx, draft.ID, user)
+					if err != nil || view.State != domain.ReceiptStateCommitted || view.Input.Currency != currency {
+						t.Fatalf("view = %+v, err = %v", view, err)
+					}
+					var sum domain.Money
+					for _, person := range view.Participants {
+						if person.Amount == nil || person.Comment == "" {
+							t.Fatalf("final share missing: %+v", person)
+						}
+						sum += *person.Amount
+					}
+					if sum != 1012 || sum != view.Total {
+						t.Fatalf("sum = %v, total = %v", sum, view.Total)
+					}
+				}
+				saved, err := s.Get(ctx, draft.ID, 1)
+				if err != nil || saved.Result == nil || saved.Result.Expense == nil {
+					t.Fatalf("saved = %+v, err = %v", saved, err)
+				}
+				rate := domain.Price(100_000_000)
+				if currency == "GEL" {
+					rate = 2_000_000_000
+				}
+				if want := domain.ConvertAt(*view.Participants[0].Amount, rate); saved.Result.Expense.Amount != want {
+					t.Fatalf("payer expense = %v, want %v", saved.Result.Expense.Amount, want)
+				}
+			})
+		}
+	}
+}
 
 func TestEqualPublicationRecordsEveryDebtWithoutRepliesOrPayerReview(t *testing.T) {
 	ctx := context.Background()

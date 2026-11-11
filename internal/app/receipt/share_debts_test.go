@@ -2,6 +2,7 @@ package receipt
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,28 @@ func TestAmountAnswersOverTotalAreReportedNotSaved(t *testing.T) {
 	}
 	if len(owed(t, repo, 2)) != 1 || len(owed(t, repo, 3)) != 1 {
 		t.Fatal("entered answers must stay as debts")
+	}
+	view, err := s.Collaboration(ctx, view.ReceiptID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("inconsistent total was accepted: %v", err)
+	}
+	corrected := domain.Money(900)
+	view, err = s.SubmitCollaboration(ctx, view.ReceiptID, 3, 2, nil, &corrected)
+	if err != nil || view.State != domain.ReceiptStateCollecting {
+		t.Fatalf("corrected = %+v, err = %v", view, err)
+	}
+	view, err = s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil || view.State != domain.ReceiptStateCommitted {
+		t.Fatalf("retry = %+v, err = %v", view, err)
+	}
+	if _, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if len(owed(t, repo, 2)) != 1 || len(owed(t, repo, 3)) != 1 || *view.Participants[0].Amount != 100 {
+		t.Fatalf("retry duplicated debts or lost payer remainder: %+v", view)
 	}
 }
 

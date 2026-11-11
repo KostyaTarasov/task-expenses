@@ -142,6 +142,7 @@ export type ReceiptParticipantView = {
   status: string
   item_ids: string[]
   amount?: number | null
+  comment?: string
   version: number
 }
 export type ReceiptCollaborationView = {
