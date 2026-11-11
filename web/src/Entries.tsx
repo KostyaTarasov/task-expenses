@@ -91,12 +91,12 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return { slices, rest }
 }
 
-type Props = { users: User[]; today: string; viewerID: number; initialYear: number | null; initialSection: OperationSectionID | null; active: boolean; onChanged?: () => void; onAddToHome?: () => void }
+type Props = { users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, initialYear, initialSection, active, onChanged, onAddToHome }: Props) {
-  const [period, setPeriod] = useState<Period>(() => periodAt(initialYear ? 'year' : 'month', initialYear ? `${initialYear}-01-01` : today))
+export function Entries({ users, today, viewerID, active, onChanged, onAddToHome }: Props) {
+  const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
   const [userID, setUserID] = useState('')
   const [picking, setPicking] = useState(false)
@@ -111,7 +111,7 @@ export function Entries({ users, today, viewerID, initialYear, initialSection, a
   const [currencyScopes, setCurrencyScopes] = useState<CurrencyScopes>({})
   const currencyEdited = useRef(false)
   const currencySetting = viewerID > 0 ? `operations_currency_${viewerID}` : ''
-  const { isOpen, toggleSection, showSection } = useWorkspaceSections<OperationSectionID>('operations', initialYear ? 'expenses' : initialSection)
+  const { isOpen, toggleSection, showSection } = useWorkspaceSections<OperationSectionID>('operations')
   const currencyScope = JSON.stringify([userID, period.from, period.to, currency, version])
   const summaryScope = JSON.stringify([userID, period.from, period.to, period.unit, today, currency, version])
   const { visible: summariesVisible, isSettled: summarySettled, markSettled } = useSummaryReveal(summaryScope, operationSummarySources)

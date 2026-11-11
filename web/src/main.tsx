@@ -9,12 +9,12 @@ import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
 import { useRequestGuard } from './useRequestGuard'
-import { addToHomeScreen, inTelegram, loadSetting, saveSetting, setupAppearance, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
+import { addToHomeScreen, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './theme.css'
 import './style.css'
 import './navigation.css'
-import { defaultTab, primaryTabs, restoreTab, type OperationSectionID, type Tab } from './navigation'
+import { defaultTab, primaryTabs, type Tab } from './navigation'
 import { setupAppUpdate } from './appUpdate'
 import { loadInitialData } from './initialLoad'
 import { onTelegramActivated } from './telegram'
@@ -36,27 +36,10 @@ function App() {
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>(defaultTab)
   const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set([defaultTab]))
-  const [operationsFocus, setOperationsFocus] = useState<{ year: number | null; section: OperationSectionID } | null>(null)
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)
 
   useEffect(() => {
-    loadSetting('tab', value => {
-      if (value === 'year') {
-        setOperationsFocus({ year: Number(today.slice(0, 4)), section: 'expenses' })
-        setTab('operations')
-        saveSetting('tab', 'operations')
-        return
-      }
-      const saved = restoreTab(value)
-      if (saved) {
-        setVisitedTabs(current => new Set(current).add(saved))
-        if (value === 'overview' || value === 'calendar') setOperationsFocus({ year: null, section: 'budget' })
-        if (value === 'expenses' || value === 'incomes') setOperationsFocus({ year: null, section: value })
-        setTab(saved)
-        if (saved !== value) saveSetting('tab', saved)
-      }
-    })
     watchHomeScreen(setCanAddToHome)
   }, [])
 
@@ -66,10 +49,8 @@ function App() {
       window.scrollTo({ top: 0, behavior: 'auto' })
       return
     }
-    setOperationsFocus(null)
     setVisitedTabs(current => current.has(id) ? current : new Set(current).add(id))
     setTab(id)
-    if (id !== 'feedback') saveSetting('tab', id)
   }
 
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'auto' }) }, [tab])
@@ -199,7 +180,7 @@ function App() {
 
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && viewer && <Fragment key={family ? 'family' : 'own'}>
-        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries key={operationsFocus ? `${operationsFocus.section}:${operationsFocus.year ?? ''}` : 'operations'} active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} initialYear={operationsFocus?.year ?? null} initialSection={operationsFocus?.section ?? null} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
+        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} /></div>}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}

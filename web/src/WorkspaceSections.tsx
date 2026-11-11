@@ -8,8 +8,8 @@ const sectionMotion = 220
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function useWorkspaceSections<ID extends string>(group: string, initialSection: ID | null = null) {
-  const [openSections, setOpenSections] = useState<ID[]>(initialSection ? [initialSection] : [])
+export function useWorkspaceSections<ID extends string>(group: string) {
+  const [openSections, setOpenSections] = useState<ID[]>([])
   const scrollFrame = useRef<number>()
   const cancelScroll = useCallback(() => {
     if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)
