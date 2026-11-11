@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
@@ -64,4 +65,173 @@ func callsOf(f *fakeTelegram, method string) []telegramCall {
 		}
 	}
 	return calls
+}
+
+func TestDashboardWidgetHTMLCompressionAndChatDataLimits(t *testing.T) {
+	if len(dashboardWidgetHTML) == 0 || len(dashboardWidgetHTML) > 32768 {
+		t.Fatalf("widget html raw size = %d", len(dashboardWidgetHTML))
+	}
+	compressed, err := compressedWidgetLen(dashboardWidgetHTML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compressed > 4096 {
+		t.Fatalf("widget html zlib-9 size = %d, want <= 4096", compressed)
+	}
+	dash := domain.DailyDashboard{
+		HasBudgetBase: true,
+		CanSpendToday: 2450_00,
+		MonthBase:     100000_00,
+		MonthSpent:    42000_00,
+		MonthPercent:  42,
+		StreakDays:    15,
+		Limits: []domain.DashboardLimit{
+			{Category: domain.Food, Spent: 18000_00, Limit: 25000_00, Percent: 72},
+			{Category: domain.Cafes, Spent: 9000_00, Limit: 10000_00, Percent: 90},
+			{Category: domain.Transport, Spent: 5000_00, Limit: 8000_00, Percent: 62},
+		},
+		QuickExpenses: []domain.QuickExpense{
+			{Label: "кофе 250 ₽"},
+			{Label: "метро 64 ₽"},
+			{Label: "обед 550 ₽"},
+			{Label: "такси 890 ₽"},
+			{Label: "вода 90 ₽"},
+			{Label: "перекус 320 ₽"},
+		},
+	}
+	chatData, err := dashboardChatData(dash, "✓ кофе 250 ₽")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chatData) > maxWidgetChatData {
+		t.Fatalf("chat_data size = %d, want <= %d", len(chatData), maxWidgetChatData)
+	}
+}
+
+func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
+	f := newFeedbackBot(t)
+	widgets := widget.New(f.store)
+	f.handler.WithWidgets(widgets)
+	ctx := context.Background()
+
+	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
+		t.Fatal(err)
+	}
+	if err := widgets.RecordClient(ctx, 7, "10.4", "ios"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.handler.service.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: 7, Category: domain.Food, Amount: 30000_00}); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().UTC().AddDate(0, 0, -1).Truncate(24 * time.Hour)
+	for _, comment := range []string{"кофе", "кофе"} {
+		if _, err := f.store.CreateExpense(ctx, domain.CreateExpense{
+			UserID:   7,
+			Amount:   250_00,
+			Category: domain.Food,
+			Comment:  comment,
+			SpentAt:  past,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
+
+	sentWidgets := callsOf(f.fake, "sendWidget")
+	if len(sentWidgets) != 1 || !strings.Contains(sentWidgets[0].form["caption"], "Можно сегодня:") || !strings.Contains(sentWidgets[0].form["chat_data"], "кофе 250 ₽") || !strings.Contains(sentWidgets[0].form["reply_markup"], "qe:0") {
+		t.Fatalf("unexpected sendWidget calls: %+v", sentWidgets)
+	}
+	if pins := callsOf(f.fake, "pinChatMessage"); len(pins) != 1 {
+		t.Fatalf("expected 1 pinChatMessage, got %+v", pins)
+	}
+	settings, err := widgets.Settings(ctx, 7)
+	if err != nil || !settings.AwaitingWidgetSeen || !settings.DashboardIsWidget || settings.DashboardMessageID <= 0 {
+		t.Fatalf("settings after sendWidget: %+v %v", settings, err)
+	}
+
+	f.fake.reset()
+	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
+		ID:        "wq-seen",
+		From:      models.User{ID: 7},
+		MessageID: settings.DashboardMessageID,
+		Data:      "seen",
+	}), f.client, &models.Update{})
+
+	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || answers[0].form["widget_query_id"] != "wq-seen" {
+		t.Fatalf("seen not answered: %+v", answers)
+	}
+	if settings, err = widgets.Settings(ctx, 7); err != nil || settings.AwaitingWidgetSeen {
+		t.Fatalf("awaiting seen not cleared: %+v %v", settings, err)
+	}
+
+	f.fake.reset()
+	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
+		ID:        "wq-spend",
+		From:      models.User{ID: 7},
+		MessageID: settings.DashboardMessageID,
+		Data:      "qe:0",
+	}), f.client, &models.Update{})
+
+	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || !strings.Contains(answers[0].form["data"], "✓ кофе 250 ₽") {
+		t.Fatalf("quick spend widget query not answered with toast: %+v", answers)
+	}
+	if edits := callsOf(f.fake, "editMessageWidgetData"); len(edits) != 1 {
+		t.Fatalf("expected editMessageWidgetData, got %+v", edits)
+	}
+	if captions := callsOf(f.fake, "editMessageCaption"); len(captions) != 1 {
+		t.Fatalf("expected editMessageCaption, got %+v", captions)
+	}
+	userID := int64(7)
+	list, err := f.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || list.TotalCount != 3 {
+		t.Fatalf("expected 3 expenses after widget quick spend, got %d (%v)", list.TotalCount, err)
+	}
+
+	f.fake.reset()
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, "qe:0")
+	list, err = f.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || list.TotalCount != 3 {
+		t.Fatalf("duplicate button tap must not add a 4th expense, got %d (%v)", list.TotalCount, err)
+	}
+}
+
+func TestUnseenWidgetFallsBackToTextOnUserMessage(t *testing.T) {
+	f := newFeedbackBot(t)
+	widgets := widget.New(f.store)
+	f.handler.WithWidgets(widgets)
+	ctx := context.Background()
+
+	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
+		t.Fatal(err)
+	}
+	if err := widgets.RecordClient(ctx, 7, "10.4", "ios"); err != nil {
+		t.Fatal(err)
+	}
+	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
+	if len(callsOf(f.fake, "sendWidget")) != 1 {
+		t.Fatalf("expected initial sendWidget")
+	}
+
+	f.fake.reset()
+	f.handler.Handle(ctx, f.client, &models.Update{
+		Message: &models.Message{
+			ID:   10,
+			Date: int(time.Now().Unix()),
+			From: &models.User{ID: 7, FirstName: "Костя"},
+			Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate},
+			Text: buttonHelp,
+		},
+	})
+
+	settings, err := widgets.Settings(ctx, 7)
+	if err != nil || settings.Enabled || !settings.UnseenFallback || settings.DashboardIsWidget {
+		t.Fatalf("expected fallback to text dashboard, got %+v (%v)", settings, err)
+	}
+	if unpins := callsOf(f.fake, "unpinChatMessage"); len(unpins) != 1 {
+		t.Fatalf("expected old widget to be unpinned, got %+v", unpins)
+	}
+	if pins := callsOf(f.fake, "pinChatMessage"); len(pins) != 1 {
+		t.Fatalf("expected replacement text dashboard to be pinned, got %+v", pins)
+	}
 }

@@ -48,6 +48,7 @@ func (h *Handler) sendBudget(ctx context.Context, b *bot.Bot, chatID, userID int
 		return
 	}
 	h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, menuKeyboard())
+	h.syncDashboard(ctx, b, chatID, userID, true)
 }
 
 func (h *Handler) toggleBudget(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {

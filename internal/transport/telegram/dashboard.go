@@ -1,0 +1,644 @@
+package telegram
+
+import (
+	"bytes"
+	"compress/zlib"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"html"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+)
+
+//go:embed dashboard_widget.html
+var dashboardWidgetHTML string
+
+const (
+	quickSpendPrefix      = "qe:"
+	quickSpendRefreshData = "qe:refresh"
+	widgetSeenQuery       = "seen"
+	maxWidgetChatData     = 1024
+)
+
+type WidgetQuery struct {
+	ID           string       `json:"id"`
+	From         models.User  `json:"from"`
+	Chat         *models.Chat `json:"chat,omitempty"`
+	MessageID    int          `json:"message_id,omitempty"`
+	ChatInstance string       `json:"chat_instance,omitempty"`
+	Data         string       `json:"data"`
+	WidgetID     string       `json:"widget_id,omitempty"`
+}
+
+type widgetQueryKey struct{}
+
+func WithWidgetQuery(ctx context.Context, q *WidgetQuery) context.Context {
+	return context.WithValue(ctx, widgetQueryKey{}, q)
+}
+
+func widgetQueryFromContext(ctx context.Context) *WidgetQuery {
+	q, _ := ctx.Value(widgetQueryKey{}).(*WidgetQuery)
+	return q
+}
+
+type widgetDashboardPayload struct {
+	HasBase bool     `json:"h,omitempty"`
+	Title   string   `json:"t,omitempty"`
+	Main    string   `json:"b"`
+	Sub     string   `json:"m,omitempty"`
+	Percent int      `json:"p"`
+	Streak  int      `json:"s,omitempty"`
+	Limits  [][3]any `json:"l,omitempty"`
+	Quick   []string `json:"q,omitempty"`
+	Toast   string   `json:"ok,omitempty"`
+}
+
+func compressedWidgetLen(raw string) (int, error) {
+	var buf bytes.Buffer
+	zw, err := zlib.NewWriterLevel(&buf, zlib.BestCompression)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := zw.Write([]byte(raw)); err != nil {
+		_ = zw.Close()
+		return 0, err
+	}
+	if err := zw.Close(); err != nil {
+		return 0, err
+	}
+	return buf.Len(), nil
+}
+
+func shortRubles(m domain.Money) string {
+	val := int64(m)
+	sign := ""
+	if val < 0 {
+		sign, val = "−", -val
+	}
+	if val%100 == 0 {
+		return fmt.Sprintf("%s%s ₽", sign, groupDigits(val/100))
+	}
+	return fmt.Sprintf("%s%s,%02d ₽", sign, groupDigits(val/100), val%100)
+}
+
+func dashboardCaption(dash domain.DailyDashboard) string {
+	var head string
+	if dash.HasBudgetBase {
+		head = fmt.Sprintf("Можно сегодня: %s · месяц %d%%", shortRubles(dash.CanSpendToday), dash.MonthPercent)
+	} else {
+		head = fmt.Sprintf("Сегодня: %s · месяц %s", shortRubles(dash.TodaySpent), shortRubles(dash.MonthSpent))
+	}
+	if dash.StreakDays > 0 {
+		head += fmt.Sprintf(" · 🔥 %d", dash.StreakDays)
+	}
+	return head
+}
+
+func formatDashboardText(dash domain.DailyDashboard) string {
+	lines := []string{"📌 <b>" + html.EscapeString(dashboardCaption(dash)) + "</b>"}
+	if dash.HasBudgetBase {
+		lines = append(lines, fmt.Sprintf("%s <b>%d%%</b> · %s из %s · %s",
+			textProgressBar(dash.MonthPercent),
+			dash.MonthPercent,
+			html.EscapeString(shortRubles(dash.MonthSpent)),
+			html.EscapeString(shortRubles(dash.MonthBase)),
+			daysLeftLabel(dash.DaysLeft),
+		))
+	} else {
+		lines = append(lines, "Задайте лимит категории или запишите доход, чтобы видеть дневной остаток.")
+	}
+	if len(dash.Limits) > 0 {
+		lines = append(lines, "")
+		limitCount := min(3, len(dash.Limits))
+		for _, lim := range dash.Limits[:limitCount] {
+			badge := "•"
+			if lim.Percent >= 100 {
+				badge = "🚨"
+			} else if lim.Percent >= 80 {
+				badge = "⚠️"
+			}
+			lines = append(lines, fmt.Sprintf("%s <b>%s:</b> %s / %s (%d%%)",
+				badge,
+				html.EscapeString(capitalizeFirst(string(lim.Category))),
+				html.EscapeString(shortRubles(lim.Spent)),
+				html.EscapeString(shortRubles(lim.Limit)),
+				lim.Percent,
+			))
+		}
+	}
+	if len(dash.QuickExpenses) > 0 {
+		lines = append(lines, "", "Быстрый ввод в одно касание:")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func textProgressBar(pct int) string {
+	filled := max(0, min(10, (pct+5)/10))
+	return "[" + strings.Repeat("█", filled) + strings.Repeat("░", 10-filled) + "]"
+}
+
+func daysLeftLabel(days int) string {
+	mod10, mod100 := days%10, days%100
+	switch {
+	case mod10 == 1 && mod100 != 11:
+		return fmt.Sprintf("остался %d день", days)
+	case mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14):
+		return fmt.Sprintf("осталось %d дня", days)
+	default:
+		return fmt.Sprintf("осталось %d дней", days)
+	}
+}
+
+func capitalizeFirst(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError || size == 0 {
+		return s
+	}
+	return strings.ToUpper(string(r)) + s[size:]
+}
+
+func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error) {
+	payload := widgetDashboardPayload{
+		Streak: dash.StreakDays,
+		Toast:  toast,
+	}
+	if dash.HasBudgetBase {
+		payload.HasBase = true
+		payload.Title = "Можно сегодня"
+		payload.Main = shortRubles(dash.CanSpendToday)
+		payload.Sub = fmt.Sprintf("Месяц: %s из %s · %d%%", shortRubles(dash.MonthSpent), shortRubles(dash.MonthBase), dash.MonthPercent)
+		payload.Percent = dash.MonthPercent
+	} else {
+		payload.Title = "Потрачено сегодня"
+		payload.Main = shortRubles(dash.TodaySpent)
+		payload.Sub = fmt.Sprintf("За месяц: %s · задайте лимит или доход", shortRubles(dash.MonthSpent))
+	}
+	limitCount := min(3, len(dash.Limits))
+	for _, lim := range dash.Limits[:limitCount] {
+		payload.Limits = append(payload.Limits, [3]any{
+			capitalizeFirst(string(lim.Category)),
+			lim.Percent,
+			fmt.Sprintf("%s / %s (%d%%)", shortRubles(lim.Spent), shortRubles(lim.Limit), lim.Percent),
+		})
+	}
+	for _, q := range dash.QuickExpenses {
+		payload.Quick = append(payload.Quick, q.Label)
+	}
+	for {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return "", err
+		}
+		if len(raw) <= maxWidgetChatData {
+			return string(raw), nil
+		}
+		if len(payload.Limits) > 0 {
+			payload.Limits = payload.Limits[:len(payload.Limits)-1]
+			continue
+		}
+		if len(payload.Quick) > 0 {
+			payload.Quick = payload.Quick[:len(payload.Quick)-1]
+			continue
+		}
+		payload.Toast = ""
+		payload.Sub = ""
+		raw, err = json.Marshal(payload)
+		return string(raw), err
+	}
+}
+
+func (h *Handler) dashboardKeyboard(dash domain.DailyDashboard) models.InlineKeyboardMarkup {
+	var rows [][]models.InlineKeyboardButton
+	for i := 0; i < len(dash.QuickExpenses); i += 2 {
+		row := []models.InlineKeyboardButton{{
+			Text:         "⚡ " + dash.QuickExpenses[i].Label,
+			CallbackData: quickSpendPrefix + strconv.Itoa(i),
+		}}
+		if i+1 < len(dash.QuickExpenses) {
+			row = append(row, models.InlineKeyboardButton{
+				Text:         "⚡ " + dash.QuickExpenses[i+1].Label,
+				CallbackData: quickSpendPrefix + strconv.Itoa(i+1),
+			})
+		}
+		rows = append(rows, row)
+	}
+	var bottom []models.InlineKeyboardButton
+	if app := h.panelApp(); app != "" {
+		bottom = append(bottom, models.InlineKeyboardButton{
+			Text:   textPanelButton,
+			WebApp: &models.WebAppInfo{URL: app},
+		})
+	}
+	bottom = append(bottom, models.InlineKeyboardButton{
+		Text:         "🔄 Обновить",
+		CallbackData: quickSpendRefreshData,
+	})
+	rows = append(rows, bottom)
+	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
+}
+
+func (h *Handler) activeCreditMonthly(ctx context.Context, userID int64) domain.Money {
+	if h.credits == nil {
+		return 0
+	}
+	list, err := h.credits.List(ctx, userID, true)
+	if err != nil {
+		h.logger.Warn("не удалось загрузить кредиты для панели", "user_id", userID, "error", err)
+		return 0
+	}
+	var total domain.Money
+	for _, c := range list {
+		if c.Active {
+			total += c.Amount
+		}
+	}
+	return total
+}
+
+func (h *Handler) buildDashboard(ctx context.Context, userID int64) (domain.DailyDashboard, error) {
+	return h.service.DailyDashboard(ctx, userID, h.activeCreditMonthly(ctx, userID))
+}
+
+func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID int64, pinIfNew bool) {
+	if h.widgets == nil || h.service == nil || b == nil || chatID != userID || userID <= 0 {
+		return
+	}
+	settings, err := h.widgets.Settings(ctx, userID)
+	if err != nil {
+		h.logger.Warn("не удалось загрузить настройки виджета", "user_id", userID, "error", err)
+		return
+	}
+	if !pinIfNew && settings.DashboardMessageID <= 0 {
+		return
+	}
+	dash, err := h.buildDashboard(ctx, userID)
+	if err != nil {
+		h.logger.Warn("не удалось собрать дневную панель", "user_id", userID, "error", err)
+		return
+	}
+	caption := dashboardCaption(dash)
+	text := formatDashboardText(dash)
+	keyboard := h.dashboardKeyboard(dash)
+	chatData, err := dashboardChatData(dash, "")
+	if err != nil {
+		h.logger.Warn("не удалось подготовить данные виджета", "user_id", userID, "error", err)
+		return
+	}
+
+	if settings.Enabled {
+		if settings.DashboardMessageID > 0 && settings.DashboardIsWidget {
+			err := h.editMessageWidgetData(ctx, b, chatID, settings.DashboardMessageID, chatData)
+			if err == nil || isNotModifiedError(err) {
+				_, _ = b.EditMessageCaption(ctx, &bot.EditMessageCaptionParams{
+					ChatID:      chatID,
+					MessageID:   settings.DashboardMessageID,
+					Caption:     caption,
+					ReplyMarkup: keyboard,
+				})
+				return
+			}
+			if !pinIfNew {
+				if isMessageGoneError(err) {
+					_ = h.widgets.SaveDashboard(ctx, userID, 0, false)
+				}
+				return
+			}
+		}
+		if settings.DashboardMessageID > 0 && !settings.DashboardIsWidget {
+			if !pinIfNew {
+				_, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{
+					ChatID:      chatID,
+					MessageID:   settings.DashboardMessageID,
+					Text:        text,
+					ParseMode:   models.ParseModeHTML,
+					ReplyMarkup: keyboard,
+				})
+				if err != nil && isMessageGoneError(err) {
+					_ = h.widgets.SaveDashboard(ctx, userID, 0, false)
+				}
+				return
+			}
+			_, _ = b.UnpinChatMessage(ctx, &bot.UnpinChatMessageParams{ChatID: chatID, MessageID: settings.DashboardMessageID})
+		}
+		msgID, err := h.sendWidget(ctx, b, sendWidgetParams{
+			ChatID:              chatID,
+			HTML:                dashboardWidgetHTML,
+			ChatData:            chatData,
+			Caption:             caption,
+			AllowQueries:        true,
+			DisableNotification: true,
+			ReplyMarkup:         keyboard,
+		})
+		if err == nil && msgID > 0 {
+			if err := h.widgets.RecordSent(ctx, userID); err != nil {
+				h.logger.Warn("не удалось отметить отправку виджета", "user_id", userID, "error", err)
+			}
+			if err := h.widgets.SaveDashboard(ctx, userID, msgID, true); err != nil {
+				h.logger.Warn("не удалось сохранить номер виджета", "user_id", userID, "error", err)
+			}
+			if _, err := b.PinChatMessage(ctx, &bot.PinChatMessageParams{ChatID: chatID, MessageID: msgID, DisableNotification: true}); err != nil {
+				h.logger.Warn("не удалось закрепить виджет", "user_id", userID, "error", err)
+			}
+			return
+		}
+		h.logger.Warn("не удалось отправить виджет, переключаю на текст", "user_id", userID, "error", err)
+	}
+
+	if settings.DashboardMessageID > 0 && !settings.DashboardIsWidget {
+		_, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{
+			ChatID:      chatID,
+			MessageID:   settings.DashboardMessageID,
+			Text:        text,
+			ParseMode:   models.ParseModeHTML,
+			ReplyMarkup: keyboard,
+		})
+		if err == nil || isNotModifiedError(err) {
+			return
+		}
+		if !pinIfNew {
+			if isMessageGoneError(err) {
+				_ = h.widgets.SaveDashboard(ctx, userID, 0, false)
+			}
+			return
+		}
+	}
+	if settings.DashboardMessageID > 0 && settings.DashboardIsWidget {
+		_, _ = b.UnpinChatMessage(ctx, &bot.UnpinChatMessageParams{ChatID: chatID, MessageID: settings.DashboardMessageID})
+	}
+	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID:              chatID,
+		Text:                text,
+		ParseMode:           models.ParseModeHTML,
+		DisableNotification: true,
+		ReplyMarkup:         keyboard,
+	})
+	if err != nil || sent == nil {
+		h.logger.Warn("не удалось отправить дневную панель", "user_id", userID, "error", err)
+		return
+	}
+	if err := h.widgets.SaveDashboard(ctx, userID, sent.ID, false); err != nil {
+		h.logger.Warn("не удалось сохранить номер дневной панели", "user_id", userID, "error", err)
+	}
+	if _, err := b.PinChatMessage(ctx, &bot.PinChatMessageParams{ChatID: chatID, MessageID: sent.ID, DisableNotification: true}); err != nil {
+		h.logger.Warn("не удалось закрепить дневную панель", "user_id", userID, "error", err)
+	}
+}
+
+func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQuery) {
+	if q == nil || q.ID == "" {
+		return
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	userID := q.From.ID
+	if userID <= 0 || h.service == nil {
+		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+		return
+	}
+	if h.widgets != nil {
+		if err := h.widgets.ConfirmSeen(requestCtx, userID); err != nil {
+			h.logger.Warn("не удалось подтвердить показ виджета", "user_id", userID, "error", err)
+		}
+	}
+	toast := ""
+	if idxStr, ok := strings.CutPrefix(q.Data, quickSpendPrefix); ok && q.Data != quickSpendRefreshData {
+		idx, err := strconv.Atoi(idxStr)
+		if err != nil {
+			_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+			return
+		}
+		expense, chosen, createdNew, err := h.service.QuickSpend(requestCtx, userID, idx)
+		if err != nil {
+			h.logger.Warn("не удалось записать быструю трату из виджета", "user_id", userID, "error", err)
+			_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+			return
+		}
+		toast = "✓ " + chosen.Label
+		if createdNew {
+			sent := h.sendWithMenu(requestCtx, b, userID, fmt.Sprintf("Записал расход: %s (%s)", chosen.Label, chosen.Category))
+			h.rememberUndo(userID, sent, []int64{expense.ID}, nil)
+		}
+	}
+	dash, err := h.buildDashboard(requestCtx, userID)
+	if err != nil {
+		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+		return
+	}
+	chatData, err := dashboardChatData(dash, toast)
+	if err != nil {
+		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+		return
+	}
+	_ = h.answerWidgetQuery(requestCtx, b, q.ID, chatData)
+	if q.Data != widgetSeenQuery {
+		msgID := q.MessageID
+		if msgID <= 0 && h.widgets != nil {
+			if settings, err := h.widgets.Settings(requestCtx, userID); err == nil {
+				msgID = settings.DashboardMessageID
+			}
+		}
+		if msgID > 0 {
+			cleanData, err := dashboardChatData(dash, "")
+			if err == nil {
+				_ = h.editMessageWidgetData(requestCtx, b, userID, msgID, cleanData)
+			}
+			_, _ = b.EditMessageCaption(requestCtx, &bot.EditMessageCaptionParams{
+				ChatID:      userID,
+				MessageID:   msgID,
+				Caption:     dashboardCaption(dash),
+				ReplyMarkup: h.dashboardKeyboard(dash),
+			})
+		}
+	}
+}
+
+func (h *Handler) handleDashboardCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	if !strings.HasPrefix(q.Data, quickSpendPrefix) {
+		return false
+	}
+	message := q.Message.Message
+	if h.service == nil || message == nil || message.Chat.Type != models.ChatTypePrivate || message.Chat.ID != q.From.ID {
+		h.answer(ctx, b, q.ID, "", false)
+		return true
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	if q.Data == quickSpendRefreshData {
+		h.answer(requestCtx, b, q.ID, "Обновлено", false)
+		h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
+		return true
+	}
+	idx, err := strconv.Atoi(strings.TrimPrefix(q.Data, quickSpendPrefix))
+	if err != nil {
+		h.answer(requestCtx, b, q.ID, "Некорректная кнопка", true)
+		return true
+	}
+	expense, chosen, createdNew, err := h.service.QuickSpend(requestCtx, q.From.ID, idx)
+	if err != nil {
+		h.logger.Warn("не удалось записать быструю трату по кнопке", "user_id", q.From.ID, "error", err)
+		h.answer(requestCtx, b, q.ID, "Не удалось записать трату", true)
+		return true
+	}
+	h.answer(requestCtx, b, q.ID, "✓ "+chosen.Label, false)
+	if createdNew {
+		sent := h.sendWithMenu(requestCtx, b, q.From.ID, fmt.Sprintf("Записал расход: %s (%s)", chosen.Label, chosen.Category))
+		h.rememberUndo(q.From.ID, sent, []int64{expense.ID}, nil)
+	}
+	h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
+	return true
+}
+
+type sendWidgetParams struct {
+	ChatID              int64
+	HTML                string
+	PublicData          string
+	ChatData            string
+	Caption             string
+	AllowQueries        bool
+	DisableNotification bool
+	ReplyMarkup         any
+}
+
+func (h *Handler) sendWidget(ctx context.Context, b *bot.Bot, p sendWidgetParams) (int, error) {
+	fields := map[string]string{
+		"chat_id": strconv.FormatInt(p.ChatID, 10),
+		"html":    p.HTML,
+	}
+	if p.PublicData != "" {
+		fields["public_data"] = p.PublicData
+	}
+	if p.ChatData != "" {
+		fields["chat_data"] = p.ChatData
+	}
+	if p.Caption != "" {
+		fields["caption"] = p.Caption
+	}
+	if p.AllowQueries {
+		fields["allow_queries"] = "true"
+	}
+	if p.DisableNotification {
+		fields["disable_notification"] = "true"
+	}
+	if p.ReplyMarkup != nil {
+		raw, err := json.Marshal(p.ReplyMarkup)
+		if err != nil {
+			return 0, err
+		}
+		fields["reply_markup"] = string(raw)
+	}
+	var msg models.Message
+	if err := callBotMultipart(ctx, b, "sendWidget", fields, &msg); err != nil {
+		return 0, err
+	}
+	return msg.ID, nil
+}
+
+func (h *Handler) editMessageWidgetData(ctx context.Context, b *bot.Bot, chatID int64, messageID int, chatData string) error {
+	fields := map[string]string{
+		"chat_id":    strconv.FormatInt(chatID, 10),
+		"message_id": strconv.Itoa(messageID),
+		"chat_data":  chatData,
+	}
+	var ok bool
+	return callBotMultipart(ctx, b, "editMessageWidgetData", fields, &ok)
+}
+
+func (h *Handler) answerWidgetQuery(ctx context.Context, b *bot.Bot, queryID, data string) error {
+	fields := map[string]string{
+		"widget_query_id": queryID,
+	}
+	if data != "" {
+		fields["data"] = data
+	}
+	var ok bool
+	return callBotMultipart(ctx, b, "answerWidgetQuery", fields, &ok)
+}
+
+var widgetHTTPClient = &http.Client{Timeout: 30 * time.Second}
+
+func botBaseURL(b *bot.Bot) string {
+	if b == nil {
+		return "https://api.telegram.org"
+	}
+	val := reflect.ValueOf(b)
+	if val.Kind() == reflect.Ptr && !val.IsNil() {
+		elem := val.Elem()
+		if elem.Kind() == reflect.Struct {
+			field := elem.FieldByName("url")
+			if field.IsValid() && field.Kind() == reflect.String && field.String() != "" {
+				return field.String()
+			}
+		}
+	}
+	return "https://api.telegram.org"
+}
+
+func callBotMultipart(ctx context.Context, b *bot.Bot, method string, fields map[string]string, dest any) error {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for k, v := range fields {
+		if err := writer.WriteField(k, v); err != nil {
+			return err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	endpoint := strings.TrimRight(botBaseURL(b), "/") + "/bot" + b.Token() + "/" + method
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	resp, err := widgetHTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	var envelope struct {
+		OK          bool            `json:"ok"`
+		Result      json.RawMessage `json:"result"`
+		Description string          `json:"description"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return err
+	}
+	if !envelope.OK {
+		if envelope.Description != "" {
+			return fmt.Errorf("%s", envelope.Description)
+		}
+		return fmt.Errorf("telegram %s error %d", method, resp.StatusCode)
+	}
+	if dest != nil && len(envelope.Result) > 0 {
+		return json.Unmarshal(envelope.Result, dest)
+	}
+	return nil
+}
+
+func isNotModifiedError(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "message is not modified")
+}
+
+func isMessageGoneError(err error) bool {
+	if err == nil {
+		return false
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "message to edit not found") || strings.Contains(lower, "message_id_invalid")
+}

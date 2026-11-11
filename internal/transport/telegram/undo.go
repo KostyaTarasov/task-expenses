@@ -168,6 +168,7 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 			}
 		}
 		text = textUndoDone + "\n" + strings.Join(lines, "\n")
+		h.syncDashboard(ctx, b, message.Chat.ID, q.From.ID, false)
 	}
 	h.answer(ctx, b, q.ID, "", false)
 	if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text}); err != nil {

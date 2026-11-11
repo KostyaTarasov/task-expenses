@@ -121,6 +121,10 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
 	started := time.Now()
+	if wq := widgetQueryFromContext(ctx); wq != nil {
+		h.handleWidgetQuery(ctx, b, wq)
+		return
+	}
 	if update.InlineQuery != nil {
 		h.handleInlineQuery(ctx, b, update.InlineQuery)
 		return
@@ -145,6 +149,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleWidgetCallback(ctx, b, q) {
 			return
 		}
+		if h.handleDashboardCallback(ctx, b, q) {
+			return
+		}
 		h.clearPending(q.From.ID)
 		if h.handlePhotoCallback(ctx, b, q) {
 			return
@@ -165,6 +172,13 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	m := update.Message
 	if m.Chat.Type != models.ChatTypePrivate {
 		return
+	}
+	if h.widgets != nil && m.Chat.ID == m.From.ID {
+		if disabled, err := h.widgets.OnUserMessage(ctx, m.From.ID); err != nil {
+			h.logger.Warn("не удалось проверить показ виджета", "user_id", m.From.ID, "error", err)
+		} else if disabled {
+			h.syncDashboard(ctx, b, m.Chat.ID, m.From.ID, false)
+		}
 	}
 	if page, ok := helpPageFor(m.Text); m.Text != "" && ok {
 		h.clearPending(m.From.ID)
@@ -246,8 +260,6 @@ func (h *Handler) clearPending(userID int64) {
 	}
 }
 
-// askAgent ждёт места в очереди к ИИ, отдаёт ему сообщение и отправляет ответ. В лог пишется, сколько
-// сообщение шло от Telegram до бота, ждало очереди, разбиралось ИИ и сколько заняло всё вместе.
 func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) {
 	var waited, reading, thinking time.Duration
 	var failure error
@@ -319,6 +331,9 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		if len(expenses)+len(incomes)+len(createdDebts) > 0 || strings.HasPrefix(answer, "Готово.") {
 			sent := h.sendWithMenu(ctx, b, m.Chat.ID, answer)
 			h.rememberUndo(m.Chat.ID, sent, expenses, incomes)
+			if len(expenses)+len(incomes) > 0 {
+				h.syncDashboard(requestCtx, b, m.Chat.ID, m.From.ID, true)
+			}
 			h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
 		}
 		h.offerBalanceChoice(ctx, b, m.Chat.ID, m.From.ID, *balanceChoice)
@@ -334,6 +349,9 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	sent := h.sendWithMenu(ctx, b, m.Chat.ID, reply)
 	expenses, incomes := created.IDs()
 	h.rememberUndo(m.Chat.ID, sent, expenses, incomes)
+	if len(expenses)+len(incomes) > 0 {
+		h.syncDashboard(requestCtx, b, m.Chat.ID, m.From.ID, true)
+	}
 	if len(createdDebts) == 0 {
 		h.reofferChangedInvite(requestCtx, b, m.Chat.ID, m.From.ID, invite, terms)
 	}

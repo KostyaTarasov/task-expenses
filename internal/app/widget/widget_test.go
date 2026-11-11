@@ -69,3 +69,46 @@ func TestRecordClientRejectsUntrustedInput(t *testing.T) {
 		t.Fatalf("unknown mode accepted: %v", err)
 	}
 }
+
+func TestUnseenWidgetFallsBackToTextAndRecoversOnClientRefresh(t *testing.T) {
+	ctx := context.Background()
+	service := New(memory.New())
+	if err := service.RecordClient(ctx, 7, "10.4", "ios"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.RecordSent(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SaveDashboard(ctx, 7, 42, true); err != nil {
+		t.Fatal(err)
+	}
+	disabled, err := service.OnUserMessage(ctx, 7)
+	if err != nil || !disabled {
+		t.Fatalf("expected unseen widget fallback, got disabled=%v err=%v", disabled, err)
+	}
+	settings, err := service.Settings(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Enabled || !settings.UnseenFallback || settings.AwaitingWidgetSeen || settings.DashboardMessageID != 42 || !settings.DashboardIsWidget {
+		t.Fatalf("after fallback: %+v", settings)
+	}
+
+	if err := service.RecordClient(ctx, 7, "10.4.1", "ios"); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = service.Settings(ctx, 7)
+	if err != nil || !settings.Enabled || settings.UnseenFallback {
+		t.Fatalf("after client refresh: %+v %v", settings, err)
+	}
+
+	if err := service.RecordSent(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ConfirmSeen(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	if disabled, err := service.OnUserMessage(ctx, 7); err != nil || disabled {
+		t.Fatalf("after confirm seen: disabled=%v err=%v", disabled, err)
+	}
+}

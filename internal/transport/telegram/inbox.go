@@ -127,14 +127,18 @@ func (h *Handler) inboxWorker(intake, work context.Context, b *bot.Bot, store In
 			h.logger.Error("не удалось получить сообщение из журнала", "error", err)
 		}
 		if ok {
-			var value models.Update
-			if err := json.Unmarshal(update.Payload, &value); err != nil {
+			var envelope rawTelegramUpdate
+			if err := json.Unmarshal(update.Payload, &envelope); err != nil {
 				h.logger.Error("повреждённое сообщение в журнале", "update_id", update.ID)
 			} else if update.Rejected {
-				h.rejectInboxUpdate(work, b, &value)
+				h.rejectInboxUpdate(work, b, &envelope)
 			} else {
 				key := "tg:" + strconv.FormatInt(b.ID(), 10) + ":" + strconv.FormatInt(update.ID, 10)
-				h.Handle(domain.WithUpdateKey(work, key), b, &value)
+				callCtx := domain.WithUpdateKey(work, key)
+				if envelope.WidgetQuery != nil {
+					callCtx = WithWidgetQuery(callCtx, envelope.WidgetQuery)
+				}
+				h.Handle(callCtx, b, &envelope.Update)
 			}
 			for {
 				finishCtx, cancel := context.WithTimeout(work, 5*time.Second)
@@ -177,12 +181,16 @@ func (h *Handler) pollInbox(ctx context.Context, botID int64, token string, stor
 			records := make([]domain.TelegramUpdate, 0, len(updates))
 			next := offset
 			for _, update := range updates {
-				raw, marshalErr := json.Marshal(update)
-				if marshalErr != nil {
-					err = marshalErr
-					break
+				raw := update.Raw
+				if len(raw) == 0 {
+					var marshalErr error
+					raw, marshalErr = json.Marshal(update)
+					if marshalErr != nil {
+						err = marshalErr
+						break
+					}
 				}
-				user, priority := inboxRoute(update)
+				user, priority := inboxRouteEnvelope(update)
 				records = append(records, domain.TelegramUpdate{BotID: botID, ID: update.ID, UserID: user, Priority: priority, Payload: raw})
 				next = update.ID + 1
 			}
@@ -221,6 +229,20 @@ func (h *Handler) pollInbox(ctx context.Context, botID int64, token string, stor
 	}
 	return nil
 }
+
+type rawTelegramUpdate struct {
+	models.Update
+	WidgetQuery *WidgetQuery    `json:"widget_query,omitempty"`
+	Raw         json.RawMessage `json:"-"`
+}
+
+func inboxRouteEnvelope(update *rawTelegramUpdate) (int64, int) {
+	if update.WidgetQuery != nil && update.WidgetQuery.From.ID != 0 {
+		return update.WidgetQuery.From.ID, 1
+	}
+	return inboxRoute(&update.Update)
+}
+
 func inboxRoute(update *models.Update) (int64, int) {
 	if q := update.InlineQuery; q != nil && q.From != nil {
 		return q.From.ID, 2
@@ -248,13 +270,13 @@ func inboxRoute(update *models.Update) (int64, int) {
 	}
 	return -update.ID, 1
 }
-func fetchUpdates(ctx context.Context, client *http.Client, endpoint, token string, offset int64) ([]*models.Update, error) {
+func fetchUpdates(ctx context.Context, client *http.Client, endpoint, token string, offset int64) ([]*rawTelegramUpdate, error) {
 	raw, err := json.Marshal(struct {
 		Offset  int64    `json:"offset"`
 		Timeout int      `json:"timeout"`
 		Limit   int      `json:"limit"`
 		Allowed []string `json:"allowed_updates"`
-	}{offset, 25, 100, []string{"message", "callback_query", "message_reaction", "inline_query"}})
+	}{offset, 25, 100, []string{"message", "callback_query", "message_reaction", "inline_query", "widget_query"}})
 	if err != nil {
 		return nil, err
 	}
@@ -276,9 +298,9 @@ func fetchUpdates(ctx context.Context, client *http.Client, endpoint, token stri
 		return nil, fmt.Errorf("слишком большой ответ Telegram")
 	}
 	var result struct {
-		OK         bool             `json:"ok"`
-		Result     []*models.Update `json:"result"`
-		ErrorCode  int              `json:"error_code"`
+		OK         bool              `json:"ok"`
+		Result     []json.RawMessage `json:"result"`
+		ErrorCode  int               `json:"error_code"`
 		Parameters struct {
 			RetryAfter int `json:"retry_after"`
 		} `json:"parameters"`
@@ -292,12 +314,19 @@ func fetchUpdates(ctx context.Context, client *http.Client, endpoint, token stri
 	if response.StatusCode != http.StatusOK || !result.OK {
 		return nil, fmt.Errorf("Telegram вернул ошибку %d", response.StatusCode)
 	}
-	for _, update := range result.Result {
-		if update == nil {
+	updates := make([]*rawTelegramUpdate, 0, len(result.Result))
+	for _, item := range result.Result {
+		if len(item) == 0 || string(item) == "null" {
 			return nil, fmt.Errorf("пустое сообщение Telegram")
 		}
+		var parsed rawTelegramUpdate
+		if err := json.Unmarshal(item, &parsed); err != nil {
+			return nil, fmt.Errorf("некорректный ответ Telegram")
+		}
+		parsed.Raw = item
+		updates = append(updates, &parsed)
 	}
-	return result.Result, nil
+	return updates, nil
 }
 
 type pollRetry struct{ after time.Duration }
@@ -306,7 +335,11 @@ func (e *pollRetry) Error() string {
 	return "Telegram ограничил частоту получения сообщений"
 }
 
-func (h *Handler) rejectInboxUpdate(ctx context.Context, b *bot.Bot, update *models.Update) {
+func (h *Handler) rejectInboxUpdate(ctx context.Context, b *bot.Bot, update *rawTelegramUpdate) {
+	if q := update.WidgetQuery; q != nil {
+		_ = h.answerWidgetQuery(ctx, b, q.ID, "")
+		return
+	}
 	if q := update.CallbackQuery; q != nil {
 		if _, err := b.AnswerCallbackQuery(ctx, &bot.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: textAIUserBusy, ShowAlert: true}); err != nil {
 			h.logger.Warn("не удалось сообщить о заполненной очереди", "error", err)

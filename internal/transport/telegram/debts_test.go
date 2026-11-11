@@ -284,9 +284,9 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case down:
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":500,"description":"Internal Server Error"}`))
-	case method == "answerCallbackQuery" || method == "answerInlineQuery":
+	case method == "answerCallbackQuery" || method == "answerInlineQuery" || method == "answerWidgetQuery" || method == "editMessageWidgetData" || method == "pinChatMessage" || method == "unpinChatMessage":
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
-	case method == "sendMessage":
+	case method == "sendMessage" || method == "sendWidget":
 		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, messageID)
 	default:
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))

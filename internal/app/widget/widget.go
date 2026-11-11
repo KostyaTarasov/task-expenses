@@ -22,6 +22,10 @@ type Repository interface {
 	WidgetSettings(context.Context, int64) (domain.WidgetSettings, error)
 	SaveTelegramClient(context.Context, int64, string, string, time.Time) error
 	SetWidgetMode(context.Context, int64, domain.WidgetMode) error
+	RecordWidgetSent(context.Context, int64) error
+	ConfirmWidgetSeen(context.Context, int64) error
+	DisableUnseenWidgets(context.Context, int64) error
+	SaveDashboardMessage(context.Context, int64, int, bool) error
 }
 
 type Service struct {
@@ -50,7 +54,7 @@ func (s *Service) Settings(ctx context.Context, userID int64) (domain.WidgetSett
 		return domain.WidgetSettings{}, err
 	}
 	settings.SwitchedOff = s.switchedOff
-	settings.Enabled = !s.switchedOff && (settings.Mode == domain.WidgetModeOn ||
+	settings.Enabled = !s.switchedOff && !settings.UnseenFallback && (settings.Mode == domain.WidgetModeOn ||
 		settings.Mode == domain.WidgetModeAuto && versionAtLeast(settings.TelegramVersion, MinTelegramVersion))
 	return settings, nil
 }
@@ -60,6 +64,41 @@ func (s *Service) SetMode(ctx context.Context, userID int64, mode domain.WidgetM
 		return fmt.Errorf("%w: неизвестный режим карточек", domain.ErrValidation)
 	}
 	return s.repo.SetWidgetMode(ctx, userID, mode)
+}
+
+func (s *Service) RecordSent(ctx context.Context, userID int64) error {
+	if userID <= 0 {
+		return fmt.Errorf("%w: неверный идентификатор пользователя", domain.ErrValidation)
+	}
+	return s.repo.RecordWidgetSent(ctx, userID)
+}
+
+func (s *Service) ConfirmSeen(ctx context.Context, userID int64) error {
+	if userID <= 0 {
+		return fmt.Errorf("%w: неверный идентификатор пользователя", domain.ErrValidation)
+	}
+	return s.repo.ConfirmWidgetSeen(ctx, userID)
+}
+
+func (s *Service) OnUserMessage(ctx context.Context, userID int64) (bool, error) {
+	if userID <= 0 {
+		return false, nil
+	}
+	settings, err := s.Settings(ctx, userID)
+	if err != nil || !settings.AwaitingWidgetSeen {
+		return false, err
+	}
+	if err := s.repo.DisableUnseenWidgets(ctx, userID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) SaveDashboard(ctx context.Context, userID int64, messageID int, isWidget bool) error {
+	if userID <= 0 || messageID < 0 {
+		return fmt.Errorf("%w: неверные параметры закреплённой панели", domain.ErrValidation)
+	}
+	return s.repo.SaveDashboardMessage(ctx, userID, messageID, isWidget)
 }
 
 func versionAtLeast(version, min string) bool {

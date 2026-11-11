@@ -18,6 +18,7 @@ func (r *Repository) SaveTelegramClient(_ context.Context, userID int64, version
 	defer r.mu.Unlock()
 	settings := r.widgetSettings(userID)
 	settings.TelegramVersion, settings.TelegramPlatform, settings.SeenAt = version, platform, at
+	settings.UnseenFallback = false
 	r.widgets[userID] = settings
 	return nil
 }
@@ -27,6 +28,50 @@ func (r *Repository) SetWidgetMode(_ context.Context, userID int64, mode domain.
 	defer r.mu.Unlock()
 	settings := r.widgetSettings(userID)
 	settings.Mode = mode
+	settings.UnseenFallback = false
+	settings.AwaitingWidgetSeen = false
+	r.widgets[userID] = settings
+	return nil
+}
+
+func (r *Repository) RecordWidgetSent(_ context.Context, userID int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	settings := r.widgetSettings(userID)
+	settings.AwaitingWidgetSeen = true
+	r.widgets[userID] = settings
+	return nil
+}
+
+func (r *Repository) ConfirmWidgetSeen(_ context.Context, userID int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	settings := r.widgetSettings(userID)
+	settings.AwaitingWidgetSeen = false
+	settings.UnseenFallback = false
+	r.widgets[userID] = settings
+	return nil
+}
+
+func (r *Repository) DisableUnseenWidgets(_ context.Context, userID int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	settings := r.widgetSettings(userID)
+	settings.AwaitingWidgetSeen = false
+	settings.UnseenFallback = true
+	if settings.Mode == domain.WidgetModeOn {
+		settings.Mode = domain.WidgetModeOff
+	}
+	r.widgets[userID] = settings
+	return nil
+}
+
+func (r *Repository) SaveDashboardMessage(_ context.Context, userID int64, messageID int, isWidget bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	settings := r.widgetSettings(userID)
+	settings.DashboardMessageID = messageID
+	settings.DashboardIsWidget = isWidget
 	r.widgets[userID] = settings
 	return nil
 }

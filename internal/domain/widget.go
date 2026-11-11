@@ -11,10 +11,42 @@ const (
 )
 
 type WidgetSettings struct {
-	Mode             WidgetMode
-	TelegramVersion  string
-	TelegramPlatform string
-	SeenAt           time.Time
-	Enabled          bool
-	SwitchedOff      bool
+	Mode               WidgetMode
+	TelegramVersion    string
+	TelegramPlatform   string
+	SeenAt             time.Time
+	Enabled            bool
+	SwitchedOff        bool
+	AwaitingWidgetSeen bool
+	UnseenFallback     bool
+	DashboardMessageID int
+	DashboardIsWidget  bool
+}
+
+type DashboardLimit struct {
+	Category Category
+	Spent    Money
+	Limit    Money
+	Percent  int
+}
+
+type QuickExpense struct {
+	Label    string
+	Category Category
+	Comment  string
+	Amount   Money
+	Currency string
+}
+
+type DailyDashboard struct {
+	HasBudgetBase bool
+	CanSpendToday Money
+	MonthBase     Money
+	MonthSpent    Money
+	MonthPercent  int
+	TodaySpent    Money
+	DaysLeft      int
+	StreakDays    int
+	Limits        []DashboardLimit
+	QuickExpenses []QuickExpense
 }
