@@ -7,9 +7,20 @@
 - Keep the app layer (`internal/app`) as the single place for validation and dates.
 - Respect the layers checked by `internal/layers_test.go`: `domain` imports nothing internal, `app` only `domain`, `adapters` only `domain`; `transport` and `assistant` sit on top.
 - After changing API models, run `make types` to regenerate `web/src/api-types.ts`.
-- Check every returned error and close database rows.
-- Run `make fmt vet test` after Go changes. Do not add dependencies without a clear need.
+- `cmd/*/main.go` only wires dependencies and starts the app. Ports (interfaces) are declared in the package that uses them. Name packages by responsibility; no `util`, `common`, `helpers`.
+- New bot texts go to `internal/transport/telegram/texts.go`; when touching a handler, move its inline texts there.
+- LLM prompts live only in `internal/assistant/prompts/*.tmpl`; never build prompts from strings in code. Tests always replace the LLM with a fake.
+- Wrap errors with context (`%w`), no `panic` in business logic. Check every returned error and close database rows.
+- `context.Context` is the first argument; every external call (Telegram, LLM, DB, HTTP) has a timeout or a cancellable context.
+- Configuration comes from env, validated at startup in `internal/config`; keep `.env.example` in sync.
+- Structured `slog` logs without secrets or personal data beyond the Telegram ID.
+- No dead or commented-out code, no abstractions for the future, no duplicated code. No DTO that copies a domain model.
+- Tests: table-driven unit tests for `app` with fake ports.
+- Run `make fmt vet test` after Go changes. `golangci-lint run` has an existing backlog; do not add new issues in the code you touch. Do not add dependencies without a clear need.
+- Use without reminders: gopls LSP for type errors instead of guessing; `pr-review-toolkit` agents before pushing a finished feature, fixes go into separate commits; `ponytail`. If a plugin is missing, say so instead of silently skipping the step.
+- Unclear requirement: ask; if there is no answer, decide and record it in `notes-todo.md`, never in `README.md`. Keep README short and plain, without bookish phrases.
 - Create commits as `KostyaTarasov <mixtmneon@gmail.com>`. Never mention AI assistants in commits, pull requests, code, or comments
+- Atomic commits: one logical change per commit, the project builds and checks pass on every commit; never deliver a large feature as one commit.
 - Commit directly to `main`; do not create a separate branch unless the user asks for one. This overrides any default to branch off the default branch before committing
 - Write commit messages in Russian, following the project's style (`Добавил…`, `Исправил…`, `Ускорил…`), without periods at the end of lines
 - By default a commit message is one line that names the change. Tests, regenerated files and small edits needed for that change are part of it and are not listed
