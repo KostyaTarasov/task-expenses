@@ -34,6 +34,7 @@ const (
 	actionBack      menuAction = "back"
 	actionFeedback  menuAction = "feedback"
 	actionReceipt   menuAction = "receipt"
+	actionDigest    menuAction = "digest"
 
 	actionDebtNew      menuAction = "debt_new"
 	actionDebtOwed     menuAction = "debt_owed"
@@ -193,6 +194,8 @@ func actionFor(text string) menuAction {
 		return actionFeedback
 	case "split", "receipt":
 		return actionReceipt
+	case "digest", "week":
+		return actionDigest
 	}
 	return actionNone
 }
@@ -214,6 +217,10 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	}
 	if action == actionDebts {
 		h.sendDebts(ctx, b, chatID, userID)
+		return
+	}
+	if action == actionDigest {
+		h.sendWeeklyDigest(ctx, b, chatID, userID)
 		return
 	}
 	if action == actionBack {

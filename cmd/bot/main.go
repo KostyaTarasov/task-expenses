@@ -71,15 +71,16 @@ func main() {
 		vision = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMVisionModel, cfg.LLMTimeout, cfg.Temperature).WithLogger(logger)
 	}
 	const waitingForAI = 32
+	receipts := receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location).WithShareDebts(debts)
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
-		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithWidgets(widget.New(repo).WithSwitchedOff(cfg.WidgetsDisabled)).WithReceipts(receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location).WithShareDebts(debts))
+		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithWidgets(widget.New(repo).WithSwitchedOff(cfg.WidgetsDisabled)).WithReceipts(receipts)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithNotAsyncHandlers())
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)
 	}
 	notifier := telegramadapter.NewNotifier(b, logger)
-	expenses.WithLimitNotifications(repo, notifier)
+	expenses.WithLimitNotifications(repo, notifier).WithWeeklyDigest(repo, notifier, receipts, credits)
 	debts.WithNotifier(notifier)
 	credits.WithNotifier(notifier)
 	investments.WithMaturityReminders(repo, notifier)
@@ -119,10 +120,28 @@ func main() {
 		logger.Warn("не удалось установить кнопку меню", "error", err)
 	}
 	logger.Info("Бот запущен")
-	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { remindDeposits(jobCtx, investments, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }); err != nil {
+	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { remindDeposits(jobCtx, investments, logger) }, func(jobCtx context.Context) { remindWeeklyDigest(jobCtx, expenses, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }); err != nil {
 		logger.Error("бот остановлен", "error", err)
 	}
 
+}
+
+func remindWeeklyDigest(ctx context.Context, expenses *budget.Service, logger *slog.Logger) {
+	ticker := time.NewTicker(10 * time.Minute)
+	defer ticker.Stop()
+	for {
+		sent, err := expenses.SendWeeklyDigests(ctx)
+		if err != nil {
+			logger.Error("не удалось отправить итоги недели", "error", err)
+		} else if sent > 0 {
+			logger.Info("отправлены итоги недели", "users", sent)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func watchCategoryLimits(ctx context.Context, expenses *budget.Service, logger *slog.Logger) {

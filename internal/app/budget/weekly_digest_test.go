@@ -1,0 +1,143 @@
+package budget
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+)
+
+type fakeWeeklyNotifier struct {
+	sent []domain.WeeklyDigest
+}
+
+func (f *fakeWeeklyNotifier) NotifyWeeklyDigest(_ context.Context, d domain.WeeklyDigest) error {
+	f.sent = append(f.sent, d)
+	return nil
+}
+
+type fakeWeeklyReceipts struct {
+	byUser map[int64][]domain.ReceiptCollaborationView
+}
+
+func (f fakeWeeklyReceipts) ListCollaborations(_ context.Context, userID int64) ([]domain.ReceiptCollaborationView, error) {
+	return f.byUser[userID], nil
+}
+
+type fakeWeeklyCredits struct {
+	byUser map[int64][]domain.Credit
+}
+
+func (f fakeWeeklyCredits) List(_ context.Context, userID int64, _ bool) ([]domain.Credit, error) {
+	return f.byUser[userID], nil
+}
+
+func TestWeeklyDigestSkipsUsersWithoutExpensesAndRespectsOptOut(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	sunday := time.Date(2026, 11, 15, 18, 30, 0, 0, time.UTC)
+	sundayDay := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
+	notifier := &fakeWeeklyNotifier{}
+	receipts := fakeWeeklyReceipts{
+		byUser: map[int64][]domain.ReceiptCollaborationView{
+			10: {{
+				ReceiptID: "0123456789abcdef0123456789abcdef",
+				State:     domain.ReceiptStateCollecting,
+				Owner:     false,
+				SelfSlot:  1,
+				Participants: []domain.ReceiptParticipantView{
+					{Name: "Плательщик", Status: domain.ReceiptParticipantSubmitted},
+					{Name: "Гость", Status: domain.ReceiptParticipantPending},
+				},
+			}},
+		},
+	}
+	credits := fakeWeeklyCredits{
+		byUser: map[int64][]domain.Credit{
+			10: {{ID: 1, UserID: 10, Name: "Ипотека", Amount: 35000_00, DueDay: 20, Active: true}},
+			20: {{ID: 2, UserID: 20, Name: "Автокредит", Amount: 18000_00, DueDay: 18, Active: true}},
+		},
+	}
+
+	svc := New(repo, time.UTC).WithWeeklyDigest(repo, notifier, receipts, credits)
+	svc.now = func() time.Time { return sunday }
+
+	for _, id := range []int64{10, 20, 30, 40} {
+		if err := repo.UpsertUser(ctx, id, "User"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := svc.Create(ctx, domain.CreateExpense{
+		UserID: 10, Amount: 1200_00, Category: domain.Cafes, Comment: "ужин", SpentAt: sundayDay.AddDate(0, 0, -2),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, domain.CreateExpense{
+		UserID: 10, Amount: 450_00, Category: domain.Food, Comment: "молоко", SpentAt: sundayDay.AddDate(0, 0, -1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, domain.CreateExpense{
+		UserID: 10, Amount: 2100_00, Category: domain.Food, Comment: "прошлая неделя", SpentAt: sundayDay.AddDate(0, 0, -9),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Create(ctx, domain.CreateExpense{
+		UserID: 20, Amount: 800_00, Category: domain.Transport, Comment: "такси", SpentAt: sundayDay,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Create(ctx, domain.CreateExpense{
+		UserID: 30, Amount: 5000_00, Category: domain.Food, Comment: "давно", SpentAt: sundayDay.AddDate(0, 0, -10),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Create(ctx, domain.CreateExpense{
+		UserID: 40, Amount: 900_00, Category: domain.Food, Comment: "обед", SpentAt: sundayDay,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetWeeklyDigestEnabled(ctx, 40, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok, err := svc.WeeklyDigest(ctx, 30); err != nil || ok {
+		t.Fatalf("user 30 with no weekly expenses should return ok=false, got ok=%v err=%v", ok, err)
+	}
+
+	sent, err := svc.SendWeeklyDigests(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent != 2 || len(notifier.sent) != 2 {
+		t.Fatalf("expected 2 digests sent (users 10 and 20), got sent=%d len=%d: %+v", sent, len(notifier.sent), notifier.sent)
+	}
+
+	d10 := notifier.sent[0]
+	if d10.UserID != 10 || d10.Spent != 1650_00 || d10.ExpenseCount != 2 || d10.TopCategory != domain.Cafes || d10.TopAmount != 1200_00 || d10.PrevWeekSpent != 2100_00 {
+		t.Fatalf("unexpected digest for user 10: %+v", d10)
+	}
+	if d10.ActionKind != "receipt" || !strings.Contains(d10.ActionText, "abcdef") {
+		t.Fatalf("expected open receipt action for user 10, got %+v", d10)
+	}
+
+	d20 := notifier.sent[1]
+	if d20.UserID != 20 || d20.Spent != 800_00 || d20.ExpenseCount != 1 || d20.PrevWeekSpent != 0 {
+		t.Fatalf("unexpected digest for user 20: %+v", d20)
+	}
+	if d20.ActionKind != "credit" || !strings.Contains(d20.ActionText, "Автокредит") || !strings.Contains(d20.ActionText, "18.11") {
+		t.Fatalf("expected credit action for user 20, got %+v", d20)
+	}
+
+	sentAgain, err := svc.SendWeeklyDigests(ctx)
+	if err != nil || sentAgain != 0 || len(notifier.sent) != 2 {
+		t.Fatalf("expected idempotent second run, got sent=%d err=%v", sentAgain, err)
+	}
+}

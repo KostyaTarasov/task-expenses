@@ -31,14 +31,18 @@ type Repository interface {
 }
 
 type Service struct {
-	repo          Repository
-	accounts      AccountRepository
-	now           func() time.Time
-	location      *time.Location
-	rates         *RateCache
-	limitEvents   LimitEventRepository
-	limitNotifier LimitNotifier
-	investments   InvestmentResults
+	repo           Repository
+	accounts       AccountRepository
+	now            func() time.Time
+	location       *time.Location
+	rates          *RateCache
+	limitEvents    LimitEventRepository
+	limitNotifier  LimitNotifier
+	investments    InvestmentResults
+	digestStore    WeeklyDigestStore
+	digestNotifier WeeklyDigestNotifier
+	digestReceipts WeeklyDigestReceiptSource
+	digestCredits  WeeklyDigestCreditSource
 }
 
 type InvestmentResults interface {

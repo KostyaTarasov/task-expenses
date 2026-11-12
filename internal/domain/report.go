@@ -107,3 +107,18 @@ type YearReport struct {
 	Expenses []CategoryAmount `json:"expenses"`
 	Months   []MonthTotals    `json:"months"`
 }
+
+type WeeklyDigest struct {
+	UserID          int64
+	From            Date
+	To              Date
+	Spent           Money
+	ExpenseCount    int
+	PrevWeekSpent   Money
+	TopCategory     Category
+	TopAmount       Money
+	ActionKind      string
+	ActionReceiptID string
+	ActionText      string
+	Enabled         bool
+}

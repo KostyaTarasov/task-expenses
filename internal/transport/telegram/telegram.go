@@ -149,6 +149,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleWidgetCallback(ctx, b, q) {
 			return
 		}
+		if h.handleDigestCallback(ctx, b, q) {
+			return
+		}
 		if h.handleDashboardCallback(ctx, b, q) {
 			return
 		}

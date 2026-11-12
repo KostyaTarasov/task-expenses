@@ -57,7 +57,8 @@ var helpPages = map[string]string{
 «сколько потратил за месяц?»
 
 <b>Укажите сумму</b>; дату и валюту — при необходимости.
-Записали по ошибке — нажмите «↩️ Отменить» или «✏️ Исправить» под ответом бота (либо поставьте 👎 на сообщение).`,
+Записали по ошибке — нажмите «↩️ Отменить» или «✏️ Исправить» под ответом бота (либо поставьте 👎 на сообщение).
+Краткая сводка за 7 дней и управление напоминаниями — <b>/digest</b>.`,
 	"debts": `🤝 <b>Долги и совместные чеки</b>
 
 «мне должен Иван 5 рублей»
@@ -155,7 +156,7 @@ func (h *Handler) helpButtons(page string, chatID int64) [][]models.InlineKeyboa
 	rows := [][]models.InlineKeyboardButton{
 		{topic("budget", "💸 Траты и доходы"), topic("debts", "🤝 Долги и чеки")},
 		{topic("accounts", "💳 Счета и кредиты"), topic("invest", "📈 Инвестиции")},
-		{topic("privacy", "🔒 Данные и приватность")},
+		{topic("privacy", "🔒 Данные и приватность"), {Text: "📅 Итог недели", CallbackData: digestShowCallback}},
 	}
 	if h.widgets != nil && h.auth.IsAdmin(chatID) {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: "🧩 Живые карточки", CallbackData: widgetShowCallback}})

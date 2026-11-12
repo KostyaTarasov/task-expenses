@@ -330,6 +330,20 @@ const (
 	textRemindersTitle      = "⏰ <b>Напоминание о долгах</b>"
 	textReminderDue         = "• Сегодня срок возврата. %s%s — %s."
 	textReminderOverdue     = "• Срок возврата прошёл %s. %s%s — %s."
+
+	textDigestTitle        = "📅 <b>Итог недели · %s–%s</b>"
+	textDigestSpent        = "По записанным тратам: <b>%s</b> (%s)."
+	textDigestTopCategory  = "Заметная категория: <b>%s</b> — %s."
+	textDigestPrevWeek     = "За предыдущие 7 дней было записано: %s."
+	textDigestEmpty        = "📅 <b>Итог недели</b>\n\nЗа последние 7 дней записанных трат не было — автоматическая сводка без записей не присылается."
+	textDigestStatusOn     = "Еженедельная сводка: <b>включена</b> (по воскресеньям, только если за неделю были записи)."
+	textDigestStatusOff    = "Еженедельная сводка: <b>отключена</b>."
+	buttonDigestOff        = "🔕 Отключить сводку недели"
+	buttonDigestOn         = "🔔 Включить сводку недели"
+	textDigestTurnedOff    = "Еженедельная сводка отключена"
+	textDigestTurnedOn     = "Еженедельная сводка включена"
+	textDigestPrivateOnly  = "Управление сводкой доступно только в личном чате с ботом."
+	textDigestUpdateFailed = "Не удалось обновить настройку сводки, попробуйте ещё раз."
 )
 
 var months = []string{"январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"}
@@ -339,9 +353,10 @@ var monthsGenitive = []string{"января", "февраля", "марта", "�
 var weekdays = []string{"Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"}
 
 var (
-	textSecondForms = [3]string{"секунду", "секунды", "секунд"}
-	textMinuteForms = [3]string{"минуту", "минуты", "минут"}
-	textHourForms   = [3]string{"час", "часа", "часов"}
+	textSecondForms  = [3]string{"секунду", "секунды", "секунд"}
+	textMinuteForms  = [3]string{"минуту", "минуты", "минут"}
+	textHourForms    = [3]string{"час", "часа", "часов"}
+	textExpenseForms = [3]string{"запись", "записи", "записей"}
 )
 
 func aiQueueText(err error) string {

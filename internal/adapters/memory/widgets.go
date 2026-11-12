@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -85,4 +86,47 @@ func (r *Repository) widgetSettings(userID int64) domain.WidgetSettings {
 		settings.Mode = domain.WidgetModeAuto
 	}
 	return settings
+}
+
+func (r *Repository) WeeklyDigestEnabled(_ context.Context, userID int64) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.digestDisabled[userID], nil
+}
+
+func (r *Repository) SetWeeklyDigestEnabled(_ context.Context, userID int64, enabled bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.digestDisabled == nil {
+		r.digestDisabled = make(map[int64]bool)
+	}
+	r.digestDisabled[userID] = !enabled
+	return nil
+}
+
+func (r *Repository) WeeklyDigestRecipients(_ context.Context, day time.Time) ([]int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var ids []int64
+	for id := range r.names {
+		if r.digestDisabled[id] {
+			continue
+		}
+		if sent, ok := r.digestSentOn[id]; ok && !sent.Before(day) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
+func (r *Repository) MarkWeeklyDigestSent(_ context.Context, userID int64, day time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.digestSentOn == nil {
+		r.digestSentOn = make(map[int64]time.Time)
+	}
+	r.digestSentOn[userID] = day
+	return nil
 }
