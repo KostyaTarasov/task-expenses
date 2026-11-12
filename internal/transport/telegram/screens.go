@@ -218,6 +218,11 @@ func formatCredits(credits []domain.Credit, today time.Time) string {
 			total += c.Amount
 		}
 		lines = append(lines, table(rows, false), textCreditsTotal+"<b>"+html.EscapeString(money(total, "RUB"))+"</b>")
+		first := active[0]
+		firstDue := first.NextDueAt(today)
+		if days := int(firstDue.Sub(today) / (24 * time.Hour)); days >= 1 && days <= 3 {
+			lines = append(lines, fmt.Sprintf(textCreditAdvanceWarning, plural(days, textDayForms), html.EscapeString(first.Name), money(first.Amount, "RUB"), firstDue.Format("02.01")))
+		}
 	}
 	if len(paused) > 0 {
 		lines = append(lines, textCreditsPaused+html.EscapeString(strings.Join(paused, ", ")))

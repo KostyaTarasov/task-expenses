@@ -173,3 +173,31 @@ func TestMaturityReminderSkipsDayWithActionAndGoesOnlyToOwner(t *testing.T) {
 		t.Fatalf("next day notified %v owners %v", log.notified, log.owners)
 	}
 }
+
+func TestAdvanceMaturityReminderThreeDaysBeforeDoesNotSuppressMaturityDay(t *testing.T) {
+	s, memory, _, now := newTestInvestments()
+	memory.deposits = []domain.Deposit{maturedDeposit()}
+	log := &maturityLog{repo: memory}
+	s.WithMaturityReminders(log, log)
+	ctx := context.Background()
+
+	*now = time.Date(2026, 10, 15, 15, 0, 0, 0, time.UTC)
+	if sent, err := s.SendMaturityReminders(ctx); err != nil || sent != 0 {
+		t.Fatalf("4 days before maturity: sent = %d, err = %v", sent, err)
+	}
+
+	*now = time.Date(2026, 10, 16, 15, 0, 0, 0, time.UTC)
+	if sent, err := s.SendMaturityReminders(ctx); err != nil || sent != 1 || len(log.notified) != 1 {
+		t.Fatalf("3 days before maturity: sent = %d, notified = %v, err = %v", sent, log.notified, err)
+	}
+
+	*now = time.Date(2026, 10, 17, 15, 0, 0, 0, time.UTC)
+	if sent, err := s.SendMaturityReminders(ctx); err != nil || sent != 0 || len(log.notified) != 1 {
+		t.Fatalf("2 days before maturity should not repeat: sent = %d, notified = %v, err = %v", sent, log.notified, err)
+	}
+
+	*now = time.Date(2026, 10, 19, 15, 0, 0, 0, time.UTC)
+	if sent, err := s.SendMaturityReminders(ctx); err != nil || sent != 1 || len(log.notified) != 2 {
+		t.Fatalf("maturity day reminder after advance warning: sent = %d, notified = %v, err = %v", sent, log.notified, err)
+	}
+}

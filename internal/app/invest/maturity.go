@@ -9,7 +9,10 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-const maturityReminderHour = 15
+const (
+	maturityReminderHour = 15
+	maturityAdvanceDays  = 3
+)
 
 type MaturityStore interface {
 	MarkDepositReminded(ctx context.Context, id, userID int64, day time.Time) error
@@ -57,10 +60,17 @@ func (s *Service) SendMaturityReminders(ctx context.Context) (int, error) {
 
 func maturityDue(deposit domain.Deposit, today time.Time) bool {
 	maturity := deposit.MaturityAt()
-	if deposit.ClosedAt != nil || maturity == nil || after(*maturity, today) {
+	if deposit.ClosedAt != nil || maturity == nil {
 		return false
 	}
-	return deposit.RemindedOn == nil || deposit.Snoozed && after(today, deposit.RemindedOn.Time)
+	if after(*maturity, today) {
+		advanceFrom := maturity.AddDate(0, 0, -maturityAdvanceDays)
+		if after(advanceFrom, today) || !after(advanceFrom, deposit.OpenedAt.Time) {
+			return false
+		}
+		return deposit.RemindedOn == nil
+	}
+	return deposit.RemindedOn == nil || after(*maturity, deposit.RemindedOn.Time) || deposit.Snoozed && after(today, deposit.RemindedOn.Time)
 }
 
 func (s *Service) touchedOn(deposit domain.Deposit, day time.Time) bool {

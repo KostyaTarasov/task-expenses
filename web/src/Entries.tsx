@@ -21,6 +21,7 @@ import { formatMoney, formatRubles } from './format'
 import { LimitEditor } from './LimitEditor'
 import { Donut } from './Donut'
 import { EntryModal } from './EntryModal'
+import { buildSubscriptionsSummary } from './subscriptionsSummary'
 
 const perPage = 30
 
@@ -403,6 +404,12 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
 
   const series = current?.series ?? []
   const bar = activeBar === null ? undefined : series[activeBar]
+  const subscriptions = useMemo(
+    () => (kind === 'expenses' && (!category || category === 'подписки')
+      ? buildSubscriptionsSummary(current?.categories ?? [], data?.items ?? [], viewerID)
+      : null),
+    [kind, category, current, data, viewerID],
+  )
 
   return (
     <>
@@ -513,6 +520,42 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
             />
           ))}
         </div>
+
+        {subscriptions && (
+          <details className="ops-months ops-subs" open={category === 'подписки'}>
+            <summary>
+              Подписки за период · {money(subscriptions.totalAmount)}
+              {subscriptions.sharePercent > 0 ? ` (${subscriptions.sharePercent}%)` : ''}
+            </summary>
+            <div className="ops-subs-body">
+              <p className="hint">Собрано по вашим записям в категории «подписки». Автоматического списания нет — нажмите на сервис, чтобы проверить или повторить запись вручную.</p>
+              {subscriptions.services.length > 0 ? (
+                <div className="ops-month-list ops-subs-list">
+                  {subscriptions.services.map(service => (
+                    <button type="button" key={service.key} onClick={() => edit(service.latestEntry)}>
+                      <span>
+                        <strong>{service.title}</strong>
+                        <small>
+                          Последняя запись {chartDay(service.lastDate).toLocaleDateString('ru-RU')}
+                          {service.count > 1 ? ` · записей: ${service.count}` : ''}
+                        </small>
+                      </span>
+                      <span>
+                        <small>Повторить / изменить</small>
+                        <strong>{money(service.lastAmount)}</strong>
+                      </span>
+                      <span aria-hidden="true">›</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <button type="button" className="text" onClick={() => choose('подписки')}>
+                  Показать записи категории «Подписки»
+                </button>
+              )}
+            </div>
+          </details>
+        )}
 
         {query && data && <p className="hint">Найдено: {data.total_count} на {money(data.display!.total)}</p>}
         {listError?.key === listKey && <p className="error" role="alert">{listError.message} <button className="text" onClick={() => load(0)}>Повторить</button></p>}

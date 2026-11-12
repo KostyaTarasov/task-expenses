@@ -346,6 +346,9 @@ const (
 	textDigestUpdateFailed       = "Не удалось обновить настройку сводки, попробуйте ещё раз."
 	textExpenseWidgetUpdated     = "Записал расход: %s — %s (%s)"
 	textExpenseWidgetLimitStatus = "\nЛимит «%s»: %s из %s (%d%%)"
+	textDepositAdvanceCard       = "🔔 Скоро заканчивается вклад «%s» — %s.\nС процентами к окончанию срока: <b>%s</b>.\n\nВ день окончания пришлю карточку, чтобы отметить возврат денег или продление."
+	textDigestSubscriptionsMonth = "Подписки в этом месяце: <b>%s</b> (%s)."
+	textCreditAdvanceWarning     = "\n⚠️ Ближайший платёж через %s: <b>%s</b> — %s (%s)"
 )
 
 var months = []string{"январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"}

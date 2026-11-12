@@ -28,12 +28,26 @@ var (
 )
 
 func (n *Notifier) NotifyDepositMatured(ctx context.Context, deposit domain.DepositView) error {
+	if deposit.State.MaturityAt != nil && !deposit.State.Matured {
+		text := advanceMaturityCard(deposit.Deposit)
+		if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: deposit.UserID, Text: text, ParseMode: models.ParseModeHTML}); err != nil {
+			n.logger.Warn("не удалось отправить заблаговременное напоминание о вкладе", "error", err, "user_id", deposit.UserID, "deposit_id", deposit.ID)
+			return deliveryError(err)
+		}
+		return nil
+	}
 	text, markup := maturityCard(deposit.Deposit)
 	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: deposit.UserID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: markup}); err != nil {
 		n.logger.Warn("не удалось отправить напоминание об окончании вклада", "error", err, "user_id", deposit.UserID, "deposit_id", deposit.ID)
 		return deliveryError(err)
 	}
 	return nil
+}
+
+func advanceMaturityCard(deposit domain.Deposit) string {
+	maturity := *deposit.MaturityAt()
+	return fmt.Sprintf(textDepositAdvanceCard,
+		html.EscapeString(depositTitle(deposit)), maturity.Format("02.01.2006"), money(deposit.Payoff(maturity), deposit.Currency))
 }
 
 func maturityCard(deposit domain.Deposit) (string, models.InlineKeyboardMarkup) {

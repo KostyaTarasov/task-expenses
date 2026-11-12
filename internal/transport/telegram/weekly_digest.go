@@ -54,6 +54,9 @@ func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus b
 	if digest.PrevWeekSpent.Valid() {
 		lines = append(lines, fmt.Sprintf(textDigestPrevWeek, rubles(digest.PrevWeekSpent)))
 	}
+	if digest.SubscriptionsCount > 0 && digest.SubscriptionsSpent.Valid() {
+		lines = append(lines, fmt.Sprintf(textDigestSubscriptionsMonth, rubles(digest.SubscriptionsSpent), plural(digest.SubscriptionsCount, textExpenseForms)))
+	}
 	if strings.TrimSpace(digest.ActionText) != "" {
 		lines = append(lines, "", "👉 "+html.EscapeString(digest.ActionText))
 	}

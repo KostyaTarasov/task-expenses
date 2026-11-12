@@ -109,6 +109,16 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 			}
 		}
 	}
+	monthStart := time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, s.location)
+	subCat := domain.Subscriptions
+	if subs, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID, Category: &subCat, From: &monthStart, To: &to, Limit: 500}); err == nil {
+		for _, e := range subs.Items {
+			if e.UserID == userID && e.Amount.Valid() {
+				base.SubscriptionsSpent += e.Amount
+				base.SubscriptionsCount++
+			}
+		}
+	}
 	base.ActionKind, base.ActionReceiptID, base.ActionText = s.weeklyDigestAction(ctx, userID, to)
 	return base, true, nil
 }
@@ -165,7 +175,15 @@ func (s *Service) weeklyDigestAction(ctx context.Context, userID int64, today ti
 				}
 			}
 			if best != nil {
-				return "credit", "", fmt.Sprintf("Ближайший платёж по кредиту «%s» — %s ₽ (до %s).", best.Name, best.Amount, bestDue.Format("02.01"))
+				daysUntil := int(bestDue.Sub(today) / (24 * time.Hour))
+				switch {
+				case daysUntil == 0:
+					return "credit", "", fmt.Sprintf("Сегодня платёж по кредиту «%s» — %s ₽.", best.Name, best.Amount)
+				case daysUntil > 0 && daysUntil <= 3:
+					return "credit", "", fmt.Sprintf("Скоро платёж по кредиту «%s» — %s ₽ (%s, через %d дн.).", best.Name, best.Amount, bestDue.Format("02.01"), daysUntil)
+				default:
+					return "credit", "", fmt.Sprintf("Ближайший платёж по кредиту «%s» — %s ₽ (до %s).", best.Name, best.Amount, bestDue.Format("02.01"))
+				}
 			}
 		}
 	}

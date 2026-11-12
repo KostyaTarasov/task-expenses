@@ -109,16 +109,18 @@ type YearReport struct {
 }
 
 type WeeklyDigest struct {
-	UserID          int64
-	From            Date
-	To              Date
-	Spent           Money
-	ExpenseCount    int
-	PrevWeekSpent   Money
-	TopCategory     Category
-	TopAmount       Money
-	ActionKind      string
-	ActionReceiptID string
-	ActionText      string
-	Enabled         bool
+	UserID             int64
+	From               Date
+	To                 Date
+	Spent              Money
+	ExpenseCount       int
+	PrevWeekSpent      Money
+	TopCategory        Category
+	TopAmount          Money
+	SubscriptionsSpent Money
+	SubscriptionsCount int
+	ActionKind         string
+	ActionReceiptID    string
+	ActionText         string
+	Enabled            bool
 }

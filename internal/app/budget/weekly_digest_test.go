@@ -92,6 +92,11 @@ func TestWeeklyDigestSkipsUsersWithoutExpensesAndRespectsOptOut(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.Create(ctx, domain.CreateExpense{
+		UserID: 20, Amount: 399_00, Category: domain.Subscriptions, Comment: "Яндекс Плюс", SpentAt: sundayDay.AddDate(0, 0, -14),
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := svc.Create(ctx, domain.CreateExpense{
 		UserID: 30, Amount: 5000_00, Category: domain.Food, Comment: "давно", SpentAt: sundayDay.AddDate(0, 0, -10),
@@ -129,11 +134,11 @@ func TestWeeklyDigestSkipsUsersWithoutExpensesAndRespectsOptOut(t *testing.T) {
 	}
 
 	d20 := notifier.sent[1]
-	if d20.UserID != 20 || d20.Spent != 800_00 || d20.ExpenseCount != 1 || d20.PrevWeekSpent != 0 {
+	if d20.UserID != 20 || d20.Spent != 800_00 || d20.ExpenseCount != 1 || d20.PrevWeekSpent != 0 || d20.SubscriptionsSpent != 399_00 || d20.SubscriptionsCount != 1 {
 		t.Fatalf("unexpected digest for user 20: %+v", d20)
 	}
-	if d20.ActionKind != "credit" || !strings.Contains(d20.ActionText, "Автокредит") || !strings.Contains(d20.ActionText, "18.11") {
-		t.Fatalf("expected credit action for user 20, got %+v", d20)
+	if d20.ActionKind != "credit" || !strings.Contains(d20.ActionText, "Автокредит") || !strings.Contains(d20.ActionText, "через 3 дн.") {
+		t.Fatalf("expected 3-day advance credit action for user 20, got %+v", d20)
 	}
 
 	sentAgain, err := svc.SendWeeklyDigests(ctx)
