@@ -37,6 +37,10 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 		h.rememberUndo(chatID, ids, expenses, incomes)
 		return ids
 	}
+	if msgID, ok := h.trySendExpenseWidgetReply(ctx, b, chatID, text, expenses, incomes, markup); ok {
+		h.rememberUndo(chatID, []int{msgID}, expenses, incomes)
+		return []int{msgID}
+	}
 	var ids []int
 	for len(text) > 0 {
 		part, rest := nextMessageChunk(text)
@@ -289,10 +293,25 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 			_, _ = b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: message.Chat.ID, MessageID: message.ID})
 			return true
 		}
+		isCaptionMsg := strings.TrimSpace(message.Text) == "" && strings.TrimSpace(message.Caption) != ""
+		var undoneData string
+		if isCaptionMsg && len(entry.expenses) == 1 && len(entry.incomes) == 0 {
+			undoneData = h.undoneExpenseWidgetChatData(ctx, q.From.ID, entry.expenses[0])
+		}
 		h.deleteUndoRecords(ctx, q.From.ID, entry)
 		h.syncDashboard(ctx, b, message.Chat.ID, q.From.ID, false)
 		h.answer(ctx, b, q.ID, "", false)
 		text := textUndoDone + "\n" + strings.Join(lines, "\n")
+		if isCaptionMsg {
+			if undoneData != "" {
+				_ = h.editMessageWidgetData(ctx, b, message.Chat.ID, message.ID, undoneData)
+			}
+			caption := message.Caption + "\n\n" + text
+			if _, err := b.EditMessageCaption(ctx, &bot.EditMessageCaptionParams{ChatID: message.Chat.ID, MessageID: message.ID, Caption: caption}); err != nil {
+				h.logger.Warn("не удалось обновить подпись об отмене", "error", err)
+			}
+			return true
+		}
 		if strings.TrimSpace(message.Text) != "" {
 			text = message.Text + "\n\n" + text
 		}

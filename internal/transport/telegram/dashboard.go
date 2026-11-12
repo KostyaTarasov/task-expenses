@@ -408,6 +408,18 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 			h.logger.Warn("не удалось подтвердить показ виджета", "user_id", userID, "error", err)
 		}
 	}
+	if q.Data == expenseWidgetSeenQuery {
+		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+		return
+	}
+	if strings.HasPrefix(q.Data, expenseWidgetCatPrefix) {
+		h.handleExpenseWidgetCategoryQuery(requestCtx, b, q)
+		return
+	}
+	if strings.HasPrefix(q.Data, expenseWidgetUndoPrefix) {
+		h.handleExpenseWidgetUndoQuery(requestCtx, b, q)
+		return
+	}
 	toast := ""
 	if idxStr, ok := strings.CutPrefix(q.Data, quickSpendPrefix); ok && q.Data != quickSpendRefreshData {
 		idx, err := strconv.Atoi(idxStr)
