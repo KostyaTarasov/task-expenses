@@ -275,7 +275,7 @@ html {
   margin: 0;
   padding: 2px 4px;
   background: var(--app-button);
-  color: white;
+  color: var(--app-button-text);
   font-size: 10px;
 }
 
@@ -938,7 +938,7 @@ input[type="date"]::-webkit-date-and-time-value {
 
 .workspace-section-nav button.active {
   background: var(--app-button);
-  color: white;
+  color: var(--app-button-text);
 }
 
 .workspace-section-nav button {

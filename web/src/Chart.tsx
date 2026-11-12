@@ -101,6 +101,7 @@ export function Plot({ series, active, onActive, legend, dates, pointDescription
           onPointerMove={pick}
           onPointerLeave={event => { if (event.pointerType === 'mouse') onActive(null) }}
         >
+          {low < 0 && high > 0 && <line className="chart-zero" x1="0" y1={y(0).toFixed(1)} x2={width} y2={y(0).toFixed(1)} vectorEffect="non-scaling-stroke" />}
           {series.filter(item => item.area).map(item => <path key={`${item.className}-area`} className="chart-area" d={`${line(item.values)}L${x(count - 1)},${height}L${x(0)},${height}Z`} />)}
           {series.filter(item => item.bars).flatMap(item => item.values.map((v, i) => (
             <rect

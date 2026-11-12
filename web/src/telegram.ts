@@ -89,7 +89,10 @@ function watchMainButton(app: WebApp) {
       return
     }
     app.MainButton.setText(submit.textContent || 'Сохранить')
-    app.MainButton.setParams({ color: '#157347', text_color: '#ffffff' })
+    const styles = getComputedStyle(document.documentElement)
+    const buttonColor = styles.getPropertyValue('--app-button').trim() || '#332553'
+    const textColor = styles.getPropertyValue('--app-button-text').trim() || '#FFFDF9'
+    app.MainButton.setParams({ color: buttonColor, text_color: textColor })
     if (submit.disabled) app.MainButton.disable()
     else app.MainButton.enable()
     app.MainButton.show()
