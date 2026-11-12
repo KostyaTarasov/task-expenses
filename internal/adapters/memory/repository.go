@@ -44,6 +44,7 @@ type Repository struct {
 	limits              map[limitKey]domain.Money
 	digestDisabled      map[int64]bool
 	digestSentOn        map[int64]time.Time
+	aiUsage             []domain.AIUsageEvent
 }
 
 type limitKey struct {

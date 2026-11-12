@@ -73,7 +73,7 @@ func main() {
 	const waitingForAI = 32
 	receipts := receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location).WithShareDebts(debts)
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
-		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithWidgets(widget.New(repo).WithSwitchedOff(cfg.WidgetsDisabled)).WithReceipts(receipts)
+		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithWidgets(widget.New(repo).WithSwitchedOff(cfg.WidgetsDisabled)).WithReceipts(receipts).WithAIUsage(repo)
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithNotAsyncHandlers())
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)

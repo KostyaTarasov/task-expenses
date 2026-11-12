@@ -109,8 +109,10 @@ type Usage struct {
 
 type usageKey struct{}
 
-// WithUsage возвращает контекст, в котором клиент складывает расход токенов в Usage.
 func WithUsage(ctx context.Context) (context.Context, *Usage) {
+	if usage, ok := ctx.Value(usageKey{}).(*Usage); ok && usage != nil {
+		return ctx, usage
+	}
 	usage := &Usage{}
 	return context.WithValue(ctx, usageKey{}, usage), usage
 }
@@ -404,6 +406,9 @@ func (o *OpenAI) transcribe(ctx context.Context, e endpoint, audio Audio) (strin
 		return "", fmt.Errorf("не удалось разобрать ответ распознавания речи: %w", err)
 	}
 	o.logger.Info("речь распознана", "model", e.model, "ms", time.Since(started).Milliseconds(), "bytes", len(audio.Data))
+	if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
+		usage.Calls.Add(1)
+	}
 	return strings.TrimSpace(out.Text), nil
 }
 

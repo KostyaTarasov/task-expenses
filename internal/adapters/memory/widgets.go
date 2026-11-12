@@ -130,3 +130,22 @@ func (r *Repository) MarkWeeklyDigestSent(_ context.Context, userID int64, day t
 	r.digestSentOn[userID] = day
 	return nil
 }
+
+func (r *Repository) RecordAIUsage(_ context.Context, event domain.AIUsageEvent) error {
+	if event.UserID <= 0 || event.Kind == "" {
+		return domain.ErrValidation
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if event.At.IsZero() {
+		event.At = time.Now().UTC()
+	}
+	r.aiUsage = append(r.aiUsage, event)
+	return nil
+}
+
+func (r *Repository) AIUsageEvents() []domain.AIUsageEvent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]domain.AIUsageEvent(nil), r.aiUsage...)
+}

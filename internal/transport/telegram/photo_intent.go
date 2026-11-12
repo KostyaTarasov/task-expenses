@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -442,7 +443,9 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 			h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось загрузить фото. Пришлите его ещё раз.")
 			return
 		}
-		text, err := h.media.Photo(requestCtx, data, choice.file.mime, "")
+		ocrCtx, usage := llm.WithUsage(requestCtx)
+		text, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
+		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 		if err != nil {
 			h.sendFailure(ctx, b, m.Chat.ID, err)
 			return
@@ -491,7 +494,9 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 			data, downloadErr := download(requestCtx, b, file.fileID, maxPhotoBytes)
 			if downloadErr == nil {
 				photo = data
-				extraction, readErr := h.media.Receipt(requestCtx, data, file.mime)
+				ocrCtx, usage := llm.WithUsage(requestCtx)
+				extraction, readErr := h.media.Receipt(ocrCtx, data, file.mime)
+				h.recordAIUsage(ctx, m.From.ID, domain.AIUsageReceiptOCR, usage, readErr == nil && !extraction.Unreadable)
 				if readErr == nil {
 					input = extraction.Input
 					input.Date = domain.Date{Time: h.service.Today()}

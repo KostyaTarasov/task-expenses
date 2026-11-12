@@ -20,6 +20,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
@@ -44,6 +45,7 @@ type Handler struct {
 	receipts          *receipt.Service
 	photoChoices      *photoChoiceStore
 	widgets           *widget.Service
+	usage             AIUsageRecorder
 
 	invitesMu    sync.Mutex
 	invites      map[int64]pendingInvite
@@ -291,6 +293,17 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
+	requestCtx, usage := llm.WithUsage(requestCtx)
+	usageKind := domain.AIUsageText
+	if file != nil && file.voice {
+		usageKind = domain.AIUsageVoice
+	} else if file != nil {
+		usageKind = domain.AIUsagePhoto
+	}
+	usageOK := false
+	defer func() {
+		h.recordAIUsage(ctx, m.From.ID, usageKind, usage, usageOK)
+	}()
 	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})
 	text, quote := m.Text, ""
 	if file != nil {
@@ -329,6 +342,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		h.sendFailure(ctx, b, m.Chat.ID, err)
 		return
 	}
+	usageOK = true
 	if balanceChoice.Name != "" {
 		expenses, incomes := created.IDs()
 		if len(expenses)+len(incomes)+len(createdDebts) > 0 || strings.HasPrefix(answer, "Готово.") {
