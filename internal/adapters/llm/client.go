@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,9 +57,10 @@ type Function struct {
 	Arguments string `json:"arguments"`
 }
 type ToolCall struct {
-	ID       string   `json:"id"`
-	Type     string   `json:"type"`
-	Function Function `json:"function"`
+	ID           string          `json:"id"`
+	Type         string          `json:"type"`
+	Function     Function        `json:"function"`
+	ExtraContent json.RawMessage `json:"extra_content,omitempty"`
 }
 type Message struct {
 	Role       string     `json:"role"`
@@ -325,8 +327,38 @@ type response struct {
 	} `json:"usage"`
 }
 
+func (e endpoint) requestMessages(messages []Message) []Message {
+	signedFrom := len(messages)
+	if strings.TrimSuffix(e.baseURL, "/chat/completions") == "https://generativelanguage.googleapis.com/v1beta/openai" {
+		for i := len(messages) - 1; i >= 0; i-- {
+			if messages[i].Role == "user" {
+				signedFrom = i
+				break
+			}
+		}
+	}
+	var filtered []Message
+	for i, message := range messages[:signedFrom] {
+		if !slices.ContainsFunc(message.ToolCalls, func(call ToolCall) bool { return len(call.ExtraContent) > 0 }) {
+			continue
+		}
+		if filtered == nil {
+			filtered = slices.Clone(messages)
+		}
+		calls := slices.Clone(message.ToolCalls)
+		for j := range calls {
+			calls[j].ExtraContent = nil
+		}
+		filtered[i].ToolCalls = calls
+	}
+	if filtered != nil {
+		return filtered
+	}
+	return messages
+}
+
 func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools []Tool) (Message, error) {
-	body, err := json.Marshal(request{Model: e.model, Messages: messages, Tools: tools, Temperature: o.temperature, MaxTokens: o.outputLimit()})
+	body, err := json.Marshal(request{Model: e.model, Messages: e.requestMessages(messages), Tools: tools, Temperature: o.temperature, MaxTokens: o.outputLimit()})
 	if err != nil {
 		return Message{}, err
 	}

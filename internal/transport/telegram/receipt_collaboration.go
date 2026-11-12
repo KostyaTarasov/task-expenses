@@ -848,24 +848,27 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 }
 
 func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, ownerID int64, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient, reminder bool) bool {
-	link := "https://t.me/" + h.botUsername + "?start=receipt_" + view.ReceiptID
-	text := fmt.Sprintf("🧾 Вас пригласили разделить чек №%s от %s · %s %s.\n", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
+	open := models.InlineKeyboardButton{Text: textReceiptInviteOpen, URL: "https://t.me/" + h.botUsername + "?start=receipt_" + view.ReceiptID}
+	if app := h.receiptApp(view.ReceiptID); app != "" && h.auth != nil {
+		open = models.InlineKeyboardButton{Text: textReceiptInviteOpen, WebApp: &models.WebAppInfo{URL: app}}
+	}
+	text := fmt.Sprintf(textReceiptInvite, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
 	if reminder {
-		text = fmt.Sprintf("🔔 Напоминание: вы ещё не ответили по чеку №%s от %s · %s %s.\n", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
+		text = fmt.Sprintf(textReceiptInviteReminder, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
 	}
 	if view.PayerName != "" {
-		text += "Оплатил: " + view.PayerName + ".\n"
+		text += fmt.Sprintf(textReceiptInvitePayer, view.PayerName)
 	}
 	switch view.Mode {
 	case domain.ReceiptModeEqual:
-		text += "Чек разделён поровну. Ваша доля уже записана долгом плательщику. Подтверждать её отдельно не нужно."
+		text += textReceiptInviteEqual
 	case domain.ReceiptModeAmounts:
-		text += "Укажите вашу итоговую сумму с учётом сервиса и чаевых — после ответа она сразу запишется вашим долгом плательщику."
+		text += textReceiptInviteAmounts
 	default:
-		text += "Выберите, какие блюда были ваши. Общие позиции можно отметить нескольким людям. После ответа ваша доля сразу запишется долгом плательщику."
+		text += textReceiptInviteItems
 	}
-	text += "\nОткройте свой чек по кнопке ниже. Обычные сообщения и другие долги работают как всегда."
-	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: "Открыть свой чек", URL: link}}}}})
+	text += textReceiptInviteHint
+	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{open}}}})
 	if err == nil {
 		if err := h.receipts.RecordInvitationSent(ctx, view.ReceiptID, ownerID, person.UserID); err != nil {
 			h.logger.Warn("не удалось учесть отправку приглашения в чек", "error", err)
@@ -873,8 +876,8 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 		return true
 	}
 	h.logger.Warn("не удалось доставить приглашение в совместный чек", "error", err, "receipt_id", view.ReceiptID, "user_id", person.UserID)
-	rows := [][]models.InlineKeyboardButton{{shareButton("Передать приглашение", receiptInvitePrefix+view.ReceiptID)}, {{Text: "Повторить только этому участнику", CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: "Не удалось доставить приглашение участнику «" + person.Name + "». Передайте ему ссылку: открыть её сможет только выбранный человек.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	rows := [][]models.InlineKeyboardButton{{shareButton(textReceiptInviteShare, receiptInvitePrefix+view.ReceiptID)}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: fmt.Sprintf(textReceiptInviteFailed, person.Name), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", err)
 	}
 	return false

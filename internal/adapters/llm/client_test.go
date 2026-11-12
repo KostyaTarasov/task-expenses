@@ -51,6 +51,39 @@ func TestOpenAIChatSendsRequestAndDecodesToolCall(t *testing.T) {
 	}
 }
 
+func TestGeminiToolSignatureStaysOnCurrentCall(t *testing.T) {
+	var reply response
+	err := json.Unmarshal([]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"current","type":"function","function":{"name":"add_expense","arguments":"{}"},"extra_content":{"google":{"thought_signature":"current-signature"}}}]}}]}`), &reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := reply.Choices[0].Message
+	prior := Message{Role: "assistant", ToolCalls: []ToolCall{{ID: "prior", ExtraContent: json.RawMessage(`{"google":{"thought_signature":"prior-signature"}}`)}}}
+	messages := []Message{
+		{Role: "user", Content: "предыдущая команда"}, prior, {Role: "tool", ToolCallID: "prior", Content: "{}"},
+		{Role: "user", Content: "кофе 350"}, current, {Role: "tool", ToolCallID: "current", Content: "{}"},
+	}
+	for _, tt := range []struct {
+		baseURL string
+		keep    bool
+	}{
+		{"https://api.groq.com/openai/v1", false},
+		{"https://generativelanguage.googleapis.com/v1beta/openai", true},
+	} {
+		got := (endpoint{baseURL: tt.baseURL}).requestMessages(messages)
+		if len(got[1].ToolCalls[0].ExtraContent) != 0 || got[1].ToolCalls[0].ID != "prior" || got[5].ToolCallID != "current" {
+			t.Fatalf("%s: tool history was changed incorrectly: %+v", tt.baseURL, got)
+		}
+		wire, err := json.Marshal(got[4])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(wire), `"thought_signature":"current-signature"`) != tt.keep {
+			t.Errorf("%s: unexpected signature in %s", tt.baseURL, wire)
+		}
+	}
+}
+
 func TestOpenAIChatReturnsAPIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -110,6 +110,7 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 	if err != nil || len(debts) != 0 {
 		t.Fatalf("invitation created financial writes: %+v %v", debts, err)
 	}
+	f.fake.reset()
 	for _, user := range []int64{7, 8} {
 		f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 200, From: &models.User{ID: user, FirstName: "Получатель"}, Chat: models.Chat{ID: user, Type: models.ChatTypePrivate}, Text: "/start receipt_" + view.ReceiptID}})
 	}
@@ -387,4 +388,48 @@ func TestDebtsScreenLeadsToReceiptsAndOldButtonsStillWork(t *testing.T) {
 	f.fake.reset()
 	f.message(42, buttonReceipts, false)
 	f.fake.find(t, "sendMessage", "42", "Незавершённые чеки")
+}
+
+func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {
+	tests := []struct {
+		name    string
+		panel   string
+		wantApp string
+		wantURL string
+	}{
+		{name: "панель в Telegram открывается сразу", panel: "https://panel.example", wantApp: "https://panel.example/?receipt="},
+		{name: "без https остаётся ссылка на бота", panel: "http://panel.local", wantURL: "https://t.me/family_bot?start=receipt_"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newPhotoBot(t)
+			f.h.WithPanel(auth.New(&receiptLoginRepo{store: f.store, issued: map[int64]bool{}}, nil), tt.panel)
+			view := sharedReceipt(t, f)
+			view, err := f.h.receipts.AddCollaborationParticipant(context.Background(), view.ReceiptID, 42, view.Revision, 7, "Самвел")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sharedCallback(f, 42, collectionCallback(view, "send"))
+			invitation := f.fake.find(t, "sendMessage", "7", "Вас пригласили")
+			var keyboard models.InlineKeyboardMarkup
+			if err := json.Unmarshal([]byte(invitation.form["reply_markup"]), &keyboard); err != nil {
+				t.Fatal(err)
+			}
+			button := keyboard.InlineKeyboard[0][0]
+			app := ""
+			if button.WebApp != nil {
+				app = button.WebApp.URL
+			}
+			wantApp, wantURL := tt.wantApp, tt.wantURL
+			if wantApp != "" {
+				wantApp += view.ReceiptID
+			}
+			if wantURL != "" {
+				wantURL += view.ReceiptID
+			}
+			if app != wantApp || button.URL != wantURL {
+				t.Fatalf("кнопка приглашения: web_app=%q url=%q, нужно web_app=%q url=%q", app, button.URL, wantApp, wantURL)
+			}
+		})
+	}
 }

@@ -45,6 +45,10 @@ Telegram-бот с LLM записывает траты, доходы, долги
 
 Подробнее: [план разделения чеков](docs/receipt-splitting-plan.md), [аудит надёжности и безопасности](docs/reliability-security-review.md).
 
+## Оформление
+
+[Логотип и аватарка](web/public/tratkot-avatar.jpg), [GIF обложки](assets/welcome.gif). Палитра приложения — в [theme.css](web/src/theme.css). Новые изображения сохраняем в `assets/`; видео в репозиторий не добавляем.
+
 ## REST API
 
 | Путь | Назначение |

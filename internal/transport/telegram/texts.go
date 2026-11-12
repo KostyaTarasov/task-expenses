@@ -106,17 +106,18 @@ const (
 	textCardReceiptHint    = "Приглашаю разделить чек. Открой его в боте и выбери своё."
 	textCardReceipt        = "🧾 <b>Приглашаю разделить чек</b>\nОткрой его в боте и выбери, что было твоим."
 	textCardOpen           = "Открыть в боте"
-	textUndoAsk            = "Отменить записи из этого сообщения?"
-	textUndoDone           = "↩️ Отменил:"
-	textUndoKept           = "Оставил как есть."
-	textUndoExpired        = "Отменить уже нельзя: запись удалена или бот перезапускался. Удалите её в веб-панели."
-	textUndoExpense        = "расход"
-	textUndoIncome         = "доход"
-	buttonUndoDelete       = "🗑 Удалить"
-	buttonUndoKeep         = "Оставить"
-	buttonUndoReply        = "↩️ Отменить"
-	buttonEditInPanel      = "✏️ Исправить"
-	PanelButton            = "Веб-панель"
+
+	textUndoAsk       = "Отменить записи из этого сообщения?"
+	textUndoDone      = "↩️ Отменил:"
+	textUndoKept      = "Оставил как есть."
+	textUndoExpired   = "Отменить уже нельзя: запись удалена или бот перезапускался. Удалите её в веб-панели."
+	textUndoExpense   = "расход"
+	textUndoIncome    = "доход"
+	buttonUndoDelete  = "🗑 Удалить"
+	buttonUndoKeep    = "Оставить"
+	buttonUndoReply   = "↩️ Отменить"
+	buttonEditInPanel = "✏️ Исправить"
+	PanelButton       = "Веб-панель"
 
 	textBudgetTitle  = "За %s:"
 	textBudgetEarned = "💰 Получено: "
@@ -404,3 +405,17 @@ func plural(n int, forms [3]string) string {
 	}
 	return strconv.Itoa(n) + " " + word
 }
+
+const (
+	textReceiptInvite         = "🧾 Вас пригласили разделить чек №%s от %s · %s %s.\n"
+	textReceiptInviteReminder = "🔔 Напоминание: вы ещё не ответили по чеку №%s от %s · %s %s.\n"
+	textReceiptInvitePayer    = "Оплатил: %s.\n"
+	textReceiptInviteEqual    = "Чек разделён поровну. Ваша доля уже записана долгом плательщику. Подтверждать её отдельно не нужно."
+	textReceiptInviteAmounts  = "Укажите вашу итоговую сумму с учётом сервиса и чаевых — после ответа она сразу запишется вашим долгом плательщику."
+	textReceiptInviteItems    = "Выберите, какие блюда были ваши. Общие позиции можно отметить нескольким людям. После ответа ваша доля сразу запишется долгом плательщику."
+	textReceiptInviteHint     = "\nОткройте свой чек по кнопке ниже. Обычные сообщения и другие долги работают как всегда."
+	textReceiptInviteOpen     = "Открыть свой чек"
+	textReceiptInviteFailed   = "Не удалось доставить приглашение участнику «%s». Передайте ему ссылку: открыть её сможет только выбранный человек."
+	textReceiptInviteShare    = "Передать приглашение"
+	textReceiptInviteRetry    = "Повторить только этому участнику"
+)
