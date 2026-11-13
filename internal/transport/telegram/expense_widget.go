@@ -336,7 +336,7 @@ func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, 
 		answer(widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
-	exp, err := h.service.Delete(ctx, expenseID, &userID)
+	exp, err := h.service.UndoExpense(ctx, expenseID, userID)
 	if errors.Is(err, domain.ErrNotFound) {
 		answer(widgetErrorPayload(textExpenseWidgetUndoMissing))
 		return

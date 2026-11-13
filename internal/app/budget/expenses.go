@@ -309,6 +309,17 @@ func (s *Service) Update(ctx context.Context, id int64, userID *int64, in domain
 }
 
 func (s *Service) Delete(ctx context.Context, id int64, userID *int64) (domain.Expense, error) {
+	return s.deleteExpense(ctx, id, userID, false)
+}
+
+func (s *Service) UndoExpense(ctx context.Context, id, userID int64) (domain.Expense, error) {
+	if userID <= 0 {
+		return domain.Expense{}, domain.ErrUnauthorized
+	}
+	return s.deleteExpense(ctx, id, &userID, true)
+}
+
+func (s *Service) deleteExpense(ctx context.Context, id int64, userID *int64, undo bool) (domain.Expense, error) {
 	if id <= 0 {
 		return domain.Expense{}, fmt.Errorf("%w: некорректный ID расхода", domain.ErrValidation)
 	}
@@ -318,6 +329,13 @@ func (s *Service) Delete(ctx context.Context, id int64, userID *int64) (domain.E
 	}
 	if current.TransferID != nil {
 		return domain.Expense{}, errTransferLinked
+	}
+	if undo {
+		if repo, ok := s.repo.(interface {
+			UndoExpense(context.Context, int64, int64) (domain.Expense, error)
+		}); ok {
+			return repo.UndoExpense(ctx, id, *userID)
+		}
 	}
 	return s.repo.DeleteExpense(ctx, id, userID)
 }

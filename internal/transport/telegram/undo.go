@@ -260,7 +260,7 @@ func undoLine(kind, comment, category string, amount interface{ String() string 
 
 func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry undoEntry) {
 	for _, id := range entry.expenses {
-		if _, err := h.service.Delete(ctx, id, &userID); err != nil {
+		if _, err := h.service.UndoExpense(ctx, id, userID); err != nil {
 			h.logger.Warn("не удалось отменить расход", "error", err, "id", id)
 		}
 	}
