@@ -249,3 +249,35 @@ func TestReceiptFunnelReportRespectsSourcesAndObservationWindows(t *testing.T) {
 		t.Fatalf("read-only admin report = %+v, err = %v", result, err)
 	}
 }
+
+func TestReceiptOwnerMessageIsStoredAndScoped(t *testing.T) {
+	p := analyticsDatabase(t)
+	users := analyticsUsers(t, p, 2)
+	ctx := context.Background()
+	s := receipt.New(p)
+	d, err := s.Create(ctx, users[0], domain.ReceiptInput{Currency: "RUB", Total: 100, Participants: []string{"Я"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remember := func(_ context.Context, current int) (int, error) {
+		if current != 0 {
+			t.Fatalf("new receipt has card %d", current)
+		}
+		return 1234, nil
+	}
+	if err := s.UpdateOwnerMessage(ctx, d.ID, users[1], remember); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("another user reached the owner card: %v", err)
+	}
+	if err := s.UpdateOwnerMessage(ctx, d.ID, users[0], remember); err != nil {
+		t.Fatal(err)
+	}
+	err = s.UpdateOwnerMessage(ctx, d.ID, users[0], func(_ context.Context, current int) (int, error) {
+		if current != 1234 {
+			t.Fatalf("expected the original card, got %d", current)
+		}
+		return current, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -458,4 +459,41 @@ func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMiniAppInvitationsRequireCurrentOwnerAndSendOnce(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	view := sharedReceipt(t, f)
+	view, err := f.h.receipts.AddCollaborationParticipant(ctx, view.ReceiptID, 42, view.Revision, 7, "Самвел")
+	if err != nil || view.PendingInvites != 1 {
+		t.Fatalf("pending invites=%d, err=%v", view.PendingInvites, err)
+	}
+	send := f.h.ReceiptInvitationSender(f.b)
+	if _, _, err := send(ctx, view.ReceiptID, 7, view.Revision); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("participant sent invitations: %v", err)
+	}
+	updated, sent, err := send(ctx, view.ReceiptID, 42, view.Revision)
+	if err != nil || sent != 1 || updated.PendingInvites != 0 || updated.State != domain.ReceiptStateCollecting {
+		t.Fatalf("send view=%+v sent=%d err=%v", updated, sent, err)
+	}
+	if _, _, err := send(ctx, view.ReceiptID, 42, view.Revision); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("first request revision remained valid: %v", err)
+	}
+	if _, sent, err := send(ctx, view.ReceiptID, 42, updated.Revision); err != nil || sent != 0 || f.fake.sentTo("7") != 1 {
+		t.Fatalf("repeated request sent %d: %v", sent, err)
+	}
+}
+
+func TestUpdateReceiptMessageEditsExistingCard(t *testing.T) {
+	f := newPhotoBot(t)
+	id, err := updateReceiptMessage(context.Background(), f.b, 42, 0, "Первый вариант", "", nil)
+	if err != nil || id <= 0 {
+		t.Fatalf("create card: id=%d err=%v", id, err)
+	}
+	next, err := updateReceiptMessage(context.Background(), f.b, 42, id, "Новый вариант", "", nil)
+	if err != nil || next != id || f.fake.sentTo("42") != 1 {
+		t.Fatalf("card duplicated: ids=%d/%d err=%v", id, next, err)
+	}
+	f.fake.find(t, "editMessageText", "42", "Новый вариант")
 }

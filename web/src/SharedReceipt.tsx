@@ -101,6 +101,12 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
       setError(cause instanceof Error ? cause.message : 'Не удалось выполнить действие')
     } finally { setBusy(false) }
   }
+  const sendInvitations = () => run(async () => {
+    if (!await confirmAction('Отправить приглашения добавленным участникам? После отправки состав участников и суммы будут зафиксированы.')) return
+    const response = await api.sendSharedReceiptInvitations(view.receipt_id, view.revision)
+    setView(response.view)
+    setMessage('Отправлено приглашений: ' + response.sent + ' из ' + view.pending_invites + '.')
+  })
   const submit = () => run(async () => {
     const revision = currentPreview?.value?.revision
     if (needsSharePreview && revision === undefined) return
@@ -185,11 +191,15 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
 
     {view.state === 'setup' && view.owner && <section className="receipt-review">
       <h3>Подготовка приглашений</h3>
-      <p>{input.needs_review ? 'Сначала проверь распознанные позиции, валюту и сборы.' : 'Чек проверен. Людей добавь в карточке чека в боте кнопками «Недавние» или «Из контактов», там же отправь приглашения.'}</p>
+      <p>{input.needs_review ? 'Сначала проверь распознанные позиции, валюту и сборы.' : 'Чек проверен. Людей можно добавить в карточке чека в боте кнопками «Недавние» или «Из контактов».'}</p>
       <div className="receipt-actions"><button className={input.needs_review ? undefined : 'text'} disabled={busy} onClick={() => setEditing(true)}>✏️ Изменить позиции и суммы</button>
-        {!input.needs_review && <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Выбрать участников и отправить приглашения в Telegram</a>}</div>
+        {!input.needs_review && <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Выбрать участников в Telegram</a>}</div>
       <p className="hint">До отправки приглашений участники не получают сообщений. После отправки цены и состав участников фиксируются.</p>
     </section>}
+
+    {view.owner && !input.needs_review && view.pending_invites > 0 && <div className="receipt-actions">
+      <button type="button" disabled={busy} onClick={sendInvitations}>Отправить приглашения ({view.pending_invites})</button>
+    </div>}
 
     <h3>Чек</h3>
     <ReceiptPhoto id={view.receipt_id} />

@@ -37,6 +37,7 @@ type Service struct {
 	rates        budget.Rates
 	location     *time.Location
 	answered     func(ctx context.Context, answer domain.ReceiptAnswer)
+	ownerUpdated func(context.Context, int64, string)
 	shareChanged func(ctx context.Context, change domain.ReceiptShareChange)
 	debts        ShareDebts
 }
@@ -391,3 +392,24 @@ func validateShares(shares []domain.Money, participants int) error {
 	return nil
 }
 func invalid(message string) error { return fmt.Errorf("%w: %s", domain.ErrValidation, message) }
+
+func (s *Service) UpdateOwnerMessage(ctx context.Context, id string, owner int64, render func(context.Context, int) (int, error)) error {
+	if repo, ok := s.repo.(interface {
+		UpdateReceiptOwnerMessage(context.Context, string, int64, func(context.Context, int) (int, error)) error
+	}); ok {
+		return repo.UpdateReceiptOwnerMessage(ctx, id, owner, render)
+	}
+	_, err := render(ctx, 0)
+	return err
+}
+
+func (s *Service) WithOwnerUpdated(update func(context.Context, int64, string)) *Service {
+	s.ownerUpdated = update
+	return s
+}
+
+func (s *Service) NotifyOwnerUpdated(ctx context.Context, owner int64, id string) {
+	if s.ownerUpdated != nil {
+		s.ownerUpdated(ctx, owner, id)
+	}
+}

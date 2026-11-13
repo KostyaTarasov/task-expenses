@@ -75,6 +75,7 @@ type ReceiptCollaborationView struct {
 	Mode            string                   `json:"mode"`
 	State           string                   `json:"state"`
 	Owner           bool                     `json:"owner"`
+	PendingInvites  int                      `json:"pending_invites"`
 	SelfSlot        int                      `json:"self_slot"`
 	SelfVersion     int64                    `json:"self_version"`
 	ExpiresAt       time.Time                `json:"expires_at"`

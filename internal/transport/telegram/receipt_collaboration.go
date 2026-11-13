@@ -177,7 +177,7 @@ func (h *Handler) receiptCollaborationResult(ctx context.Context, b *bot.Bot, m 
 	}
 	if view.Owner && view.State != domain.ReceiptStateSetup && view.State != domain.ReceiptStateCollecting {
 		if draft, getErr := h.receipts.Get(ctx, id, m.From.ID); getErr == nil && draft.Status == domain.ReceiptStatusCommitted {
-			h.sendSharedReceiptDebts(ctx, b, m.Chat.ID, m.From.ID, draft)
+			h.updateReceiptOwnerCard(ctx, b, draft.ID, m.From.ID)
 			return true
 		}
 	}
@@ -186,19 +186,57 @@ func (h *Handler) receiptCollaborationResult(ctx context.Context, b *bot.Bot, m 
 }
 
 func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView) {
+	if view.Owner && chatID == userID {
+		h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, userID)
+		return
+	}
+	if _, err := h.renderReceiptCard(ctx, b, chatID, userID, view, 0); err != nil {
+		h.logger.Warn("не удалось открыть совместный чек", "error", withoutURL(err))
+	}
+}
+
+func (h *Handler) updateReceiptOwnerCard(ctx context.Context, b *bot.Bot, id string, owner int64) {
+	cardCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := h.receipts.UpdateOwnerMessage(cardCtx, id, owner, func(ctx context.Context, messageID int) (int, error) {
+		view, err := h.receipts.Collaboration(ctx, id, owner)
+		if errors.Is(err, domain.ErrReceiptNotFound) && messageID > 0 {
+			draft, getErr := h.receipts.Get(ctx, id, owner)
+			if getErr == nil && draft.Collaboration == nil {
+				editor, buttonErr := h.receiptEditorButton(ctx, owner, id)
+				if buttonErr != nil {
+					return messageID, buttonErr
+				}
+				return updateReceiptMessage(ctx, b, owner, messageID, textReceiptOwnerCancelled, "", [][]models.InlineKeyboardButton{{editor}})
+			}
+		}
+		if err != nil {
+			return messageID, err
+		}
+		if !view.Owner {
+			return messageID, domain.ErrReceiptNotFound
+		}
+		return h.renderReceiptCard(ctx, b, owner, owner, view, messageID)
+	}); err != nil {
+		h.logger.Warn("не удалось обновить карточку плательщика", "error", withoutURL(err))
+	}
+}
+
+func (h *Handler) ReceiptOwnerUpdater(b *bot.Bot) func(context.Context, int64, string) {
+	return func(ctx context.Context, owner int64, id string) { h.updateReceiptOwnerCard(ctx, b, id, owner) }
+}
+
+func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView, messageID int) (int, error) {
 	if view.Owner && view.State == domain.ReceiptStateCommitted {
 		draft, err := h.receipts.Get(ctx, view.ReceiptID, userID)
 		if err != nil {
-			h.sendWithMenu(ctx, b, chatID, h.userError(err, userID))
-			return
+			return messageID, err
 		}
-		h.sendSharedReceiptDebts(ctx, b, chatID, userID, draft)
-		return
+		return h.renderSharedReceiptDebts(ctx, b, chatID, userID, draft, messageID)
 	}
 	editor, err := h.receiptEditorButton(ctx, userID, view.ReceiptID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, chatID, "Не удалось открыть чек. Попробуй позже нажать его кнопку ещё раз.")
-		return
+		return messageID, err
 	}
 	total := domain.MoneyText(view.Total, view.Input.Currency)
 	text := fmt.Sprintf(textReceiptTitleNumber, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), total)
@@ -245,16 +283,12 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 	} else {
 		people, peopleErr := h.receipts.Recipients(ctx, view.ReceiptID, userID)
 		if peopleErr != nil {
-			h.sendWithMenu(ctx, b, chatID, h.userError(peopleErr, userID))
-			return
+			return messageID, peopleErr
 		}
 		bySlot := map[int]domain.ReceiptRecipient{}
-		unsent, waiting := 0, 0
+		unsent, waiting := view.PendingInvites, 0
 		for _, person := range people {
 			bySlot[person.Slot] = person
-			if !person.Notified {
-				unsent++
-			}
 		}
 		for _, participant := range view.Participants {
 			status := "ждём ответа"
@@ -317,9 +351,28 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 		}
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
-		h.logger.Warn("не удалось открыть совместный чек", "error", err)
+	return updateReceiptMessage(ctx, b, chatID, messageID, text, models.ParseModeHTML, rows)
+}
+
+func updateReceiptMessage(ctx context.Context, b *bot.Bot, chatID int64, messageID int, text string, mode models.ParseMode, rows [][]models.InlineKeyboardButton) (int, error) {
+	if rows == nil {
+		rows = [][]models.InlineKeyboardButton{}
 	}
+	markup := models.InlineKeyboardMarkup{InlineKeyboard: rows}
+	if messageID > 0 {
+		_, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: chatID, MessageID: messageID, Text: text, ParseMode: mode, ReplyMarkup: markup})
+		if err == nil || isNotModifiedError(err) {
+			return messageID, nil
+		}
+		if !strings.Contains(err.Error(), "message to edit not found") && !strings.Contains(err.Error(), "message can't be edited") {
+			return messageID, err
+		}
+	}
+	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: mode, ReplyMarkup: markup})
+	if err != nil {
+		return messageID, err
+	}
+	return sent.ID, nil
 }
 
 func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
@@ -529,6 +582,7 @@ func (h *Handler) receiptEqualResponseAction(a receiptAction) {
 		h.logger.Warn("не удалось уведомить плательщика об ответе на долю чека", "error", err)
 		ownerNotificationFailed = true
 	}
+	h.updateReceiptOwnerCard(requestCtx, b, id, updated.OwnerID)
 	if accepted {
 		text := fmt.Sprintf(textReceiptEqualAccepted, domain.MoneyText(amount, updated.Input.Currency), number)
 		if ownerNotificationFailed {
@@ -600,15 +654,13 @@ func (h *Handler) receiptSendAction(a receiptAction) {
 		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 		return
 	}
-	if view.State == domain.ReceiptStateSetup {
-		view, err = h.receipts.PublishCollaboration(requestCtx, id, q.From.ID, view.Revision)
-		if err != nil {
-			h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
-			return
-		}
+	updated, sent, err := h.sendPendingReceiptInvitations(requestCtx, b, id, q.From.ID, view.Revision)
+	if err != nil {
+		h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
+		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	h.sendReceiptInvitations(requestCtx, b, q.From.ID, view)
+	h.showReceiptInvitationSummary(requestCtx, b, updated, sent)
 }
 
 func (h *Handler) receiptResendAction(a receiptAction) {
@@ -704,16 +756,14 @@ func sharedReceiptDebt(draft domain.ReceiptDraft, person domain.ReceiptRecipient
 	return matched, count == 1
 }
 
-func (h *Handler) sendSharedReceiptDebts(ctx context.Context, b *bot.Bot, chatID, owner int64, draft domain.ReceiptDraft) {
+func (h *Handler) renderSharedReceiptDebts(ctx context.Context, b *bot.Bot, chatID, owner int64, draft domain.ReceiptDraft, messageID int) (int, error) {
 	view, err := h.receipts.Collaboration(ctx, draft.ID, owner)
 	if err != nil {
-		h.sendWithMenu(ctx, b, chatID, h.userError(err, owner))
-		return
+		return messageID, err
 	}
 	people, err := h.receipts.Recipients(ctx, draft.ID, owner)
 	if err != nil {
-		h.sendWithMenu(ctx, b, chatID, h.userError(err, owner))
-		return
+		return messageID, err
 	}
 	text := "🧾 Чек сохранён. Получатели уже выбраны: отправь долги всем сразу или по одному."
 	var rows [][]models.InlineKeyboardButton
@@ -735,19 +785,15 @@ func (h *Handler) sendSharedReceiptDebts(ctx context.Context, b *bot.Bot, chatID
 		rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить долг: " + person.Name + " · " + debtSum(debt), CallbackData: collectionCallback(view, "debt:"+strconv.Itoa(person.Slot))}, {Text: "Профиль", URL: "tg://user?id=" + strconv.FormatInt(person.UserID, 10)}})
 	}
 	if len(rows) == 0 {
+		text = textReceiptSavedNoDebts
 		if len(recorded) > 0 {
-			h.sendWithMenu(ctx, b, chatID, "🧾 Чек сохранён, долги записаны:\n• "+strings.Join(recorded, "\n• "))
-			return
+			text = textReceiptSavedDebts + strings.Join(recorded, "\n• ")
 		}
-		h.sendWithMenu(ctx, b, chatID, "Чек сохранён. Долгов для отправки нет.")
-		return
 	}
 	if unsent > 1 {
 		rows = append([][]models.InlineKeyboardButton{{{Style: "success", Text: fmt.Sprintf("📤 Отправить долги всем (%d)", unsent), CallbackData: collectionCallback(view, "debtall")}}}, rows...)
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
-		h.logger.Warn("не удалось предложить отправку долгов совместного чека", "error", err)
-	}
+	return updateReceiptMessage(ctx, b, chatID, messageID, text, "", rows)
 }
 
 func (h *Handler) sendAllSharedReceiptDebts(ctx context.Context, b *bot.Bot, owner int64, receiptID string) {
@@ -941,29 +987,73 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 		h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
 		return
 	}
-	if view.State != domain.ReceiptStateCollecting || h.botUsername == "" {
-		h.sendWithMenu(ctx, b, ownerID, textReceiptOpenCollectionFirst)
-		return
-	}
-	recipients, err := h.receipts.Recipients(ctx, view.ReceiptID, ownerID)
+	sent, err := h.deliverPendingReceiptInvitations(ctx, b, view)
 	if err != nil {
-		h.sendWithMenu(ctx, b, ownerID, h.userError(err, ownerID))
-		return
+		h.sendWithMenu(ctx, b, ownerID, textReceiptInvitationsPrepareFailed)
+	}
+	h.showReceiptInvitationSummary(ctx, b, view, sent)
+}
+
+func (h *Handler) ReceiptInvitationSender(b *bot.Bot) func(context.Context, string, int64, int64) (domain.ReceiptCollaborationView, int, error) {
+	return func(ctx context.Context, id string, ownerID, revision int64) (domain.ReceiptCollaborationView, int, error) {
+		view, sent, err := h.sendPendingReceiptInvitations(ctx, b, id, ownerID, revision)
+		if view.Owner && (sent > 0 || err == nil && view.Revision != revision) {
+			h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
+		}
+		return view, sent, err
+	}
+}
+
+func (h *Handler) sendPendingReceiptInvitations(ctx context.Context, b *bot.Bot, id string, ownerID, revision int64) (domain.ReceiptCollaborationView, int, error) {
+	view, err := h.receipts.Collaboration(ctx, id, ownerID)
+	if err != nil {
+		return view, 0, err
+	}
+	if !view.Owner {
+		return domain.ReceiptCollaborationView{}, 0, domain.ErrReceiptNotFound
+	}
+	if view.Revision != revision || h.botUsername == "" {
+		return domain.ReceiptCollaborationView{}, 0, domain.ErrReceiptStale
+	}
+	switch view.State {
+	case domain.ReceiptStateSetup:
+		view, err = h.receipts.PublishCollaboration(ctx, id, ownerID, revision)
+		if err != nil {
+			return view, 0, err
+		}
+	case domain.ReceiptStateCollecting:
+	default:
+		return domain.ReceiptCollaborationView{}, 0, domain.ErrReceiptStale
+	}
+	sent, sendErr := h.deliverPendingReceiptInvitations(ctx, b, view)
+	updated, err := h.receipts.Collaboration(ctx, id, ownerID)
+	return updated, sent, errors.Join(sendErr, err)
+}
+
+func (h *Handler) deliverPendingReceiptInvitations(ctx context.Context, b *bot.Bot, view domain.ReceiptCollaborationView) (int, error) {
+	if view.State != domain.ReceiptStateCollecting || h.botUsername == "" {
+		return 0, domain.ErrReceiptStale
+	}
+	ctx = receipt.WithCollaborationGeneration(ctx, view.CallbackVersion)
+	recipients, err := h.receipts.Recipients(ctx, view.ReceiptID, view.OwnerID)
+	if err != nil {
+		return 0, fmt.Errorf("загрузить получателей приглашений: %w", err)
 	}
 	sent := 0
 	for _, person := range recipients {
-		claimed, fresh, err := h.receipts.ClaimCollaborationNotification(ctx, view.ReceiptID, ownerID, person.Slot)
+		claimed, fresh, err := h.receipts.ClaimCollaborationNotification(ctx, view.ReceiptID, view.OwnerID, person.Slot)
 		if err != nil {
-			h.sendWithMenu(ctx, b, ownerID, textReceiptInvitationsPrepareFailed)
-			return
+			return sent, fmt.Errorf("подготовить приглашение: %w", err)
 		}
-		if !fresh {
-			continue
-		}
-		if h.deliverReceiptInvitation(ctx, b, ownerID, view, claimed, false) {
+		if fresh && h.deliverReceiptInvitation(ctx, b, view.OwnerID, view, claimed, false) {
 			sent++
 		}
 	}
+	return sent, nil
+}
+
+func (h *Handler) showReceiptInvitationSummary(ctx context.Context, b *bot.Bot, view domain.ReceiptCollaborationView, sent int) {
+	ownerID := view.OwnerID
 	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf(textReceiptInvitationsSent, view.ReceiptID[len(view.ReceiptID)-6:], sent))
 	updated, err := h.receipts.Collaboration(ctx, view.ReceiptID, ownerID)
 	if err != nil {

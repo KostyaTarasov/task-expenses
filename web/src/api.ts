@@ -122,6 +122,10 @@ export const api = {
     request<ReceiptDraft>('/receipts', { method: 'POST', body: JSON.stringify(input) }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
+  sendSharedReceiptInvitations: (id: string, revision: number) =>
+    request<{ view: SharedReceiptView; sent: number }>('/receipts/' + encodeURIComponent(id) + '/collaboration/invitations', {
+      method: 'POST', body: JSON.stringify({ revision, confirmed: true }),
+    }),
   startSharedReceipt: (id: string, revision: number, mode: SharedReceiptMode) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/start`, {
     method: 'POST', body: JSON.stringify({ revision, mode }),
   }),
@@ -169,11 +173,11 @@ export const api = {
     )
     return request<ExpenseList>(`/expenses?${params.toString()}`, { signal })
   },
+  operation: (kind: EntryKind, id: string, signal?: AbortSignal) => request<Entry>(`/${kind}/${id}`, { signal }),
   createExpense: (data: ExpensePayload) => request<Expense>('/expenses', {
     method: 'POST',
     body: JSON.stringify(data),
   }),
-  operation: (kind: EntryKind, id: string, signal?: AbortSignal) => request<Entry>(`/${kind}/${id}`, { signal }),
   updateExpense: (id: number, data: Partial<Omit<ExpensePayload, 'user_id'>>) => request<Expense>(`/expenses/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(data),

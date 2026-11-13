@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -102,6 +104,7 @@ func (a *API) submitReceiptCollaboration(w http.ResponseWriter, r *http.Request)
 		a.error(w, err)
 		return
 	}
+	a.receipts.NotifyOwnerUpdated(r.Context(), view.OwnerID, view.ReceiptID)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -169,6 +172,7 @@ func (a *API) finishReceiptCollaboration(w http.ResponseWriter, r *http.Request)
 		a.error(w, err)
 		return
 	}
+	a.receipts.NotifyOwnerUpdated(r.Context(), view.OwnerID, view.ReceiptID)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -184,9 +188,56 @@ func (a *API) cancelReceiptCollaboration(w http.ResponseWriter, r *http.Request)
 		a.error(w, err)
 		return
 	}
-	if _, err := a.receipts.CancelCollaboration(r.Context(), r.PathValue("id"), userID, input.Revision); err != nil {
+	view, err := a.receipts.CancelCollaboration(r.Context(), r.PathValue("id"), userID, input.Revision)
+	if err != nil {
 		a.error(w, err)
 		return
 	}
+	a.receipts.NotifyOwnerUpdated(r.Context(), view.OwnerID, view.ReceiptID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type ReceiptInvitationSender func(context.Context, string, int64, int64) (domain.ReceiptCollaborationView, int, error)
+
+func WithReceiptInvitationSender(send ReceiptInvitationSender) Option {
+	return func(a *API) { a.sendReceiptInvites = send }
+}
+
+func (a *API) sendReceiptInvitations(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	if a.sendReceiptInvites == nil {
+		http.Error(w, "Отправка приглашений недоступна.", http.StatusServiceUnavailable)
+		return
+	}
+	var input struct {
+		Revision  int64 `json:"revision"`
+		Confirmed bool  `json:"confirmed"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if !input.Confirmed || input.Revision <= 0 {
+		a.error(w, domain.ErrValidation)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	id := r.PathValue("id")
+	if _, err := a.receipts.Get(ctx, id, userID); err != nil {
+		a.error(w, err)
+		return
+	}
+	view, sent, err := a.sendReceiptInvites(ctx, id, userID, input.Revision)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		View domain.ReceiptCollaborationView `json:"view"`
+		Sent int                             `json:"sent"`
+	}{view, sent})
 }

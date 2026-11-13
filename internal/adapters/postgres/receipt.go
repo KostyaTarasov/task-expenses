@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -152,4 +153,29 @@ func (p *Store) CommitReceipt(ctx context.Context, id string, userID, revision i
 		return result, err
 	}
 	return result, nil
+}
+
+func (p *Store) UpdateReceiptOwnerMessage(ctx context.Context, id string, owner int64, render func(context.Context, int) (int, error)) error {
+	return p.withReconcileTransaction(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('receipt-card:' || $1, 0))`, id)
+		return err
+	}, func(ctx context.Context) error {
+		var current int
+		err := p.db(ctx).QueryRow(ctx, `SELECT COALESCE(owner_message_id, 0) FROM receipt_drafts WHERE id=$1 AND user_id=$2`, id, owner).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrReceiptNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("найти сообщение чека: %w", err)
+		}
+		next, err := render(ctx, current)
+		if err != nil || next == current {
+			return err
+		}
+		_, err = p.db(ctx).Exec(ctx, `UPDATE receipt_drafts SET owner_message_id=$3 WHERE id=$1 AND user_id=$2`, id, owner, next)
+		if err != nil {
+			return fmt.Errorf("сохранить сообщение чека: %w", err)
+		}
+		return nil
+	})
 }

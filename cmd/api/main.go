@@ -22,7 +22,6 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
-	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/KostyaTarasov/task-expenses/internal/transport/httpapi"
 	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/transport/telegram"
 	"github.com/go-telegram/bot"
@@ -78,16 +77,12 @@ func main() {
 			return err
 		}))
 		if cfg.TelegramBotUsername != "" {
+			receiptBot := telegramadapter.New(nil, expenses, logger).
+				WithPanel(auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.PanelURL).
+				WithReceipts(receipts).WithBotUsername(cfg.TelegramBotUsername)
+			options = append(options, httpapi.WithReceiptInvitationSender(receiptBot.ReceiptInvitationSender(telegram)))
 			receipts.WithShareChanged(telegramadapter.ReceiptShareNotifier(telegram, cfg.TelegramBotUsername, logger))
-			receipts.WithAnswered(func(ctx context.Context, answer domain.ReceiptAnswer) {
-				text, button := receipt.AnswerMessage(answer)
-				open := "https://t.me/" + cfg.TelegramBotUsername + "?start=receipt_" + answer.ReceiptID
-				_, err := telegram.SendMessage(ctx, &bot.SendMessageParams{ChatID: answer.Owner, Text: text,
-					ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: button, URL: open}}}}})
-				if err != nil {
-					logger.Warn("не удалось сообщить об ответе по чеку", "user_id", answer.Owner, "error", err)
-				}
-			})
+			receipts.WithOwnerUpdated(receiptBot.ReceiptOwnerUpdater(telegram))
 		}
 	}
 	handler.Handle("/", httpapi.NewWithReceipts(expenses, investments, debts, logger, auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.TelegramBotUsername, credits, feedback.New(repo), receipts, options...))

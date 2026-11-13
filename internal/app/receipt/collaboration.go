@@ -483,7 +483,7 @@ func (s *Service) CancelCollaboration(ctx context.Context, id string, owner, rev
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
-	return domain.ReceiptCollaborationView{ReceiptID: d.ID, Revision: d.Revision, Owner: true, State: domain.ReceiptStateCancelled, Input: d.Input, ExpiresAt: d.ExpiresAt}, nil
+	return domain.ReceiptCollaborationView{ReceiptID: d.ID, Revision: d.Revision, Owner: true, OwnerID: owner, State: domain.ReceiptStateCancelled, Input: d.Input, ExpiresAt: d.ExpiresAt}, nil
 }
 func (s *Service) Recipients(ctx context.Context, id string, owner int64) ([]domain.ReceiptRecipient, error) {
 	d, err := s.Get(ctx, id, owner)
@@ -647,6 +647,9 @@ func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptColla
 		}
 	}
 	for i, m := range c.Members {
+		if view.Owner && i > 0 && !m.Notified && !m.Submitted && (view.State == domain.ReceiptStateSetup || view.State == domain.ReceiptStateCollecting) {
+			view.PendingInvites++
+		}
 		p := domain.ReceiptParticipantView{Slot: i, Name: m.Name, Status: domain.ReceiptParticipantPending, ItemIDs: append([]string{}, m.ItemIDs...), Version: m.Version}
 		p.ShareUpdateBlocked = (viewer == d.UserID || viewer == m.UserID) && m.ShareUpdateBlocked
 		if i == 0 && viewer != d.UserID {
@@ -688,7 +691,7 @@ func (s *Service) ClaimCollaborationNotification(ctx context.Context, id string,
 		}
 		m := &d.Collaboration.Members[slot]
 		recipient := domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Slot: slot}
-		if m.Notified {
+		if m.Notified || m.Submitted {
 			return recipient, false, nil
 		}
 		m.Notified = true

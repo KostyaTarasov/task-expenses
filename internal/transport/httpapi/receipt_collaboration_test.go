@@ -24,7 +24,11 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 	store := memory.New()
 	service := receipt.New(store)
 	authService := auth.New(&memoryTokens{}, map[int64]struct{}{99: {}})
-	h := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, service)
+	h := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, service, WithReceiptInvitationSender(
+		func(_ context.Context, _ string, _ int64, _ int64) (domain.ReceiptCollaborationView, int, error) {
+			t.Fatal("unauthorized invitation reached the sender")
+			return domain.ReceiptCollaborationView{}, 0, nil
+		}))
 	owner := loginAs(t, h, authService, 1)
 	member := loginAs(t, h, authService, 2)
 	stranger := loginAs(t, h, authService, 99)
@@ -65,6 +69,10 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 	}
 	path, v := create()
 	otherPath, other := create()
+	if w := request("POST", path+"/collaboration/invitations", fmt.Sprintf(`{"revision":%d}`, v.Revision), owner); w.Code != http.StatusBadRequest {
+		t.Fatalf("unconfirmed send: %d %s", w.Code, w.Body.String())
+	}
+
 	for _, cookie := range []*http.Cookie{nil, stranger} {
 		w := request("GET", path+"/collaboration", "", cookie)
 		if w.Code != 401 && w.Code != 404 {
@@ -78,6 +86,7 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 		{"POST", "/collaboration/finish", fmt.Sprintf(`{"revision":%d}`, v.Revision)},
 		{"POST", "/collaboration/finish/preview", fmt.Sprintf(`{"revision":%d}`, v.Revision)},
 		{"POST", "/collaboration/finish", fmt.Sprintf(`{"revision":%d,"without_pending":true}`, v.Revision)},
+		{"POST", "/collaboration/invitations", fmt.Sprintf(`{"revision":%d,"confirmed":true}`, v.Revision)},
 		{"POST", "/collaboration/cancel", fmt.Sprintf(`{"revision":%d}`, v.Revision)},
 	} {
 		w := request(op.method, path+op.suffix, op.body, member)

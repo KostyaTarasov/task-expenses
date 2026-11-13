@@ -25,18 +25,19 @@ import (
 )
 
 type API struct {
-	service      *budget.Service
-	investments  *invest.Service
-	debts        *debt.Service
-	credits      *credit.Service
-	feedback     *feedback.Service
-	receipts     *receipt.Service
-	auth         *auth.Service
-	logger       *slog.Logger
-	botUsername  string
-	sendDocument DocumentSender
-	widgets      *widget.Service
-	requestID    atomic.Uint64
+	service            *budget.Service
+	investments        *invest.Service
+	debts              *debt.Service
+	credits            *credit.Service
+	feedback           *feedback.Service
+	receipts           *receipt.Service
+	auth               *auth.Service
+	logger             *slog.Logger
+	botUsername        string
+	sendDocument       DocumentSender
+	sendReceiptInvites ReceiptInvitationSender
+	widgets            *widget.Service
+	requestID          atomic.Uint64
 }
 
 // New собирает HTTP API; investments может быть nil, тогда маршруты инвестиций не регистрируются.
@@ -151,6 +152,7 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("GET /api/receipts/{id}/image", a.receiptImage)
 		mux.HandleFunc("GET /api/receipts/{id}/collaboration", a.receiptCollaboration)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/start", a.startReceiptCollaboration)
+		mux.HandleFunc("POST /api/receipts/{id}/collaboration/invitations", a.sendReceiptInvitations)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/submit", a.submitReceiptCollaboration)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/preview", a.previewReceiptCollaborationShare)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/expense", a.saveReceiptCollaborationExpense)
