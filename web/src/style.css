@@ -215,3 +215,8 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
 @media (max-width: 640px) { .ops-filters { margin-left: -14px; margin-right: -14px; padding: 2px 14px; } input.ops-search { width: 120px; } .ops-total strong { font-size: 30px; } .ops-arrow { padding: 6px 4px; } }
 .breakdown td:last-child { white-space: nowrap; }
 .ops-bars .chart-bar:not(.negative) { fill: var(--bar, var(--app-accent)); }
+
+@media (min-width: 720px) {
+  .receipt-edit-lines:has(.receipt-photo) { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr); column-gap: 16px; align-items: start; }
+  .receipt-edit-lines > .receipt-photo { position: sticky; top: 12px; }
+}

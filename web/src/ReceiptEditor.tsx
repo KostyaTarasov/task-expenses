@@ -208,7 +208,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     <h2>{sharedSetup ? 'Проверить чек перед приглашением' : 'Разделить чек'}</h2>
     <p className="hint">{sharedSetup ? 'Сверь позиции, валюту, дату, сервис и чаевые. После отправки приглашений изменить эти данные можно будет только после отмены сбора.' : 'Проверь распознанные суммы, укажи, кто что ел, и отдельно распредели сервис и чаевые. До финального подтверждения расходы и долги не создаются.'}</p>
     <p className="hint">Черновик доступен до {new Date(draft.expires_at).toLocaleString()}.</p>
-    <ReceiptPhoto id={id} />
+    {mode === 'shares' && !sharedSetup && <ReceiptPhoto id={id} />}
     {error && <div className="error" role="alert">{error}<p><button className="text" disabled={busy} onClick={async () => {
       if (dirty && !await confirmAction('Заменить несохранённые изменения сохранённой версией?')) return
       setReload(current => current + 1)
@@ -245,6 +245,8 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
         <h3>Позиции чека</h3>
         <p className="hint">Название и полная стоимость строки, а не цена за штуку. Несколько отмеченных людей делят строку поровну.</p>
         {form.items.some(item => item.original_name) && <p className="hint">Названия переведены на русский при распознавании. Оригинал указан под каждой переведённой позицией; проверь перевод и суммы по фото.</p>}
+        <div className="receipt-edit-lines">
+        <ReceiptPhoto id={id} />
         <div className="receipt-lines">
           {form.items.map((item, index) => <div className="receipt-line" key={item.id}>
             <div className="receipt-fields">
@@ -265,6 +267,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
             </div>}
             {!sharedSetup && !(form.allocations[item.id] ?? []).length && <p className="hint receipt-warning">Выбери, кому относится эта позиция.</p>}
           </div>)}
+        </div>
         </div>
         <button className="receipt-add" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, blankItem()] }))}>+ Добавить позицию</button>
       </> : <>
