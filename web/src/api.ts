@@ -24,6 +24,7 @@ import type {
   ReceiptResult,
   SharedReceiptMode,
   SharedReceiptView,
+  Entry,
   EntryKind,
   Filters,
   Income,
@@ -172,6 +173,7 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(data),
   }),
+  operation: (kind: EntryKind, id: string, signal?: AbortSignal) => request<Entry>(`/${kind}/${id}`, { signal }),
   updateExpense: (id: number, data: Partial<Omit<ExpensePayload, 'user_id'>>) => request<Expense>(`/expenses/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(data),

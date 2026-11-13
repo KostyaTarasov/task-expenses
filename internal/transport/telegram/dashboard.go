@@ -446,6 +446,10 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 		h.answerDashboardWidgetQuery(requestCtx, b, q, widgetErrorPayload(textExpenseWidgetLegacyCat))
 		return
 	}
+	if strings.HasPrefix(q.Data, "eu:") {
+		h.answerDashboardWidgetQuery(requestCtx, b, q, widgetErrorPayload(textExpenseWidgetLegacyUndo))
+		return
+	}
 	if strings.HasPrefix(q.Data, expenseWidgetUndoPrefix) {
 		h.handleExpenseWidgetUndoQuery(requestCtx, b, q)
 		return

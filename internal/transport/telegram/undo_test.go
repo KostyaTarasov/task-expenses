@@ -15,11 +15,11 @@ func TestRememberUndoEvictsOldestReply(t *testing.T) {
 	for id := 1; id <= undoPerChat+1; id++ {
 		h.rememberUndo(1, []int{id}, []int64{int64(id)}, nil)
 	}
-	if _, ok := h.undoEntry(1, 1, false); ok {
+	if _, ok := h.undoEntry(1, 1); ok {
 		t.Fatal("oldest reply kept over the limit")
 	}
 	for id := 2; id <= undoPerChat+1; id++ {
-		if _, ok := h.undoEntry(1, id, false); !ok {
+		if _, ok := h.undoEntry(1, id); !ok {
 			t.Fatalf("reply %d evicted instead of the oldest", id)
 		}
 	}
@@ -61,7 +61,7 @@ func TestDirectUndoButtonSurvivesRestartAndIncludesEditLink(t *testing.T) {
 		t.Fatalf("expected 1 message id, got %v", ids)
 	}
 	sent := f.fake.find(t, "sendMessage", "42", "undo_ops:e")
-	if !strings.Contains(sent.form["reply_markup"], buttonUndoReply) || !strings.Contains(sent.form["reply_markup"], buttonEditInPanel) || !strings.Contains(sent.form["reply_markup"], "?tab=operations") {
+	if !strings.Contains(sent.form["reply_markup"], buttonUndoReply) || !strings.Contains(sent.form["reply_markup"], buttonEditInPanel) || !strings.Contains(sent.form["reply_markup"], `?tab=operations\u0026operation=e`) {
 		t.Fatalf("missing undo or edit buttons: %s", sent.form["reply_markup"])
 	}
 
@@ -116,5 +116,5 @@ func TestDirectUndoButtonSurvivesRestartAndIncludesEditLink(t *testing.T) {
 			},
 		},
 	})
-	f.fake.find(t, "answerCallbackQuery", "", textUndoExpired)
+	f.fake.find(t, "answerCallbackQuery", "", textUndoFailed)
 }

@@ -150,6 +150,18 @@ func TestExpenseWidgetCategorySwitchAndUndoSyncCaptionAndWidgetData(t *testing.T
 
 	f.fake.reset()
 	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
+		ID: "wq-undo-legacy", From: models.User{ID: 7}, MessageID: ids[0],
+		Data: "eu:" + strconv.FormatInt(exp.ID, 10),
+	}), f.client, &models.Update{})
+	if _, err := f.handler.service.Get(ctx, exp.ID, &userID); err != nil {
+		t.Fatalf("legacy widget deleted without confirmation: %v", err)
+	}
+	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || !strings.Contains(answers[0].form["data"], textExpenseWidgetLegacyUndo) {
+		t.Fatalf("legacy widget did not point to text button: %+v", answers)
+	}
+
+	f.fake.reset()
+	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
 		ID:        "wq-undo",
 		From:      models.User{ID: 7},
 		MessageID: ids[0],

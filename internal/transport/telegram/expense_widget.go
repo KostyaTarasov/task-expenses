@@ -25,7 +25,7 @@ const (
 	expenseWidgetSeenQuery  = "seen:e"
 	expenseWidgetCatPrefix  = "ec2:"
 	expenseWidgetLegacyCat  = "ec:"
-	expenseWidgetUndoPrefix = "eu:"
+	expenseWidgetUndoPrefix = "eu2:"
 )
 
 type expenseWidgetCat struct {
@@ -159,20 +159,6 @@ func (h *Handler) buildExpenseWidgetChatData(ctx context.Context, userID, expens
 		return domain.Expense{}, "", err
 	}
 	return exp, raw, nil
-}
-
-func (h *Handler) undoneExpenseWidgetChatData(ctx context.Context, userID, expenseID int64) string {
-	exp := domain.Expense{ID: expenseID}
-	if h.service != nil && userID > 0 && expenseID > 0 {
-		if current, err := h.service.Get(ctx, expenseID, &userID); err == nil {
-			exp = current
-		}
-	}
-	raw, err := undoneExpenseWidgetData(exp)
-	if err != nil {
-		return ""
-	}
-	return raw
 }
 
 func undoneExpenseWidgetData(exp domain.Expense) (string, error) {

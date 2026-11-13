@@ -113,6 +113,7 @@ const (
 	textCardOpen           = "Открыть в боте"
 
 	textUndoAsk       = "Отменить записи из этого сообщения?"
+	textUndoFailed    = "Не удалось отменить запись. Проверь, есть ли она в панели, и попробуй снова."
 	textUndoDone      = "↩️ Отменил:"
 	textUndoKept      = "Оставил как есть."
 	textUndoExpired   = "Отменить уже нельзя: запись удалена или бот перезапускался. Удали её в веб-панели."
@@ -352,6 +353,7 @@ const (
 	textDigestUpdateFailed          = "Не удалось обновить настройку сводки, попробуй ещё раз."
 	textExpenseWidgetUpdated        = "Записал расход: %s — %s (%s)"
 	textExpenseWidgetLegacyCat      = "Для смены категории открой расход в панели"
+	textExpenseWidgetLegacyUndo     = "Отмени запись кнопкой под сообщением."
 	textExpenseWidgetUndoMissing    = "Расход уже удалён или недоступен"
 	textExpenseWidgetLimitStatus    = "\nЛимит «%s»: %s из %s (%d%%)"
 	textDashboardCaptionBase        = "Остаток лимита на день: %s · по записанным тратам %d%%"

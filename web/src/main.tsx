@@ -27,6 +27,7 @@ setupAppearance()
 const launchQuery = new URLSearchParams(window.location.search)
 const requestedTab = launchQuery.get('tab')
 const initialTab: Tab = requestedTab === 'operations' || requestedTab === 'finances' || requestedTab === 'settlements' ? requestedTab : defaultTab
+const launchOperation = launchQuery.get('operation')?.match(/^([ei])([1-9][0-9]{0,18})$/)
 const launchReceipt = inTelegram ? launchQuery.get('receipt') : null
 
 if (inTelegram) {
@@ -175,7 +176,7 @@ function App() {
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К долгам'}</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
-        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
+        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} /></div>}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}

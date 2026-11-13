@@ -92,11 +92,11 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return { slices, rest }
 }
 
-type Props = { users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void }
+type Props = { initialOperation?: RegExpMatchArray | null; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, active, onChanged, onAddToHome }: Props) {
+export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
   const userID = String(viewerID || '')
@@ -197,7 +197,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
     </section>}
     {!isOpen('budget') && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} active={active} onMonth={openMonth} />}
     <div className="workspace-sections">
-      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={isOpen(item.id)} active={active} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />)}
+      {entrySections.map(item => <EntrySection key={item.id} kind={item.id} initialID={initialOperation?.[1] === (item.id === 'expenses' ? 'e' : 'i') ? initialOperation[2] : undefined} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={isOpen(item.id)} active={active} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />)}
       <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} active={active} open={isOpen('budget')} onToggle={toggleSection} summariesVisible={summariesVisible} isSummarySettled={summarySettled('budget')} onSummarySettled={markSettled} />
     </div>
   </section>
@@ -212,6 +212,7 @@ const operationSections = [...entrySections, { id: 'budget', title: 'Итоги'
 const operationSummarySources = ['expenses', 'incomes', 'budget']
 
 type EntrySectionProps = {
+  initialID?: string
   users: User[]
   today: string
   viewerID: number
@@ -236,7 +237,7 @@ type EntrySectionProps = {
   onSummarySettled: (source: string) => void
 }
 
-function EntrySection({ users, today, viewerID, kind, period, userID, currency, accounts, version, open, active: screenActive, onToggle, onMove, onUnitChange, onRefresh, onCurrencies, currencyScope, filterReset, onChanged, summariesVisible, isSummarySettled, onSummarySettled }: EntrySectionProps) {
+function EntrySection({ initialID, users, today, viewerID, kind, period, userID, currency, accounts, version, open, active: screenActive, onToggle, onMove, onUnitChange, onRefresh, onCurrencies, currencyScope, filterReset, onChanged, summariesVisible, isSummarySettled, onSummarySettled }: EntrySectionProps) {
   const config = kinds[kind]
   const [categories, setCategories] = useState<string[]>([])
   const [category, setCategory] = useState('')
@@ -254,6 +255,28 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
   const [editing, setEditing] = useState<Entry | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const listController = useRef<AbortController>()
+
+  const [launchError, setLaunchError] = useState('')
+  const openedInitial = useRef(false)
+  useEffect(() => {
+    if (!screenActive || !initialID || openedInitial.current) return
+    const controller = new AbortController()
+    api.operation(kind, initialID, controller.signal).then(entry => {
+      if (controller.signal.aborted) return
+      openedInitial.current = true
+      if (entry.user_id !== viewerID) {
+        setLaunchError('Эта операция недоступна.')
+        return
+      }
+      setEditing(entry)
+      setModalOpen(true)
+    }).catch(() => {
+      if (controller.signal.aborted) return
+      openedInitial.current = true
+      setLaunchError('Не удалось открыть операцию. Возможно, её уже удалили.')
+    })
+    return () => controller.abort()
+  }, [screenActive, initialID, kind, viewerID])
 
   useEffect(() => {
     setCategory('')
@@ -413,6 +436,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
 
   return (
     <>
+      {launchError && <p className="error" role="alert">{launchError}</p>}
       <WorkspaceSection group="operations" id={kind} title={config.title} description={kind === 'expenses' ? 'Покупки, категории и лимиты' : 'Поступления, источники и история'} icon={<NavigationIcon name={kind} />} amount={!summariesVisible || !isSummarySettled(kind) ? <SummaryPlaceholder /> : report ? money(report.current.total) : '—'} open={open} onToggle={onToggle}>
         <section className="ops-filters">
           <button className="text section-add" onClick={() => edit(null)} disabled={!users.length}>+ {capitalize(config.one)}</button>

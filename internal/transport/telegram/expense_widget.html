@@ -39,7 +39,7 @@ button.act:disabled{color:var(--tg-theme-button-text-color,#FFFDF9)}
 <script>
 (function(){
 var tw=typeof TelegramWidget!=="undefined"?TelegramWidget:null;
-var busy=false,toast="",err="";
+var busy=false,toast="",err="",confirmUndo=false;
 function cls(p){return p>=100?"fill over":p>=80?"fill warn":"fill"}
 function w(p){return Math.max(0,Math.min(100,p||0))+"%"}
 function parse(raw){
@@ -136,9 +136,19 @@ var ubtn=document.createElement("button");
 ubtn.type="button";
 ubtn.className="undo";
 ubtn.disabled=busy;
-ubtn.textContent="↩️ Отменить запись";
-ubtn.onclick=function(){send("eu:"+d.id)};
+ubtn.textContent=confirmUndo?"Удалить запись":"↩️ Отменить запись";
+ubtn.onclick=function(){
+if(confirmUndo){confirmUndo=false;send("eu2:"+d.id);return}
+confirmUndo=true;render(d);
+};
 root.appendChild(ubtn);
+if(confirmUndo){
+var keep=document.createElement("button");
+keep.type="button";
+keep.textContent="Оставить";
+keep.onclick=function(){confirmUndo=false;render(d)};
+root.appendChild(keep);
+}
 }
 }
 function pull(){
