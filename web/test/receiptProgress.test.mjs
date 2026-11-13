@@ -14,6 +14,8 @@ test('a saved share does not mark the whole receipt complete', () => {
   assert.equal(progress.total, 2)
   assert.equal(progress.complete, false)
   assert.equal(progress.canFinish, false)
+  assert.equal(progress.canFinishWithoutPending, true)
+  assert.equal(receiptProgress({ state: 'collecting', owner: false, participants }).canFinishWithoutPending, false)
 })
 
 test('only the payer can retry completion after every guest answered', () => {
@@ -39,6 +41,7 @@ test('setup and committed receipts never offer completion again', () => {
   for (const state of ['setup', 'committed']) {
     const progress = receiptProgress({ state, owner: true, participants })
     assert.equal(progress.canFinish, false)
+    assert.equal(progress.canFinishWithoutPending, false)
     assert.equal(progress.complete, state === 'committed')
   }
 })

@@ -8,5 +8,6 @@ export function receiptProgress(view: SharedReceiptView) {
   const self = view.participants.find(person => person.slot === view.self_slot)
   const canCreateOwn = !view.owner && (complete || self?.status === 'submitted' || view.mode === 'equal' && view.state !== 'setup')
   const title = complete ? 'Расчёт завершён' : view.state === 'setup' ? 'Чек готовится к отправке' : ready ? 'Ответы собраны, расчёт ещё не завершён' : 'Сбор долей открыт'
-  return { answered, total: guests.length, complete, canFinish: view.owner && ready, canCreateOwn, title }
+  const canFinishWithoutPending = view.owner && view.state === 'collecting' && answered < guests.length
+  return { answered, total: guests.length, complete, canFinish: view.owner && ready, canFinishWithoutPending, canCreateOwn, title }
 }

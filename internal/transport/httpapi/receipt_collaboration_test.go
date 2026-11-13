@@ -64,7 +64,7 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 		return path, v
 	}
 	path, v := create()
-	otherPath, _ := create()
+	otherPath, other := create()
 	for _, cookie := range []*http.Cookie{nil, stranger} {
 		w := request("GET", path+"/collaboration", "", cookie)
 		if w.Code != 401 && w.Code != 404 {
@@ -76,6 +76,8 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 		{"PUT", "", `{"revision":1,"input":{}}`},
 		{"POST", "/commit", `{"revision":1,"reviewed":true}`},
 		{"POST", "/collaboration/finish", fmt.Sprintf(`{"revision":%d}`, v.Revision)},
+		{"POST", "/collaboration/finish/preview", fmt.Sprintf(`{"revision":%d}`, v.Revision)},
+		{"POST", "/collaboration/finish", fmt.Sprintf(`{"revision":%d,"without_pending":true}`, v.Revision)},
 		{"POST", "/collaboration/cancel", fmt.Sprintf(`{"revision":%d}`, v.Revision)},
 	} {
 		w := request(op.method, path+op.suffix, op.body, member)
@@ -140,6 +142,15 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 	first := w.Body.String()
 	if w = request("POST", path+"/commit", body, owner); w.Code != 200 || w.Body.String() != first {
 		t.Fatalf("duplicate commit=%d %s", w.Code, w.Body.String())
+	}
+	w = request("POST", otherPath+"/collaboration/finish/preview", fmt.Sprintf(`{"revision":%d}`, other.Revision), owner)
+	var share domain.ReceiptShare
+	if err := json.Unmarshal(w.Body.Bytes(), &share); w.Code != 200 || err != nil || share.Amount != 3000 {
+		t.Fatalf("предпросмотр=%d %s %v", w.Code, w.Body.String(), err)
+	}
+	w = request("POST", otherPath+"/collaboration/finish", fmt.Sprintf(`{"revision":%d,"without_pending":true}`, other.Revision), owner)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"state":"committed"`) {
+		t.Fatalf("завершение без ответов=%d %s", w.Code, w.Body.String())
 	}
 }
 

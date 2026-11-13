@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -122,5 +123,88 @@ func TestPostgresCollaborationPersistsBindingsAndMergesIndependentReplies(t *tes
 	again, err := receipt.New(p).Commit(ctx, draft.ID, owner, view.Revision)
 	if err != nil || again.Debts[0].ID != result.Debts[0].ID || again.Debts[0].Amount != 500 {
 		t.Fatalf("repeat=%+v %v", again, err)
+	}
+}
+
+func TestPostgresFinishWithoutPendingRacesWithAnswer(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	owner := time.Now().UnixNano()
+	guest := owner + 1
+	for _, id := range []int64{owner, guest} {
+		if err := p.UpsertUser(ctx, id, "Участник"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		cleanupCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		for _, query := range []string{`DELETE FROM receipt_drafts WHERE user_id=$1`, `DELETE FROM expenses WHERE user_id=$1`, `DELETE FROM debts WHERE created_by=$1`} {
+			if _, err := p.pool.Exec(cleanupCtx, query, owner); err != nil {
+				t.Error(err)
+			}
+		}
+		if _, err := p.pool.Exec(cleanupCtx, `DELETE FROM users WHERE telegram_id IN ($1,$2)`, owner, guest); err != nil {
+			t.Error(err)
+		}
+	}()
+	s := receipt.New(p).WithShareDebts(debt.New(p, time.UTC))
+	expectedDebts := 0
+	for range 5 {
+		draft, err := s.Create(ctx, owner, domain.ReceiptInput{Total: 3000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := s.StartCollaboration(ctx, draft.ID, owner, draft.Revision, domain.ReceiptModeAmounts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err = s.AddCollaborationParticipant(ctx, draft.ID, owner, view.Revision, guest, "Друг")
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err = s.PublishCollaboration(ctx, draft.ID, owner, view.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer := make(chan error, 1)
+		go func() {
+			amount := domain.Money(1000)
+			_, err := s.SubmitCollaboration(ctx, draft.ID, guest, 1, nil, &amount)
+			answer <- err
+		}()
+		_, finishErr := s.FinishWithoutPending(ctx, draft.ID, owner, view.Revision)
+		answerErr := <-answer
+		if finishErr != nil && !errors.Is(finishErr, domain.ErrReceiptStale) || answerErr != nil && !errors.Is(answerErr, domain.ErrReceiptStale) {
+			t.Fatalf("finish=%v answer=%v", finishErr, answerErr)
+		}
+		saved, err := s.Get(ctx, draft.ID, owner)
+		if err != nil || saved.Result == nil || saved.Result.Expense == nil {
+			t.Fatalf("чек не завершён: %+v %v", saved, err)
+		}
+		debts, err := p.ListDebts(ctx, domain.DebtFilter{UserID: guest})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answerErr == nil {
+			if saved.Result.Expense.Amount != 2000 || len(saved.Result.Debts) != 1 || saved.Result.Debts[0].Amount != 1000 {
+				t.Fatalf("потерян принятый ответ: %+v", saved.Result)
+			}
+			expectedDebts++
+		} else if saved.Result.Expense.Amount != 3000 || len(saved.Result.Debts) != 0 {
+			t.Fatalf("появился долг после закрытия: %+v %+v", saved.Result, debts)
+		}
+		if len(debts) != expectedDebts {
+			t.Fatalf("долги участника: %+v, ожидалось %d", debts, expectedDebts)
+		}
 	}
 }

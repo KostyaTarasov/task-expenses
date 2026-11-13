@@ -97,7 +97,7 @@ func (a *API) saveReceiptCollaborationExpense(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, view)
 }
 
-func (a *API) finishReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
+func (a *API) previewFinishReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {
 		return
@@ -109,7 +109,32 @@ func (a *API) finishReceiptCollaboration(w http.ResponseWriter, r *http.Request)
 		a.error(w, err)
 		return
 	}
-	view, err := a.receipts.FinishCollaboration(r.Context(), r.PathValue("id"), userID, input.Revision)
+	preview, err := a.receipts.PreviewFinishWithoutPending(r.Context(), r.PathValue("id"), userID, input.Revision)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (a *API) finishReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision       int64 `json:"revision"`
+		WithoutPending bool  `json:"without_pending"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	finish := a.receipts.FinishCollaboration
+	if input.WithoutPending {
+		finish = a.receipts.FinishWithoutPending
+	}
+	view, err := finish(r.Context(), r.PathValue("id"), userID, input.Revision)
 	if err != nil {
 		a.error(w, err)
 		return

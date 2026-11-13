@@ -32,8 +32,8 @@ func sharedWithDebts(t *testing.T, mode string, in domain.ReceiptInput) (*Servic
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, name := range map[int64]string{2: "Вася", 3: "Петя"} {
-		if view, err = s.AddCollaborationParticipant(ctx, d.ID, 1, view.Revision, id, name); err != nil {
+	for i, name := range []string{"Вася", "Петя"} {
+		if view, err = s.AddCollaborationParticipant(ctx, d.ID, 1, view.Revision, int64(i+2), name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,6 +56,89 @@ func owed(t *testing.T, repo *memory.Repository, debtor int64) []domain.Debt {
 		}
 	}
 	return out
+}
+
+func TestFinishWithoutPendingPreservesAgreedShares(t *testing.T) {
+	for _, tc := range []struct {
+		mode       string
+		in         domain.ReceiptInput
+		guest, own domain.Money
+	}{
+		{mode: domain.ReceiptModeEqual, in: domain.ReceiptInput{Total: 1001}, guest: 334, own: 667},
+		{mode: domain.ReceiptModeAmounts, in: domain.ReceiptInput{Total: 3000}, guest: 1100, own: 1900},
+		{mode: domain.ReceiptModeItems, in: domain.ReceiptInput{Total: 3000,
+			Items:   []domain.ReceiptItem{{ID: "a", Name: "Суп", Amount: 1000}, {ID: "b", Name: "Рыба", Amount: 2000}},
+			Service: domain.ReceiptCharge{Method: domain.ChargeEqual, Amount: 301}, Tip: domain.ReceiptCharge{Method: domain.ChargeEqual, Amount: 302},
+		}, guest: 1201, own: 2402},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			ctx := context.Background()
+			s, repo, view, _ := sharedWithDebts(t, tc.mode, tc.in)
+			id := view.ReceiptID
+			if _, err := s.PreviewFinishWithoutPending(ctx, id, 2, view.Revision); !errors.Is(err, domain.ErrReceiptNotFound) {
+				t.Fatalf("участник получил предпросмотр плательщика: %v", err)
+			}
+			if _, err := s.FinishWithoutPending(ctx, id, 3, view.Revision); !errors.Is(err, domain.ErrReceiptNotFound) {
+				t.Fatalf("участник завершил чужой чек: %v", err)
+			}
+			before, err := s.PreviewFinishWithoutPending(ctx, id, 1, view.Revision)
+			if err != nil || before.Amount != payableTotal(tc.in) {
+				t.Fatalf("предпросмотр до ответов: %+v %v", before, err)
+			}
+			switch tc.mode {
+			case domain.ReceiptModeEqual:
+				_, err = s.RespondEqualCollaboration(ctx, id, 2, 1, true)
+			case domain.ReceiptModeAmounts:
+				_, err = s.SubmitCollaboration(ctx, id, 2, 1, nil, &tc.guest)
+			case domain.ReceiptModeItems:
+				_, err = s.SubmitCollaboration(ctx, id, 2, 1, []string{"a"}, nil)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.FinishWithoutPending(ctx, id, 1, view.Revision); !errors.Is(err, domain.ErrReceiptStale) {
+				t.Fatalf("принято устаревшее подтверждение: %v", err)
+			}
+			original := owed(t, repo, 2)
+			if len(original) != 1 || original[0].Amount != tc.guest {
+				t.Fatalf("согласованная доля: %+v", original)
+			}
+			view, err = s.Collaboration(ctx, id, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview, err := s.PreviewFinishWithoutPending(ctx, id, 1, view.Revision)
+			if err != nil || preview.Amount != tc.own {
+				t.Fatalf("доля плательщика в предпросмотре: %+v %v", preview, err)
+			}
+			owner := int64(1)
+			if list, err := repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &owner}); err != nil || list.TotalCount != 0 {
+				t.Fatalf("предпросмотр создал расход: %+v %v", list, err)
+			}
+			for range 2 {
+				finished, err := s.FinishWithoutPending(ctx, id, 1, view.Revision)
+				if err != nil || finished.State != domain.ReceiptStateCommitted || *finished.Participants[0].Amount != tc.own {
+					t.Fatalf("завершение: %+v %v", finished, err)
+				}
+			}
+			if guest := owed(t, repo, 2); len(guest) != 1 || guest[0].ID != original[0].ID || guest[0].Amount != tc.guest {
+				t.Fatalf("согласованный долг изменился: %+v", guest)
+			}
+			if debts, err := repo.ListDebts(ctx, domain.DebtFilter{UserID: 1}); err != nil || len(debts) != 1 {
+				t.Fatalf("появился лишний долг: %+v %v", debts, err)
+			}
+			if list, err := repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &owner}); err != nil || list.TotalCount != 1 || list.TotalAmount != tc.own {
+				t.Fatalf("расход плательщика: %+v %v", list, err)
+			}
+			guest, err := s.Collaboration(ctx, id, 3)
+			if err != nil || guest.Participants[guest.SelfSlot].Status != domain.ReceiptParticipantPending || *guest.Participants[guest.SelfSlot].Amount != 0 {
+				t.Fatalf("доля участника без ответа: %+v %v", guest, err)
+			}
+			if _, err := s.SubmitCollaboration(ctx, id, 3, 1, nil, nil); !errors.Is(err, domain.ErrReceiptStale) {
+				t.Fatalf("чек принял ответ после закрытия: %v", err)
+			}
+		})
+	}
 }
 
 func TestAmountAnswersBecomeDebtsAtOnceAndReceiptClosesItself(t *testing.T) {

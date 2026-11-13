@@ -226,9 +226,12 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			text += "\nТвоя доля записывается в долги сразу после ответа, независимо от других участников."
 		}
 		if view.State == domain.ReceiptStateCommitted {
-			if view.Mode == domain.ReceiptModeEqual && view.Participants[view.SelfSlot].Status == domain.ReceiptParticipantDeclined {
+			switch view.Participants[view.SelfSlot].Status {
+			case domain.ReceiptParticipantPending:
+				text += textReceiptFinalNoAnswer
+			case domain.ReceiptParticipantDeclined:
 				text += textReceiptEqualFinalDeclined
-			} else {
+			default:
 				text += " Доля по этому чеку уже рассчитана и записана."
 			}
 			editor.Text = "Посмотреть свой чек"

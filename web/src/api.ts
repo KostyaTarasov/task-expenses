@@ -19,6 +19,7 @@ import type {
   ReceiptDraft,
   ReceiptInputPayload,
   ReceiptPreview,
+  ReceiptShare,
   ReceiptResult,
   SharedReceiptMode,
   SharedReceiptView,
@@ -128,8 +129,11 @@ export const api = {
   saveSharedReceiptExpense: (id: string, category?: Category) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/expense`, {
     method: 'POST', body: JSON.stringify(category ? { category } : {}),
   }),
-  finishSharedReceipt: (id: string, revision: number) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/finish`, {
+  previewFinishSharedReceipt: (id: string, revision: number) => request<ReceiptShare>(`/receipts/${encodeURIComponent(id)}/collaboration/finish/preview`, {
     method: 'POST', body: JSON.stringify({ revision }),
+  }),
+  finishSharedReceipt: (id: string, revision: number, withoutPending = false) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/finish`, {
+    method: 'POST', body: JSON.stringify({ revision, without_pending: withoutPending }),
   }),
   cancelSharedReceipt: (id: string, revision: number) => request<void>(`/receipts/${encodeURIComponent(id)}/collaboration/cancel`, {
     method: 'POST', body: JSON.stringify({ revision }),

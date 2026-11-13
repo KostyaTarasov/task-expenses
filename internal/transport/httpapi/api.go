@@ -153,6 +153,7 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/start", a.startReceiptCollaboration)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/submit", a.submitReceiptCollaboration)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/expense", a.saveReceiptCollaborationExpense)
+		mux.HandleFunc("POST /api/receipts/{id}/collaboration/finish/preview", a.previewFinishReceiptCollaboration)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/finish", a.finishReceiptCollaboration)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/cancel", a.cancelReceiptCollaboration)
 	}

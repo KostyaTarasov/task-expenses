@@ -196,6 +196,9 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 	}
 	for i, share := range preview.Shares[1:] {
 		if member := sharedMember(d, i+1); member != nil && s.debts != nil {
+			if !member.Submitted && share.Amount == 0 {
+				continue
+			}
 			expensed, err := s.syncMemberExpense(ctx, d, *member, share)
 			if err != nil {
 				return domain.ReceiptResult{}, err

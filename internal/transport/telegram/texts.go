@@ -467,6 +467,7 @@ const (
 	textReceiptEqualParticipantDeclined = "\nТы отказался от этой доли."
 	textReceiptEqualParticipantAccepted = "\nТы подтвердил свою долю. Она записана в долг плательщику."
 	textReceiptEqualFinalDeclined       = "\nДолг не создан; плательщик оплачивает оставшуюся сумму."
+	textReceiptFinalNoAnswer            = "\nПлательщик завершил чек без твоего ответа. Долг по чеку не записан."
 	textReceiptEqualOwnerConfirmed      = "подтвердил долю"
 	textReceiptEqualOwnerDeclinedStatus = "отказался"
 	textReceiptEqualSetupHint           = "\nПеред отправкой запросов проверь итог и долю каждого участника."

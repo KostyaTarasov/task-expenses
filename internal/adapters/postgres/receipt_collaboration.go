@@ -4,14 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func (p *Store) GetCollaborationReceipt(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
-	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE id=$1 AND collaboration IS NOT NULL AND (user_id=$2 OR collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`, id, userID))
+	query := `SELECT ` + receiptColumns + ` FROM receipt_drafts WHERE id=$1 AND collaboration IS NOT NULL AND (user_id=$2 OR collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`
+	if _, ok := ctx.Value(transactionKey{}).(*serialTransaction); ok {
+		query += ` FOR UPDATE`
+	}
+	draft, err := scanReceipt(p.db(ctx).QueryRow(ctx, query, id, userID))
+	return draft, receiptCollaborationError(err)
 }
 func (p *Store) SaveCollaborationReceipt(ctx context.Context, d domain.ReceiptDraft, revision int64, now time.Time) (domain.ReceiptDraft, error) {
 	input, err := json.Marshal(d.Input)
@@ -26,10 +33,18 @@ func (p *Store) SaveCollaborationReceipt(ctx context.Context, d domain.ReceiptDr
 		}
 	}
 	updated, err := scanReceipt(p.db(ctx).QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,collaboration=$5,expires_at=$6,revision=revision+1,updated_at=$7 WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND expires_at>$7 RETURNING `+receiptColumns, d.ID, d.UserID, revision, input, collaboration, d.ExpiresAt, now))
-	if err == domain.ErrReceiptNotFound {
+	if errors.Is(err, domain.ErrReceiptNotFound) {
 		return updated, domain.ErrReceiptStale
 	}
-	return updated, err
+	return updated, receiptCollaborationError(err)
+}
+
+func receiptCollaborationError(err error) error {
+	var conflict *pgconn.PgError
+	if errors.As(err, &conflict) && conflict.Code == "40001" {
+		return fmt.Errorf("%w: %w", domain.ErrReceiptStale, err)
+	}
+	return err
 }
 func (p *Store) ReceiptByContactRequest(ctx context.Context, owner int64, requestID int32) (domain.ReceiptDraft, error) {
 	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE user_id=$1 AND collaboration->>'request_id'=$2::int::text`, owner, requestID))
