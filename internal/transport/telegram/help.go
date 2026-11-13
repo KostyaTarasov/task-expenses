@@ -67,7 +67,7 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 		invite = textHelpFeedbackAdmin
 	}
 	target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=feedback"
-	h.sendHelpMessage(ctx, b, chatID, invite, [][]models.InlineKeyboardButton{{{Style: "primary", Text: h.feedbackLabel(ctx, chatID), URL: target}}})
+	h.sendHelpMessage(ctx, b, chatID, invite, [][]models.InlineKeyboardButton{{{Text: h.feedbackLabel(ctx, chatID), URL: target}}})
 }
 
 func (h *Handler) sendHelpMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, rows [][]models.InlineKeyboardButton) bool {

@@ -75,7 +75,7 @@ func TestHelpInlineLinksOpenTopicsWithoutDatabaseOrModel(t *testing.T) {
 		t.Fatalf("help did not show topic buttons: %+v", home.form)
 	}
 	invite := f.fake.find(t, "sendMessage", "7", "Есть идея")
-	if !strings.Contains(invite.form["reply_markup"], "https://t.me/family_bot?start=feedback") || !strings.Contains(invite.form["reply_markup"], buttonFeedbackInvite) || !strings.Contains(invite.form["reply_markup"], `"style":"primary"`) {
+	if !strings.Contains(invite.form["reply_markup"], "https://t.me/family_bot?start=feedback") || !strings.Contains(invite.form["reply_markup"], buttonFeedbackInvite) || strings.Contains(invite.form["reply_markup"], `"style":"primary"`) {
 		t.Fatalf("feedback invite not separate: %+v", invite.form)
 	}
 	if actionFor("/start feedback") != actionFeedback {
