@@ -30,7 +30,7 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 				return nil
 			}
 			if current.Status != domain.DebtConfirmed || current.SettlementID != nil || len(current.Payments) > 0 {
-				return fmt.Errorf("%w: долг по этому чеку уже начали возвращать или объединили с другими — изменить ответ нельзя", domain.ErrValidation)
+				return fmt.Errorf("%w: %w", domain.ErrValidation, domain.ErrReceiptShareLocked)
 			}
 			if in.Amount == 0 {
 				_, err := s.repo.DeleteDebt(ctx, current.ID, in.Owner, domain.DebtConfirmed)

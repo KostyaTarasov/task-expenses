@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -304,7 +305,7 @@ func (s *Service) submitCollaboration(ctx context.Context, id string, viewer, ve
 		view, err := s.collaborationViewForViewer(ctx, d, viewer)
 		return view, domain.ReceiptAnswer{}, err
 	}
-	if member.Submitted && slices.Equal(member.ItemIDs, ids) && (d.Collaboration.Mode != domain.ReceiptModeAmounts || member.Amount == amountText) {
+	if member.Submitted && !member.ShareUpdateBlocked && slices.Equal(member.ItemIDs, ids) && (d.Collaboration.Mode != domain.ReceiptModeAmounts || member.Amount == amountText) {
 		view, err := s.collaborationViewForViewer(ctx, d, viewer)
 		return view, domain.ReceiptAnswer{}, err
 	}
@@ -314,14 +315,29 @@ func (s *Service) submitCollaboration(ctx context.Context, id string, viewer, ve
 	last := !member.Submitted && viewer != d.UserID && guestsSubmitted(d.Collaboration, d.UserID, slot)
 	member.ItemIDs, member.Amount, member.Submitted = ids, amountText, true
 	member.Version++
+	var changes []domain.ReceiptShareChange
 	if s.debts != nil {
-		if err := s.syncShareDebts(ctx, &d, slot); err != nil {
+		changes, err = s.syncShareDebts(ctx, &d, slot)
+		if err != nil {
 			return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, err
 		}
 	}
 	view, err := s.saveCollaboration(ctx, d, d.Revision, viewer)
-	if err != nil || !last {
+	if err != nil {
 		return view, domain.ReceiptAnswer{}, err
+	}
+	if s.shareChanged != nil && len(changes) != 0 {
+		if err := domain.AfterCommit(ctx, func() error {
+			for _, change := range changes {
+				s.shareChanged(ctx, change)
+			}
+			return nil
+		}); err != nil {
+			return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, err
+		}
+	}
+	if !last {
+		return view, domain.ReceiptAnswer{}, nil
 	}
 	return view, domain.ReceiptAnswer{Owner: d.UserID, ReceiptID: d.ID, Name: member.Name, Currency: d.Input.Currency}, nil
 }
@@ -358,7 +374,7 @@ func (s *Service) RespondEqualCollaboration(ctx context.Context, id string, view
 				member.Amount = "0"
 			}
 			if s.debts != nil {
-				if err := s.syncShareDebts(ctx, &d, slot); err != nil {
+				if _, err := s.syncShareDebts(ctx, &d, slot); err != nil {
 					return err
 				}
 			}
@@ -627,6 +643,7 @@ func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptColla
 	}
 	for i, m := range c.Members {
 		p := domain.ReceiptParticipantView{Slot: i, Name: m.Name, Status: domain.ReceiptParticipantPending, ItemIDs: append([]string{}, m.ItemIDs...), Version: m.Version}
+		p.ShareUpdateBlocked = (viewer == d.UserID || viewer == m.UserID) && m.ShareUpdateBlocked
 		if i == 0 && viewer != d.UserID {
 			p.Name = name
 		}
@@ -746,11 +763,12 @@ func guestsSubmitted(c *domain.ReceiptCollaboration, owner int64, slot int) bool
 	return true
 }
 
-func (s *Service) syncShareDebts(ctx context.Context, d *domain.ReceiptDraft, slot int) error {
+func (s *Service) syncShareDebts(ctx context.Context, d *domain.ReceiptDraft, slot int) ([]domain.ReceiptShareChange, error) {
 	preview, err := previewGuestShares(*d, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var changes []domain.ReceiptShareChange
 	for i := range d.Collaboration.Members {
 		member := &d.Collaboration.Members[i]
 		if member.UserID == d.UserID || !member.Submitted && member.DebtID == 0 {
@@ -760,28 +778,31 @@ func (s *Service) syncShareDebts(ctx context.Context, d *domain.ReceiptDraft, sl
 		if member.Submitted && !member.Rejected {
 			share = preview.Shares[i]
 		}
-		expensed, err := s.syncMemberExpense(ctx, *d, *member, share)
-		if err != nil {
-			if i == slot {
-				return err
-			}
+		id, err := s.syncReceiptShare(ctx, *d, *member, share, d.Input.AccountID)
+		if i != slot && errors.Is(err, domain.ErrReceiptShareLocked) {
+			member.ShareUpdateBlocked = true
+			slog.WarnContext(ctx, "не удалось изменить долю по чеку", "user_id", member.UserID, "error", err)
 			continue
 		}
-		debtIn := shareDebt(*d, *member, share, d.Input.AccountID)
-		debtIn.Expensed = expensed
-		id, err := s.debts.SyncReceiptDebt(ctx, debtIn)
 		if err != nil {
-			if i == slot {
-				return err
+			return nil, fmt.Errorf("не удалось обновить долг по чеку: %w", err)
+		}
+		member.ShareUpdateBlocked = false
+		if i != slot && member.Submitted && member.Amount != "" {
+			previous, err := domain.ParseMoneyOrZeroJSON([]byte(member.Amount))
+			if err != nil {
+				return nil, fmt.Errorf("не удалось прочитать предыдущую долю: %w", err)
 			}
-			continue
+			if previous != share.Amount {
+				changes = append(changes, domain.ReceiptShareChange{UserID: member.UserID, ReceiptID: d.ID, Currency: d.Input.Currency, Previous: previous, Current: share.Amount})
+			}
 		}
 		member.DebtID = id
 		if member.Submitted {
 			member.Amount = share.Amount.String()
 		}
 	}
-	return nil
+	return changes, nil
 }
 
 func previewGuestShares(d domain.ReceiptDraft, final bool) (domain.ReceiptPreview, error) {
@@ -827,6 +848,9 @@ func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewe
 			return domain.ErrReceiptNotFound
 		}
 		member := d.Collaboration.Members[slot]
+		if member.ShareUpdateBlocked {
+			return fmt.Errorf("%w: %w", domain.ErrValidation, domain.ErrReceiptShareLocked)
+		}
 		var share domain.ReceiptShare
 		switch {
 		case d.Status == domain.ReceiptStatusCommitted:
@@ -905,30 +929,36 @@ func (s *Service) findMemberExpense(ctx context.Context, d domain.ReceiptDraft, 
 	return domain.Expense{}, false, nil
 }
 
-func (s *Service) syncMemberExpense(ctx context.Context, d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare) (bool, error) {
-	store, ok := s.repo.(collaborationExpenseRepository)
-	if !ok {
-		return false, nil
-	}
+func (s *Service) syncReceiptShare(ctx context.Context, d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, account *int64) (int64, error) {
 	existing, found, err := s.findMemberExpense(ctx, d, member.UserID)
-	if err != nil || !found {
-		return false, err
+	if err != nil {
+		return 0, fmt.Errorf("не удалось найти расход по чеку: %w", err)
 	}
+	debtIn := shareDebt(d, member, share, account)
+	debtIn.Expensed = found && share.Amount > 0
+	id, err := s.debts.SyncReceiptDebt(ctx, debtIn)
+	if err != nil || !found {
+		return id, err
+	}
+	store := s.repo.(collaborationExpenseRepository)
 	userID := member.UserID
 	if share.Amount <= 0 {
 		_, err := store.DeleteExpense(ctx, existing.ID, &userID)
-		return false, err
+		if err != nil {
+			return 0, fmt.Errorf("не удалось удалить расход по чеку: %w", err)
+		}
+		return id, nil
 	}
 	desired, err := s.buildMemberExpense(ctx, d, member, share, existing.Category)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	if existing.Amount != desired.Amount || existing.Comment != desired.Comment {
 		if _, err := store.UpdateExpense(ctx, existing.ID, &userID, domain.UpdateExpense{Source: desired.Source, Amount: &desired.Amount, Comment: &desired.Comment, AccountID: desired.AccountID, AccountAmount: &desired.AccountAmount}); err != nil {
-			return false, err
+			return 0, fmt.Errorf("не удалось обновить расход по чеку: %w", err)
 		}
 	}
-	return true, nil
+	return id, nil
 }
 
 func (s *Service) buildMemberExpense(ctx context.Context, d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, category domain.Category) (domain.CreateExpense, error) {
@@ -1039,6 +1069,9 @@ func (s *Service) commitCollaboration(ctx context.Context, d domain.ReceiptDraft
 }
 
 func finalGuestInput(d domain.ReceiptDraft) (domain.ReceiptInput, domain.ReceiptPreview, error) {
+	if slices.ContainsFunc(d.Collaboration.Members, func(member domain.ReceiptMember) bool { return member.ShareUpdateBlocked }) {
+		return domain.ReceiptInput{}, domain.ReceiptPreview{}, invalid("перед завершением чека нужно согласовать доли, которые не удалось обновить")
+	}
 	in, err := guestInput(d, true)
 	if err != nil {
 		return in, domain.ReceiptPreview{}, err

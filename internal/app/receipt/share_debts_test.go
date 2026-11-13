@@ -231,6 +231,8 @@ func TestItemAnswersRecalculateSharedItemsAndPayerKeepsUnclaimed(t *testing.T) {
 	ctx := context.Background()
 	in := domain.ReceiptInput{Currency: "RUB", Total: 3500, Items: []domain.ReceiptItem{{ID: "a", Name: "Пицца", Amount: 1000}, {ID: "b", Name: "Стейк", Amount: 2000}, {ID: "c", Name: "Чай", Amount: 500}}}
 	s, repo, view, answers := sharedWithDebts(t, "items", in)
+	var changes []domain.ReceiptShareChange
+	s.WithShareChanged(func(_ context.Context, change domain.ReceiptShareChange) { changes = append(changes, change) })
 	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, []string{"a", "b"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +247,10 @@ func TestItemAnswersRecalculateSharedItemsAndPayerKeepsUnclaimed(t *testing.T) {
 	}
 	if len(*answers) != 1 || (*answers)[0].Result == nil || (*answers)[0].Result.Expense == nil || (*answers)[0].Result.Expense.Amount != 500 {
 		t.Fatalf("payer must keep the unclaimed tea: %+v", *answers)
+	}
+	want := domain.ReceiptShareChange{UserID: 2, ReceiptID: view.ReceiptID, Currency: "RUB", Previous: 3000, Current: 2500}
+	if len(changes) != 1 || changes[0] != want {
+		t.Fatalf("уведомления об изменении: %+v, ожидалось %+v", changes, want)
 	}
 }
 
@@ -285,6 +291,57 @@ func TestPreviewShareUsesCurrentAllocationWithoutWriting(t *testing.T) {
 	}
 	if debts := owed(t, repo, 2); len(debts) != 1 || debts[0].Amount != preview.Amount {
 		t.Fatalf("записанный долг расходится с предпросмотром: %+v, %+v", debts, preview)
+	}
+}
+
+func TestRecalculationShowsLockedDebtAndKeepsExpenseAmount(t *testing.T) {
+	ctx := context.Background()
+	s, repo, view, _ := sharedWithDebts(t, domain.ReceiptModeItems, domain.ReceiptInput{Currency: "RUB", Total: 1000,
+		Items: []domain.ReceiptItem{{ID: "a", Name: "Пицца", Amount: 1000}},
+	})
+	id, ids := view.ReceiptID, []string{"a"}
+	s.WithShareChanged(func(context.Context, domain.ReceiptShareChange) {
+		t.Error("отправлено уведомление об изменении заблокированного долга")
+	})
+	if _, err := s.SubmitCollaboration(ctx, id, 2, 1, ids, nil); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.SaveCollaborationExpense(ctx, id, 2, domain.Cafes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	participant := saved.Participants[saved.SelfSlot]
+	debts := owed(t, repo, 2)
+	if len(debts) != 1 {
+		t.Fatalf("долги участника: %+v", debts)
+	}
+	if _, err := repo.AddDebtPayment(ctx, domain.CreateDebtPayment{DebtID: debts[0].ID, UserID: 1, Amount: 100, PaidAt: time.Now().UTC(), Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SubmitCollaboration(ctx, id, 3, 1, ids, nil); err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.Collaboration(ctx, id, 2)
+	if err != nil || !view.Participants[view.SelfSlot].ShareUpdateBlocked || *view.Participants[view.SelfSlot].Amount != 1000 {
+		t.Fatalf("карточка не показала блокировку: %+v, %v", view, err)
+	}
+	user := int64(2)
+	if exp, err := repo.GetExpense(ctx, participant.ExpenseID, &user); err != nil || exp.Amount != 1000 {
+		t.Fatalf("связанный расход изменился: %+v, %v", exp, err)
+	}
+	if _, err := s.SaveCollaborationExpense(ctx, id, 2, domain.Cafes); !errors.Is(err, domain.ErrReceiptShareLocked) {
+		t.Fatalf("заблокированную долю удалось записать расходом: %v", err)
+	}
+	owner, err := s.Collaboration(ctx, id, 1)
+	if err != nil || !owner.Participants[participant.Slot].ShareUpdateBlocked || owner.State != domain.ReceiptStateCollecting {
+		t.Fatalf("плательщик не увидел незавершённый чек с блокировкой: %+v, %v", owner, err)
+	}
+	if _, err := s.FinishCollaboration(ctx, id, 1, owner.Revision); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("чек завершился с расхождением сумм: %v", err)
+	}
+	other, err := s.Collaboration(ctx, id, 3)
+	if err != nil || other.Participants[participant.Slot].ShareUpdateBlocked {
+		t.Fatalf("причина блокировки открылась другому участнику: %+v, %v", other, err)
 	}
 }
 

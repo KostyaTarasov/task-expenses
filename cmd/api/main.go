@@ -24,6 +24,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/KostyaTarasov/task-expenses/internal/transport/httpapi"
+	telegramadapter "github.com/KostyaTarasov/task-expenses/internal/transport/telegram"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
@@ -77,6 +78,7 @@ func main() {
 			return err
 		}))
 		if cfg.TelegramBotUsername != "" {
+			receipts.WithShareChanged(telegramadapter.ReceiptShareNotifier(telegram, cfg.TelegramBotUsername, logger))
 			receipts.WithAnswered(func(ctx context.Context, answer domain.ReceiptAnswer) {
 				text, button := receipt.AnswerMessage(answer)
 				open := "https://t.me/" + cfg.TelegramBotUsername + "?start=receipt_" + answer.ReceiptID

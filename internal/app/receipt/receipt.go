@@ -31,13 +31,14 @@ type AccountPicker interface {
 	PickAccount(context.Context, int64, *int64, string) (*int64, error)
 }
 type Service struct {
-	repo     Repository
-	now      func() time.Time
-	accounts AccountPicker
-	rates    budget.Rates
-	location *time.Location
-	answered func(ctx context.Context, answer domain.ReceiptAnswer)
-	debts    ShareDebts
+	repo         Repository
+	now          func() time.Time
+	accounts     AccountPicker
+	rates        budget.Rates
+	location     *time.Location
+	answered     func(ctx context.Context, answer domain.ReceiptAnswer)
+	shareChanged func(ctx context.Context, change domain.ReceiptShareChange)
+	debts        ShareDebts
 }
 
 type ShareDebts interface {
@@ -61,6 +62,11 @@ func (s *Service) WithShareDebts(debts ShareDebts) *Service {
 
 func (s *Service) WithAnswered(notify func(ctx context.Context, answer domain.ReceiptAnswer)) *Service {
 	s.answered = notify
+	return s
+}
+
+func (s *Service) WithShareChanged(notify func(context.Context, domain.ReceiptShareChange)) *Service {
+	s.shareChanged = notify
 	return s
 }
 
@@ -199,13 +205,7 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 			if !member.Submitted && share.Amount == 0 {
 				continue
 			}
-			expensed, err := s.syncMemberExpense(ctx, d, *member, share)
-			if err != nil {
-				return domain.ReceiptResult{}, err
-			}
-			debtIn := shareDebt(d, *member, share, account)
-			debtIn.Expensed = expensed
-			id, err := s.debts.SyncReceiptDebt(ctx, debtIn)
+			id, err := s.syncReceiptShare(ctx, d, *member, share, account)
 			if err != nil {
 				return domain.ReceiptResult{}, err
 			}

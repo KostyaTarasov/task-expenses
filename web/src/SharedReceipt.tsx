@@ -134,11 +134,13 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     {view.state !== 'setup' && <p>Ответили участников: {progress.answered} из {progress.total}.</p>}
     {self?.amount != null && <p>{progress.complete ? 'Твоя итоговая доля' : 'Твоя записанная доля'}: <strong>{money(self.amount, input.currency)}</strong></p>}
     {self?.comment && <p className="hint">{self.comment}</p>}
+    {self?.share_update_blocked && <p className="notice">Доля пересчиталась, но долг не обновлён: его уже начали возвращать или объединили с другими. В долгах осталась прежняя сумма.</p>}
+    {view.owner && view.participants.some(person => person.share_update_blocked) && <p className="notice">Долг по чеку не обновлён у участников: {view.participants.filter(person => person.share_update_blocked).map(person => person.name).join(', ')}. Его уже начали возвращать или объединили с другими. Перед завершением чека согласуй доли с участниками.</p>}
     {!view.owner && self?.amount != null && self.amount > 0 && <p>Расчёт с плательщиком: {view.payer_name || 'Плательщик'}. Остаток долга с учётом возвратов и подтверждение оплаты — в разделе «Долги» в Telegram.</p>}
     {!view.owner && self?.amount != null && self.amount > 0 && (self.status === 'submitted' || progress.complete) && (
       self.expense_id ? (
         <p className="hint">✓ Твоя доля учтена в твоих личных расходах (раздел «Операции»). Возврат долга не уменьшит баланс повторно.</p>
-      ) : (
+      ) : !self.share_update_blocked && (
         <div className="receipt-personal-expense">
           <button type="button" className="text" disabled={busy || dirty} onClick={savePersonalExpense}>
             Записать мою долю в личные расходы

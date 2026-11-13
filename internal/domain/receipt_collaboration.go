@@ -30,26 +30,29 @@ type ReceiptCollaboration struct {
 	Members    []ReceiptMember `json:"members"`
 }
 type ReceiptMember struct {
-	Notified  bool     `json:"notified"`
-	UserID    int64    `json:"user_id"`
-	Name      string   `json:"name"`
-	Submitted bool     `json:"submitted"`
-	Rejected  bool     `json:"rejected,omitempty"`
-	ItemIDs   []string `json:"item_ids"`
-	Amount    string   `json:"amount,omitempty"`
-	Version   int64    `json:"version"`
-	DebtID    int64    `json:"debt_id,omitempty"`
+	Notified           bool     `json:"notified"`
+	UserID             int64    `json:"user_id"`
+	Name               string   `json:"name"`
+	Submitted          bool     `json:"submitted"`
+	Rejected           bool     `json:"rejected,omitempty"`
+	ItemIDs            []string `json:"item_ids"`
+	Amount             string   `json:"amount,omitempty"`
+	Version            int64    `json:"version"`
+	DebtID             int64    `json:"debt_id,omitempty"`
+	ShareUpdateBlocked bool     `json:"share_update_blocked,omitempty"`
 }
 type ReceiptParticipantView struct {
-	Slot      int      `json:"slot"`
-	Name      string   `json:"name"`
-	Status    string   `json:"status"`
-	ItemIDs   []string `json:"item_ids"`
-	Amount    *Money   `json:"amount,omitempty"`
-	Comment   string   `json:"comment,omitempty"`
-	Version   int64    `json:"version"`
-	ExpenseID int64    `json:"expense_id,omitempty"`
+	Slot               int      `json:"slot"`
+	Name               string   `json:"name"`
+	Status             string   `json:"status"`
+	ItemIDs            []string `json:"item_ids"`
+	Amount             *Money   `json:"amount,omitempty"`
+	Comment            string   `json:"comment,omitempty"`
+	Version            int64    `json:"version"`
+	ExpenseID          int64    `json:"expense_id,omitempty"`
+	ShareUpdateBlocked bool     `json:"share_update_blocked,omitempty"`
 }
+
 type ReceiptSharePreview struct {
 	Amount   Money `json:"amount"`
 	Revision int64 `json:"revision"`
@@ -84,6 +87,14 @@ type ReceiptAnswer struct {
 	Currency  string
 	Result    *ReceiptResult
 	Problem   string
+}
+
+type ReceiptShareChange struct {
+	UserID    int64
+	ReceiptID string
+	Currency  string
+	Previous  Money
+	Current   Money
 }
 
 type ReceiptShareDebt struct {

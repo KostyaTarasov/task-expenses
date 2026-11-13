@@ -10,10 +10,11 @@ import (
 )
 
 var (
-	ErrReceiptLimit    = errors.New("слишком много чеков: максимум 20 активных черновиков и 20 новых чеков за час")
-	ErrReceiptNotFound = errors.New("чек не найден или недоступен")
-	ErrReceiptStale    = errors.New("чек изменился: обнови страницу и проверь доли")
-	ErrReceiptExpired  = errors.New("срок редактирования чека истёк — создай новый")
+	ErrReceiptLimit       = errors.New("слишком много чеков: максимум 20 активных черновиков и 20 новых чеков за час")
+	ErrReceiptNotFound    = errors.New("чек не найден или недоступен")
+	ErrReceiptStale       = errors.New("чек изменился: обнови страницу и проверь доли")
+	ErrReceiptExpired     = errors.New("срок редактирования чека истёк — создай новый")
+	ErrReceiptShareLocked = errors.New("долг по этому чеку уже начали возвращать или объединили с другими — изменить долю нельзя")
 )
 
 type ReceiptItem struct {
