@@ -50,6 +50,10 @@ type ReceiptParticipantView struct {
 	Version   int64    `json:"version"`
 	ExpenseID int64    `json:"expense_id,omitempty"`
 }
+type ReceiptSharePreview struct {
+	Amount   Money `json:"amount"`
+	Revision int64 `json:"revision"`
+}
 type ReceiptCollaborationView struct {
 	CallbackVersion int64                    `json:"-"`
 	OwnerID         int64                    `json:"-"`

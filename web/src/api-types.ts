@@ -99,6 +99,10 @@ export type ReceiptShare = {
   amount: number
   comment: string
 }
+export type ReceiptSharePreview = {
+  amount: number
+  revision: number
+}
 export type ReceiptPreview = {
   total: number
   shares: ReceiptShare[]

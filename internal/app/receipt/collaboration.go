@@ -191,15 +191,45 @@ func (s *Service) Collaboration(ctx context.Context, id string, viewer int64) (d
 	return s.collaborationViewForViewer(ctx, d, viewer)
 }
 func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, version int64, itemIDs []string, amount *domain.Money) (domain.ReceiptCollaborationView, error) {
+	return s.submitCollaborationAtRevision(ctx, id, viewer, version, nil, itemIDs, amount)
+}
+
+func (s *Service) SubmitPreviewedCollaboration(ctx context.Context, id string, viewer, version, revision int64, itemIDs []string) (domain.ReceiptCollaborationView, error) {
+	return s.submitCollaborationAtRevision(ctx, id, viewer, version, &revision, itemIDs, nil)
+}
+
+func (s *Service) PreviewCollaborationShare(ctx context.Context, id string, viewer, version int64, itemIDs []string) (domain.ReceiptSharePreview, error) {
+	d, err := s.collaborationDraft(ctx, id, viewer)
+	if err != nil {
+		return domain.ReceiptSharePreview{}, err
+	}
+	slot := memberSlot(d.Collaboration, viewer)
+	if d.Status != domain.ReceiptStatusDraft || d.Collaboration.State != domain.ReceiptStateCollecting || d.Collaboration.Mode != domain.ReceiptModeItems || slot <= 0 || d.Collaboration.Members[slot].Version != version {
+		return domain.ReceiptSharePreview{}, domain.ErrReceiptStale
+	}
+	ids, err := collaborationItemIDs(d.Input.Items, itemIDs)
+	if err != nil {
+		return domain.ReceiptSharePreview{}, err
+	}
+	member := &d.Collaboration.Members[slot]
+	member.ItemIDs, member.Submitted = ids, true
+	preview, err := previewGuestShares(d, false)
+	if err != nil {
+		return domain.ReceiptSharePreview{}, err
+	}
+	return domain.ReceiptSharePreview{Amount: preview.Shares[slot].Amount, Revision: d.Revision}, nil
+}
+
+func (s *Service) submitCollaborationAtRevision(ctx context.Context, id string, viewer, version int64, revision *int64, itemIDs []string, amount *domain.Money) (domain.ReceiptCollaborationView, error) {
 	for attempt := 0; attempt < 10; attempt++ {
 		var view domain.ReceiptCollaborationView
 		var answer domain.ReceiptAnswer
 		err := s.atomic(ctx, func(ctx context.Context) error {
 			var err error
-			view, answer, err = s.submitCollaboration(ctx, id, viewer, version, itemIDs, amount)
+			view, answer, err = s.submitCollaboration(ctx, id, viewer, version, revision, itemIDs, amount)
 			return err
 		})
-		if errors.Is(err, domain.ErrReceiptStale) {
+		if revision == nil && errors.Is(err, domain.ErrReceiptStale) {
 			continue
 		}
 		if err != nil {
@@ -221,28 +251,43 @@ func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, ve
 	return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
 }
 
-func (s *Service) submitCollaboration(ctx context.Context, id string, viewer, version int64, itemIDs []string, amount *domain.Money) (domain.ReceiptCollaborationView, domain.ReceiptAnswer, error) {
+func collaborationItemIDs(items []domain.ReceiptItem, itemIDs []string) ([]string, error) {
+	ids := append([]string{}, itemIDs...)
+	slices.Sort(ids)
+	if len(ids) > 60 || len(slices.Compact(append([]string{}, ids...))) != len(ids) {
+		return nil, invalid("проверь выбранные позиции")
+	}
+	for _, itemID := range ids {
+		if !slices.ContainsFunc(items, func(item domain.ReceiptItem) bool { return item.ID == itemID }) {
+			return nil, invalid("позиция отсутствует в чеке")
+		}
+	}
+	return ids, nil
+}
+
+func (s *Service) submitCollaboration(ctx context.Context, id string, viewer, version int64, revision *int64, itemIDs []string, amount *domain.Money) (domain.ReceiptCollaborationView, domain.ReceiptAnswer, error) {
 	d, err := s.collaborationDraft(ctx, id, viewer)
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, err
-	}
-	if d.Collaboration.State != domain.ReceiptStateCollecting || d.Status != domain.ReceiptStatusDraft {
-		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, domain.ErrReceiptStale
 	}
 	slot := memberSlot(d.Collaboration, viewer)
 	if slot < 0 {
 		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, domain.ErrReceiptNotFound
 	}
-	member := &d.Collaboration.Members[slot]
-	ids := append([]string{}, itemIDs...)
-	slices.Sort(ids)
-	if len(ids) > 60 || len(slices.Compact(append([]string{}, ids...))) != len(ids) {
-		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, invalid("проверь выбранные позиции")
+	if revision != nil && (d.Collaboration.Mode != domain.ReceiptModeItems || slot == 0) {
+		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, domain.ErrReceiptStale
 	}
-	for _, itemID := range ids {
-		if !slices.ContainsFunc(d.Input.Items, func(item domain.ReceiptItem) bool { return item.ID == itemID }) {
-			return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, invalid("позиция отсутствует в чеке")
-		}
+	member := &d.Collaboration.Members[slot]
+	ids, err := collaborationItemIDs(d.Input.Items, itemIDs)
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, err
+	}
+	if revision != nil && member.Submitted && version == member.Version-1 && slices.Equal(member.ItemIDs, ids) {
+		view, err := s.collaborationViewForViewer(ctx, d, viewer)
+		return view, domain.ReceiptAnswer{}, err
+	}
+	if d.Collaboration.State != domain.ReceiptStateCollecting || d.Status != domain.ReceiptStatusDraft || revision != nil && *revision != d.Revision {
+		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, domain.ErrReceiptStale
 	}
 	amountText := ""
 	switch d.Collaboration.Mode {

@@ -44,15 +44,37 @@ func (a *API) startReceiptCollaboration(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, view)
 }
 
+func (a *API) previewReceiptCollaborationShare(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Version int64    `json:"version"`
+		ItemIDs []string `json:"item_ids"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	preview, err := a.receipts.PreviewCollaborationShare(r.Context(), r.PathValue("id"), userID, input.Version, input.ItemIDs)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
 func (a *API) submitReceiptCollaboration(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {
 		return
 	}
 	var input struct {
-		Version int64           `json:"version"`
-		ItemIDs []string        `json:"item_ids"`
-		Amount  json.RawMessage `json:"amount"`
+		Version  int64           `json:"version"`
+		Revision *int64          `json:"revision"`
+		ItemIDs  []string        `json:"item_ids"`
+		Amount   json.RawMessage `json:"amount"`
 	}
 	if err := decode(w, r, &input); err != nil {
 		a.error(w, err)
@@ -67,7 +89,15 @@ func (a *API) submitReceiptCollaboration(w http.ResponseWriter, r *http.Request)
 		}
 		amount = &value
 	}
-	view, err := a.receipts.SubmitCollaboration(r.Context(), r.PathValue("id"), userID, input.Version, input.ItemIDs, amount)
+	var view domain.ReceiptCollaborationView
+	var err error
+	if input.Revision == nil {
+		view, err = a.receipts.SubmitCollaboration(r.Context(), r.PathValue("id"), userID, input.Version, input.ItemIDs, amount)
+	} else if amount != nil {
+		err = domain.ErrValidation
+	} else {
+		view, err = a.receipts.SubmitPreviewedCollaboration(r.Context(), r.PathValue("id"), userID, input.Version, *input.Revision, input.ItemIDs)
+	}
 	if err != nil {
 		a.error(w, err)
 		return

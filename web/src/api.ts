@@ -20,6 +20,7 @@ import type {
   ReceiptInputPayload,
   ReceiptPreview,
   ReceiptShare,
+  ReceiptSharePreview,
   ReceiptResult,
   SharedReceiptMode,
   SharedReceiptView,
@@ -123,8 +124,11 @@ export const api = {
   startSharedReceipt: (id: string, revision: number, mode: SharedReceiptMode) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/start`, {
     method: 'POST', body: JSON.stringify({ revision, mode }),
   }),
-  submitSharedReceipt: (id: string, version: number, item_ids: string[], amount?: string) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/submit`, {
-    method: 'POST', body: JSON.stringify({ version, item_ids, ...(amount !== undefined ? { amount } : {}) }),
+  previewSharedReceiptShare: (id: string, version: number, item_ids: string[], signal?: AbortSignal) => request<ReceiptSharePreview>(`/receipts/${encodeURIComponent(id)}/collaboration/preview`, {
+    method: 'POST', body: JSON.stringify({ version, item_ids }), signal,
+  }),
+  submitSharedReceipt: (id: string, version: number, item_ids: string[], amount?: string, revision?: number) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/submit`, {
+    method: 'POST', body: JSON.stringify({ version, item_ids, amount, revision }),
   }),
   saveSharedReceiptExpense: (id: string, category?: Category) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/expense`, {
     method: 'POST', body: JSON.stringify(category ? { category } : {}),

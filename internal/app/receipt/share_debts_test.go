@@ -248,6 +248,46 @@ func TestItemAnswersRecalculateSharedItemsAndPayerKeepsUnclaimed(t *testing.T) {
 	}
 }
 
+func TestPreviewShareUsesCurrentAllocationWithoutWriting(t *testing.T) {
+	ctx := context.Background()
+	s, repo, view, _ := sharedWithDebts(t, domain.ReceiptModeItems, domain.ReceiptInput{Currency: "RUB", Total: 1000,
+		Items:   []domain.ReceiptItem{{ID: "a", Name: "Пицца", Amount: 1000}},
+		Service: domain.ReceiptCharge{Amount: 200}, Tip: domain.ReceiptCharge{Amount: 300}, Discount: domain.ReceiptDiscount{Amount: 100},
+	})
+	id, ids := view.ReceiptID, []string{"a"}
+	if _, err := s.PreviewCollaborationShare(ctx, id, 99, 1, ids); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("предпросмотр доступен постороннему: %v", err)
+	}
+	for _, ids := range [][]string{{"absent"}, {"a", "a"}} {
+		if _, err := s.PreviewCollaborationShare(ctx, id, 2, 1, ids); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("приняты неверные позиции: %v", err)
+		}
+	}
+	preview, err := s.PreviewCollaborationShare(ctx, id, 2, 1, ids)
+	if err != nil || preview.Amount != 1400 || len(owed(t, repo, 2)) != 0 {
+		t.Fatalf("предпросмотр %+v, ошибка %v", preview, err)
+	}
+	if _, err := s.SubmitCollaboration(ctx, id, 3, 1, ids, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SubmitPreviewedCollaboration(ctx, id, 2, 1, preview.Revision, ids); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("принят устаревший расчёт: %v", err)
+	}
+	preview, err = s.PreviewCollaborationShare(ctx, id, 2, 1, ids)
+	if err != nil || preview.Amount != 700 {
+		t.Fatalf("доля после ответа другого участника: %+v, %v", preview, err)
+	}
+	if _, err := s.SubmitPreviewedCollaboration(ctx, id, 2, 1, preview.Revision, ids); err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := s.SubmitPreviewedCollaboration(ctx, id, 2, 1, preview.Revision, ids); err != nil || replay.State != domain.ReceiptStateCommitted {
+		t.Fatalf("повтор принятого ответа: %+v, %v", replay, err)
+	}
+	if debts := owed(t, repo, 2); len(debts) != 1 || debts[0].Amount != preview.Amount {
+		t.Fatalf("записанный долг расходится с предпросмотром: %+v, %+v", debts, preview)
+	}
+}
+
 func TestPayerNeedNotAnswerAndSmallOverpaymentIsAccepted(t *testing.T) {
 	ctx := context.Background()
 	s, repo, view, answers := sharedWithDebts(t, "amounts", domain.ReceiptInput{Currency: "RUB", Total: 5000})

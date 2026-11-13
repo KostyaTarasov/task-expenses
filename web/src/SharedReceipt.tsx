@@ -6,7 +6,7 @@ import { confirmAction, openReceiptInBot } from './telegram'
 import { canLeaveReceipt } from './receiptNavigation'
 import { receiptProgress } from './receiptProgress'
 import { useReceiptNavigationGuard } from './useReceiptNavigationGuard'
-import type { ReceiptResult, SharedReceiptView } from './types'
+import type { ReceiptResult, ReceiptSharePreview, SharedReceiptView } from './types'
 
 const money = (amount: number, currency: string) => `${amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
 const modes = { equal: 'Поровну', items: 'Каждый выбирает своё', amounts: 'Каждый укажет свою сумму' }
@@ -56,12 +56,31 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   const [result, setResult] = useState<ReceiptResult | null>(null)
   const [cancelChecked, setCancelChecked] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [sharePreview, setSharePreview] = useState<{ selected: string[]; version: number; value?: ReceiptSharePreview; error?: string } | null>(null)
   const input = view.input
   const items = input.items ?? []
   const unassigned = items.filter(item => !view.participants.some(person => (person.item_ids ?? []).includes(item.id)))
   const progress = receiptProgress(view)
+  const needsSharePreview = !view.owner && view.state === 'collecting' && view.mode === 'items'
+  const currentPreview = sharePreview?.selected === selected && sharePreview.version === view.self_version ? sharePreview : null
+  const previewAmount = currentPreview?.value?.amount
   const refreshAnswers = async () => { if (await canLeaveReceipt()) refresh() }
   useReceiptNavigationGuard(dirty, 'Твой выбор ещё не сохранён. Продолжить без сохранения?')
+  useEffect(() => {
+    if (!needsSharePreview) return
+    const controller = new AbortController()
+    const version = view.self_version
+    const debounce = window.setTimeout(() => {
+      api.previewSharedReceiptShare(view.receipt_id, version, selected, controller.signal).then(value => {
+        if (!controller.signal.aborted) setSharePreview({ selected, version, value })
+      }).catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
+        setSharePreview({ selected, version, error: cause instanceof Error ? cause.message : 'Не удалось рассчитать долю' })
+      })
+    }, 150)
+    return () => { window.clearTimeout(debounce); controller.abort() }
+  }, [needsSharePreview, selected, view.receipt_id, view.self_version])
   useEffect(() => {
     if (view.state !== 'committed' || !view.owner) return
     const controller = new AbortController()
@@ -83,7 +102,15 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     } finally { setBusy(false) }
   }
   const submit = () => run(async () => {
-    const response = await api.submitSharedReceipt(view.receipt_id, view.self_version, selected, view.mode === 'amounts' ? amount : undefined)
+    const revision = currentPreview?.value?.revision
+    if (needsSharePreview && revision === undefined) return
+    let response: SharedReceiptView
+    try {
+      response = await api.submitSharedReceipt(view.receipt_id, view.self_version, selected, view.mode === 'amounts' ? amount : undefined, revision)
+    } catch (cause) {
+      if (needsSharePreview && cause instanceof HttpError && cause.status === 409) setSelected(current => [...current])
+      throw cause
+    }
     setView(response)
     setDirty(false)
     setMessage(response.owner ? 'Твой выбор сохранён. Долги участников записываются независимо от твоего ответа.' : 'Твоя доля сохранена и учтена в «Долгах». Ответов остальных и подтверждения плательщика ждать не нужно.')
@@ -182,7 +209,9 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
       {view.state === 'collecting' && view.mode !== 'equal' && <form className="receipt-review receipt-share-form" aria-busy={busy} onSubmit={event => { event.preventDefault(); submit() }}>
         <h3>{view.mode === 'items' ? 'Твои позиции' : 'Твоя итоговая сумма'}</h3>
         {view.mode === 'items' ? <p className="hint">Отметь свои блюда выше. Если блюдо было общим, его могут выбрать несколько участников — стоимость разделится поровну. Можно отправить пустой выбор, если твоей еды в чеке нет.</p> : <><label>Сумма с твоей долей сервиса, чаевых и скидки<input inputMode="decimal" value={amount} onChange={event => { setAmount(event.target.value); setDirty(true) }} /></label><p className="hint">Укажи окончательную сумму в {input.currency}. Сборы к ней повторно не добавляются. Если твоей доли нет, укажи 0.</p></>}
-        <button type="submit" disabled={view.mode === 'amounts' && !amount.trim()}>{self?.status === 'submitted' ? 'Обновить мою долю' : 'Записать мою долю'}</button>
+        {needsSharePreview && <p aria-live="polite">{previewAmount != null ? <>Твоя доля: <strong>{money(previewAmount, input.currency)}</strong></> : currentPreview?.error || 'Рассчитываем долю…'}</p>}
+        {needsSharePreview && currentPreview?.error && <button type="button" className="text" onClick={() => setSelected(current => [...current])}>Пересчитать долю</button>}
+        <button type="submit" disabled={needsSharePreview ? previewAmount == null : view.mode === 'amounts' && !amount.trim()}>{self?.status === 'submitted' ? 'Обновить мою долю' : 'Записать мою долю'}{needsSharePreview && previewAmount != null ? ` · ${money(previewAmount, input.currency)}` : ''}</button>
         {self?.status === 'submitted' && <p className="hint">Доля уже учтена. Новый ответ обновит её без создания второго долга, пока распределение открыто и долг не начали возвращать.</p>}
       </form>}
     </fieldset>

@@ -98,7 +98,17 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 	if err := decodeCollaborationTestView(w.Body.Bytes(), &mine); err != nil {
 		t.Fatal(err)
 	}
-	w = request("POST", path+"/collaboration/submit", fmt.Sprintf(`{"version":%d,"item_ids":["b"]}`, mine.SelfVersion), member)
+	previewBody := fmt.Sprintf(`{"version":%d,"item_ids":["b"]}`, mine.SelfVersion)
+	w = request("POST", path+"/collaboration/preview", previewBody, stranger)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("предпросмотр открыт постороннему: %d %s", w.Code, w.Body.String())
+	}
+	w = request("POST", path+"/collaboration/preview", previewBody, member)
+	var preview domain.ReceiptSharePreview
+	if err := json.Unmarshal(w.Body.Bytes(), &preview); w.Code != http.StatusOK || err != nil || preview.Amount != 2000 || preview.Revision != mine.Revision {
+		t.Fatalf("предпросмотр=%d %s %v", w.Code, w.Body.String(), err)
+	}
+	w = request("POST", path+"/collaboration/submit", fmt.Sprintf(`{"version":%d,"revision":%d,"item_ids":["b"]}`, mine.SelfVersion, preview.Revision), member)
 	if w.Code != 200 {
 		t.Fatalf("submit=%d %s", w.Code, w.Body.String())
 	}
