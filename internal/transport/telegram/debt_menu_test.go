@@ -138,13 +138,18 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
-	d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code>")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code>"))
+	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code>")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code>"))
+	for _, value := range []string{"5000", "+79001234567", "GE29BG00000000000000"} {
+		if !strings.Contains(card.form["reply_markup"], `"copy_text":{"text":"`+value+`"}`) {
+			t.Fatalf("нет кнопки копирования %q: %s", value, card.form["reply_markup"])
+		}
+	}
 
 	d.fake.reset()
 	d.message(1, buttonDebts, nil)
 	d.fake.find(t, "sendMessage", "1", fmt.Sprintf(buttonPaymentMany, 2))
 	for _, call := range d.fake.calls {
-		if strings.Contains(call.form["text"], "Вернуть:") {
+		if strings.Contains(call.form["text"], "Вернуть:") || strings.Contains(call.form["reply_markup"], `"copy_text"`) {
 			t.Fatalf("creditor sees own details: %+v", call.form)
 		}
 	}
@@ -161,7 +166,7 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
 	for _, call := range d.fake.calls {
-		if strings.Contains(call.form["text"], "+79001234567") {
+		if strings.Contains(call.form["text"]+call.form["reply_markup"], "+79001234567") {
 			t.Fatalf("deleted details still shown: %s", call.form["text"])
 		}
 	}

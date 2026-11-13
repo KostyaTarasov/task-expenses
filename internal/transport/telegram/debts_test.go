@@ -1161,8 +1161,8 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	if strings.Count(text, "Итого") != 2 {
 		t.Fatalf("totals only for people with several positions: %s", text)
 	}
-	if rows := debtsKeyboard(list, me); len(rows) != 0 {
-		t.Fatalf("merge button must not be shown: %+v", rows)
+	if rows := debtsKeyboard(list, me); len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].CopyText == nil {
+		t.Fatalf("ожидалась только кнопка копирования суммы: %+v", rows)
 	}
 
 	card, _ := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &domain.DebtSettlementRequest{
