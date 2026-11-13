@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -16,6 +17,17 @@ const widgetShowCallback = "wg:show"
 func (h *Handler) WithWidgets(service *widget.Service) *Handler {
 	h.widgets = service
 	return h
+}
+
+func (h *Handler) recordWidgetEvent(ctx context.Context, event domain.WidgetEvent) {
+	if h.widgets == nil {
+		return
+	}
+	eventCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := h.widgets.RecordEvent(eventCtx, event); err != nil {
+		h.logger.Warn("не удалось записать счётчик виджета", "kind", event, "error", err)
+	}
 }
 
 func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {

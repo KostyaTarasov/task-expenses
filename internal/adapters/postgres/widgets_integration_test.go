@@ -112,3 +112,35 @@ func TestWidgetSettings(t *testing.T) {
 		t.Fatalf("старая карточка подтвердила новую: %+v %v", settings, err)
 	}
 }
+
+func TestWidgetDailyCounts(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	at := time.Date(2001, 1, 1, 23, 59, 0, 0, time.UTC)
+	defer func() {
+		if _, err := p.db(ctx).Exec(ctx, `DELETE FROM widget_daily_counts WHERE day=$1`, at.Format(time.DateOnly)); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, event := range []domain.WidgetEvent{domain.WidgetEventDashboardSent, domain.WidgetEventDashboardSent, domain.WidgetEventDashboardSeen} {
+		if err := p.RecordWidgetEvent(ctx, event, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for event, want := range map[domain.WidgetEvent]int{domain.WidgetEventDashboardSent: 2, domain.WidgetEventDashboardSeen: 1} {
+		var count int
+		err := p.db(ctx).QueryRow(ctx, `SELECT count FROM widget_daily_counts WHERE day=$1 AND kind=$2`, at.Format(time.DateOnly), string(event)).Scan(&count)
+		if err != nil || count != want {
+			t.Fatalf("%s: count=%d want=%d (%v)", event, count, want, err)
+		}
+	}
+}

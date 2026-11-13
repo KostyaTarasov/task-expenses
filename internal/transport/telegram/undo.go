@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
@@ -259,10 +260,16 @@ func undoLine(kind, comment, category string, amount interface{ String() string 
 }
 
 func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry undoEntry) {
+	undoneExpense := false
 	for _, id := range entry.expenses {
 		if _, err := h.service.UndoExpense(ctx, id, userID); err != nil {
 			h.logger.Warn("не удалось отменить расход", "error", err, "id", id)
+		} else {
+			undoneExpense = true
 		}
+	}
+	if undoneExpense {
+		h.recordWidgetEvent(ctx, domain.WidgetEventButtonUndo)
 	}
 	for _, id := range entry.incomes {
 		if _, err := h.service.DeleteIncome(ctx, id, &userID); err != nil {

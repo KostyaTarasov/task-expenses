@@ -184,6 +184,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 			h.logger.Warn("не удалось проверить показ виджета", "user_id", m.From.ID, "error", err)
 		} else if disabled {
 			h.syncDashboard(ctx, b, m.Chat.ID, m.From.ID, false)
+			h.recordWidgetEvent(ctx, domain.WidgetEventAutoFallback)
 		}
 	}
 	if page, ok := helpPageFor(m.Text); m.Text != "" && ok {

@@ -25,6 +25,7 @@ type Repository interface {
 	RecordWidgetSent(context.Context, int64, int, time.Time) error
 	ConfirmWidgetSeen(context.Context, int64, int) error
 	RecordWidgetIncoming(context.Context, int64, int, time.Time) (bool, error)
+	RecordWidgetEvent(context.Context, domain.WidgetEvent, time.Time) error
 	SaveDashboardMessage(context.Context, int64, int, bool) error
 }
 
@@ -85,6 +86,10 @@ func (s *Service) OnUserMessage(ctx context.Context, userID int64, messageID int
 		return false, nil
 	}
 	return s.repo.RecordWidgetIncoming(ctx, userID, messageID, s.now().Add(-10*time.Minute))
+}
+
+func (s *Service) RecordEvent(ctx context.Context, event domain.WidgetEvent) error {
+	return s.repo.RecordWidgetEvent(ctx, event, s.now().UTC())
 }
 
 func (s *Service) SaveDashboard(ctx context.Context, userID int64, messageID int, isWidget bool) error {

@@ -165,6 +165,11 @@ func TestExpenseWidgetCategorySwitchAndUndoSyncCaptionAndWidgetData(t *testing.T
 	if captions := callsOf(f.fake, "editMessageCaption"); len(captions) != 1 || !strings.Contains(captions[0].form["caption"], textUndoDone) {
 		t.Fatalf("expected undone caption, got %+v", captions)
 	}
+	for _, kind := range []domain.WidgetEvent{domain.WidgetEventExpenseSent, domain.WidgetEventExpenseSeen, domain.WidgetEventCategoryChanged, domain.WidgetEventWidgetUndo} {
+		if count := f.store.WidgetEventCount(kind); count != 1 {
+			t.Fatalf("%s: %d событий", kind, count)
+		}
+	}
 }
 
 func TestExpenseWidgetUndoAlreadyDeletedExpense(t *testing.T) {

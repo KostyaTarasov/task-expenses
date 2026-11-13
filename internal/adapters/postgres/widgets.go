@@ -85,3 +85,11 @@ func (p *Store) SaveDashboardMessage(ctx context.Context, userID int64, messageI
 	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET dashboard_message_id=$2, dashboard_is_widget=$3 WHERE telegram_id=$1`, userID, int64(messageID), isWidget)
 	return err
 }
+
+func (p *Store) RecordWidgetEvent(ctx context.Context, event domain.WidgetEvent, at time.Time) error {
+	if _, err := p.db(ctx).Exec(ctx, `INSERT INTO widget_daily_counts (day, kind, count) VALUES ($1, $2, 1)
+		ON CONFLICT (day, kind) DO UPDATE SET count=widget_daily_counts.count+1`, at.Format(time.DateOnly), string(event)); err != nil {
+		return fmt.Errorf("записать событие виджета: %w", err)
+	}
+	return nil
+}

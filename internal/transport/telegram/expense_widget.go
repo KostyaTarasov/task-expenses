@@ -253,6 +253,7 @@ func (h *Handler) trySendExpenseWidgetReply(ctx context.Context, b *bot.Bot, cha
 	if err := h.widgets.RecordSent(ctx, chatID, msgID); err != nil {
 		h.logger.Warn("не удалось отметить отправку карточки расхода", "user_id", chatID, "error", err)
 	}
+	h.recordWidgetEvent(ctx, domain.WidgetEventExpenseSent)
 	return msgID, true
 }
 
@@ -302,6 +303,7 @@ func (h *Handler) handleExpenseWidgetCategoryQuery(ctx context.Context, b *bot.B
 		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
+	defer h.recordWidgetEvent(ctx, domain.WidgetEventCategoryChanged)
 	exp, chatData, err := h.buildExpenseWidgetChatData(ctx, userID, updated.ID, "✓ "+shortExpenseCategoryLabel(newCat))
 	if err != nil {
 		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
@@ -346,6 +348,7 @@ func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, 
 		answer(widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
+	defer h.recordWidgetEvent(ctx, domain.WidgetEventWidgetUndo)
 	h.forgetUndoByIDs(userID, undoEntry{expenses: []int64{expenseID}})
 	undoneData, err := undoneExpenseWidgetData(exp)
 	if err != nil {

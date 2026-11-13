@@ -226,6 +226,9 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	if pins := callsOf(f.fake, "pinChatMessage"); len(pins) != 1 {
 		t.Fatalf("expected 1 pinChatMessage, got %+v", pins)
 	}
+	if count := f.store.WidgetEventCount(domain.WidgetEventDashboardSent); count != 1 {
+		t.Fatalf("отправленных панелей: %d", count)
+	}
 	settings, err := widgets.Settings(ctx, 7)
 	if err != nil || !settings.AwaitingWidgetSeen || !settings.DashboardIsWidget || settings.DashboardMessageID <= 0 {
 		t.Fatalf("settings after sendWidget: %+v %v", settings, err)
@@ -244,6 +247,9 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	}
 	if settings, err = widgets.Settings(ctx, 7); err != nil || settings.AwaitingWidgetSeen {
 		t.Fatalf("awaiting seen not cleared: %+v %v", settings, err)
+	}
+	if count := f.store.WidgetEventCount(domain.WidgetEventDashboardSeen); count != 1 {
+		t.Fatalf("подтверждений показа панели: %d", count)
 	}
 
 	for range 3 {
@@ -314,6 +320,9 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	if err != nil || list.TotalCount != 6 {
 		t.Fatalf("duplicate and legacy taps must not add expenses, got %d (%v)", list.TotalCount, err)
 	}
+	if fromWidget, fromButton := f.store.WidgetEventCount(domain.WidgetEventWidgetQuick), f.store.WidgetEventCount(domain.WidgetEventButtonQuick); fromWidget != 1 || fromButton != 0 {
+		t.Fatalf("успешных быстрых трат из виджета=%d и кнопки=%d", fromWidget, fromButton)
+	}
 }
 
 func TestUnseenWidgetFallsBackToTextOnUserMessage(t *testing.T) {
@@ -368,5 +377,8 @@ func TestUnseenWidgetFallsBackToTextOnUserMessage(t *testing.T) {
 	}
 	if pins := callsOf(f.fake, "pinChatMessage"); len(pins) != 1 {
 		t.Fatalf("expected replacement text dashboard to be pinned, got %+v", pins)
+	}
+	if count := f.store.WidgetEventCount(domain.WidgetEventTextFallback); count != 1 {
+		t.Fatalf("текстовых замен панели: %d", count)
 	}
 }

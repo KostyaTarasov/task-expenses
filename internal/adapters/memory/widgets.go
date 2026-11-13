@@ -102,6 +102,22 @@ func (r *Repository) widgetSettings(userID int64) domain.WidgetSettings {
 	return settings
 }
 
+func (r *Repository) RecordWidgetEvent(_ context.Context, event domain.WidgetEvent, _ time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.widgetEvents == nil {
+		r.widgetEvents = make(map[domain.WidgetEvent]int)
+	}
+	r.widgetEvents[event]++
+	return nil
+}
+
+func (r *Repository) WidgetEventCount(event domain.WidgetEvent) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.widgetEvents[event]
+}
+
 func (r *Repository) WeeklyDigestEnabled(_ context.Context, userID int64) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

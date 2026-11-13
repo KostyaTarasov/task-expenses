@@ -362,6 +362,7 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 			if err := h.widgets.SaveDashboard(ctx, userID, msgID, true); err != nil {
 				h.logger.Warn("не удалось сохранить номер виджета", "user_id", userID, "error", err)
 			}
+			h.recordWidgetEvent(ctx, domain.WidgetEventDashboardSent)
 			if _, err := b.PinChatMessage(ctx, &bot.PinChatMessageParams{ChatID: chatID, MessageID: msgID, DisableNotification: true}); err != nil {
 				h.logger.Warn("не удалось закрепить виджет", "user_id", userID, "error", err)
 			}
@@ -408,6 +409,9 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 	if _, err := b.PinChatMessage(ctx, &bot.PinChatMessageParams{ChatID: chatID, MessageID: sent.ID, DisableNotification: true}); err != nil {
 		h.logger.Warn("не удалось закрепить дневную панель", "user_id", userID, "error", err)
 	}
+	if settings.DashboardIsWidget || settings.Enabled {
+		h.recordWidgetEvent(ctx, domain.WidgetEventTextFallback)
+	}
 }
 
 func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQuery) {
@@ -428,7 +432,11 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 	h.confirmWidgetSeen(requestCtx, q)
 	if q.Data == expenseWidgetSeenQuery {
 		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+		h.recordWidgetEvent(requestCtx, domain.WidgetEventExpenseSeen)
 		return
+	}
+	if q.Data == widgetSeenQuery {
+		defer h.recordWidgetEvent(requestCtx, domain.WidgetEventDashboardSeen)
 	}
 	if strings.HasPrefix(q.Data, expenseWidgetCatPrefix) {
 		h.handleExpenseWidgetCategoryQuery(requestCtx, b, q)
@@ -519,6 +527,7 @@ func (h *Handler) handleWidgetQuickSpend(ctx context.Context, b *bot.Bot, q *Wid
 		}
 		return
 	}
+	defer h.recordWidgetEvent(ctx, domain.WidgetEventWidgetQuick)
 
 	reply := fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category)
 	if compactAnswer {
@@ -607,6 +616,7 @@ func (h *Handler) handleDashboardCallback(ctx context.Context, b *bot.Bot, q *mo
 		return true
 	}
 	h.answer(requestCtx, b, q.ID, "✓ "+chosen.Label, false)
+	defer h.recordWidgetEvent(requestCtx, domain.WidgetEventButtonQuick)
 	h.sendEntryReply(requestCtx, b, q.From.ID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
 	h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
 	return true
