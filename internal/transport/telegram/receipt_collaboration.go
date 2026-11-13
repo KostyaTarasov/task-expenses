@@ -534,7 +534,7 @@ func (h *Handler) receiptEqualResponseAction(a receiptAction) {
 		if ownerNotificationFailed {
 			text += textReceiptEqualAcceptedUndelivered
 		}
-		h.sendWithMenu(ctx, b, q.From.ID, text)
+		h.sendWithMenu(ctx, b, q.From.ID, text+textReceiptTrackOwnExpenses)
 	} else {
 		text := textReceiptEqualDeclined
 		if ownerNotificationFailed {

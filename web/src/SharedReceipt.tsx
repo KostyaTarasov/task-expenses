@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
 import { ReceiptEditor } from './ReceiptEditor'
 import { ReceiptPhoto } from './ReceiptPhoto'
-import { confirmAction, openReceiptInBot } from './telegram'
+import { closeTelegramApp, confirmAction, openReceiptInBot } from './telegram'
 import { canLeaveReceipt } from './receiptNavigation'
 import { receiptProgress } from './receiptProgress'
 import { useReceiptNavigationGuard } from './useReceiptNavigationGuard'
@@ -154,6 +154,10 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     {progress.canFinishWithoutPending && <button type="button" disabled={busy || dirty} onClick={finishWithoutPending}>Завершить без ответивших</button>}
     {progress.canFinish && <><p>Проверь ответы и повтори сохранение. Если в суммах ошибка, участник может исправить свою долю, пока сбор открыт.</p><button disabled={busy || dirty} onClick={() => run(async () => { setView(await api.finishSharedReceipt(view.receipt_id, view.revision)) })}>{busy ? 'Сохраняю…' : 'Повторить завершение расчёта'}</button></>}
     {progress.complete && !view.owner && self?.status === 'pending' && <p>Плательщик завершил чек без твоего ответа. Долг по чеку не записан.</p>}
+    {!view.owner && self?.status === 'submitted' && <div className="receipt-actions">
+      <p>Хочешь вести свои расходы? Напиши боту «кофе 350».</p>
+      {closeTelegramApp && <button type="button" className="text" disabled={busy || dirty} onClick={closeTelegramApp}>Вернуться в чат</button>}
+    </div>}
     {progress.complete && <p>Суммы зафиксированы. Завершение расчёта не означает, что участники уже вернули деньги.</p>}
   </section>
   if (needLogin) return <p className="error">Войди через Telegram-бота — он сразу откроет этот чек. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(view.receipt_id)}`}>Открыть чек через бота</a></p>

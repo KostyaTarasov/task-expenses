@@ -475,6 +475,7 @@ const (
 	textReceiptEqualOwnerDeclined       = "Чек №%s: %s отказался(ась) от доли."
 	textReceiptEqualUnauthorized        = "Ответить может только приглашённый участник."
 	textReceiptEqualAcceptedAlert       = "Доля подтверждена"
+	textReceiptTrackOwnExpenses         = "\n\nХочешь вести свои расходы? Напиши сюда «кофе 350»."
 	textReceiptEqualDeclinedAlert       = "Отказ отмечен"
 	textReceiptEqualParticipantPending  = "\nПодтверди свою долю или откажись. До ответа долг не записан."
 	textReceiptEqualParticipantDeclined = "\nТы отказался от этой доли."

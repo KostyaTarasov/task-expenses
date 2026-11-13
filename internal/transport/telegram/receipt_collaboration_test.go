@@ -298,6 +298,7 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 	}
 	sharedCallback(f, 7, collectionCallback(view, "eqyes"))
 	sharedCallback(f, 8, collectionCallback(view, "eqno"))
+	f.fake.find(t, "sendMessage", "7", textReceiptTrackOwnExpenses)
 	saved, err = f.h.receipts.Get(ctx, view.ReceiptID, 42)
 	if err != nil || saved.Status != "committed" || saved.Result == nil || len(saved.Result.Debts) != 1 || saved.Result.Expense == nil || saved.Result.Expense.Amount != 2000 {
 		t.Fatalf("saved = %+v, err = %v", saved, err)
