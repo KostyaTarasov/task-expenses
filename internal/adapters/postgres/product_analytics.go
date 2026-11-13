@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/jackc/pgx/v5"
@@ -45,4 +46,27 @@ func (p *Store) UndoExpense(ctx context.Context, id, userID int64) (domain.Expen
 		return expense, fmt.Errorf("отменить расход и учесть событие: %w", err)
 	}
 	return expense, nil
+}
+
+func (p *Store) RecordPhotoIntent(ctx context.Context, key, choice string, day domain.Date) error {
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO anonymous_product_events (event_key,kind,choice,occurred_on)
+		VALUES ($1,'photo_intent',$2,$3::date) ON CONFLICT DO NOTHING`, key, choice, day.String())
+	if err != nil {
+		return fmt.Errorf("учесть действие с фото: %w", err)
+	}
+	return nil
+}
+
+func (p *Store) RecordExpiredReceipts(ctx context.Context, now time.Time) error {
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO anonymous_product_events (event_key,kind,occurred_on)
+		SELECT md5('receipt-expiry:' || id),'receipt_expired',(expires_at AT TIME ZONE 'UTC')::date
+		FROM receipt_drafts d
+		WHERE status='draft' AND collaboration->>'state'='collecting' AND expires_at <= $1
+			AND NOT EXISTS (SELECT FROM anonymous_product_events e
+				WHERE e.kind='receipt_expired' AND e.event_key=md5('receipt-expiry:' || d.id))
+		ORDER BY expires_at LIMIT 500 ON CONFLICT DO NOTHING`, now)
+	if err != nil {
+		return fmt.Errorf("учесть истёкшие чеки: %w", err)
+	}
+	return nil
 }

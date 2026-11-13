@@ -288,6 +288,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	choice.finished = true
 	h.clearPhotoAwaiting(choice)
 	choice.mu.Unlock()
+	h.recordPhotoIntent(ctx, choice.token, "debt")
 	h.runPhotoIntent(ctx, b, choice, "debt", m.Text, started)
 	return true
 }
@@ -423,6 +424,7 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	promptID := choice.promptID
 	h.clearPhotoAwaiting(choice)
 	choice.mu.Unlock()
+	h.recordPhotoIntent(ctx, choice.token, intent)
 	if intent == "cancel" {
 		h.sendWithMenu(ctx, b, choice.message.Chat.ID, "Выбор для фото отменён, ничего не записано.")
 		return
@@ -432,6 +434,14 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 		return
 	}
 	h.runPhotoIntent(ctx, b, choice, intent, caption, started)
+}
+
+func (h *Handler) recordPhotoIntent(ctx context.Context, token, intent string) {
+	requestCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := h.service.RecordPhotoIntent(requestCtx, token, intent); err != nil {
+		h.logger.Warn("не удалось учесть действие с фото", "error", err)
+	}
 }
 
 func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoChoice, intent, caption string, started time.Time) {

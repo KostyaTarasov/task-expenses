@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -100,5 +101,59 @@ func TestProductAnalytics(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("нет строки для метки %q", tag)
+	}
+}
+
+func TestAnonymousProductEventsAreDeduplicated(t *testing.T) {
+	p := analyticsDatabase(t)
+	users := analyticsUsers(t, p, 2)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	day := domain.Date{Time: now}
+	key := fmt.Sprint(users[0])
+	t.Cleanup(func() {
+		if _, err := p.pool.Exec(ctx, `DELETE FROM anonymous_product_events WHERE event_key=$1 OR event_key IN (
+			SELECT md5('receipt-expiry:' || id) FROM receipt_drafts WHERE user_id=$2)`, key, users[0]); err != nil {
+			t.Error(err)
+		}
+	})
+	s := receipt.New(p)
+	create := func() domain.ReceiptCollaborationView {
+		t.Helper()
+		draft, err := s.Create(ctx, users[0], domain.ReceiptInput{Currency: "RUB", Total: 100, Participants: []string{"Я"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := s.StartCollaboration(ctx, draft.ID, users[0], draft.Revision, "equal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err = s.AddCollaborationParticipant(ctx, draft.ID, users[0], view.Revision, users[1], "Гость")
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err = s.PublishCollaboration(ctx, draft.ID, users[0], view.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	active, completed := create(), create()
+	if _, err := p.pool.Exec(ctx, `UPDATE receipt_drafts SET status='committed', result='{}'::jsonb WHERE id=$1 AND user_id=$2`, completed.ReceiptID, users[0]); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := p.RecordPhotoIntent(ctx, key, "split", day); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.RecordExpiredReceipts(ctx, active.ExpiresAt.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM anonymous_product_events
+		WHERE event_key IN ($1,md5('receipt-expiry:' || $2),md5('receipt-expiry:' || $3))`,
+		key, active.ReceiptID, completed.ReceiptID).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("expected one photo choice and one expiry, got %d, err=%v", count, err)
 	}
 }

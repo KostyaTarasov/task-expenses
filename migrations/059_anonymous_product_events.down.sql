@@ -1,0 +1,2 @@
+DROP INDEX receipt_drafts_collecting_expiry_idx;
+DROP TABLE anonymous_product_events;

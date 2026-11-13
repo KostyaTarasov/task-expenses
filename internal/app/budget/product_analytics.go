@@ -26,3 +26,20 @@ func (s *Service) RecordProductStart(ctx context.Context, userID int64, name, pa
 	}
 	return repo.RecordProductStart(ctx, userID, strings.TrimSpace(name), tag)
 }
+
+func (s *Service) RecordPhotoIntent(ctx context.Context, key, choice string) error {
+	if key == "" {
+		return domain.ErrValidation
+	}
+	switch choice {
+	case "expense", "income", "debt", "split", "investments", "inspect", "cancel":
+	default:
+		return domain.ErrValidation
+	}
+	if repo, ok := s.repo.(interface {
+		RecordPhotoIntent(context.Context, string, string, domain.Date) error
+	}); ok {
+		return repo.RecordPhotoIntent(ctx, key, choice, domain.Date{Time: s.now().UTC()})
+	}
+	return nil
+}

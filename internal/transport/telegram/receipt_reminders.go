@@ -10,20 +10,26 @@ import (
 )
 
 func (h *Handler) RunReceiptReminders(ctx context.Context, b *bot.Bot) {
-	if h.receipts == nil || h.panel == "" || h.botUsername == "" {
+	if h.receipts == nil {
 		return
 	}
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		err := h.receipts.SendReminders(runCtx, func(ctx context.Context, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient) {
-			sendCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-			defer stop()
-			if err := h.sendReceiptReminder(sendCtx, b, view, person); err != nil {
-				h.logger.Warn("не удалось отправить напоминание о чеке", "user_id", person.UserID, "error", withoutURL(err))
-			}
-		})
+		if err := h.receipts.RecordExpiredReceipts(runCtx); err != nil && ctx.Err() == nil {
+			h.logger.Warn("не удалось учесть истёкшие чеки", "error", err)
+		}
+		var err error
+		if h.panel != "" && h.botUsername != "" {
+			err = h.receipts.SendReminders(runCtx, func(ctx context.Context, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient) {
+				sendCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+				defer stop()
+				if err := h.sendReceiptReminder(sendCtx, b, view, person); err != nil {
+					h.logger.Warn("не удалось отправить напоминание о чеке", "user_id", person.UserID, "error", withoutURL(err))
+				}
+			})
+		}
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			h.logger.Warn("не удалось проверить напоминания о чеках", "error", err)

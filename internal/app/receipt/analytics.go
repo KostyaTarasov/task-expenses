@@ -50,3 +50,12 @@ func (s *Service) recordEvent(ctx context.Context, d domain.ReceiptDraft, actor 
 	}
 	return repo.RecordReceiptEvent(ctx, domain.ReceiptEvent{ReceiptID: d.ID, OwnerID: d.UserID, UserID: actor, Kind: kind, At: s.now()})
 }
+
+func (s *Service) RecordExpiredReceipts(ctx context.Context) error {
+	if repo, ok := s.repo.(interface {
+		RecordExpiredReceipts(context.Context, time.Time) error
+	}); ok {
+		return repo.RecordExpiredReceipts(ctx, s.now())
+	}
+	return nil
+}
