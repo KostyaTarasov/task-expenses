@@ -36,6 +36,9 @@ func (h *Handler) recordAIUsage(ctx context.Context, userID int64, kind domain.A
 		event.CompletionTokens = int(usage.CompletionTokens.Load())
 		event.RequestBytes = usage.RequestBytes.Load()
 	}
+	if kind == domain.AIUsageText && succeeded && event.Calls == 0 && event.Attempts == 0 {
+		return
+	}
 	if event.Calls == 0 && succeeded {
 		event.Calls = 1
 	}

@@ -83,8 +83,6 @@ func TestRememberedCategoryOverridesModelUnlessUserNamedCategoryAndIsolatesUsers
 	}
 
 	model := &scriptedLLM{messages: []llm.Message{
-		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":450,"category":"кафе и рестораны","comment":"Перекрёсток"}`}}}},
-		{Role: "assistant", Content: "Записал."},
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "2", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":600,"category":"подарки","comment":"Перекрёсток"}`}}}},
 		{Role: "assistant", Content: "Записал в подарки."},
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "3", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":700,"category":"кафе и рестораны","comment":"Перекрёсток"}`}}}},
@@ -94,6 +92,9 @@ func TestRememberedCategoryOverridesModelUnlessUserNamedCategoryAndIsolatesUsers
 
 	if _, err := agent.Handle(ctx, 7, "Перекрёсток 450"); err != nil {
 		t.Fatal(err)
+	}
+	if len(model.seen) != 0 {
+		t.Fatal("повторная трата вызвала модель")
 	}
 	list7, err := svc.List(ctx, domain.ExpenseFilter{UserID: &uid7})
 	if err != nil || len(list7.Items) != 2 {

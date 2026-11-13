@@ -21,7 +21,9 @@ type fakeVisionOCR struct {
 	content string
 }
 
-func (f fakeVisionOCR) Chat(_ context.Context, _ []llm.Message, _ []llm.Tool) (llm.Message, error) {
+func (f fakeVisionOCR) Chat(ctx context.Context, _ []llm.Message, _ []llm.Tool) (llm.Message, error) {
+	_, usage := llm.WithUsage(ctx)
+	usage.Calls.Add(1)
 	return llm.Message{Role: "assistant", Content: f.content}, nil
 }
 
@@ -31,7 +33,7 @@ func TestAIUsageRecordsTextVoicePhotoAndReceiptOCR(t *testing.T) {
 
 	store := memory.New()
 	expenses := budget.New(store, time.UTC)
-	chat := &replyLLM{}
+	chat := fakeVisionOCR{content: "Это расход на кофе?"}
 	speech := &fakeSpeech{}
 	vision := fakeVisionOCR{
 		content: `{"currency":"RUB","date":"2026-11-12","total":"1200","items":[{"id":"1","name":"Пицца","quantity":1,"amount":"1200"}],"complete":true,"unreadable":false}`,

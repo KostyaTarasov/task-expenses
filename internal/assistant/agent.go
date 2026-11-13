@@ -150,6 +150,11 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		return reply, debts, nil
 	}
 	ctx = withTurnText(ctx, text, old.messages, security.explicit)
+	if !security.next.intent && len(security.allowed) == 0 && !pendingTopicQuestion(old.messages) {
+		if reply, handled := a.repeatExpense(ctx, userID, text, old.messages, now); handled {
+			return reply, nil, nil
+		}
+	}
 	topic := photoTopics(ctx, a.topicsFor(text, routingHistory(text, old.messages)))
 	topicNames = topic.names()
 	prompt, err := a.turnPrompt(now, topic, text)

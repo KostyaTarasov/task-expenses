@@ -301,13 +301,46 @@ func formatQuickLabel(name string, amount domain.Money, currency string) string 
 }
 
 func (s *Service) RememberedCategory(ctx context.Context, userID int64, comment string) (domain.Category, bool) {
+	best, _, found := s.rememberedExpense(ctx, userID, comment)
+	return best.Category, found
+}
+
+func (s *Service) RememberedExpense(ctx context.Context, userID int64, comment, currency string) (domain.Category, string, bool) {
+	best, matches, found := s.rememberedExpense(ctx, userID, comment)
+	if !found {
+		return "", "", false
+	}
+	corrected := best.UpdatedAt.After(best.CreatedAt)
+	stated := currency
+	for _, match := range matches {
+		if stated == "" {
+			_, _, code := SplitRateNote(match.Comment)
+			if match.Source != nil && match.Source.Currency != "" {
+				code = match.Source.Currency
+			}
+			if code == "" {
+				code = "RUB"
+			}
+			if currency != "" && currency != code {
+				return "", "", false
+			}
+			currency = code
+		}
+		if match.UpdatedAt.After(match.CreatedAt) == corrected && match.Category != best.Category {
+			return "", "", false
+		}
+	}
+	return best.Category, currency, true
+}
+
+func (s *Service) rememberedExpense(ctx context.Context, userID int64, comment string) (domain.Expense, []domain.Expense, bool) {
 	if userID <= 0 {
-		return "", false
+		return domain.Expense{}, nil, false
 	}
 	clean, _, _ := SplitRateNote(strings.TrimSpace(comment))
 	target := strings.ToLower(strings.Join(strings.Fields(clean), " "))
 	if target == "" {
-		return "", false
+		return domain.Expense{}, nil, false
 	}
 	list, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{
 		UserID: &userID,
@@ -316,9 +349,10 @@ func (s *Service) RememberedCategory(ctx context.Context, userID int64, comment 
 		Limit:  quickHistoryWindow,
 	})
 	if err != nil {
-		return "", false
+		return domain.Expense{}, nil, false
 	}
 	var best domain.Expense
+	var matches []domain.Expense
 	var bestCorrected, found bool
 	for _, e := range list.Items {
 		if e.UserID != userID || !e.Category.Valid() || e.Category == domain.TransferFees || e.Category == domain.BalanceCorrection || e.Category == domain.AssetLoss {
@@ -328,6 +362,7 @@ func (s *Service) RememberedCategory(ctx context.Context, userID int64, comment 
 		if strings.ToLower(strings.Join(strings.Fields(itemClean), " ")) != target {
 			continue
 		}
+		matches = append(matches, e)
 		corrected := e.UpdatedAt.After(e.CreatedAt)
 		if !found || (corrected && !bestCorrected) || (corrected == bestCorrected && newerRememberedExpense(e, best)) {
 			best = e
@@ -335,10 +370,7 @@ func (s *Service) RememberedCategory(ctx context.Context, userID int64, comment 
 			found = true
 		}
 	}
-	if !found {
-		return "", false
-	}
-	return best.Category, true
+	return best, matches, found
 }
 
 func newerRememberedExpense(a, b domain.Expense) bool {
