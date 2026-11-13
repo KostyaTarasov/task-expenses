@@ -59,10 +59,19 @@ type widgetDashboardPayload struct {
 	Main    string   `json:"b"`
 	Sub     string   `json:"m,omitempty"`
 	Percent int      `json:"p"`
-	Streak  int      `json:"s,omitempty"`
 	Limits  [][3]any `json:"l,omitempty"`
 	Quick   []string `json:"q,omitempty"`
 	Toast   string   `json:"ok,omitempty"`
+}
+
+func widgetErrorPayload(msg string) string {
+	raw, err := json.Marshal(struct {
+		Error string `json:"e"`
+	}{Error: truncateRunes(msg, 64)})
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
 
 func compressedWidgetLen(raw string) (int, error) {
@@ -95,9 +104,9 @@ func shortRubles(m domain.Money) string {
 
 func dashboardCaption(dash domain.DailyDashboard) string {
 	if dash.HasBudgetBase {
-		return fmt.Sprintf("Остаток лимита на день: %s · по записанным тратам %d%%", shortRubles(dash.CanSpendToday), dash.MonthPercent)
+		return fmt.Sprintf(textDashboardCaptionBase, shortRubles(dash.CanSpendToday), dash.MonthPercent)
 	}
-	return fmt.Sprintf("По записанным тратам: сегодня %s · месяц %s", shortRubles(dash.TodaySpent), shortRubles(dash.MonthSpent))
+	return fmt.Sprintf(textDashboardCaptionSpent, shortRubles(dash.TodaySpent), shortRubles(dash.MonthSpent))
 }
 
 func formatDashboardText(dash domain.DailyDashboard) string {
@@ -111,7 +120,7 @@ func formatDashboardText(dash domain.DailyDashboard) string {
 			daysLeftLabel(dash.DaysLeft),
 		))
 	} else {
-		lines = append(lines, "Задай лимит категории или запиши доход, чтобы видеть дневной остаток.")
+		lines = append(lines, textDashboardHintNoBase)
 	}
 	if len(dash.Limits) > 0 {
 		lines = append(lines, "")
@@ -133,7 +142,7 @@ func formatDashboardText(dash domain.DailyDashboard) string {
 		}
 	}
 	if len(dash.QuickExpenses) > 0 {
-		lines = append(lines, "", "Быстрый ввод в одно касание:")
+		lines = append(lines, "", textDashboardQuickPrompt)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -147,11 +156,11 @@ func daysLeftLabel(days int) string {
 	mod10, mod100 := days%10, days%100
 	switch {
 	case mod10 == 1 && mod100 != 11:
-		return fmt.Sprintf("остался %d день", days)
+		return fmt.Sprintf(textDashboardDaysLeftOne, days)
 	case mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14):
-		return fmt.Sprintf("осталось %d дня", days)
+		return fmt.Sprintf(textDashboardDaysLeftFew, days)
 	default:
-		return fmt.Sprintf("осталось %d дней", days)
+		return fmt.Sprintf(textDashboardDaysLeftMany, days)
 	}
 }
 
@@ -165,29 +174,29 @@ func capitalizeFirst(s string) string {
 
 func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error) {
 	payload := widgetDashboardPayload{
-		Toast: toast,
+		Toast: truncateRunes(toast, 36),
 	}
 	if dash.HasBudgetBase {
 		payload.HasBase = true
-		payload.Title = "Остаток лимита на день"
+		payload.Title = textDashboardWidgetTitleBase
 		payload.Main = shortRubles(dash.CanSpendToday)
-		payload.Sub = fmt.Sprintf("По записанным тратам: %s из %s · %d%%", shortRubles(dash.MonthSpent), shortRubles(dash.MonthBase), dash.MonthPercent)
+		payload.Sub = fmt.Sprintf(textDashboardWidgetSubBase, shortRubles(dash.MonthSpent), shortRubles(dash.MonthBase), dash.MonthPercent)
 		payload.Percent = dash.MonthPercent
 	} else {
-		payload.Title = "По записанным тратам сегодня"
+		payload.Title = textDashboardWidgetTitleDay
 		payload.Main = shortRubles(dash.TodaySpent)
-		payload.Sub = fmt.Sprintf("За месяц: %s · задай лимит или доход", shortRubles(dash.MonthSpent))
+		payload.Sub = fmt.Sprintf(textDashboardWidgetSubDay, shortRubles(dash.MonthSpent))
 	}
 	limitCount := min(3, len(dash.Limits))
 	for _, lim := range dash.Limits[:limitCount] {
 		payload.Limits = append(payload.Limits, [3]any{
-			capitalizeFirst(string(lim.Category)),
+			truncateRunes(capitalizeFirst(string(lim.Category)), 28),
 			lim.Percent,
 			fmt.Sprintf("%s / %s (%d%%)", shortRubles(lim.Spent), shortRubles(lim.Limit), lim.Percent),
 		})
 	}
 	for _, q := range dash.QuickExpenses {
-		payload.Quick = append(payload.Quick, q.Label)
+		payload.Quick = append(payload.Quick, truncateRunes(q.Label, 28))
 	}
 	for {
 		raw, err := json.Marshal(payload)
@@ -208,7 +217,13 @@ func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error)
 		payload.Toast = ""
 		payload.Sub = ""
 		raw, err = json.Marshal(payload)
-		return string(raw), err
+		if err != nil {
+			return "", err
+		}
+		if len(raw) > maxWidgetChatData {
+			return "", fmt.Errorf("размер chat_data панели %d превышает %d байт", len(raw), maxWidgetChatData)
+		}
+		return string(raw), nil
 	}
 }
 
@@ -235,7 +250,7 @@ func (h *Handler) dashboardKeyboard(dash domain.DailyDashboard) models.InlineKey
 		})
 	}
 	bottom = append(bottom, models.InlineKeyboardButton{
-		Text:         "🔄 Обновить",
+		Text:         buttonDashboardRefresh,
 		CallbackData: quickSpendRefreshData,
 	})
 	rows = append(rows, bottom)
@@ -424,28 +439,32 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 	if idxStr, ok := strings.CutPrefix(q.Data, quickSpendPrefix); ok && q.Data != quickSpendRefreshData {
 		idx, err := strconv.Atoi(idxStr)
 		if err != nil {
-			_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 			return
 		}
 		expense, chosen, createdNew, err := h.service.QuickSpend(requestCtx, userID, idx)
 		if err != nil {
 			h.logger.Warn("не удалось записать быструю трату из виджета", "user_id", userID, "error", err)
-			_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 			return
 		}
 		toast = "✓ " + chosen.Label
 		if createdNew {
-			h.sendEntryReply(requestCtx, b, userID, fmt.Sprintf("Записал расход: %s (%s)", chosen.Label, chosen.Category), []int64{expense.ID}, nil)
+			h.sendEntryReply(requestCtx, b, userID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
 		}
+	}
+	failData := ""
+	if q.Data != widgetSeenQuery {
+		failData = widgetErrorPayload(textWidgetActionFailed)
 	}
 	dash, err := h.buildDashboard(requestCtx, userID)
 	if err != nil {
-		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+		_ = h.answerWidgetQuery(requestCtx, b, q.ID, failData)
 		return
 	}
 	chatData, err := dashboardChatData(dash, toast)
 	if err != nil {
-		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
+		_ = h.answerWidgetQuery(requestCtx, b, q.ID, failData)
 		return
 	}
 	_ = h.answerWidgetQuery(requestCtx, b, q.ID, chatData)
@@ -483,24 +502,24 @@ func (h *Handler) handleDashboardCallback(ctx context.Context, b *bot.Bot, q *mo
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	if q.Data == quickSpendRefreshData {
-		h.answer(requestCtx, b, q.ID, "Обновлено", false)
+		h.answer(requestCtx, b, q.ID, textDashboardRefreshed, false)
 		h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
 		return true
 	}
 	idx, err := strconv.Atoi(strings.TrimPrefix(q.Data, quickSpendPrefix))
 	if err != nil {
-		h.answer(requestCtx, b, q.ID, "Некорректная кнопка", true)
+		h.answer(requestCtx, b, q.ID, textInvalidButton, true)
 		return true
 	}
 	expense, chosen, createdNew, err := h.service.QuickSpend(requestCtx, q.From.ID, idx)
 	if err != nil {
 		h.logger.Warn("не удалось записать быструю трату по кнопке", "user_id", q.From.ID, "error", err)
-		h.answer(requestCtx, b, q.ID, "Не удалось записать трату", true)
+		h.answer(requestCtx, b, q.ID, textQuickSpendFailed, true)
 		return true
 	}
 	h.answer(requestCtx, b, q.ID, "✓ "+chosen.Label, false)
 	if createdNew {
-		h.sendEntryReply(requestCtx, b, q.From.ID, fmt.Sprintf("Записал расход: %s (%s)", chosen.Label, chosen.Category), []int64{expense.ID}, nil)
+		h.sendEntryReply(requestCtx, b, q.From.ID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
 	}
 	h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
 	return true

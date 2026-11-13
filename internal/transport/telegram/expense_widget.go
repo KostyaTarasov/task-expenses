@@ -108,7 +108,7 @@ func expenseDisplayParts(exp domain.Expense) (what string, amount string) {
 	if original == "" {
 		original = shortRubles(exp.Amount)
 	}
-	return truncateRunes(what, 48), original
+	return truncateRunes(what, 48), truncateRunes(original, 32)
 }
 
 func (h *Handler) findCategoryLimitStatus(ctx context.Context, userID int64, category domain.Category) (domain.CategoryLimitStatus, bool) {
@@ -185,6 +185,10 @@ func (h *Handler) undoneExpenseWidgetChatData(ctx context.Context, userID, expen
 }
 
 func marshalExpenseWidgetPayload(payload expenseWidgetPayload) (string, error) {
+	payload.Category = truncateRunes(payload.Category, 32)
+	payload.Amount = truncateRunes(payload.Amount, 32)
+	payload.LimitSpent = truncateRunes(payload.LimitSpent, 24)
+	payload.LimitTotal = truncateRunes(payload.LimitTotal, 24)
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
@@ -286,19 +290,19 @@ func (h *Handler) handleExpenseWidgetCategoryQuery(ctx context.Context, b *bot.B
 	userID := q.From.ID
 	expenseID, catIdx, ok := parseExpenseCategoryQuery(q.Data)
 	if !ok {
-		_ = h.answerWidgetQuery(ctx, b, q.ID, "")
+		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
 	newCat := domain.Categories[catIdx]
 	updated, err := h.service.Update(ctx, expenseID, &userID, domain.UpdateExpense{Category: &newCat})
 	if err != nil {
 		h.logger.Warn("не удалось сменить категорию расхода из виджета", "user_id", userID, "expense_id", expenseID, "error", err)
-		_ = h.answerWidgetQuery(ctx, b, q.ID, "")
+		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
 	exp, chatData, err := h.buildExpenseWidgetChatData(ctx, userID, updated.ID, "✓ "+shortExpenseCategoryLabel(newCat))
 	if err != nil {
-		_ = h.answerWidgetQuery(ctx, b, q.ID, "")
+		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
 	_ = h.answerWidgetQuery(ctx, b, q.ID, chatData)
@@ -322,7 +326,7 @@ func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, 
 	userID := q.From.ID
 	expenseID, ok := parseExpenseUndoQuery(q.Data)
 	if !ok {
-		_ = h.answerWidgetQuery(ctx, b, q.ID, "")
+		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
 	entry := undoEntry{expenses: []int64{expenseID}}
@@ -333,11 +337,13 @@ func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, 
 		h.deleteUndoRecords(ctx, userID, entry)
 		h.syncDashboard(ctx, b, userID, userID, false)
 	}
+	if undoneData == "" {
+		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
+		return
+	}
 	_ = h.answerWidgetQuery(ctx, b, q.ID, undoneData)
 	if q.MessageID > 0 {
-		if undoneData != "" {
-			_ = h.editMessageWidgetData(ctx, b, userID, q.MessageID, undoneData)
-		}
+		_ = h.editMessageWidgetData(ctx, b, userID, q.MessageID, undoneData)
 		caption := textUndoDone
 		if len(lines) > 0 {
 			caption = textUndoDone + "\n" + strings.Join(lines, "\n")
