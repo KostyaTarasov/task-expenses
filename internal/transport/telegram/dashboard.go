@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"compress/zlib"
 	"context"
+	"crypto/rand"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +33,7 @@ const (
 	quickSpendPrefix       = "qe:"
 	quickSpendWidgetPrefix = "qe2:"
 	quickSpendRefreshData  = "qe:refresh"
+	quickRepeatPrefix      = "qe:repeat:"
 	widgetSeenQuery        = "seen"
 	maxWidgetChatData      = 1024
 )
@@ -526,6 +529,9 @@ func (h *Handler) handleWidgetQuickSpend(ctx context.Context, b *bot.Bot, q *Wid
 		h.confirmWidgetSeen(ctx, q)
 	}
 	if err != nil {
+		if errors.Is(err, domain.ErrDuplicate) {
+			h.offerQuickRepeat(ctx, b, userID, key, chosen.Label)
+		}
 		if errors.Is(err, domain.ErrNotFound) {
 			h.syncDashboard(ctx, b, userID, userID, false)
 		}
@@ -605,10 +611,23 @@ func (h *Handler) handleDashboardCallback(ctx context.Context, b *bot.Bot, q *mo
 		h.answer(requestCtx, b, q.ID, textInvalidButton, true)
 		return true
 	}
-	expense, chosen, err := h.service.QuickSpend(requestCtx, q.From.ID, key)
+	var expense domain.Expense
+	var chosen domain.QuickExpense
+	var err error
+	if token, repeat := strings.CutPrefix(q.Data, quickRepeatPrefix); repeat {
+		key = h.takeQuickRepeat(q.From.ID, token)
+		if key == "" {
+			h.answer(requestCtx, b, q.ID, textQuickRepeatExpired, true)
+			return true
+		}
+		expense, chosen, err = h.service.RepeatQuickSpend(requestCtx, q.From.ID, key)
+	} else {
+		expense, chosen, err = h.service.QuickSpend(requestCtx, q.From.ID, key)
+	}
 	switch {
 	case errors.Is(err, domain.ErrDuplicate):
 		h.answer(requestCtx, b, q.ID, textQuickSpendDuplicate, false)
+		h.offerQuickRepeat(requestCtx, b, q.From.ID, key, chosen.Label)
 		return true
 	case errors.Is(err, domain.ErrNotFound):
 		h.answer(requestCtx, b, q.ID, textQuickSpendChanged, false)
@@ -624,6 +643,52 @@ func (h *Handler) handleDashboardCallback(ctx context.Context, b *bot.Bot, q *mo
 	h.sendEntryReply(requestCtx, b, q.From.ID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
 	h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
 	return true
+}
+
+type quickRepeat struct {
+	token, key string
+	until      time.Time
+}
+
+func (h *Handler) offerQuickRepeat(ctx context.Context, b *bot.Bot, userID int64, key, label string) {
+	var random [12]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		h.logger.Warn("не удалось подготовить подтверждение повтора", "error", err)
+		return
+	}
+	token := hex.EncodeToString(random[:])
+	now := time.Now()
+	h.quickRepeatMu.Lock()
+	if h.quickRepeats == nil {
+		h.quickRepeats = make(map[int64]quickRepeat)
+	}
+	for user, pending := range h.quickRepeats {
+		if !now.Before(pending.until) {
+			delete(h.quickRepeats, user)
+		}
+	}
+	h.quickRepeats[userID] = quickRepeat{token, key, now.Add(budget.DuplicateWindow)}
+	h.quickRepeatMu.Unlock()
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID: userID,
+		Text:   fmt.Sprintf(textQuickRepeatAsk, label),
+		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
+			{Text: buttonQuickRepeat, CallbackData: quickRepeatPrefix + token},
+		}}},
+	}); err != nil {
+		h.logger.Warn("не удалось предложить повтор быстрой траты", "error", err)
+	}
+}
+
+func (h *Handler) takeQuickRepeat(userID int64, token string) string {
+	h.quickRepeatMu.Lock()
+	defer h.quickRepeatMu.Unlock()
+	pending, ok := h.quickRepeats[userID]
+	if !ok || pending.token != token || !time.Now().Before(pending.until) {
+		return ""
+	}
+	delete(h.quickRepeats, userID)
+	return pending.key
 }
 
 type sendWidgetParams struct {

@@ -323,6 +323,21 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	if fromWidget, fromButton := f.store.WidgetEventCount(domain.WidgetEventWidgetQuick), f.store.WidgetEventCount(domain.WidgetEventButtonQuick); fromWidget != 1 || fromButton != 0 {
 		t.Fatalf("успешных быстрых трат из виджета=%d и кнопки=%d", fromWidget, fromButton)
 	}
+	f.fake.reset()
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, data)
+	prompt := f.fake.find(t, "sendMessage", "7", buttonQuickRepeat)
+	var markup models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(prompt.form["reply_markup"]), &markup); err != nil {
+		t.Fatal(err)
+	}
+	confirm := markup.InlineKeyboard[0][0].CallbackData
+	feedbackAdminClick(f, 8, 8, models.ChatTypePrivate, confirm)
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, confirm)
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, confirm)
+	list, err = f.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || list.TotalCount != 7 {
+		t.Fatalf("confirmation must create exactly one repeat: got %d (%v)", list.TotalCount, err)
+	}
 }
 
 func TestUnseenWidgetFallsBackToTextOnUserMessage(t *testing.T) {

@@ -58,6 +58,9 @@ type Handler struct {
 	undoMu sync.Mutex
 	undo   map[int64]map[int]undoEntry
 
+	quickRepeatMu sync.Mutex
+	quickRepeats  map[int64]quickRepeat
+
 	balanceMu      sync.Mutex
 	balanceChoices map[string]*pendingBalanceChoice
 }

@@ -251,6 +251,14 @@ func QuickExpenseKey(expense domain.QuickExpense) string {
 }
 
 func (s *Service) QuickSpend(ctx context.Context, userID int64, key string) (domain.Expense, domain.QuickExpense, error) {
+	return s.quickSpend(ctx, userID, key, false)
+}
+
+func (s *Service) RepeatQuickSpend(ctx context.Context, userID int64, key string) (domain.Expense, domain.QuickExpense, error) {
+	return s.quickSpend(ctx, userID, key, true)
+}
+
+func (s *Service) quickSpend(ctx context.Context, userID int64, key string, allowDuplicate bool) (domain.Expense, domain.QuickExpense, error) {
 	if userID <= 0 || key == "" {
 		return domain.Expense{}, domain.QuickExpense{}, fmt.Errorf("%w: некорректная быстрая трата", domain.ErrValidation)
 	}
@@ -266,14 +274,15 @@ func (s *Service) QuickSpend(ctx context.Context, userID int64, key string) (dom
 	}
 	chosen := items[index]
 	created, err := s.Create(ctx, domain.CreateExpense{
-		UserID:   userID,
-		Amount:   chosen.Amount,
-		Currency: chosen.Currency,
-		Category: chosen.Category,
-		Comment:  chosen.Comment,
+		UserID:         userID,
+		Amount:         chosen.Amount,
+		Currency:       chosen.Currency,
+		Category:       chosen.Category,
+		Comment:        chosen.Comment,
+		AllowDuplicate: allowDuplicate,
 	})
 	if err != nil {
-		return domain.Expense{}, domain.QuickExpense{}, fmt.Errorf("записать быструю трату: %w", err)
+		return domain.Expense{}, chosen, fmt.Errorf("записать быструю трату: %w", err)
 	}
 	return created, chosen, nil
 }
