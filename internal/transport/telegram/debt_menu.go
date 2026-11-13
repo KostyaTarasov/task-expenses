@@ -188,7 +188,7 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 		h.setDebtStep(userID, debtStepNew)
 		h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
 	case actionDebtItems:
-		h.createReceiptDraft(ctx, b, m, nil)
+		h.createReceiptDraft(ctx, b, m, nil, 0)
 		h.setDebtStep(userID, debtStepNew)
 	case actionDebtRepaidMe:
 		h.offerRepayment(ctx, b, chatID, userID, domain.OwedToMe)

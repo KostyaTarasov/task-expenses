@@ -78,7 +78,7 @@ func (h *Handler) handleNewReceiptCallback(ctx context.Context, b *bot.Bot, q *m
 	if q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate {
 		return true
 	}
-	h.createReceiptDraft(ctx, b, &models.Message{From: &q.From, Chat: q.Message.Message.Chat}, nil)
+	h.createReceiptDraft(ctx, b, &models.Message{From: &q.From, Chat: q.Message.Message.Chat}, nil, 0)
 	return true
 }
 
@@ -125,21 +125,40 @@ func (h *Handler) receiptEditorButton(ctx context.Context, userID int64, id stri
 	return models.InlineKeyboardButton{URL: link}, err
 }
 
-func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Message, draft domain.ReceiptDraft, text string) {
+func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Message, draft domain.ReceiptDraft, promptID int, text string) {
 	editor, err := h.receiptEditorButton(ctx, m.From.ID, draft.ID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек создан, но редактор пока не удалось открыть. Попробуй позже.")
+		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textReceiptDraftEditorFailed, nil)
 		return
 	}
-	editor.Text = "Распределю сам"
+	editor.Text = buttonReceiptManual
 	revision := strconv.FormatInt(draft.Revision, 36)
 	rows := [][]models.InlineKeyboardButton{
-		{{Text: "Поровну", CallbackData: receiptCallback(draft.ID, "mode:equal:"+revision)}},
-		{{Text: "Каждый укажет сумму", CallbackData: receiptCallback(draft.ID, "mode:amounts:"+revision)}},
-		{{Text: "Каждый выбирает своё", CallbackData: receiptCallback(draft.ID, "mode:items:"+revision)}},
+		{{Text: buttonReceiptModeEqual, CallbackData: receiptCallback(draft.ID, "mode:equal:"+revision)}},
+		{{Text: buttonReceiptModeAmounts, CallbackData: receiptCallback(draft.ID, "mode:amounts:"+revision)}},
+		{{Text: buttonReceiptModeItems, CallbackData: receiptCallback(draft.ID, "mode:items:"+revision)}},
 		{editor},
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text + "\n\nКак разделить чек? Сначала выбери способ, затем людей. Перед отправкой участникам проверь позиции и суммы в редакторе.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, text+textReceiptDraftModes, rows)
+}
+
+func (h *Handler) sendReceiptDraftMessage(ctx context.Context, b *bot.Bot, chatID int64, promptID int, text string, rows [][]models.InlineKeyboardButton) {
+	if promptID > 0 {
+		buttons := rows
+		if buttons == nil {
+			buttons = [][]models.InlineKeyboardButton{}
+		}
+		_, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: chatID, MessageID: promptID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: buttons}})
+		if err == nil {
+			return
+		}
+		h.logger.Warn("не удалось обновить сообщение о черновике чека", "error", err)
+	}
+	if rows == nil {
+		h.sendWithMenu(ctx, b, chatID, text)
+		return
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось предложить способ разделения чека", "error", err)
 	}
 }
@@ -262,7 +281,7 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			editor.Text = "✏️ Позиции и суммы"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			if view.Mode != domain.ReceiptModeEqual {
-				rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
+				rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonReceiptSend, CallbackData: collectionCallback(view, "send")}})
 			}
 		} else if view.State == domain.ReceiptStateCollecting {
 			if view.Mode == domain.ReceiptModeEqual {

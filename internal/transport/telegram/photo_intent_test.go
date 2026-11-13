@@ -268,11 +268,16 @@ func TestReceiptPhotoCreatesOnlyDraftAndPreservesEditorRedirect(t *testing.T) {
 	f := newPhotoBot(t)
 	f.vision.text = `{"currency":"RUB","date":"2026-10-28","total":15,"items":[{"id":"1","name":"Кофе","amount":5},{"id":"2","name":"Чай","amount":10}],"service":{"amount":0,"included":true},"tip":{"amount":0,"included":false},"discount":{"amount":0,"included":true},"complete":true,"unreadable":false}`
 	f.message(1, "", true)
-	f.click(f.choice(t), "split", 42, 42)
+	choice := f.choice(t)
+	f.click(choice, "split", 42, 42)
 	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
 		t.Fatalf("receipt calls=%d/%d/%d", f.files.Load(), f.vision.calls, f.chat.calls)
 	}
-	call := f.fake.find(t, "sendMessage", "42", "?receipt=")
+	progress := f.fake.find(t, "editMessageText", "42", "Читаю чек")
+	call := f.fake.find(t, "editMessageText", "42", "?receipt=")
+	if progress.form["message_id"] != fmt.Sprint(choice.promptID) || call.form["message_id"] != progress.form["message_id"] || progress.form["reply_markup"] != `{"inline_keyboard":[]}` {
+		t.Fatalf("чтение должно убрать кнопки и обновить то же сообщение: %+v, %+v", progress, call)
+	}
 	if strings.Contains(call.form["reply_markup"], "private-file-id") {
 		t.Fatal("file identifier leaked to browser")
 	}

@@ -213,7 +213,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	}
 	if actionFor(m.Text) == actionReceipt {
 		h.clearPending(m.From.ID)
-		h.createReceiptDraft(ctx, b, m, nil)
+		h.createReceiptDraft(ctx, b, m, nil, 0)
 		return true
 	}
 	if len(m.Photo) > 0 || m.Document != nil && (m.Document.MimeType == "image/png" || m.Document.MimeType == "image/jpeg") {
@@ -406,10 +406,15 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 		return
 	}
 	choice.finished = true
+	promptID := choice.promptID
 	h.clearPhotoAwaiting(choice)
 	choice.mu.Unlock()
 	if intent == "cancel" {
 		h.sendWithMenu(ctx, b, choice.message.Chat.ID, "Выбор для фото отменён, ничего не записано.")
+		return
+	}
+	if intent == "split" {
+		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID)
 		return
 	}
 	h.runPhotoIntent(ctx, b, choice, intent, caption, started)
@@ -417,10 +422,6 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 
 func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoChoice, intent, caption string, started time.Time) {
 	m := choice.message
-	if intent == "split" {
-		h.createReceiptDraft(ctx, b, &m, &choice.file)
-		return
-	}
 	if !h.media.Sees() {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Распознавание фото сейчас недоступно. Для разделения чека можно открыть ручной редактор командой /split, для другой записи напиши данные текстом.")
 		return
@@ -474,21 +475,32 @@ func (h *Handler) photoSlot(ctx context.Context, b *bot.Bot, m *models.Message) 
 	return h.queue.enter(ctx, m.From.ID, func() { h.send(ctx, b, m.Chat.ID, textAIQueued) })
 }
 
-func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment) {
+func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, promptID int) {
 	if h.receipts == nil || h.auth == nil || h.panel == "" {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Редактор чеков пока недоступен. Напиши суммы по людям текстом, чтобы подготовить отдельные долги.")
+		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textReceiptDraftUnavailable, nil)
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textUnavailable)
+		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textUnavailable, nil)
 		return
 	}
 	input := domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true}
 	fallback := file != nil
 	var photo []byte
 	if file != nil && h.media.Sees() {
+		if promptID > 0 {
+			progressCtx, stopProgress := context.WithTimeout(ctx, 3*time.Second)
+			_, err := b.EditMessageText(progressCtx, &bot.EditMessageTextParams{
+				ChatID: m.Chat.ID, MessageID: promptID, Text: textReceiptDraftReading,
+				ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{}},
+			})
+			stopProgress()
+			if err != nil {
+				h.logger.Warn("не удалось показать чтение чека", "error", err)
+			}
+		}
 		release, err := h.photoSlot(requestCtx, b, m)
 		if err == nil {
 			data, downloadErr := download(requestCtx, b, file.fileID, maxPhotoBytes)
@@ -518,7 +530,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		draft, err = h.receipts.Create(saveCtx, m.From.ID, domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true})
 	}
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось открыть черновик чека. Ничего не записано, попробуй /split позже.")
+		h.sendReceiptDraftMessage(saveCtx, b, m.Chat.ID, promptID, textReceiptDraftFailed, nil)
 		return
 	}
 	if file != nil && photo == nil {
@@ -531,11 +543,11 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 			h.logger.Warn("не удалось сохранить фото чека", "receipt_id", draft.ID, "error", err)
 		}
 	}
-	text := "🧾 Чек открыт в редакторе. Укажи участников и кому какие блюда, проверь сервис и чаевые. Суммы рассчитает программа. До подтверждения расход и долги не создаются."
+	text := textReceiptDraftReady
 	if fallback {
-		text = "🧾 Автоматически прочитать весь чек не удалось. Открыл ручной редактор: внеси позиции или готовые суммы по людям, валюту, сервис и чаевые. Ничего не записано."
+		text = textReceiptDraftManual
 	}
-	h.sendReceiptModes(saveCtx, b, m, draft, text)
+	h.sendReceiptModes(saveCtx, b, m, draft, promptID, text)
 }
 
 func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.Message, id, text string) {
