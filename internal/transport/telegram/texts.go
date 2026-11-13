@@ -32,20 +32,24 @@ const (
 )
 
 const (
-	textGreetingVoicePhoto = "🎙 Можно голосом, а чек или скрин — фото: распознаю и спрошу, что записать."
+	textGreetingVoicePhoto = "🎙 Можно голосом, а чек или скрин — фото: распознаю и спрошу, что записать.\n" + textGreetingSplit
 	textGreetingVoice      = "🎙 Можно голосом: «кофе триста пятьдесят»."
-	textGreetingPhoto      = "📷 Чек или скрин — фото: распознаю и спрошу, что записать."
+	textGreetingPhoto      = "📷 Чек или скрин — фото: распознаю и спрошу, что записать.\n" + textGreetingSplit
+	textGreetingSplit      = "🧾 Чтобы разделить чек с друзьями, пришли его фото."
 
 	BotDescription = "🐱 Куда уходят деньги?\nТратКот посчитает\n\n" +
 		"✍️ Пиши расходы и доходы\n" +
 		"🎙 Или голосом: «кофе 350»\n" +
 		"📊 Бюджет, счета и долги\n" +
 		"🧾 Дели чеки с друзьями по фото"
-	BotShortDescription = "Учёт расходов и доходов текстом или голосом. Бюджет, счета и долги — всё под рукой."
+	BotShortDescription = "Учёт расходов и доходов текстом или голосом. Можно разделить чек с друзьями."
 )
 
 var BotCommands = []models.BotCommand{
 	{Command: "menu", Description: "Показать кнопки"},
+	{Command: "split", Description: "Разделить чек"},
+	{Command: "receipts", Description: "Открыть список чеков"},
+	{Command: "help", Description: "Открыть справку"},
 }
 
 var legacyButtons = map[string]menuAction{
