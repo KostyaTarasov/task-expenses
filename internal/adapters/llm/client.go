@@ -303,13 +303,26 @@ func (o *OpenAI) limited(e endpoint, body []byte, retry time.Duration) error {
 	return err
 }
 
-type request struct {
-	MaxTokens   int       `json:"max_tokens"`
-	Model       string    `json:"model"`
-	Messages    []Message `json:"messages"`
-	Tools       []Tool    `json:"tools,omitempty"`
-	Temperature float64   `json:"temperature"`
+type providerPolicy struct {
+	DataCollection string `json:"data_collection,omitempty"`
 }
+
+type request struct {
+	MaxTokens   int             `json:"max_tokens"`
+	Model       string          `json:"model"`
+	Messages    []Message       `json:"messages"`
+	Tools       []Tool          `json:"tools,omitempty"`
+	Temperature float64         `json:"temperature"`
+	Provider    *providerPolicy `json:"provider,omitempty"`
+}
+
+func (e endpoint) providerPolicy() *providerPolicy {
+	if strings.Contains(strings.ToLower(e.baseURL), "openrouter.ai") && !strings.HasSuffix(strings.ToLower(e.model), ":free") {
+		return &providerPolicy{DataCollection: "deny"}
+	}
+	return nil
+}
+
 type response struct {
 	Choices []struct {
 		Message      Message `json:"message"`
@@ -358,7 +371,7 @@ func (e endpoint) requestMessages(messages []Message) []Message {
 }
 
 func (o *OpenAI) chat(ctx context.Context, e endpoint, messages []Message, tools []Tool) (Message, error) {
-	body, err := json.Marshal(request{Model: e.model, Messages: e.requestMessages(messages), Tools: tools, Temperature: o.temperature, MaxTokens: o.outputLimit()})
+	body, err := json.Marshal(request{Model: e.model, Messages: e.requestMessages(messages), Tools: tools, Temperature: o.temperature, MaxTokens: o.outputLimit(), Provider: e.providerPolicy()})
 	if err != nil {
 		return Message{}, err
 	}

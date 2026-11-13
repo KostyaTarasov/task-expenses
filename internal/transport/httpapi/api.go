@@ -63,6 +63,9 @@ func NewWithReceipts(s *budget.Service, investments *invest.Service, debts *debt
 func (a *API) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.health)
+	mux.HandleFunc("GET /privacy", a.privacyPage)
+	mux.HandleFunc("GET /privacy.html", a.privacyPage)
+	mux.HandleFunc("GET /privacy.css", a.privacyStyle)
 	mux.HandleFunc("GET /api/meta", a.meta)
 	mux.HandleFunc("GET /api/auth/login", a.login)
 	mux.HandleFunc("POST /api/auth/login/confirm", a.confirmLogin)

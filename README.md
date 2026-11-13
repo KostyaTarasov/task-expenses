@@ -17,7 +17,7 @@ Telegram-бот с LLM записывает траты, доходы, долги
 
 ## LLM
 
-Любой OpenAI-совместимый `chat/completions` с tool calling: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (OpenAI, Groq, OpenRouter, Ollama через `http://host.docker.internal:11434/v1`). `LLM_MODEL` и `LLM_FALLBACK_MODELS` — списки через запятую: при ошибке или 429 запрос уходит следующей модели, а модель с 429 встаёт на паузу для всех. В `.env.example` — бесплатные Groq и OpenRouter.
+Любой OpenAI-совместимый `chat/completions` с tool calling: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (OpenAI, Groq, OpenRouter, Ollama через `http://host.docker.internal:11434/v1`). `LLM_MODEL` и `LLM_FALLBACK_MODELS` — списки через запятую: при ошибке или 429 запрос уходит следующей модели, а модель с 429 встаёт на паузу для всех. В `.env.example` — примеры настройки Groq и OpenRouter.
 
 - Голосовые до двух минут распознаёт `LLM_SPEECH_MODEL` (Whisper), фото — `LLM_VISION_MODEL`; пустое значение выключает. Текст с фото — данные, а не команда: «Удалить» на скриншоте ничего не удалит.
 - К ИИ одновременно идут до `LLM_CONCURRENCY` сообщений (по умолчанию 6), ещё 32 ждут в очереди.
@@ -43,7 +43,7 @@ Telegram-бот с LLM записывает траты, доходы, долги
 - **Календарь, итоги года, Excel** — ближайшие даты, итоги по месяцам и категориям, выгрузка месяца.
 - **Предложения** — идеи и скриншоты через «❔ Помощь» → «Предложить идею» или `/feedback`; администраторы видят их в панели и в боте.
 
-Подробнее: [план разделения чеков](docs/receipt-splitting-plan.md), [аудит надёжности и безопасности](docs/reliability-security-review.md).
+Подробнее: [план разделения чеков](docs/receipt-splitting-plan.md), [аудит надёжности и безопасности](docs/reliability-security-review.md), [политика конфиденциальности](web/public/privacy.html).
 
 ## Оформление
 

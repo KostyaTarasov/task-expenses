@@ -84,6 +84,25 @@ func TestGeminiToolSignatureStaysOnCurrentCall(t *testing.T) {
 	}
 }
 
+func TestOpenRouterProviderDeniesDataCollection(t *testing.T) {
+	cases := []struct {
+		baseURL string
+		model   string
+		deny    bool
+	}{
+		{"https://openrouter.ai/api/v1", "google/gemma-4-31b-it", true},
+		{"https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free", false},
+		{"https://api.groq.com/openai/v1", "openai/gpt-oss-120b", false},
+	}
+	for _, tc := range cases {
+		policy := (endpoint{baseURL: tc.baseURL, model: tc.model}).providerPolicy()
+		got := policy != nil && policy.DataCollection == "deny"
+		if got != tc.deny {
+			t.Fatalf("baseURL=%q model=%q deny=%v, want %v", tc.baseURL, tc.model, got, tc.deny)
+		}
+	}
+}
+
 func TestOpenAIChatReturnsAPIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

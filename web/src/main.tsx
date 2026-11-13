@@ -135,6 +135,7 @@ function App() {
               <a className="login-button" href={receiptID ? `/api/auth/telegram?receipt=${encodeURIComponent(receiptID)}` : '/api/auth/telegram'}>🌐 Открыть бота и получить ссылку</a>
             </>
           )}
+          <p><a href="/privacy">Политика конфиденциальности</a></p>
         </section>
       </main>
     )
