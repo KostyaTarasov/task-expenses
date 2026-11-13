@@ -54,17 +54,17 @@ func (r *Repository) ConfirmWidgetSeen(_ context.Context, userID int64) error {
 	return nil
 }
 
-func (r *Repository) DisableUnseenWidgets(_ context.Context, userID int64) error {
+func (r *Repository) DisableUnseenWidgets(_ context.Context, userID int64) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	settings := r.widgetSettings(userID)
+	if settings.Mode != domain.WidgetModeAuto || !settings.AwaitingWidgetSeen {
+		return false, nil
+	}
 	settings.AwaitingWidgetSeen = false
 	settings.UnseenFallback = true
-	if settings.Mode == domain.WidgetModeOn {
-		settings.Mode = domain.WidgetModeOff
-	}
 	r.widgets[userID] = settings
-	return nil
+	return true, nil
 }
 
 func (r *Repository) SaveDashboardMessage(_ context.Context, userID int64, messageID int, isWidget bool) error {

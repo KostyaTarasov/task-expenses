@@ -57,9 +57,12 @@ func (p *Store) ConfirmWidgetSeen(ctx context.Context, userID int64) error {
 	return err
 }
 
-func (p *Store) DisableUnseenWidgets(ctx context.Context, userID int64) error {
-	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_awaiting_seen=FALSE, widget_unseen=TRUE, widget_mode=CASE WHEN widget_mode='on' THEN 'off' ELSE widget_mode END WHERE telegram_id=$1`, userID)
-	return err
+func (p *Store) DisableUnseenWidgets(ctx context.Context, userID int64) (bool, error) {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_awaiting_seen=FALSE, widget_unseen=TRUE WHERE telegram_id=$1 AND widget_mode='auto' AND widget_awaiting_seen`, userID)
+	if err != nil {
+		return false, fmt.Errorf("отключить виджеты без подтверждения: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 func (p *Store) SaveDashboardMessage(ctx context.Context, userID int64, messageID int, isWidget bool) error {

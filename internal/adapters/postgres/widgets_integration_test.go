@@ -59,18 +59,30 @@ func TestWidgetSettings(t *testing.T) {
 	if err := p.SaveDashboardMessage(ctx, user, 108, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.DisableUnseenWidgets(ctx, user); err != nil {
-		t.Fatalf("disable unseen: %v", err)
+	if disabled, err := p.DisableUnseenWidgets(ctx, user); err != nil || disabled {
+		t.Fatalf("disable unseen in on mode: %v %v", disabled, err)
 	}
 	settings, err = p.WidgetSettings(ctx, user)
-	if err != nil || !settings.UnseenFallback || settings.AwaitingWidgetSeen || settings.Mode != domain.WidgetModeOff || settings.DashboardMessageID != 108 || !settings.DashboardIsWidget {
+	if err != nil || settings.UnseenFallback || !settings.AwaitingWidgetSeen || settings.Mode != domain.WidgetModeOn || settings.DashboardMessageID != 108 || !settings.DashboardIsWidget {
 		t.Fatalf("after disable unseen: %+v %v", settings, err)
+	}
+	if err := p.SetWidgetMode(ctx, user, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RecordWidgetSent(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	if disabled, err := p.DisableUnseenWidgets(ctx, user); err != nil || !disabled {
+		t.Fatalf("disable unseen in auto mode: %v %v", disabled, err)
 	}
 	if err := p.RecordWidgetSent(ctx, user); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.ConfirmWidgetSeen(ctx, user); err != nil {
 		t.Fatal(err)
+	}
+	if disabled, err := p.DisableUnseenWidgets(ctx, user); err != nil || disabled {
+		t.Fatalf("disable after confirmed seen: %v %v", disabled, err)
 	}
 	settings, err = p.WidgetSettings(ctx, user)
 	if err != nil || settings.UnseenFallback || settings.AwaitingWidgetSeen {

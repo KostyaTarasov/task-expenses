@@ -24,7 +24,7 @@ type Repository interface {
 	SetWidgetMode(context.Context, int64, domain.WidgetMode) error
 	RecordWidgetSent(context.Context, int64) error
 	ConfirmWidgetSeen(context.Context, int64) error
-	DisableUnseenWidgets(context.Context, int64) error
+	DisableUnseenWidgets(context.Context, int64) (bool, error)
 	SaveDashboardMessage(context.Context, int64, int, bool) error
 }
 
@@ -54,8 +54,8 @@ func (s *Service) Settings(ctx context.Context, userID int64) (domain.WidgetSett
 		return domain.WidgetSettings{}, err
 	}
 	settings.SwitchedOff = s.switchedOff
-	settings.Enabled = !s.switchedOff && !settings.UnseenFallback && (settings.Mode == domain.WidgetModeOn ||
-		settings.Mode == domain.WidgetModeAuto && versionAtLeast(settings.TelegramVersion, MinTelegramVersion))
+	settings.Enabled = !s.switchedOff && (settings.Mode == domain.WidgetModeOn ||
+		settings.Mode == domain.WidgetModeAuto && !settings.UnseenFallback && versionAtLeast(settings.TelegramVersion, MinTelegramVersion))
 	return settings, nil
 }
 
@@ -84,14 +84,7 @@ func (s *Service) OnUserMessage(ctx context.Context, userID int64) (bool, error)
 	if userID <= 0 {
 		return false, nil
 	}
-	settings, err := s.Settings(ctx, userID)
-	if err != nil || !settings.AwaitingWidgetSeen {
-		return false, err
-	}
-	if err := s.repo.DisableUnseenWidgets(ctx, userID); err != nil {
-		return false, err
-	}
-	return true, nil
+	return s.repo.DisableUnseenWidgets(ctx, userID)
 }
 
 func (s *Service) SaveDashboard(ctx context.Context, userID int64, messageID int, isWidget bool) error {

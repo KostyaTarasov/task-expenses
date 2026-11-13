@@ -112,3 +112,31 @@ func TestUnseenWidgetFallsBackToTextAndRecoversOnClientRefresh(t *testing.T) {
 		t.Fatalf("after confirm seen: disabled=%v err=%v", disabled, err)
 	}
 }
+
+func TestUnseenWidgetKeepsExplicitModes(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		mode    domain.WidgetMode
+		enabled bool
+	}{
+		"on":  {domain.WidgetModeOn, true},
+		"off": {domain.WidgetModeOff, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			service := New(memory.New())
+			if err := service.SetMode(ctx, 7, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.RecordSent(ctx, 7); err != nil {
+				t.Fatal(err)
+			}
+			if disabled, err := service.OnUserMessage(ctx, 7); err != nil || disabled {
+				t.Fatalf("disabled=%v err=%v", disabled, err)
+			}
+			settings, err := service.Settings(ctx, 7)
+			if err != nil || settings.Mode != tc.mode || settings.Enabled != tc.enabled || settings.UnseenFallback {
+				t.Fatalf("mode changed: %+v %v", settings, err)
+			}
+		})
+	}
+}
