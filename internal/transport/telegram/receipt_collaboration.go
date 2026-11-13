@@ -453,12 +453,14 @@ func (h *Handler) receiptDebtAction(a receiptAction) {
 func (h *Handler) receiptEqualAction(a receiptAction) {
 	ctx, requestCtx, b, q, id, parts, view, action := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view, a.action
 	if len(parts) != 4 || view.Mode != domain.ReceiptModeEqual || view.State != domain.ReceiptStateSetup {
-		h.answer(ctx, b, q.ID, "Чек изменился. Открой актуальную карточку через /receipts.", true)
+		h.answer(requestCtx, b, q.ID, textReceiptCardChanged, false)
+		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 		return
 	}
 	revision, parseErr := strconv.ParseInt(parts[3], 36, 64)
 	if parseErr != nil || revision != view.Revision {
-		h.answer(ctx, b, q.ID, "Участники или чек изменились. Открой актуальную карточку и проверь доли ещё раз.", true)
+		h.answer(requestCtx, b, q.ID, textReceiptCardChanged, false)
+		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 		return
 	}
 	if action == "eq" {
@@ -583,20 +585,15 @@ func (h *Handler) receiptSendAction(a receiptAction) {
 	ctx, requestCtx, b, q, id, parts, view := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view
 	var err error
 	if view.State == domain.ReceiptStateCommitted {
-		h.answer(ctx, b, q.ID, "Долги уже записаны", false)
+		h.answer(ctx, b, q.ID, textReceiptDebtsRecorded, false)
 		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 		return
 	}
-	if view.State == domain.ReceiptStateSetup {
-		if len(parts) != 4 {
-			h.answer(ctx, b, q.ID, "Состав участников изменился. Открой актуальную карточку.", true)
-			return
-		}
-		expected, parseErr := strconv.ParseInt(parts[3], 36, 64)
-		if parseErr != nil || expected != view.Revision {
-			h.answer(ctx, b, q.ID, "Состав участников или чек изменились. Проверь актуальную карточку.", true)
-			return
-		}
+	expected, parseErr := strconv.ParseInt(strings.Join(parts[3:], ":"), 36, 64)
+	if parseErr != nil || expected != view.Revision {
+		h.answer(requestCtx, b, q.ID, textReceiptCardChanged, false)
+		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+		return
 	}
 	if view.State == domain.ReceiptStateSetup {
 		view, err = h.receipts.PublishCollaboration(requestCtx, id, q.From.ID, view.Revision)
@@ -940,7 +937,7 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 		return
 	}
 	if view.State != domain.ReceiptStateCollecting || h.botUsername == "" {
-		h.sendWithMenu(ctx, b, ownerID, "Сначала открой сбор ответов в редакторе чека.")
+		h.sendWithMenu(ctx, b, ownerID, textReceiptOpenCollectionFirst)
 		return
 	}
 	recipients, err := h.receipts.Recipients(ctx, view.ReceiptID, ownerID)
@@ -952,7 +949,7 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 	for _, person := range recipients {
 		claimed, fresh, err := h.receipts.ClaimCollaborationNotification(ctx, view.ReceiptID, ownerID, person.Slot)
 		if err != nil {
-			h.sendWithMenu(ctx, b, ownerID, "Не удалось подготовить все приглашения. Нажми «Отправить приглашения» ещё раз; уже подготовленные повторно не отправятся.")
+			h.sendWithMenu(ctx, b, ownerID, textReceiptInvitationsPrepareFailed)
 			return
 		}
 		if !fresh {
@@ -962,8 +959,13 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 			sent++
 		}
 	}
-	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf("Чек №%s: отправлено новых приглашений — %d. Долг каждого запишется сразу после его ответа, без ожидания остальных.", view.ReceiptID[len(view.ReceiptID)-6:], sent))
-	h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
+	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf(textReceiptInvitationsSent, view.ReceiptID[len(view.ReceiptID)-6:], sent))
+	updated, err := h.receipts.Collaboration(ctx, view.ReceiptID, ownerID)
+	if err != nil {
+		h.logger.Warn("не удалось обновить карточку после отправки приглашений", "error", err)
+		return
+	}
+	h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, updated)
 }
 
 func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, ownerID int64, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient, reminder bool) bool {

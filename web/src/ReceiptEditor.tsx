@@ -76,6 +76,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   const [preview, setPreview] = useState<{ value: ReceiptPreview; revision: number } | null>(null)
   const [result, setResult] = useState<ReceiptResult | null>(null)
   const [sharedMode, setSharedMode] = useState<SharedReceiptMode>('items')
+  const [checkedSaved, setCheckedSaved] = useState(false)
 
   useEffect(() => {
     if (!/^[a-f0-9]{32}$/.test(id)) {
@@ -86,6 +87,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     const controller = new AbortController()
     setLoading(true)
     setError('')
+    setCheckedSaved(false)
     api.receipt(id, controller.signal).then(response => {
       if (controller.signal.aborted) return
       setDraft(response)
@@ -102,9 +104,11 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     return () => controller.abort()
   }, [id, reload])
 
-  const leaveSharedSetup = async () => { if (await canLeaveReceipt()) (onBack ?? onSharedChange)?.() }
+  const leaveSharedSetup = async () => {
+    if (await canLeaveReceipt()) (checkedSaved ? onSharedChange : onBack ?? onSharedChange)?.()
+  }
 
-  useEffect(() => sharedSetup ? showBackButton(leaveSharedSetup) : undefined, [sharedSetup, onBack, onSharedChange])
+  useEffect(() => sharedSetup ? showBackButton(leaveSharedSetup) : undefined, [sharedSetup, checkedSaved, onBack, onSharedChange])
 
   useReceiptNavigationGuard(dirty, 'Есть несохранённые изменения чека. Покинуть страницу без сохранения?')
 
@@ -169,6 +173,14 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   if (needLogin) return <section className="section-title"><p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(id)}`}>Открой бота и получи новую ссылку на чек.</a></p></section>
   if (loading) return <p className="notice" role="status">Загружаю чек…</p>
   if (!draft || !form) return <section className="section-title"><p className="error" role="alert">{error || 'Чек недоступен.'}</p><button onClick={() => setReload(current => current + 1)}>Повторить</button></section>
+
+  if (sharedSetup && checkedSaved) return <section className="receipt-editor section-title">
+    <h2>Проверенный чек сохранён</h2>
+    <div className="receipt-actions">
+      <a className="login-button" href={`/api/receipts/${encodeURIComponent(id)}/telegram`} onClick={event => openReceiptInBot(event, id)}>Открыть актуальную карточку в Telegram</a>
+      <button type="button" className="text" onClick={onSharedChange}>Вернуться к совместному чеку</button>
+    </div>
+  </section>
 
   if (result) return <section className="receipt-editor section-title">
     <h2>Расчёт сохранён</h2>
@@ -271,7 +283,10 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
           if (event.target.checked && !sharedSetup) calculate(next)
         }} />Я сверил суммы, валюту, дату, участников, сервис и чаевые с чеком{!sharedSetup && ' — итог посчитается ниже'}</label>
         <div className="receipt-actions">
-          {sharedSetup ? <button disabled={form.needs_review} onClick={() => run(async () => { await remember(); onSharedChange?.() })}>Сохранить проверенный чек</button> : !preview && !form.needs_review && <button onClick={() => calculate()}>{busy ? 'Считаю…' : 'Посчитать итог'}</button>}
+          {sharedSetup ? <button disabled={form.needs_review} onClick={() => run(async () => {
+            const saved = await remember()
+            if (saved && !saved.input.needs_review) setCheckedSaved(true)
+          })}>Сохранить проверенный чек</button> : !preview && !form.needs_review && <button onClick={() => calculate()}>{busy ? 'Считаю…' : 'Посчитать итог'}</button>}
           {!sharedSetup && <button className="text" onClick={() => run(async () => { await remember() })}>Сохранить черновик</button>}
           <span className="hint">{dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</span>
         </div>

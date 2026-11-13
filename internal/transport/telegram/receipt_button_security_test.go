@@ -81,6 +81,39 @@ func TestSendButtonRequiresCurrentParticipantList(t *testing.T) {
 	}
 }
 
+func TestEditedReceiptRefreshesOldSendButtonWithoutSending(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	view := sharedReceipt(t, f)
+	view, err := f.h.receipts.AddCollaborationParticipant(ctx, view.ReceiptID, 42, view.Revision, 7, "Самвел")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := collectionCallback(view, "send")
+	draft, err := f.h.receipts.Get(ctx, view.ReceiptID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.Input.Total, draft.Input.Items[0].Amount = 4200, 2200
+	saved, err := f.h.receipts.Update(ctx, draft.ID, 42, draft.Revision, draft.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.Revision = saved.Revision
+	current := collectionCallback(view, "send")
+	sharedCallback(f, 42, stale)
+	card := f.fake.find(t, "sendMessage", "42", current)
+	if !strings.Contains(card.form["text"], "42.00 RUB") || strings.Contains(card.form["reply_markup"], stale+`"`) || f.fake.sentTo("7") != 0 {
+		t.Fatalf("старое действие не показало актуальную карточку: %+v", card.form)
+	}
+	sharedCallback(f, 42, current)
+	f.fake.find(t, "sendMessage", "7", "42 ₽")
+	sharedCallback(f, 42, current)
+	if f.fake.sentTo("7") != 1 {
+		t.Fatalf("приглашений: %d", f.fake.sentTo("7"))
+	}
+}
+
 func TestBoundReceiptCallbacksFitTelegram(t *testing.T) {
 	view := domain.ReceiptCollaborationView{ReceiptID: strings.Repeat("a", 32), CallbackVersion: math.MaxInt64, Revision: math.MaxInt64}
 	for _, action := range []string{"add:9223372036854775807", "send", "resend:9", "contacts", "open", "debt:9"} {
