@@ -24,7 +24,7 @@ body{font:var(--tg-text-font-size,14px)/1.35 system-ui,sans-serif;color:var(--tg
 .err{color:light-dark(#A5263A,#FFA5B0);font-weight:600}
 .busy{color:var(--tg-theme-hint-color,#62596A);font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45em}
-button{appearance:none;border:1px solid rgba(128,128,128,.22);background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.1));color:var(--tg-theme-text-color,#241F2C);border-radius:9px;padding:.52em .6em;font:600 .88em/1.2 inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;transition:transform .1s}
+button{appearance:none;border:1px solid rgba(128,128,128,.22);background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.1));color:var(--tg-theme-text-color,#241F2C);border-radius:9px;padding:.52em .6em;font-family:inherit;font-size:.88em;font-weight:600;line-height:1.2;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;transition:transform .1s}
 button:active{transform:scale(.97)}
 button:disabled{color:var(--tg-theme-hint-color,#62596A);cursor:default}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
