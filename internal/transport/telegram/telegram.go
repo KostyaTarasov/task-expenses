@@ -317,7 +317,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			h.logger.Warn("не удалось перевести голосовое или фото в текст", "error", err, "user_id", m.From.ID, "voice", file.voice)
 			switch {
 			case err != nil:
-				h.sendFailure(ctx, b, m.Chat.ID, err)
+				h.sendFailure(ctx, b, m, err)
 			case file.voice:
 				h.send(ctx, b, m.Chat.ID, textNotHeard)
 			default:
@@ -339,7 +339,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	if err != nil {
 		failure = err
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
-		h.sendFailure(ctx, b, m.Chat.ID, err)
+		h.sendFailure(ctx, b, m, err)
 		return
 	}
 	usageOK = true
@@ -373,14 +373,22 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
 }
 
-func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, chatID int64, err error) {
+func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, m *models.Message, err error) {
+	text := textAIUnavailable
 	switch {
 	case errors.Is(err, llm.ErrDailyLimit):
-		h.send(ctx, b, chatID, textDailyLimit)
+		text = textDailyLimit
 	case errors.Is(err, llm.ErrRateLimited):
-		h.send(ctx, b, chatID, fmt.Sprintf(textOverloaded, retryText(err)))
-	default:
-		h.send(ctx, b, chatID, textUnavailable)
+		text = fmt.Sprintf(textOverloaded, retryText(err))
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	params := &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text}
+	if m.ID > 0 {
+		params.ReplyParameters = &models.ReplyParameters{MessageID: m.ID, AllowSendingWithoutReply: true}
+	}
+	if _, err := b.SendMessage(requestCtx, params); err != nil {
+		h.logger.Warn("не удалось сообщить об ошибке ИИ", "error", err)
 	}
 }
 

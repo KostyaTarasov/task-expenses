@@ -2,6 +2,8 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -84,6 +86,32 @@ func TestRetryText(t *testing.T) {
 	}
 	if got := retryText(llm.ErrRateLimited); got != "через минуту" {
 		t.Fatalf("plain error = %q", got)
+	}
+}
+
+func TestAIFailureRepliesToOriginalMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "суточный лимит", err: llm.ErrDailyLimit, want: "Суточный лимит"},
+		{name: "перегрузка", err: llm.ErrRateLimited, want: "Все модели ИИ сейчас перегружены"},
+		{name: "сбой сервиса", err: errors.New("unavailable"), want: "Сервис сейчас недоступен"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPhotoBot(t)
+			f.chat.err = tc.err
+			f.message(123, "кофе 350", false)
+			call := f.fake.find(t, "sendMessage", "42", "Ничего не записано.")
+			var reply models.ReplyParameters
+			if err := json.Unmarshal([]byte(call.form["reply_parameters"]), &reply); err != nil {
+				t.Fatal(err)
+			}
+			if reply.MessageID != 123 || !reply.AllowSendingWithoutReply || !strings.Contains(call.form["text"], tc.want) {
+				t.Fatalf("неожиданный ответ: %+v, %q", reply, call.form["text"])
+			}
+		})
 	}
 }
 

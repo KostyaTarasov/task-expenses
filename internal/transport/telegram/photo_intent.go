@@ -434,7 +434,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 	if intent == "inspect" {
 		release, err := h.photoSlot(requestCtx, b, &m)
 		if err != nil {
-			h.sendFailure(ctx, b, m.Chat.ID, err)
+			h.sendFailure(ctx, b, &m, err)
 			return
 		}
 		defer release()
@@ -447,7 +447,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		text, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
 		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 		if err != nil {
-			h.sendFailure(ctx, b, m.Chat.ID, err)
+			h.sendFailure(ctx, b, &m, err)
 			return
 		}
 		if strings.TrimSpace(text) == "" {
