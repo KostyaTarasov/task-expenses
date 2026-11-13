@@ -141,6 +141,41 @@ func TestExpenseWidgetCategorySwitchAndUndoSyncCaptionAndWidgetData(t *testing.T
 	}
 }
 
+func TestExpenseWidgetUndoAlreadyDeletedExpense(t *testing.T) {
+	f := newFeedbackBot(t)
+	ctx := context.Background()
+	userID := int64(7)
+	if err := f.store.UpsertUser(ctx, userID, "Костя"); err != nil {
+		t.Fatal(err)
+	}
+	exp, err := f.handler.service.Create(ctx, domain.CreateExpense{
+		UserID:   userID,
+		Amount:   500_00,
+		Category: domain.Transport,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.handler.service.Delete(ctx, exp.ID, &userID); err != nil {
+		t.Fatal(err)
+	}
+	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
+		ID:        "wq-undo-deleted",
+		From:      models.User{ID: userID},
+		MessageID: 100,
+		Data:      expenseWidgetUndoPrefix + strconv.FormatInt(exp.ID, 10),
+	}), f.client, &models.Update{})
+
+	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || answers[0].form["data"] != widgetErrorPayload(textExpenseWidgetUndoMissing) {
+		t.Fatalf("expected unavailable expense response, got %+v", answers)
+	}
+	for _, method := range []string{"editMessageCaption", "editMessageWidgetData"} {
+		if edits := callsOf(f.fake, method); len(edits) != 0 {
+			t.Fatalf("unexpected success edit via %s: %+v", method, edits)
+		}
+	}
+}
+
 func TestExpenseWidgetInlineUndoButtonUpdatesWidgetAndCaption(t *testing.T) {
 	f := newFeedbackBot(t)
 	widgets := widget.New(f.store)

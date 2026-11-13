@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -157,31 +158,28 @@ func (h *Handler) buildExpenseWidgetChatData(ctx context.Context, userID, expens
 }
 
 func (h *Handler) undoneExpenseWidgetChatData(ctx context.Context, userID, expenseID int64) string {
-	var payload expenseWidgetPayload
+	exp := domain.Expense{ID: expenseID}
 	if h.service != nil && userID > 0 && expenseID > 0 {
-		if exp, err := h.service.Get(ctx, expenseID, &userID); err == nil {
-			what, amountStr := expenseDisplayParts(exp)
-			payload = expenseWidgetPayload{
-				ID:       exp.ID,
-				What:     what,
-				Amount:   amountStr,
-				Category: string(exp.Category),
-				Undone:   true,
-			}
+		if current, err := h.service.Get(ctx, expenseID, &userID); err == nil {
+			exp = current
 		}
 	}
-	if payload.Amount == "" {
-		payload = expenseWidgetPayload{
-			ID:     expenseID,
-			Amount: "0 ₽",
-			Undone: true,
-		}
-	}
-	raw, err := marshalExpenseWidgetPayload(payload)
+	raw, err := undoneExpenseWidgetData(exp)
 	if err != nil {
 		return ""
 	}
 	return raw
+}
+
+func undoneExpenseWidgetData(exp domain.Expense) (string, error) {
+	what, amount := expenseDisplayParts(exp)
+	return marshalExpenseWidgetPayload(expenseWidgetPayload{
+		ID:       exp.ID,
+		What:     what,
+		Amount:   amount,
+		Category: string(exp.Category),
+		Undone:   true,
+	})
 }
 
 func marshalExpenseWidgetPayload(payload expenseWidgetPayload) (string, error) {
@@ -324,34 +322,48 @@ func (h *Handler) handleExpenseWidgetCategoryQuery(ctx context.Context, b *bot.B
 
 func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, q *WidgetQuery) {
 	userID := q.From.ID
+	answer := func(data string) {
+		if err := h.answerWidgetQuery(ctx, b, q.ID, data); err != nil {
+			h.logger.Warn("не удалось ответить на отмену расхода", "user_id", userID, "error", err)
+		}
+	}
 	expenseID, ok := parseExpenseUndoQuery(q.Data)
 	if !ok {
-		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
+		answer(widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
-	entry := undoEntry{expenses: []int64{expenseID}}
-	h.forgetUndoByIDs(userID, entry)
-	undoneData := h.undoneExpenseWidgetChatData(ctx, userID, expenseID)
-	lines := h.undoLines(ctx, userID, entry)
-	if len(lines) > 0 {
-		h.deleteUndoRecords(ctx, userID, entry)
-		h.syncDashboard(ctx, b, userID, userID, false)
-	}
-	if undoneData == "" {
-		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
+	exp, err := h.service.Delete(ctx, expenseID, &userID)
+	if errors.Is(err, domain.ErrNotFound) {
+		answer(widgetErrorPayload(textExpenseWidgetUndoMissing))
 		return
 	}
-	_ = h.answerWidgetQuery(ctx, b, q.ID, undoneData)
+	if err != nil {
+		h.logger.Warn("не удалось отменить расход из виджета", "user_id", userID, "error", err)
+		answer(widgetErrorPayload(textWidgetActionFailed))
+		return
+	}
+	h.forgetUndoByIDs(userID, undoEntry{expenses: []int64{expenseID}})
+	undoneData, err := undoneExpenseWidgetData(exp)
+	if err != nil {
+		h.logger.Warn("не удалось подготовить состояние отменённого расхода", "user_id", userID, "error", err)
+		answer(widgetErrorPayload(textWidgetActionFailed))
+	} else {
+		answer(undoneData)
+	}
 	if q.MessageID > 0 {
-		_ = h.editMessageWidgetData(ctx, b, userID, q.MessageID, undoneData)
-		caption := textUndoDone
-		if len(lines) > 0 {
-			caption = textUndoDone + "\n" + strings.Join(lines, "\n")
+		if undoneData != "" {
+			if err := h.editMessageWidgetData(ctx, b, userID, q.MessageID, undoneData); err != nil {
+				h.logger.Warn("не удалось обновить виджет отменённого расхода", "user_id", userID, "error", err)
+			}
 		}
-		_, _ = b.EditMessageCaption(ctx, &bot.EditMessageCaptionParams{
+		caption := textUndoDone + "\n" + undoLine(textUndoExpense, exp.Comment, string(exp.Category), exp.Amount)
+		if _, err := b.EditMessageCaption(ctx, &bot.EditMessageCaptionParams{
 			ChatID:    userID,
 			MessageID: q.MessageID,
 			Caption:   caption,
-		})
+		}); err != nil {
+			h.logger.Warn("не удалось обновить подпись отменённого расхода", "user_id", userID, "error", err)
+		}
 	}
+	h.syncDashboard(ctx, b, userID, userID, false)
 }

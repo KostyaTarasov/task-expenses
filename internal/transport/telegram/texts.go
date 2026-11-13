@@ -346,6 +346,7 @@ const (
 	textDigestPrivateOnly        = "Управление сводкой доступно только в личном чате с ботом."
 	textDigestUpdateFailed       = "Не удалось обновить настройку сводки, попробуй ещё раз."
 	textExpenseWidgetUpdated     = "Записал расход: %s — %s (%s)"
+	textExpenseWidgetUndoMissing = "Расход уже удалён или недоступен"
 	textExpenseWidgetLimitStatus = "\nЛимит «%s»: %s из %s (%d%%)"
 	textDashboardCaptionBase     = "Остаток лимита на день: %s · по записанным тратам %d%%"
 	textDashboardCaptionSpent    = "По записанным тратам: сегодня %s · месяц %s"
