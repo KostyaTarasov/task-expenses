@@ -84,7 +84,8 @@ func (s *Service) Create(ctx context.Context, userID int64, in domain.ReceiptInp
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: hex.EncodeToString(entropy[:]), UserID: userID, Input: in, Revision: 1, Status: domain.ReceiptStatusDraft, CreatedAt: s.now(), ExpiresAt: s.now().Add(24 * time.Hour)}, 20)
+	now := s.now()
+	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: hex.EncodeToString(entropy[:]), UserID: userID, Input: in, Revision: 1, Status: domain.ReceiptStatusDraft, CreatedAt: now, ExpiresAt: now.Add(72 * time.Hour)}, 20)
 }
 func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
 	if !ValidID(id) || userID <= 0 {

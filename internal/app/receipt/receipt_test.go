@@ -135,7 +135,11 @@ func TestReceiptDraftOwnershipRevisionTTLAndConcurrentCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(25 * time.Hour)
+	now = expired.CreatedAt.Add(72*time.Hour - time.Second)
+	if _, err = s.Get(ctx, expired.ID, 1); err != nil {
+		t.Fatalf("черновик недоступен до истечения срока: %v", err)
+	}
+	now = now.Add(time.Second)
 	if _, err = s.Get(ctx, expired.ID, 1); !errors.Is(err, domain.ErrReceiptExpired) {
 		t.Fatalf("expired=%v", err)
 	}
