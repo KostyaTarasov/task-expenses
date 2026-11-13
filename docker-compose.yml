@@ -42,6 +42,7 @@ services:
     restart: unless-stopped
     mem_limit: 128m
     environment:
+      GOMEMLIMIT: 100MiB
       DATABASE_URL: ${DATABASE_URL}
       HTTP_ADDR: ${HTTP_ADDR:-:8080}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
