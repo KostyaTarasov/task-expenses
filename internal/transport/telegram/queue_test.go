@@ -12,6 +12,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
+	"github.com/go-telegram/bot/models"
 )
 
 func TestAIQueueLimitsSlotsAndWaiting(t *testing.T) {
@@ -108,6 +109,7 @@ func (c *blockingLLM) Chat(ctx context.Context, _ []llm.Message, _ []llm.Tool) (
 
 func TestHandlerQueuesAIMessagesAndRejectsOverflow(t *testing.T) {
 	d := newDebtBot(t)
+	ctx := context.Background()
 	client := &blockingLLM{started: make(chan struct{}, 4), finish: make(chan struct{})}
 	var logs strings.Builder
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
@@ -123,10 +125,16 @@ func TestHandlerQueuesAIMessagesAndRejectsOverflow(t *testing.T) {
 	<-client.started
 	go func() {
 		defer wg.Done()
-		d.message(2, "привет", nil)
+		d.handler.Handle(ctx, d.client, &models.Update{Message: &models.Message{
+			ID: 99, From: &models.User{ID: 2}, Chat: models.Chat{ID: 2, Type: models.ChatTypePrivate}, Text: "привет",
+		}})
 	}()
 	waitUntil(t, func() bool { return d.fake.sentTo("2") > 0 })
 	d.fake.find(t, "sendMessage", "2", textAIQueued)
+	ack := d.fake.find(t, "setMessageReaction", "2", "")
+	if ack.form["message_id"] != "99" || !strings.Contains(ack.form["reaction"], "👀") {
+		t.Fatalf("ответ перед очередью: %+v", ack.form)
+	}
 
 	d.message(3, "привет", nil)
 	d.fake.find(t, "sendMessage", "3", textAIQueueFull)

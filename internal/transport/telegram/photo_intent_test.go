@@ -149,6 +149,9 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	}
 	f.click(choice, "inspect", 42, 42)
 	f.click(choice, "expense", 42, 42)
+	if call := f.fake.find(t, "setMessageReaction", "42", ""); call.form["message_id"] != "1" {
+		t.Fatalf("отклик относится не к исходному фото: %+v", call.form)
+	}
 	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
 		t.Fatalf("inspect calls: download=%d vision=%d agent=%d", f.files.Load(), f.vision.calls, f.chat.calls)
 	}

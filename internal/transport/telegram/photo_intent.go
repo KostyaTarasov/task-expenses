@@ -433,6 +433,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		return
 	}
 	if intent == "inspect" {
+		h.acknowledgeAI(ctx, b, &m)
 		release, err := h.photoSlot(requestCtx, b, &m)
 		if err != nil {
 			h.sendFailure(ctx, b, &m, err)
@@ -490,7 +491,9 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 	fallback := file != nil
 	var photo []byte
 	if file != nil && h.media.Sees() {
-		if promptID > 0 {
+		if promptID == 0 {
+			h.acknowledgeAI(ctx, b, m)
+		} else {
 			progressCtx, stopProgress := context.WithTimeout(ctx, 3*time.Second)
 			_, err := b.EditMessageText(progressCtx, &bot.EditMessageTextParams{
 				ChatID: m.Chat.ID, MessageID: promptID, Text: textReceiptDraftReading,

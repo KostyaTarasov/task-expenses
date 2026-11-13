@@ -268,6 +268,7 @@ func (h *Handler) clearPending(userID int64) {
 }
 
 func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) {
+	h.acknowledgeAI(ctx, b, m)
 	var waited, reading, thinking time.Duration
 	var failure error
 	defer func() {
@@ -306,7 +307,6 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	defer func() {
 		h.recordAIUsage(ctx, m.From.ID, usageKind, usage, usageOK)
 	}()
-	_, _ = b.SendChatAction(requestCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping})
 	text, quote := m.Text, ""
 	if file != nil {
 		readStarted := time.Now()
@@ -373,6 +373,28 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		h.reofferChangedInvite(requestCtx, b, m.Chat.ID, m.From.ID, invite, terms)
 	}
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
+}
+
+func (h *Handler) acknowledgeAI(ctx context.Context, b *bot.Bot, m *models.Message) {
+	if m.ID > 0 {
+		reactionCtx, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
+		applied, err := b.SetMessageReaction(reactionCtx, &bot.SetMessageReactionParams{
+			ChatID: m.Chat.ID, MessageID: m.ID,
+			Reaction: []models.ReactionType{{Type: models.ReactionTypeTypeEmoji, ReactionTypeEmoji: &models.ReactionTypeEmoji{Type: models.ReactionTypeTypeEmoji, Emoji: "👀"}}},
+		})
+		cancel()
+		if err == nil && applied {
+			return
+		}
+		if err != nil {
+			h.logger.Debug("не удалось отметить начало обработки", "error", err)
+		}
+	}
+	typingCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	if _, err := b.SendChatAction(typingCtx, &bot.SendChatActionParams{ChatID: m.Chat.ID, Action: models.ChatActionTyping}); err != nil {
+		h.logger.Debug("не удалось показать начало обработки", "error", err)
+	}
 }
 
 func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, m *models.Message, err error) {
