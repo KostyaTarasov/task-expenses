@@ -1336,13 +1336,12 @@ func TestThumbsDownUndoesOnlyEntriesFromThatReply(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	client := &scriptedLLM{replies: []llm.Message{
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":120,"category":"продукты","comment":"хлеб"}`}}}},
-		{Role: "assistant", Content: "Записал хлеб."},
 	}}
 	expenses := budget.New(d.store, time.UTC)
 	runner := assistant.New(client, expenses, time.UTC).WithDebts(d.debts)
 	d.handler = New(runner, expenses, logger).WithDebts(d.debts).WithBotUsername("@family_bot")
-	d.message(1, "хлеб 120", nil)
-	reply := d.fake.find(t, "sendMessage", "1", "Записал хлеб.")
+	d.message(1, "хлеб 12", nil)
+	reply := d.fake.find(t, "sendMessage", "1", "Записано: 120 ₽ · продукты · хлеб. Проверь сумму")
 	d.fake.mu.Lock()
 	replyID := 0
 	for i, call := range d.fake.calls {

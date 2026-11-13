@@ -89,7 +89,11 @@ func TestSeparateCurrencyMessageUpdatesSameExpenseIncomeAndDebtWithoutModelCall(
 					t.Fatalf("debts=%+v %v", list, err)
 				}
 			}
-			if len(model.seen) != 2 {
+			wantCalls := 2
+			if kind == "expense" {
+				wantCalls = 1
+			}
+			if len(model.seen) != wantCalls {
 				t.Fatalf("corrections called the model: %d", len(model.seen))
 			}
 		})
@@ -140,7 +144,7 @@ func TestCurrencyFollowupKeepsCreationPendingWhenCurrencyWasNotYetKnown(t *testi
 	}
 	user := int64(7)
 	list, err := store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: &user})
-	if err != nil || list.TotalCount != 1 || list.TotalAmount != 15000 || len(model.seen) != 2 {
+	if err != nil || list.TotalCount != 1 || list.TotalAmount != 15000 || len(model.seen) != 1 {
 		t.Fatalf("pending creation=%+v err=%v", list, err)
 	}
 }
@@ -150,9 +154,7 @@ func TestCurrencyCorrectionCanAskForCurrencyAndDoesNotAbsorbNewPurchase(t *testi
 	store := memory.New()
 	model := &scriptedLLM{messages: []llm.Message{
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "coffee", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":5,"category":"продукты","comment":"кофе"}`}}}},
-		{Role: "assistant", Content: "Записал."},
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "taxi", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":10,"category":"транспорт","comment":"такси"}`}}}},
-		{Role: "assistant", Content: "Записал."},
 	}}
 	a := New(model, budget.New(store, time.UTC).WithRates(followupRates{}), time.UTC)
 	if _, err := a.Handle(ctx, 7, "кофе 5"); err != nil {
@@ -169,7 +171,7 @@ func TestCurrencyCorrectionCanAskForCurrencyAndDoesNotAbsorbNewPurchase(t *testi
 	}
 	user := int64(7)
 	list, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &user})
-	if err != nil || list.TotalCount != 2 || list.TotalAmount != 16000 || len(model.seen) != 4 {
+	if err != nil || list.TotalCount != 2 || list.TotalAmount != 16000 || len(model.seen) != 2 {
 		t.Fatalf("new purchase changed: %+v %v calls=%d", list, err, len(model.seen))
 	}
 	a.histories[7] = history{messages: a.histories[7].messages, touched: time.Now().Add(-time.Hour)}

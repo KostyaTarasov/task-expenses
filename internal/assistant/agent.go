@@ -202,8 +202,10 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		failed += len(failures)
 		steps = append(steps, strings.Join(names, ","))
 		a.logStep(userID, iteration+1, names, failures)
-		if reply := firstStepReply(iteration, done, failed, text, freshCalls, freshResults, now); reply != "" {
-			return a.saveReply(userID, messages, reply, now), createdDebts, nil
+		if toolCalls == 1 && len(done) == 1 && failed == 0 && len(security.next.pending) == 0 {
+			if reply := expenseReply(text, freshCalls, freshResults, now); reply != "" {
+				return a.saveReply(userID, messages, reply, now), createdDebts, nil
+			}
 		}
 	}
 	a.logger.Warn("агент исчерпал лимит шагов", "user_id", userID, "steps", steps)
@@ -345,13 +347,6 @@ func (a *Agent) answerWithoutTools(userID int64, security *turnSecurity, message
 		return "", true
 	}
 	return a.replyWithoutTools(userID, security, messages, response, done, failed, now), false
-}
-
-func firstStepReply(iteration int, done []string, failed int, text string, calls []llm.ToolCall, results []llm.Message, now time.Time) string {
-	if iteration != 0 || len(done) != 1 || failed != 0 {
-		return ""
-	}
-	return expenseReply(text, calls, results, now)
 }
 
 func withDone(done []string, text string) string {

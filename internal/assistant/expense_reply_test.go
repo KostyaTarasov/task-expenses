@@ -28,7 +28,7 @@ func TestDecimalExpenseConfirmationUsesSavedAmountAndOmitsToday(t *testing.T) {
 			if parseErr != nil {
 				t.Fatal(parseErr)
 			}
-			if err != nil || reply != "Записано: "+strings.ReplaceAll(want.String(), ".", ",")+" ₾ на продукты." {
+			if err != nil || reply != "Записано: "+domain.MoneyText(want, "GEL")+" · продукты." {
 				t.Fatalf("reply=%q err=%v", reply, err)
 			}
 			user := int64(7)
@@ -46,18 +46,14 @@ func TestDecimalExpenseConfirmationUsesSavedAmountAndOmitsToday(t *testing.T) {
 	}
 }
 
-func TestExpenseConfirmationDoesNotHideAmbiguousRequestsOrMismatchedWrites(t *testing.T) {
+func TestExpenseConfirmationDoesNotHideAmbiguousRequests(t *testing.T) {
 	now := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
-	record := domain.Expense{ID: 1, Category: domain.Food, SpentAt: domain.Date{Time: now}, Source: &domain.OperationSource{Amount: 2705, Currency: "GEL"}}
+	record := domain.Expense{ID: 1, Amount: 81150, Category: domain.Food, SpentAt: domain.Date{Time: now}, Source: &domain.OperationSource{Amount: 2705, Currency: "GEL"}}
 	calls := []llm.ToolCall{{Function: llm.Function{Name: "add_expense"}}}
 	for _, text := range []string{
-		"расход 27.05 лари на продукты вчера",
-		"расход 27.05 лари на продукты 27 мая",
 		"расход 27.05 лари на продукты и кофе 5",
 		"расход 27.05 лари на продукты, сколько осталось?",
 		"исправь расход 27.05 лари на продукты",
-		"расход 27 лари на продукты",
-		"расход 27.05 долларов на продукты",
 	} {
 		if reply := expenseReply(text, calls, []llm.Message{{Content: encoded(record)}}, now); reply != "" {
 			t.Fatalf("overrode reply for %q: %q", text, reply)
@@ -68,7 +64,32 @@ func TestExpenseConfirmationDoesNotHideAmbiguousRequestsOrMismatchedWrites(t *te
 			t.Fatalf("claimed a failed write: %s", result)
 		}
 	}
-	if reply := expenseReply("расход 27.05 лари на продукты", calls, []llm.Message{{Content: encoded(record)}}, now.AddDate(0, 0, 1)); reply != "" {
-		t.Fatal("hid a different operation date")
+	if reply := expenseReply("расход 27.05 лари на продукты", calls, []llm.Message{{Content: encoded(record)}}, now.AddDate(0, 0, 1)); !strings.Contains(reply, "2026-10-29") {
+		t.Fatalf("не показана дата операции: %q", reply)
+	}
+}
+
+func TestExpenseReplyChecksSourceAmountAgainstUserText(t *testing.T) {
+	for _, tc := range []struct {
+		text, toolAmount, saved string
+		warn                    bool
+	}{
+		{"кофе 350", "3500", "3 500 ₽", true},
+		{"такси 1 500 ₽", "1500", "1 500 ₽", false},
+		{"продукты 1,5 тыс.", "1500", "1 500 ₽", false},
+		{"покупка 1,5 млн", "1500", "1 500 ₽", true},
+		{"ужин 1,5к", "1500", "1 500 ₽", false},
+		{"кофе 27,05 лари", "27.05", "27,05 ₾", false},
+		{"кофе 12 ноября, 250", "12", "12 ₽", true},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			store := memory.New()
+			model := &scriptedLLM{messages: []llm.Message{securityResponse(securityCall("add_expense", fmt.Sprintf(`{"amount":%s,"category":"продукты"}`, tc.toolAmount)))}}
+			a := New(model, budget.New(store, time.UTC).WithRates(followupRates{}), time.UTC)
+			reply, err := a.Handle(context.Background(), 7, tc.text)
+			if err != nil || !strings.Contains(reply, tc.saved) || strings.Contains(reply, replyExpenseAmountCheck) != tc.warn || len(model.seen) != 1 {
+				t.Fatalf("reply=%q calls=%d err=%v", reply, len(model.seen), err)
+			}
+		})
 	}
 }

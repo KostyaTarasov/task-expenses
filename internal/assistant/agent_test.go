@@ -106,9 +106,8 @@ func TestToolCycleCreatesExpense(t *testing.T) {
 	repo := &memoryRepo{}
 	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"продукты","comment":"кофе"}`}}}}, {Role: "assistant", Content: "Записал кофе."}}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
-	a.now = func() time.Time { return time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC) }
 	got, err := a.Handle(context.Background(), 7, "кофе 350")
-	if err != nil || got != "Записал кофе." || len(repo.entries) != 1 {
+	if err != nil || got != "Записано: 350 ₽ · продукты · кофе." || len(repo.entries) != 1 || len(fake.seen) != 1 {
 		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
 	}
 }
@@ -471,7 +470,7 @@ func TestHandleReportsSavedRecordsWhenModelFailsAfterwards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v; want a summary instead of an error", err)
 	}
-	if !strings.Contains(got, "записан расход 350.00 ₽ «продукты» за 2026-01-02") || len(repo.entries) != 1 {
+	if !strings.Contains(got, "Записано: 350 ₽ · продукты · 2026-01-02") || len(repo.entries) != 1 {
 		t.Fatalf("answer = %q, entries = %v", got, repo.entries)
 	}
 }
@@ -659,7 +658,7 @@ func TestFalseWriteClaimIsRetried(t *testing.T) {
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
 	got, err := a.Handle(context.Background(), 7, "кофе 350")
-	if err != nil || got != "Записал кофе." || len(repo.entries) != 1 {
+	if err != nil || got != "Записано: 350 ₽ · продукты · кофе." || len(repo.entries) != 1 || len(fake.seen) != 2 {
 		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
 	}
 	retry := fake.seen[1]
@@ -758,7 +757,7 @@ func TestBrokenReplyAfterSuccessfulSaveIsReplaced(t *testing.T) {
 		{Role: "assistant", Content: "Записал расход ** **...? Извините, возникла ошибка"},
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
-	got, err := a.Handle(context.Background(), 7, "кофе 350")
+	got, err := a.Handle(context.Background(), 7, "кофе 350, сколько осталось?")
 	if err != nil || len(repo.entries) != 1 || !strings.HasPrefix(got, "Готово.\n✅ записан расход 350.00 ₽") || strings.Contains(got, "*") {
 		t.Fatalf("got=%q err=%v entries=%v", got, err, repo.entries)
 	}
@@ -774,7 +773,7 @@ func TestReplyMarkdownIsStripped(t *testing.T) {
 		{Role: "assistant", Content: "Записал **кофе** — 350 ₽."},
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
-	if got, err := a.Handle(context.Background(), 7, "кофе 350"); err != nil || got != "Записал кофе — 350 ₽." {
+	if got, err := a.Handle(context.Background(), 7, "кофе 350, сколько осталось?"); err != nil || got != "Записал кофе — 350 ₽." {
 		t.Fatalf("got=%q err=%v", got, err)
 	}
 }
@@ -786,7 +785,7 @@ func TestLeakedReasoningAfterSaveIsReplaced(t *testing.T) {
 		{Role: "assistant", Content: "Записал — ужин в ресторане 250 ₽??\n\nThe assistant's final answer is garbled: \"Записал — ужин в ресторане 250 ₽??\" It should be \"Записал расход: ужин в ресторане — 2500 ₽\". Also need correct amount: 2500. Probably respond with corrected statement."},
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
-	got, err := a.Handle(context.Background(), 7, "ужин в ресторане 2500 тест")
+	got, err := a.Handle(context.Background(), 7, "ужин в ресторане 2500, сколько осталось?")
 	if err != nil || !strings.HasPrefix(got, "Готово.\n✅ записан расход 2500.00 ₽ «кафе и рестораны»") {
 		t.Fatalf("got=%q err=%v", got, err)
 	}

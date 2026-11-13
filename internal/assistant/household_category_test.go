@@ -49,7 +49,7 @@ func TestWrongModelCategoryIsCorrectedWithoutAnotherModelCall(t *testing.T) {
 	if len(repo.entries) != 1 || repo.entries[1].Category != domain.Food || repo.entries[1].Amount != 10000 {
 		t.Fatalf("wrong saved expense: %+v", repo.entries)
 	}
-	if len(model.seen) != 2 {
+	if len(model.seen) != 1 {
 		t.Fatalf("extra model requests: %d", len(model.seen))
 	}
 }
