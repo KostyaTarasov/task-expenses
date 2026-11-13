@@ -18,6 +18,7 @@ const (
 
 	ReceiptParticipantPending   = "pending"
 	ReceiptParticipantSubmitted = "submitted"
+	ReceiptParticipantDeclined  = "declined"
 )
 
 type ReceiptCollaboration struct {
@@ -33,6 +34,7 @@ type ReceiptMember struct {
 	UserID    int64    `json:"user_id"`
 	Name      string   `json:"name"`
 	Submitted bool     `json:"submitted"`
+	Rejected  bool     `json:"rejected,omitempty"`
 	ItemIDs   []string `json:"item_ids"`
 	Amount    string   `json:"amount,omitempty"`
 	Version   int64    `json:"version"`
@@ -50,6 +52,7 @@ type ReceiptParticipantView struct {
 }
 type ReceiptCollaborationView struct {
 	CallbackVersion int64                    `json:"-"`
+	OwnerID         int64                    `json:"-"`
 	PayerName       string                   `json:"payer_name"`
 	ReceiptID       string                   `json:"receipt_id"`
 	Revision        int64                    `json:"revision"`

@@ -187,10 +187,31 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 	}
 	var rows [][]models.InlineKeyboardButton
 	if !view.Owner {
-		text += "\nТвоя доля записывается в долги сразу после ответа, независимо от других участников."
 		editor.Text = "Выбрать своё"
-		if view.Mode == domain.ReceiptModeEqual || view.State == domain.ReceiptStateCommitted {
-			text += " Доля по этому чеку уже рассчитана и записана."
+		if view.Mode == domain.ReceiptModeEqual && view.State == domain.ReceiptStateCollecting {
+			participant := view.Participants[view.SelfSlot]
+			switch participant.Status {
+			case domain.ReceiptParticipantPending:
+				text += textReceiptEqualParticipantPending
+				rows = append(rows,
+					[]models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptEqualAccept, CallbackData: collectionCallback(view, "eqyes")}},
+					[]models.InlineKeyboardButton{{Style: "danger", Text: buttonReceiptEqualDecline, CallbackData: collectionCallback(view, "eqno")}},
+				)
+			case domain.ReceiptParticipantDeclined:
+				text += textReceiptEqualParticipantDeclined
+			default:
+				text += textReceiptEqualParticipantAccepted
+			}
+			editor.Text = "Посмотреть чек"
+		} else if view.Mode != domain.ReceiptModeEqual && view.State == domain.ReceiptStateCollecting {
+			text += "\nТвоя доля записывается в долги сразу после ответа, независимо от других участников."
+		}
+		if view.State == domain.ReceiptStateCommitted {
+			if view.Mode == domain.ReceiptModeEqual && view.Participants[view.SelfSlot].Status == domain.ReceiptParticipantDeclined {
+				text += textReceiptEqualFinalDeclined
+			} else {
+				text += " Доля по этому чеку уже рассчитана и записана."
+			}
 			editor.Text = "Посмотреть свой чек"
 		}
 		rows = append(rows, []models.InlineKeyboardButton{editor})
@@ -213,12 +234,14 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 			if participant.Status == domain.ReceiptParticipantSubmitted {
 				status = "ответил"
 				if view.Mode == domain.ReceiptModeEqual {
-					status = "доля рассчитана"
+					status = textReceiptEqualOwnerConfirmed
 				}
+			} else if participant.Status == domain.ReceiptParticipantDeclined {
+				status = textReceiptEqualOwnerDeclinedStatus
 			}
 			name := html.EscapeString(participant.Name)
 			_, guest := bySlot[participant.Slot]
-			if guest && participant.Status != domain.ReceiptParticipantSubmitted {
+			if guest && participant.Status == domain.ReceiptParticipantPending {
 				waiting++
 			}
 			if !guest && view.Mode != domain.ReceiptModeEqual && participant.Status != domain.ReceiptParticipantSubmitted {
@@ -232,8 +255,8 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 		if view.State == domain.ReceiptStateSetup {
 			text += "\n\nДобавь людей, проверь суммы и сборы в редакторе. Затем отправь приглашения. Ничего ещё не отправлено и долги не созданы."
 			if view.Mode == domain.ReceiptModeEqual && len(view.Participants) > 1 {
-				text += "\nПоровну можно разделить сразу: долги запишутся участникам без дополнительных подтверждений."
-				rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: "⚡ Разделить поровну сейчас", CallbackData: collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36))}})
+				text += textReceiptEqualSetupHint
+				rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptEqualPreview, CallbackData: collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36))}})
 			}
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "Недавние", CallbackData: collectionCallback(view, "recent")}, {Text: "Из контактов", CallbackData: collectionCallback(view, "contacts")}})
 			editor.Text = "✏️ Позиции и суммы"
@@ -242,7 +265,17 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 				rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить участникам", CallbackData: collectionCallback(view, "send")}})
 			}
 		} else if view.State == domain.ReceiptStateCollecting {
-			text += "\n\nДолг каждого записывается сразу после его ответа. Ответы остальных и подтверждение плательщика для этого не нужны."
+			if view.Mode == domain.ReceiptModeEqual {
+				answered := 0
+				for _, participant := range view.Participants {
+					if participant.Slot > 0 && participant.Status != domain.ReceiptParticipantPending {
+						answered++
+					}
+				}
+				text += fmt.Sprintf(textReceiptEqualProgress, answered, len(view.Participants)-1)
+			} else {
+				text += "\n\nДолг каждого записывается сразу после его ответа. Ответы остальных и подтверждение плательщика для этого не нужны."
+			}
 			editor.Text = "Открыть ответы и доли"
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			if unsent > 0 {
@@ -304,7 +337,7 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		return true
 	}
 	requestCtx = receipt.WithCollaborationGeneration(requestCtx, view.CallbackVersion)
-	if action != "open" && !view.Owner {
+	if action != "open" && action != "eqyes" && action != "eqno" && !view.Owner {
 		h.answer(ctx, b, q.ID, "Это действие доступно плательщику.", true)
 		return true
 	}
@@ -316,6 +349,8 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.receiptDebtAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "eq", "eqok":
 		h.receiptEqualAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
+	case "eqyes", "eqno":
+		h.receiptEqualResponseAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, view: view})
 	case "debtall":
 		if view.State != domain.ReceiptStateCommitted {
 			h.answer(ctx, b, q.ID, "Доли учитываются сразу после ответов участников. Посмотри записи в разделе «Долги».", true)
@@ -395,27 +430,89 @@ func (h *Handler) receiptDebtAction(a receiptAction) {
 
 func (h *Handler) receiptEqualAction(a receiptAction) {
 	ctx, requestCtx, b, q, id, parts, view, action := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view, a.action
-	retry := action == "eqok" && view.State == domain.ReceiptStateReview && view.Mode == domain.ReceiptModeEqual
-	if len(parts) != 4 || view.Mode != domain.ReceiptModeEqual || view.State != domain.ReceiptStateSetup && !retry {
+	if len(parts) != 4 || view.Mode != domain.ReceiptModeEqual || view.State != domain.ReceiptStateSetup {
 		h.answer(ctx, b, q.ID, "Чек изменился. Открой актуальную карточку через /receipts.", true)
 		return
 	}
 	revision, parseErr := strconv.ParseInt(parts[3], 36, 64)
-	if parseErr != nil || revision != view.Revision && !retry {
+	if parseErr != nil || revision != view.Revision {
 		h.answer(ctx, b, q.ID, "Участники или чек изменились. Открой актуальную карточку и проверь доли ещё раз.", true)
 		return
 	}
-	if _, splitErr := h.receipts.SplitEqually(requestCtx, id, q.From.ID, revision); splitErr != nil {
+	if action == "eq" {
+		preview, previewErr := h.receipts.EqualPreview(requestCtx, id, q.From.ID, revision)
+		if previewErr != nil {
+			h.answer(ctx, b, q.ID, h.userError(previewErr, q.From.ID), true)
+			return
+		}
+		lines := make([]string, 0, len(preview.Shares))
+		for _, share := range preview.Shares {
+			lines = append(lines, "• "+share.Name+" — "+domain.MoneyText(share.Amount, view.Input.Currency))
+		}
+		h.answer(ctx, b, q.ID, "", false)
+		if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{
+			ChatID: q.From.ID,
+			Text:   fmt.Sprintf(textReceiptEqualPreview, domain.MoneyText(preview.Total, view.Input.Currency), strings.Join(lines, "\n")),
+			ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
+				{Style: "success", Text: buttonReceiptEqualConfirm, CallbackData: collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36))},
+			}}},
+		}); err != nil {
+			h.logger.Warn("не удалось показать проверку долей чека", "error", err)
+		}
+		return
+	}
+	saved, splitErr := h.receipts.SplitEqually(requestCtx, id, q.From.ID, revision)
+	if splitErr != nil {
 		h.answer(ctx, b, q.ID, h.userError(splitErr, q.From.ID), true)
 		return
 	}
-	h.answer(ctx, b, q.ID, "Чек сохранён", false)
-	saved, getErr := h.receipts.Collaboration(requestCtx, id, q.From.ID)
-	if getErr != nil {
-		h.sendWithMenu(ctx, b, q.From.ID, h.userError(getErr, q.From.ID))
+	h.answer(ctx, b, q.ID, textReceiptEqualSent, false)
+	h.sendReceiptInvitations(requestCtx, b, q.From.ID, saved)
+}
+
+func (h *Handler) receiptEqualResponseAction(a receiptAction) {
+	ctx, requestCtx, b, q, id, action, view := a.ctx, a.request, a.b, a.q, a.id, a.action, a.view
+	if view.Mode != domain.ReceiptModeEqual || view.State != domain.ReceiptStateCollecting || view.Owner {
+		h.answer(ctx, b, q.ID, textReceiptEqualUnauthorized, true)
 		return
 	}
-	h.sendReceiptInvitations(requestCtx, b, q.From.ID, saved)
+	accepted := action == "eqyes"
+	updated, err := h.receipts.RespondEqualCollaboration(requestCtx, id, q.From.ID, view.SelfVersion, accepted)
+	if err != nil {
+		h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
+		return
+	}
+	participant := updated.Participants[updated.SelfSlot]
+	amount := domain.Money(0)
+	if participant.Amount != nil {
+		amount = *participant.Amount
+	}
+	number := id[len(id)-6:]
+	ownerNotificationFailed := false
+	notice := fmt.Sprintf(textReceiptEqualOwnerDeclined, number, participant.Name)
+	if accepted {
+		notice = fmt.Sprintf(textReceiptEqualOwnerAccepted, number, participant.Name, domain.MoneyText(amount, updated.Input.Currency))
+		h.answer(ctx, b, q.ID, textReceiptEqualAcceptedAlert, false)
+	} else {
+		h.answer(ctx, b, q.ID, textReceiptEqualDeclinedAlert, false)
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: updated.OwnerID, Text: notice}); err != nil {
+		h.logger.Warn("не удалось уведомить плательщика об ответе на долю чека", "error", err)
+		ownerNotificationFailed = true
+	}
+	if accepted {
+		text := fmt.Sprintf(textReceiptEqualAccepted, domain.MoneyText(amount, updated.Input.Currency), number)
+		if ownerNotificationFailed {
+			text += textReceiptEqualAcceptedUndelivered
+		}
+		h.sendWithMenu(ctx, b, q.From.ID, text)
+	} else {
+		text := textReceiptEqualDeclined
+		if ownerNotificationFailed {
+			text = textReceiptEqualDeclinedUndelivered
+		}
+		h.sendWithMenu(ctx, b, q.From.ID, fmt.Sprintf(text, number))
+	}
 }
 
 func (h *Handler) receiptAddAction(a receiptAction) {
@@ -861,14 +958,26 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	}
 	switch view.Mode {
 	case domain.ReceiptModeEqual:
-		text += textReceiptInviteEqual
+		var amount domain.Money
+		if person.Slot >= 0 && person.Slot < len(view.Participants) && view.Participants[person.Slot].Amount != nil {
+			amount = *view.Participants[person.Slot].Amount
+		}
+		text += fmt.Sprintf(textReceiptInviteEqual, domain.MoneyText(amount, view.Input.Currency))
 	case domain.ReceiptModeAmounts:
 		text += textReceiptInviteAmounts
 	default:
 		text += textReceiptInviteItems
 	}
 	text += textReceiptInviteHint
-	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{open}}}})
+	rows := [][]models.InlineKeyboardButton{}
+	if view.Mode == domain.ReceiptModeEqual && view.State == domain.ReceiptStateCollecting {
+		rows = append(rows,
+			[]models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptEqualAccept, CallbackData: collectionCallback(view, "eqyes")}},
+			[]models.InlineKeyboardButton{{Style: "danger", Text: buttonReceiptEqualDecline, CallbackData: collectionCallback(view, "eqno")}},
+		)
+	}
+	rows = append(rows, []models.InlineKeyboardButton{open})
+	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}})
 	if err == nil {
 		if err := h.receipts.RecordInvitationSent(ctx, view.ReceiptID, ownerID, person.UserID); err != nil {
 			h.logger.Warn("не удалось учесть отправку приглашения в чек", "error", err)
@@ -876,8 +985,8 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 		return true
 	}
 	h.logger.Warn("не удалось доставить приглашение в совместный чек", "error", err, "receipt_id", view.ReceiptID, "user_id", person.UserID)
-	rows := [][]models.InlineKeyboardButton{{shareButton(textReceiptInviteShare, receiptInvitePrefix+view.ReceiptID)}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: fmt.Sprintf(textReceiptInviteFailed, person.Name), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	failedRows := [][]models.InlineKeyboardButton{{shareButton(textReceiptInviteShare, receiptInvitePrefix+view.ReceiptID)}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: fmt.Sprintf(textReceiptInviteFailed, person.Name), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: failedRows}}); err != nil {
 		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", err)
 	}
 	return false

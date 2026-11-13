@@ -186,6 +186,15 @@ func TestCollaborativeReceiptEqualRoundingAndAmountsZero(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+			} else {
+				participant, err := s.Collaboration(ctx, view.ReceiptID, 2)
+				if err != nil {
+					t.Fatal(err)
+				}
+				view, err = s.RespondEqualCollaboration(ctx, view.ReceiptID, 2, participant.SelfVersion, true)
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			view, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision)
 			if err != nil {
@@ -314,7 +323,7 @@ func TestCollaborativeReceiptNotifiesOwnerWhenLastGuestAnswered(t *testing.T) {
 	}
 }
 
-func TestSplitEquallySavesConfirmedSharesWithoutInvitations(t *testing.T) {
+func TestSplitEquallyPreviewsThenWaitsForConsent(t *testing.T) {
 	ctx := context.Background()
 	setup := func(mode string) (*Service, domain.ReceiptCollaborationView) {
 		s := New(memory.New())
@@ -349,32 +358,27 @@ func TestSplitEquallySavesConfirmedSharesWithoutInvitations(t *testing.T) {
 	if _, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision+1); !errors.Is(err, domain.ErrReceiptStale) {
 		t.Fatalf("stale confirmation accepted: %v", err)
 	}
-	result, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision)
-	if err != nil || result.Expense == nil || result.Expense.Amount != 1551 || len(result.Debts) != 1 || result.Debts[0].Amount != 1550 || result.Debts[0].Counterparty != "Вася" {
-		t.Fatalf("result = %+v, err = %v", result, err)
+	collecting, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil || collecting.State != domain.ReceiptStateCollecting || collecting.Participants[1].Status != domain.ReceiptParticipantPending {
+		t.Fatalf("published = %+v, err = %v", collecting, err)
 	}
-	if again, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision); err != nil || len(again.Debts) != 1 || again.Debts[0].ID != result.Debts[0].ID {
-		t.Fatalf("retry duplicated receipt: %+v, err = %v", again, err)
-	}
-	stuck, view := setup("equal")
-	draft, err := stuck.Get(ctx, view.ReceiptID, 1)
+	participant, err := s.Collaboration(ctx, view.ReceiptID, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.Input.NeedsReview = false
-	reviewed, err := stuck.Update(ctx, view.ReceiptID, 1, view.Revision, draft.Input)
-	if err != nil {
-		t.Fatal(err)
+	accepted, err := s.RespondEqualCollaboration(ctx, view.ReceiptID, 2, participant.SelfVersion, true)
+	if err != nil || accepted.Participants[1].Status != domain.ReceiptParticipantSubmitted {
+		t.Fatalf("accepted = %+v, err = %v", accepted, err)
 	}
-	view, err = stuck.PublishCollaboration(ctx, view.ReceiptID, 1, reviewed.Revision)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := s.RespondEqualCollaboration(ctx, view.ReceiptID, 2, participant.SelfVersion, false); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("participant changed an existing answer: %v", err)
 	}
-	if _, err = stuck.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err != nil {
-		t.Fatal(err)
+	finished, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, accepted.Revision)
+	if err != nil || finished.State != domain.ReceiptStateCommitted {
+		t.Fatalf("finish = %+v, err = %v", finished, err)
 	}
-	if retried, err := stuck.SplitEqually(ctx, view.ReceiptID, 1, 1); err != nil || len(retried.Debts) != 1 || retried.Debts[0].Amount != 1550 {
-		t.Fatalf("retry after a failed save = %+v, err = %v", retried, err)
+	if again, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision); err != nil || again.State != domain.ReceiptStateCommitted {
+		t.Fatalf("repeat confirmation = %+v, err = %v", again, err)
 	}
 	other, view := setup("items")
 	if _, err := other.EqualPreview(ctx, view.ReceiptID, 1, view.Revision); err == nil {

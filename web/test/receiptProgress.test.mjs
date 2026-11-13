@@ -25,6 +25,16 @@ test('only the payer can retry completion after every guest answered', () => {
   assert.equal(receiptProgress({ state: 'collecting', owner: true, participants: [] }).canFinish, false)
 })
 
+test('a declined equal share counts as a response', () => {
+  const answered = [
+    { slot: 0, status: 'pending' },
+    { slot: 1, status: 'declined' },
+  ]
+  const progress = receiptProgress({ state: 'collecting', mode: 'equal', owner: true, participants: answered })
+  assert.equal(progress.answered, 1)
+  assert.equal(progress.canFinish, true)
+})
+
 test('setup and committed receipts never offer completion again', () => {
   for (const state of ['setup', 'committed']) {
     const progress = receiptProgress({ state, owner: true, participants })

@@ -56,6 +56,17 @@ func TestFinalCollaborationShowsEveryShareInReceiptCurrency(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
+				} else {
+					for _, user := range []int64{2, 3} {
+						participant, err := s.Collaboration(ctx, draft.ID, user)
+						if err != nil {
+							t.Fatal(err)
+						}
+						view, err = s.RespondEqualCollaboration(ctx, draft.ID, user, participant.SelfVersion, true)
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
 				}
 				for _, user := range []int64{1, 2, 3} {
 					view, err = s.Collaboration(ctx, draft.ID, user)
@@ -89,34 +100,74 @@ func TestFinalCollaborationShowsEveryShareInReceiptCurrency(t *testing.T) {
 	}
 }
 
-func TestEqualPublicationRecordsEveryDebtWithoutRepliesOrPayerReview(t *testing.T) {
+func TestEqualPublicationWaitsForParticipantConsent(t *testing.T) {
 	ctx := context.Background()
 	in := domain.ReceiptInput{Currency: "RUB", Total: 1001, Items: []domain.ReceiptItem{{ID: "a", Name: "Пицца", Quantity: 2, Amount: 1001}}}
 	s, repo, view, _ := sharedWithDebts(t, "equal", in)
-	if view.State != "committed" {
+	if view.State != domain.ReceiptStateCollecting {
 		t.Fatalf("state = %q", view.State)
 	}
-	var others domain.Money
+	if len(owed(t, repo, 2)) != 0 || len(owed(t, repo, 3)) != 0 {
+		t.Fatal("equal publication created debts before participant consent")
+	}
 	for _, user := range []int64{2, 3} {
-		items := owed(t, repo, user)
-		if len(items) != 1 || items[0].Status != domain.DebtConfirmed || items[0].Direction != domain.IOwe || !strings.Contains(items[0].Comment, "Пицца ×2") || !strings.Contains(items[0].Comment, "поровну") {
-			t.Fatalf("user %d debts = %+v", user, items)
+		participant, err := s.Collaboration(ctx, view.ReceiptID, user)
+		if err != nil {
+			t.Fatal(err)
 		}
-		others += items[0].Amount
-		if theirs, err := s.Collaboration(ctx, view.ReceiptID, user); err != nil || theirs.State != "committed" {
-			t.Fatalf("participant view = %+v, err = %v", theirs, err)
+		view, err = s.RespondEqualCollaboration(ctx, view.ReceiptID, user, participant.SelfVersion, true)
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 	saved, err := s.Get(ctx, view.ReceiptID, 1)
-	if err != nil || saved.Result == nil || saved.Result.Expense == nil || saved.Result.Expense.Amount != 334 || others+saved.Result.Expense.Amount != 1001 {
-		t.Fatalf("saved = %+v, others = %v, err = %v", saved, others, err)
+	if err != nil || saved.Result == nil || saved.Result.Expense == nil || saved.Result.Expense.Amount != 334 || saved.Result.Debts[0].Amount+saved.Result.Debts[1].Amount+saved.Result.Expense.Amount != 1001 {
+		t.Fatalf("saved = %+v, err = %v", saved, err)
 	}
-	firstID := saved.Result.Debts[0].ID
-	if repeated, err := s.SplitEqually(ctx, view.ReceiptID, 1, 1); err != nil || len(repeated.Debts) != 2 || repeated.Debts[0].ID != firstID {
+	if repeated, err := s.SplitEqually(ctx, view.ReceiptID, 1, 1); err != nil || repeated.State != domain.ReceiptStateCommitted || repeated.ReceiptID != view.ReceiptID {
 		t.Fatalf("retry = %+v, err = %v", repeated, err)
 	}
 	if items, err := repo.ListDebts(ctx, domain.DebtFilter{UserID: 1}); err != nil || len(items) != 2 {
 		t.Fatalf("duplicate debts = %+v, err = %v", items, err)
+	}
+}
+
+func TestEqualDeclineLeavesDebtUncreatedAndAssignsShareToPayer(t *testing.T) {
+	ctx := context.Background()
+	s, repo, view, _ := sharedWithDebts(t, "equal", domain.ReceiptInput{Currency: "RUB", Total: 1001})
+	if len(owed(t, repo, 2)) != 0 || len(owed(t, repo, 3)) != 0 {
+		t.Fatal("equal publication created debts before consent")
+	}
+	vasya, err := s.Collaboration(ctx, view.ReceiptID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RespondEqualCollaboration(ctx, view.ReceiptID, 2, vasya.SelfVersion, true); err != nil {
+		t.Fatal(err)
+	}
+	petya, err := s.Collaboration(ctx, view.ReceiptID, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declined, err := s.RespondEqualCollaboration(ctx, view.ReceiptID, 3, petya.SelfVersion, false)
+	if err != nil || declined.State != domain.ReceiptStateCommitted || declined.Participants[declined.SelfSlot].Status != domain.ReceiptParticipantDeclined {
+		t.Fatalf("decline = %+v, err = %v", declined, err)
+	}
+	if items := owed(t, repo, 2); len(items) != 1 || items[0].Amount != 334 {
+		t.Fatalf("accepted share = %+v", items)
+	}
+	if items := owed(t, repo, 3); len(items) != 0 {
+		t.Fatalf("declined participant got a debt: %+v", items)
+	}
+	saved, err := s.Get(ctx, view.ReceiptID, 1)
+	if err != nil || saved.Result == nil || saved.Result.Expense == nil || saved.Result.Expense.Amount != 667 {
+		t.Fatalf("payer share = %+v, err = %v", saved.Result, err)
+	}
+	if saved.Result.Expense.Amount+saved.Result.Debts[0].Amount != 1001 {
+		t.Fatalf("saved total does not match receipt: %+v", saved.Result)
+	}
+	if _, err := s.RespondEqualCollaboration(ctx, view.ReceiptID, 3, petya.SelfVersion, true); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("participant changed a final refusal: %v", err)
 	}
 }
 

@@ -246,7 +246,7 @@ func TestSharedReceiptSendsAllDebtsWithOneButtonOnlyOnce(t *testing.T) {
 	}
 }
 
-func TestEqualReceiptRecordsDebtsWithoutFinalConfirmation(t *testing.T) {
+func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 	f := newPhotoBot(t)
 	ctx := context.Background()
 	for user, name := range map[int64]string{42: "Костя", 7: "Самвел", 8: "Володя"} {
@@ -273,22 +273,42 @@ func TestEqualReceiptRecordsDebtsWithoutFinalConfirmation(t *testing.T) {
 	if saved, err := f.h.receipts.Get(ctx, view.ReceiptID, 42); err != nil || saved.Status != "draft" {
 		t.Fatalf("foreign or stale action saved receipt: %+v, err = %v", saved, err)
 	}
-	for i := 0; i < 2; i++ {
-		sharedCallback(f, 42, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36)))
+	sharedCallback(f, 42, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36)))
+	preview := f.fake.find(t, "sendMessage", "42", "К оплате:")
+	if !strings.Contains(preview.form["reply_markup"], "Итог верен") || !strings.Contains(preview.form["text"], "Самвел") || !strings.Contains(preview.form["text"], "Володя") {
+		t.Fatalf("equal preview is incomplete: %+v", preview.form)
 	}
+	sharedCallback(f, 42, collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36)))
 	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 {
-		t.Fatalf("duplicate participant notices: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
+		t.Fatalf("participant invitations: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
 	}
-	f.fake.find(t, "sendMessage", "7", "Твоя доля уже записана")
+	invitation := f.fake.find(t, "sendMessage", "7", "Твоя доля:")
+	if !strings.Contains(invitation.form["reply_markup"], "Подтвердить свою долю") || !strings.Contains(invitation.form["reply_markup"], "Это не мой чек") {
+		t.Fatalf("equal invitation has no consent actions: %s", invitation.form["reply_markup"])
+	}
+	if debts := f.h.debts; debts == nil {
+		t.Fatal("debt service missing")
+	}
 	saved, err := f.h.receipts.Get(ctx, view.ReceiptID, 42)
-	if err != nil || saved.Status != "committed" || saved.Result == nil || len(saved.Result.Debts) != 2 {
+	if err != nil || saved.Status != "draft" || saved.Result != nil {
+		t.Fatalf("receipt committed before participant consent: %+v, err = %v", saved, err)
+	}
+	if items, err := f.store.ListDebts(ctx, domain.DebtFilter{UserID: 7}); err != nil || len(items) != 0 {
+		t.Fatalf("debt recorded before consent: %+v, err = %v", items, err)
+	}
+	sharedCallback(f, 7, collectionCallback(view, "eqyes"))
+	sharedCallback(f, 8, collectionCallback(view, "eqno"))
+	saved, err = f.h.receipts.Get(ctx, view.ReceiptID, 42)
+	if err != nil || saved.Status != "committed" || saved.Result == nil || len(saved.Result.Debts) != 1 || saved.Result.Expense == nil || saved.Result.Expense.Amount != 2000 {
 		t.Fatalf("saved = %+v, err = %v", saved, err)
 	}
-	for _, entry := range saved.Result.Debts {
-		if entry.Status != domain.DebtConfirmed || entry.Amount != 1000 || !strings.Contains(entry.Comment, "Такси") {
-			t.Fatalf("debt still waits for confirmation: %+v", entry)
-		}
+	if items, err := f.store.ListDebts(ctx, domain.DebtFilter{UserID: 7}); err != nil || len(items) != 1 || items[0].Amount != 1000 {
+		t.Fatalf("confirmed participant debt = %+v, err = %v", items, err)
 	}
+	if items, err := f.store.ListDebts(ctx, domain.DebtFilter{UserID: 8}); err != nil || len(items) != 0 {
+		t.Fatalf("declined participant got a debt: %+v, err = %v", items, err)
+	}
+	f.fake.find(t, "sendMessage", "42", "отказался(ась)")
 	if f.chat.calls != 0 || f.vision.calls != 0 {
 		t.Fatal("equal split called the model")
 	}
