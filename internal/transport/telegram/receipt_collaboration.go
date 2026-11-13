@@ -949,9 +949,12 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	if app := h.receiptApp(view.ReceiptID); app != "" && h.auth != nil {
 		open = models.InlineKeyboardButton{Text: textReceiptInviteOpen, WebApp: &models.WebAppInfo{URL: app}}
 	}
-	text := fmt.Sprintf(textReceiptInvite, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
+	date := view.Input.Date.Time
+	day := fmt.Sprintf("%d %s", date.Day(), monthsGenitive[date.Month()-1])
+	total := domain.MoneyText(view.Total, view.Input.Currency)
+	text := fmt.Sprintf(textReceiptInvite, day, total)
 	if reminder {
-		text = fmt.Sprintf(textReceiptInviteReminder, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency)
+		text = fmt.Sprintf(textReceiptInviteReminder, day, total)
 	}
 	if view.PayerName != "" {
 		text += fmt.Sprintf(textReceiptInvitePayer, view.PayerName)

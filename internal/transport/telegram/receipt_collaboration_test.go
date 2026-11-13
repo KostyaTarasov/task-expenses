@@ -431,6 +431,11 @@ func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {
 			}
 			sharedCallback(f, 42, collectionCallback(view, "send"))
 			invitation := f.fake.find(t, "sendMessage", "7", "Тебя пригласили")
+			date := view.Input.Date.Time
+			wantText := "от " + strconv.Itoa(date.Day()) + " " + monthsGenitive[date.Month()-1] + " · 30 ₽."
+			if text := invitation.form["text"]; !strings.Contains(text, wantText) || strings.Contains(text, "№") {
+				t.Fatalf("текст приглашения %q, нужна дата и сумма %q", text, wantText)
+			}
 			var keyboard models.InlineKeyboardMarkup
 			if err := json.Unmarshal([]byte(invitation.form["reply_markup"]), &keyboard); err != nil {
 				t.Fatal(err)

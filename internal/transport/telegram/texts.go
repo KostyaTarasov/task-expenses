@@ -433,8 +433,8 @@ func plural(n int, forms [3]string) string {
 }
 
 const (
-	textReceiptInvite                   = "🧾 Тебя пригласили разделить чек №%s от %s · %s %s.\n"
-	textReceiptInviteReminder           = "🔔 Напоминание: нужен твой ответ по чеку №%s от %s · %s %s.\n"
+	textReceiptInvite                   = "🧾 Тебя пригласили разделить чек от %s · %s.\n"
+	textReceiptInviteReminder           = "🔔 Напоминание: нужен твой ответ по чеку от %s · %s.\n"
 	textReceiptInvitePayer              = "Оплатил: %s.\n"
 	textReceiptInviteEqual              = "Твоя доля: %s. Подтверди её или нажми «Это не мой чек»; до твоего ответа долг не записан."
 	textReceiptInviteAmounts            = "Укажи свою итоговую сумму с учётом сервиса и чаевых — после ответа она сразу запишется твоим долгом плательщику."
