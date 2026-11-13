@@ -1,11 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, HttpError } from './api'
 import { BottomNavigation, NavigationIcon } from './BottomNavigation'
-import { Finances, Settlements } from './FinancialWorkspace'
-import { Entries } from './Entries'
-import { LimitWarnings } from './LimitWarnings'
-import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
 import { addToHomeScreen, closeTelegramApp, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen } from './telegram'
@@ -18,6 +14,12 @@ import { setupAppUpdate } from './appUpdate'
 import { loadInitialData } from './initialLoad'
 import { onTelegramActivated } from './telegram'
 import { canLeaveReceipt } from './receiptNavigation'
+
+const Finances = lazy(() => import('./FinancialWorkspace').then(module => ({ default: module.Finances })))
+const Settlements = lazy(() => import('./FinancialWorkspace').then(module => ({ default: module.Settlements })))
+const Entries = lazy(() => import('./Entries').then(module => ({ default: module.Entries })))
+const LimitWarnings = lazy(() => import('./LimitWarnings').then(module => ({ default: module.LimitWarnings })))
+const Feedback = lazy(() => import('./Feedback').then(module => ({ default: module.Feedback })))
 
 setupAppUpdate(onTelegramActivated)
 setupAppearance()
@@ -166,18 +168,18 @@ function App() {
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">Загрузка…</p>}
-      {viewer && !receiptID && tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
       {loaded && viewer && !receiptID && !users.length && (
         <p className="notice">Пока нет данных. Отправь первое сообщение боту.</p>
       )}
 
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К долгам'}</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
-      {!receiptID && viewer && <>
+      {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
+        {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} /></div>}
         {tab === 'settlements' && <Settlements users={users} today={today} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
-      </>}
+      </Suspense>}
       {!receiptID && viewer && <BottomNavigation tab={tab} onSelect={selectTab} />}
     </main>
   )
