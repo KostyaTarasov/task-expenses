@@ -22,12 +22,20 @@ const (
 )
 
 type ReceiptCollaboration struct {
-	Generation int64           `json:"generation,omitempty"`
-	OwnerName  string          `json:"owner_name"`
-	Mode       string          `json:"mode"`
-	State      string          `json:"state"`
-	RequestID  int32           `json:"request_id"`
-	Members    []ReceiptMember `json:"members"`
+	PublishedAt *time.Time      `json:"published_at,omitempty"`
+	Generation  int64           `json:"generation,omitempty"`
+	OwnerName   string          `json:"owner_name"`
+	Mode        string          `json:"mode"`
+	State       string          `json:"state"`
+	RequestID   int32           `json:"request_id"`
+	Members     []ReceiptMember `json:"members"`
+}
+
+type ReceiptReminder struct {
+	ReceiptID  string
+	OwnerID    int64
+	UserID     int64
+	Generation int64
 }
 type ReceiptMember struct {
 	Notified           bool     `json:"notified"`

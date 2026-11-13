@@ -974,6 +974,23 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 }
 
 func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, ownerID int64, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient, reminder bool) bool {
+	err := h.sendReceiptInvitation(ctx, b, view, person, reminder)
+	if err == nil {
+		recordCtx := receipt.WithCollaborationGeneration(ctx, view.CallbackVersion)
+		if err := h.receipts.RecordInvitationSent(recordCtx, view.ReceiptID, ownerID, person.UserID); err != nil {
+			h.logger.Warn("не удалось учесть отправку приглашения в чек", "error", err)
+		}
+		return true
+	}
+	h.logger.Warn("не удалось доставить приглашение в совместный чек", "error", withoutURL(err), "receipt_id", view.ReceiptID, "user_id", person.UserID)
+	failedRows := [][]models.InlineKeyboardButton{{shareButton(textReceiptInviteShare, receiptInvitePrefix+view.ReceiptID)}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: fmt.Sprintf(textReceiptInviteFailed, person.Name), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: failedRows}}); err != nil {
+		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", withoutURL(err))
+	}
+	return false
+}
+
+func (h *Handler) sendReceiptInvitation(ctx context.Context, b *bot.Bot, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient, reminder bool) error {
 	open := models.InlineKeyboardButton{Text: textReceiptInviteOpen, URL: "https://t.me/" + h.botUsername + "?start=receipt_" + view.ReceiptID}
 	if app := h.receiptApp(view.ReceiptID); app != "" && h.auth != nil {
 		open = models.InlineKeyboardButton{Text: textReceiptInviteOpen, WebApp: &models.WebAppInfo{URL: app}}
@@ -1016,16 +1033,5 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	}
 	rows = append(rows, []models.InlineKeyboardButton{open})
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}})
-	if err == nil {
-		if err := h.receipts.RecordInvitationSent(ctx, view.ReceiptID, ownerID, person.UserID); err != nil {
-			h.logger.Warn("не удалось учесть отправку приглашения в чек", "error", err)
-		}
-		return true
-	}
-	h.logger.Warn("не удалось доставить приглашение в совместный чек", "error", err, "receipt_id", view.ReceiptID, "user_id", person.UserID)
-	failedRows := [][]models.InlineKeyboardButton{{shareButton(textReceiptInviteShare, receiptInvitePrefix+view.ReceiptID)}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: fmt.Sprintf(textReceiptInviteFailed, person.Name), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: failedRows}}); err != nil {
-		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", err)
-	}
-	return false
+	return err
 }

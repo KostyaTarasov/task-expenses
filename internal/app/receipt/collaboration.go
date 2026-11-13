@@ -144,6 +144,8 @@ func (s *Service) publishCollaboration(ctx context.Context, id string, owner, re
 	d.Input.Allocations = map[string][]int{}
 	d.Input.Shares = nil
 	d.Collaboration.State = domain.ReceiptStateCollecting
+	publishedAt := s.now()
+	d.Collaboration.PublishedAt = &publishedAt
 	if d.Collaboration.Mode == domain.ReceiptModeEqual {
 		d.Collaboration.Members[0].Submitted = true
 	}

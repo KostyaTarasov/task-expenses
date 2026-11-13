@@ -120,7 +120,7 @@ func main() {
 		logger.Warn("не удалось установить кнопку меню", "error", err)
 	}
 	logger.Info("Бот запущен")
-	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { remindDeposits(jobCtx, investments, logger) }, func(jobCtx context.Context) { remindWeeklyDigest(jobCtx, expenses, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }); err != nil {
+	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { handler.RunReceiptReminders(jobCtx, b) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { remindDeposits(jobCtx, investments, logger) }, func(jobCtx context.Context) { remindWeeklyDigest(jobCtx, expenses, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }); err != nil {
 		logger.Error("бот остановлен", "error", err)
 	}
 

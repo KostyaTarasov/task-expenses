@@ -437,6 +437,8 @@ func plural(n int, forms [3]string) string {
 const (
 	textReceiptInvite                   = "🧾 Тебя пригласили разделить чек от %s · %s.\n"
 	textReceiptInviteReminder           = "🔔 Напоминание: нужен твой ответ по чеку от %s · %s.\n"
+	textReceiptExpiryReminder           = "🔔 Срок сбора ответов по чеку истекает в течение суток. Открой чек, чтобы завершить расчёт."
+	buttonReceiptExpiryReminder         = "Завершить сейчас"
 	textReceiptInvitePlace              = "🧾 Тебя пригласили разделить чек «%s», %s · %s.\n"
 	textReceiptInviteReminderPlace      = "🔔 Напоминание: нужен твой ответ по чеку «%s», %s · %s.\n"
 	textReceiptTitlePlace               = "🧾 Чек «%s» · %s · %s"

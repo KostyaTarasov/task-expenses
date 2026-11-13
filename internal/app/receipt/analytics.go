@@ -2,6 +2,8 @@ package receipt
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -28,7 +30,15 @@ func (s *Service) RecordInvitationSent(ctx context.Context, id string, owner, pa
 	if d.Collaboration == nil || d.Collaboration.State == domain.ReceiptStateSetup || memberSlot(d.Collaboration, participant) <= 0 {
 		return domain.ErrReceiptNotFound
 	}
-	return s.recordEvent(ctx, d, participant, "invite_sent")
+	var reminderErr error
+	if d.Status == domain.ReceiptStatusDraft && d.Collaboration.State == domain.ReceiptStateCollecting {
+		if repo, ok := s.repo.(interface {
+			RecordReceiptReminderInvitation(context.Context, domain.ReceiptReminder, time.Time) error
+		}); ok {
+			reminderErr = repo.RecordReceiptReminderInvitation(ctx, domain.ReceiptReminder{ReceiptID: id, OwnerID: owner, UserID: participant, Generation: collectionGeneration(d.Collaboration)}, s.now())
+		}
+	}
+	return errors.Join(reminderErr, s.recordEvent(ctx, d, participant, "invite_sent"))
 }
 
 func (s *Service) recordEvent(ctx context.Context, d domain.ReceiptDraft, actor int64, kind string) error {
