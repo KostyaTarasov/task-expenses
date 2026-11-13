@@ -2,7 +2,9 @@ package telegram
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,13 +23,14 @@ var expenseWidgetHTML string
 
 const (
 	expenseWidgetSeenQuery  = "seen:e"
-	expenseWidgetCatPrefix  = "ec:"
+	expenseWidgetCatPrefix  = "ec2:"
+	expenseWidgetLegacyCat  = "ec:"
 	expenseWidgetUndoPrefix = "eu:"
 )
 
 type expenseWidgetCat struct {
-	Index int    `json:"i"`
-	Name  string `json:"n"`
+	Key  string `json:"k"`
+	Name string `json:"n"`
 }
 
 type expenseWidgetPayload struct {
@@ -35,8 +38,8 @@ type expenseWidgetPayload struct {
 	What       string             `json:"w,omitempty"`
 	Amount     string             `json:"a"`
 	Category   string             `json:"c"`
-	CatIndex   int                `json:"ci"`
-	Categories []expenseWidgetCat `json:"cs,omitempty"`
+	CatKey     string             `json:"ck,omitempty"`
+	Categories []expenseWidgetCat `json:"ks,omitempty"`
 	LimitSpent string             `json:"ls,omitempty"`
 	LimitTotal string             `json:"ll,omitempty"`
 	LimitPct   *int               `json:"lp,omitempty"`
@@ -78,7 +81,12 @@ func shortExpenseCategoryLabel(c domain.Category) string {
 	}
 }
 
-func quickExpenseCategoryIndices(current domain.Category) []expenseWidgetCat {
+func expenseWidgetCategoryKey(category domain.Category) string {
+	hash := sha256.Sum256([]byte(category))
+	return hex.EncodeToString(hash[:16])
+}
+
+func quickExpenseCategories(current domain.Category) []expenseWidgetCat {
 	candidates := make([]domain.Category, 0, 6)
 	if current.Valid() {
 		candidates = append(candidates, current)
@@ -93,13 +101,10 @@ func quickExpenseCategoryIndices(current domain.Category) []expenseWidgetCat {
 	}
 	out := make([]expenseWidgetCat, 0, len(candidates))
 	for _, cat := range candidates {
-		idx := slices.Index(domain.Categories, cat)
-		if idx >= 0 {
-			out = append(out, expenseWidgetCat{
-				Index: idx,
-				Name:  shortExpenseCategoryLabel(cat),
-			})
-		}
+		out = append(out, expenseWidgetCat{
+			Key:  expenseWidgetCategoryKey(cat),
+			Name: shortExpenseCategoryLabel(cat),
+		})
 	}
 	return out
 }
@@ -134,14 +139,13 @@ func (h *Handler) buildExpenseWidgetChatData(ctx context.Context, userID, expens
 		return domain.Expense{}, "", err
 	}
 	what, amountStr := expenseDisplayParts(exp)
-	catIndex := slices.Index(domain.Categories, exp.Category)
 	payload := expenseWidgetPayload{
 		ID:         exp.ID,
 		What:       what,
 		Amount:     amountStr,
 		Category:   string(exp.Category),
-		CatIndex:   catIndex,
-		Categories: quickExpenseCategoryIndices(exp.Category),
+		CatKey:     expenseWidgetCategoryKey(exp.Category),
+		Categories: quickExpenseCategories(exp.Category),
 		Toast:      truncateRunes(toast, 32),
 	}
 	if status, ok := h.findCategoryLimitStatus(ctx, userID, exp.Category); ok {
@@ -252,24 +256,25 @@ func (h *Handler) trySendExpenseWidgetReply(ctx context.Context, b *bot.Bot, cha
 	return msgID, true
 }
 
-func parseExpenseCategoryQuery(data string) (int64, int, bool) {
+func parseExpenseCategoryQuery(data string) (int64, domain.Category, bool) {
 	rest, ok := strings.CutPrefix(data, expenseWidgetCatPrefix)
 	if !ok {
-		return 0, 0, false
+		return 0, "", false
 	}
-	idStr, idxStr, ok := strings.Cut(rest, ":")
-	if !ok {
-		return 0, 0, false
+	idStr, key, ok := strings.Cut(rest, ":")
+	if !ok || len(key) != 32 {
+		return 0, "", false
 	}
 	expenseID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || expenseID <= 0 {
-		return 0, 0, false
+		return 0, "", false
 	}
-	catIdx, err := strconv.Atoi(idxStr)
-	if err != nil || catIdx < 0 || catIdx >= len(domain.Categories) {
-		return 0, 0, false
+	for _, category := range domain.Categories {
+		if expenseWidgetCategoryKey(category) == key {
+			return expenseID, category, true
+		}
 	}
-	return expenseID, catIdx, true
+	return 0, "", false
 }
 
 func parseExpenseUndoQuery(data string) (int64, bool) {
@@ -286,12 +291,11 @@ func parseExpenseUndoQuery(data string) (int64, bool) {
 
 func (h *Handler) handleExpenseWidgetCategoryQuery(ctx context.Context, b *bot.Bot, q *WidgetQuery) {
 	userID := q.From.ID
-	expenseID, catIdx, ok := parseExpenseCategoryQuery(q.Data)
+	expenseID, newCat, ok := parseExpenseCategoryQuery(q.Data)
 	if !ok {
 		_ = h.answerWidgetQuery(ctx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 		return
 	}
-	newCat := domain.Categories[catIdx]
 	updated, err := h.service.Update(ctx, expenseID, &userID, domain.UpdateExpense{Category: &newCat})
 	if err != nil {
 		h.logger.Warn("не удалось сменить категорию расхода из виджета", "user_id", userID, "expense_id", expenseID, "error", err)

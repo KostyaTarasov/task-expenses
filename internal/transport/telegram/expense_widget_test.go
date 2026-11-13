@@ -2,7 +2,7 @@ package telegram
 
 import (
 	"context"
-	"slices"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -30,8 +30,8 @@ func TestExpenseWidgetHTMLCompressionAndChatDataLimits(t *testing.T) {
 		What:       "Большая закупка продуктов на всю неделю в супермаркете",
 		Amount:     "13 500 ₽",
 		Category:   string(domain.Food),
-		CatIndex:   0,
-		Categories: quickExpenseCategoryIndices(domain.Food),
+		CatKey:     expenseWidgetCategoryKey(domain.Food),
+		Categories: quickExpenseCategories(domain.Food),
 		LimitSpent: "13 500 ₽",
 		LimitTotal: "30 000 ₽",
 		LimitPct:   &pct,
@@ -86,6 +86,34 @@ func TestExpenseWidgetCategorySwitchAndUndoSyncCaptionAndWidgetData(t *testing.T
 		!strings.Contains(sentWidgets[0].form["reply_markup"], "undo_ops:e"+strconv.FormatInt(exp.ID, 10)) {
 		t.Fatalf("unexpected sendWidget call: %+v", sentWidgets)
 	}
+	var payload expenseWidgetPayload
+	if err := json.Unmarshal([]byte(sentWidgets[0].form["chat_data"]), &payload); err != nil {
+		t.Fatal(err)
+	}
+	var cafesKey string
+	for _, category := range payload.Categories {
+		if category.Name == "кафе" {
+			cafesKey = category.Key
+		}
+	}
+	if cafesKey == "" {
+		t.Fatal("в виджете нет кнопки смены категории на кафе")
+	}
+
+	f.fake.reset()
+	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
+		ID:        "wq-cat-legacy",
+		From:      models.User{ID: 7},
+		MessageID: ids[0],
+		Data:      expenseWidgetLegacyCat + strconv.FormatInt(exp.ID, 10) + ":3",
+	}), f.client, &models.Update{})
+	userID := int64(7)
+	if unchanged, err := f.handler.service.Get(ctx, exp.ID, &userID); err != nil || unchanged.Category != domain.Food {
+		t.Fatalf("старая кнопка изменила категорию: %+v, %v", unchanged, err)
+	}
+	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || answers[0].form["data"] != widgetErrorPayload(textExpenseWidgetLegacyCat) {
+		t.Fatalf("ответ на старую кнопку = %+v", answers)
+	}
 
 	f.fake.reset()
 	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
@@ -99,15 +127,13 @@ func TestExpenseWidgetCategorySwitchAndUndoSyncCaptionAndWidgetData(t *testing.T
 	}
 
 	f.fake.reset()
-	cafesIdx := slices.Index(domain.Categories, domain.Cafes)
 	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
 		ID:        "wq-cat",
 		From:      models.User{ID: 7},
 		MessageID: ids[0],
-		Data:      expenseWidgetCatPrefix + strconv.FormatInt(exp.ID, 10) + ":" + strconv.Itoa(cafesIdx),
+		Data:      expenseWidgetCatPrefix + strconv.FormatInt(exp.ID, 10) + ":" + cafesKey,
 	}), f.client, &models.Update{})
 
-	userID := int64(7)
 	updated, err := f.handler.service.Get(ctx, exp.ID, &userID)
 	if err != nil || updated.Category != domain.Cafes {
 		t.Fatalf("expected category to change to %q, got %+v (%v)", domain.Cafes, updated, err)

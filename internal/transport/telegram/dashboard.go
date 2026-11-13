@@ -28,10 +28,11 @@ import (
 var dashboardWidgetHTML string
 
 const (
-	quickSpendPrefix      = "qe:"
-	quickSpendRefreshData = "qe:refresh"
-	widgetSeenQuery       = "seen"
-	maxWidgetChatData     = 1024
+	quickSpendPrefix       = "qe:"
+	quickSpendWidgetPrefix = "qe2:"
+	quickSpendRefreshData  = "qe:refresh"
+	widgetSeenQuery        = "seen"
+	maxWidgetChatData      = 1024
 )
 
 type WidgetQuery struct {
@@ -420,11 +421,11 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
 		return
 	}
-	if h.widgets != nil {
-		if err := h.widgets.ConfirmSeen(requestCtx, userID); err != nil {
-			h.logger.Warn("не удалось подтвердить показ виджета", "user_id", userID, "error", err)
-		}
+	if key, ok := strings.CutPrefix(q.Data, quickSpendWidgetPrefix); ok {
+		h.handleWidgetQuickSpend(requestCtx, b, q, key, true)
+		return
 	}
+	h.confirmWidgetSeen(requestCtx, userID)
 	if q.Data == expenseWidgetSeenQuery {
 		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
 		return
@@ -433,32 +434,17 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 		h.handleExpenseWidgetCategoryQuery(requestCtx, b, q)
 		return
 	}
+	if strings.HasPrefix(q.Data, expenseWidgetLegacyCat) {
+		h.answerDashboardWidgetQuery(requestCtx, b, q, widgetErrorPayload(textExpenseWidgetLegacyCat))
+		return
+	}
 	if strings.HasPrefix(q.Data, expenseWidgetUndoPrefix) {
 		h.handleExpenseWidgetUndoQuery(requestCtx, b, q)
 		return
 	}
-	toast := ""
 	if key, ok := strings.CutPrefix(q.Data, quickSpendPrefix); ok && q.Data != quickSpendRefreshData {
-		expense, chosen, err := h.service.QuickSpend(requestCtx, userID, key)
-		switch {
-		case errors.Is(err, domain.ErrDuplicate):
-			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(textQuickSpendDuplicate))
-			return
-		case errors.Is(err, domain.ErrNotFound):
-			message := textQuickSpendChanged
-			if _, err := strconv.Atoi(key); err == nil {
-				message = textQuickSpendLegacyWidget
-			}
-			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(message))
-			h.syncDashboard(requestCtx, b, userID, userID, false)
-			return
-		case err != nil:
-			h.logger.Warn("не удалось записать быструю трату из виджета", "user_id", userID, "error", err)
-			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
-			return
-		}
-		toast = "✓ " + chosen.Label
-		h.sendEntryReply(requestCtx, b, userID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
+		h.handleWidgetQuickSpend(requestCtx, b, q, key, false)
+		return
 	}
 	failData := ""
 	if q.Data != widgetSeenQuery {
@@ -466,34 +452,122 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 	}
 	dash, err := h.buildDashboard(requestCtx, userID)
 	if err != nil {
-		_ = h.answerWidgetQuery(requestCtx, b, q.ID, failData)
+		h.answerDashboardWidgetQuery(requestCtx, b, q, failData)
 		return
 	}
-	chatData, err := dashboardChatData(dash, toast)
+	chatData, err := dashboardChatData(dash, "")
 	if err != nil {
-		_ = h.answerWidgetQuery(requestCtx, b, q.ID, failData)
+		h.answerDashboardWidgetQuery(requestCtx, b, q, failData)
 		return
 	}
-	_ = h.answerWidgetQuery(requestCtx, b, q.ID, chatData)
+	h.answerDashboardWidgetQuery(requestCtx, b, q, chatData)
 	if q.Data != widgetSeenQuery {
-		msgID := q.MessageID
-		if msgID <= 0 && h.widgets != nil {
-			if settings, err := h.widgets.Settings(requestCtx, userID); err == nil {
-				msgID = settings.DashboardMessageID
+		h.updateDashboardWidget(requestCtx, b, q, dash)
+	}
+}
+
+func (h *Handler) confirmWidgetSeen(ctx context.Context, userID int64) {
+	if h.widgets != nil {
+		if err := h.widgets.ConfirmSeen(ctx, userID); err != nil {
+			h.logger.Warn("не удалось подтвердить показ виджета", "user_id", userID, "error", err)
+		}
+	}
+}
+
+func (h *Handler) answerDashboardWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQuery, data string) {
+	answerCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := h.answerWidgetQuery(answerCtx, b, q.ID, data); err != nil {
+		h.logger.Warn("не удалось ответить на запрос виджета", "user_id", q.From.ID, "error", withoutURL(err))
+	}
+}
+
+func (h *Handler) handleWidgetQuickSpend(ctx context.Context, b *bot.Bot, q *WidgetQuery, key string, compactAnswer bool) {
+	userID := q.From.ID
+	expense, chosen, err := h.service.QuickSpend(ctx, userID, key)
+	response := ""
+	switch {
+	case errors.Is(err, domain.ErrDuplicate):
+		response = widgetErrorPayload(textQuickSpendDuplicate)
+	case errors.Is(err, domain.ErrNotFound):
+		message := textQuickSpendChanged
+		if _, err := strconv.Atoi(key); err == nil && !compactAnswer {
+			message = textQuickSpendLegacyWidget
+		}
+		response = widgetErrorPayload(message)
+	case err != nil:
+		h.logger.Warn("не удалось записать быструю трату из виджета", "user_id", userID, "error", err)
+		response = widgetErrorPayload(textWidgetActionFailed)
+	case compactAnswer:
+		data, marshalErr := json.Marshal(struct {
+			Toast string `json:"ok"`
+		}{Toast: truncateRunes("✓ "+chosen.Label, 36)})
+		if marshalErr != nil {
+			h.logger.Warn("не удалось подготовить ответ о быстрой трате", "error", marshalErr)
+		}
+		response = string(data)
+	}
+	if compactAnswer || err != nil {
+		h.answerDashboardWidgetQuery(ctx, b, q, response)
+	}
+	if compactAnswer {
+		h.confirmWidgetSeen(ctx, userID)
+	}
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			h.syncDashboard(ctx, b, userID, userID, false)
+		}
+		return
+	}
+
+	reply := fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category)
+	if compactAnswer {
+		h.sendEntryReply(ctx, b, userID, reply, []int64{expense.ID}, nil)
+	}
+	panelCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	dash, dashboardErr := h.buildDashboard(panelCtx, userID)
+	if !compactAnswer {
+		data := widgetErrorPayload(textQuickSpendSavedWithoutPanel)
+		if dashboardErr == nil {
+			if payload, err := dashboardChatData(dash, "✓ "+chosen.Label); err == nil {
+				data = payload
 			}
 		}
-		if msgID > 0 {
-			cleanData, err := dashboardChatData(dash, "")
-			if err == nil {
-				_ = h.editMessageWidgetData(requestCtx, b, userID, msgID, cleanData)
-			}
-			_, _ = b.EditMessageCaption(requestCtx, &bot.EditMessageCaptionParams{
-				ChatID:      userID,
-				MessageID:   msgID,
-				Caption:     dashboardCaption(dash),
-				ReplyMarkup: h.dashboardKeyboard(dash),
-			})
+		h.answerDashboardWidgetQuery(ctx, b, q, data)
+		h.sendEntryReply(ctx, b, userID, reply, []int64{expense.ID}, nil)
+	}
+	if dashboardErr != nil {
+		h.logger.Warn("не удалось обновить панель после быстрой траты", "user_id", userID, "error", dashboardErr)
+		return
+	}
+	h.updateDashboardWidget(panelCtx, b, q, dash)
+}
+
+func (h *Handler) updateDashboardWidget(ctx context.Context, b *bot.Bot, q *WidgetQuery, dash domain.DailyDashboard) {
+	userID := q.From.ID
+	msgID := q.MessageID
+	if msgID <= 0 && h.widgets != nil {
+		if settings, err := h.widgets.Settings(ctx, userID); err == nil {
+			msgID = settings.DashboardMessageID
 		}
+	}
+	if msgID <= 0 {
+		return
+	}
+	data, err := dashboardChatData(dash, "")
+	if err != nil {
+		h.logger.Warn("не удалось подготовить состояние дневной панели", "user_id", userID, "error", err)
+	} else if err := h.editMessageWidgetData(ctx, b, userID, msgID, data); err != nil && !isNotModifiedError(err) {
+		h.logger.Warn("не удалось обновить состояние дневной панели", "user_id", userID, "error", withoutURL(err))
+	}
+	if _, err := b.EditMessageCaption(ctx, &bot.EditMessageCaptionParams{
+		ChatID:      userID,
+		MessageID:   msgID,
+		Caption:     dashboardCaption(dash),
+		ReplyMarkup: h.dashboardKeyboard(dash),
+	}); err != nil && !isNotModifiedError(err) {
+		h.logger.Warn("не удалось обновить подпись дневной панели", "user_id", userID, "error", withoutURL(err))
 	}
 }
 

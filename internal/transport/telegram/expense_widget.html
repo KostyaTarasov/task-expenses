@@ -101,7 +101,7 @@ lim.appendChild(hd);
 lim.appendChild(bar);
 root.appendChild(lim);
 }
-var hasCs=!d.u&&Array.isArray(d.cs)&&d.cs.length;
+var hasCs=!d.u&&Array.isArray(d.ks)&&d.ks.length;
 var stTxt=err||(busy?"Сохраняю…":toast);
 if(hasCs||(!d.u&&stTxt)){
 var sec=document.createElement("div");
@@ -120,13 +120,13 @@ root.appendChild(sec);
 if(hasCs){
 var chips=document.createElement("div");
 chips.className="chips";
-d.cs.forEach(function(it){
+d.ks.forEach(function(it){
 var btn=document.createElement("button");
 btn.type="button";
-btn.className=it.i===d.ci?"act":"";
-btn.disabled=busy||it.i===d.ci;
+btn.className=it.k===d.ck?"act":"";
+btn.disabled=busy||it.k===d.ck;
 btn.textContent=it.n;
-btn.onclick=function(){send("ec:"+d.id+":"+it.i)};
+btn.onclick=function(){send("ec2:"+d.id+":"+it.k)};
 chips.appendChild(btn);
 });
 root.appendChild(chips);

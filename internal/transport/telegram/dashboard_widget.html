@@ -36,6 +36,7 @@ button:disabled{color:var(--tg-theme-hint-color,#62596A);cursor:default}
 (function(){
 var tw=typeof TelegramWidget!=="undefined"?TelegramWidget:null;
 var busy=false,toast="",err="";
+var panel=null;
 function cls(p){return p>=100?"fill over":p>=80?"fill warn":"fill"}
 function w(p){return Math.max(0,Math.min(100,p||0))+"%"}
 function parse(raw){
@@ -50,6 +51,7 @@ return"Не получилось, попробуй ещё раз";
 }
 function render(d){
 if(!d)return;
+panel=d;
 if(d.ok){toast=d.ok;err=""}
 var root=document.getElementById("app");
 root.textContent="";
@@ -138,7 +140,7 @@ root.appendChild(grid);
 }
 function pull(){
 if(!tw)return;
-var d=parse(tw.chatData)||parse(tw.publicData);
+var d=panel||parse(tw.chatData)||parse(tw.publicData);
 if(d)render(d);
 }
 function tap(key){
@@ -146,19 +148,19 @@ if(!tw||typeof tw.request!=="function"||busy)return;
 busy=true;err="";toast="";
 pull();
 if(tw.HapticFeedback&&typeof tw.HapticFeedback.impactOccurred==="function")tw.HapticFeedback.impactOccurred("light");
-tw.request("qe:"+key).then(function(r){
+tw.request("qe2:"+key).then(function(r){
 busy=false;
 var d=r&&parse(r.data);
 if(d&&d.e){err=d.e;toast="";pull()}
-else if(d){err="";render(d)}
+else if(d&&d.ok){toast=d.ok;err="";pull()}
 else{err="Не получилось, попробуй ещё раз";toast="";pull()}
 }).catch(function(ex){busy=false;toast="";err=failMsg(ex);pull()});
 }
 if(tw){
 if(typeof tw.setResizeAnchor==="function")tw.setResizeAnchor("top");
 if(typeof tw.onEvent==="function"){
-tw.onEvent("chatDataChanged",function(){toast="";err="";pull()});
-tw.onEvent("publicDataChanged",function(){toast="";err="";pull()});
+tw.onEvent("chatDataChanged",function(){panel=null;pull()});
+tw.onEvent("publicDataChanged",function(){panel=null;pull()});
 }
 pull();
 if(typeof tw.ready==="function")tw.ready();

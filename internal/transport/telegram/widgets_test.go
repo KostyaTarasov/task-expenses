@@ -3,11 +3,13 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
@@ -106,6 +108,73 @@ func TestDashboardWidgetHTMLCompressionAndChatDataLimits(t *testing.T) {
 	}
 	if len(chatData) > maxWidgetChatData {
 		t.Fatalf("chat_data size = %d, want <= %d", len(chatData), maxWidgetChatData)
+	}
+}
+
+type delayedDashboardSummary struct {
+	budget.Repository
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (repo delayedDashboardSummary) Summary(ctx context.Context, _ domain.SummaryFilter) (domain.Summary, error) {
+	close(repo.started)
+	select {
+	case <-repo.resume:
+		return domain.Summary{}, errors.New("панель временно недоступна")
+	case <-ctx.Done():
+		return domain.Summary{}, ctx.Err()
+	}
+}
+
+func TestQuickSpendWidgetAnswersBeforeDelayedDashboard(t *testing.T) {
+	f := newFeedbackBot(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	userID := int64(7)
+	if err := f.store.UpsertUser(ctx, userID, "Костя"); err != nil {
+		t.Fatal(err)
+	}
+	past := f.handler.service.Today().AddDate(0, 0, -1)
+	for range 2 {
+		if _, err := f.store.CreateExpense(ctx, domain.CreateExpense{
+			UserID: userID, Amount: 250_00, Category: domain.Food, Comment: "кофе", SpentAt: past,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quick, err := f.handler.service.QuickExpenses(ctx, userID)
+	if err != nil || len(quick) != 1 {
+		t.Fatalf("шаблоны быстрых трат = %+v, %v", quick, err)
+	}
+	repo := delayedDashboardSummary{f.store, make(chan struct{}), make(chan struct{})}
+	f.handler.service = budget.New(repo, time.UTC)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
+			ID: "wq-quick-spend", From: models.User{ID: userID}, MessageID: 50,
+			Data: quickSpendWidgetPrefix + budget.QuickExpenseKey(quick[0]),
+		}), f.client, &models.Update{})
+	}()
+	defer func() {
+		close(repo.resume)
+		<-done
+	}()
+
+	select {
+	case <-repo.started:
+	case <-ctx.Done():
+		t.Fatal("запрос не дошёл до обновления панели")
+	}
+	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || answers[0].form["data"] != `{"ok":"✓ кофе 250 ₽"}` {
+		t.Fatalf("ответ до обновления панели = %+v", answers)
+	}
+	if messages := callsOf(f.fake, "sendMessage"); len(messages) != 1 || !strings.Contains(messages[0].form["reply_markup"], "undo_ops:e") {
+		t.Fatalf("сообщение с отменой до обновления панели = %+v", messages)
+	}
+	if list, err := f.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID}); err != nil || list.TotalCount != 3 {
+		t.Fatalf("записи на момент ответа = %+v, %v", list, err)
 	}
 }
 
