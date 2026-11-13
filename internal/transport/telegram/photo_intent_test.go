@@ -140,8 +140,13 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
 		t.Fatal("photo was read before choosing intent")
 	}
-	f.fake.find(t, "sendMessage", "42", "Просто разобрать")
+	f.fake.find(t, "sendMessage", "42", buttonPhotoMore)
 	choice := f.choice(t)
+	f.click(choice, "more", 42, 42)
+	f.fake.find(t, "editMessageReplyMarkup", "42", buttonPhotoInspect)
+	if f.files.Load() != 0 || f.vision.calls != 0 {
+		t.Fatal("opening the submenu read the photo")
+	}
 	f.click(choice, "inspect", 43, 42)
 	f.click(choice, "inspect", 42, 43)
 	if f.files.Load() != 0 {

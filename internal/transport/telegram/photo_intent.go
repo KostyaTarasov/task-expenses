@@ -130,14 +130,20 @@ func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) 
 	return choice, true, nil
 }
 
-func photoIntentKeyboard(token string) models.InlineKeyboardMarkup {
+func photoIntentKeyboard(token, page string) models.InlineKeyboardMarkup {
 	button := func(title, intent string) models.InlineKeyboardButton {
 		return models.InlineKeyboardButton{Text: title, CallbackData: photoCallbackPrefix + token + ":" + intent}
 	}
+	if page == "more" {
+		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
+			{button(buttonPhotoIncome, "income"), button(buttonPhotoInvestments, "investments")},
+			{button(buttonPhotoInspect, "inspect"), button(buttonPhotoCancel, "cancel")},
+			{button(buttonPhotoBack, "back")},
+		}}
+	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-		{button("Расход", "expense"), button("Доход", "income"), button("Долг", "debt")},
-		{button("Разделить чек", "split"), button("Крипта / инвестиции", "investments")},
-		{button("Просто разобрать", "inspect"), button("Отмена", "cancel")},
+		{button(buttonPhotoExpense, "expense"), button(buttonPhotoSplit, "split")},
+		{button(buttonPhotoDebt, "debt"), button(buttonPhotoMore, "more")},
 	}}
 }
 
@@ -234,7 +240,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 			h.usePhotoChoice(ctx, b, choice, intent, m.Caption, started)
 			return true
 		}
-		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentKeyboard(choice.token)})
+		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentKeyboard(choice.token, "")})
 		if err != nil {
 			h.logger.Warn("не удалось предложить действие для фото", "error", err)
 			return true
@@ -333,7 +339,7 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 	finished, expired := choice.finished, !time.Now().Before(choice.until)
 	choice.mu.Unlock()
 	if !valid {
-		h.answer(ctx, b, q.ID, "Это действие доступно только автору фото в его личном чате.", true)
+		h.answer(ctx, b, q.ID, textPhotoAuthorOnly, true)
 		return true
 	}
 	if finished || expired {
@@ -350,31 +356,39 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 			s.mu.Unlock()
 		}
 		if localGuard {
-			h.answer(ctx, b, q.ID, "Сначала заверши режим предложений кнопкой меню.", true)
+			h.answer(ctx, b, q.ID, textPhotoFinishFeedback, true)
 			return true
 		}
 		guardCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		guard, err := h.feedback.Intake(guardCtx, q.From.ID)
 		cancel()
 		if err != nil || guard.Active {
-			h.answer(ctx, b, q.ID, "Сначала заверши режим предложений кнопкой меню.", true)
+			h.answer(ctx, b, q.ID, textPhotoFinishFeedback, true)
 			return true
 		}
 	}
 	switch parts[2] {
-	case "expense", "income", "debt", "single_debt", "split", "investments", "inspect", "cancel":
+	case "expense", "income", "debt", "single_debt", "split", "investments", "inspect", "cancel", "more", "back":
 	default:
 		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
 		return true
 	}
 	h.answer(ctx, b, q.ID, "", false)
+	if parts[2] == "more" || parts[2] == "back" {
+		if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{
+			ChatID: choice.message.Chat.ID, MessageID: q.Message.Message.ID, ReplyMarkup: photoIntentKeyboard(choice.token, parts[2]),
+		}); err != nil {
+			h.logger.Warn("не удалось изменить меню действий с фото", "error", err)
+		}
+		return true
+	}
 	if parts[2] == "debt" {
 		keyboard := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-			{{Text: "Один долг", CallbackData: photoCallbackPrefix + choice.token + ":single_debt"}},
-			{{Text: "Разделить чек", CallbackData: photoCallbackPrefix + choice.token + ":split"}},
-			{{Text: "Отмена", CallbackData: photoCallbackPrefix + choice.token + ":cancel"}},
+			{{Text: buttonPhotoSingleDebt, CallbackData: photoCallbackPrefix + choice.token + ":single_debt"}},
+			{{Text: buttonPhotoSplit, CallbackData: photoCallbackPrefix + choice.token + ":split"}},
+			{{Text: buttonPhotoCancel, CallbackData: photoCallbackPrefix + choice.token + ":cancel"}},
 		}}
-		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: choice.message.Chat.ID, Text: "Что подготовить: один долг или разделить общий чек между участниками?", ReplyMarkup: keyboard})
+		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: choice.message.Chat.ID, Text: textPhotoDebtOrSplit, ReplyMarkup: keyboard})
 		if err != nil {
 			h.logger.Warn("не удалось предложить разделение чека", "error", err)
 			return true

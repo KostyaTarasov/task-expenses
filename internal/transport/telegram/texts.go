@@ -589,3 +589,19 @@ const (
 	buttonCopyDebtAmount  = "Скопировать сумму · %s · %s"
 	buttonCopyDebtDetails = "Скопировать реквизиты · %s"
 )
+
+const (
+	buttonPhotoExpense      = "Расход"
+	buttonPhotoIncome       = "Доход"
+	buttonPhotoDebt         = "Долг"
+	buttonPhotoSplit        = "Разделить чек"
+	buttonPhotoMore         = "Другое…"
+	buttonPhotoBack         = "Назад"
+	buttonPhotoCancel       = "Отмена"
+	buttonPhotoInspect      = "Просто разобрать"
+	buttonPhotoInvestments  = "Крипта / инвестиции"
+	buttonPhotoSingleDebt   = "Один долг"
+	textPhotoDebtOrSplit    = "Что подготовить: один долг или разделить общий чек между участниками?"
+	textPhotoAuthorOnly     = "Это действие доступно только автору фото в его личном чате."
+	textPhotoFinishFeedback = "Сначала заверши режим предложений кнопкой меню."
+)
