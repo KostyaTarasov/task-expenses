@@ -7,6 +7,7 @@ type WebApp = {
   platform: string
   isVersionAtLeast: (version: string) => boolean
   ready: () => void
+  close: () => void
   expand: () => void
   disableVerticalSwipes: () => void
   setHeaderColor: (color: string) => void
@@ -15,7 +16,7 @@ type WebApp = {
   showConfirm: (message: string, callback: (ok: boolean) => void) => void
   colorScheme: 'light' | 'dark'
   BackButton: { show: () => void; hide: () => void; onClick: (callback: () => void) => void; offClick: (callback: () => void) => void }
-  MainButton: { setText: (text: string) => void; setParams: (params: { color: string; text_color: string }) => void; show: () => void; hide: () => void; enable: () => void; disable: () => void; onClick: (callback: () => void) => void }
+  MainButton: { setText: (text: string) => void; setParams: (params: { color: string; text_color: string }) => void; show: () => void; hide: () => void; enable: () => void; disable: () => void; onClick: (callback: () => void) => void; showProgress: () => void; hideProgress: () => void }
   HapticFeedback: { impactOccurred: (style: 'light') => void }
   enableClosingConfirmation: () => void
   disableClosingConfirmation: () => void
@@ -38,6 +39,17 @@ export const telegramClient = {
 }
 
 export const inTelegram = !!(telegramInitData || webApp?.initData)
+
+export const closeTelegramApp = webApp && inTelegram ? () => {
+  setClosingConfirmation(false)
+  webApp.close()
+} : undefined
+
+export function setClosingConfirmation(enabled: boolean) {
+  if (!webApp || !inTelegram || !webApp.isVersionAtLeast('6.2')) return
+  if (enabled) webApp.enableClosingConfirmation()
+  else webApp.disableClosingConfirmation()
+}
 
 export function setupAppearance() {
   const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
@@ -63,12 +75,16 @@ export function setupTelegram() {
   if (webApp.isVersionAtLeast('7.7')) webApp.disableVerticalSwipes()
   document.documentElement.classList.toggle('tg-pages', hasBackButton)
   if (webApp.isVersionAtLeast('6.2')) {
-    const forms = '.modal, .receipt-form'
+    let modalDirty = false
     document.addEventListener('input', event => {
-      if (event.target instanceof Element && event.target.closest(forms)) webApp.enableClosingConfirmation()
+      if (!(event.target instanceof Element) || !event.target.closest('.modal')) return
+      modalDirty = true
+      setClosingConfirmation(true)
     })
     new MutationObserver(() => {
-      if (!document.querySelector(forms)) webApp.disableClosingConfirmation()
+      if (!modalDirty || document.querySelector('.modal')) return
+      modalDirty = false
+      setClosingConfirmation(false)
     }).observe(document.body, { childList: true, subtree: true })
   }
   watchMainButton(webApp)
@@ -77,15 +93,20 @@ export function setupTelegram() {
 function watchMainButton(app: WebApp) {
   let submit: HTMLButtonElement | null = null
   let shown = ''
-  app.MainButton.onClick(() => submit?.form?.requestSubmit(submit))
+  app.MainButton.onClick(() => {
+    if (submit && !submit.matches(':disabled')) submit.form?.requestSubmit(submit)
+  })
   const sync = () => {
-    submit = document.querySelector<HTMLButtonElement>('form.modal button[type="submit"]')
-    const state = submit ? `${submit.textContent ?? ''}|${submit.disabled}` : ''
+    submit = document.querySelector<HTMLButtonElement>('form.modal button[type="submit"], .receipt-share-form button[type="submit"]')
+    const disabled = submit?.matches(':disabled')
+    const saving = submit?.form?.classList.contains('receipt-share-form') && submit.form.getAttribute('aria-busy') === 'true'
+    const state = submit ? `${submit.textContent ?? ''}|${disabled}|${saving}` : ''
     if (state === shown) return
     shown = state
     document.documentElement.classList.toggle('tg-main-button', !!submit)
     if (!submit) {
       app.MainButton.hide()
+      app.MainButton.hideProgress()
       return
     }
     app.MainButton.setText(submit.textContent || 'Сохранить')
@@ -93,11 +114,15 @@ function watchMainButton(app: WebApp) {
     const buttonColor = styles.getPropertyValue('--app-button').trim() || '#332553'
     const textColor = styles.getPropertyValue('--app-button-text').trim() || '#FFFDF9'
     app.MainButton.setParams({ color: buttonColor, text_color: textColor })
-    if (submit.disabled) app.MainButton.disable()
-    else app.MainButton.enable()
+    if (saving) app.MainButton.showProgress()
+    else {
+      app.MainButton.hideProgress()
+      if (disabled) app.MainButton.disable()
+      else app.MainButton.enable()
+    }
     app.MainButton.show()
   }
-  new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled'] })
+  new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-busy'] })
 }
 
 export function watchHomeScreen(callback: (canAdd: boolean) => void) {

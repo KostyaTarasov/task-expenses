@@ -2,20 +2,24 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { canLeaveReceipt, setReceiptNavigationGuard } from '../src/receiptNavigation.ts'
 
-test('receipt navigation stays blocked until unsaved changes are confirmed', () => {
-  const restore = setReceiptNavigationGuard(() => false)
+test('receipt navigation stays blocked until unsaved changes are confirmed', async () => {
+  const restore = setReceiptNavigationGuard(async () => false)
   try {
-    assert.equal(canLeaveReceipt(), false)
+    assert.equal(await canLeaveReceipt(), false)
   } finally {
     restore()
   }
-  assert.equal(canLeaveReceipt(), true)
+  assert.equal(await canLeaveReceipt(), true)
 })
 
-test('receipt navigation proceeds when the guard confirms', () => {
-  const restore = setReceiptNavigationGuard(() => true)
+test('another navigation does not open a second confirmation while the first is pending', async () => {
+  let confirm
+  const restore = setReceiptNavigationGuard(() => new Promise(resolve => { confirm = resolve }))
   try {
-    assert.equal(canLeaveReceipt(), true)
+    const attempt = canLeaveReceipt()
+    assert.equal(await canLeaveReceipt(), false)
+    confirm(true)
+    assert.equal(await attempt, true)
   } finally {
     restore()
   }

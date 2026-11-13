@@ -8,7 +8,7 @@ import { LimitWarnings } from './LimitWarnings'
 import { Feedback } from './Feedback'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
-import { addToHomeScreen, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen } from './telegram'
+import { addToHomeScreen, closeTelegramApp, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen } from './telegram'
 import type { User, Viewer } from './types'
 import './theme.css'
 import './style.css'
@@ -22,12 +22,13 @@ import { canLeaveReceipt } from './receiptNavigation'
 setupAppUpdate(onTelegramActivated)
 setupAppearance()
 
-const requestedTab = new URLSearchParams(window.location.search).get('tab')
+const launchQuery = new URLSearchParams(window.location.search)
+const requestedTab = launchQuery.get('tab')
 const initialTab: Tab = requestedTab === 'operations' || requestedTab === 'finances' || requestedTab === 'settlements' ? requestedTab : defaultTab
+const launchReceipt = inTelegram ? launchQuery.get('receipt') : null
 
 if (inTelegram) {
-  const receipt = new URLSearchParams(window.location.search).get('receipt')
-  window.history.replaceState(null, '', window.location.pathname + (receipt ? `#receipt=${encodeURIComponent(receipt)}` : ''))
+  window.history.replaceState(null, '', window.location.pathname + (launchReceipt ? `#receipt=${encodeURIComponent(launchReceipt)}` : ''))
   setupTelegram()
 }
 
@@ -82,11 +83,16 @@ function App() {
   }, [])
 
   useEffect(() => {
-    const changed = () => {
-      const next = new URLSearchParams(window.location.hash.slice(1)).get('receipt')
-      if (receiptID && receiptID !== next && !canLeaveReceipt()) {
-        window.history.pushState(null, '', `${window.location.pathname}${window.location.search}#receipt=${encodeURIComponent(receiptID)}`)
-        return
+    const changed = async () => {
+      const hash = window.location.hash
+      const next = new URLSearchParams(hash.slice(1)).get('receipt')
+      if (receiptID && receiptID !== next) {
+        const allowed = await canLeaveReceipt()
+        if (hash !== window.location.hash) return
+        if (!allowed) {
+          window.history.pushState(null, '', `${window.location.pathname}${window.location.search}#receipt=${encodeURIComponent(receiptID)}`)
+          return
+        }
       }
       setReceiptID(next)
       if (!next) selectTab('settlements')
@@ -95,8 +101,11 @@ function App() {
     return () => window.removeEventListener('hashchange', changed)
   }, [receiptID])
 
-  const closeReceipt = () => {
-    window.location.hash = ''
+  const closesApp = receiptID === launchReceipt ? closeTelegramApp : undefined
+  const closeReceipt = async () => {
+    if (closesApp) {
+      if (await canLeaveReceipt()) closesApp()
+    } else window.location.hash = ''
   }
 
   useEffect(() => receiptID ? showBackButton(closeReceipt) : undefined, [receiptID])
@@ -162,7 +171,7 @@ function App() {
         <p className="notice">Пока нет данных. Отправь первое сообщение боту.</p>
       )}
 
-      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
+      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К долгам'}</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
       {!receiptID && viewer && <>
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} /></div>}

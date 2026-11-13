@@ -3,8 +3,9 @@ import { api, HttpError } from './api'
 import { ReceiptEditor } from './ReceiptEditor'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { openReceiptInBot } from './telegram'
-import { canLeaveReceipt, setReceiptNavigationGuard } from './receiptNavigation'
+import { canLeaveReceipt } from './receiptNavigation'
 import { receiptProgress } from './receiptProgress'
+import { useReceiptNavigationGuard } from './useReceiptNavigationGuard'
 import type { ReceiptResult, SharedReceiptView } from './types'
 
 const money = (amount: number, currency: string) => `${amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
@@ -59,20 +60,8 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   const items = input.items ?? []
   const unassigned = items.filter(item => !view.participants.some(person => (person.item_ids ?? []).includes(item.id)))
   const progress = receiptProgress(view)
-  const refreshAnswers = () => { if (canLeaveReceipt()) refresh() }
-  useEffect(() => {
-    if (!dirty) return
-    const clearGuard = setReceiptNavigationGuard(() => window.confirm('Твой выбор ещё не сохранён. Продолжить без сохранения?'))
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => {
-      clearGuard()
-      window.removeEventListener('beforeunload', warn)
-    }
-  }, [dirty])
+  const refreshAnswers = async () => { if (await canLeaveReceipt()) refresh() }
+  useReceiptNavigationGuard(dirty, 'Твой выбор ещё не сохранён. Продолжить без сохранения?')
   useEffect(() => {
     if (view.state !== 'committed' || !view.owner) return
     const controller = new AbortController()
@@ -182,12 +171,12 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
           {view.mode === 'items' && <p className="hint">{choosers.length ? `Выбрали: ${choosers.map(person => person.slot === view.self_slot ? 'ты' : person.slot === 0 ? view.payer_name || 'плательщик' : person.name).join(', ')}. ${choosers.length > 1 ? 'Строка делится между выбравшими поровну.' : ''}` : 'Пока никто не выбрал'}</p>}
         </div>
       })}</div>
-      {view.state === 'collecting' && view.mode !== 'equal' && <div className="receipt-review">
+      {view.state === 'collecting' && view.mode !== 'equal' && <form className="receipt-review receipt-share-form" aria-busy={busy} onSubmit={event => { event.preventDefault(); submit() }}>
         <h3>{view.mode === 'items' ? 'Твои позиции' : 'Твоя итоговая сумма'}</h3>
         {view.mode === 'items' ? <p className="hint">Отметь свои блюда выше. Если блюдо было общим, его могут выбрать несколько участников — стоимость разделится поровну. Можно отправить пустой выбор, если твоей еды в чеке нет.</p> : <><label>Сумма с твоей долей сервиса, чаевых и скидки<input inputMode="decimal" value={amount} onChange={event => { setAmount(event.target.value); setDirty(true) }} /></label><p className="hint">Укажи окончательную сумму в {input.currency}. Сборы к ней повторно не добавляются. Если твоей доли нет, укажи 0.</p></>}
-        <button onClick={submit} disabled={busy || view.mode === 'amounts' && !amount.trim()}>{self?.status === 'submitted' ? 'Обновить мою долю' : 'Записать мою долю'}</button>
+        <button type="submit" disabled={view.mode === 'amounts' && !amount.trim()}>{self?.status === 'submitted' ? 'Обновить мою долю' : 'Записать мою долю'}</button>
         {self?.status === 'submitted' && <p className="hint">Доля уже учтена. Новый ответ обновит её без создания второго долга, пока распределение открыто и долг не начали возвращать.</p>}
-      </div>}
+      </form>}
     </fieldset>
 
     <h3>Участники</h3>

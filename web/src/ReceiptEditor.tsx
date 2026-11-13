@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
-import { openReceiptInBot, showBackButton } from './telegram'
+import { confirmAction, openReceiptInBot, showBackButton } from './telegram'
 import { ReceiptPhoto } from './ReceiptPhoto'
-import { setReceiptNavigationGuard } from './receiptNavigation'
+import { canLeaveReceipt } from './receiptNavigation'
+import { useReceiptNavigationGuard } from './useReceiptNavigationGuard'
 import type { ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
 
 type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
@@ -101,24 +102,11 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     return () => controller.abort()
   }, [id, reload])
 
-  const leaveSharedSetup = () => { if (!dirty || window.confirm('Есть несохранённые изменения чека. Покинуть страницу без сохранения?')) (onBack ?? onSharedChange)?.() }
+  const leaveSharedSetup = async () => { if (await canLeaveReceipt()) (onBack ?? onSharedChange)?.() }
 
-  useEffect(() => sharedSetup ? showBackButton(leaveSharedSetup) : undefined, [sharedSetup, dirty])
+  useEffect(() => sharedSetup ? showBackButton(leaveSharedSetup) : undefined, [sharedSetup, onBack, onSharedChange])
 
-  useEffect(() => {
-    if (!dirty) return
-    return setReceiptNavigationGuard(() => window.confirm('Есть несохранённые изменения чека. Покинуть страницу без сохранения?'))
-  }, [dirty])
-
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useReceiptNavigationGuard(dirty, 'Есть несохранённые изменения чека. Покинуть страницу без сохранения?')
 
   const edit = (update: (current: Form) => Form) => {
     setForm(current => current && { ...update(current), needs_review: true })
@@ -201,8 +189,8 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     <p className="hint">{sharedSetup ? 'Сверь позиции, валюту, дату, сервис и чаевые. После отправки приглашений изменить эти данные можно будет только после отмены сбора.' : 'Проверь распознанные суммы, укажи, кто что ел, и отдельно распредели сервис и чаевые. До финального подтверждения расходы и долги не создаются.'}</p>
     <p className="hint">Черновик доступен до {new Date(draft.expires_at).toLocaleString()}.</p>
     <ReceiptPhoto id={id} />
-    {error && <div className="error" role="alert">{error}<p><button className="text" disabled={busy} onClick={() => {
-      if (dirty && !window.confirm('Заменить несохранённые изменения сохранённой версией?')) return
+    {error && <div className="error" role="alert">{error}<p><button className="text" disabled={busy} onClick={async () => {
+      if (dirty && !await confirmAction('Заменить несохранённые изменения сохранённой версией?')) return
       setReload(current => current + 1)
     }}>Загрузить сохранённую версию заново</button></p></div>}
     <fieldset className="receipt-form" disabled={busy}>
