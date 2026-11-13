@@ -90,7 +90,7 @@ func (s *Service) OperationsReportInCurrency(ctx context.Context, f domain.Summa
 		return domain.OperationsReport{}, err
 	}
 	if f.From == nil || f.To == nil {
-		return domain.OperationsReport{}, fmt.Errorf("%w: укажите период from и to", domain.ErrValidation)
+		return domain.OperationsReport{}, fmt.Errorf("%w: укажи период from и to", domain.ErrValidation)
 	}
 	if category != "" && (income && !domain.IncomeCategory(category).Valid() && category != string(domain.AssetProfit) || !income && !domain.Category(category).Valid() && category != string(domain.AssetLoss)) {
 		return domain.OperationsReport{}, fmt.Errorf("%w: недопустимая категория", domain.ErrValidation)

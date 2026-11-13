@@ -42,7 +42,7 @@ func TestAdminFeedbackListsNewSubmissionsWithoutOpeningIntakeOrNotifyingUsers(t 
 	}
 	f.message(1, 42, buttonFeedback+" (6)", false)
 	page := f.fake.find(t, "sendMessage", "42", "новые: 6")
-	if strings.Contains(page.form["text"], "Опишите идею") || strings.Contains(page.form["text"], "Обращение 0") || strings.Contains(page.form["text"], "Обращение 1") || !strings.Contains(page.form["text"], "Обращение 6") || !strings.Contains(page.form["reply_markup"], "fb:list:5") {
+	if strings.Contains(page.form["text"], "Опиши идею") || strings.Contains(page.form["text"], "Обращение 0") || strings.Contains(page.form["text"], "Обращение 1") || !strings.Contains(page.form["text"], "Обращение 6") || !strings.Contains(page.form["reply_markup"], "fb:list:5") {
 		t.Fatalf("wrong first page: %+v", page.form)
 	}
 	state, err := f.service.Intake(context.Background(), 42)
@@ -138,7 +138,7 @@ func TestAdminFeedbackClosesPreviousDraftAndUsersKeepSubmissionForm(t *testing.T
 		t.Fatalf("old intake remains active: %+v %v", state, err)
 	}
 	f.message(1, 7, buttonFeedback, false)
-	f.fake.find(t, "sendMessage", "7", "Опишите идею или проблему")
+	f.fake.find(t, "sendMessage", "7", "Опиши идею или проблему")
 	f.message(2, 7, "Новая идея", false)
 	f.message(3, 7, buttonFeedbackSend, false)
 	list, err := f.service.List(context.Background(), 25, 0, "new")

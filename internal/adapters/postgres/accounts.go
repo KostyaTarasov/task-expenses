@@ -199,7 +199,7 @@ func (p *Store) CreateTransfer(ctx context.Context, in domain.NewTransfer) (doma
 				return domain.TransferResult{}, err
 			}
 			if hash != in.RequestHash {
-				return domain.TransferResult{}, fmt.Errorf("%w: этот перевод уже записан с другими данными; проверьте список переводов перед повтором", domain.ErrValidation)
+				return domain.TransferResult{}, fmt.Errorf("%w: этот перевод уже записан с другими данными; проверь список переводов перед повтором", domain.ErrValidation)
 			}
 			var result domain.TransferResult
 			if err := json.Unmarshal(raw, &result); err != nil {

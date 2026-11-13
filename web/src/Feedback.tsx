@@ -16,13 +16,13 @@ function Screenshot({ feedbackID, imageID, number }: { feedbackID: number; image
   return (
     <figure className="feedback-screenshot">
       {failed ? (
-        <p className="error">Не удалось загрузить скриншот. Закройте и снова откройте вложения, чтобы повторить.</p>
+        <p className="error">Не удалось загрузить скриншот. Закрой и снова открой вложения, чтобы повторить.</p>
       ) : (
         <a href={source} target="_blank" rel="noreferrer">
           <img src={source} loading="lazy" alt={`Скриншот ${number}`} onError={() => setFailed(true)} />
         </a>
       )}
-      <figcaption>Скриншот {number}{!failed && ' · Нажмите, чтобы открыть полностью'}</figcaption>
+      <figcaption>Скриншот {number}{!failed && ' · Нажми, чтобы открыть полностью'}</figcaption>
     </figure>
   )
 }
@@ -108,7 +108,7 @@ export function Feedback({ onChange }: { onChange?: () => void }) {
       onChange?.()
     } catch (cause) {
       if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
-      setActionError(cause instanceof Error ? cause.message : 'Не удалось изменить статус. Попробуйте ещё раз.')
+      setActionError(cause instanceof Error ? cause.message : 'Не удалось изменить статус. Попробуй ещё раз.')
     } finally {
       setSavingIDs(current => {
         const next = new Set(current)
@@ -119,7 +119,7 @@ export function Feedback({ onChange }: { onChange?: () => void }) {
   }
 
   if (needLogin) {
-    return <section className="section-title"><p className="error">Сессия завершилась. <a href="/api/auth/telegram">Откройте бота и получите ссылку для входа.</a></p></section>
+    return <section className="section-title"><p className="error">Сессия завершилась. <a href="/api/auth/telegram">Открой бота и получи ссылку для входа.</a></p></section>
   }
 
   return (

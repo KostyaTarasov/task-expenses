@@ -15,7 +15,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-const currencyCorrectionQuestion = "Какую запись исправить? Назовите покупку или человека и сумму. Новую запись я не добавлял."
+const currencyCorrectionQuestion = "Какую запись исправить? Назови покупку или человека и сумму. Новую запись я не добавлял."
 const currencyCorrectionNeeded = "В какой валюте была сумма? Например, лари, доллары или евро."
 
 var currencyCorrectionSequence atomic.Uint64
@@ -200,7 +200,7 @@ func (a *Agent) correctCurrency(ctx context.Context, userID int64, text string, 
 			}
 		}
 		if err != nil {
-			reply = "Не удалось исправить валюту. Проверьте запись в боте или веб-панели перед повтором."
+			reply = "Не удалось исправить валюту. Проверь запись в боте или веб-панели перед повтором."
 			if errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrDebtNotFound) {
 				reply = "Не удалось исправить валюту: " + withoutIDs(humanize(err.Error()))
 			}
@@ -228,7 +228,7 @@ func (a *Agent) correctCurrency(ctx context.Context, userID int64, text string, 
 			unit := map[string]string{"RUB": "₽", "GEL": "лари", "USD": "$", "EUR": "€"}[currency]
 			reply = fmt.Sprintf("Исправил валюту: %s %s.\n", amount, unit) + strings.Join(completedWrites([]llm.ToolCall{call}, []llm.Message{result}), "\n")
 			if len(debtIDs) > 0 {
-				reply += "\nОтправьте исправленный долг кнопками ниже."
+				reply += "\nОтправь исправленный долг кнопками ниже."
 			}
 			reply = fixAmounts(humanize(reply))
 		}

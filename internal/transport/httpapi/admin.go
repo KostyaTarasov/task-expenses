@@ -128,7 +128,7 @@ type adminSQLInput struct {
 
 func (a *admin) runSQL(w http.ResponseWriter, r *http.Request) {
 	if a.sql == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "служебный SQL не настроен: задайте ADMIN_DATABASE_URL"})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "служебный SQL не настроен: задай ADMIN_DATABASE_URL"})
 		return
 	}
 	var input adminSQLInput
@@ -149,7 +149,7 @@ func (a *admin) runSQL(w http.ResponseWriter, r *http.Request) {
 
 func (a *admin) tailLogs(w http.ResponseWriter, r *http.Request) {
 	if a.logs == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "логи в файлы не пишутся: задайте LOG_DIR"})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "логи в файлы не пишутся: задай LOG_DIR"})
 		return
 	}
 	query := r.URL.Query()

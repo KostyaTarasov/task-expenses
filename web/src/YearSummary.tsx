@@ -98,7 +98,7 @@ export function YearSummary({ userID, year, today, currency, active: screenActiv
       <details className="ops-months ops-share-card">
         <summary>Карточка для публикации</summary>
         <div className="ops-share-body">
-          <p className="hint">Без имён, счетов и реквизитов. Вы сами выбираете, какие данные попадут в карточку.</p>
+          <p className="hint">Без имён, счетов и реквизитов. Только ты выбираешь, какие данные попадут в карточку.</p>
           <div className="ops-share-toggles">
             <label>
               <input type="checkbox" checked={hideAmounts} onChange={event => setHideAmounts(event.target.checked)} />
@@ -152,7 +152,7 @@ export function YearSummary({ userID, year, today, currency, active: screenActiv
                 )}
               </>
             ) : (
-              <p className="hint">Отметьте хотя бы один пункт выше, чтобы сформировать карточку.</p>
+              <p className="hint">Отметь хотя бы один пункт выше, чтобы сформировать карточку.</p>
             )}
           </div>
           <div className="ops-share-actions">

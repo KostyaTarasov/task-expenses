@@ -78,7 +78,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
 
   useEffect(() => {
     if (!/^[a-f0-9]{32}$/.test(id)) {
-      setError('Ссылка на чек некорректна. Откройте чек ещё раз из бота.')
+      setError('Ссылка на чек некорректна. Открой чек ещё раз из бота.')
       setLoading(false)
       return
     }
@@ -147,7 +147,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     setError('')
     try { await task() } catch (cause) {
       if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
-      setError(cause instanceof Error ? cause.message : 'Не удалось выполнить действие. Попробуйте ещё раз.')
+      setError(cause instanceof Error ? cause.message : 'Не удалось выполнить действие. Попробуй ещё раз.')
     } finally { setBusy(false) }
   }
 
@@ -178,18 +178,18 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     return { ...current, participants: current.participants.filter((_, i) => i !== index), manualShares: current.manualShares.filter((_, i) => i !== index), allocations, service: custom(current.service), tip: custom(current.tip) }
   })
 
-  if (needLogin) return <section className="section-title"><p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(id)}`}>Откройте бота и получите новую ссылку на чек.</a></p></section>
+  if (needLogin) return <section className="section-title"><p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(id)}`}>Открой бота и получи новую ссылку на чек.</a></p></section>
   if (loading) return <p className="notice" role="status">Загружаю чек…</p>
   if (!draft || !form) return <section className="section-title"><p className="error" role="alert">{error || 'Чек недоступен.'}</p><button onClick={() => setReload(current => current + 1)}>Повторить</button></section>
 
   if (result) return <section className="receipt-editor section-title">
     <h2>Расчёт сохранён</h2>
     <ReceiptPhoto id={id} />
-    {result.expense ? <p>Ваш расход: <strong>{displayMoney(result.expense.amount, 'RUB')}</strong></p> : <p>Вашей доли нет — расход для вас не создан.</p>}
+    {result.expense ? <p>Твой расход: <strong>{displayMoney(result.expense.amount, 'RUB')}</strong></p> : <p>Твоей доли нет — расход для тебя не создан.</p>}
     {result.debts.length > 0 && <>
       <h3>Отдельные долги</h3>
       <ul className="receipt-result-list">{result.debts.map(debt => <li key={debt.id}><strong>{debt.counterparty}: {displayMoney(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
-      <p>Откройте бота и выберите получателя для каждого долга. Суммы появятся в общих долгах после подтверждения этих людей.</p>
+      <p>Открой бота и выбери получателя для каждого долга. Суммы появятся в общих долгах после подтверждения этих людей.</p>
       <a className="login-button" href={`/api/receipts/${encodeURIComponent(id)}/telegram`} onClick={event => openReceiptInBot(event, id)}>Отправить долги в Telegram</a>
     </>}
     <p><a href="#">Вернуться в панель</a></p>
@@ -198,7 +198,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   return <section className="receipt-editor section-title" aria-busy={busy}>
     {sharedSetup && <button className="text page-back" onClick={leaveSharedSetup}>← К совместному чеку</button>}
     <h2>{sharedSetup ? 'Проверить чек перед приглашением' : 'Разделить чек'}</h2>
-    <p className="hint">{sharedSetup ? 'Сверьте позиции, валюту, дату, сервис и чаевые. После отправки приглашений изменить эти данные можно будет только после отмены сбора.' : 'Проверьте распознанные суммы, укажите, кто что ел, и отдельно распределите сервис и чаевые. До финального подтверждения расходы и долги не создаются.'}</p>
+    <p className="hint">{sharedSetup ? 'Сверь позиции, валюту, дату, сервис и чаевые. После отправки приглашений изменить эти данные можно будет только после отмены сбора.' : 'Проверь распознанные суммы, укажи, кто что ел, и отдельно распредели сервис и чаевые. До финального подтверждения расходы и долги не создаются.'}</p>
     <p className="hint">Черновик доступен до {new Date(draft.expires_at).toLocaleString()}.</p>
     <ReceiptPhoto id={id} />
     {error && <div className="error" role="alert">{error}<p><button className="text" disabled={busy} onClick={() => {
@@ -232,7 +232,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       {sharedSetup || mode === 'items' ? <>
         <h3>Позиции чека</h3>
         <p className="hint">Название и полная стоимость строки, а не цена за штуку. Несколько отмеченных людей делят строку поровну.</p>
-        {form.items.some(item => item.original_name) && <p className="hint">Названия переведены на русский при распознавании. Оригинал указан под каждой переведённой позицией; проверьте перевод и суммы по фото.</p>}
+        {form.items.some(item => item.original_name) && <p className="hint">Названия переведены на русский при распознавании. Оригинал указан под каждой переведённой позицией; проверь перевод и суммы по фото.</p>}
         <div className="receipt-lines">
           {form.items.map((item, index) => <div className="receipt-line" key={item.id}>
             <div className="receipt-fields">
@@ -251,12 +251,12 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
                 <input type="checkbox" checked={(form.allocations[item.id] ?? []).includes(person)} onChange={event => edit(current => ({ ...current, allocations: { ...current.allocations, [item.id]: event.target.checked ? [...(current.allocations[item.id] ?? []), person] : (current.allocations[item.id] ?? []).filter(value => value !== person) } }))} />{person === 0 ? 'Я' : name || `Участник ${person + 1}`}
               </label>)}
             </div>}
-            {!sharedSetup && !(form.allocations[item.id] ?? []).length && <p className="hint receipt-warning">Выберите, кому относится эта позиция.</p>}
+            {!sharedSetup && !(form.allocations[item.id] ?? []).length && <p className="hint receipt-warning">Выбери, кому относится эта позиция.</p>}
           </div>)}
         </div>
         <button className="receipt-add" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, blankItem()] }))}>+ Добавить позицию</button>
       </> : <>
-        <p className="hint">Укажите окончательную сумму на каждого: уже с его долей чаевых, сервиса и скидки. Их сумма должна совпасть с оплатой. Ваша доля может быть нулевой.</p>
+        <p className="hint">Укажи окончательную сумму на каждого: уже с его долей чаевых, сервиса и скидки. Их сумма должна совпасть с оплатой. Твоя доля может быть нулевой.</p>
         <div className="receipt-custom-shares">{form.participants.map((name, index) => <label key={index}>{index === 0 ? 'Моя итоговая доля' : name || `Участник ${index + 1}`}<input inputMode="decimal" value={form.manualShares[index] ?? '0.00'} onChange={event => edit(current => ({ ...current, manualShares: current.participants.map((_, i) => i === index ? event.target.value : current.manualShares[i] ?? '0.00') }))} /></label>)}</div>
       </>}
 
@@ -271,7 +271,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
           <legend>Скидка</legend>
           <label>Сумма скидки<input inputMode="decimal" value={form.discount.amount} onChange={event => edit(current => ({ ...current, discount: { ...current.discount, amount: event.target.value } }))} /></label>
           <label className="check"><input type="checkbox" checked={form.discount.included} onChange={event => edit(current => ({ ...current, discount: { ...current.discount, included: event.target.checked } }))} />Уже вычтена из напечатанного итога</label>
-          <p className="hint">По блюдам скидка распределяется пропорционально. Для индивидуальных скидок выберите «Знаю суммы на каждого».</p>
+          <p className="hint">По блюдам скидка распределяется пропорционально. Для индивидуальных скидок выбери «Знаю суммы на каждого».</p>
         </fieldset>
       </div>
       <div className="receipt-review">
@@ -292,7 +292,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
 
     {!sharedSetup && <section className="receipt-review">
       <h3>Участники могут выбрать сами</h3>
-      <p className="hint">Сначала проверьте чек выше. Затем выберите людей в Telegram и отправьте им приглашения. Каждый ответит в своём чеке, даже через несколько дней. До вашей проверки долги не создаются.</p>
+      <p className="hint">Сначала проверь чек выше. Затем выбери людей в Telegram и отправь им приглашения. Каждый ответит в своём чеке, даже через несколько дней. До твоей проверки долги не создаются.</p>
       <p className="hint">Для совместного чека участников выбирают заново из контактов. Распределённые вручную доли будут сброшены.</p>
       <label>Способ распределения<select value={sharedMode} disabled={busy} onChange={event => setSharedMode(event.target.value as SharedReceiptMode)}>
         <option value="equal">Поровну</option><option value="items">Каждый выбирает своё</option><option value="amounts">Каждый укажет свою сумму</option>
@@ -301,7 +301,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     </section>}
 
     {preview && <section className="receipt-preview" aria-live="polite">
-      <h3>Проверьте итог</h3>
+      <h3>Проверь итог</h3>
       <p>Всего к оплате: <strong>{displayMoney(preview.value.total, form.currency)}</strong></p>
       <ul className="receipt-result-list">{preview.value.shares.map((share, index) => <li key={index}><strong>{index === 0 ? 'Моя доля' : share.name}: {displayMoney(share.amount, form.currency)}</strong><p className="hint">{share.comment}</p></li>)}</ul>
       <p className="hint">Новые долги нужно будет отправить людям в Telegram и получить их подтверждение. После подтверждения долги в обе стороны в одной валюте объединятся в один на разницу.</p>

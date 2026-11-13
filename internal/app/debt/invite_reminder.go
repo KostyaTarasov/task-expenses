@@ -35,7 +35,7 @@ func (s *Service) RemindInvite(ctx context.Context, id, userID int64) (domain.De
 	}
 	now := s.now()
 	if current.InviteUntil == nil || !now.Before(*current.InviteUntil) {
-		return domain.Debt{}, time.Time{}, fmt.Errorf("%w: запрос устарел — отзовите его и отправьте долг заново", domain.ErrValidation)
+		return domain.Debt{}, time.Time{}, fmt.Errorf("%w: запрос устарел — отзови его и отправь долг заново", domain.ErrValidation)
 	}
 	last := current.InviteUntil.Add(-inviteTTL)
 	at, found, err := repo.LastDebtReminder(ctx, id)

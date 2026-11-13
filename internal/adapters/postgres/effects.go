@@ -91,7 +91,7 @@ func (p *Store) ExecuteEffect(ctx context.Context, userID int64, update string, 
 			return "", err
 		}
 		if stored != fingerprint {
-			return "", errors.New("повтор сообщения содержит другую команду; проверьте ранее сохранённые записи")
+			return "", errors.New("повтор сообщения содержит другую команду; проверь ранее сохранённые записи")
 		}
 		return result, nil
 	}

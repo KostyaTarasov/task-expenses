@@ -224,7 +224,7 @@ func normalize(in *domain.ReceiptInput, now time.Time) error {
 		in.Currency = "RUB"
 	}
 	if !budget.ValidCurrency(in.Currency) {
-		return invalid("укажите трёхбуквенный код валюты")
+		return invalid("укажи трёхбуквенный код валюты")
 	}
 	if in.Date.IsZero() {
 		in.Date = domain.Date{Time: budget.DateOnly(now, now.Location())}
@@ -275,7 +275,7 @@ func normalize(in *domain.ReceiptInput, now time.Time) error {
 		return invalid("не удалось проверить данные чека")
 	}
 	if len(encoded) > 48<<10 {
-		return invalid("слишком большой чек: сократите длинные названия позиций")
+		return invalid("слишком большой чек: сократи длинные названия позиций")
 	}
 	return nil
 }
@@ -285,7 +285,7 @@ func normalizeParticipants(participants []string) error {
 	for i, name := range participants {
 		name = strings.Join(strings.Fields(name), " ")
 		if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 64 || strings.ContainsRune(name, 0) {
-			return invalid("укажите имя каждого участника до 64 символов")
+			return invalid("укажи имя каждого участника до 64 символов")
 		}
 		key := strings.ToLower(name)
 		if seenNames[key] {
@@ -302,7 +302,7 @@ func normalizeItem(item domain.ReceiptItem, seenIDs map[string]bool) (domain.Rec
 	item.Name = strings.Join(strings.Fields(item.Name), " ")
 	item.OriginalName = strings.Join(strings.Fields(item.OriginalName), " ")
 	if !utf8.ValidString(item.OriginalName) || utf8.RuneCountInString(item.OriginalName) > 120 || strings.ContainsRune(item.OriginalName, 0) {
-		return item, invalid("проверьте оригинальное название позиции: максимум 120 символов")
+		return item, invalid("проверь оригинальное название позиции: максимум 120 символов")
 	}
 	if item.OriginalName == item.Name {
 		item.OriginalName = ""
@@ -314,7 +314,7 @@ func normalizeItem(item domain.ReceiptItem, seenIDs map[string]bool) (domain.Rec
 		item.Quantity = 0
 	}
 	if item.ID == "" || len(item.ID) > 64 || !utf8.ValidString(item.ID) || strings.ContainsRune(item.ID, 0) || seenIDs[item.ID] || item.Amount < 0 || item.Amount > MaxAmount || !utf8.ValidString(item.Name) || utf8.RuneCountInString(item.Name) > 120 || strings.ContainsRune(item.Name, 0) {
-		return item, invalid("проверьте название, сумму и уникальный код позиции")
+		return item, invalid("проверь название, сумму и уникальный код позиции")
 	}
 	return item, nil
 }
@@ -366,7 +366,7 @@ func validateShares(shares []domain.Money, participants int) error {
 		return nil
 	}
 	if len(shares) != participants {
-		return invalid("укажите итоговую сумму каждому участнику")
+		return invalid("укажи итоговую сумму каждому участнику")
 	}
 	for _, amount := range shares {
 		if amount < 0 || amount > MaxAmount {

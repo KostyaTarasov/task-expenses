@@ -28,7 +28,7 @@ func (a *Agent) persistentEffect(ctx context.Context, userID int64, fingerprint 
 		return run(ctx)
 	}
 	if turn.blocked {
-		return toolError(fmt.Errorf("обработка остановлена: проверьте сохранённые записи перед повтором"))
+		return toolError(fmt.Errorf("обработка остановлена: проверь сохранённые записи перед повтором"))
 	}
 	slot := turn.slot
 	turn.slot++
@@ -85,6 +85,6 @@ func (a *Agent) previousUpdate(ctx context.Context, userID int64) (string, error
 	} else {
 		reply += " Сохранение по нему не подтверждено."
 	}
-	reply += "\nПроверьте записи. Если запрос был выполнен не полностью, пришлите только оставшуюся часть новым сообщением."
+	reply += "\nПроверь записи. Если запрос был выполнен не полностью, пришли только оставшуюся часть новым сообщением."
 	return withoutIDs(fixAmounts(humanize(reply))), nil
 }

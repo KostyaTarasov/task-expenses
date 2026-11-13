@@ -130,7 +130,7 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 func TestReceiptsButtonExplainsNewReceiptAndStartsManualEditor(t *testing.T) {
 	f := newPhotoBot(t)
 	f.message(1, buttonReceipts, false)
-	f.fake.find(t, "sendMessage", "42", "пришлите фото чека")
+	f.fake.find(t, "sendMessage", "42", "пришли фото чека")
 	f.fake.find(t, "sendMessage", "42", receiptNewCallback)
 	sharedCallback(f, 42, receiptNewCallback)
 	f.fake.find(t, "sendMessage", "42", "Распределю сам")
@@ -279,7 +279,7 @@ func TestEqualReceiptRecordsDebtsWithoutFinalConfirmation(t *testing.T) {
 	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 {
 		t.Fatalf("duplicate participant notices: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
 	}
-	f.fake.find(t, "sendMessage", "7", "Ваша доля уже записана")
+	f.fake.find(t, "sendMessage", "7", "Твоя доля уже записана")
 	saved, err := f.h.receipts.Get(ctx, view.ReceiptID, 42)
 	if err != nil || saved.Status != "committed" || saved.Result == nil || len(saved.Result.Debts) != 2 {
 		t.Fatalf("saved = %+v, err = %v", saved, err)
@@ -410,7 +410,7 @@ func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {
 				t.Fatal(err)
 			}
 			sharedCallback(f, 42, collectionCallback(view, "send"))
-			invitation := f.fake.find(t, "sendMessage", "7", "Вас пригласили")
+			invitation := f.fake.find(t, "sendMessage", "7", "Тебя пригласили")
 			var keyboard models.InlineKeyboardMarkup
 			if err := json.Unmarshal([]byte(invitation.form["reply_markup"]), &keyboard); err != nil {
 				t.Fatal(err)

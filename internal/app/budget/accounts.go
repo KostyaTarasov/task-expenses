@@ -33,7 +33,7 @@ func (s *Service) WithAccounts(repo AccountRepository) *Service {
 
 const maxAccountName = 40
 
-var errTransferLinked = fmt.Errorf("%w: это курсовая разница перевода, она меняется вместе с ним — удалите перевод во вкладке «Счета» и запишите заново", domain.ErrValidation)
+var errTransferLinked = fmt.Errorf("%w: это курсовая разница перевода, она меняется вместе с ним — удали перевод во вкладке «Счета» и запиши заново", domain.ErrValidation)
 
 func normalizeCurrency(code string) string {
 	code = strings.ToUpper(strings.TrimSpace(code))
@@ -53,13 +53,13 @@ func (s *Service) accountsEnabled() error {
 func accountName(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
-		return "", fmt.Errorf("%w: укажите название счёта", domain.ErrValidation)
+		return "", fmt.Errorf("%w: укажи название счёта", domain.ErrValidation)
 	}
 	if utf8.RuneCountInString(name) > maxAccountName {
 		return "", fmt.Errorf("%w: название счёта должно быть не длиннее %d символов", domain.ErrValidation, maxAccountName)
 	}
 	if strings.HasPrefix(strings.ToLower(name), "основн") {
-		return "", fmt.Errorf("%w: «%s» — рублёвый счёт по умолчанию, выберите название, которое не начинается так же", domain.ErrValidation, domain.MainAccountName)
+		return "", fmt.Errorf("%w: «%s» — рублёвый счёт по умолчанию, выбери название, которое не начинается так же", domain.ErrValidation, domain.MainAccountName)
 	}
 	return name, nil
 }
@@ -158,7 +158,7 @@ func (s *Service) UpdateAccount(ctx context.Context, id int64, userID *int64, in
 	}
 	if in.OpenedAt != nil {
 		if in.OpenedAt.IsZero() {
-			return domain.Account{}, fmt.Errorf("%w: укажите дату остатка", domain.ErrValidation)
+			return domain.Account{}, fmt.Errorf("%w: укажи дату остатка", domain.ErrValidation)
 		}
 		date, err := s.accountDate(*in.OpenedAt, "дата остатка")
 		if err != nil {
@@ -492,7 +492,7 @@ func (s *Service) CreateTransfer(ctx context.Context, in domain.CreateTransfer) 
 				return domain.TransferResult{}, err
 			}
 		default:
-			return domain.TransferResult{}, fmt.Errorf("%w: укажите, сколько пришло на счёт «%s» в %s, или курс обмена", domain.ErrValidation, to.Name, to.Currency)
+			return domain.TransferResult{}, fmt.Errorf("%w: укажи, сколько пришло на счёт «%s» в %s, или курс обмена", domain.ErrValidation, to.Name, to.Currency)
 		}
 	}
 	if from.Currency == to.Currency {
@@ -593,11 +593,11 @@ func (s *Service) Reconcile(ctx context.Context, in domain.ReconcileAccount) (do
 	}
 	if in.FixOpening {
 		if account.Main() {
-			return domain.Reconciliation{}, fmt.Errorf("%w: стартовые деньги основного счёта — это стартовые накопления, исправьте их там", domain.ErrValidation)
+			return domain.Reconciliation{}, fmt.Errorf("%w: стартовые деньги основного счёта — это стартовые накопления, исправь их там", domain.ErrValidation)
 		}
 		opening := account.OpeningBalance + result.Difference
 		if opening < 0 {
-			return domain.Reconciliation{}, fmt.Errorf("%w: стартовый остаток получился бы отрицательным — запишите разницу как корректировку", domain.ErrValidation)
+			return domain.Reconciliation{}, fmt.Errorf("%w: стартовый остаток получился бы отрицательным — запиши разницу как корректировку", domain.ErrValidation)
 		}
 		if _, err := s.UpdateAccount(ctx, account.ID, &in.UserID, domain.UpdateAccount{OpeningBalance: &opening}); err != nil {
 			return domain.Reconciliation{}, err

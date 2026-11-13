@@ -66,7 +66,7 @@ func (a *API) createCredit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Name == nil || input.DueDay == nil {
-		a.error(w, fmt.Errorf("%w: укажите название кредита и день платежа", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи название кредита и день платежа", domain.ErrValidation))
 		return
 	}
 	amount, err := domain.ParseMoneyJSON(input.Amount)
@@ -104,7 +104,7 @@ func (a *API) updateCredit(w http.ResponseWriter, r *http.Request) {
 		userID = *self
 	}
 	if userID <= 0 {
-		a.error(w, fmt.Errorf("%w: укажите user_id", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи user_id", domain.ErrValidation))
 		return
 	}
 	update := domain.UpdateCredit{Name: input.Name, DueDay: input.DueDay, Active: input.Active}

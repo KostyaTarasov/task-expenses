@@ -128,10 +128,10 @@ function App() {
           <h1>Личный бюджет</h1>
           {expired && <p className="error">Ссылка для входа устарела или уже использована.</p>}
           {new URLSearchParams(window.location.search).get('login') === 'telegram-unavailable' ? (
-            <p className="error">Не удалось открыть Telegram-бота. Попробуйте позже.</p>
+            <p className="error">Не удалось открыть Telegram-бота. Попробуй позже.</p>
           ) : (
             <>
-              <p>Войдите через Telegram-бота — он пришлёт ссылку для доступа к чеку и панели.</p>
+              <p>Войди через Telegram-бота — он пришлёт ссылку для доступа к чеку и панели.</p>
               <a className="login-button" href={receiptID ? `/api/auth/telegram?receipt=${encodeURIComponent(receiptID)}` : '/api/auth/telegram'}>🌐 Открыть бота и получить ссылку</a>
             </>
           )}
@@ -158,7 +158,7 @@ function App() {
       {!loaded && <p role="status">Загрузка…</p>}
       {viewer && !receiptID && tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
       {loaded && viewer && !receiptID && !users.length && (
-        <p className="notice">Пока нет данных. Отправьте первое сообщение боту.</p>
+        <p className="notice">Пока нет данных. Отправь первое сообщение боту.</p>
       )}
 
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>← К долгам</button><ReceiptRoute key={receiptID} id={receiptID} /></>}

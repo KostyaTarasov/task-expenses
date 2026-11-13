@@ -29,7 +29,7 @@ import (
 
 func TestSavedNotificationFailureIsShownToUser(t *testing.T) {
 	message := (&Handler{}).userError(domain.ErrSavedButUndelivered, 1)
-	if !strings.Contains(message, "сохранено") || !strings.Contains(message, "не повторяйте") {
+	if !strings.Contains(message, "сохранено") || !strings.Contains(message, "не повторяй") {
 		t.Fatalf("message = %q", message)
 	}
 }
@@ -56,9 +56,9 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 	}, 1, today)
 	for _, want := range []string{
 		"<b>Мне должны: 6 500,50 ₽</b>\n<b>Мои долги: 3 000 ₽</b>",
-		"👤 <b>Вася &lt;Петров&gt;</b> · вам должны\n• 5 000 ₽ из 8 000 ₽, до 15.11",
-		"👤 <b>Петя</b> · вам должны\n• 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты",
-		"👤 <b>Мама</b> · вы должны\n• 3 000 ₽, до 10.01.27",
+		"👤 <b>Вася &lt;Петров&gt;</b> · тебе должны\n• 5 000 ₽ из 8 000 ₽, до 15.11",
+		"👤 <b>Петя</b> · тебе должны\n• 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты",
+		"👤 <b>Мама</b> · твой долг\n• 3 000 ₽, до 10.01.27",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
@@ -94,9 +94,9 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 		Warning:  "нет курса",
 	}, 1, today)
 	for _, want := range []string{
-		"<b>Ждут вашего подтверждения</b>\n• Константин: вы должны 5 000 ₽",
+		"<b>Ждут твоего подтверждения</b>\n• Константин: с тебя 5 000 ₽",
 		"<b>Мне должны: ≈ 10 350 ₽</b>",
-		"👤 <b>Гиорги</b> · вам должны\n• 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения",
+		"👤 <b>Гиорги</b> · тебе должны\n• 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения",
 		"⚠️ нет курса",
 	} {
 		if !strings.Contains(text, want) {
@@ -175,7 +175,7 @@ func TestBalanceRequestNotificationShowsConvertedResidual(t *testing.T) {
 		ResidualAmount: 300, ResidualCurrency: "GEL", ResidualDirection: domain.OwedToMe,
 	}
 	text, markup := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &request})
-	if !strings.Contains(text, "останется один долг: вам должны 3 ₾") {
+	if !strings.Contains(text, "останется один долг: тебе должны 3 ₾") {
 		t.Fatalf("balance proposal text = %q", text)
 	}
 	keyboard, ok := markup.(models.InlineKeyboardMarkup)
@@ -237,7 +237,7 @@ func TestDebtsButtonReadsOwnOpenDebts(t *testing.T) {
 	}
 	handler := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(debts)
 	text, err := handler.menuText(ctx, 1, actionDebts)
-	if err != nil || !strings.Contains(text, "👤 <b>Вася</b> · вам должны\n• 5 000 ₽") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, "Черновик") || strings.Contains(text, textDebtsIOwe) {
+	if err != nil || !strings.Contains(text, "👤 <b>Вася</b> · тебе должны\n• 5 000 ₽") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, "Черновик") || strings.Contains(text, textDebtsIOwe) {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 	without := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -516,7 +516,7 @@ func TestInviteLinkShowsCardAndRejectNotifiesCreator(t *testing.T) {
 	}
 	d.message(2, "/start debt_"+token, nil)
 	d.fake.find(t, "sendMessage", "2", "Константин просит подтвердить долг")
-	d.fake.find(t, "sendMessage", "2", "Вы должны: 5 000 ₽")
+	d.fake.find(t, "sendMessage", "2", "Твой долг: 5 000 ₽")
 
 	d.fake.reset()
 	d.message(2, "/start debt_wrong", nil)
@@ -636,7 +636,7 @@ func TestStrangerWhoTookTheLinkIsVisibleToCreator(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", "Долг подтверждён второй стороной: Вася (в Telegram: Петя) — 5 000 ₽")
 	d.fake.reset()
 	d.message(1, "/debts", nil)
-	d.fake.find(t, "sendMessage", "1", "👤 <b>Петя</b> · вам должны\n• Вася — 5 000 ₽")
+	d.fake.find(t, "sendMessage", "1", "👤 <b>Петя</b> · тебе должны\n• Вася — 5 000 ₽")
 }
 
 func TestNoCommentWarningWithoutComments(t *testing.T) {
@@ -671,7 +671,7 @@ func TestAcceptOffersToDropOwnDuplicate(t *testing.T) {
 	}
 	d.fake.reset()
 	d.press(2, callback(cbDebtAccept, shared.ID, false))
-	d.fake.find(t, "sendMessage", "2", "Похоже, этот долг у вас уже был записан отдельно: «Костя — 5 000 ₽»")
+	d.fake.find(t, "sendMessage", "2", "Похоже, этот долг у тебя уже был записан отдельно: «Костя — 5 000 ₽»")
 	d.fake.find(t, "sendMessage", "2", callback(cbDebtDrop, own.ID, false))
 
 	d.fake.reset()
@@ -697,7 +697,7 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	d.message(1, "/debts", nil)
 	d.fake.find(t, "sendMessage", "1", callback(cbDebtSent, created.ID, true))
 	d.press(1, callback(cbDebtSent, created.ID, true))
-	card := d.fake.find(t, "sendMessage", "1", "Вася вам должен 5 000 ₽")
+	card := d.fake.find(t, "sendMessage", "1", "Вася тебе должен 5 000 ₽")
 	for _, want := range []string{"🔔 Напомнить: Вася", callback(cbDebtRemind, created.ID, false), "✖️ Отозвать запрос", callback(cbDebtCancel, created.ID, false)} {
 		if !strings.Contains(card.form["reply_markup"], want) {
 			t.Fatalf("card buttons = %s; want %q", card.form["reply_markup"], want)
@@ -762,7 +762,7 @@ func TestReminderDigest(t *testing.T) {
 		{Kind: domain.DebtDue, Debt: domain.Debt{Direction: domain.OwedToMe, Counterparty: "Вася", Remaining: 500000, Currency: "RUB", DueAt: &due}},
 		{Kind: domain.DebtOverdue, Debt: domain.Debt{Direction: domain.IOwe, Counterparty: "Константин", Remaining: 300000, Currency: "RUB", DueAt: &due}},
 	})
-	want := "⏰ <b>Напоминание о долгах</b>\n• Сегодня срок возврата. Вам должны: Вася — 5 000 ₽.\n• Срок возврата прошёл 15.11.2026. Вы должны: Константин — 3 000 ₽."
+	want := "⏰ <b>Напоминание о долгах</b>\n• Сегодня срок возврата. Тебе должны: Вася — 5 000 ₽.\n• Срок возврата прошёл 15.11.2026. Твой долг: Константин — 3 000 ₽."
 	if text != want {
 		t.Fatalf("text = %q", text)
 	}
@@ -1148,11 +1148,11 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	list.Items[6].Account = ""
 	text := formatDebts(list, me, today)
 	for _, want := range []string{
-		"👤 <b>Saribekyan</b> · вам должны\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: 28,76 ₾ (891,56 ₽)</b>",
-		"👤 <b>Some_well_boy</b>\n• Самвел — вам 22,31 ₾",
-		"• Самвел — вы должны 5,33 ₾",
-		"<b>Итого: вам должны 33,23 ₾</b>",
-		"👤 <b>Имран</b> · вам должны\n• 8,35 ₾ (258,85 ₽)\n\n",
+		"👤 <b>Saribekyan</b> · тебе должны\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: 28,76 ₾ (891,56 ₽)</b>",
+		"👤 <b>Some_well_boy</b>\n• Самвел — тебе 22,31 ₾",
+		"• Самвел — с тебя 5,33 ₾",
+		"<b>Итого: тебе должны 33,23 ₾</b>",
+		"👤 <b>Имран</b> · тебе должны\n• 8,35 ₾ (258,85 ₽)\n\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %s\nwant %q", text, want)
@@ -1172,7 +1172,7 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 			{Direction: domain.OwedToMe, Currency: "GEL", Remaining: 533},
 		},
 	}})
-	for _, want := range []string{"Самвел предлагает объединить ваши долги в один", "• вам должны: 5,33 ₾", "• вы должны: 22,31 ₾ + 16,25 ₾", "Если согласитесь, останется один долг: вы должны 33,23 ₾."} {
+	for _, want := range []string{"Самвел предлагает объединить твои долги в один", "• тебе должны: 5,33 ₾", "• с тебя: 22,31 ₾ + 16,25 ₾", "Если согласишься, останется один долг: с тебя 33,23 ₾."} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("card = %s\nwant %q", card, want)
 		}
@@ -1205,9 +1205,9 @@ func TestRepaymentOfAllDebtsIsConfirmedWithOneButton(t *testing.T) {
 
 	d.fake.reset()
 	d.press(2, data)
-	d.fake.find(t, "answerCallbackQuery", "", "ждут вашего подтверждения")
+	d.fake.find(t, "answerCallbackQuery", "", "ждут твоего подтверждения")
 	d.press(1, data)
-	d.fake.find(t, "editMessageText", "1", "Вы подтвердили возврат 4 ₽ по 2 долгам")
+	d.fake.find(t, "editMessageText", "1", "Возврат 4 ₽ по 2 долгам подтверждён")
 	d.fake.find(t, "sendMessage", "2", "Возврат подтверждён")
 	if d.fake.sentTo("2") != 1 {
 		t.Fatalf("debtor got %d messages; want one", d.fake.sentTo("2"))
@@ -1270,7 +1270,7 @@ func TestIncreaseRequestHasItsOwnButtons(t *testing.T) {
 }
 
 func TestRecentPartnerProfilesMatchUniqueButtons(t *testing.T) {
-	invite := newPendingInvite(1, "Долг", "Выберите", []domain.DebtPartner{{UserID: 7, Name: "Самвел"}, {UserID: 8, Name: "Самвел"}, {UserID: 9, Name: "<Иван>"}})
+	invite := newPendingInvite(1, "Долг", "Выбери", []domain.DebtPartner{{UserID: 7, Name: "Самвел"}, {UserID: 8, Name: "Самвел"}, {UserID: 9, Name: "<Иван>"}})
 	text := recentPartnerChoicesText(invite)
 	for i, partner := range invite.partners {
 		want := fmt.Sprintf("href=\"tg://user?id=%d\">%s</a>", partner.UserID, html.EscapeString(invite.labels[i]))
@@ -1475,12 +1475,12 @@ func TestSentDebtsListOpensCardAndRemindRespectsInterval(t *testing.T) {
 	d.message(1, "/debts", nil)
 	d.fake.find(t, "sendMessage", "1", sentListCallback)
 	d.press(1, sentListCallback)
-	list := d.fake.find(t, "sendMessage", "1", "Выберите долг")
+	list := d.fake.find(t, "sendMessage", "1", "Выбери долг")
 	if !strings.Contains(list.form["reply_markup"], "Вася · 224 ₽ · такси") || !strings.Contains(list.form["reply_markup"], callback(cbDebtSent, ids[1], false)) {
 		t.Fatalf("sent list = %s", list.form["reply_markup"])
 	}
 	d.press(1, callback(cbDebtSent, ids[1], false))
-	card := d.fake.find(t, "editMessageText", "1", "Петя вам должен 224 ₽")
+	card := d.fake.find(t, "editMessageText", "1", "Петя тебе должен 224 ₽")
 	if !strings.Contains(card.form["text"], "За что: такси") || !strings.Contains(card.form["reply_markup"], sentListEditCallback) {
 		t.Fatalf("card = %+v", card.form)
 	}

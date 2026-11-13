@@ -492,7 +492,7 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 	if text != want {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
-	if formatRecent(nil, day(22, 0), domain.Summary{}, 0, true) != "🕒 Записей пока нет. Напишите, например: «кофе 350»." {
+	if formatRecent(nil, day(22, 0), domain.Summary{}, 0, true) != "🕒 Записей пока нет. Напиши, например: «кофе 350»." {
 		t.Fatal("empty recent")
 	}
 	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0, true); !strings.HasPrefix(text, "<b>Сегодня:</b>\n💰 Получено: 0 ₽\n💸 Потрачено: 0 ₽\n<pre>Вчера") {

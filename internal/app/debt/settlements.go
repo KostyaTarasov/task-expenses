@@ -89,7 +89,7 @@ func (s *Service) prepareSettlement(ctx context.Context, anchorID, userID int64)
 	}
 	for _, invite := range invites {
 		if invite.CreatedBy == otherID && invite.Status == domain.DebtPending {
-			return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: сначала подтвердите или отклоните приглашение в долг от этого человека", domain.ErrValidation)
+			return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: сначала подтверди или отклони приглашение в долг от этого человека", domain.ErrValidation)
 		}
 	}
 	var owed, owe []domain.Debt
@@ -101,7 +101,7 @@ func (s *Service) prepareSettlement(ctx context.Context, anchorID, userID int64)
 			continue
 		}
 		if d.Status != domain.DebtConfirmed || d.Unconfirmed != 0 {
-			return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: сначала дождитесь подтверждения всех долгов и возвратов с этим человеком", domain.ErrValidation)
+			return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: сначала дождись подтверждения всех долгов и возвратов с этим человеком", domain.ErrValidation)
 		}
 		if d.RemainingRUB == nil {
 			return domain.DebtSettlementRequest{}, nil, false, fmt.Errorf("%w: для взаимозачёта не хватает курса %s", domain.ErrValidation, d.Currency)

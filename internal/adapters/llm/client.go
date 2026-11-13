@@ -19,8 +19,8 @@ import (
 	"unicode"
 )
 
-var ErrContextLimit = errors.New("ошибка LLM: превышен размер контекста; сузьте запрос")
-var ErrAuthentication = errors.New("ошибка LLM: проверьте доступ к провайдеру")
+var ErrContextLimit = errors.New("ошибка LLM: превышен размер контекста; сузь запрос")
+var ErrAuthentication = errors.New("ошибка LLM: проверь доступ к провайдеру")
 
 var ErrRateLimited = errors.New("ошибка LLM: превышен лимит запросов")
 

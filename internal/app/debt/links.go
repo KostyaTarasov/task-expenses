@@ -130,7 +130,7 @@ func (s *Service) SendToPartner(ctx context.Context, id, userID, partnerID int64
 			return s.invite(ctx, id, userID, partnerID, name, true)
 		}
 	}
-	return "", domain.Debt{}, false, fmt.Errorf("%w: этого человека нет среди тех, с кем у вас были общие долги — выберите его в контактах", domain.ErrValidation)
+	return "", domain.Debt{}, false, fmt.Errorf("%w: этого человека нет среди тех, с кем у тебя были общие долги — выбери его в контактах", domain.ErrValidation)
 }
 
 func (s *Service) invite(ctx context.Context, id, userID, inviteeID int64, name string, fresh bool) (string, domain.Debt, bool, error) {
@@ -185,14 +185,14 @@ func (s *Service) checkInviteLimits(ctx context.Context, userID, inviteeID int64
 		return err
 	}
 	if blocked {
-		return fmt.Errorf("%w: этот человек отклонил не менее %d приглашений за сутки — повторная отправка ограничена на 5 часов после последнего отказа; если вы договорились, перешлите ссылку", domain.ErrValidation, maxRejectionsBeforeCooldown)
+		return fmt.Errorf("%w: этот человек отклонил не менее %d приглашений за сутки — повторная отправка ограничена на 5 часов после последнего отказа; если вы договорились, перешли ссылку", domain.ErrValidation, maxRejectionsBeforeCooldown)
 	}
 	sent, err := s.repo.CountDebtInviteEvents(ctx, domain.InviteEventFilter{CreatorID: userID, Event: domain.InviteSent, Since: s.now().Add(-24 * time.Hour)})
 	if err != nil {
 		return err
 	}
 	if sent >= maxInvitesPerDay {
-		return fmt.Errorf("%w: за сутки можно отправить не больше %d запросов — попробуйте позже или перешлите ссылку", domain.ErrValidation, maxInvitesPerDay)
+		return fmt.Errorf("%w: за сутки можно отправить не больше %d запросов — попробуй позже или перешли ссылку", domain.ErrValidation, maxInvitesPerDay)
 	}
 	return nil
 }
@@ -226,7 +226,7 @@ func (s *Service) Claim(ctx context.Context, token string, userID int64) (domain
 		return domain.Debt{}, domain.ErrInviteNotFound
 	}
 	if found.CreatedBy == userID {
-		return domain.Debt{}, fmt.Errorf("%w: это ваша запись — перешлите ссылку человеку, с которым долг", domain.ErrValidation)
+		return domain.Debt{}, fmt.Errorf("%w: это твоя запись — перешли ссылку человеку, с которым долг", domain.ErrValidation)
 	}
 	if found.InviteeID != nil && *found.InviteeID != userID {
 		return domain.Debt{}, domain.ErrInviteNotFound
@@ -244,7 +244,7 @@ func (s *Service) DropDuplicate(ctx context.Context, id, userID int64) (domain.D
 		return domain.Debt{}, err
 	}
 	if current.CreatedBy != userID || current.Status != domain.DebtPersonal {
-		return domain.Debt{}, fmt.Errorf("%w: эта запись уже не только ваша — удалить её этой кнопкой нельзя", domain.ErrValidation)
+		return domain.Debt{}, fmt.Errorf("%w: эта запись уже не только твоя — удалить её этой кнопкой нельзя", domain.ErrValidation)
 	}
 	return s.Delete(ctx, id, userID)
 }

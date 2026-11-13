@@ -59,7 +59,7 @@ export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
     const dueDay = Number(form.due_day)
     const owner = Number(form.user_id)
     if (!Number.isFinite(Number(amount)) || Number(amount) <= 0 || !Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) {
-      setError('Укажите положительную сумму и день платежа от 1 до 31.')
+      setError('Укажи положительную сумму и день платежа от 1 до 31.')
       return
     }
     setSaving(true)
@@ -91,7 +91,7 @@ export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
       <p className="hint">Напоминания приходят после 10:00 в день платежа. При подтверждении в Telegram расход записывается за эту дату. Автоматического списания и подключения к банкам нет.</p>
       {error && <p className="error">{error}</p>}
       {loading && !items.length ? <p>Загрузка…</p> : !items.length ? (
-        <p className="empty">Графиков пока нет. Добавьте кредит, чтобы получать напоминания о ежемесячном платеже.</p>
+        <p className="empty">Графиков пока нет. Добавь кредит, чтобы получать напоминания о ежемесячном платеже.</p>
       ) : (
         <div className="table-wrap">
           <table className="compact wrap">

@@ -20,15 +20,13 @@ var (
 	ErrDebtOverpaid          = errors.New("возврат больше остатка долга")
 	ErrDebtBelowRepaid       = errors.New("сумма долга меньше уже возвращённого")
 	ErrAlreadyInvited        = errors.New("запрос этому человеку уже отправлен и ждёт ответа")
-	ErrInviteRecipientLocked = fmt.Errorf("%w: получатель уже выбран — сначала отмените текущее приглашение в разделе «Долги»", ErrValidation)
+	ErrInviteRecipientLocked = fmt.Errorf("%w: получатель уже выбран — сначала отмени текущее приглашение в разделе «Долги»", ErrValidation)
 	ErrUnreachable           = errors.New("пользователь недоступен в Telegram")
 	ErrSettlementNotFound    = errors.New("предложение изменить долги не найдено или уже обработано")
 	ErrSettlementPending     = errors.New("по этим долгам уже ждёт ответа другое предложение")
-	ErrSettlementStale       = errors.New("долги изменились после отправки предложения; предложите заново")
+	ErrSettlementStale       = errors.New("долги изменились после отправки предложения; предложи заново")
 	ErrSavedButUndelivered   = errors.New("действие сохранено, но уведомление не доставлено")
-	// ErrDebtChanged — вторая сторона подтвердила или отклонила долг, пока пользователь его менял: правила
-	// изменения зависят от статуса, поэтому запись не меняется.
-	ErrDebtChanged = fmt.Errorf("%w: долг изменился — откройте его ещё раз, проверьте условия и повторите действие", ErrValidation)
+	ErrDebtChanged           = fmt.Errorf("%w: долг изменился — открой его ещё раз, проверь условия и повтори действие", ErrValidation)
 )
 
 type PersonMatchError struct {
@@ -549,12 +547,9 @@ func IsSplitPlaceholder(name string) bool {
 	return strings.HasPrefix(name, splitPlaceholderPrefix) && err == nil && n > 0
 }
 
-// SplitBill делит чек total: shared делится поровну на people человек, а extra — личные суммы остальных
-// участников сверх равной доли («по 9 лари за свои блюда»), по одной на человека. Без shared поровну делится
-// всё, кроме extra. Возвращает, сколько должен каждый из остальных, и долю плательщика: остаток чека.
 func SplitBill(total, shared Money, people int, extra []Money) ([]Money, Money, error) {
 	if len(extra) > 0 && len(extra) != people-1 {
-		return nil, 0, fmt.Errorf("%w: личных сумм %d, а участников кроме вас %d — передайте по одной на каждого", ErrValidation, len(extra), people-1)
+		return nil, 0, fmt.Errorf("%w: личных сумм %d, а участников кроме тебя %d — передай по одной на каждого", ErrValidation, len(extra), people-1)
 	}
 	var personal Money
 	for _, e := range extra {
@@ -583,16 +578,14 @@ func SplitBill(total, shared Money, people int, extra []Money) ([]Money, Money, 
 		own -= others[i]
 	}
 	if !own.Valid() {
-		return nil, 0, fmt.Errorf("%w: на вашу долю ничего не остаётся — запишите это обычными долгами", ErrValidation)
+		return nil, 0, fmt.Errorf("%w: на твою долю ничего не остаётся — запиши это обычными долгами", ErrValidation)
 	}
 	return others, own, nil
 }
 
-// SplitShares делит счёт поровну на people человек: доля каждого округляется до копеек (тетри), а разница
-// от округления остаётся у плательщика, чтобы доли в сумме точно совпали с чеком.
 func SplitShares(total Money, people int) (share, own Money, err error) {
 	if people < 2 || people > MaxSplitPeople {
-		return 0, 0, fmt.Errorf("%w: счёт можно поделить на 2–%d человек вместе с вами", ErrValidation, MaxSplitPeople)
+		return 0, 0, fmt.Errorf("%w: счёт можно поделить на 2–%d человек вместе с тобой", ErrValidation, MaxSplitPeople)
 	}
 	n := Money(people)
 	share = (2*total + n) / (2 * n)

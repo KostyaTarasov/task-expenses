@@ -138,7 +138,7 @@ func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
 			a.error(w, err)
 			return
 		}
-		a.error(w, fmt.Errorf("%w: вы уже вошли в другой аккаунт, сначала выйдите из него", domain.ErrForbidden))
+		a.error(w, fmt.Errorf("%w: ты уже в другом аккаунте, сначала выйди из него", domain.ErrForbidden))
 		return
 	}
 	if a.widgets != nil && input.Version != "" {
@@ -193,7 +193,7 @@ func receiptNext(next string) string {
 
 const pendingLoginCookie = "budget_pending_login"
 
-var loginConfirmationPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Смена аккаунта</title><body><h1>Сменить аккаунт?</h1><p>Сейчас вы вошли как Telegram ID {{.Current}}. Ссылка ведёт в аккаунт Telegram ID {{.Target}}.</p><p>Продолжайте, только если это ваш аккаунт.</p><form method="post" action="/api/auth/login/confirm"><input type="hidden" name="nonce" value="{{.Nonce}}"><input type="hidden" name="next" value="{{.Next}}"><button type="submit">Войти в другой аккаунт</button></form><p><a href="/">Остаться в текущем аккаунте</a></p></body></html>`))
+var loginConfirmationPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Смена аккаунта</title><body><h1>Сменить аккаунт?</h1><p>Сейчас ты в аккаунте Telegram ID {{.Current}}. Ссылка ведёт в аккаунт Telegram ID {{.Target}}.</p><p>Продолжай, только если это твой аккаунт.</p><form method="post" action="/api/auth/login/confirm"><input type="hidden" name="nonce" value="{{.Nonce}}"><input type="hidden" name="next" value="{{.Next}}"><button type="submit">Войти в другой аккаунт</button></form><p><a href="/">Остаться в текущем аккаунте</a></p></body></html>`))
 
 func (a *API) prepareLogin(w http.ResponseWriter, r *http.Request, current domain.Viewer) {
 	var raw [32]byte

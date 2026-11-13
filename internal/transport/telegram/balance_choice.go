@@ -52,7 +52,7 @@ func (h *Handler) offerBalanceChoice(ctx context.Context, b *bot.Bot, chatID, us
 	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: keyboard})
 	if err != nil {
 		h.logger.Error("не удалось отправить выбор способа сверки", "error", err)
-		h.send(ctx, b, chatID, "Не удалось показать кнопки. Баланс не менялся; повторите запрос.")
+		h.send(ctx, b, chatID, "Не удалось показать кнопки. Баланс не менялся; повтори запрос.")
 		return
 	}
 	h.balanceMu.Lock()
@@ -82,7 +82,7 @@ func (h *Handler) handleBalanceChoice(ctx context.Context, b *bot.Bot, q *models
 	valid := pending != nil && q.Message.Message != nil && q.Message.Message.Chat.Type == models.ChatTypePrivate && q.From.ID == pending.userID && q.Message.Message.Chat.ID == pending.chatID && q.Message.Message.ID == pending.messageID && time.Now().Before(pending.until) && (!pending.choice.First || (parts[2] == "opening") == (pending.choice.After >= pending.choice.Before))
 	if !valid || pending.processing {
 		h.balanceMu.Unlock()
-		h.answer(ctx, b, q.ID, "Выбор истёк или уже обрабатывается. Назовите баланс ещё раз.", true)
+		h.answer(ctx, b, q.ID, "Выбор истёк или уже обрабатывается. Назови баланс ещё раз.", true)
 		return true
 	}
 	pending.processing = true

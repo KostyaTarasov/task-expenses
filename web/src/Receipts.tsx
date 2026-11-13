@@ -40,9 +40,9 @@ export function Receipts({ today, onLoaded, onFailed }: { today: string; onLoade
       .finally(() => setBusy(false))
   }
 
-  return <section aria-label="Ваши совместные чеки">
+  return <section aria-label="Твои совместные чеки">
     <p className="section-row"><button className="text section-add" disabled={busy} onClick={create}>+ Чек</button></p>
-    <p className="hint">Отправьте боту фото и выберите «Разделить чек» для распознавания позиций. «+ Чек» — ручной ввод.</p>
+    <p className="hint">Отправь боту фото и выбери «Разделить чек» для распознавания позиций. «+ Чек» — ручной ввод.</p>
     {error && <p className="error">{error}</p>}
     {loading && <p className="notice" role="status">Загружаю чеки…</p>}
     {loadError && <p className="error">{loadError} <button type="button" className="text" onClick={() => setRetry(value => value + 1)}>Повторить</button></p>}

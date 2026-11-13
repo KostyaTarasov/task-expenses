@@ -47,7 +47,7 @@ func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revi
 		return domain.ReceiptCollaborationView{}, invalid("совместный чек уже открыт")
 	}
 	if mode != domain.ReceiptModeEqual && mode != domain.ReceiptModeItems && mode != domain.ReceiptModeAmounts {
-		return domain.ReceiptCollaborationView{}, invalid("выберите способ разделения")
+		return domain.ReceiptCollaborationView{}, invalid("выбери способ разделения")
 	}
 	var entropy [4]byte
 	if _, err = rand.Read(entropy[:]); err != nil {
@@ -87,7 +87,7 @@ func (s *Service) AddCollaborationParticipant(ctx context.Context, id string, ow
 		return domain.ReceiptCollaborationView{}, err
 	}
 	if userID <= 0 || userID == owner {
-		return domain.ReceiptCollaborationView{}, invalid("выберите другого участника")
+		return domain.ReceiptCollaborationView{}, invalid("выбери другого участника")
 	}
 	for _, member := range d.Collaboration.Members {
 		if member.UserID == userID {
@@ -95,7 +95,7 @@ func (s *Service) AddCollaborationParticipant(ctx context.Context, id string, ow
 		}
 	}
 	if len(d.Collaboration.Members) >= 10 {
-		return domain.ReceiptCollaborationView{}, invalid("максимум 10 участников вместе с вами")
+		return domain.ReceiptCollaborationView{}, invalid("максимум 10 участников вместе с тобой")
 	}
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
@@ -131,10 +131,10 @@ func (s *Service) publishCollaboration(ctx context.Context, id string, owner, re
 		return domain.ReceiptCollaborationView{}, err
 	}
 	if len(d.Collaboration.Members) < 2 {
-		return domain.ReceiptCollaborationView{}, invalid("добавьте хотя бы одного участника")
+		return domain.ReceiptCollaborationView{}, invalid("добавь хотя бы одного участника")
 	}
 	if d.Input.NeedsReview {
-		return domain.ReceiptCollaborationView{}, invalid("сначала проверьте распознанный чек в редакторе")
+		return domain.ReceiptCollaborationView{}, invalid("сначала проверь распознанный чек в редакторе")
 	}
 	if err = validatePublishedInput(d.Input, d.Collaboration.Mode == domain.ReceiptModeItems); err != nil {
 		return domain.ReceiptCollaborationView{}, err
@@ -168,7 +168,7 @@ func validatePublishedInput(in domain.ReceiptInput, requireItems bool) error {
 	}
 	for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
 		if charge.Method == domain.ChargeCustom {
-			return invalid("до приглашения участников выберите сервис и чаевые поровну, пропорционально или за свой счёт")
+			return invalid("до приглашения участников выбери сервис и чаевые поровну, пропорционально или за свой счёт")
 		}
 	}
 	if len(in.Items) == 0 && !requireItems {
@@ -217,7 +217,7 @@ func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, ve
 		ids := append([]string{}, itemIDs...)
 		slices.Sort(ids)
 		if len(ids) > 60 || len(slices.Compact(append([]string{}, ids...))) != len(ids) {
-			return domain.ReceiptCollaborationView{}, invalid("проверьте выбранные позиции")
+			return domain.ReceiptCollaborationView{}, invalid("проверь выбранные позиции")
 		}
 		for _, itemID := range ids {
 			if !slices.ContainsFunc(d.Input.Items, func(item domain.ReceiptItem) bool { return item.ID == itemID }) {
@@ -228,11 +228,11 @@ func (s *Service) SubmitCollaboration(ctx context.Context, id string, viewer, ve
 		switch d.Collaboration.Mode {
 		case domain.ReceiptModeItems:
 			if amount != nil {
-				return domain.ReceiptCollaborationView{}, invalid("в этом чеке выберите блюда")
+				return domain.ReceiptCollaborationView{}, invalid("в этом чеке выбери блюда")
 			}
 		case domain.ReceiptModeAmounts:
 			if len(ids) != 0 || amount == nil || *amount < 0 || *amount > MaxAmount {
-				return domain.ReceiptCollaborationView{}, invalid("укажите окончательную сумму с сервисом и чаевыми")
+				return domain.ReceiptCollaborationView{}, invalid("укажи окончательную сумму с сервисом и чаевыми")
 			}
 			amountText = amount.String()
 		case domain.ReceiptModeEqual:
@@ -684,7 +684,7 @@ func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewe
 			}
 		case d.Collaboration.State == domain.ReceiptStateCollecting || d.Collaboration.State == domain.ReceiptStateReview:
 			if !member.Submitted {
-				return invalid("сначала подтвердите своё участие в чеке")
+				return invalid("сначала подтверди своё участие в чеке")
 			}
 			preview, err := previewGuestShares(d, d.Collaboration.State == domain.ReceiptStateReview)
 			if err != nil {
@@ -697,7 +697,7 @@ func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewe
 			return domain.ErrReceiptStale
 		}
 		if share.Amount <= 0 {
-			return invalid("ваша доля в чеке равна нулю")
+			return invalid("твоя доля в чеке равна нулю")
 		}
 		existing, found, err := s.findMemberExpense(ctx, d, viewer)
 		if err != nil {
@@ -929,7 +929,7 @@ func guestInput(d domain.ReceiptDraft, final bool) (domain.ReceiptInput, error) 
 			case surplus*10 <= total:
 				in.Tip.Amount += surplus
 			default:
-				return in, invalid(fmt.Sprintf("участники указали %s %s, а итог чека %s %s — проверьте, нет ли опечатки", others, in.Currency, total, in.Currency))
+				return in, invalid(fmt.Sprintf("участники указали %s %s, а итог чека %s %s — проверь, нет ли опечатки", others, in.Currency, total, in.Currency))
 			}
 		}
 	default:
@@ -1055,7 +1055,7 @@ func (s *Service) equalSetup(ctx context.Context, id string, owner, revision int
 		return domain.ReceiptDraft{}, invalid("разделить сразу можно только поровну")
 	}
 	if len(d.Collaboration.Members) < 2 {
-		return domain.ReceiptDraft{}, invalid("добавьте хотя бы одного участника")
+		return domain.ReceiptDraft{}, invalid("добавь хотя бы одного участника")
 	}
 	return d, nil
 }
@@ -1064,7 +1064,7 @@ func AnswerMessage(answer domain.ReceiptAnswer) (string, string) {
 	number := answer.ReceiptID[len(answer.ReceiptID)-6:]
 	switch {
 	case answer.Problem != "":
-		return fmt.Sprintf("🧾 Чек №%s: долги по ответам уже учтены. Не удалось автоматически записать долю плательщика: %s. Проверьте суммы ответов.", number, answer.Problem), "Открыть чек"
+		return fmt.Sprintf("🧾 Чек №%s: долги по ответам уже учтены. Не удалось автоматически записать долю плательщика: %s. Проверь суммы ответов.", number, answer.Problem), "Открыть чек"
 	case answer.Result != nil:
 		text := fmt.Sprintf("🧾 Чек №%s: все ответили, долги записаны.", number)
 		for _, debt := range answer.Result.Debts {
@@ -1075,7 +1075,7 @@ func AnswerMessage(answer domain.ReceiptAnswer) (string, string) {
 			if expense.Source != nil {
 				own = domain.MoneyText(expense.Source.Amount, expense.Source.Currency)
 			}
-			text += "\nВаша доля " + own + " записана расходом."
+			text += "\nТвоя доля " + own + " записана расходом."
 		}
 		return text, "Открыть чек"
 	}

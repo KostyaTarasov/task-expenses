@@ -15,10 +15,10 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 		return domain.ReceiptPreview{}, err
 	}
 	if in.NeedsReview {
-		return domain.ReceiptPreview{}, invalid("проверьте распознанные данные чека и подтвердите проверку")
+		return domain.ReceiptPreview{}, invalid("проверь распознанные данные чека и подтверди проверку")
 	}
 	if in.Total <= 0 {
-		return domain.ReceiptPreview{}, invalid("укажите итог чека")
+		return domain.ReceiptPreview{}, invalid("укажи итог чека")
 	}
 	payable := payableTotal(in)
 	if payable <= 0 || payable > MaxAmount {
@@ -41,7 +41,7 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 		return result, nil
 	}
 	if len(in.Items) == 0 {
-		return domain.ReceiptPreview{}, invalid("добавьте позиции или укажите итоговые доли вручную")
+		return domain.ReceiptPreview{}, invalid("добавь позиции или укажи итоговые доли вручную")
 	}
 	base, parts, gross, err := itemShares(in)
 	if err != nil {
@@ -57,7 +57,7 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 		printed -= in.Discount.Amount
 	}
 	if printed != in.Total {
-		return domain.ReceiptPreview{}, invalid(fmt.Sprintf("позиции со включёнными сборами и скидкой дают %s, а итог чека %s: проверьте суммы и отметки «уже включено»", printed, in.Total))
+		return domain.ReceiptPreview{}, invalid(fmt.Sprintf("позиции со включёнными сборами и скидкой дают %s, а итог чека %s: проверь суммы и отметки «уже включено»", printed, in.Total))
 	}
 	if in.Discount.Amount > gross {
 		return domain.ReceiptPreview{}, invalid("скидка больше суммы блюд")
@@ -98,11 +98,11 @@ func itemShares(in domain.ReceiptInput) ([]domain.Money, [][]string, domain.Mone
 	var gross domain.Money
 	for _, item := range in.Items {
 		if item.Name == "" || item.Amount <= 0 {
-			return nil, nil, 0, invalid("укажите название и сумму каждой позиции")
+			return nil, nil, 0, invalid("укажи название и сумму каждой позиции")
 		}
 		owners := in.Allocations[item.ID]
 		if len(owners) == 0 {
-			return nil, nil, 0, invalid("выберите участников для позиции «" + item.Name + "»")
+			return nil, nil, 0, invalid("выбери участников для позиции «" + item.Name + "»")
 		}
 		weights := make([]domain.Money, len(base))
 		for _, index := range owners {
@@ -138,7 +138,7 @@ func chargeShares(charge domain.ReceiptCharge, base []domain.Money) ([]domain.Mo
 		values = apportion(charge.Amount, base)
 	case domain.ChargeCustom:
 		if len(charge.Custom) != len(base) {
-			return nil, invalid("укажите долю сбора каждому участнику")
+			return nil, invalid("укажи долю сбора каждому участнику")
 		}
 		var sum domain.Money
 		for i, value := range charge.Custom {

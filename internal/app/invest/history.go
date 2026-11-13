@@ -251,7 +251,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 		}
 	}
 	if len(result.Points) == 0 {
-		result.Warning = "История цен ещё загружается, загляните позже"
+		result.Warning = "История цен ещё загружается, загляни позже"
 	}
 	return result, nil
 }

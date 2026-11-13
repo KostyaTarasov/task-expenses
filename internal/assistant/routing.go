@@ -629,7 +629,7 @@ func pendingTopicQuestion(history []llm.Message) bool {
 	for i := len(history) - 1; i >= 0; i-- {
 		if history[i].Role == "assistant" && history[i].Content != "" {
 			last := strings.ToLower(history[i].Content)
-			return strings.Contains(last, "?") || strings.Contains(last, "уточните") || strings.Contains(last, "подтвердите")
+			return strings.Contains(last, "?") || strings.Contains(last, "уточни") || strings.Contains(last, "подтверди")
 		}
 	}
 	return false

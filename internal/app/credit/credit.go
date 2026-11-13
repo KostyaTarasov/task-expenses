@@ -99,7 +99,7 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 		return domain.Credit{}, fmt.Errorf("%w: день платежа должен быть от 1 до 31", domain.ErrValidation)
 	}
 	if in.Name == nil && in.Amount == nil && in.DueDay == nil && in.Active == nil {
-		return domain.Credit{}, fmt.Errorf("%w: укажите изменение кредита", domain.ErrValidation)
+		return domain.Credit{}, fmt.Errorf("%w: укажи изменение кредита", domain.ErrValidation)
 	}
 	return s.repo.UpdateCredit(ctx, id, userID, in)
 }

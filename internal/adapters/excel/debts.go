@@ -10,7 +10,7 @@ import (
 const debtsSheetName = "Долги"
 
 var debtStatuses = map[domain.DebtStatus]string{
-	domain.DebtPersonal:  "только у вас",
+	domain.DebtPersonal:  "только у тебя",
 	domain.DebtPending:   "ждёт подтверждения",
 	domain.DebtConfirmed: "подтверждён",
 	domain.DebtDeclined:  "отклонён",

@@ -11,7 +11,7 @@ import type { AccountBalance, Debt, DebtList, DebtStatus } from './types'
 type Props = { today: string; userID: string; active?: boolean; onLoaded?: (list: DebtList) => void; onFailed?: () => void; onPersonOpen?: () => void }
 
 const statusLabels: Record<DebtStatus, string> = {
-  personal: 'только у вас',
+  personal: 'только у тебя',
   pending: 'ждёт подтверждения',
   confirmed: 'подтверждён',
   rejected: 'отклонён',
@@ -99,24 +99,24 @@ export function Debts({ today, userID, active = true, onLoaded, onFailed, onPers
                       ? request.additional_amount === undefined
                         ? request.incoming
                           ? `${request.counterparty} предлагает увеличить существующий долг`
-                          : `ваше предложение увеличить долг для ${request.counterparty} ожидает подтверждения`
+                          : `твоё предложение увеличить долг для ${request.counterparty} ожидает подтверждения`
                         : request.incoming
                           ? `${request.counterparty} предлагает добавить ${formatMoney(request.additional_amount, request.currency)} к существующему долгу`
-                          : `ваше предложение добавить ${formatMoney(request.additional_amount, request.currency)} к долгу для ${request.counterparty} ожидает подтверждения`
+                          : `твоё предложение добавить ${formatMoney(request.additional_amount, request.currency)} к долгу для ${request.counterparty} ожидает подтверждения`
                       : request.kind === 'balance' || request.residual_currency !== undefined
                         ? request.residual_amount === undefined || request.residual_amount === 0
                           ? `${request.counterparty} предлагает взаимозачёт без остатка`
-                          : `${request.counterparty} предлагает взаимозачёт; после зачёта ${request.residual_direction === 'owed_to_me' ? 'вам должны' : 'вы должны'} ${formatMoney(request.residual_amount, request.residual_currency)}`
+                          : `${request.counterparty} предлагает взаимозачёт; после зачёта ${request.residual_direction === 'owed_to_me' ? 'тебе должны' : 'с тебя'} ${formatMoney(request.residual_amount, request.residual_currency)}`
                       : request.incoming
                         ? `${request.counterparty} предлагает взаимозачёт`
-                        : `ваше предложение для ${request.counterparty} ожидает подтверждения`}
+                        : `твоё предложение для ${request.counterparty} ожидает подтверждения`}
                   </li>
                 ))}
               </ul>
             </section>
           )}
           {!list?.items.length ? (
-            <p className="empty">Долгов нет. Напишите боту, например: «дал Васе в долг 5000 до 15 ноября».</p>
+            <p className="empty">Долгов нет. Напиши боту, например: «дал Васе в долг 5000 до 15 ноября».</p>
           ) : person ? (
             <section>
               <button className="text back page-back" onClick={() => setSelected('')}>← Все люди</button>

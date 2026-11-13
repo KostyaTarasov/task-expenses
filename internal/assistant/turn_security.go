@@ -305,7 +305,7 @@ func (s *turnSecurity) observe(call llm.ToolCall, result string) {
 			if details.Counterparty != "" {
 				label += " с «" + details.Counterparty + "»"
 			}
-			s.questions[key] = "Ничего не удалено. Этот долг видит и второй человек. Точно удалить " + label + "? Ответьте «да» или «нет»."
+			s.questions[key] = "Ничего не удалено. Этот долг видит и второй человек. Точно удалить " + label + "? Ответь «да» или «нет»."
 		}
 	}
 	object := resultObject(result)
@@ -372,7 +372,7 @@ func (a *Agent) runCalls(ctx context.Context, userID int64, calls []llm.ToolCall
 	for i := 0; i < len(calls); {
 		if choice := balanceChoiceFrom(ctx); choice != nil && choice.Name != "" {
 			for j := i; j < len(calls); j++ {
-				results[j] = llm.Message{Role: "tool", ToolCallID: calls[j].ID, Content: toolError(errors.New("сначала выберите способ изменения баланса"))}
+				results[j] = llm.Message{Role: "tool", ToolCallID: calls[j].ID, Content: toolError(errors.New("сначала выбери способ изменения баланса"))}
 			}
 			break
 		}

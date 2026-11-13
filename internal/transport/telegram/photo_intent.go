@@ -25,9 +25,9 @@ const (
 	photoChoiceTTL      = 10 * time.Minute
 	maxPhotoChoices     = 256
 	photoCallbackPrefix = "photo:"
-	photoChoiceExpired  = "Выбор для этого фото истёк или бот перезапустился. Пришлите фото ещё раз; ничего не записано."
+	photoChoiceExpired  = "Выбор для этого фото истёк или бот перезапустился. Пришли фото ещё раз; ничего не записано."
 	textPhotoChoose     = "Что сделать с фото? До выбора ничего не распознаётся и не записывается. «Разделить чек» откроет редактор блюд, общих позиций и чаевых."
-	photoDebtDetails    = "Кто кому и сколько должен? Напишите, например: «Самвел должен мне 5 лари» или «Я должен Володе 10 лари» — имя, направление и сумму цифрами. Фото сохранено на 10 минут; до уточнения ничего не записывается. Можно выйти любой кнопкой меню или написать «Отмена»."
+	photoDebtDetails    = "Кто кому и сколько должен? Напиши, например: «Самвел должен мне 5 лари» или «Я должен Володе 10 лари» — имя, направление и сумму цифрами. Фото сохранено на 10 минут; до уточнения ничего не записывается. Можно выйти любой кнопкой меню или написать «Отмена»."
 )
 
 type photoChoice struct {
@@ -219,12 +219,12 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	if len(m.Photo) > 0 || m.Document != nil && (m.Document.MimeType == "image/png" || m.Document.MimeType == "image/jpeg") {
 		h.clearPending(m.From.ID)
 		if m.Document != nil && m.Document.FileSize > maxPhotoBytes {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Изображение должно быть не больше 2 МБ. Пришлите его меньшим файлом или как фото.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Изображение должно быть не больше 2 МБ. Пришли его меньшим файлом или как фото.")
 			return true
 		}
 		choice, fresh, err := h.newPhotoChoice(m)
 		if err != nil {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Сейчас слишком много фото в обработке. Попробуйте чуть позже.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Сейчас слишком много фото в обработке. Попробуй чуть позже.")
 			return true
 		}
 		if !fresh {
@@ -350,14 +350,14 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 			s.mu.Unlock()
 		}
 		if localGuard {
-			h.answer(ctx, b, q.ID, "Сначала завершите режим предложений кнопкой меню.", true)
+			h.answer(ctx, b, q.ID, "Сначала заверши режим предложений кнопкой меню.", true)
 			return true
 		}
 		guardCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		guard, err := h.feedback.Intake(guardCtx, q.From.ID)
 		cancel()
 		if err != nil || guard.Active {
-			h.answer(ctx, b, q.ID, "Сначала завершите режим предложений кнопкой меню.", true)
+			h.answer(ctx, b, q.ID, "Сначала заверши режим предложений кнопкой меню.", true)
 			return true
 		}
 	}
@@ -422,7 +422,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		return
 	}
 	if !h.media.Sees() {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Распознавание фото сейчас недоступно. Для разделения чека можно открыть ручной редактор командой /split, для другой записи напишите данные текстом.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Распознавание фото сейчас недоступно. Для разделения чека можно открыть ручной редактор командой /split, для другой записи напиши данные текстом.")
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
@@ -440,7 +440,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		defer release()
 		data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
 		if err != nil {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось загрузить фото. Пришлите его ещё раз.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось загрузить фото. Пришли его ещё раз.")
 			return
 		}
 		ocrCtx, usage := llm.WithUsage(requestCtx)
@@ -476,7 +476,7 @@ func (h *Handler) photoSlot(ctx context.Context, b *bot.Bot, m *models.Message) 
 
 func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment) {
 	if h.receipts == nil || h.auth == nil || h.panel == "" {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Редактор чеков пока недоступен. Напишите суммы по людям текстом, чтобы подготовить отдельные долги.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Редактор чеков пока недоступен. Напиши суммы по людям текстом, чтобы подготовить отдельные долги.")
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
@@ -518,7 +518,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		draft, err = h.receipts.Create(saveCtx, m.From.ID, domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true})
 	}
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось открыть черновик чека. Ничего не записано, попробуйте /split позже.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось открыть черновик чека. Ничего не записано, попробуй /split позже.")
 		return
 	}
 	if file != nil && photo == nil {
@@ -531,9 +531,9 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 			h.logger.Warn("не удалось сохранить фото чека", "receipt_id", draft.ID, "error", err)
 		}
 	}
-	text := "🧾 Чек открыт в редакторе. Укажите участников и кому какие блюда, проверьте сервис и чаевые. Суммы рассчитает программа. До подтверждения расход и долги не создаются."
+	text := "🧾 Чек открыт в редакторе. Укажи участников и кому какие блюда, проверь сервис и чаевые. Суммы рассчитает программа. До подтверждения расход и долги не создаются."
 	if fallback {
-		text = "🧾 Автоматически прочитать весь чек не удалось. Открыл ручной редактор: внесите позиции или готовые суммы по людям, валюту, сервис и чаевые. Ничего не записано."
+		text = "🧾 Автоматически прочитать весь чек не удалось. Открыл ручной редактор: внеси позиции или готовые суммы по людям, валюту, сервис и чаевые. Ничего не записано."
 	}
 	h.sendReceiptModes(saveCtx, b, m, draft, text)
 }
@@ -541,7 +541,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.Message, id, text string) {
 	token, err := h.auth.IssueLogin(ctx, m.From.ID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Черновик создан, но ссылку для входа подготовить не удалось. Попробуйте позже открыть веб-панель.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, "Черновик создан, но ссылку для входа подготовить не удалось. Попробуй позже открыть веб-панель.")
 		return
 	}
 	link := h.panel + "/api/auth/login?" + url.Values{"token": []string{token}, "next": []string{"/#receipt=" + id}}.Encode()
@@ -565,10 +565,10 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 	}
 	if draft.Status != domain.ReceiptStatusCommitted || draft.Result == nil {
 		if h.auth == nil || h.panel == "" {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Чек ещё не подтверждён. Завершите его в редакторе.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Чек ещё не подтверждён. Заверши его в редакторе.")
 			return
 		}
-		h.sendReceiptEditor(ctx, b, m, id, "Чек ещё не подтверждён. Проверьте доли в редакторе.")
+		h.sendReceiptEditor(ctx, b, m, id, "Чек ещё не подтверждён. Проверь доли в редакторе.")
 		return
 	}
 	var ids []int64
@@ -581,7 +581,7 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Долгов для отправки нет.")
 		return
 	}
-	h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Подготовлены отдельные долги:\n"+strings.Join(lines, "\n")+"\nВыберите получателя для каждой суммы. Старые долги не объединяются.")
+	h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Подготовлены отдельные долги:\n"+strings.Join(lines, "\n")+"\nВыбери получателя для каждой суммы. Старые долги не объединяются.")
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, ids)
 }
 

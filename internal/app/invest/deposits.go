@@ -62,7 +62,7 @@ func (s *Service) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (d
 	}
 	in.TermMonths, in.TermDays = months, days
 	if in.Payout == domain.PayoutAtEnd && months == nil && days == nil {
-		return domain.DepositView{}, fmt.Errorf("%w: для выплаты в конце срока укажите срок или дату окончания", domain.ErrValidation)
+		return domain.DepositView{}, fmt.Errorf("%w: для выплаты в конце срока укажи срок или дату окончания", domain.ErrValidation)
 	}
 	in.Bank = strings.TrimSpace(in.Bank)
 	currency, err := s.depositCurrency(ctx, in.Currency)
@@ -185,7 +185,7 @@ func (s *Service) UpdateDeposit(ctx context.Context, id int64, userID *int64, in
 			payout = *in.Payout
 		}
 		if payout == domain.PayoutAtEnd && months == nil && days == nil {
-			return domain.DepositView{}, fmt.Errorf("%w: для выплаты в конце срока укажите срок или дату окончания", domain.ErrValidation)
+			return domain.DepositView{}, fmt.Errorf("%w: для выплаты в конце срока укажи срок или дату окончания", domain.ErrValidation)
 		}
 		if in.AccountID != nil {
 			if in.AccountID, err = s.movedAccount(ctx, current.UserID, in.AccountID); err != nil {
@@ -202,7 +202,7 @@ func (s *Service) UpdateDeposit(ctx context.Context, id int64, userID *int64, in
 
 func validateDepositTerm(months, days *int) error {
 	if months != nil && days != nil {
-		return fmt.Errorf("%w: укажите срок в месяцах или в днях", domain.ErrValidation)
+		return fmt.Errorf("%w: укажи срок в месяцах или в днях", domain.ErrValidation)
 	}
 	if months != nil && (*months < 1 || *months > 120) {
 		return fmt.Errorf("%w: срок вклада должен быть от 1 до 120 месяцев", domain.ErrValidation)
@@ -339,7 +339,7 @@ func (s *Service) depositCurrency(ctx context.Context, currency string) (string,
 		return "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
 	}
 	if s.rates == nil {
-		return "", fmt.Errorf("%w: вклады в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+		return "", fmt.Errorf("%w: вклады в валюте не поддерживаются, укажи сумму в рублях", domain.ErrValidation)
 	}
 	if _, err := s.rates.Rate(ctx, currency, s.today()); err != nil {
 		return "", fmt.Errorf("%w: не удалось получить курс %s", domain.ErrValidation, currency)

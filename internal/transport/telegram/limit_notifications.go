@@ -25,7 +25,7 @@ func (n *Notifier) NotifyCategoryLimit(ctx context.Context, notice domain.Catego
 	} else if left < 0 {
 		text += "\nПревышение: " + rubles(-left) + "."
 	}
-	text += "\nЭто ваш личный лимит на месяц."
+	text += "\nЭто твой личный лимит на месяц."
 	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: notice.UserID, Text: text, ParseMode: models.ParseModeHTML}); err != nil {
 		return deliveryError(err)
 	}

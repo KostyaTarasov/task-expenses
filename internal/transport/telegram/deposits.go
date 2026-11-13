@@ -126,7 +126,7 @@ func (h *Handler) handleDepositCallback(ctx context.Context, b *bot.Bot, q *mode
 		h.editCard(requestCtx, b, message, fmt.Sprintf("✅ Вклад «%s» закрыт: %s вернулись на счёт.", title, money(closed.Payoff(closed.ClosedAt.Time), closed.Currency)))
 	case depositRenew:
 		h.answer(ctx, b, q.ID, "", false)
-		question := fmt.Sprintf("🔁 Под какую ставку и на какой срок продлили вклад «%s»?\nНапишите, например: <i>15%% на 3 месяца</i>", title)
+		question := fmt.Sprintf("🔁 Под какую ставку и на какой срок продлили вклад «%s»?\nНапиши, например: <i>15%% на 3 месяца</i>", title)
 		same := "🔁 На тех же условиях · " + rate(domain.DepositView{Deposit: deposit, State: deposit.StateAt(*deposit.MaturityAt())}.CurrentRateBP())
 		if term := depositTermText(deposit); term != "" {
 			same += ", " + term
@@ -137,7 +137,7 @@ func (h *Handler) handleDepositCallback(ctx context.Context, b *bot.Bot, q *mode
 		})
 		if h.agent != nil {
 			h.agent.Remember(userID, fmt.Sprintf("Банк продлил вклад «%s» (id %d), срок которого закончился %s", depositTitle(deposit), id, deposit.MaturityAt().Format("02.01.2006")),
-				fmt.Sprintf("Под какую ставку и на какой срок продлили вклад «%s»? Напишите, например: 15%% на 3 месяца", depositTitle(deposit)))
+				fmt.Sprintf("Под какую ставку и на какой срок продлили вклад «%s»? Напиши, например: 15%% на 3 месяца", depositTitle(deposit)))
 		}
 	case depositSame:
 		current := domain.DepositView{Deposit: deposit, State: deposit.StateAt(*deposit.MaturityAt())}

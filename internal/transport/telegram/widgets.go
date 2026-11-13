@@ -31,7 +31,7 @@ func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *model
 	settings, err := h.widgets.Settings(ctx, q.From.ID)
 	if err != nil {
 		h.logger.Warn("не удалось загрузить режим карточек", "user_id", q.From.ID, "error", err)
-		h.answer(ctx, b, q.ID, "Не удалось загрузить режим карточек, попробуйте ещё раз.", true)
+		h.answer(ctx, b, q.ID, "Не удалось загрузить режим карточек, попробуй ещё раз.", true)
 		return true
 	}
 	if q.Data == widgetShowCallback {
@@ -48,12 +48,12 @@ func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *model
 	}
 	if err := h.widgets.SetMode(ctx, q.From.ID, domain.WidgetMode(action)); err != nil {
 		h.logger.Warn("не удалось сменить режим карточек", "user_id", q.From.ID, "mode", action, "error", err)
-		h.answer(ctx, b, q.ID, "Не удалось сменить режим карточек, попробуйте ещё раз.", true)
+		h.answer(ctx, b, q.ID, "Не удалось сменить режим карточек, попробуй ещё раз.", true)
 		return true
 	}
 	if settings, err = h.widgets.Settings(ctx, q.From.ID); err != nil {
 		h.logger.Warn("не удалось загрузить режим карточек", "user_id", q.From.ID, "error", err)
-		h.answer(ctx, b, q.ID, "Режим сохранён, откройте его заново.", false)
+		h.answer(ctx, b, q.ID, "Режим сохранён, открой его заново.", false)
 		return true
 	}
 	h.answer(ctx, b, q.ID, "", false)
@@ -78,7 +78,7 @@ func widgetSettingsText(settings domain.WidgetSettings) string {
 	if !settings.SeenAt.IsZero() {
 		client = fmt.Sprintf("%s · %s · %s", settings.TelegramVersion, settings.TelegramPlatform, settings.SeenAt.Format("02.01.2006 15:04"))
 	}
-	text := fmt.Sprintf("🧩 <b>Живые карточки</b> · видит только администратор\n\nРежим: <b>%s</b>\nСейчас для вас: <b>%s</b>\nTelegram из панели: %s\nВ режиме «авто» карточки — с версии %s", mode, current, client, widget.MinTelegramVersion)
+	text := fmt.Sprintf("🧩 <b>Живые карточки</b> · видит только администратор\n\nРежим: <b>%s</b>\nСейчас для тебя: <b>%s</b>\nTelegram из панели: %s\nВ режиме «авто» карточки — с версии %s", mode, current, client, widget.MinTelegramVersion)
 	if settings.SwitchedOff {
 		text += "\n\n⛔ На сервере включён WIDGETS_DISABLED: все получают текст."
 	}

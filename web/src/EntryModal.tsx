@@ -39,7 +39,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
     setAccountError('')
     if (form.user_id) api.accounts(form.user_id).then(response => {
       if (active) { setAccounts(response.items); setAccountOwner(form.user_id) }
-    }).catch(() => { if (active) setAccountError('Не удалось загрузить счета. Закройте форму и попробуйте ещё раз.') })
+    }).catch(() => { if (active) setAccountError('Не удалось загрузить счета. Закрой форму и попробуй ещё раз.') })
     return () => { active = false }
   }, [form.user_id])
 

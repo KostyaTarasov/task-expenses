@@ -62,8 +62,8 @@ func TestFeedbackValidatesTextAndActualImages(t *testing.T) {
 	if mime, err := feedback.ValidateImage(jpg.Bytes()); err != nil || mime != "image/jpeg" {
 		t.Fatalf("JPEG = %q,%v", mime, err)
 	}
-	item, err := s.Submit(context.Background(), 1, "  Исправьте ошибку  ", []domain.FeedbackUpload{{Data: screenshot(t)}})
-	if err != nil || item.Text != "Исправьте ошибку" || item.Status != "new" || len(item.Attachments) != 1 || item.Attachments[0].ContentType != "image/png" {
+	item, err := s.Submit(context.Background(), 1, "  Исправь ошибку  ", []domain.FeedbackUpload{{Data: screenshot(t)}})
+	if err != nil || item.Text != "Исправь ошибку" || item.Status != "new" || len(item.Attachments) != 1 || item.Attachments[0].ContentType != "image/png" {
 		t.Fatalf("item = %+v, err = %v", item, err)
 	}
 	data, err := json.Marshal(item)

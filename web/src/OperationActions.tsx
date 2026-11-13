@@ -36,25 +36,25 @@ export function OperationActions({ period, onAddToHome }: Props) {
     try {
       if (inTelegram) {
         await api.sendMonthToTelegram(month)
-        if (current()) setHint('Файл отправлен в чат с ботом — откройте его там, чтобы сохранить или переслать.')
+        if (current()) setHint('Файл отправлен в чат с ботом — открой его там, чтобы сохранить или переслать.')
         return
       }
       if (exportFile?.month === month) {
         const result = await saveFile(exportFile.file)
-        if (current() && result === 'shared') setHint('Чтобы оставить файл на устройстве, выберите сохранение в системном меню.')
+        if (current() && result === 'shared') setHint('Чтобы оставить файл на устройстве, выбери сохранение в системном меню.')
         return
       }
       const file = await downloadMonth(month)
       if (!current()) return
       if (canShareFile(file)) {
         setExportFile({ month, file })
-        setHint('Файл готов. Нажмите значок Excel, затем «Сохранить в Файлы» или выберите приложение.')
+        setHint('Файл готов. Нажми значок Excel, затем «Сохранить в Файлы» или выбери приложение.')
       } else {
         await saveFile(file)
-        if (current()) setHint('Если скачивание не началось, откройте панель в Safari или Chrome через меню браузера Telegram и повторите.')
+        if (current()) setHint('Если скачивание не началось, открой панель в Safari или Chrome через меню браузера Telegram и повтори.')
       }
     } catch (cause) {
-      if (current()) setError(cause instanceof Error ? cause.message : 'Не удалось скачать Excel. Попробуйте ещё раз.')
+      if (current()) setError(cause instanceof Error ? cause.message : 'Не удалось скачать Excel. Попробуй ещё раз.')
     } finally {
       if (current()) setExporting(false)
     }

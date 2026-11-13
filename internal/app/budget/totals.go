@@ -44,7 +44,7 @@ func (s *Service) BudgetTotalsInCurrency(ctx context.Context, filter domain.Summ
 		return domain.BudgetTotals{}, err
 	}
 	if filter.From == nil || filter.To == nil {
-		return domain.BudgetTotals{}, fmt.Errorf("%w: укажите период from и to", domain.ErrValidation)
+		return domain.BudgetTotals{}, fmt.Errorf("%w: укажи период from и to", domain.ErrValidation)
 	}
 	currency, err := displayCurrency(currency)
 	if err != nil {

@@ -247,7 +247,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Category == nil {
-		a.error(w, fmt.Errorf("%w: укажите категорию", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи категорию", domain.ErrValidation))
 		return
 	}
 	amount, err := domain.ParseMoneyJSON(input.Amount)
@@ -432,7 +432,7 @@ func (a *API) createIncome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Category == nil {
-		a.error(w, fmt.Errorf("%w: укажите категорию дохода", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи категорию дохода", domain.ErrValidation))
 		return
 	}
 	amount, err := domain.ParseMoneyJSON(input.Amount)
@@ -649,7 +649,7 @@ func (a *API) error(w http.ResponseWriter, err error) {
 	} else if errors.Is(err, domain.ErrSavedButUndelivered) {
 		status = http.StatusBadGateway
 		code = "saved_notification_failed"
-		message = domain.ErrSavedButUndelivered.Error() + "; не повторяйте действие"
+		message = domain.ErrSavedButUndelivered.Error() + "; не повторяй действие"
 	} else if errors.Is(err, domain.ErrValidation) {
 		status = http.StatusBadRequest
 		code = "validation"
@@ -665,7 +665,7 @@ func (a *API) error(w http.ResponseWriter, err error) {
 	} else if errors.Is(err, domain.ErrUnauthorized) {
 		status = http.StatusUnauthorized
 		code = "unauthorized"
-		message = "Войдите через бота: нажмите «🌐 Веб-панель»."
+		message = "Войди через бота: нажми «🌐 Веб-панель»."
 	} else if errors.Is(err, domain.ErrForbidden) {
 		status = http.StatusForbidden
 		code = "forbidden"

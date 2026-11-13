@@ -29,7 +29,7 @@ func TestSavedNotificationFailureIsVisible(t *testing.T) {
 	a := &API{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	w := httptest.NewRecorder()
 	a.error(w, domain.ErrSavedButUndelivered)
-	if w.Code != http.StatusBadGateway || !bytes.Contains(w.Body.Bytes(), []byte("saved_notification_failed")) || !bytes.Contains(w.Body.Bytes(), []byte("не повторяйте")) {
+	if w.Code != http.StatusBadGateway || !bytes.Contains(w.Body.Bytes(), []byte("saved_notification_failed")) || !bytes.Contains(w.Body.Bytes(), []byte("не повторяй")) {
 		t.Fatalf("response = %d %s", w.Code, w.Body.String())
 	}
 }

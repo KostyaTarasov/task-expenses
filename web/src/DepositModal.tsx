@@ -64,7 +64,7 @@ export function DepositModal({ deposit, today, accounts, onCloseDeposit, onClose
     event.preventDefault()
     if (sending.current) return
     if (payout === 'end' && !maturityAt) {
-      setError('Для выплаты процентов в конце срока укажите дату окончания вклада.')
+      setError('Для выплаты процентов в конце срока укажи дату окончания вклада.')
       return
     }
     const settings: { bank?: string; payout?: Deposit['payout']; maturity_at?: string } = {}

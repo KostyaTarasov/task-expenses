@@ -18,12 +18,11 @@ func (s *Service) RepayAll(ctx context.Context, in domain.RepayAll) (domain.Repa
 	if err != nil {
 		return domain.RepayAllResult{}, err
 	}
-	// Только подтверждённые долги видны обоим и в списке, поэтому гасить сразу можно только их.
 	if anchor.Status != domain.DebtConfirmed {
-		return domain.RepayAllResult{}, fmt.Errorf("%w: сразу по нескольким долгам возврат отмечается только для подтверждённых долгов — отметьте его по одному долгу", domain.ErrValidation)
+		return domain.RepayAllResult{}, fmt.Errorf("%w: сразу по нескольким долгам возврат отмечается только для подтверждённых долгов — отметь его по одному долгу", domain.ErrValidation)
 	}
 	if code := strings.ToUpper(strings.TrimSpace(in.Currency)); code != "" && code != anchor.Currency {
-		return domain.RepayAllResult{}, fmt.Errorf("%w: возврат указывается в валюте долгов %s; уточните сумму в %s", domain.ErrValidation, anchor.Currency, anchor.Currency)
+		return domain.RepayAllResult{}, fmt.Errorf("%w: возврат указывается в валюте долгов %s; уточни сумму в %s", domain.ErrValidation, anchor.Currency, anchor.Currency)
 	}
 	all, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: in.UserID})
 	if err != nil {
@@ -241,7 +240,7 @@ func (s *Service) batchPayments(ctx context.Context, ids []int64, userID int64, 
 			return nil, nil, err
 		}
 		if payment.Confirmed || !current.Creditor(userID) || current.Status != domain.DebtConfirmed {
-			return nil, nil, fmt.Errorf("%w: %s можно только возвраты, которые ждут вашего подтверждения", domain.ErrValidation, action)
+			return nil, nil, fmt.Errorf("%w: %s можно только возвраты, которые ждут твоего подтверждения", domain.ErrValidation, action)
 		}
 		if len(debts) > 0 && current.Other(userID) != debts[0].Other(userID) {
 			return nil, nil, fmt.Errorf("%w: возвраты от разных людей подтверждаются отдельно", domain.ErrValidation)

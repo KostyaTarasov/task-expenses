@@ -43,7 +43,7 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 		return domain.Holding{}, fmt.Errorf("%w: сумма и количество должны быть больше нуля", domain.ErrValidation)
 	}
 	if in.Cost == 0 && in.Quantity == 0 && in.CurrentValue == 0 {
-		return domain.Holding{}, fmt.Errorf("%w: укажите сумму покупки, количество или текущую стоимость", domain.ErrValidation)
+		return domain.Holding{}, fmt.Errorf("%w: укажи сумму покупки, количество или текущую стоимость", domain.ErrValidation)
 	}
 	if in.DateUnknown {
 		start := s.today()
@@ -86,16 +86,16 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 	if in.Cost == 0 {
 		in.Cost = domain.Value(in.Quantity, price) - in.Profit
 		if !in.Cost.Valid() {
-			return domain.Holding{}, fmt.Errorf("%w: не удалось оценить стоимость, укажите сумму покупки", domain.ErrValidation)
+			return domain.Holding{}, fmt.Errorf("%w: не удалось оценить стоимость, укажи сумму покупки", domain.ErrValidation)
 		}
 	}
 	if in.Quantity == 0 {
 		if !in.BoughtAt.Equal(s.today()) {
-			return domain.Holding{}, fmt.Errorf("%w: для прошлой покупки укажите количество", domain.ErrValidation)
+			return domain.Holding{}, fmt.Errorf("%w: для прошлой покупки укажи количество", domain.ErrValidation)
 		}
 		in.Quantity = domain.QuantityFor(in.Cost, price)
 		if in.Quantity <= 0 {
-			return domain.Holding{}, fmt.Errorf("%w: не удалось вычислить количество, укажите его явно", domain.ErrValidation)
+			return domain.Holding{}, fmt.Errorf("%w: не удалось вычислить количество, укажи его явно", domain.ErrValidation)
 		}
 	}
 	if fee := in.FeeRate.Of(in.Cost); fee > 0 {
@@ -307,7 +307,7 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 		position := &positions[i]
 		result := applySales(position.Lots, position.Sales)
 		if result.err != nil {
-			portfolio.Warning = "Продано больше, чем куплено: проверьте покупки и продажи " + position.Ticker
+			portfolio.Warning = "Продано больше, чем куплено: проверь покупки и продажи " + position.Ticker
 		}
 		position.Quantity, position.Cost, position.Realized = result.quantity, result.cost, result.realized
 		if len(position.Sales) > 0 {
@@ -394,7 +394,7 @@ func (s *Service) currentPrice(ctx context.Context, asset domain.Asset, currency
 		if found {
 			return stale, nil
 		}
-		return 0, fmt.Errorf("%w: не удалось получить котировку %s, попробуйте позже", domain.ErrValidation, asset.Ticker)
+		return 0, fmt.Errorf("%w: не удалось получить котировку %s, попробуй позже", domain.ErrValidation, asset.Ticker)
 	}
 	where := "на CoinGecko"
 	if asset.Type == domain.StockAsset {

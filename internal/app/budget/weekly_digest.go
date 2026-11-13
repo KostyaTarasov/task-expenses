@@ -144,7 +144,7 @@ func (s *Service) weeklyDigestAction(ctx context.Context, userID int64, today ti
 					if len(short) > 6 {
 						short = short[len(short)-6:]
 					}
-					return "receipt", v.ReceiptID, fmt.Sprintf("Открыт общий чек №%s — отметьте свои позиции.", short)
+					return "receipt", v.ReceiptID, fmt.Sprintf("Открыт общий чек №%s — отметь свои позиции.", short)
 				}
 				if fallback == nil {
 					fallback = v

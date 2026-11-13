@@ -419,7 +419,7 @@ func (a *Agent) reconcileAccountCurrent(ctx context.Context, userID, accountID i
 				return domain.AccountBalance{}, err
 			}
 			if choice != nil && (account.Name != choice.Name || account.Currency != choice.Currency || account.Balance != choice.Before) {
-				return domain.AccountBalance{}, fmt.Errorf("%w: баланс счёта уже изменился; назовите актуальную сумму ещё раз", domain.ErrValidation)
+				return domain.AccountBalance{}, fmt.Errorf("%w: баланс счёта уже изменился; назови актуальную сумму ещё раз", domain.ErrValidation)
 			}
 			return account, nil
 		},

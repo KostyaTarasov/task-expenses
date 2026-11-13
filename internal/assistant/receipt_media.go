@@ -23,7 +23,7 @@ const (
 )
 
 var (
-	ErrReceiptExtraction = errors.New("не удалось полностью разобрать чек: проверьте его или введите суммы вручную")
+	ErrReceiptExtraction = errors.New("не удалось полностью разобрать чек: проверь его или введи суммы вручную")
 	readReceiptPrompt    = mustRender("read_receipt.tmpl")
 	receiptMoneyPattern  = regexp.MustCompile(`^(0|[1-9][0-9]{0,11})([.,][0-9]{1,2})?$`)
 	receiptIDPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)

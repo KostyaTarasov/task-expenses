@@ -334,7 +334,7 @@ func (h *Handler) answer(ctx context.Context, b *bot.Bot, id, text string, alert
 func (h *Handler) userError(err error, userID int64) string {
 	switch {
 	case errors.Is(err, domain.ErrSavedButUndelivered):
-		return domain.ErrSavedButUndelivered.Error() + "; не повторяйте действие"
+		return domain.ErrSavedButUndelivered.Error() + "; не повторяй действие"
 	case errors.Is(err, domain.ErrInviteNotFound):
 		return textInviteGone
 	case errors.Is(err, domain.ErrPaymentNotFound):

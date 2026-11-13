@@ -312,7 +312,7 @@ func (a *Agent) saveReply(userID int64, messages []llm.Message, reply string, no
 
 func (a *Agent) replyWithoutTools(userID int64, security *turnSecurity, messages []llm.Message, response llm.Message, done []string, failed int, now time.Time) string {
 	reply := a.finalText(userID, response.Content, done, failed)
-	security.prompted = strings.Contains(reply, "?") || strings.Contains(strings.ToLower(reply), "уточните")
+	security.prompted = strings.Contains(reply, "?") || strings.Contains(strings.ToLower(reply), "уточни")
 	response.Content = reply
 	messages = append(messages, response)
 	a.save(userID, forHistory(messages), now)

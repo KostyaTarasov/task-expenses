@@ -75,7 +75,7 @@ export async function downloadMonth(month: string) {
   const blob = await response.blob()
   const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   if (blob.type.split(';')[0] !== type || blob.size === 0) {
-    throw new Error('Сервер не вернул Excel. Обновите панель и попробуйте ещё раз.')
+    throw new Error('Сервер не вернул Excel. Обнови панель и попробуй ещё раз.')
   }
   return new File([blob], `budget-${month}.xlsx`, { type })
 }

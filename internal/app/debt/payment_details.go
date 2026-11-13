@@ -60,7 +60,7 @@ func ParsePaymentDetails(text string) (domain.PaymentDetails, error) {
 	}
 	bank := strings.Trim(strings.Join(strings.Fields(rest), " "), " ,.:;-–—·|/")
 	if bank == "" {
-		return domain.PaymentDetails{}, fmt.Errorf("%w: укажите и банк, например «Т-Банк +7 900 123-45-67»", domain.ErrValidation)
+		return domain.PaymentDetails{}, fmt.Errorf("%w: укажи и банк, например «Т-Банк +7 900 123-45-67»", domain.ErrValidation)
 	}
 	if utf8.RuneCountInString(bank) > maxBankRunes {
 		return domain.PaymentDetails{}, fmt.Errorf("%w: название банка длиннее %d символов", domain.ErrValidation, maxBankRunes)
@@ -114,10 +114,10 @@ func (s *Service) AddPaymentDetails(ctx context.Context, userID int64, text stri
 		numbers[details.Number] = true
 	}
 	if len(added) == 0 {
-		return nil, fmt.Errorf("%w: напишите банк и номер", domain.ErrValidation)
+		return nil, fmt.Errorf("%w: напиши банк и номер", domain.ErrValidation)
 	}
 	if len(numbers) > MaxPaymentDetails {
-		return nil, fmt.Errorf("%w: можно сохранить не больше %d реквизитов, удалите лишние", domain.ErrValidation, MaxPaymentDetails)
+		return nil, fmt.Errorf("%w: можно сохранить не больше %d реквизитов, удали лишние", domain.ErrValidation, MaxPaymentDetails)
 	}
 	if err := repo.AddPaymentDetails(ctx, userID, added); err != nil {
 		return nil, err

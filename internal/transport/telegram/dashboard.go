@@ -111,7 +111,7 @@ func formatDashboardText(dash domain.DailyDashboard) string {
 			daysLeftLabel(dash.DaysLeft),
 		))
 	} else {
-		lines = append(lines, "Задайте лимит категории или запишите доход, чтобы видеть дневной остаток.")
+		lines = append(lines, "Задай лимит категории или запиши доход, чтобы видеть дневной остаток.")
 	}
 	if len(dash.Limits) > 0 {
 		lines = append(lines, "")
@@ -176,7 +176,7 @@ func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error)
 	} else {
 		payload.Title = "По записанным тратам сегодня"
 		payload.Main = shortRubles(dash.TodaySpent)
-		payload.Sub = fmt.Sprintf("За месяц: %s · задайте лимит или доход", shortRubles(dash.MonthSpent))
+		payload.Sub = fmt.Sprintf("За месяц: %s · задай лимит или доход", shortRubles(dash.MonthSpent))
 	}
 	limitCount := min(3, len(dash.Limits))
 	for _, lim := range dash.Limits[:limitCount] {

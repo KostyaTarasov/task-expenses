@@ -27,7 +27,6 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 		}
 	}
 	if len(list.Items) > 0 {
-		// Сверху общие суммы, ниже долги по людям: у каждого все его позиции и итог, если позиций несколько.
 		lines = append(lines, "")
 		for _, side := range []struct {
 			direction domain.DebtDirection
@@ -62,20 +61,14 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			if request.Kind == domain.SettlementIncrease {
 				amount := html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))
 				if request.Incoming {
-					lines = append(lines, fmt.Sprintf("• %s предлагает добавить %s к существующему долгу", name, amount))
+					lines = append(lines, fmt.Sprintf(textSettlementIncreaseIncoming, name, amount))
 				} else {
-					lines = append(lines, fmt.Sprintf("• Ваш запрос добавить %s к существующему долгу для %s ожидает подтверждения.", amount, name))
-				}
-			} else if request.Kind == domain.SettlementBalance {
-				if request.Incoming {
-					lines = append(lines, fmt.Sprintf(textSettlementIncoming, name, settlementOutcome(request)))
-				} else {
-					lines = append(lines, fmt.Sprintf("• Ваше предложение объединить долги с %s ждёт ответа — %s", name, settlementOutcome(request)))
+					lines = append(lines, fmt.Sprintf(textSettlementIncreaseOutgoing, amount, name))
 				}
 			} else if request.Incoming {
 				lines = append(lines, fmt.Sprintf(textSettlementIncoming, name, settlementOutcome(request)))
 			} else {
-				lines = append(lines, fmt.Sprintf("• Ваше предложение объединить долги с %s ждёт ответа — %s", name, settlementOutcome(request)))
+				lines = append(lines, fmt.Sprintf(textSettlementPendingLine, name, settlementOutcome(request)))
 			}
 		}
 	}
@@ -226,21 +219,21 @@ func absMoney(m domain.Money) domain.Money {
 func settlementOutcome(request domain.DebtSettlementRequest) string {
 	if request.Kind == domain.SettlementBalance || request.ResidualCurrency != "" {
 		if request.ResidualAmount == 0 {
-			return "долги взаимно погасятся и ничего не останется"
+			return textSettlementOutcomeEven
 		}
 		amount := html.EscapeString(debtAmount(request.ResidualAmount, request.ResidualCurrency))
 		if request.ResidualDirection == domain.OwedToMe {
-			return "останется один долг: вам должны " + amount
+			return textSettlementOutcomeOwed + amount
 		}
-		return "останется один долг: вы должны " + amount
+		return textSettlementOutcomeOwe + amount
 	}
 	if request.NetRUB > 0 {
-		return "останется один долг: вам должны " + rubles(request.NetRUB)
+		return textSettlementOutcomeOwed + rubles(request.NetRUB)
 	}
 	if request.NetRUB < 0 {
-		return "останется один долг: вы должны " + rubles(-request.NetRUB)
+		return textSettlementOutcomeOwe + rubles(-request.NetRUB)
 	}
-	return "долги взаимно погасятся и ничего не останется"
+	return textSettlementOutcomeEven
 }
 
 func who(d domain.Debt, format string) string {

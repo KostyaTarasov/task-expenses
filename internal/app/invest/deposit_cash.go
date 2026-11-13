@@ -118,7 +118,7 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 		return domain.DepositView{}, fmt.Errorf("%w: вклад открыт %s, операция не может быть раньше", domain.ErrValidation, deposit.OpenedAt.Format(domain.DateLayout))
 	}
 	if maturity := deposit.MaturityAt(); maturity != nil && !in.HappenedAt.Before(*maturity) {
-		return domain.DepositView{}, fmt.Errorf("%w: срок вклада закончился %s — закройте его или откройте новый", domain.ErrValidation, maturity.Format(domain.DateLayout))
+		return domain.DepositView{}, fmt.Errorf("%w: срок вклада закончился %s — закрой его или открой новый", domain.ErrValidation, maturity.Format(domain.DateLayout))
 	}
 	switch in.Kind {
 	case domain.DepositTopUp, domain.DepositWithdrawal:
@@ -147,7 +147,7 @@ func (s *Service) AddDepositEvent(ctx context.Context, in domain.CreateDepositEv
 			return fmt.Errorf("%w: операция раньше открытия вклада", domain.ErrValidation)
 		}
 		if maturity := current.MaturityAt(); maturity != nil && !in.HappenedAt.Before(*maturity) {
-			return fmt.Errorf("%w: срок вклада закончился %s — закройте его или откройте новый", domain.ErrValidation, maturity.Format(domain.DateLayout))
+			return fmt.Errorf("%w: срок вклада закончился %s — закрой его или открой новый", domain.ErrValidation, maturity.Format(domain.DateLayout))
 		}
 		current.Events = append(current.Events, domain.DepositEvent{Kind: in.Kind, Amount: in.Amount, RateBP: in.RateBP, HappenedAt: domain.Date{Time: in.HappenedAt}})
 		if in.Kind != domain.DepositWithdrawal && in.Kind != domain.DepositCorrection {

@@ -372,7 +372,7 @@ func (a *API) addDepositOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Kind == domain.DepositCorrection {
-		a.error(w, fmt.Errorf("%w: чтобы поправить остаток вклада, укажите его в POST /api/deposits/{id}/balance", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: чтобы поправить остаток вклада, укажи его в POST /api/deposits/{id}/balance", domain.ErrValidation))
 		return
 	}
 	in := domain.CreateDepositEvent{UserID: input.UserID, DepositID: id, RequestKey: input.RequestKey, Kind: input.Kind}

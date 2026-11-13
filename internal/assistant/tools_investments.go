@@ -563,7 +563,7 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 		return toolError(err)
 	}
 	if in.Payout == "" {
-		return encoded(map[string]string{"clarification_required": "Как выплачиваются проценты по вкладу: в конце срока, ежемесячно, ежеквартально, ежегодно или ежедневно? Если в конце срока — укажите срок или дату окончания."})
+		return encoded(map[string]string{"clarification_required": "Как выплачиваются проценты по вкладу: в конце срока, ежемесячно, ежеквартально, ежегодно или ежедневно? Если в конце срока — укажи срок или дату окончания."})
 	}
 	if in.Payout == domain.PayoutAtEnd && (in.TermMonths == nil || *in.TermMonths < 1) && (in.TermDays == nil || *in.TermDays < 1) && (in.MaturityAt == nil || strings.TrimSpace(*in.MaturityAt) == "") {
 		return encoded(map[string]string{"clarification_required": "Какой срок вклада или дата окончания, чтобы начислить проценты в конце срока?"})
@@ -710,7 +710,7 @@ func (a *Agent) depositOperation(ctx context.Context, userID int64, raw string) 
 	if !depositDateMention.MatchString(strings.ReplaceAll(strings.ToLower(userText(ctx)), "ё", "е")) {
 		event.HappenedAt = a.expenses.Today()
 	} else if in.Date == nil {
-		return encoded(map[string]string{"clarification_required": "Уточните, пожалуйста, дату пополнения вклада."})
+		return encoded(map[string]string{"clarification_required": "Уточни, пожалуйста, дату пополнения вклада."})
 	} else if event.HappenedAt, err = parseToolDate(in.Date, a.expenses); err != nil {
 		return toolError(err)
 	}

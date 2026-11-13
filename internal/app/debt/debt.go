@@ -127,7 +127,7 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 		return domain.Debt{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
 	if !in.Direction.Valid() {
-		return domain.Debt{}, fmt.Errorf("%w: укажите, кто кому должен: owed_to_me или i_owe", domain.ErrValidation)
+		return domain.Debt{}, fmt.Errorf("%w: укажи, кто кому должен: owed_to_me или i_owe", domain.ErrValidation)
 	}
 	name, err := counterparty(in.Counterparty)
 	if err != nil {
@@ -173,7 +173,7 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 			continue
 		}
 		if linkedUserID != 0 && linkedUserID != otherID {
-			return domain.Debt{}, fmt.Errorf("%w: найдено несколько подтверждённых долгов с таким именем; укажите имя из связанного долга", domain.ErrValidation)
+			return domain.Debt{}, fmt.Errorf("%w: найдено несколько подтверждённых долгов с таким именем; укажи имя из связанного долга", domain.ErrValidation)
 		}
 		linkedUserID, matched = otherID, d
 	}
@@ -422,7 +422,7 @@ func (s *Service) Update(ctx context.Context, id, userID int64, in domain.Update
 			in.Currency = ""
 		}
 		if in.Currency != "" && len(current.Payments) > 0 {
-			return domain.Debt{}, fmt.Errorf("%w: по долгу уже есть возвраты в %s — валюту поменять нельзя; удалите возвраты или запишите долг заново", domain.ErrValidation, current.Currency)
+			return domain.Debt{}, fmt.Errorf("%w: по долгу уже есть возвраты в %s — валюту поменять нельзя; удали возвраты или запиши долг заново", domain.ErrValidation, current.Currency)
 		}
 	}
 	lent := budget.DateOnly(current.LentAt.Time, s.location)
@@ -509,7 +509,7 @@ func (s *Service) Delete(ctx context.Context, id, userID int64) (domain.Debt, er
 		return domain.Debt{}, fmt.Errorf("%w: запись закрыта взаимозачётом и хранится как история", domain.ErrValidation)
 	}
 	if current.Status == domain.DebtConfirmed && !current.Creditor(userID) {
-		return domain.Debt{}, fmt.Errorf("%w: подтверждённый долг удаляет только тот, кому должны; отметьте возврат или попросите %s списать долг", domain.ErrValidation, current.Counterparty)
+		return domain.Debt{}, fmt.Errorf("%w: подтверждённый долг удаляет только тот, кому должны; отметь возврат или попроси %s списать долг", domain.ErrValidation, current.Counterparty)
 	}
 	deleted, err := s.repo.DeleteDebt(ctx, id, userID, current.Status)
 	if err != nil {
@@ -542,7 +542,7 @@ func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domai
 		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: сумма возврата должна быть больше нуля", domain.ErrValidation)
 	}
 	if code := strings.ToUpper(strings.TrimSpace(in.Currency)); code != "" && code != current.Currency {
-		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: возврат указывается в валюте долга %s; уточните сумму в %s", domain.ErrValidation, current.Currency, current.Currency)
+		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: возврат указывается в валюте долга %s; уточни сумму в %s", domain.ErrValidation, current.Currency, current.Currency)
 	}
 	if in.Amount > available {
 		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: возврат %s %s больше остатка долга «%s» %s %s", domain.ErrValidation, in.Amount, current.Currency, current.Counterparty, available, current.Currency)
@@ -593,7 +593,7 @@ func (s *Service) checkDuplicatePayment(current domain.Debt, in domain.CreateDeb
 			continue
 		}
 		if !payment.Confirmed && payment.CreatedBy != in.UserID && current.Creditor(in.UserID) {
-			return fmt.Errorf("%w: возврат %s %s уже отмечен второй стороной и ждёт вашего подтверждения — подтвердите его кнопкой в разделе «🤝 Долги»", domain.ErrValidation, payment.Amount, current.Currency)
+			return fmt.Errorf("%w: возврат %s %s уже отмечен второй стороной и ждёт твоего подтверждения — подтверди его кнопкой в разделе «🤝 Долги»", domain.ErrValidation, payment.Amount, current.Currency)
 		}
 		if !in.AllowDuplicate && s.now().Sub(payment.CreatedAt) < budget.DuplicateWindow {
 			return fmt.Errorf("%w: возврат %s %s по долгу «%s»", domain.ErrDuplicate, payment.Amount, current.Currency, current.Counterparty)
@@ -636,7 +636,7 @@ func (s *Service) RejectPayment(ctx context.Context, id, userID int64) (domain.D
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
 	if payment.Confirmed || !current.Creditor(userID) {
-		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: отклонить можно только возврат, который ждёт вашего подтверждения", domain.ErrValidation)
+		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: отклонить можно только возврат, который ждёт твоего подтверждения", domain.ErrValidation)
 	}
 	return s.removePayment(ctx, payment, current, userID, domain.PaymentRejected)
 }
@@ -723,7 +723,7 @@ func (s *Service) notify(ctx context.Context, d domain.Debt, actorID int64, kind
 }
 
 func savedButUndelivered(err error) error {
-	return fmt.Errorf("%w; не повторяйте действие: %w", domain.ErrSavedButUndelivered, err)
+	return fmt.Errorf("%w; не повторяй действие: %w", domain.ErrSavedButUndelivered, err)
 }
 
 func (s *Service) view(ctx context.Context, d domain.Debt, userID int64) domain.Debt {
@@ -757,7 +757,7 @@ func (s *Service) currency(ctx context.Context, currency string) (string, error)
 		return "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
 	}
 	if s.rates == nil {
-		return "", fmt.Errorf("%w: долги в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+		return "", fmt.Errorf("%w: долги в валюте не поддерживаются, укажи сумму в рублях", domain.ErrValidation)
 	}
 	if _, err := s.rates.Rate(ctx, currency, s.today()); err != nil {
 		return "", fmt.Errorf("%w: не удалось получить курс %s", domain.ErrValidation, currency)
@@ -787,7 +787,7 @@ func note(comment string) (string, error) {
 func counterparty(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
-		return "", fmt.Errorf("%w: укажите, с кем долг", domain.ErrValidation)
+		return "", fmt.Errorf("%w: укажи, с кем долг", domain.ErrValidation)
 	}
 	if utf8.RuneCountInString(name) > maxCounterparty {
 		return "", fmt.Errorf("%w: имя должно быть не длиннее %d символов", domain.ErrValidation, maxCounterparty)

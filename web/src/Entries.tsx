@@ -190,7 +190,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
         {units.map(unit => <button key={unit.id} type="button" className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} onClick={() => chooseUnit(unit.id)}>{unit.full}</button>)}
       </div>
       <label>Месяц<input className="workspace-month" aria-label="Месяц операций" type="month" min="2000-01" max={today.slice(0, 7)} value={period.unit === 'month' ? period.from.slice(0, 7) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('month', `${event.target.value}-01`)); setPicking(false) } }} /></label>
-      <label>Год<select aria-label="Год операций" value={period.unit === 'year' ? period.from.slice(0, 4) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('year', `${event.target.value}-01-01`)); setPicking(false) } }}><option value="">Выберите год</option>{Array.from({ length: Number(today.slice(0, 4)) - 1999 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map(year => <option key={year} value={year}>{year}</option>)}</select></label>
+      <label>Год<select aria-label="Год операций" value={period.unit === 'year' ? period.from.slice(0, 4) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('year', `${event.target.value}-01-01`)); setPicking(false) } }}><option value="">Выбери год</option>{Array.from({ length: Number(today.slice(0, 4)) - 1999 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map(year => <option key={year} value={year}>{year}</option>)}</select></label>
       <label>С даты<input type="date" min="2000-01-01" max={today} value={rangeFrom} onChange={event => setRangeFrom(event.target.value)} /></label>
       <label>По дату<input type="date" min="2000-01-01" max={today} value={rangeTo} onChange={event => setRangeTo(event.target.value)} /></label>
       <button type="button" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo || rangeFrom < '2000-01-01' || rangeTo > today} onClick={() => { setPeriod({ unit: null, from: rangeFrom, to: rangeTo }); setPicking(false) }}>Показать диапазон</button>
@@ -285,7 +285,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
     config.list({ ...filters, limit: String(perPage), offset: String(offset) }, controller.signal)
       .then(response => {
         if (!current()) return
-        if (response.display?.currency !== currency || response.items.some(entry => !entry.display)) throw new Error('Не удалось получить суммы в выбранной валюте. Повторите загрузку.')
+        if (response.display?.currency !== currency || response.items.some(entry => !entry.display)) throw new Error('Не удалось получить суммы в выбранной валюте. Повтори загрузку.')
         setData(previous => ({ ...response, key: listKey, items: offset && previous?.key === listKey ? [...previous.items, ...response.items] : response.items }))
       })
       .catch((cause: Error) => { if (current() && cause.name !== 'AbortError') setListError({ key: listKey, message: cause.message }) })
@@ -308,7 +308,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
     Promise.all(requests)
       .then(([current, previous]) => {
         if (!active) return
-        if (current.currency !== currency || previous && previous.currency !== currency) throw new Error('Не удалось получить итоги в выбранной валюте. Повторите загрузку.')
+        if (current.currency !== currency || previous && previous.currency !== currency) throw new Error('Не удалось получить итоги в выбранной валюте. Повтори загрузку.')
         setReport({ current, previous, compared, key: reportKey })
       })
       .catch((cause: Error) => { if (active) setReportError({ key: reportKey, message: cause.message }) })
@@ -460,7 +460,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
             </div>
           ) : (
             <div className="ops-bars" style={category ? { '--bar': categoryColor(category) } as CSSProperties : undefined}>
-              <span className="hint">{bar ? `${bucketTitle(bar.date, current?.step ?? 'day', today)}: ${money(bar.amount)}` : 'Нажмите на столбик, чтобы увидеть сумму'}</span>
+              <span className="hint">{bar ? `${bucketTitle(bar.date, current?.step ?? 'day', today)}: ${money(bar.amount)}` : 'Нажми на столбик, чтобы увидеть сумму'}</span>
               {series.length > 0 && (
                 <Plot
                   series={[{ values: series.map(item => item.amount), className: 'chart-bar', bars: true }]}
@@ -528,7 +528,7 @@ function EntrySection({ users, today, viewerID, kind, period, userID, currency, 
               {subscriptions.sharePercent > 0 ? ` (${subscriptions.sharePercent}%)` : ''}
             </summary>
             <div className="ops-subs-body">
-              <p className="hint">Собрано по вашим записям в категории «подписки». Автоматического списания нет — нажмите на сервис, чтобы проверить или повторить запись вручную.</p>
+              <p className="hint">Собрано по твоим записям в категории «подписки». Автоматического списания нет — нажми на сервис, чтобы проверить или повторить запись вручную.</p>
               {subscriptions.services.length > 0 ? (
                 <div className="ops-month-list ops-subs-list">
                   {subscriptions.services.map(service => (

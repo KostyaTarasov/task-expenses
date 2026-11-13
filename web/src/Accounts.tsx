@@ -209,7 +209,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
           {transferState?.key === loadKey && transferState.nextOffset < transferCount && <button type="button" className="text" disabled={moreLoading} onClick={loadMore}>{moreLoading ? 'Загружаю…' : 'Показать ещё'}</button>}
           <p className="hint">
             Разница с курсом ЦБ с учётом комиссии попадёт в бюджет: невыгодный обмен — в «комиссии переводов», выгодный —
-            в «прочее». Сам перевод не считается тратой. Чтобы исправить его, удалите перевод и запишите заново.
+            в «прочее». Сам перевод не считается тратой. Чтобы исправить его, удали перевод и запиши заново.
           </p>
           </details>
         </>
@@ -332,9 +332,9 @@ function AccountModal({ users, userID, today, onClose, onSaved, onError }: Accou
           Это новые деньги: их не было в стартовых накоплениях и доходах
         </label>
         <p className="hint">
-          Остаток обычно уже учтён в стартовых накоплениях или доходах — перенос не изменит «Всего денег». Отметьте
+          Остаток обычно уже учтён в стартовых накоплениях или доходах — перенос не изменит «Всего денег». Отметь
           «Это новые деньги» только если сумма раньше нигде не учитывалась: она добавится к стартовым накоплениям.
-          Операции после указанной даты записывайте на этот счёт.
+          Операции после указанной даты записывай на этот счёт.
         </p>
         <div className="actions">
           <button type="submit">Сохранить</button>
@@ -378,7 +378,7 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
     event.preventDefault()
     if (sending.current) return
     let key: string
-    try { key = operation.current.get() } catch { onError('Не удалось подготовить перевод. Откройте панель по HTTPS и попробуйте снова.'); return }
+    try { key = operation.current.get() } catch { onError('Не удалось подготовить перевод. Открой панель по HTTPS и попробуй снова.'); return }
     sending.current = true
     setSaving(true)
     const payload = {
@@ -417,7 +417,7 @@ function TransferModal({ users, userID, accounts, today, onClose, onSaved, onErr
         <label>
           На счёт
           <select required value={form.to} onChange={event => setForm({ ...form, to: event.target.value })}>
-            <option value="" disabled>Выберите</option>
+            <option value="" disabled>Выбери</option>
             {own.filter(account => String(account.id) !== form.from).map(account => (
               <option key={account.id} value={account.id}>{accountLabel(account)}</option>
             ))}

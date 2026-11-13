@@ -2,7 +2,7 @@ package assistant
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
@@ -40,7 +40,7 @@ func modelMessagesWithReserve(messages []llm.Message, tools []llm.Tool, reserve 
 			}
 		}
 		if nextUser < 0 {
-			return nil, fmt.Errorf("Слишком большой запрос: уточните человека или запись. Уже выполненные действия сохраняются")
+			return nil, errors.New("слишком большой запрос: уточни человека или запись; уже выполненные действия сохраняются")
 		}
 		out = append(out[:firstUser:firstUser], out[nextUser:]...)
 	}

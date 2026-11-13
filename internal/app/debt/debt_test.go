@@ -782,7 +782,6 @@ func TestSettlementProposalListsDebtsForRecipient(t *testing.T) {
 	if event.Settlement == nil || len(event.Settlement.Debts) != 2 {
 		t.Fatalf("proposal = %+v", event.Settlement)
 	}
-	// Получатель видит долги со своей стороны: то, что должен он, — «вы должны».
 	for _, d := range event.Settlement.Debts {
 		want := domain.IOwe
 		if d.ID == owe.ID {

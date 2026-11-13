@@ -155,7 +155,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
       </section>}
           <section>
             {!loadErrors.deposits && <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ Вклад</button></p>}
-            {!loading && !loadErrors.deposits && !deposits.length && <p className="empty">Вкладов пока нет. Нажмите «+ Вклад» или напишите боту: «открыл вклад 300к под 18% на 6 месяцев».</p>}
+            {!loading && !loadErrors.deposits && !deposits.length && <p className="empty">Вкладов пока нет. Нажми «+ Вклад» или напиши боту: «открыл вклад 300к под 18% на 6 месяцев».</p>}
             {deposits.length > 0 && (
               ([['', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
                 return !!list.length && (

@@ -120,7 +120,7 @@ func (a *API) commitReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !input.Reviewed {
-		a.error(w, fmt.Errorf("%w: подтвердите, что проверили итоговые доли", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: подтверди, что проверили итоговые доли", domain.ErrValidation))
 		return
 	}
 	result, err := a.receipts.Commit(r.Context(), r.PathValue("id"), userID, input.Revision)

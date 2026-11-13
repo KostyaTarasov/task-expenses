@@ -221,11 +221,11 @@ func (s *Service) SetOpening(ctx context.Context, in domain.Opening) (domain.Ope
 			return domain.Opening{}, fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
 		}
 		if s.rates == nil {
-			return domain.Opening{}, fmt.Errorf("%w: суммы в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+			return domain.Opening{}, fmt.Errorf("%w: суммы в валюте не поддерживаются, укажи сумму в рублях", domain.ErrValidation)
 		}
 		rate, err := s.rates.Rate(ctx, currency, in.StartedAt.Time)
 		if err != nil {
-			return domain.Opening{}, fmt.Errorf("%w: не удалось получить курс %s, укажите сумму в рублях", domain.ErrValidation, currency)
+			return domain.Opening{}, fmt.Errorf("%w: не удалось получить курс %s, укажи сумму в рублях", domain.ErrValidation, currency)
 		}
 		in.Cash = domain.ConvertAt(in.Cash, rate)
 	}
@@ -255,7 +255,7 @@ func (s *Service) Reconcile(ctx context.Context, in domain.ReconcileAccount, rec
 	cash := opening.Cash + difference
 	if cash < 0 {
 		if in.FixOpening {
-			return domain.Reconciliation{}, fmt.Errorf("%w: стартовые накопления получились бы отрицательными — запишите разницу как корректировку", domain.ErrValidation)
+			return domain.Reconciliation{}, fmt.Errorf("%w: стартовые накопления получились бы отрицательными — запиши разницу как корректировку", domain.ErrValidation)
 		}
 		return reconcile(ctx, in)
 	}

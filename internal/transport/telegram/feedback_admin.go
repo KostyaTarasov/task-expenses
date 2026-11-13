@@ -48,7 +48,7 @@ func (h *Handler) sendAdminFeedbackList(ctx context.Context, b *bot.Bot, userID 
 	}
 	if err != nil {
 		h.logger.Warn("не удалось загрузить обращения", "error", err)
-		h.send(ctx, b, userID, "Не удалось загрузить обращения. Откройте «❔ Помощь» → «Предложения», чтобы повторить.")
+		h.send(ctx, b, userID, "Не удалось загрузить обращения. Открой «❔ Помощь» → «Предложения», чтобы повторить.")
 		return
 	}
 	text := fmt.Sprintf("💡 Предложения и ошибки · новые: %d", list.TotalCount)
@@ -88,7 +88,7 @@ func (h *Handler) sendAdminFeedbackList(ctx context.Context, b *bot.Bot, userID 
 func (h *Handler) openAdminFeedback(ctx context.Context, b *bot.Bot, userID, id int64, offset int) {
 	item, err := h.feedback.Get(ctx, id)
 	if err != nil {
-		h.send(ctx, b, userID, "Не удалось открыть обращение. Обновите список и попробуйте ещё раз.")
+		h.send(ctx, b, userID, "Не удалось открыть обращение. Обнови список и попробуй ещё раз.")
 		return
 	}
 	status := "Новое"
@@ -142,7 +142,7 @@ func (h *Handler) handleAdminFeedbackCallback(ctx context.Context, b *bot.Bot, q
 		}
 	}
 	if !valid {
-		h.answer(ctx, b, q.ID, "Откройте список: «❔ Помощь» → «Предложения».", true)
+		h.answer(ctx, b, q.ID, "Открой список: «❔ Помощь» → «Предложения».", true)
 		return true
 	}
 	h.clearPending(q.From.ID)
@@ -156,7 +156,7 @@ func (h *Handler) handleAdminFeedbackCallback(ctx context.Context, b *bot.Bot, q
 		h.openAdminFeedback(requestCtx, b, q.From.ID, values[0], int(values[1]))
 	case "review":
 		if err := h.feedback.SetStatus(requestCtx, values[0], "reviewed"); err != nil {
-			h.send(ctx, b, q.From.ID, "Не удалось изменить статус обращения. Попробуйте ещё раз.")
+			h.send(ctx, b, q.From.ID, "Не удалось изменить статус обращения. Попробуй ещё раз.")
 			return true
 		}
 		h.sendWithMenu(ctx, b, q.From.ID, fmt.Sprintf("Обращение #%d отмечено просмотренным.", values[0]))
@@ -164,7 +164,7 @@ func (h *Handler) handleAdminFeedbackCallback(ctx context.Context, b *bot.Bot, q
 	case "image":
 		image, err := h.feedback.Image(requestCtx, values[0], values[1])
 		if err != nil || len(image.Data) == 0 || len(image.Data) > feedback.MaxImageBytes || image.ContentType != "image/png" && image.ContentType != "image/jpeg" {
-			h.send(ctx, b, q.From.ID, "Не удалось открыть скриншот. Попробуйте ещё раз.")
+			h.send(ctx, b, q.From.ID, "Не удалось открыть скриншот. Попробуй ещё раз.")
 			return true
 		}
 		ext := ".png"
@@ -173,7 +173,7 @@ func (h *Handler) handleAdminFeedbackCallback(ctx context.Context, b *bot.Bot, q
 		}
 		if _, err := b.SendDocument(requestCtx, &bot.SendDocumentParams{ChatID: q.From.ID, Document: &models.InputFileUpload{Filename: fmt.Sprintf("feedback-%d-%d%s", values[0], values[1], ext), Data: bytes.NewReader(image.Data)}}); err != nil {
 			h.logger.Warn("не удалось показать скриншот администратору", "error", err)
-			h.send(ctx, b, q.From.ID, "Не удалось отправить скриншот. Попробуйте ещё раз.")
+			h.send(ctx, b, q.From.ID, "Не удалось отправить скриншот. Попробуй ещё раз.")
 		}
 	}
 	return true

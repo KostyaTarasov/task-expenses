@@ -106,7 +106,7 @@ func compactToolResult(content string, maxChars int) string {
 			}
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"summary_incomplete": true, "error": "Результат не помещается в контекст. Запросите записи по имени или id и загрузите детали заново."})
+	b, _ := json.Marshal(map[string]any{"summary_incomplete": true, "error": "Результат не помещается в контекст. Запроси записи по имени или id и загрузи детали заново."})
 	return string(b)
 }
 
@@ -213,7 +213,7 @@ func boundedTurnSummary(messages []llm.Message, maxChars int) []llm.Message {
 			for i, item := range selected {
 				snapshot[i] = action{item.Name, reduceSummary(item.Result, keep)}
 			}
-			raw, err := json.Marshal(map[string]any{"history_incomplete": true, "actions": snapshot, "instruction": "Часть истории опущена. Перед изменением уточните запись и проверьте её инструментом чтения"})
+			raw, err := json.Marshal(map[string]any{"history_incomplete": true, "actions": snapshot, "instruction": "Часть истории опущена. Перед изменением уточни запись и проверь её инструментом чтения"})
 			if err != nil {
 				continue
 			}

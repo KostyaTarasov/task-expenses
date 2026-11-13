@@ -130,11 +130,11 @@ func (s *Service) toRubles(ctx context.Context, amount domain.Money, currency st
 		return 0, "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например USD", domain.ErrValidation)
 	}
 	if s.rates == nil {
-		return 0, "", fmt.Errorf("%w: суммы в валюте не поддерживаются, укажите сумму в рублях", domain.ErrValidation)
+		return 0, "", fmt.Errorf("%w: суммы в валюте не поддерживаются, укажи сумму в рублях", domain.ErrValidation)
 	}
 	rate, err := s.rates.Rate(ctx, currency, date)
 	if err != nil {
-		return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажите сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
+		return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажи сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
 	}
 	rubles := domain.ConvertAt(amount, rate)
 	if !rubles.Valid() {
@@ -442,7 +442,7 @@ func (s *Service) DeleteIncome(ctx context.Context, id int64, userID *int64) (do
 	return s.repo.DeleteIncome(ctx, id, userID)
 }
 
-var errOperationsChanged = fmt.Errorf("%w: операции изменились, обновите список", domain.ErrValidation)
+var errOperationsChanged = fmt.Errorf("%w: операции изменились, обнови список", domain.ErrValidation)
 
 func validateOperationPage(from, to *time.Time, order string, limit, offset int) error {
 	if from != nil && !ValidDate(*from) || to != nil && !ValidDate(*to) {
@@ -516,7 +516,7 @@ func (s *Service) prepareOperationUpdate(ctx context.Context, current operationS
 	if u.Amount == nil && strings.TrimSpace(u.Currency) != "" {
 		amount := originalAmount(current.Source)
 		if !amount.Valid() {
-			return fmt.Errorf("%w: укажите исходную сумму для исправления валюты", domain.ErrValidation)
+			return fmt.Errorf("%w: укажи исходную сумму для исправления валюты", domain.ErrValidation)
 		}
 		u.Amount = &amount
 	}

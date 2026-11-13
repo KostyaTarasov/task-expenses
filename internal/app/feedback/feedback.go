@@ -53,7 +53,7 @@ func (s *Service) SubmitMessage(ctx context.Context, userID, messageID int64, te
 		return domain.Feedback{}, fmt.Errorf("%w: текст предложения — не больше %d символов", domain.ErrValidation, MaxTextRunes)
 	}
 	if text == "" && len(uploads) == 0 {
-		return domain.Feedback{}, fmt.Errorf("%w: напишите предложение или приложите скриншот", domain.ErrValidation)
+		return domain.Feedback{}, fmt.Errorf("%w: напиши предложение или приложи скриншот", domain.ErrValidation)
 	}
 	if len(uploads) > MaxImages {
 		return domain.Feedback{}, fmt.Errorf("%w: можно приложить не больше %d скриншотов", domain.ErrValidation, MaxImages)

@@ -135,7 +135,7 @@ func (a *API) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Currency != "" {
-		a.error(w, fmt.Errorf("%w: валюту счёта изменить нельзя — заведите новый счёт", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: валюту счёта изменить нельзя — заведи новый счёт", domain.ErrValidation))
 		return
 	}
 	update := domain.UpdateAccount{Name: input.Name, OpeningUntracked: input.OpeningUntracked, Archived: input.Archived}
@@ -288,7 +288,7 @@ func (a *API) decodeMove(w http.ResponseWriter, r *http.Request) (int64, account
 		return 0, accountMove{}, err
 	}
 	if input.AccountID == nil || *input.AccountID < 0 {
-		return 0, accountMove{}, fmt.Errorf("%w: укажите account_id, 0 — основной счёт", domain.ErrValidation)
+		return 0, accountMove{}, fmt.Errorf("%w: укажи account_id, 0 — основной счёт", domain.ErrValidation)
 	}
 	if self := a.scope(r); self != nil {
 		input.UserID = *self
@@ -331,7 +331,7 @@ func (a *API) moveDeposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.AccountID == nil && input.Bank == nil && input.Payout == nil && input.MaturityAt == nil {
-		a.error(w, fmt.Errorf("%w: укажите параметры для изменения вклада", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи параметры для изменения вклада", domain.ErrValidation))
 		return
 	}
 	maturityAt, err := a.optionalDate(input.MaturityAt)
@@ -358,7 +358,7 @@ func (a *API) moveDebt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.UserID <= 0 {
-		a.error(w, fmt.Errorf("%w: укажите user_id стороны долга", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи user_id стороны долга", domain.ErrValidation))
 		return
 	}
 	debt, err := a.debts.Update(r.Context(), id, input.UserID, domain.UpdateDebt{AccountID: input.AccountID})
@@ -386,7 +386,7 @@ func (a *API) reconcileAccount(w http.ResponseWriter, r *http.Request) {
 		input.UserID = *self
 	}
 	if input.UserID <= 0 {
-		a.error(w, fmt.Errorf("%w: укажите user_id", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи user_id", domain.ErrValidation))
 		return
 	}
 	actual, err := domain.ParseSignedMoneyJSON(input.Balance)
@@ -426,7 +426,7 @@ func (a *API) moveHoldings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.AccountID == nil {
-		a.error(w, fmt.Errorf("%w: укажите счёт", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи счёт", domain.ErrValidation))
 		return
 	}
 	if err := a.investments.MoveHoldings(r.Context(), input.IDs, a.scope(r), *input.AccountID); err != nil {
