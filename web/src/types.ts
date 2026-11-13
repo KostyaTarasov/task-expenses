@@ -10,6 +10,8 @@ export type SharedReceiptView = Omit<import('./api-types').ReceiptCollaborationV
 }
 
 export type ReceiptInputPayload = {
+  place?: string
+  category?: Category
   currency: string
   date: string
   total: string

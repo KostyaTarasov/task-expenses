@@ -159,7 +159,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   if (needLogin) return <p className="error">Войди через Telegram-бота — он сразу откроет этот чек. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(view.receipt_id)}`}>Открыть чек через бота</a></p>
   if (editing && view.owner && view.state === 'setup') return <ReceiptEditor id={view.receipt_id} sharedSetup collaborationMode={view.mode} onSharedChange={refresh} onBack={() => setEditing(false)} />
   if (result) return <section className="receipt-editor section-title">
-    <h2>Совместный чек</h2>
+    <h2>{input.place ? `Чек «${input.place}»` : 'Совместный чек'}</h2>
     {summary}
     <ReceiptPhoto id={view.receipt_id} />
     <p>{result.expense ? `Твой расход: ${money(result.expense.amount, 'RUB')}` : 'Твоей доли нет — расход для тебя не создан.'}</p>
@@ -169,7 +169,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   </section>
 
   return <section className="receipt-editor section-title shared-receipt" aria-busy={busy}>
-    <h2>Совместный чек</h2>
+    <h2>{input.place ? `Чек «${input.place}»` : 'Совместный чек'}</h2>
     {summary}
     <p><strong>{modes[view.mode]}</strong> · {input.date} · {input.currency}</p>
     <p>Оплатил: <strong>{view.payer_name || 'Плательщик'}</strong></p>

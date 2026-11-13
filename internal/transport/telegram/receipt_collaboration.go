@@ -200,7 +200,12 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 		h.sendWithMenu(ctx, b, chatID, "Не удалось открыть чек. Попробуй позже нажать его кнопку ещё раз.")
 		return
 	}
-	text := html.EscapeString(fmt.Sprintf("🧾 Чек №%s · %s · %s %s", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency))
+	total := domain.MoneyText(view.Total, view.Input.Currency)
+	text := fmt.Sprintf(textReceiptTitleNumber, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), total)
+	if view.Input.Place != "" {
+		text = fmt.Sprintf(textReceiptTitlePlace, view.Input.Place, view.Input.Date.String(), total)
+	}
+	text = html.EscapeString(text)
 	if view.PayerName != "" {
 		text += "\nОплатил: " + html.EscapeString(view.PayerName)
 	}
@@ -979,6 +984,12 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	text := fmt.Sprintf(textReceiptInvite, day, total)
 	if reminder {
 		text = fmt.Sprintf(textReceiptInviteReminder, day, total)
+	}
+	if view.Input.Place != "" {
+		text = fmt.Sprintf(textReceiptInvitePlace, view.Input.Place, day, total)
+		if reminder {
+			text = fmt.Sprintf(textReceiptInviteReminderPlace, view.Input.Place, day, total)
+		}
 	}
 	if view.PayerName != "" {
 		text += fmt.Sprintf(textReceiptInvitePayer, view.PayerName)

@@ -186,7 +186,11 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 		if !rubles.Valid() {
 			return domain.ReceiptResult{}, fmt.Errorf("%w: собственная доля в рублях слишком мала", domain.ErrValidation)
 		}
-		writes.Expense = &domain.CreateExpense{Source: &domain.OperationSource{Amount: own.Amount, Currency: d.Input.Currency, Rate: rate, Date: d.Input.Date}, UserID: userID, Amount: rubles, Category: domain.Cafes, SpentAt: d.Input.Date.Time, Comment: note, AccountID: account}
+		category := d.Input.Category
+		if category == "" {
+			category = domain.Cafes
+		}
+		writes.Expense = &domain.CreateExpense{Source: &domain.OperationSource{Amount: own.Amount, Currency: d.Input.Currency, Rate: rate, Date: d.Input.Date}, UserID: userID, Amount: rubles, Category: category, SpentAt: d.Input.Date.Time, Comment: note, AccountID: account}
 		if account != nil {
 			placer, ok := s.accounts.(interface {
 				ReceiptPlacement(context.Context, int64, *int64, domain.Money, string, domain.Money, time.Time) (*int64, domain.Money, error)
@@ -223,6 +227,13 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 }
 
 func normalize(in *domain.ReceiptInput, now time.Time) error {
+	in.Place = strings.Join(strings.Fields(in.Place), " ")
+	if !utf8.ValidString(in.Place) || utf8.RuneCountInString(in.Place) > 120 || strings.ContainsRune(in.Place, 0) {
+		return invalid("укажи название заведения до 120 символов")
+	}
+	if in.Category != "" && !in.Category.Valid() {
+		return invalid("выбери категорию расхода из списка")
+	}
 	in.Currency = strings.ToUpper(strings.TrimSpace(in.Currency))
 	if in.Currency == "" {
 		in.Currency = "RUB"

@@ -547,7 +547,23 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 	if fallback {
 		text = textReceiptDraftManual
 	}
+	if file != nil && explicitPhotoIntent(m.Caption) == "split" && wantsEqualReceipt(m.Caption) {
+		view, err := h.receipts.StartCollaboration(saveCtx, draft.ID, m.From.ID, draft.Revision, domain.ReceiptModeEqual)
+		if err == nil {
+			h.sendReceiptCollaboration(saveCtx, b, m.Chat.ID, m.From.ID, view)
+			return
+		}
+		h.logger.Warn("не удалось выбрать режим чека по подписи", "error", err)
+	}
 	h.sendReceiptModes(saveCtx, b, m, draft, promptID, text)
+}
+
+var equalSplitCaption = regexp.MustCompile(`(^|[^\p{L}])(?:поровну|пополам)($|[^\p{L}])`)
+var negatedEqualSplitCaption = regexp.MustCompile(`(^|[^\p{L}])не\s+(?:поровну|пополам)($|[^\p{L}])`)
+
+func wantsEqualReceipt(caption string) bool {
+	caption = strings.ToLower(caption)
+	return equalSplitCaption.MatchString(caption) && !negatedEqualSplitCaption.MatchString(caption)
 }
 
 func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.Message, id, text string) {

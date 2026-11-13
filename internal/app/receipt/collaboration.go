@@ -621,6 +621,9 @@ func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptColla
 	}
 	in := d.Input
 	in.AccountID = nil
+	if viewer != d.UserID {
+		in.Category = ""
+	}
 	in.Participants = append([]string{}, in.Participants...)
 	if viewer != d.UserID && len(in.Participants) > 0 {
 		in.Participants[0] = name

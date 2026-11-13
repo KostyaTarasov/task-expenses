@@ -4,7 +4,7 @@ import { confirmAction, openReceiptInBot, showBackButton } from './telegram'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { canLeaveReceipt } from './receiptNavigation'
 import { useReceiptNavigationGuard } from './useReceiptNavigationGuard'
-import type { ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
+import type { Category, ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
 
 type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
 type Mode = 'items' | 'shares'
@@ -28,6 +28,7 @@ function formFrom(input: ReceiptInput): Form {
   const participants = input.participants?.length ? input.participants : ['Я']
   const items = (input.items ?? []).map(item => ({ ...item, amount: moneyText(item.amount) }))
   return {
+    place: input.place, category: input.category,
     currency: input.currency || 'RUB', date: input.date, total: moneyText(input.total),
     items: items.length || input.shares?.length ? items : [blankItem()],
     participants, allocations: input.allocations ?? {},
@@ -77,6 +78,13 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   const [result, setResult] = useState<ReceiptResult | null>(null)
   const [sharedMode, setSharedMode] = useState<SharedReceiptMode>('items')
   const [checkedSaved, setCheckedSaved] = useState(false)
+  const [categories, setCategories] = useState<Category[]>([])
+
+  useEffect(() => {
+    let active = true
+    api.categories().then(({ items }) => { if (active) setCategories(items) }).catch(() => {})
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     if (!/^[a-f0-9]{32}$/.test(id)) {
@@ -211,6 +219,10 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
         <label>Валюта<input list="receipt-currencies" maxLength={3} value={form.currency} onChange={event => edit(current => ({ ...current, currency: event.target.value.toUpperCase() }))} /></label>
         <datalist id="receipt-currencies"><option value="GEL" /><option value="RUB" /><option value="USD" /><option value="EUR" /></datalist>
         <label>Дата чека<input type="date" value={form.date} onChange={event => edit(current => ({ ...current, date: event.target.value }))} /></label>
+        <label>Заведение или магазин<input maxLength={120} value={form.place ?? ''} onChange={event => edit(current => ({ ...current, place: event.target.value }))} /></label>
+        <label>Категория твоего расхода<select value={form.category ?? 'кафе и рестораны'} onChange={event => edit(current => ({ ...current, category: event.target.value as Category }))}>
+          {(categories.length ? categories : [form.category ?? 'кафе и рестораны']).map(category => <option key={category} value={category}>{category}</option>)}
+        </select></label>
       </div>
 
       {!sharedSetup && <><h3>Участники</h3>

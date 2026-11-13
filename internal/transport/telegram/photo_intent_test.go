@@ -295,6 +295,30 @@ func TestReceiptPhotoCreatesOnlyDraftAndPreservesEditorRedirect(t *testing.T) {
 	}
 }
 
+func TestEqualPhotoCaptionSelectsModeWithoutPublishing(t *testing.T) {
+	if wantsEqualReceipt("Раздели, но не пополам") {
+		t.Fatal("отрицание выбрало деление поровну")
+	}
+	f := newPhotoBot(t)
+	f.vision.text = `{"place":"Кафе <Лист>","category":"кафе и рестораны","currency":"RUB","total":10,"items":[{"id":"1","name":"Кофе","amount":10}],"complete":true,"unreadable":false}`
+	f.message(1, "Подели поровну!", true)
+	card := f.fake.find(t, "sendMessage", "42", "Кафе &lt;Лист&gt;")
+	markup := card.form["reply_markup"]
+	start := strings.Index(markup, "?receipt=") + len("?receipt=")
+	if start < len("?receipt=") || len(markup) < start+32 {
+		t.Fatalf("нет ссылки на редактор: %q", markup)
+	}
+	id := markup[start : start+32]
+	view, err := f.h.receipts.Collaboration(context.Background(), id, 42)
+	if err != nil || view.State != domain.ReceiptStateSetup || view.Mode != domain.ReceiptModeEqual || !view.Input.NeedsReview || view.Input.Place != "Кафе <Лист>" {
+		t.Fatalf("неверный черновик: %+v %v", view, err)
+	}
+	rows, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("распознавание записало долг: %+v %v", rows, err)
+	}
+}
+
 func TestReceiptManualFallbackDoesNotNeedLLM(t *testing.T) {
 	for _, mode := range []string{"command", "disabled", "limit", "invalid_json", "timeout"} {
 		t.Run(mode, func(t *testing.T) {

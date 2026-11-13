@@ -103,7 +103,7 @@ func TestEditedReceiptRefreshesOldSendButtonWithoutSending(t *testing.T) {
 	current := collectionCallback(view, "send")
 	sharedCallback(f, 42, stale)
 	card := f.fake.find(t, "sendMessage", "42", current)
-	if !strings.Contains(card.form["text"], "42.00 RUB") || strings.Contains(card.form["reply_markup"], stale+`"`) || f.fake.sentTo("7") != 0 {
+	if !strings.Contains(card.form["text"], "42 ₽") || strings.Contains(card.form["reply_markup"], stale+`"`) || f.fake.sentTo("7") != 0 {
 		t.Fatalf("старое действие не показало актуальную карточку: %+v", card.form)
 	}
 	sharedCallback(f, 42, current)

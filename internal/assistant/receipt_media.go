@@ -84,6 +84,8 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 		return ReceiptExtraction{}, ErrReceiptExtraction
 	}
 	var raw struct {
+		Place      string            `json:"place"`
+		Category   domain.Category   `json:"category"`
 		Currency   string            `json:"currency"`
 		Date       string            `json:"date"`
 		Total      json.RawMessage   `json:"total"`
@@ -105,6 +107,12 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 			Participants: []string{"Я"}, Allocations: map[string][]int{}, NeedsReview: true,
 		},
 		Complete: *raw.Complete, Unreadable: *raw.Unreadable,
+	}
+	if place := strings.Join(strings.Fields(raw.Place), " "); utf8.RuneCountInString(place) <= 120 && !strings.ContainsRune(place, 0) {
+		result.Input.Place = place
+	}
+	if raw.Category.Valid() {
+		result.Input.Category = raw.Category
 	}
 	if code, ok := currencySigns[result.Input.Currency]; ok {
 		result.Input.Currency = code

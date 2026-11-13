@@ -50,6 +50,8 @@ type ReceiptDiscount struct {
 	Included bool  `json:"included"`
 }
 type ReceiptInput struct {
+	Place        string           `json:"place,omitempty"`
+	Category     Category         `json:"category,omitempty"`
 	Currency     string           `json:"currency"`
 	Date         Date             `json:"date"`
 	Total        Money            `json:"total"`
@@ -101,6 +103,8 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 		Custom   []json.RawMessage `json:"custom"`
 	}
 	var raw struct {
+		Place    string          `json:"place"`
+		Category Category        `json:"category"`
 		Currency string          `json:"currency"`
 		Date     Date            `json:"date"`
 		Total    json.RawMessage `json:"total"`
@@ -137,7 +141,7 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 		}
 		return ParseMoneyOrZeroJSON(raw)
 	}
-	result := ReceiptInput{Currency: raw.Currency, Date: raw.Date, Participants: raw.Participants, Allocations: raw.Allocations, AccountID: raw.AccountID, NeedsReview: raw.NeedsReview, Items: []ReceiptItem{}}
+	result := ReceiptInput{Place: raw.Place, Category: raw.Category, Currency: raw.Currency, Date: raw.Date, Participants: raw.Participants, Allocations: raw.Allocations, AccountID: raw.AccountID, NeedsReview: raw.NeedsReview, Items: []ReceiptItem{}}
 	var err error
 	if result.Total, err = parse(raw.Total); err != nil {
 		return err

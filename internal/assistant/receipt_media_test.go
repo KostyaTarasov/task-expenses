@@ -28,13 +28,13 @@ func (v *receiptVision) Chat(_ context.Context, messages []llm.Message, tools []
 }
 
 func TestMediaReceiptExtractsOnlyDraftDataInOneCall(t *testing.T) {
-	v := &receiptVision{answer: llm.Message{Content: receiptJSON}}
+	v := &receiptVision{answer: llm.Message{Content: strings.Replace(receiptJSON, "{", `{"place":"  Хинкальная   №1  ","category":"продукты",`, 1)}}
 	got, err := NewMedia(nil, v).Receipt(context.Background(), []byte("jpeg"), "image/jpeg")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !got.Complete || got.Unreadable || !got.Input.NeedsReview ||
-		got.Input.Total != 3500 || got.Input.Currency != "GEL" || got.Input.Date.String() != "2026-10-27" ||
+		got.Input.Total != 3500 || got.Input.Currency != "GEL" || got.Input.Date.String() != "2026-10-27" || got.Input.Place != "Хинкальная №1" || got.Input.Category != domain.Food ||
 		len(got.Input.Items) != 2 || got.Input.Items[1].Amount != 2000 ||
 		got.Input.Service.Amount != 1000 || !got.Input.Service.Included || got.Input.Tip.Included ||
 		got.Input.Discount.Amount != 500 || !got.Input.Discount.Included {

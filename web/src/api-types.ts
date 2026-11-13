@@ -81,6 +81,8 @@ export type ReceiptDiscount = {
   included: boolean
 }
 export type ReceiptInput = {
+  place?: string
+  category?: Category
   currency: string
   date: string
   total: number

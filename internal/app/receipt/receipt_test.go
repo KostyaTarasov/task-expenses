@@ -59,6 +59,31 @@ func TestReceiptFeesDiscountAndRounding(t *testing.T) {
 		t.Fatalf("large allocation=%v", large)
 	}
 }
+
+func TestReceiptUsesPayersExpenseCategory(t *testing.T) {
+	for _, tc := range []struct{ category, want domain.Category }{{domain.Food, domain.Food}, {"", domain.Cafes}, {"unknown", ""}} {
+		t.Run(string(tc.category), func(t *testing.T) {
+			ctx := context.Background()
+			s := New(memory.New())
+			in := itemInput()
+			in.Category, in.Place = tc.category, "  Магазин   у дома  "
+			draft, err := s.Create(ctx, 1, in)
+			if tc.want == "" {
+				if !errors.Is(err, domain.ErrValidation) {
+					t.Fatalf("неизвестная категория принята: %v", err)
+				}
+				return
+			}
+			if err != nil || draft.Input.Place != "Магазин у дома" {
+				t.Fatalf("неверный черновик: %+v %v", draft, err)
+			}
+			result, err := s.Commit(ctx, draft.ID, 1, draft.Revision)
+			if err != nil || result.Expense == nil || result.Expense.Category != tc.want {
+				t.Fatalf("неверная категория расхода: %+v %v", result.Expense, err)
+			}
+		})
+	}
+}
 func TestReceiptRejectsUnreviewedIncompleteOrInconsistentInput(t *testing.T) {
 	for name, change := range map[string]func(*domain.ReceiptInput){
 		"not_reviewed":       func(in *domain.ReceiptInput) { in.NeedsReview = true },
