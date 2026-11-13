@@ -106,7 +106,7 @@ lims.appendChild(row);
 });
 root.appendChild(lims);
 }
-var hasQ=Array.isArray(d.q)&&d.q.length;
+var hasQ=Array.isArray(d.a)&&d.a.length;
 if(hasQ||err||busy||toast){
 var ql=document.createElement("div");
 ql.className="q-lbl";
@@ -125,12 +125,12 @@ root.appendChild(ql);
 if(hasQ){
 var grid=document.createElement("div");
 grid.className="grid";
-d.q.forEach(function(label,idx){
+d.a.forEach(function(item){
 var btn=document.createElement("button");
 btn.type="button";
 btn.disabled=busy;
-btn.textContent="⚡ "+label;
-btn.onclick=function(){tap(idx)};
+btn.textContent="⚡ "+item[0];
+btn.onclick=function(){tap(item[1])};
 grid.appendChild(btn);
 });
 root.appendChild(grid);
@@ -141,12 +141,12 @@ if(!tw)return;
 var d=parse(tw.chatData)||parse(tw.publicData);
 if(d)render(d);
 }
-function tap(idx){
+function tap(key){
 if(!tw||typeof tw.request!=="function"||busy)return;
 busy=true;err="";toast="";
 pull();
 if(tw.HapticFeedback&&typeof tw.HapticFeedback.impactOccurred==="function")tw.HapticFeedback.impactOccurred("light");
-tw.request("qe:"+idx).then(function(r){
+tw.request("qe:"+key).then(function(r){
 busy=false;
 var d=r&&parse(r.data);
 if(d&&d.e){err=d.e;toast="";pull()}

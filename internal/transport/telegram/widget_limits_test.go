@@ -164,7 +164,7 @@ func TestWidgetQueryErrorsReturnVisibleErrorPayload(t *testing.T) {
 	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
 		ID:   "wq-bad-qe",
 		From: models.User{ID: 7},
-		Data: "qe:99",
+		Data: "qe:",
 	}), f.client, &models.Update{})
 	answers := callsOf(f.fake, "answerWidgetQuery")
 	if len(answers) != 1 || !strings.Contains(answers[0].form["data"], `"e":"`+textWidgetActionFailed+`"`) {

@@ -2,6 +2,7 @@ package budget
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -114,19 +115,28 @@ func TestQuickExpensesDeduplicatesAndQuickSpendPreventsDuplicates(t *testing.T) 
 		t.Fatalf("unexpected top quick expenses: %+v", quick[:2])
 	}
 
-	first, chosen, created, err := svc.QuickSpend(ctx, 7, 0)
+	key := QuickExpenseKey(quick[0])
+	first, chosen, err := svc.QuickSpend(ctx, 7, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !created || chosen.Label != "кофе 250 ₽" || first.Amount != 250_00 || first.Comment != "кофе" {
-		t.Fatalf("first quick spend: created=%v %+v (%+v)", created, first, chosen)
+	if chosen.Label != "кофе 250 ₽" || first.Amount != 250_00 || first.Comment != "кофе" {
+		t.Fatalf("first quick spend: %+v (%+v)", first, chosen)
 	}
-	second, _, createdSecond, err := svc.QuickSpend(ctx, 7, 0)
-	if err != nil {
-		t.Fatal(err)
+	if _, _, err := svc.QuickSpend(ctx, 7, key); !errors.Is(err, domain.ErrDuplicate) {
+		t.Fatalf("duplicate quick spend: %v", err)
 	}
-	if createdSecond || second.ID != first.ID {
-		t.Fatalf("duplicate quick spend created=%v row %d != %d", createdSecond, second.ID, first.ID)
+	for name, changed := range map[string]domain.QuickExpense{
+		"category": {Label: chosen.Label, Category: domain.Cafes, Comment: chosen.Comment, Amount: chosen.Amount, Currency: chosen.Currency},
+		"comment":  {Label: chosen.Label, Category: chosen.Category, Comment: "кофе с молоком", Amount: chosen.Amount, Currency: chosen.Currency},
+		"amount":   {Label: chosen.Label, Category: chosen.Category, Comment: chosen.Comment, Amount: chosen.Amount + 1, Currency: chosen.Currency},
+		"currency": {Label: chosen.Label, Category: chosen.Category, Comment: chosen.Comment, Amount: chosen.Amount, Currency: "GEL"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := svc.QuickSpend(ctx, 7, QuickExpenseKey(changed)); !errors.Is(err, domain.ErrNotFound) {
+				t.Fatalf("stale quick spend: %v", err)
+			}
+		})
 	}
 }
 

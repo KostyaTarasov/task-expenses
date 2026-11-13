@@ -3,7 +3,8 @@ package budget
 import (
 	"cmp"
 	"context"
-	"errors"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strconv"
@@ -244,44 +245,37 @@ func compareQuickCandidate(a, b *quickCandidate) int {
 	return cmp.Compare(b.lastID, a.lastID)
 }
 
-func (s *Service) QuickSpend(ctx context.Context, userID int64, index int) (domain.Expense, domain.QuickExpense, bool, error) {
-	if userID <= 0 || index < 0 || index >= maxQuickExpenses {
-		return domain.Expense{}, domain.QuickExpense{}, false, fmt.Errorf("%w: некорректная быстрая трата", domain.ErrValidation)
+func QuickExpenseKey(expense domain.QuickExpense) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q:%q:%d:%q", expense.Category, expense.Comment, int64(expense.Amount), expense.Currency))
+	return hex.EncodeToString(sum[:16])
+}
+
+func (s *Service) QuickSpend(ctx context.Context, userID int64, key string) (domain.Expense, domain.QuickExpense, error) {
+	if userID <= 0 || key == "" {
+		return domain.Expense{}, domain.QuickExpense{}, fmt.Errorf("%w: некорректная быстрая трата", domain.ErrValidation)
 	}
 	items, err := s.QuickExpenses(ctx, userID)
 	if err != nil {
-		return domain.Expense{}, domain.QuickExpense{}, false, err
+		return domain.Expense{}, domain.QuickExpense{}, fmt.Errorf("загрузить быстрые траты: %w", err)
 	}
-	if index >= len(items) {
-		return domain.Expense{}, domain.QuickExpense{}, false, fmt.Errorf("%w: быстрая трата не найдена", domain.ErrValidation)
+	index := slices.IndexFunc(items, func(item domain.QuickExpense) bool {
+		return QuickExpenseKey(item) == key
+	})
+	if index < 0 {
+		return domain.Expense{}, domain.QuickExpense{}, fmt.Errorf("быстрая трата больше недоступна: %w", domain.ErrNotFound)
 	}
 	chosen := items[index]
-	today := s.today()
 	created, err := s.Create(ctx, domain.CreateExpense{
 		UserID:   userID,
 		Amount:   chosen.Amount,
 		Currency: chosen.Currency,
 		Category: chosen.Category,
 		Comment:  chosen.Comment,
-		SpentAt:  today,
 	})
-	if errors.Is(err, domain.ErrDuplicate) {
-		recent, listErr := s.repo.ListExpenses(ctx, domain.ExpenseFilter{
-			UserID:   &userID,
-			Category: &chosen.Category,
-			From:     &today,
-			To:       &today,
-			Order:    "by_added",
-			Limit:    1,
-		})
-		if listErr == nil && len(recent.Items) > 0 {
-			return recent.Items[0], chosen, false, nil
-		}
-	}
 	if err != nil {
-		return domain.Expense{}, domain.QuickExpense{}, false, err
+		return domain.Expense{}, domain.QuickExpense{}, fmt.Errorf("записать быструю трату: %w", err)
 	}
-	return created, chosen, true, nil
+	return created, chosen, nil
 }
 
 func formatQuickLabel(name string, amount domain.Money, currency string) string {

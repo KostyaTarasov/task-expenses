@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -139,8 +140,19 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
 
 	sentWidgets := callsOf(f.fake, "sendWidget")
-	if len(sentWidgets) != 1 || !strings.Contains(sentWidgets[0].form["caption"], "Остаток лимита на день:") || !strings.Contains(sentWidgets[0].form["chat_data"], "кофе 250 ₽") || !strings.Contains(sentWidgets[0].form["reply_markup"], "qe:0") {
+	if len(sentWidgets) != 1 || !strings.Contains(sentWidgets[0].form["caption"], "Остаток лимита на день:") {
 		t.Fatalf("unexpected sendWidget calls: %+v", sentWidgets)
+	}
+	var payload widgetDashboardPayload
+	if err := json.Unmarshal([]byte(sentWidgets[0].form["chat_data"]), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Quick) != 1 || payload.Quick[0][0] != "кофе 250 ₽" || payload.Quick[0][1] == "" {
+		t.Fatalf("unexpected quick spend widget data: %+v", payload.Quick)
+	}
+	data := quickSpendPrefix + payload.Quick[0][1]
+	if len(data) > 64 || !strings.Contains(sentWidgets[0].form["reply_markup"], data) {
+		t.Fatalf("widget and inline button disagree: %q", data)
 	}
 	if pins := callsOf(f.fake, "pinChatMessage"); len(pins) != 1 {
 		t.Fatalf("expected 1 pinChatMessage, got %+v", pins)
@@ -165,12 +177,24 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 		t.Fatalf("awaiting seen not cleared: %+v %v", settings, err)
 	}
 
+	for range 3 {
+		if _, err := f.store.CreateExpense(ctx, domain.CreateExpense{
+			UserID:   7,
+			Amount:   500_00,
+			Category: domain.Transport,
+			Comment:  "такси",
+			SpentAt:  past,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	f.fake.reset()
 	f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
 		ID:        "wq-spend",
 		From:      models.User{ID: 7},
 		MessageID: settings.DashboardMessageID,
-		Data:      "qe:0",
+		Data:      data,
 	}), f.client, &models.Update{})
 
 	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || !strings.Contains(answers[0].form["data"], "✓ кофе 250 ₽") {
@@ -184,15 +208,42 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	}
 	userID := int64(7)
 	list, err := f.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
-	if err != nil || list.TotalCount != 3 {
-		t.Fatalf("expected 3 expenses after widget quick spend, got %d (%v)", list.TotalCount, err)
+	if err != nil || list.TotalCount != 6 {
+		t.Fatalf("expected 6 expenses after widget quick spend, got %d (%v)", list.TotalCount, err)
+	}
+
+	f.fake.reset()
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, data)
+	if answers := callsOf(f.fake, "answerCallbackQuery"); len(answers) != 1 || answers[0].form["text"] != textQuickSpendDuplicate {
+		t.Fatalf("duplicate button tap not explained: %+v", answers)
+	}
+
+	for _, tc := range []struct {
+		data, message string
+	}{
+		{data, textQuickSpendDuplicate},
+		{"qe:0", textQuickSpendLegacyWidget},
+	} {
+		f.fake.reset()
+		f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
+			ID:        "wq-duplicate-or-stale",
+			From:      models.User{ID: 7},
+			MessageID: settings.DashboardMessageID,
+			Data:      tc.data,
+		}), f.client, &models.Update{})
+		if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || !strings.Contains(answers[0].form["data"], tc.message) {
+			t.Fatalf("quick spend widget result not explained: %+v", answers)
+		}
 	}
 
 	f.fake.reset()
 	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, "qe:0")
+	if answers := callsOf(f.fake, "answerCallbackQuery"); len(answers) != 1 || answers[0].form["text"] != textQuickSpendChanged {
+		t.Fatalf("legacy button tap not explained: %+v", answers)
+	}
 	list, err = f.store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
-	if err != nil || list.TotalCount != 3 {
-		t.Fatalf("duplicate button tap must not add a 4th expense, got %d (%v)", list.TotalCount, err)
+	if err != nil || list.TotalCount != 6 {
+		t.Fatalf("duplicate and legacy taps must not add expenses, got %d (%v)", list.TotalCount, err)
 	}
 }
 

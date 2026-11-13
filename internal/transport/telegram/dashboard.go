@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -54,14 +56,14 @@ func widgetQueryFromContext(ctx context.Context) *WidgetQuery {
 }
 
 type widgetDashboardPayload struct {
-	HasBase bool     `json:"h,omitempty"`
-	Title   string   `json:"t,omitempty"`
-	Main    string   `json:"b"`
-	Sub     string   `json:"m,omitempty"`
-	Percent int      `json:"p"`
-	Limits  [][3]any `json:"l,omitempty"`
-	Quick   []string `json:"q,omitempty"`
-	Toast   string   `json:"ok,omitempty"`
+	HasBase bool        `json:"h,omitempty"`
+	Title   string      `json:"t,omitempty"`
+	Main    string      `json:"b"`
+	Sub     string      `json:"m,omitempty"`
+	Percent int         `json:"p"`
+	Limits  [][3]any    `json:"l,omitempty"`
+	Quick   [][2]string `json:"a,omitempty"`
+	Toast   string      `json:"ok,omitempty"`
 }
 
 func widgetErrorPayload(msg string) string {
@@ -196,7 +198,7 @@ func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error)
 		})
 	}
 	for _, q := range dash.QuickExpenses {
-		payload.Quick = append(payload.Quick, truncateRunes(q.Label, 28))
+		payload.Quick = append(payload.Quick, [2]string{truncateRunes(q.Label, 28), budget.QuickExpenseKey(q)})
 	}
 	for {
 		raw, err := json.Marshal(payload)
@@ -232,12 +234,12 @@ func (h *Handler) dashboardKeyboard(dash domain.DailyDashboard) models.InlineKey
 	for i := 0; i < len(dash.QuickExpenses); i += 2 {
 		row := []models.InlineKeyboardButton{{
 			Text:         "⚡ " + dash.QuickExpenses[i].Label,
-			CallbackData: quickSpendPrefix + strconv.Itoa(i),
+			CallbackData: quickSpendPrefix + budget.QuickExpenseKey(dash.QuickExpenses[i]),
 		}}
 		if i+1 < len(dash.QuickExpenses) {
 			row = append(row, models.InlineKeyboardButton{
 				Text:         "⚡ " + dash.QuickExpenses[i+1].Label,
-				CallbackData: quickSpendPrefix + strconv.Itoa(i+1),
+				CallbackData: quickSpendPrefix + budget.QuickExpenseKey(dash.QuickExpenses[i+1]),
 			})
 		}
 		rows = append(rows, row)
@@ -436,22 +438,27 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 		return
 	}
 	toast := ""
-	if idxStr, ok := strings.CutPrefix(q.Data, quickSpendPrefix); ok && q.Data != quickSpendRefreshData {
-		idx, err := strconv.Atoi(idxStr)
-		if err != nil {
-			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
+	if key, ok := strings.CutPrefix(q.Data, quickSpendPrefix); ok && q.Data != quickSpendRefreshData {
+		expense, chosen, err := h.service.QuickSpend(requestCtx, userID, key)
+		switch {
+		case errors.Is(err, domain.ErrDuplicate):
+			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(textQuickSpendDuplicate))
 			return
-		}
-		expense, chosen, createdNew, err := h.service.QuickSpend(requestCtx, userID, idx)
-		if err != nil {
+		case errors.Is(err, domain.ErrNotFound):
+			message := textQuickSpendChanged
+			if _, err := strconv.Atoi(key); err == nil {
+				message = textQuickSpendLegacyWidget
+			}
+			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(message))
+			h.syncDashboard(requestCtx, b, userID, userID, false)
+			return
+		case err != nil:
 			h.logger.Warn("не удалось записать быструю трату из виджета", "user_id", userID, "error", err)
 			_ = h.answerWidgetQuery(requestCtx, b, q.ID, widgetErrorPayload(textWidgetActionFailed))
 			return
 		}
 		toast = "✓ " + chosen.Label
-		if createdNew {
-			h.sendEntryReply(requestCtx, b, userID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
-		}
+		h.sendEntryReply(requestCtx, b, userID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
 	}
 	failData := ""
 	if q.Data != widgetSeenQuery {
@@ -506,21 +513,27 @@ func (h *Handler) handleDashboardCallback(ctx context.Context, b *bot.Bot, q *mo
 		h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
 		return true
 	}
-	idx, err := strconv.Atoi(strings.TrimPrefix(q.Data, quickSpendPrefix))
-	if err != nil {
+	key := strings.TrimPrefix(q.Data, quickSpendPrefix)
+	if key == "" {
 		h.answer(requestCtx, b, q.ID, textInvalidButton, true)
 		return true
 	}
-	expense, chosen, createdNew, err := h.service.QuickSpend(requestCtx, q.From.ID, idx)
-	if err != nil {
+	expense, chosen, err := h.service.QuickSpend(requestCtx, q.From.ID, key)
+	switch {
+	case errors.Is(err, domain.ErrDuplicate):
+		h.answer(requestCtx, b, q.ID, textQuickSpendDuplicate, false)
+		return true
+	case errors.Is(err, domain.ErrNotFound):
+		h.answer(requestCtx, b, q.ID, textQuickSpendChanged, false)
+		h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
+		return true
+	case err != nil:
 		h.logger.Warn("не удалось записать быструю трату по кнопке", "user_id", q.From.ID, "error", err)
 		h.answer(requestCtx, b, q.ID, textQuickSpendFailed, true)
 		return true
 	}
 	h.answer(requestCtx, b, q.ID, "✓ "+chosen.Label, false)
-	if createdNew {
-		h.sendEntryReply(requestCtx, b, q.From.ID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
-	}
+	h.sendEntryReply(requestCtx, b, q.From.ID, fmt.Sprintf(textQuickSpendRecorded, chosen.Label, chosen.Category), []int64{expense.ID}, nil)
 	h.syncDashboard(requestCtx, b, q.From.ID, q.From.ID, false)
 	return true
 }
