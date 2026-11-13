@@ -292,7 +292,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		if err != nil {
 			failure = err
 			h.logger.Warn("сообщение не попало к ИИ из-за очереди", "user_id", m.From.ID, "error", err)
-			h.send(ctx, b, m.Chat.ID, aiQueueText(err))
+			h.rejectAIQueue(ctx, b, m, err)
 			return
 		}
 		release = enterRelease
@@ -378,20 +378,32 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
 }
 
+func (h *Handler) reactToMessage(ctx context.Context, b *bot.Bot, m *models.Message, emoji string) bool {
+	if m.ID <= 0 {
+		return false
+	}
+	reactionCtx, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
+	defer cancel()
+	applied, err := b.SetMessageReaction(reactionCtx, &bot.SetMessageReactionParams{
+		ChatID: m.Chat.ID, MessageID: m.ID,
+		Reaction: []models.ReactionType{{Type: models.ReactionTypeTypeEmoji, ReactionTypeEmoji: &models.ReactionTypeEmoji{Type: models.ReactionTypeTypeEmoji, Emoji: emoji}}},
+	})
+	if err != nil {
+		h.logger.Debug("не удалось поставить реакцию", "error", err)
+	}
+	return err == nil && applied
+}
+
+func (h *Handler) rejectAIQueue(ctx context.Context, b *bot.Bot, m *models.Message, err error) {
+	if errors.Is(err, errAIQueueFull) || errors.Is(err, errAIUserBusy) {
+		h.reactToMessage(ctx, b, m, "✍️")
+	}
+	h.send(ctx, b, m.Chat.ID, aiQueueText(err))
+}
+
 func (h *Handler) acknowledgeAI(ctx context.Context, b *bot.Bot, m *models.Message) {
-	if m.ID > 0 {
-		reactionCtx, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
-		applied, err := b.SetMessageReaction(reactionCtx, &bot.SetMessageReactionParams{
-			ChatID: m.Chat.ID, MessageID: m.ID,
-			Reaction: []models.ReactionType{{Type: models.ReactionTypeTypeEmoji, ReactionTypeEmoji: &models.ReactionTypeEmoji{Type: models.ReactionTypeTypeEmoji, Emoji: "👀"}}},
-		})
-		cancel()
-		if err == nil && applied {
-			return
-		}
-		if err != nil {
-			h.logger.Debug("не удалось отметить начало обработки", "error", err)
-		}
+	if h.reactToMessage(ctx, b, m, "👀") {
+		return
 	}
 	typingCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()

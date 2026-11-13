@@ -436,7 +436,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		h.acknowledgeAI(ctx, b, &m)
 		release, err := h.photoSlot(requestCtx, b, &m)
 		if err != nil {
-			h.sendFailure(ctx, b, &m, err)
+			h.rejectAIQueue(ctx, b, &m, err)
 			return
 		}
 		defer release()
@@ -523,6 +523,8 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 				}
 			}
 			release()
+		} else {
+			h.rejectAIQueue(ctx, b, m, err)
 		}
 	}
 	saveCtx, stop := context.WithTimeout(ctx, 10*time.Second)

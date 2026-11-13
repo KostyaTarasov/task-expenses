@@ -136,8 +136,17 @@ func TestHandlerQueuesAIMessagesAndRejectsOverflow(t *testing.T) {
 		t.Fatalf("ответ перед очередью: %+v", ack.form)
 	}
 
-	d.message(3, "привет", nil)
+	d.handler.Handle(ctx, d.client, &models.Update{Message: &models.Message{
+		ID: 100, From: &models.User{ID: 3}, Chat: models.Chat{ID: 3, Type: models.ChatTypePrivate}, Text: "привет",
+	}})
 	d.fake.find(t, "sendMessage", "3", textAIQueueFull)
+	var rejected bool
+	for _, call := range callsOf(d.fake, "setMessageReaction") {
+		rejected = rejected || call.form["chat_id"] == "3" && call.form["message_id"] == "100" && strings.Contains(call.form["reaction"], "✍️")
+	}
+	if !rejected {
+		t.Error("rejected message had no rejection reaction")
+	}
 
 	close(client.finish)
 	wg.Wait()
