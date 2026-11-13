@@ -334,17 +334,32 @@ func TestUnseenWidgetFallsBackToTextOnUserMessage(t *testing.T) {
 	}
 
 	f.fake.reset()
-	f.handler.Handle(ctx, f.client, &models.Update{
-		Message: &models.Message{
-			ID:   10,
-			Date: int(time.Now().Unix()),
-			From: &models.User{ID: 7, FirstName: "Костя"},
-			Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate},
-			Text: buttonHelp,
-		},
-	})
+	for _, id := range []int{10, 11} {
+		f.handler.Handle(ctx, f.client, &models.Update{
+			Message: &models.Message{
+				ID:   id,
+				Date: int(time.Now().Unix()),
+				From: &models.User{ID: 7, FirstName: "Костя"},
+				Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate},
+				Text: buttonHelp,
+			},
+		})
+	}
 
 	settings, err := widgets.Settings(ctx, 7)
+	if err != nil || !settings.Enabled || settings.UnseenFallback || !settings.DashboardIsWidget {
+		t.Fatalf("панель отключилась сразу после отправки: %+v (%v)", settings, err)
+	}
+	if unpins := callsOf(f.fake, "unpinChatMessage"); len(unpins) != 0 {
+		t.Fatalf("старая карточка снята до окончания ожидания: %+v", unpins)
+	}
+
+	if disabled, err := f.store.RecordWidgetIncoming(ctx, 7, 12, time.Now().Add(time.Second)); err != nil || !disabled {
+		t.Fatalf("после окончания ожидания fallback=%v (%v)", disabled, err)
+	}
+	f.handler.syncDashboard(ctx, f.client, 7, 7, false)
+
+	settings, err = widgets.Settings(ctx, 7)
 	if err != nil || settings.Enabled || !settings.UnseenFallback || settings.DashboardIsWidget {
 		t.Fatalf("expected fallback to text dashboard, got %+v (%v)", settings, err)
 	}

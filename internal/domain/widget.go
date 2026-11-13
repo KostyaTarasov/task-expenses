@@ -18,6 +18,11 @@ type WidgetSettings struct {
 	Enabled            bool
 	SwitchedOff        bool
 	AwaitingWidgetSeen bool
+	WidgetSentAt       time.Time
+	WidgetSentID       int
+	WidgetSeenID       int
+	WidgetIncomingID   int
+	WidgetIncoming     int
 	UnseenFallback     bool
 	DashboardMessageID int
 	DashboardIsWidget  bool

@@ -250,7 +250,7 @@ func (h *Handler) trySendExpenseWidgetReply(ctx context.Context, b *bot.Bot, cha
 		h.logger.Warn("не удалось отправить карточку расхода виджетом, переключаю на текст", "user_id", chatID, "error", err)
 		return 0, false
 	}
-	if err := h.widgets.RecordSent(ctx, chatID); err != nil {
+	if err := h.widgets.RecordSent(ctx, chatID, msgID); err != nil {
 		h.logger.Warn("не удалось отметить отправку карточки расхода", "user_id", chatID, "error", err)
 	}
 	return msgID, true

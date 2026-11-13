@@ -22,9 +22,9 @@ type Repository interface {
 	WidgetSettings(context.Context, int64) (domain.WidgetSettings, error)
 	SaveTelegramClient(context.Context, int64, string, string, time.Time) error
 	SetWidgetMode(context.Context, int64, domain.WidgetMode) error
-	RecordWidgetSent(context.Context, int64) error
-	ConfirmWidgetSeen(context.Context, int64) error
-	DisableUnseenWidgets(context.Context, int64) (bool, error)
+	RecordWidgetSent(context.Context, int64, int, time.Time) error
+	ConfirmWidgetSeen(context.Context, int64, int) error
+	RecordWidgetIncoming(context.Context, int64, int, time.Time) (bool, error)
 	SaveDashboardMessage(context.Context, int64, int, bool) error
 }
 
@@ -66,25 +66,25 @@ func (s *Service) SetMode(ctx context.Context, userID int64, mode domain.WidgetM
 	return s.repo.SetWidgetMode(ctx, userID, mode)
 }
 
-func (s *Service) RecordSent(ctx context.Context, userID int64) error {
-	if userID <= 0 {
+func (s *Service) RecordSent(ctx context.Context, userID int64, messageID int) error {
+	if userID <= 0 || messageID <= 0 {
 		return fmt.Errorf("%w: неверный идентификатор пользователя", domain.ErrValidation)
 	}
-	return s.repo.RecordWidgetSent(ctx, userID)
+	return s.repo.RecordWidgetSent(ctx, userID, messageID, s.now())
 }
 
-func (s *Service) ConfirmSeen(ctx context.Context, userID int64) error {
-	if userID <= 0 {
+func (s *Service) ConfirmSeen(ctx context.Context, userID int64, messageID int) error {
+	if userID <= 0 || messageID <= 0 {
 		return fmt.Errorf("%w: неверный идентификатор пользователя", domain.ErrValidation)
 	}
-	return s.repo.ConfirmWidgetSeen(ctx, userID)
+	return s.repo.ConfirmWidgetSeen(ctx, userID, messageID)
 }
 
-func (s *Service) OnUserMessage(ctx context.Context, userID int64) (bool, error) {
-	if userID <= 0 {
+func (s *Service) OnUserMessage(ctx context.Context, userID int64, messageID int) (bool, error) {
+	if userID <= 0 || messageID <= 0 || s.switchedOff {
 		return false, nil
 	}
-	return s.repo.DisableUnseenWidgets(ctx, userID)
+	return s.repo.RecordWidgetIncoming(ctx, userID, messageID, s.now().Add(-10*time.Minute))
 }
 
 func (s *Service) SaveDashboard(ctx context.Context, userID int64, messageID int, isWidget bool) error {

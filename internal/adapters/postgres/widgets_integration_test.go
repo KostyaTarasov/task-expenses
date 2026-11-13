@@ -53,13 +53,13 @@ func TestWidgetSettings(t *testing.T) {
 	if err := p.SetWidgetMode(ctx, user, domain.WidgetModeOn); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.RecordWidgetSent(ctx, user); err != nil {
+	if err := p.RecordWidgetSent(ctx, user, 100, seen); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.SaveDashboardMessage(ctx, user, 108, true); err != nil {
 		t.Fatal(err)
 	}
-	if disabled, err := p.DisableUnseenWidgets(ctx, user); err != nil || disabled {
+	if disabled, err := p.RecordWidgetIncoming(ctx, user, 110, seen); err != nil || disabled {
 		t.Fatalf("disable unseen in on mode: %v %v", disabled, err)
 	}
 	settings, err = p.WidgetSettings(ctx, user)
@@ -69,23 +69,46 @@ func TestWidgetSettings(t *testing.T) {
 	if err := p.SetWidgetMode(ctx, user, domain.WidgetModeAuto); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.RecordWidgetSent(ctx, user); err != nil {
+	if err := p.RecordWidgetSent(ctx, user, 120, seen); err != nil {
 		t.Fatal(err)
 	}
-	if disabled, err := p.DisableUnseenWidgets(ctx, user); err != nil || !disabled {
-		t.Fatalf("disable unseen in auto mode: %v %v", disabled, err)
+	for _, check := range []struct {
+		id        int
+		threshold time.Time
+		want      bool
+	}{
+		{121, seen, false}, {121, seen, false}, {122, seen.Add(-time.Second), false}, {123, seen, true},
+	} {
+		if disabled, err := p.RecordWidgetIncoming(ctx, user, check.id, check.threshold); err != nil || disabled != check.want {
+			t.Fatalf("сообщение %d: fallback=%v, ожидалось %v, err=%v", check.id, disabled, check.want, err)
+		}
 	}
-	if err := p.RecordWidgetSent(ctx, user); err != nil {
+	if err := p.ConfirmWidgetSeen(ctx, user, 120); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ConfirmWidgetSeen(ctx, user); err != nil {
-		t.Fatal(err)
-	}
-	if disabled, err := p.DisableUnseenWidgets(ctx, user); err != nil || disabled {
+	if disabled, err := p.RecordWidgetIncoming(ctx, user, 124, seen); err != nil || disabled {
 		t.Fatalf("disable after confirmed seen: %v %v", disabled, err)
 	}
 	settings, err = p.WidgetSettings(ctx, user)
 	if err != nil || settings.UnseenFallback || settings.AwaitingWidgetSeen {
 		t.Fatalf("after confirm seen: %+v %v", settings, err)
+	}
+	if err := p.ConfirmWidgetSeen(ctx, user, 130); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RecordWidgetSent(ctx, user, 130, seen); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err := p.WidgetSettings(ctx, user); err != nil || settings.AwaitingWidgetSeen {
+		t.Fatalf("запоздалая запись отправки сбросила seen: %+v %v", settings, err)
+	}
+	if err := p.RecordWidgetSent(ctx, user, 132, seen); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ConfirmWidgetSeen(ctx, user, 131); err != nil {
+		t.Fatal(err)
+	}
+	if settings, err := p.WidgetSettings(ctx, user); err != nil || !settings.AwaitingWidgetSeen {
+		t.Fatalf("старая карточка подтвердила новую: %+v %v", settings, err)
 	}
 }

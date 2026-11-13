@@ -37,7 +37,7 @@ func (p *Store) SaveTelegramClient(ctx context.Context, userID int64, version, p
 }
 
 func (p *Store) SetWidgetMode(ctx context.Context, userID int64, mode domain.WidgetMode) error {
-	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_mode=$2, widget_unseen=FALSE, widget_awaiting_seen=FALSE WHERE telegram_id=$1`, userID, string(mode))
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_mode=$2, widget_unseen=FALSE, widget_awaiting_seen=FALSE, widget_incoming_id=0, widget_incoming=0 WHERE telegram_id=$1`, userID, string(mode))
 	if err != nil {
 		return err
 	}
@@ -47,22 +47,38 @@ func (p *Store) SetWidgetMode(ctx context.Context, userID int64, mode domain.Wid
 	return nil
 }
 
-func (p *Store) RecordWidgetSent(ctx context.Context, userID int64) error {
-	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_awaiting_seen=TRUE WHERE telegram_id=$1`, userID)
+func (p *Store) RecordWidgetSent(ctx context.Context, userID int64, messageID int, sentAt time.Time) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_awaiting_seen=TRUE, widget_sent_id=$2, widget_sent_at=$3, widget_incoming_id=0, widget_incoming=0
+		WHERE telegram_id=$1 AND NOT widget_awaiting_seen AND NOT widget_unseen AND $2 > GREATEST(widget_sent_id, widget_seen_id)`, userID, messageID, sentAt)
 	return err
 }
 
-func (p *Store) ConfirmWidgetSeen(ctx context.Context, userID int64) error {
-	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_awaiting_seen=FALSE, widget_unseen=FALSE WHERE telegram_id=$1`, userID)
+func (p *Store) ConfirmWidgetSeen(ctx context.Context, userID int64, messageID int) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_seen_id=$2,
+		widget_awaiting_seen=widget_awaiting_seen AND $2 < widget_sent_id,
+		widget_unseen=widget_unseen AND $2 < widget_sent_id,
+		widget_incoming_id=CASE WHEN $2 >= widget_sent_id THEN 0 ELSE widget_incoming_id END,
+		widget_incoming=CASE WHEN $2 >= widget_sent_id THEN 0 ELSE widget_incoming END
+		WHERE telegram_id=$1 AND $2 > widget_seen_id`, userID, messageID)
 	return err
 }
 
-func (p *Store) DisableUnseenWidgets(ctx context.Context, userID int64) (bool, error) {
-	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET widget_awaiting_seen=FALSE, widget_unseen=TRUE WHERE telegram_id=$1 AND widget_mode='auto' AND widget_awaiting_seen`, userID)
+func (p *Store) RecordWidgetIncoming(ctx context.Context, userID int64, messageID int, sentBefore time.Time) (bool, error) {
+	var disabled bool
+	err := p.db(ctx).QueryRow(ctx, `UPDATE users SET
+		widget_incoming_id=$2, widget_incoming=LEAST(widget_incoming+1, 2),
+		widget_awaiting_seen=NOT (widget_incoming >= 1 AND widget_sent_at <= $3),
+		widget_unseen=(widget_incoming >= 1 AND widget_sent_at <= $3)
+		WHERE telegram_id=$1 AND widget_mode='auto' AND widget_awaiting_seen AND widget_sent_at IS NOT NULL
+			AND $2 > GREATEST(widget_sent_id, widget_incoming_id)
+		RETURNING widget_unseen`, userID, messageID, sentBefore).Scan(&disabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("отключить виджеты без подтверждения: %w", err)
 	}
-	return tag.RowsAffected() > 0, nil
+	return disabled, nil
 }
 
 func (p *Store) SaveDashboardMessage(ctx context.Context, userID int64, messageID int, isWidget bool) error {

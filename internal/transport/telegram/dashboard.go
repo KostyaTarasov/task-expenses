@@ -356,7 +356,7 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 			ReplyMarkup:         keyboard,
 		})
 		if err == nil && msgID > 0 {
-			if err := h.widgets.RecordSent(ctx, userID); err != nil {
+			if err := h.widgets.RecordSent(ctx, userID, msgID); err != nil {
 				h.logger.Warn("не удалось отметить отправку виджета", "user_id", userID, "error", err)
 			}
 			if err := h.widgets.SaveDashboard(ctx, userID, msgID, true); err != nil {
@@ -425,7 +425,7 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 		h.handleWidgetQuickSpend(requestCtx, b, q, key, true)
 		return
 	}
-	h.confirmWidgetSeen(requestCtx, userID)
+	h.confirmWidgetSeen(requestCtx, q)
 	if q.Data == expenseWidgetSeenQuery {
 		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
 		return
@@ -466,10 +466,10 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 	}
 }
 
-func (h *Handler) confirmWidgetSeen(ctx context.Context, userID int64) {
-	if h.widgets != nil {
-		if err := h.widgets.ConfirmSeen(ctx, userID); err != nil {
-			h.logger.Warn("не удалось подтвердить показ виджета", "user_id", userID, "error", err)
+func (h *Handler) confirmWidgetSeen(ctx context.Context, q *WidgetQuery) {
+	if h.widgets != nil && q.MessageID > 0 {
+		if err := h.widgets.ConfirmSeen(ctx, q.From.ID, q.MessageID); err != nil {
+			h.logger.Warn("не удалось подтвердить показ виджета", "user_id", q.From.ID, "error", err)
 		}
 	}
 }
@@ -511,7 +511,7 @@ func (h *Handler) handleWidgetQuickSpend(ctx context.Context, b *bot.Bot, q *Wid
 		h.answerDashboardWidgetQuery(ctx, b, q, response)
 	}
 	if compactAnswer {
-		h.confirmWidgetSeen(ctx, userID)
+		h.confirmWidgetSeen(ctx, q)
 	}
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {

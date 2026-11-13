@@ -31,40 +31,54 @@ func (r *Repository) SetWidgetMode(_ context.Context, userID int64, mode domain.
 	settings.Mode = mode
 	settings.UnseenFallback = false
 	settings.AwaitingWidgetSeen = false
+	settings.WidgetIncoming = 0
+	settings.WidgetIncomingID = 0
 	r.widgets[userID] = settings
 	return nil
 }
 
-func (r *Repository) RecordWidgetSent(_ context.Context, userID int64) error {
+func (r *Repository) RecordWidgetSent(_ context.Context, userID int64, messageID int, sentAt time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	settings := r.widgetSettings(userID)
-	settings.AwaitingWidgetSeen = true
+	if !settings.AwaitingWidgetSeen && !settings.UnseenFallback && messageID > max(settings.WidgetSentID, settings.WidgetSeenID) {
+		settings.AwaitingWidgetSeen = true
+		settings.WidgetSentID, settings.WidgetSentAt = messageID, sentAt
+		settings.WidgetIncomingID, settings.WidgetIncoming = 0, 0
+		r.widgets[userID] = settings
+	}
+	return nil
+}
+
+func (r *Repository) ConfirmWidgetSeen(_ context.Context, userID int64, messageID int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	settings := r.widgetSettings(userID)
+	settings.WidgetSeenID = max(settings.WidgetSeenID, messageID)
+	if messageID >= settings.WidgetSentID {
+		settings.AwaitingWidgetSeen = false
+		settings.UnseenFallback = false
+		settings.WidgetIncomingID, settings.WidgetIncoming = 0, 0
+	}
 	r.widgets[userID] = settings
 	return nil
 }
 
-func (r *Repository) ConfirmWidgetSeen(_ context.Context, userID int64) error {
+func (r *Repository) RecordWidgetIncoming(_ context.Context, userID int64, messageID int, sentBefore time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	settings := r.widgetSettings(userID)
-	settings.AwaitingWidgetSeen = false
-	settings.UnseenFallback = false
-	r.widgets[userID] = settings
-	return nil
-}
-
-func (r *Repository) DisableUnseenWidgets(_ context.Context, userID int64) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	settings := r.widgetSettings(userID)
-	if settings.Mode != domain.WidgetModeAuto || !settings.AwaitingWidgetSeen {
+	if settings.Mode != domain.WidgetModeAuto || !settings.AwaitingWidgetSeen || messageID <= max(settings.WidgetSentID, settings.WidgetIncomingID) {
 		return false, nil
 	}
-	settings.AwaitingWidgetSeen = false
-	settings.UnseenFallback = true
+	settings.WidgetIncoming = min(settings.WidgetIncoming+1, 2)
+	settings.WidgetIncomingID = messageID
+	if settings.WidgetIncoming >= 2 && !settings.WidgetSentAt.After(sentBefore) {
+		settings.AwaitingWidgetSeen = false
+		settings.UnseenFallback = true
+	}
 	r.widgets[userID] = settings
-	return true, nil
+	return settings.UnseenFallback, nil
 }
 
 func (r *Repository) SaveDashboardMessage(_ context.Context, userID int64, messageID int, isWidget bool) error {

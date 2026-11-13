@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -73,18 +74,29 @@ func TestRecordClientRejectsUntrustedInput(t *testing.T) {
 func TestUnseenWidgetFallsBackToTextAndRecoversOnClientRefresh(t *testing.T) {
 	ctx := context.Background()
 	service := New(memory.New())
+	now := time.Now()
+	service.now = func() time.Time { return now }
 	if err := service.RecordClient(ctx, 7, "10.4", "ios"); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.RecordSent(ctx, 7); err != nil {
+	if err := service.RecordSent(ctx, 7, 42); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.SaveDashboard(ctx, 7, 42, true); err != nil {
 		t.Fatal(err)
 	}
-	disabled, err := service.OnUserMessage(ctx, 7)
-	if err != nil || !disabled {
-		t.Fatalf("expected unseen widget fallback, got disabled=%v err=%v", disabled, err)
+	for _, check := range []struct {
+		id   int
+		wait time.Duration
+		want bool
+	}{
+		{40, 0, false}, {43, 0, false}, {44, time.Minute, false}, {44, 9 * time.Minute, false}, {45, 0, true},
+	} {
+		now = now.Add(check.wait)
+		disabled, err := service.OnUserMessage(ctx, 7, check.id)
+		if err != nil || disabled != check.want {
+			t.Fatalf("message %d: fallback=%v, want %v, err=%v", check.id, disabled, check.want, err)
+		}
 	}
 	settings, err := service.Settings(ctx, 7)
 	if err != nil {
@@ -102,13 +114,13 @@ func TestUnseenWidgetFallsBackToTextAndRecoversOnClientRefresh(t *testing.T) {
 		t.Fatalf("after client refresh: %+v %v", settings, err)
 	}
 
-	if err := service.RecordSent(ctx, 7); err != nil {
+	if err := service.RecordSent(ctx, 7, 46); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.ConfirmSeen(ctx, 7); err != nil {
+	if err := service.ConfirmSeen(ctx, 7, 46); err != nil {
 		t.Fatal(err)
 	}
-	if disabled, err := service.OnUserMessage(ctx, 7); err != nil || disabled {
+	if disabled, err := service.OnUserMessage(ctx, 7, 47); err != nil || disabled {
 		t.Fatalf("after confirm seen: disabled=%v err=%v", disabled, err)
 	}
 }
@@ -127,10 +139,10 @@ func TestUnseenWidgetKeepsExplicitModes(t *testing.T) {
 			if err := service.SetMode(ctx, 7, tc.mode); err != nil {
 				t.Fatal(err)
 			}
-			if err := service.RecordSent(ctx, 7); err != nil {
+			if err := service.RecordSent(ctx, 7, 1); err != nil {
 				t.Fatal(err)
 			}
-			if disabled, err := service.OnUserMessage(ctx, 7); err != nil || disabled {
+			if disabled, err := service.OnUserMessage(ctx, 7, 2); err != nil || disabled {
 				t.Fatalf("disabled=%v err=%v", disabled, err)
 			}
 			settings, err := service.Settings(ctx, 7)
@@ -138,5 +150,30 @@ func TestUnseenWidgetKeepsExplicitModes(t *testing.T) {
 				t.Fatalf("mode changed: %+v %v", settings, err)
 			}
 		})
+	}
+}
+
+func TestWidgetSeenOrdering(t *testing.T) {
+	ctx := context.Background()
+	service := New(memory.New())
+	for _, step := range []struct {
+		operation func(context.Context, int64, int) error
+		messageID int
+		wantWait  bool
+	}{
+		{service.ConfirmSeen, 10, false},
+		{service.RecordSent, 10, false},
+		{service.RecordSent, 12, true},
+		{service.ConfirmSeen, 11, true},
+		{service.ConfirmSeen, 12, false},
+		{service.RecordSent, 12, false},
+	} {
+		if err := step.operation(ctx, 7, step.messageID); err != nil {
+			t.Fatal(err)
+		}
+		settings, err := service.Settings(ctx, 7)
+		if err != nil || settings.AwaitingWidgetSeen != step.wantWait {
+			t.Fatalf("message %d: got %+v (%v), want waiting=%v", step.messageID, settings, err, step.wantWait)
+		}
 	}
 }
