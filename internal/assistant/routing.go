@@ -237,25 +237,21 @@ var currencyWords = []struct {
 	{"USD", []string{"доллар", "бакс", "usd"}, []string{"$"}},
 	{"EUR", []string{"евро", "eur"}, []string{"€"}},
 	{"GEL", []string{"лари", "gel"}, []string{"₾"}},
+	{"KZT", []string{"тенге", "kzt"}, []string{"₸"}},
+	{"AMD", []string{"драм", "драма", "драмов", "amd"}, []string{"֏"}},
+	{"TRY", []string{"лира", "лиры", "лирах", "лир", "try"}, []string{"₺"}},
+	{"CNY", []string{"юань", "юаня", "юаней", "cny"}, nil},
+	{"AED", []string{"дирхам", "дирхама", "дирхамов", "aed"}, nil},
+	{"THB", []string{"бат", "бата", "батов", "thb"}, []string{"฿"}},
+	{"GBP", []string{"фунт", "фунта", "фунтов", "gbp"}, []string{"£"}},
+	{"CHF", []string{"франк", "франка", "франков", "chf"}, nil},
 }
 
 func mentionedCurrency(text string) string {
-	lower := strings.ToLower(text)
-	words := strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) })
+	words := currencyTokens(text)
 	found := ""
 	for _, currency := range currencyWords {
-		hit := false
-		for _, symbol := range currency.symbols {
-			hit = hit || strings.Contains(lower, symbol)
-		}
-		for _, word := range words {
-			for _, prefix := range currency.prefixes {
-				if word == prefix || len([]rune(prefix)) >= 3 && strings.HasPrefix(word, prefix) && prefix != "лари" {
-					hit = true
-				}
-			}
-		}
-		if hit {
+		if currencyMentioned(text, words, currency.code) {
 			if found != "" {
 				return ""
 			}
@@ -263,6 +259,39 @@ func mentionedCurrency(text string) string {
 		}
 	}
 	return found
+}
+
+func currencyTokens(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })
+}
+
+func currencyMentioned(text string, words []string, code string) bool {
+	if code == "" {
+		return false
+	}
+	for _, currency := range currencyWords {
+		if currency.code == code {
+			for _, symbol := range currency.symbols {
+				if strings.Contains(text, symbol) {
+					return true
+				}
+			}
+			for _, word := range words {
+				for _, prefix := range currency.prefixes {
+					if word == prefix || (prefix == "руб" || prefix == "доллар" || prefix == "бакс") && strings.HasPrefix(word, prefix) {
+						return true
+					}
+				}
+			}
+			return false
+		}
+	}
+	for _, word := range words {
+		if strings.EqualFold(word, code) {
+			return true
+		}
+	}
+	return false
 }
 
 type userTextKey struct{}

@@ -1075,6 +1075,15 @@ input[type="date"]::-webkit-date-and-time-value {
   cursor: pointer;
 }
 
+.input-currency {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+}
+
 .workspace-section .chart {
   margin-top: 0;
 }

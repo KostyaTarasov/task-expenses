@@ -105,6 +105,7 @@ var objects = []object{
 	{"Account", typeOf[domain.Account]()},
 	{"AccountBalance", typeOf[domain.AccountBalance]()},
 	{"AccountList", typeOf[domain.AccountList]()},
+	{"InputCurrencyResponse", typeOf[httpapi.InputCurrencyResponse]()},
 	{"Transfer", typeOf[domain.Transfer]()},
 	{"TransferList", typeOf[domain.TransferList]()},
 	{"TransferResult", typeOf[domain.TransferResult]()},

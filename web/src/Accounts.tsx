@@ -150,6 +150,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
               </div>
             ))}
           </section>
+          {userID && <InputCurrencySelect key={userID} userID={userID} accounts={active} />}
           {active.length <= users.length && (
             <p className="hint">
               Траты и доходы в валюте счёта бот отнесёт к нему автоматически. Перевод можно описать сообщением:
@@ -257,6 +258,60 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
         />
       )}
     </>
+  )
+}
+
+function InputCurrencySelect({ userID, accounts }: { userID: string; accounts: AccountBalance[] }) {
+  const [currency, setCurrency] = useState<string>()
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const beginRequest = useRequestGuard(userID)
+
+  const load = () => {
+    const current = beginRequest()
+    setError('')
+    api.inputCurrency(userID)
+      .then(result => { if (current()) setCurrency(result.currency) })
+      .catch((cause: Error) => { if (current()) setError(cause.message) })
+  }
+
+  useEffect(load, [beginRequest])
+
+  const change = async (code: string) => {
+    if (saving) return
+    const current = beginRequest()
+    setSaving(true)
+    setError('')
+    setSaved(false)
+    try {
+      await api.setInputCurrency(userID, code)
+      if (!current()) return
+      setCurrency(code)
+      setSaved(true)
+    } catch (cause) {
+      if (current()) setError((cause as Error).message)
+    } finally {
+      if (current()) setSaving(false)
+    }
+  }
+
+  const options = new Set([...currencies, ...accounts.filter(account => !account.archived).map(account => account.currency)])
+  if (currency) options.add(currency)
+  return (
+    <div className="capital-secondary">
+      <label className="input-currency">
+        Валюта по умолчанию в боте
+        <select value={currency ?? ''} disabled={currency === undefined || saving} onChange={event => void change(event.target.value)}>
+          <option value="">Автоматически</option>
+          {[...options].map(code => <option key={code} value={code}>{code}</option>)}
+        </select>
+      </label>
+      <p className="hint">Для новых расходов, доходов и долгов. Если назовёшь валюту или счёт, бот учтёт их.</p>
+      {saving && <p role="status">Сохранение…</p>}
+      {saved && <p className="notice-ok" role="status">Валюта сохранена</p>}
+      {error && <p className="error" role="alert">{error} {currency === undefined && <button type="button" className="text" onClick={load}>Повторить</button>}</p>}
+    </div>
   )
 }
 

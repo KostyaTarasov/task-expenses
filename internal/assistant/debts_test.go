@@ -472,7 +472,7 @@ func TestCurrencyIsAskedWhenUserHasForeignAccounts(t *testing.T) {
 		{text: "кофе 300р", want: "RUB"},
 		{text: "кофе 300 рублей", given: "GEL", want: "RUB"},
 		{text: "кофе 5", given: "USD", want: "USD"},
-		{text: "кофе 5 с BOG", account: "BOG", want: ""},
+		{text: "кофе 5 с BOG", account: "BOG", want: "GEL"},
 	} {
 		got, asks := ask(7, c.text, nil, c.given, c.account)
 		if got != c.want || asks != c.asks {

@@ -31,6 +31,7 @@ import type {
   IncomeCategory,
   IncomeList,
   IncomePayload,
+  InputCurrencyResponse,
   NetWorth,
   Opening,
   Portfolio,
@@ -270,6 +271,11 @@ export const api = {
     body: JSON.stringify({ user_id: userID, ...data }),
   }),
   accounts: (userID: string) => request<AccountList>(`/accounts${userID ? `?user_id=${userID}` : ''}`),
+  inputCurrency: (userID: string) => request<InputCurrencyResponse>(`/users/${userID}/input-currency`),
+  setInputCurrency: (userID: string, currency: string) => request<void>(`/users/${userID}/input-currency`, {
+    method: 'PUT',
+    body: JSON.stringify({ currency }),
+  }),
   createAccount: (data: AccountPayload) => request<Account>('/accounts', {
     method: 'POST',
     body: JSON.stringify(data),

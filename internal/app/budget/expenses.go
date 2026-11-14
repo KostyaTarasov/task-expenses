@@ -43,6 +43,7 @@ type Service struct {
 	digestNotifier WeeklyDigestNotifier
 	digestReceipts WeeklyDigestReceiptSource
 	digestCredits  WeeklyDigestCreditSource
+	inputCurrency  InputCurrencyStore
 }
 
 type InvestmentResults interface {

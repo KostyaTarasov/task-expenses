@@ -546,6 +546,9 @@ export type AccountList = {
   total_rub: number
   warning?: string
 }
+export type InputCurrencyResponse = {
+  currency: string
+}
 export type Transfer = {
   id: number
   user_id: number

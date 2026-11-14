@@ -12,7 +12,7 @@ var expenseCategories = names(domain.Categories)
 var addExpenseTool = tool{
 	spec: function("add_expense", "Создать расход", objectSchema(map[string]jsonSchema{
 		"amount":            {Type: "number", Description: "Сумма в валюте currency"},
-		"currency":          {Type: "string", Description: "Код валюты суммы: RUB (по умолчанию), GEL для лари, USD, EUR…"},
+		"currency":          {Type: "string", Description: "Код явно указанной валюты суммы: RUB, GEL для лари, USD, EUR… Если валюту не назвали, пропусти поле"},
 		"category":          {Type: "string", Enum: expenseCategories},
 		"spent_at":          {Type: "string", Description: "YYYY-MM-DD"},
 		"comment":           {Type: "string"},

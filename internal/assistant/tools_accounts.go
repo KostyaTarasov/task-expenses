@@ -95,14 +95,25 @@ func (e *errCurrencyQuestion) Error() string {
 	return "ничего не записано: пользователь не назвал валюту, а у него есть счета в " + strings.Join(e.currencies, ", ")
 }
 
-// operationCurrency — валюта суммы. Названная пользователем валюта важнее той, что передала модель. Рубли
-// по умолчанию подставляются молча, только если других валют у пользователя нет или он назвал счёт:
-// иначе запись не делается, и модель должна спросить.
 func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, account string) (string, error) {
 	if stated := statedCurrency(ctx); stated != "" {
 		return stated, nil
 	}
 	given = strings.ToUpper(strings.TrimSpace(given))
+	text := userText(ctx)
+	if currencyMentioned(text, currencyTokens(text), given) {
+		return given, nil
+	}
+	if !strings.Contains(text, photoMarker) {
+		if strings.TrimSpace(account) != "" {
+			named, err := a.expenses.FindAccount(ctx, userID, account)
+			return named.Currency, err
+		}
+		preferred, err := a.expenses.InputCurrency(ctx, userID)
+		if err != nil || preferred != "" {
+			return preferred, err
+		}
+	}
 	if given != "" && given != "RUB" || strings.TrimSpace(account) != "" {
 		return given, nil
 	}

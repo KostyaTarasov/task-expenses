@@ -32,6 +32,12 @@ func (a *Agent) repeatExpense(ctx context.Context, userID int64, text string, hi
 	}
 	comment := strings.Join(strings.Fields(match[1]), " ")
 	stated := mentionedCurrency(suffix)
+	if stated == "" {
+		stated, err = a.expenses.InputCurrency(ctx, userID)
+		if err != nil {
+			return "", false
+		}
+	}
 	category, currency, found := a.expenses.RememberedExpense(ctx, userID, comment, stated)
 	if !found {
 		return "", false
