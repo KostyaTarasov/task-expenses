@@ -44,7 +44,7 @@ func (s *Service) WeeklyDigestEnabled(ctx context.Context, userID int64) (bool, 
 		return false, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
 	if s.digestStore == nil {
-		return true, nil
+		return false, nil
 	}
 	return s.digestStore.WeeklyDigestEnabled(ctx, userID)
 }

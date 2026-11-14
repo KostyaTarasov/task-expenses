@@ -35,7 +35,7 @@ func (f fakeWeeklyCredits) List(_ context.Context, userID int64, _ bool) ([]doma
 	return f.byUser[userID], nil
 }
 
-func TestWeeklyDigestSkipsUsersWithoutExpensesAndRespectsOptOut(t *testing.T) {
+func TestWeeklyDigestRequiresOptInAndSkipsUsersWithoutExpenses(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
 	sunday := time.Date(2026, 11, 15, 18, 30, 0, 0, time.UTC)
@@ -109,8 +109,10 @@ func TestWeeklyDigestSkipsUsersWithoutExpensesAndRespectsOptOut(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SetWeeklyDigestEnabled(ctx, 40, false); err != nil {
-		t.Fatal(err)
+	for _, id := range []int64{10, 20, 30} {
+		if err := svc.SetWeeklyDigestEnabled(ctx, id, true); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if _, ok, err := svc.WeeklyDigest(ctx, 30); err != nil || ok {

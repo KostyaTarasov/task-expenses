@@ -121,16 +121,16 @@ func (r *Repository) WidgetEventCount(event domain.WidgetEvent) int {
 func (r *Repository) WeeklyDigestEnabled(_ context.Context, userID int64) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return !r.digestDisabled[userID], nil
+	return r.digestEnabled[userID], nil
 }
 
 func (r *Repository) SetWeeklyDigestEnabled(_ context.Context, userID int64, enabled bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.digestDisabled == nil {
-		r.digestDisabled = make(map[int64]bool)
+	if r.digestEnabled == nil {
+		r.digestEnabled = make(map[int64]bool)
 	}
-	r.digestDisabled[userID] = !enabled
+	r.digestEnabled[userID] = enabled
 	return nil
 }
 
@@ -139,7 +139,7 @@ func (r *Repository) WeeklyDigestRecipients(_ context.Context, day time.Time) ([
 	defer r.mu.Unlock()
 	var ids []int64
 	for id := range r.names {
-		if r.digestDisabled[id] {
+		if !r.digestEnabled[id] {
 			continue
 		}
 		if sent, ok := r.digestSentOn[id]; ok && !sent.Before(day) {

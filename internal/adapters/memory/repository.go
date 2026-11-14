@@ -43,7 +43,7 @@ type Repository struct {
 	inviteEvents        []inviteEvent
 	reminded            map[string]map[int64]bool
 	limits              map[limitKey]domain.Money
-	digestDisabled      map[int64]bool
+	digestEnabled       map[int64]bool
 	digestSentOn        map[int64]time.Time
 	aiUsage             []domain.AIUsageEvent
 }
