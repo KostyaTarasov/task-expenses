@@ -108,6 +108,12 @@ type YearReport struct {
 	Months   []MonthTotals    `json:"months"`
 }
 
+type EntryReminderRecipient struct {
+	UserID int64
+	Zone   string
+	SentOn time.Time
+}
+
 type WeeklyDigest struct {
 	UserID             int64
 	From               Date

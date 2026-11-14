@@ -14,7 +14,7 @@ func (p *Store) WeeklyDigestEnabled(ctx context.Context, userID int64) (bool, er
 	var enabled bool
 	err := p.db(ctx).QueryRow(ctx, `SELECT weekly_digest_enabled FROM users WHERE telegram_id=$1`, userID).Scan(&enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return true, nil
+		return false, nil
 	}
 	if err != nil {
 		return false, err
@@ -22,8 +22,8 @@ func (p *Store) WeeklyDigestEnabled(ctx context.Context, userID int64) (bool, er
 	return enabled, nil
 }
 
-func (p *Store) SetWeeklyDigestEnabled(ctx context.Context, userID int64, enabled bool) error {
-	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET weekly_digest_enabled=$2 WHERE telegram_id=$1`, userID, enabled)
+func (p *Store) SetNotificationZone(ctx context.Context, userID int64, zone string) error {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET weekly_digest_enabled=($2 <> ''), entry_reminder_zone=NULLIF($2, '') WHERE telegram_id=$1`, userID, zone)
 	if err != nil {
 		return err
 	}
@@ -31,6 +31,35 @@ func (p *Store) SetWeeklyDigestEnabled(ctx context.Context, userID int64, enable
 		return fmt.Errorf("%w: пользователь не найден", domain.ErrValidation)
 	}
 	return nil
+}
+
+func (p *Store) EntryReminderRecipients(ctx context.Context) ([]domain.EntryReminderRecipient, error) {
+	rows, err := p.db(ctx).Query(ctx, `SELECT telegram_id, entry_reminder_zone, COALESCE(entry_reminder_sent_on, DATE '0001-01-01')
+		FROM users WHERE weekly_digest_enabled AND entry_reminder_zone IS NOT NULL ORDER BY telegram_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var recipients []domain.EntryReminderRecipient
+	for rows.Next() {
+		var r domain.EntryReminderRecipient
+		if err := rows.Scan(&r.UserID, &r.Zone, &r.SentOn); err != nil {
+			return nil, err
+		}
+		recipients = append(recipients, r)
+	}
+	return recipients, rows.Err()
+}
+
+func (p *Store) ClaimEntryReminder(ctx context.Context, userID int64, day time.Time, zone string) (bool, error) {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET entry_reminder_sent_on=$2
+		WHERE telegram_id=$1 AND weekly_digest_enabled AND entry_reminder_zone=$3
+		AND (entry_reminder_sent_on IS NULL OR entry_reminder_sent_on < $2)
+		AND NOT EXISTS (SELECT 1 FROM expenses WHERE user_id=$1 AND spent_at=$2)
+		AND NOT EXISTS (SELECT 1 FROM incomes WHERE user_id=$1 AND received_at=$2)
+		AND NOT EXISTS (SELECT 1 FROM transfers WHERE user_id=$1 AND made_at=$2)
+	`, userID, day, zone)
+	return tag.RowsAffected() == 1, err
 }
 
 func (p *Store) WeeklyDigestRecipients(ctx context.Context, day time.Time) ([]int64, error) {

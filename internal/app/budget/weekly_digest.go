@@ -14,13 +14,16 @@ const weeklyDigestHour = 18
 
 type WeeklyDigestStore interface {
 	WeeklyDigestEnabled(ctx context.Context, userID int64) (bool, error)
-	SetWeeklyDigestEnabled(ctx context.Context, userID int64, enabled bool) error
+	SetNotificationZone(ctx context.Context, userID int64, zone string) error
 	WeeklyDigestRecipients(ctx context.Context, day time.Time) ([]int64, error)
 	MarkWeeklyDigestSent(ctx context.Context, userID int64, day time.Time) error
+	EntryReminderRecipients(ctx context.Context) ([]domain.EntryReminderRecipient, error)
+	ClaimEntryReminder(ctx context.Context, userID int64, day time.Time, zone string) (bool, error)
 }
 
 type WeeklyDigestNotifier interface {
 	NotifyWeeklyDigest(ctx context.Context, digest domain.WeeklyDigest) error
+	NotifyEntryReminder(ctx context.Context, userID int64) error
 }
 
 type WeeklyDigestReceiptSource interface {
@@ -49,14 +52,22 @@ func (s *Service) WeeklyDigestEnabled(ctx context.Context, userID int64) (bool, 
 	return s.digestStore.WeeklyDigestEnabled(ctx, userID)
 }
 
-func (s *Service) SetWeeklyDigestEnabled(ctx context.Context, userID int64, enabled bool) error {
+func (s *Service) SetNotificationZone(ctx context.Context, userID int64, zone string) error {
 	if userID <= 0 {
 		return fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
 	if s.digestStore == nil {
 		return fmt.Errorf("%w: еженедельная сводка не настроена", domain.ErrValidation)
 	}
-	return s.digestStore.SetWeeklyDigestEnabled(ctx, userID, enabled)
+	if zone != "" {
+		if _, err := time.LoadLocation(zone); err != nil || zone == "Local" || len(zone) > 50 {
+			return fmt.Errorf("%w: указан неизвестный часовой пояс", domain.ErrValidation)
+		}
+	}
+	if err := s.digestStore.SetNotificationZone(ctx, userID, zone); err != nil {
+		return fmt.Errorf("сохранить настройки уведомлений: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.WeeklyDigest, bool, error) {

@@ -2,6 +2,7 @@ package budget
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,12 +12,67 @@ import (
 )
 
 type fakeWeeklyNotifier struct {
-	sent []domain.WeeklyDigest
+	sent      []domain.WeeklyDigest
+	reminders []int64
 }
 
 func (f *fakeWeeklyNotifier) NotifyWeeklyDigest(_ context.Context, d domain.WeeklyDigest) error {
 	f.sent = append(f.sent, d)
 	return nil
+}
+
+func (f *fakeWeeklyNotifier) NotifyEntryReminder(_ context.Context, userID int64) error {
+	f.reminders = append(f.reminders, userID)
+	return nil
+}
+
+func TestEntryRemindersUseChosenTimezoneAndSkipUsersWithEntries(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &fakeWeeklyNotifier{}
+	svc := New(repo, time.UTC).WithWeeklyDigest(repo, notifier, nil, nil)
+	now := time.Date(2026, 11, 14, 15, 59, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	for _, user := range []struct {
+		id   int64
+		zone string
+	}{
+		{1, "Asia/Tbilisi"},
+		{2, "Europe/Moscow"},
+		{3, "Asia/Tbilisi"},
+		{4, "Asia/Tbilisi"},
+		{5, ""},
+	} {
+		if err := repo.UpsertUser(ctx, user.id, "User"); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.SetNotificationZone(ctx, user.id, user.zone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.Create(ctx, domain.CreateExpense{UserID: 3, Amount: 100_00, Category: domain.Food, SpentAt: svc.Today()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateIncome(ctx, domain.CreateIncome{UserID: 4, Amount: 100_00, Category: domain.Salary, ReceivedAt: svc.Today()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		advance time.Duration
+		sent    int
+	}{
+		{0, 0},
+		{time.Minute, 1},
+		{10 * time.Minute, 0},
+		{50 * time.Minute, 1},
+	} {
+		now = now.Add(step.advance)
+		if sent, err := svc.SendEntryReminders(ctx); err != nil || sent != step.sent {
+			t.Fatalf("at %v: sent=%d want=%d err=%v", now, sent, step.sent, err)
+		}
+	}
+	if !slices.Equal(notifier.reminders, []int64{1, 2}) {
+		t.Fatalf("unexpected reminder recipients: %v", notifier.reminders)
+	}
 }
 
 type fakeWeeklyReceipts struct {
@@ -110,7 +166,7 @@ func TestWeeklyDigestRequiresOptInAndSkipsUsersWithoutExpenses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []int64{10, 20, 30} {
-		if err := svc.SetWeeklyDigestEnabled(ctx, id, true); err != nil {
+		if err := svc.SetNotificationZone(ctx, id, "UTC"); err != nil {
 			t.Fatal(err)
 		}
 	}

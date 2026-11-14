@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"strings"
@@ -13,9 +14,10 @@ import (
 )
 
 const (
-	digestShowCallback = "digest:show"
-	digestOnCallback   = "digest:on"
-	digestOffCallback  = "digest:off"
+	digestShowCallback      = "digest:show"
+	digestOnCallback        = "digest:on"
+	digestOffCallback       = "digest:off"
+	notificationOffCallback = "digest:off-notification"
 )
 
 func (n *Notifier) NotifyWeeklyDigest(ctx context.Context, digest domain.WeeklyDigest) error {
@@ -33,6 +35,40 @@ func (n *Notifier) NotifyWeeklyDigest(ctx context.Context, digest domain.WeeklyD
 		return deliveryError(err)
 	}
 	return nil
+}
+
+func (n *Notifier) NotifyEntryReminder(ctx context.Context, userID int64) error {
+	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID: userID, Text: textEntryReminder, ReplyMarkup: notificationOffMarkup(),
+	}); err != nil {
+		return deliveryError(err)
+	}
+	return nil
+}
+
+func (h *Handler) notificationZoneReply(ctx context.Context, b *bot.Bot, m *models.Message) bool {
+	reply := m.ReplyToMessage
+	zone := strings.TrimSpace(m.Text)
+	if h.service == nil || m.Chat.ID != m.From.ID || reply == nil || reply.From == nil || reply.From.ID != b.ID() || reply.Text != textNotificationZonePrompt || zone == "" || strings.HasPrefix(zone, "/") {
+		return false
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := h.service.SetNotificationZone(reqCtx, m.From.ID, zone); err != nil {
+		if errors.Is(err, domain.ErrValidation) {
+			h.send(reqCtx, b, m.Chat.ID, textNotificationZoneInvalid)
+		} else {
+			h.logger.Warn("не удалось сохранить настройки уведомлений", "user_id", m.From.ID, "error", err)
+			h.send(reqCtx, b, m.Chat.ID, textDigestUpdateFailed)
+		}
+		return true
+	}
+	if _, err := b.SendMessage(reqCtx, &bot.SendMessageParams{
+		ChatID: m.Chat.ID, Text: fmt.Sprintf(textDigestTurnedOn, zone), ReplyMarkup: notificationOffMarkup(),
+	}); err != nil {
+		h.logger.Warn("не удалось подтвердить включение уведомлений", "user_id", m.From.ID, "error", err)
+	}
+	return true
 }
 
 func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus bool) string {
@@ -74,6 +110,12 @@ func weeklyDigestMarkup(enabled bool) models.InlineKeyboardMarkup {
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{button}}}
 }
 
+func notificationOffMarkup() models.InlineKeyboardMarkup {
+	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{
+		Text: buttonDigestOff, CallbackData: notificationOffCallback,
+	}}}}
+}
+
 func (h *Handler) sendWeeklyDigest(ctx context.Context, b *bot.Bot, chatID, userID int64) {
 	if h.service == nil {
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
@@ -113,25 +155,34 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 		h.sendWeeklyDigest(requestCtx, b, q.From.ID, q.From.ID)
 		return true
 	}
-	var enabled bool
-	var toast string
 	switch q.Data {
 	case digestOnCallback:
-		enabled = true
-		toast = textDigestTurnedOn
-	case digestOffCallback:
-		enabled = false
-		toast = textDigestTurnedOff
+		h.answer(requestCtx, b, q.ID, "", false)
+		if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{
+			ChatID: q.From.ID, Text: textNotificationZonePrompt, ReplyMarkup: models.ForceReply{ForceReply: true},
+		}); err != nil {
+			h.logger.Warn("не удалось запросить часовой пояс", "user_id", q.From.ID, "error", err)
+		}
+		return true
+	case digestOffCallback, notificationOffCallback:
 	default:
 		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
 		return true
 	}
-	if err := h.service.SetWeeklyDigestEnabled(requestCtx, q.From.ID, enabled); err != nil {
-		h.logger.Warn("не удалось переключить сводку недели", "user_id", q.From.ID, "enabled", enabled, "error", err)
+	if err := h.service.SetNotificationZone(requestCtx, q.From.ID, ""); err != nil {
+		h.logger.Warn("не удалось отключить уведомления", "user_id", q.From.ID, "error", err)
 		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
 		return true
 	}
-	h.answer(ctx, b, q.ID, toast, false)
+	h.answer(requestCtx, b, q.ID, textDigestTurnedOff, false)
+	if q.Data == notificationOffCallback {
+		if _, err := b.EditMessageReplyMarkup(requestCtx, &bot.EditMessageReplyMarkupParams{
+			ChatID: q.From.ID, MessageID: message.ID, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{}},
+		}); err != nil {
+			h.logger.Warn("не удалось убрать кнопку отключения уведомлений", "user_id", q.From.ID, "error", err)
+		}
+		return true
+	}
 	digest, ok, err := h.service.WeeklyDigest(requestCtx, q.From.ID)
 	if err != nil {
 		return true

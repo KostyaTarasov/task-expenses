@@ -124,14 +124,53 @@ func (r *Repository) WeeklyDigestEnabled(_ context.Context, userID int64) (bool,
 	return r.digestEnabled[userID], nil
 }
 
-func (r *Repository) SetWeeklyDigestEnabled(_ context.Context, userID int64, enabled bool) error {
+func (r *Repository) SetNotificationZone(_ context.Context, userID int64, zone string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.digestEnabled == nil {
 		r.digestEnabled = make(map[int64]bool)
 	}
-	r.digestEnabled[userID] = enabled
+	if r.entryReminderZones == nil {
+		r.entryReminderZones = make(map[int64]string)
+	}
+	r.digestEnabled[userID] = zone != ""
+	r.entryReminderZones[userID] = zone
 	return nil
+}
+
+func (r *Repository) EntryReminderRecipients(_ context.Context) ([]domain.EntryReminderRecipient, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var recipients []domain.EntryReminderRecipient
+	for id := range r.names {
+		if zone := r.entryReminderZones[id]; zone != "" {
+			recipients = append(recipients, domain.EntryReminderRecipient{UserID: id, Zone: zone, SentOn: r.entryReminderSentOn[id]})
+		}
+	}
+	return recipients, nil
+}
+
+func (r *Repository) ClaimEntryReminder(_ context.Context, userID int64, day time.Time, zone string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.entryReminderZones[userID] != zone || !r.entryReminderSentOn[userID].Before(day) {
+		return false, nil
+	}
+	for _, e := range r.expenses {
+		if e.UserID == userID && e.SpentAt.Format(time.DateOnly) == day.Format(time.DateOnly) {
+			return false, nil
+		}
+	}
+	for _, i := range r.incomes {
+		if i.UserID == userID && i.ReceivedAt.Format(time.DateOnly) == day.Format(time.DateOnly) {
+			return false, nil
+		}
+	}
+	if r.entryReminderSentOn == nil {
+		r.entryReminderSentOn = make(map[int64]time.Time)
+	}
+	r.entryReminderSentOn[userID] = day
+	return true, nil
 }
 
 func (r *Repository) WeeklyDigestRecipients(_ context.Context, day time.Time) ([]int64, error) {

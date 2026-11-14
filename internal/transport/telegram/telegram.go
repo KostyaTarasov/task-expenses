@@ -184,6 +184,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if m.Chat.Type != models.ChatTypePrivate {
 		return
 	}
+	if h.notificationZoneReply(ctx, b, m) {
+		return
+	}
 	h.recordProductStart(ctx, m)
 	if h.widgets != nil && m.Chat.ID == m.From.ID {
 		if disabled, err := h.widgets.OnUserMessage(ctx, m.From.ID, m.ID); err != nil {

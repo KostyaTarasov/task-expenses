@@ -45,6 +45,8 @@ type Repository struct {
 	limits              map[limitKey]domain.Money
 	digestEnabled       map[int64]bool
 	digestSentOn        map[int64]time.Time
+	entryReminderZones  map[int64]string
+	entryReminderSentOn map[int64]time.Time
 	aiUsage             []domain.AIUsageEvent
 }
 

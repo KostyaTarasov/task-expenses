@@ -85,15 +85,24 @@ func TestWeeklyDigestNotificationAndToggleInTelegram(t *testing.T) {
 
 	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, digestOnCallback)
 	enabled, err := f.handler.service.WeeklyDigestEnabled(ctx, 7)
+	if err != nil || enabled {
+		t.Fatalf("notifications enabled before choosing a timezone: enabled=%v err=%v", enabled, err)
+	}
+	f.fake.find(t, "sendMessage", "7", textNotificationZonePrompt)
+	f.handler.Handle(ctx, f.client, &models.Update{Message: &models.Message{
+		ID: 2, Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate}, From: &models.User{ID: 7}, Text: "Asia/Tbilisi",
+		ReplyToMessage: &models.Message{From: &models.User{ID: f.client.ID()}, Text: textNotificationZonePrompt},
+	}})
+	enabled, err = f.handler.service.WeeklyDigestEnabled(ctx, 7)
 	if err != nil || !enabled {
 		t.Fatalf("expected digest enabled after click, got enabled=%v err=%v", enabled, err)
 	}
-	edits := callsOf(f.fake, "editMessageText")
-	if len(edits) == 0 || !strings.Contains(edits[len(edits)-1].form["reply_markup"], digestOffCallback) {
-		t.Fatalf("expected toggle button to switch to digest:off: %+v", edits)
+	confirmation := f.fake.find(t, "sendMessage", "7", "Уведомления включены")
+	if !strings.Contains(confirmation.form["reply_markup"], notificationOffCallback) {
+		t.Fatalf("expected confirmation to have the off button: %+v", confirmation.form)
 	}
 
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, digestOffCallback)
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notificationOffCallback)
 	enabled, err = f.handler.service.WeeklyDigestEnabled(ctx, 7)
 	if err != nil || enabled {
 		t.Fatalf("expected digest disabled after click, got enabled=%v err=%v", enabled, err)

@@ -136,6 +136,9 @@ func remindWeeklyDigest(ctx context.Context, expenses *budget.Service, logger *s
 		} else if sent > 0 {
 			logger.Info("отправлены итоги недели", "users", sent)
 		}
+		if _, err := expenses.SendEntryReminders(ctx); err != nil {
+			logger.Error("не удалось отправить напоминания об учёте", "error", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
