@@ -755,6 +755,10 @@ html:has(.app-shell .overlay) {
   font-weight: 600;
 }
 
+.app-shell .ops-filters button.section-add {
+  min-height: 44px;
+}
+
 .modal-fields {
   display: grid;
   gap: 15px;
