@@ -150,6 +150,9 @@ func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous status %d", w.Code)
 	}
+	if got := w.Result().Header.Get("Cache-Control"); got != "private, no-store" {
+		t.Fatalf("anonymous cache control = %q", got)
+	}
 
 	member := loginAs(t, handler, auth, 2)
 	send := func(method, path string, session *string, family bool) *httptest.ResponseRecorder {
@@ -183,6 +186,8 @@ func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 	}
 	if w := request(http.MethodGet, "/api/expenses?user_id=1", member); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 2 {
 		t.Fatalf("member list status %d filter %+v", w.Code, store.lastFilter.UserID)
+	} else if got := w.Result().Header.Get("Cache-Control"); got != "private, no-store" {
+		t.Fatalf("expenses cache control = %q", got)
 	}
 	if w := family(http.MethodGet, "/api/expenses", member); w.Code != http.StatusOK || store.lastFilter.UserID == nil || *store.lastFilter.UserID != 2 {
 		t.Fatalf("member family list status %d filter %+v", w.Code, store.lastFilter.UserID)
@@ -198,6 +203,8 @@ func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 	}
 	if w := family(http.MethodGet, "/api/report/operations?kind=expenses&from=2025-01-01&to=2025-01-31&user_id=1", member); w.Code != http.StatusOK || store.lastSummary.UserID == nil || *store.lastSummary.UserID != 2 {
 		t.Fatalf("member report status %d filter %+v", w.Code, store.lastSummary.UserID)
+	} else if got := w.Result().Header.Get("Cache-Control"); got != "private, no-store" {
+		t.Fatalf("report cache control = %q", got)
 	}
 	setLimit := func(session *string, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPut, "/api/limits", strings.NewReader(body))
@@ -440,6 +447,9 @@ func TestExportDownloadsOnlyOwnMonth(t *testing.T) {
 		w := get("/api/export?month=2026-01", cookie)
 		if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "spreadsheetml") || !strings.Contains(w.Header().Get("Content-Disposition"), "budget-2026-01.xlsx") || w.Body.Len() == 0 {
 			t.Fatalf("user %d export: %d %v", user, w.Code, w.Header())
+		}
+		if got := w.Result().Header.Get("Cache-Control"); got != "private, no-store" {
+			t.Fatalf("export cache control = %q", got)
 		}
 		if store.lastFilter.UserID == nil || *store.lastFilter.UserID != user {
 			t.Fatalf("user %d exported %v", user, store.lastFilter.UserID)

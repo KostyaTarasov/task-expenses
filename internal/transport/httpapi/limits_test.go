@@ -47,8 +47,8 @@ func TestLimitStatusesIgnoreLegacyFamilyHeader(t *testing.T) {
 		request.Header.Set("X-Family-View", "1")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
-		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("response=%d %s", response.Code, response.Body)
+		if response.Code != http.StatusOK || response.Result().Header.Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("response=%d %v %s", response.Code, response.Result().Header, response.Body)
 		}
 		var value domain.CategoryLimitStatuses
 		if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil {

@@ -17,6 +17,5 @@ func (a *API) limitStatuses(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, result)
 }

@@ -728,6 +728,7 @@ func (a *API) middleware(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		start := time.Now()
 		if a.auth != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/auth/telegram" && r.URL.Path != "/api/auth/webapp" {
+			w.Header().Set("Cache-Control", "private, no-store")
 			viewer, err := a.auth.Session(r.Context(), sessionToken(r))
 			if err != nil {
 				a.error(sw, err)

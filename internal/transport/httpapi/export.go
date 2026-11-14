@@ -32,7 +32,6 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+excel.FileName(month)+`"`)
-	w.Header().Set("Cache-Control", "no-store")
 	if _, err := w.Write(file); err != nil {
 		a.logger.Warn("не удалось отправить файл выгрузки", "error", err)
 	}
