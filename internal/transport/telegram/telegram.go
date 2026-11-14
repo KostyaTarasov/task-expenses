@@ -16,6 +16,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
+	"github.com/KostyaTarasov/task-expenses/internal/app/gift"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/app/profile"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
@@ -50,6 +51,7 @@ type Handler struct {
 	usage             AIUsageRecorder
 	profile           *profile.Service
 	subscriptions     *subscription.Service
+	gifts             *gift.Service
 
 	invitesMu    sync.Mutex
 	invites      map[int64]pendingInvite
@@ -149,7 +151,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleProfileDeletionCallback(ctx, b, q) {
 			return
 		}
-		if h.subscriptionReminderCallback(ctx, b, q) {
+		if h.subscriptionReminderCallback(ctx, b, q) || h.giftCallback(ctx, b, q) {
 			return
 		}
 		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) {
@@ -204,6 +206,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	h.recordProductStart(ctx, m)
+	if h.giftMessage(ctx, b, m) {
+		return
+	}
 	if h.widgets != nil && m.Chat.ID == m.From.ID {
 		if disabled, err := h.widgets.OnUserMessage(ctx, m.From.ID, m.ID); err != nil {
 			h.logger.Warn("не удалось проверить показ виджета", "user_id", m.From.ID, "error", err)

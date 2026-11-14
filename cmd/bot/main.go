@@ -18,6 +18,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
+	"github.com/KostyaTarasov/task-expenses/internal/app/gift"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/app/profile"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
@@ -75,7 +76,7 @@ func main() {
 	const waitingForAI = 32
 	receipts := receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location).WithShareDebts(debts)
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
-		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithWidgets(widget.New(repo).WithSwitchedOff(cfg.WidgetsDisabled)).WithReceipts(receipts).WithAIUsage(repo).WithProfile(profile.New(repo)).WithSubscriptions(subscription.New(repo))
+		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithWidgets(widget.New(repo).WithSwitchedOff(cfg.WidgetsDisabled)).WithReceipts(receipts).WithAIUsage(repo).WithProfile(profile.New(repo)).WithSubscriptions(subscription.New(repo)).WithGifts(gift.New(repo))
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithNotAsyncHandlers())
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)

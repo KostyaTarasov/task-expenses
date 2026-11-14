@@ -52,6 +52,7 @@ var BotCommands = []models.BotCommand{
 	{Command: "receipts", Description: "Открыть список чеков"},
 	{Command: "currency", Description: "Сменить валюту ввода"},
 	{Command: "subscription", Description: "Напоминания о подписках"},
+	{Command: "gift", Description: "Собрать на подарок"},
 	{Command: "help", Description: "Открыть справку"},
 }
 
@@ -63,6 +64,36 @@ const (
 	textProfileDeleteExpired   = "Кнопка больше не действует. Чтобы начать заново, отправь /delete_me."
 	textProfileDeleteFailed    = "Не удалось удалить профиль ТратКота. Попробуй снова через /delete_me."
 	textProfileDeleted         = "Профиль и личные записи удалены из ТратКота."
+)
+
+const (
+	textGiftEmpty           = "Здесь можно собрать на подарок. Каждый сам выбирает сумму и переводит её организатору. Ты подтверждаешь поступившие взносы."
+	textGiftNamePrompt      = "Как назовём сбор? Ответь на это сообщение названием до 80 символов."
+	textGiftTitle           = "🎁 %s"
+	textGiftTotal           = "Подтверждено взносов на %s"
+	textGiftConfirmedList   = "Последние подтверждённые взносы"
+	textGiftConfirmedRow    = "• %s · %s"
+	textGiftShare           = "Отправь ссылку участникам компании. Каждый переводит удобную сумму тебе напрямую и отмечает её в боте.\n%s"
+	textGiftOrganizer       = "Организатор — %s"
+	textGiftGuest           = "Выбери удобную сумму в %s и переведи её организатору вне бота. Если нужны реквизиты, уточни их у организатора. После перевода отметь сумму здесь."
+	textGiftAmountPrompt    = "Ответь суммой, которую перевёл"
+	textGiftAmountCurrency  = " (%s). Одно число, например 500 или 500,50."
+	textGiftOwnPending      = "Твой взнос %s ждёт подтверждения организатора."
+	textGiftOwnReceived     = "Организатор подтвердил твой взнос %s."
+	textGiftClaimNotice     = "🎁 %s\n%s отметил перевод на %s. Проверь, поступили ли деньги."
+	textGiftConfirmedNotice = "🎁 %s\nОрганизатор подтвердил твой взнос %s."
+	textGiftClosed          = "Приём взносов закрыт."
+	textGiftUnavailable     = "Сбор недоступен. Попроси организатора прислать ссылку."
+	textGiftFailed          = "Не удалось открыть или обновить сбор. Попробуй ещё раз."
+	textGiftAnonymous       = "Участник"
+	buttonGiftCreate        = "Создать сбор"
+	buttonGiftCopy          = "Скопировать ссылку"
+	buttonGiftOpen          = "Открыть сбор"
+	buttonGiftRefresh       = "Обновить"
+	buttonGiftClose         = "Закрыть сбор"
+	buttonGiftCancel        = "Отменить отметку"
+	buttonGiftClaim         = "Я перевёл"
+	buttonGiftConfirm       = "Получено · %s · %s"
 )
 
 const (
