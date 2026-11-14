@@ -13,21 +13,22 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-type inputCurrencyStore map[int64]string
+type inputCurrencyStore map[int64]domain.InputCurrency
 
-func (s inputCurrencyStore) InputCurrency(_ context.Context, userID int64) (string, error) {
+func (s inputCurrencyStore) InputCurrency(_ context.Context, userID int64, _ bool) (domain.InputCurrency, error) {
 	return s[userID], nil
 }
 
-func (s inputCurrencyStore) SetInputCurrency(_ context.Context, userID int64, code string) error {
-	s[userID] = code
+func (s inputCurrencyStore) SetInputCurrency(_ context.Context, userID int64, setting domain.InputCurrency) error {
+	s[userID] = setting
 	return nil
 }
 
 func TestInputCurrencyIsScopedToViewer(t *testing.T) {
-	settings := inputCurrencyStore{2: "GEL"}
+	settings := inputCurrencyStore{2: {Code: "GEL"}}
 	expenses := budget.New(nil, time.UTC).WithInputCurrency(settings)
 	authService := auth.New(&memoryTokens{}, nil)
 	handler := New(expenses, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "")
@@ -56,7 +57,7 @@ func TestInputCurrencyIsScopedToViewer(t *testing.T) {
 			}
 		}
 	}
-	if settings[2] != "GEL" {
-		t.Fatalf("another user's currency changed: %q", settings[2])
+	if settings[2].Code != "GEL" {
+		t.Fatalf("another user's currency changed: %+v", settings[2])
 	}
 }

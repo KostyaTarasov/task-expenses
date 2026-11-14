@@ -8,7 +8,9 @@ import (
 )
 
 type InputCurrencyResponse struct {
-	Currency string `json:"currency"`
+	Currency  string `json:"currency"`
+	AccountID *int64 `json:"account_id"`
+	Pending   bool   `json:"pending"`
 }
 
 func (a *API) inputCurrency(w http.ResponseWriter, r *http.Request) {
@@ -22,12 +24,12 @@ func (a *API) inputCurrency(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		code, err := a.service.InputCurrency(r.Context(), id)
+		setting, err := a.service.InputCurrency(r.Context(), id)
 		if err != nil {
 			a.error(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, InputCurrencyResponse{Currency: code})
+		writeJSON(w, http.StatusOK, InputCurrencyResponse{Currency: setting.Code, AccountID: setting.AccountID, Pending: setting.Pending})
 		return
 	}
 	var input struct {
@@ -41,7 +43,7 @@ func (a *API) inputCurrency(w http.ResponseWriter, r *http.Request) {
 		a.error(w, fmt.Errorf("%w: укажи валюту ввода", domain.ErrValidation))
 		return
 	}
-	if err := a.service.SetInputCurrency(r.Context(), id, *input.Currency); err != nil {
+	if _, err := a.service.SetInputCurrency(r.Context(), id, *input.Currency, false); err != nil {
 		a.error(w, err)
 		return
 	}

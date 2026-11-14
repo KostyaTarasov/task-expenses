@@ -10,9 +10,9 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-type fakeInputCurrencies map[int64]string
+type fakeInputCurrencies map[int64]domain.InputCurrency
 
-func (f fakeInputCurrencies) InputCurrency(_ context.Context, userID int64) (string, error) {
+func (f fakeInputCurrencies) InputCurrency(_ context.Context, userID int64, _ bool) (domain.InputCurrency, error) {
 	return f[userID], nil
 }
 
@@ -37,8 +37,8 @@ func TestRepeatingForeignExpenseUsesNewDateAndReplacesRateNote(t *testing.T) {
 	}
 }
 
-func (f fakeInputCurrencies) SetInputCurrency(_ context.Context, userID int64, currency string) error {
-	f[userID] = currency
+func (f fakeInputCurrencies) SetInputCurrency(_ context.Context, userID int64, setting domain.InputCurrency) error {
+	f[userID] = setting
 	return nil
 }
 
@@ -55,13 +55,13 @@ func TestInputCurrencySettings(t *testing.T) {
 	} {
 		t.Run(tc.input, func(t *testing.T) {
 			ctx := context.Background()
-			s := New(nil, time.UTC).WithRates(fakeRates{}).WithInputCurrency(fakeInputCurrencies{7: "USD"})
-			if err := s.SetInputCurrency(ctx, 7, tc.input); (err != nil) != tc.invalid || tc.invalid && !errors.Is(err, domain.ErrValidation) {
+			s := New(nil, time.UTC).WithRates(fakeRates{}).WithInputCurrency(fakeInputCurrencies{7: {Code: "USD"}})
+			if _, err := s.SetInputCurrency(ctx, 7, tc.input, false); (err != nil) != tc.invalid || tc.invalid && !errors.Is(err, domain.ErrValidation) {
 				t.Fatalf("SetInputCurrency: %v", err)
 			}
 			for id, want := range map[int64]string{7: tc.want, 8: ""} {
-				if got, err := s.InputCurrency(ctx, id); err != nil || got != want {
-					t.Fatalf("InputCurrency(%d) = %q, %v; want %q", id, got, err, want)
+				if got, err := s.InputCurrency(ctx, id); err != nil || got.Code != want {
+					t.Fatalf("InputCurrency(%d) = %+v, %v; want %q", id, got, err, want)
 				}
 			}
 		})

@@ -150,6 +150,10 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		return reply, debts, nil
 	}
 	ctx = withTurnText(ctx, text, old.messages, security.explicit)
+	resume, currency := pendingCurrencyCall(old.messages, text)
+	if currency != "" {
+		ctx = withCurrency(ctx, currency)
+	}
 	if !security.next.intent && len(security.allowed) == 0 && !pendingTopicQuestion(old.messages) {
 		if reply, handled := a.repeatExpense(ctx, userID, text, old.messages, now); handled {
 			return reply, nil, nil
@@ -169,7 +173,13 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	toolCalls := 0
 	for iteration := 0; iteration < maxIterations; iteration++ {
 		chatStarted := time.Now()
-		response, err := a.chatOnce(ctx, messages, topic)
+		var response llm.Message
+		var err error
+		if iteration == 0 && resume != nil {
+			response = llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{*resume}}
+		} else {
+			response, err = a.chatOnce(ctx, messages, topic)
+		}
 		llmTime += time.Since(chatStarted)
 		if err != nil {
 			return a.chatFailed(userID, messages, done, createdDebts, now, err)
@@ -207,6 +217,20 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		failed += len(failures)
 		steps = append(steps, strings.Join(names, ","))
 		a.logStep(userID, iteration+1, names, failures)
+		for _, result := range freshResults {
+			question := currencyQuestionFrom(result.Content)
+			if !question.Ask {
+				continue
+			}
+			reply := replyChooseCurrency
+			if question.Remember {
+				reply = replyChooseFirstCurrency
+			}
+			if len(done) > 0 {
+				reply = withDone(done, reply)
+			}
+			return a.saveReply(userID, messages, reply, now), createdDebts, nil
+		}
 		if toolCalls == 1 && len(done) == 1 && failed == 0 && len(security.next.pending) == 0 {
 			if reply := expenseReply(text, freshCalls, freshResults, now); reply != "" {
 				return a.saveReply(userID, messages, reply, now), createdDebts, nil

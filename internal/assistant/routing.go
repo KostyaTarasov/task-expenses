@@ -236,9 +236,9 @@ var currencyWords = []struct {
 	{"RUB", []string{"руб", "р", "rub", "rur"}, []string{"₽"}},
 	{"USD", []string{"доллар", "бакс", "usd"}, []string{"$"}},
 	{"EUR", []string{"евро", "eur"}, []string{"€"}},
-	{"GEL", []string{"лари", "gel"}, []string{"₾"}},
+	{"GEL", []string{"лари", "ларях", "ларих", "gel"}, []string{"₾"}},
 	{"KZT", []string{"тенге", "kzt"}, []string{"₸"}},
-	{"AMD", []string{"драм", "драма", "драмов", "amd"}, []string{"֏"}},
+	{"AMD", []string{"драм", "драма", "драмы", "драмов", "драмах", "amd"}, []string{"֏"}},
 	{"TRY", []string{"лира", "лиры", "лирах", "лир", "try"}, []string{"₺"}},
 	{"CNY", []string{"юань", "юаня", "юаней", "cny"}, nil},
 	{"AED", []string{"дирхам", "дирхама", "дирхамов", "aed"}, nil},
@@ -248,17 +248,27 @@ var currencyWords = []struct {
 }
 
 func mentionedCurrency(text string) string {
+	found, _ := currencyInText(text)
+	return found
+}
+
+func mixedCurrencies(text string) bool {
+	_, mixed := currencyInText(text)
+	return mixed
+}
+
+func currencyInText(text string) (string, bool) {
 	words := currencyTokens(text)
 	found := ""
 	for _, currency := range currencyWords {
 		if currencyMentioned(text, words, currency.code) {
 			if found != "" {
-				return ""
+				return "", true
 			}
 			found = currency.code
 		}
 	}
-	return found
+	return found, false
 }
 
 func currencyTokens(text string) []string {
@@ -425,12 +435,11 @@ func debtDirection(ctx context.Context) (domain.DebtDirection, bool) {
 	return direction, ok
 }
 
-// currencyStated — валюта, названная в этом сообщении, а если в нём нет суммы (ответ на уточнение) — в предыдущем.
 func currencyStated(text string, history []llm.Message) string {
 	if currency, correction := currencyFollowup(text); correction && currency != "" {
 		return currency
 	}
-	if currency := mentionedCurrency(text); currency != "" || strings.ContainsAny(text, "0123456789") {
+	if currency := mentionedCurrency(text); currency != "" || strings.ContainsAny(text, "0123456789") || !pendingTopicQuestion(history) {
 		return currency
 	}
 	for i := len(history) - 1; i >= 0; i-- {

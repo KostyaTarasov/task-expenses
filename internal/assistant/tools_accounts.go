@@ -88,11 +88,13 @@ func (a *Agent) accountID(ctx context.Context, userID int64, name string) (*int6
 	return &account.ID, nil
 }
 
-// errCurrencyQuestion — запись не сделана: валюта не названа, а у пользователя есть счета в других валютах.
-type errCurrencyQuestion struct{ currencies []string }
+type errCurrencyQuestion struct {
+	currencies []string
+	remember   bool
+}
 
 func (e *errCurrencyQuestion) Error() string {
-	return "ничего не записано: пользователь не назвал валюту, а у него есть счета в " + strings.Join(e.currencies, ", ")
+	return "пользователь не указал валюту суммы"
 }
 
 func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, account string) (string, error) {
@@ -104,14 +106,20 @@ func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, acco
 	if currencyMentioned(text, currencyTokens(text), given) {
 		return given, nil
 	}
+	if mixedCurrencies(ownWords(text)) {
+		return "", &errCurrencyQuestion{}
+	}
 	if !strings.Contains(text, photoMarker) {
 		if strings.TrimSpace(account) != "" {
 			named, err := a.expenses.FindAccount(ctx, userID, account)
 			return named.Currency, err
 		}
-		preferred, err := a.expenses.InputCurrency(ctx, userID)
-		if err != nil || preferred != "" {
-			return preferred, err
+		setting, err := a.expenses.InputCurrency(ctx, userID)
+		if err != nil || setting.Code != "" {
+			return setting.Code, err
+		}
+		if setting.Pending {
+			return "", &errCurrencyQuestion{remember: true}
 		}
 	}
 	if given != "" && given != "RUB" || strings.TrimSpace(account) != "" {
@@ -130,11 +138,46 @@ func currencyError(err error) string {
 		return toolError(err)
 	}
 	return encoded(map[string]any{
-		"error":          err.Error(),
-		"needs_currency": true,
-		"currencies":     question.currencies,
-		"action":         "Спроси пользователя одним коротким вопросом, в какой валюте сумма (" + strings.Join(question.currencies, " или ") + "), и после ответа повтори вызов с этой currency.",
+		"error":             err.Error(),
+		"needs_currency":    true,
+		"currencies":        question.currencies,
+		"remember_currency": question.remember,
 	})
+}
+
+func (a *Agent) operationPlacement(ctx context.Context, userID int64, given, account string) (string, *int64, error) {
+	currency, err := a.operationCurrency(ctx, userID, given, account)
+	if err != nil {
+		return "", nil, err
+	}
+	id, err := a.accountID(ctx, userID, account)
+	if err != nil || strings.Contains(userText(ctx), photoMarker) {
+		return currency, id, err
+	}
+	setting, err := a.expenses.InputCurrency(ctx, userID)
+	if err != nil {
+		return "", nil, err
+	}
+	if setting.Pending && currency != "" && !mixedCurrencies(userText(ctx)) {
+		setting, err = a.expenses.SetInputCurrency(ctx, userID, currency, true)
+		if err != nil {
+			return "", nil, err
+		}
+	}
+	if id != nil {
+		return currency, id, nil
+	}
+	if setting.Code == currency {
+		return currency, setting.AccountID, nil
+	}
+	if setting.AccountID != nil && currency != "" && currency != "RUB" {
+		matching, err := a.expenses.PickAccount(ctx, userID, nil, currency)
+		if err != nil || matching != nil {
+			return currency, matching, err
+		}
+		return currency, setting.AccountID, nil
+	}
+	return currency, nil, nil
 }
 
 func (a *Agent) listAccounts(ctx context.Context, userID int64, _ string) string {

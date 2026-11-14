@@ -550,6 +550,8 @@ export type AccountList = {
 }
 export type InputCurrencyResponse = {
   currency: string
+  account_id: number | null
+  pending: boolean
 }
 export type Transfer = {
   id: number

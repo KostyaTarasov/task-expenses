@@ -122,7 +122,7 @@ var identityKeys = map[string]bool{
 	"payments_total_count": true, "payments_more": true, "next_payment_offset": true, "summary_incomplete": true, "counts": true, "data": true, "payment_offset": true, "previous_payment_offset": true, "debt_id": true, "instruction": true, "next": true,
 	"active": true, "capitalization": true, "payout": true, "started_at": true, "deposited": true, "paid_interest": true, "expenses": true, "income": true, "expense": true, "needs_currency": true,
 	"asset_type": true, "type": true, "source": true, "rate": true,
-	"income_amount": true, "expense_amount": true, "saved": true, "total": true, "free_cash": true, "assets_value": true, "deposits_value": true, "invested_in_assets": true, "invested_in_deposits": true,
+	"remember_currency": true, "income_amount": true, "expense_amount": true, "saved": true, "total": true, "free_cash": true, "assets_value": true, "deposits_value": true, "invested_in_assets": true, "invested_in_deposits": true,
 }
 
 func identityOnly(value any) any {

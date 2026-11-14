@@ -14,14 +14,14 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-type inputCurrencies map[int64]string
+type inputCurrencies map[int64]domain.InputCurrency
 
-func (f inputCurrencies) InputCurrency(_ context.Context, userID int64) (string, error) {
+func (f inputCurrencies) InputCurrency(_ context.Context, userID int64, _ bool) (domain.InputCurrency, error) {
 	return f[userID], nil
 }
 
-func (f inputCurrencies) SetInputCurrency(_ context.Context, userID int64, currency string) error {
-	f[userID] = currency
+func (f inputCurrencies) SetInputCurrency(_ context.Context, userID int64, setting domain.InputCurrency) error {
+	f[userID] = setting
 	return nil
 }
 
@@ -36,6 +36,108 @@ func (gelAccounts) GetAccount(ctx context.Context, id int64, userID *int64) (dom
 		}
 	}
 	return domain.Account{}, domain.ErrAccountNotFound
+}
+
+type currencyWallets struct {
+	budget.AccountRepository
+	accounts []domain.AccountTotals
+}
+
+func (w *currencyWallets) ListAccounts(_ context.Context, userID *int64) ([]domain.AccountTotals, error) {
+	var accounts []domain.AccountTotals
+	for _, account := range w.accounts {
+		if userID != nil && account.UserID == *userID {
+			accounts = append(accounts, account)
+		}
+	}
+	return accounts, nil
+}
+
+func (w *currencyWallets) CreateAccount(_ context.Context, in domain.CreateAccount) (domain.Account, error) {
+	account := domain.Account{ID: int64(len(w.accounts) + 1), UserID: in.UserID, Name: in.Name, Currency: in.Currency, OpeningBalance: in.OpeningBalance}
+	w.accounts = append(w.accounts, domain.AccountTotals{Account: account})
+	return account, nil
+}
+
+func (w *currencyWallets) GetAccount(ctx context.Context, id int64, userID *int64) (domain.Account, error) {
+	accounts, err := w.ListAccounts(ctx, userID)
+	if err != nil {
+		return domain.Account{}, err
+	}
+	for _, account := range accounts {
+		if account.ID == id {
+			return account.Account, nil
+		}
+	}
+	return domain.Account{}, domain.ErrAccountNotFound
+}
+
+func TestFirstCurrencyAndMove(t *testing.T) {
+	for _, first := range []string{"кофе 5", "кофе 5 в ларих"} {
+		t.Run(first, func(t *testing.T) {
+			ctx := context.Background()
+			userID := int64(7)
+			wallets := &currencyWallets{}
+			expenses := budget.New(memory.New(), time.UTC).WithRates(followupRates{}).WithAccounts(wallets).WithInputCurrency(inputCurrencies{userID: {Pending: true}})
+			model := &scriptedLLM{messages: []llm.Message{securityResponse(securityCall("add_expense", `{"amount":5,"category":"продукты","comment":"кофе"}`))}}
+			a := New(model, expenses, time.UTC)
+			reply, err := a.Handle(ctx, userID, first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == "кофе 5" {
+				if reply != replyChooseFirstCurrency || len(wallets.accounts) != 0 {
+					t.Fatalf("first reply = %q, wallets = %+v", reply, wallets.accounts)
+				}
+				before, err := expenses.List(ctx, domain.ExpenseFilter{UserID: &userID})
+				if err != nil || before.TotalCount != 0 {
+					t.Fatalf("saved before currency choice: %+v %v", before, err)
+				}
+				reply, err = a.Handle(ctx, userID, "в лари")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !strings.Contains(reply, "5 ₾") || len(model.seen) != 1 {
+				t.Fatalf("reply = %q, model calls = %d", reply, len(model.seen))
+			}
+			setting, err := expenses.InputCurrency(ctx, userID)
+			if err != nil || setting.Pending || setting.Code != "GEL" || setting.AccountID == nil || len(wallets.accounts) != 1 || wallets.accounts[0].OpeningBalance != 0 {
+				t.Fatalf("first setting = %+v, wallets = %+v, err = %v", setting, wallets.accounts, err)
+			}
+			if reply, err := a.Handle(ctx, userID, "кофе 6"); err != nil || !strings.Contains(reply, "6 ₾") {
+				t.Fatalf("next reply = %q, err = %v", reply, err)
+			}
+			model.messages = []llm.Message{securityResponse(securityCall("add_expense", `{"amount":5000,"category":"продукты","comment":"торт"}`))}
+			if reply, err := a.Handle(ctx, userID, "торт 5000 драм"); err != nil || !strings.Contains(reply, "5 000 AMD") {
+				t.Fatalf("one-time reply = %q, err = %v", reply, err)
+			}
+			current, err := expenses.InputCurrency(ctx, userID)
+			if err != nil || current.Code != "GEL" || len(wallets.accounts) != 1 {
+				t.Fatalf("one-time payment changed wallet: %+v, err = %v", current, err)
+			}
+			moved, err := expenses.SetInputCurrency(ctx, userID, "AMD", false)
+			if err != nil || moved.AccountID == nil || *moved.AccountID == *setting.AccountID || len(wallets.accounts) != 2 {
+				t.Fatalf("move = %+v, wallets = %+v, err = %v", moved, wallets.accounts, err)
+			}
+			if reply, err := a.Handle(ctx, userID, "кофе 700"); err != nil || !strings.Contains(reply, "700 AMD") {
+				t.Fatalf("after move = %q, err = %v", reply, err)
+			}
+			list, err := expenses.List(ctx, domain.ExpenseFilter{UserID: &userID})
+			if err != nil || list.TotalCount != 4 {
+				t.Fatalf("expenses = %+v, err = %v", list, err)
+			}
+			for _, e := range list.Items {
+				want := *setting.AccountID
+				if e.Source.Currency == "AMD" && e.Source.Amount == 70000 {
+					want = *moved.AccountID
+				}
+				if e.AccountID == nil || *e.AccountID != want {
+					t.Fatalf("expense placed on wrong account: %+v", e)
+				}
+			}
+		})
+	}
 }
 
 func TestBotInputCurrency(t *testing.T) {
@@ -61,7 +163,7 @@ func TestBotInputCurrency(t *testing.T) {
 			ctx := context.Background()
 			store := memory.New()
 			rates := followupRates{}
-			expenses := budget.New(store, time.UTC).WithRates(rates).WithAccounts(gelAccounts{}).WithInputCurrency(inputCurrencies{7: tc.preference})
+			expenses := budget.New(store, time.UTC).WithRates(rates).WithAccounts(gelAccounts{}).WithInputCurrency(inputCurrencies{7: {Code: tc.preference}})
 			debts := debt.New(store, time.UTC).WithRates(rates).WithAccounts(expenses)
 			model := &scriptedLLM{messages: []llm.Message{
 				{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: tc.tool, Arguments: tc.args}}}},
@@ -117,7 +219,7 @@ func TestRepeatedExpenseUsesInputCurrencyOverHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := expenses.SetInputCurrency(ctx, userID, "GEL"); err != nil {
+	if _, err := expenses.SetInputCurrency(ctx, userID, "GEL", false); err != nil {
 		t.Fatal(err)
 	}
 	a := New(&scriptedLLM{}, expenses, time.UTC)

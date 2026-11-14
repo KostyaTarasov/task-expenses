@@ -85,20 +85,17 @@ func (a *Agent) add(ctx context.Context, userID int64, raw string) string {
 	if err != nil {
 		return toolError(err)
 	}
-	if in.Currency, err = a.operationCurrency(ctx, userID, in.Currency, in.Account); err != nil {
-		return currencyError(err)
-	}
-	account, err := a.accountID(ctx, userID, in.Account)
-	if err != nil {
-		return toolError(err)
-	}
 	in.Category = householdCategory(ctx, in.Category, in.Comment)
 	if !explicitCategoryInText(ctx) && a.expenses != nil {
 		if remembered, ok := a.expenses.RememberedCategory(ctx, userID, in.Comment); ok {
 			in.Category = remembered
 		}
 	}
-	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
+	currency, account, err := a.operationPlacement(ctx, userID, in.Currency, in.Account)
+	if err != nil {
+		return currencyError(err)
+	}
+	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
 		return writeError(err)
 	}

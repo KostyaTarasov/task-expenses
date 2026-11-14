@@ -25,7 +25,7 @@ func currencyFollowup(text string) (string, bool) {
 		return "", false
 	}
 	words := strings.FieldsFunc(strings.ReplaceAll(strings.ToLower(text), "ё", "е"), func(r rune) bool {
-		return !unicode.IsLetter(r) && !strings.ContainsRune("₽$€₾", r)
+		return !unicode.IsLetter(r) && !strings.ContainsRune("₽$€₾₸֏₺฿£", r)
 	})
 	if len(words) == 0 || len(words) > 18 {
 		return "", false

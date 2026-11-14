@@ -150,7 +150,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
               </div>
             ))}
           </section>
-          {userID && accounts && <InputCurrencySelect key={userID} userID={userID} accounts={active} />}
+          {userID && accounts && <InputCurrencySelect key={userID} userID={userID} accounts={active} onSaved={load} />}
           {active.length <= users.length && (
             <p className="hint">
               Траты и доходы в валюте счёта бот отнесёт к нему автоматически. Перевод можно описать сообщением:
@@ -261,8 +261,9 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   )
 }
 
-function InputCurrencySelect({ userID, accounts }: { userID: string; accounts: AccountBalance[] }) {
-  const [currency, setCurrency] = useState<string>()
+function InputCurrencySelect({ userID, accounts, onSaved }: { userID: string; accounts: AccountBalance[]; onSaved: () => void }) {
+  const [setting, setSetting] = useState<Awaited<ReturnType<typeof api.inputCurrency>>>()
+  const currency = setting?.currency
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -272,7 +273,7 @@ function InputCurrencySelect({ userID, accounts }: { userID: string; accounts: A
     const current = beginRequest()
     setError('')
     api.inputCurrency(userID)
-      .then(result => { if (current()) setCurrency(result.currency) })
+      .then(result => { if (current()) setSetting(result) })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
   }
 
@@ -286,9 +287,11 @@ function InputCurrencySelect({ userID, accounts }: { userID: string; accounts: A
     setSaved(false)
     try {
       await api.setInputCurrency(userID, code)
+      const result = await api.inputCurrency(userID)
       if (!current()) return
-      setCurrency(code)
+      setSetting(result)
       setSaved(true)
+      onSaved()
     } catch (cause) {
       if (current()) setError((cause as Error).message)
     } finally {
@@ -298,6 +301,7 @@ function InputCurrencySelect({ userID, accounts }: { userID: string; accounts: A
 
   const active = accounts.filter(account => !account.archived)
   const matching = active.filter(account => account.currency === currency)
+  const wallet = active.find(account => account.id === setting?.account_id)
   const options = new Set([...currencies, ...active.map(account => account.currency)])
   if (currency) options.add(currency)
   return (
@@ -305,16 +309,18 @@ function InputCurrencySelect({ userID, accounts }: { userID: string; accounts: A
       <label className="input-currency">
         Валюта ввода в боте
         <select value={currency ?? ''} disabled={currency === undefined || saving} onChange={event => void change(event.target.value)}>
-          <option value="">Автоматически</option>
+          <option value="">{setting?.pending ? 'Уточнить при первой записи' : 'Автоматически'}</option>
           {[...options].map(code => <option key={code} value={code}>{code}</option>)}
         </select>
       </label>
-      <p className="hint">Для новых расходов, доходов и долгов, если в сообщении сумма без валюты. Валюта счетов и старые записи сохраняются.</p>
+      <p className="hint">Для новых сумм без валюты в чате. При смене валюты бот использует подходящий счёт или создаст кошелёк с нулевым остатком. Старые записи останутся на своих счетах.</p>
       {currency && currency !== 'RUB' && (
-        <p className="hint">{matching.length === 1
-          ? `Расходы и доходы в ${currency} без указания счёта попадут на «${matching[0].name}».`
+        <p className="hint">{wallet || matching.length === 1
+          ? `Расходы и доходы в ${currency} без указания счёта попадут на «${(wallet ?? matching[0]).name}».`
           : `Расходы и доходы в ${currency} без указания счёта попадут на «Основной» в рублях по курсу на дату операции. Исходная сумма сохранится в ${currency}.`}</p>
       )}
+      {currency && currency !== 'RUB' && !wallet && matching.length !== 1 &&
+        <button type="button" className="text" disabled={saving} onClick={() => void change(currency)}>Подготовить кошелёк в {currency}</button>}
       {saving && <p role="status">Сохранение…</p>}
       {saved && <p className="notice-ok" role="status">Валюта сохранена</p>}
       {error && <p className="error" role="alert">{error} {currency === undefined && <button type="button" className="text" onClick={load}>Повторить</button>}</p>}

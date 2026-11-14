@@ -87,14 +87,11 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	if in.Currency, err = a.operationCurrency(ctx, userID, in.Currency, in.Account); err != nil {
+	currency, account, err := a.operationPlacement(ctx, userID, in.Currency, in.Account)
+	if err != nil {
 		return currencyError(err)
 	}
-	account, err := a.accountID(ctx, userID, in.Account)
-	if err != nil {
-		return toolError(err)
-	}
-	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: in.Currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
+	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
 		return writeError(err)
 	}

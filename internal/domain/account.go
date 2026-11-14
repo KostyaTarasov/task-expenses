@@ -57,6 +57,12 @@ type UpdateAccount struct {
 	Archived         *bool
 }
 
+type InputCurrency struct {
+	Code      string
+	AccountID *int64
+	Pending   bool
+}
+
 // AccountTotals — счёт с суммами операций в валюте счёта и в рублях по курсу ЦБ на день каждой операции.
 type AccountTotals struct {
 	Account

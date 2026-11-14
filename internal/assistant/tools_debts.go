@@ -172,17 +172,14 @@ func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
 	if err != nil {
 		return toolError(err)
 	}
-	if in.Currency, err = a.operationCurrency(ctx, userID, in.Currency, in.MoneyAccount); err != nil {
-		return currencyError(err)
-	}
 	if direction, ok := debtDirection(ctx); ok {
 		in.Direction = direction
 	}
-	account, err := a.accountID(ctx, userID, in.MoneyAccount)
+	currency, account, err := a.operationPlacement(ctx, userID, in.Currency, in.MoneyAccount)
 	if err != nil {
-		return toolError(err)
+		return currencyError(err)
 	}
-	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: in.Currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: in.SamePerson, AccountID: account})
+	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: in.SamePerson, AccountID: account})
 	if err != nil {
 		return writeError(err)
 	}
@@ -250,13 +247,11 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return toolError(err)
 	}
-	if in.Currency, err = a.operationCurrency(ctx, userID, in.Currency, in.Account); err != nil {
+	currency, account, err := a.operationPlacement(ctx, userID, in.Currency, in.Account)
+	if err != nil {
 		return currencyError(err)
 	}
-	account, err := a.accountID(ctx, userID, in.Account)
-	if err != nil {
-		return toolError(err)
-	}
+	in.Currency = currency
 	result := splitBillResult{People: in.People, Shares: shares, OwnShare: own, Currency: in.Currency}
 	separate := false
 	// Доли называются «Участник N», пока их не отправят: после отправки долг называется по тому, кто его
