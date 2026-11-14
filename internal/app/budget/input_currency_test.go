@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -13,6 +14,27 @@ type fakeInputCurrencies map[int64]string
 
 func (f fakeInputCurrencies) InputCurrency(_ context.Context, userID int64) (string, error) {
 	return f[userID], nil
+}
+
+func TestRepeatingForeignExpenseUsesNewDateAndReplacesRateNote(t *testing.T) {
+	ctx := context.Background()
+	s := New(memory.New(), time.UTC)
+	today := s.today()
+	s.WithRates(fakeRates{today: today})
+	in := domain.CreateExpense{UserID: 7, Amount: 1000, Category: domain.Food, Comment: "торт", Currency: "GEL", SpentAt: today.AddDate(0, 0, -1)}
+	old, err := s.Create(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.SpentAt, in.Comment = today, old.Comment
+	repeat, err := s.Create(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment, amount, currency := SplitRateNote(repeat.Comment)
+	if comment != "торт" || amount != 1000 || currency != "GEL" || repeat.Amount != 33000 || repeat.AccountID != nil {
+		t.Fatalf("repeat = %+v, rate note = %q %s %s", repeat, comment, amount, currency)
+	}
 }
 
 func (f fakeInputCurrencies) SetInputCurrency(_ context.Context, userID int64, currency string) error {

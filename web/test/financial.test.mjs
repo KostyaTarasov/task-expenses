@@ -1,7 +1,7 @@
 import { OperationKey } from '../src/operationKey.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { entryFields } from '../src/entryPatch.ts'
+import { entryAmount, entryFields } from '../src/entryPatch.ts'
 import { RequestGeneration } from '../src/requestGeneration.ts'
 
 test('foreign expense comment patch preserves money and currency', () => {
@@ -10,6 +10,18 @@ test('foreign expense comment patch preserves money and currency', () => {
   assert.deepEqual(entryFields(form, entry, 'spent_at', 'GEL'), { comment: 'новый комментарий' })
   assert.deepEqual(entryFields({ ...form, account_id: 8 }, entry, 'spent_at', 'GEL'), { account_id: 8, comment: 'новый комментарий' })
   assert.deepEqual(entryFields({ ...form, amount: '11' }, entry, 'spent_at', 'GEL'), { amount: '11', currency: 'GEL', comment: 'новый комментарий' })
+})
+
+test('editing or repeating a foreign expense on the main account uses its original amount', () => {
+  const entry = { amount: 300, account_id: null, source: { amount: 10, currency: 'GEL' }, category: 'продукты', spent_at: '2026-10-28', comment: 'торт' }
+  const form = { amount: entryAmount(entry), currency: entry.source.currency, account_id: 0, category: entry.category, date: entry.spent_at, comment: entry.comment }
+  assert.equal(form.amount, '10')
+  assert.deepEqual(entryFields(form, entry, 'spent_at', 'RUB'), {})
+  assert.deepEqual(entryFields({ ...form, amount: '12' }, entry, 'spent_at', 'RUB'), { amount: '12', currency: 'GEL' })
+  const repeat = entryFields(form, null, 'spent_at', 'RUB')
+  assert.equal(repeat.amount, '10')
+  assert.equal(repeat.currency, 'GEL')
+  assert.equal(repeat.account_id, 0)
 })
 
 test('late response cannot replace current filter or change unmounted screen', async () => {

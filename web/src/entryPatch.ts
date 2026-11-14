@@ -1,14 +1,14 @@
 import type { Entry } from './types'
 
-export type EntryForm = { amount: string; category: string; date: string; comment: string; account_id: number }
+export type EntryForm = { amount: string; category: string; date: string; comment: string; account_id: number; currency?: string }
 export const entryDate = (entry: Entry) => ('spent_at' in entry ? entry.spent_at : entry.received_at)
 export function entryAmount(entry: Entry | null) {
   if (!entry) return ''
-  return String(entry.account_amount ?? entry.amount)
+  return String(entry.source?.amount ?? entry.account_amount ?? entry.amount)
 }
 export function entryFields(form: EntryForm, entry: Entry | null, dateKey: string, currency: string) {
   const fields: Record<string, unknown> = {}
-  if (!entry || form.amount !== entryAmount(entry)) { fields.amount = form.amount; fields.currency = currency }
+  if (!entry || form.amount !== entryAmount(entry)) { fields.amount = form.amount; fields.currency = form.currency ?? currency }
   if (!entry || form.category !== entry.category) fields.category = form.category
   if (!entry || form.date !== entryDate(entry)) fields[dateKey] = form.date
   if (!entry || form.comment !== entry.comment) fields.comment = form.comment
@@ -24,7 +24,7 @@ export function quickTemplates(entries: Entry[], userID: number, categories: str
     if (item.user_id !== userID || item.transfer_id) continue
     const comment = item.comment.trim()
     if (!comment || (allowed.size > 0 && !allowed.has(item.category))) continue
-    const key = `${comment.toLowerCase()}\0${entryAmount(item)}\0${item.category}\0${item.account_id ?? 0}`
+    const key = `${comment.toLowerCase()}\0${entryAmount(item)}\0${item.source?.currency ?? (item.account_id ? '' : 'RUB')}\0${item.category}\0${item.account_id ?? 0}`
     const existing = groups.get(key)
     if (existing) existing.count++
     else groups.set(key, { item, count: 1 })

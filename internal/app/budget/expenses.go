@@ -164,6 +164,9 @@ func WithNote(comment, note string) string {
 	if note == "" {
 		return comment
 	}
+	if rateNotePattern.MatchString(note) {
+		comment, _, _ = SplitRateNote(comment)
+	}
 	if strings.TrimSpace(comment) == "" {
 		return note
 	}

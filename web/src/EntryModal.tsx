@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { entryAmount, entryDate, entryFields, quickTemplates, rememberedCategory } from './entryPatch'
+import { entryAmount, entryDate, entryFields, quickTemplates, rememberedCategory, type EntryForm } from './entryPatch'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { api } from './api'
@@ -22,9 +22,9 @@ type ModalProps = {
 
 export function EntryModal({ config, users, categories, entry, recentEntries = [], today, onClose, onSaved, onError, onRemove }: ModalProps) {
   const dialog = useModalFocus(true, onClose)
-  const [form, setForm] = useState(() => (
+  const [form, setForm] = useState<EntryForm & { user_id: string }>(() => (
     entry
-      ? { user_id: String(entry.user_id), amount: entryAmount(entry), category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
+      ? { user_id: String(entry.user_id), amount: entryAmount(entry), currency: entry.source?.currency, category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
       : { user_id: users[0] ? String(users[0].telegram_id) : '', amount: '', category: config.defaultCategory, date: today, comment: '', account_id: 0 }
   ))
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -45,7 +45,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
 
   const options = accounts.filter(account => !account.archived || account.id === (entry?.account_id ?? 0))
   const amountAccountID = entry ? (entry.account_id ?? 0) : form.account_id
-  const currency = amountAccountID === 0 ? 'RUB' : accounts.find(account => account.id === amountAccountID)?.currency
+  const currency = form.currency ?? (amountAccountID === 0 ? 'RUB' : accounts.find(account => account.id === amountAccountID)?.currency)
   const selectedCurrency = form.account_id === 0 ? 'RUB' : accounts.find(account => account.id === form.account_id)?.currency
   const ready = accountOwner === form.user_id && !!currency && !!selectedCurrency
 
@@ -53,9 +53,10 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
   const templates = entry ? [] : quickTemplates(recentEntries, Number(form.user_id), categories)
 
   const applyTemplate = (item: Entry) => {
-    const accountID = item.account_id && options.some(account => account.id === item.account_id) ? item.account_id : 0
+    const accountID = options.find(account => account.id === item.account_id)?.id ?? 0
+    const amount = item.source || accountID ? entryAmount(item) : String(item.amount)
     setCategoryTouched(true)
-    setForm({ ...form, amount: entryAmount(item), category: item.category, comment: item.comment, account_id: accountID })
+    setForm({ ...form, amount, currency: item.source?.currency, category: item.category, comment: item.comment, account_id: accountID })
   }
 
   const changeComment = (comment: string) => {
@@ -95,7 +96,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
           <div className="quick-templates" role="group" aria-label="Частые операции">
             {templates.map(item => (
               <button key={item.id} type="button" className="text" onClick={() => applyTemplate(item)}>
-                {item.comment} · {entryAmount(item)}
+                {item.comment} · {entryAmount(item)}{item.source && ` ${item.source.currency}`}
               </button>
             ))}
           </div>
@@ -109,7 +110,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
           </label>
         )}
         <label>
-          Сумма{currency && currency !== 'RUB' && `, ${currency}`}
+          Сумма{currency && `, ${currency}`}
           <input
             required
             inputMode="decimal"
@@ -118,7 +119,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
             placeholder="350.00"
           />
         </label>
-        {entry && ready && selectedCurrency !== currency && <p>Сумма указана в {currency}. При переносе на счёт в {selectedCurrency} она будет пересчитана по курсу на дату операции.</p>}
+        {ready && selectedCurrency !== currency && <p className="hint">На счёте учитывается эквивалент в {selectedCurrency} по курсу на дату операции.</p>}
         <label>
           Категория
           <select value={form.category} onChange={event => { setCategoryTouched(true); setForm({ ...form, category: event.target.value }) }}>
