@@ -35,24 +35,27 @@ func (h *Handler) offerBalanceChoice(ctx context.Context, b *bot.Bot, chatID, us
 	}
 	token := base64.RawURLEncoding.EncodeToString(random[:])
 	difference := choice.After - choice.Before
-	text := fmt.Sprintf("«%s»: %s → %s (разница %s).\nКак учесть разницу?\n\nКорректировка — расход или доход в бюджете этого месяца.\nСтартовый остаток — изменит начальную сумму и историю счёта, без операции в бюджете.", choice.Name, money(choice.Before, choice.Currency), money(choice.After, choice.Currency), money(difference, choice.Currency))
+	text := fmt.Sprintf(textBalanceChoice, choice.Name, money(choice.Before, choice.Currency), money(choice.After, choice.Currency), money(difference, choice.Currency))
 	keyboard := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-		{{Text: "Корректировка · в бюджет", CallbackData: "balance:" + token + ":operation"}},
-		{{Text: "Стартовый · без операции", CallbackData: "balance:" + token + ":opening"}},
+		{{Text: buttonBalanceCorrection, CallbackData: "balance:" + token + ":operation"}},
+		{{Text: buttonBalanceOpening, CallbackData: "balance:" + token + ":opening"}},
 	}}
 	if choice.First {
 		if difference >= 0 {
-			text = fmt.Sprintf("«%s»: стартовые накопления ещё не заданы. Разницу %s учту как стартовую сумму; бюджет месяца не изменится.", choice.Name, money(difference, choice.Currency))
-			keyboard.InlineKeyboard = [][]models.InlineKeyboardButton{{{Text: "Учесть в стартовых", CallbackData: "balance:" + token + ":opening"}}}
+			text = fmt.Sprintf(textBalanceFirstOpening, choice.Name, money(difference, choice.Currency))
+			keyboard.InlineKeyboard = [][]models.InlineKeyboardButton{{{Text: buttonBalanceFirstOpening, CallbackData: "balance:" + token + ":opening"}}}
 		} else {
-			text = fmt.Sprintf("«%s»: стартовые накопления ещё не заданы. Разницу %s запишу корректировкой в бюджет месяца.", choice.Name, money(difference, choice.Currency))
-			keyboard.InlineKeyboard = [][]models.InlineKeyboardButton{{{Text: "Записать корректировку", CallbackData: "balance:" + token + ":operation"}}}
+			text = fmt.Sprintf(textBalanceFirstCorrection, choice.Name, money(difference, choice.Currency))
+			keyboard.InlineKeyboard = [][]models.InlineKeyboardButton{{{Text: buttonBalanceFirstCorrection, CallbackData: "balance:" + token + ":operation"}}}
+		}
+		if h.startingBalancesEnabled() {
+			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, []models.InlineKeyboardButton{startingBalancesButton()})
 		}
 	}
 	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: keyboard})
 	if err != nil {
 		h.logger.Error("не удалось отправить выбор способа сверки", "error", err)
-		h.send(ctx, b, chatID, "Не удалось показать кнопки. Баланс не менялся; повтори запрос.")
+		h.send(ctx, b, chatID, textBalanceChoiceSendFailed)
 		return
 	}
 	h.balanceMu.Lock()
@@ -74,7 +77,7 @@ func (h *Handler) handleBalanceChoice(ctx context.Context, b *bot.Bot, q *models
 	}
 	parts := strings.Split(q.Data, ":")
 	if len(parts) != 3 || parts[2] != "operation" && parts[2] != "opening" {
-		h.answer(ctx, b, q.ID, "Недействительный выбор", true)
+		h.answer(ctx, b, q.ID, textBalanceChoiceInvalid, true)
 		return true
 	}
 	h.balanceMu.Lock()
@@ -82,11 +85,12 @@ func (h *Handler) handleBalanceChoice(ctx context.Context, b *bot.Bot, q *models
 	valid := pending != nil && q.Message.Message != nil && q.Message.Message.Chat.Type == models.ChatTypePrivate && q.From.ID == pending.userID && q.Message.Message.Chat.ID == pending.chatID && q.Message.Message.ID == pending.messageID && time.Now().Before(pending.until) && (!pending.choice.First || (parts[2] == "opening") == (pending.choice.After >= pending.choice.Before))
 	if !valid || pending.processing {
 		h.balanceMu.Unlock()
-		h.answer(ctx, b, q.ID, "Выбор истёк или уже обрабатывается. Назови баланс ещё раз.", true)
+		h.answer(ctx, b, q.ID, textBalanceChoiceExpired, true)
 		return true
 	}
 	pending.processing = true
 	h.balanceMu.Unlock()
+	h.startingBalancesInput(q.From.ID, 0)
 	h.answer(ctx, b, q.ID, "", false)
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
@@ -106,9 +110,9 @@ func (h *Handler) handleBalanceChoice(ctx context.Context, b *bot.Bot, q *models
 	h.balanceMu.Lock()
 	delete(h.balanceChoices, parts[1])
 	h.balanceMu.Unlock()
-	label := "корректировка в бюджете"
+	label := textBalanceChoiceOperationResult
 	if result.OpeningFixed {
-		label = "исправлен стартовый остаток без операции в бюджете"
+		label = textBalanceChoiceOpeningResult
 	}
 	if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: pending.chatID, MessageID: pending.messageID}); err != nil {
 		h.logger.Warn("не удалось убрать кнопки сверки", "error", err)
@@ -120,6 +124,6 @@ func (h *Handler) handleBalanceChoice(ctx context.Context, b *bot.Bot, q *models
 	if result.Income != nil {
 		incomes = append(incomes, result.Income.ID)
 	}
-	h.sendEntryReply(ctx, b, pending.chatID, fmt.Sprintf("«%s»: было %s, стало %s. Разница %s — %s.", result.Name, money(result.Before, result.Currency), money(result.After, result.Currency), money(result.Difference, result.Currency), label), expenses, incomes)
+	h.sendEntryReply(ctx, b, pending.chatID, fmt.Sprintf(textBalanceChoiceResult, result.Name, money(result.Before, result.Currency), money(result.After, result.Currency), money(result.Difference, result.Currency), label), expenses, incomes)
 	return true
 }

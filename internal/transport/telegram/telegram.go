@@ -63,6 +63,9 @@ type Handler struct {
 
 	balanceMu      sync.Mutex
 	balanceChoices map[string]*pendingBalanceChoice
+
+	startingBalancesMu sync.Mutex
+	startingBalances   map[int64]*startingBalancesDraft
 }
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {
@@ -139,7 +142,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if q := update.CallbackQuery; q != nil {
-		if h.handleBalanceChoice(ctx, b, q) {
+		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) {
 			return
 		}
 		if h.handleUndoCallback(ctx, b, q) {
@@ -245,6 +248,10 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.askAgent(ctx, b, m, &file, started)
 		return
 	}
+	if draft := h.startingBalancesInput(m.From.ID, 0); draft != nil && strings.EqualFold(strings.TrimSpace(m.Text), buttonStartingBalancesCancel) {
+		h.send(requestCtx, b, m.Chat.ID, textStartingBalancesCanceled)
+		return
+	}
 	if h.debts != nil && h.inviteStep(requestCtx, b, m) {
 		return
 	}
@@ -264,6 +271,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 }
 
 func (h *Handler) clearPending(userID int64) {
+	h.startingBalancesInput(userID, 0)
 	h.takeDebtStep(userID)
 	if h.agent != nil {
 		h.agent.ClearPending(userID)
@@ -271,6 +279,10 @@ func (h *Handler) clearPending(userID int64) {
 }
 
 func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) {
+	var draft *startingBalancesDraft
+	if file != nil && file.voice && m.Chat.ID == m.From.ID {
+		draft = h.startingBalancesInput(m.From.ID, m.ID)
+	}
 	h.acknowledgeAI(ctx, b, m)
 	var waited, reading, thinking time.Duration
 	var failure error
@@ -330,6 +342,17 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			}
 			return
 		}
+	}
+	if draft != nil {
+		agentStarted := time.Now()
+		err := h.previewStartingBalances(requestCtx, b, m, draft, text)
+		thinking = time.Since(agentStarted)
+		release()
+		usageOK = err == nil
+		if err != nil {
+			h.send(ctx, b, m.Chat.ID, startingBalancesError(err))
+		}
+		return
 	}
 	if file == nil || file.voice {
 		text = debtStepPrefixes[h.takeDebtStep(m.From.ID)] + text

@@ -105,6 +105,9 @@ func (h *Handler) helpButtons(page string, chatID int64) [][]models.InlineKeyboa
 	}
 	if page != "home" {
 		var rows [][]models.InlineKeyboardButton
+		if page == "accounts" && h.startingBalancesEnabled() {
+			rows = append(rows, []models.InlineKeyboardButton{startingBalancesButton()})
+		}
 		if page == "privacy" && strings.TrimSpace(h.panel) != "" {
 			rows = append(rows, []models.InlineKeyboardButton{{Text: buttonHelpPrivacyPolicy, URL: strings.TrimRight(strings.TrimSpace(h.panel), "/") + "/privacy"}})
 		}

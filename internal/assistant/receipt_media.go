@@ -80,7 +80,7 @@ func parseReceiptExtraction(text string) (ReceiptExtraction, error) {
 	if strings.HasPrefix(text, "```json\n") && strings.HasSuffix(text, "\n```") {
 		text = strings.TrimSuffix(strings.TrimPrefix(text, "```json\n"), "\n```")
 	}
-	if err := receiptJSONUnique(text); err != nil {
+	if err := uniqueJSONKeys(text); err != nil {
 		return ReceiptExtraction{}, ErrReceiptExtraction
 	}
 	var raw struct {
@@ -228,7 +228,7 @@ func receiptMoney(raw json.RawMessage) (domain.Money, error) {
 	return value, nil
 }
 
-func receiptJSONUnique(text string) error {
+func uniqueJSONKeys(text string) error {
 	d := json.NewDecoder(strings.NewReader(text))
 	d.UseNumber()
 	var visit func(int) error

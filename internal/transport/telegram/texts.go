@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
 )
 
@@ -607,4 +608,48 @@ const (
 	textPhotoDebtOrSplit    = "Что подготовить: один долг или разделить общий чек между участниками?"
 	textPhotoAuthorOnly     = "Это действие доступно только автору фото в его личном чате."
 	textPhotoFinishFeedback = "Сначала заверши режим предложений кнопкой меню."
+)
+
+const (
+	buttonStartingBalances         = "Настроить остатки голосом"
+	buttonStartingBalancesSave     = "Подтвердить"
+	buttonStartingBalancesCancel   = "Отмена"
+	textStartingBalancesAsk        = "Назови одним голосовым сообщением остатки на счетах и уже открытые вклады. Для вклада назови банк, сумму, годовую ставку, когда выплачиваются проценты и остаются ли они на вкладе. Я покажу список перед сохранением."
+	textStartingBalancesExpired    = "Настройка завершена или истекла. Начни заново через справку по счетам."
+	textStartingBalancesCanceled   = "Настройка отменена. Остатки и вклады не сохранены."
+	textStartingBalancesSaved      = "Стартовые остатки и вклады сохранены."
+	textStartingBalancesValidation = "%s. Проверь данные и начни настройку заново через справку по счетам."
+	textStartingBalancesUnclear    = "Не удалось разобрать остатки или условия вкладов. Попробуй назвать их ещё раз."
+	textStartingBalancesFailed     = "Не удалось завершить настройку. Проверь счета и вклады в панели или начни заново через справку."
+	textStartingBalancesPreview    = "Проверь стартовые остатки и вклады"
+	textStartingBalanceAccount     = "\n• %s — %s на %s"
+	textStartingBalanceDeposit     = "\n• Вклад в «%s» — %s под %d,%02d%% годовых, %s, расчёт с %s"
+	textStartingBalanceMaturity    = ", до %s"
+	textStartingNoCapitalization   = ", без капитализации"
+	textStartingCapitalization     = ", с капитализацией"
+	textStartingBalancesConfirm    = "\n\nЧтобы сохранить список, нажми «Подтвердить». Если нужно исправить данные, пришли новое голосовое сообщение."
+)
+
+var startingPayoutLabels = map[domain.Payout]string{
+	domain.PayoutDaily:     "ежедневно",
+	domain.PayoutMonthly:   "ежемесячно",
+	domain.PayoutQuarterly: "ежеквартально",
+	domain.PayoutYearly:    "ежегодно",
+	domain.PayoutAtEnd:     "в конце срока",
+}
+
+const (
+	textBalanceChoice                = "«%s»: %s → %s (разница %s).\nКак учесть разницу?\n\nКорректировка — расход или доход в бюджете этого месяца.\nСтартовый остаток — изменит начальную сумму и историю счёта, без операции в бюджете."
+	buttonBalanceCorrection          = "Корректировка · в бюджет"
+	buttonBalanceOpening             = "Стартовый · без операции"
+	textBalanceFirstOpening          = "«%s»: стартовые накопления ещё не заданы. Разницу %s учту как стартовую сумму; бюджет месяца не изменится."
+	buttonBalanceFirstOpening        = "Учесть в стартовых"
+	textBalanceFirstCorrection       = "«%s»: стартовые накопления ещё не заданы. Разницу %s запишу корректировкой в бюджет месяца."
+	buttonBalanceFirstCorrection     = "Записать корректировку"
+	textBalanceChoiceSendFailed      = "Не удалось показать кнопки. Баланс не менялся; повтори запрос."
+	textBalanceChoiceInvalid         = "Недействительный выбор"
+	textBalanceChoiceExpired         = "Выбор истёк или уже обрабатывается. Назови баланс ещё раз."
+	textBalanceChoiceOperationResult = "корректировка в бюджете"
+	textBalanceChoiceOpeningResult   = "исправлен стартовый остаток без операции в бюджете"
+	textBalanceChoiceResult          = "«%s»: было %s, стало %s. Разница %s — %s."
 )
