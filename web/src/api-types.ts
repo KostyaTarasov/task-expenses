@@ -530,6 +530,7 @@ export type Account = {
   opened_at: string
   archived: boolean
   created_at: string
+  savings_target?: number | null
 }
 export type AccountBalance = {
   id: number
@@ -541,6 +542,7 @@ export type AccountBalance = {
   opened_at: string
   archived: boolean
   created_at: string
+  savings_target?: number | null
   balance: number
   booked_rub: number
   value_rub: number | null

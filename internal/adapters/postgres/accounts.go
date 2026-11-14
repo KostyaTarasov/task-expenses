@@ -12,11 +12,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const accountColumns = `id, user_id, name, currency, opening_balance, opening_rub, opening_untracked, opened_at, archived, created_at`
+const accountColumns = `id, user_id, name, currency, opening_balance, opening_rub, opening_untracked, opened_at, archived, created_at, savings_target`
 
 func scanAccount(row pgx.Row) (domain.Account, error) {
 	var a domain.Account
-	err := row.Scan(&a.ID, &a.UserID, &a.Name, &a.Currency, &a.OpeningBalance, &a.OpeningRUB, &a.OpeningUntracked, &a.OpenedAt, &a.Archived, &a.CreatedAt)
+	err := row.Scan(&a.ID, &a.UserID, &a.Name, &a.Currency, &a.OpeningBalance, &a.OpeningRUB, &a.OpeningUntracked, &a.OpenedAt, &a.Archived, &a.CreatedAt, &a.SavingsTarget)
 	return a, err
 }
 
@@ -80,7 +80,7 @@ func (p *Store) ListAccounts(ctx context.Context, userID *int64) ([]domain.Accou
 		var t domain.AccountTotals
 		a := &t.Account
 		if err := rows.Scan(&a.ID, &a.UserID, &a.Name, &a.Currency, &a.OpeningBalance, &a.OpeningRUB, &a.OpeningUntracked, &a.OpenedAt, &a.Archived, &a.CreatedAt,
-			&t.Incomes, &t.IncomesRUB, &t.Expenses, &t.ExpensesRUB, &t.TransfersIn, &t.TransfersInRUB, &t.TransfersOut, &t.TransfersOutRUB); err != nil {
+			&a.SavingsTarget, &t.Incomes, &t.IncomesRUB, &t.Expenses, &t.ExpensesRUB, &t.TransfersIn, &t.TransfersInRUB, &t.TransfersOut, &t.TransfersOutRUB); err != nil {
 			return nil, err
 		}
 		accounts = append(accounts, t)
@@ -119,6 +119,9 @@ func (p *Store) UpdateAccount(ctx context.Context, id int64, userID *int64, in d
 	}
 	if in.Archived != nil {
 		add("archived", *in.Archived)
+		if *in.Archived {
+			sets = append(sets, "savings_target=NULL")
+		}
 	}
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id)

@@ -5,6 +5,7 @@ import { ModalHeading } from './ModalHeading'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { OpeningBalances } from './OpeningBalances'
+import { SavingsGoal } from './SavingsGoal'
 import { appendTransferPage, type TransferPage } from './transferPages'
 import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './format'
@@ -150,6 +151,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
               </div>
             ))}
           </section>
+          {userID && accounts && <SavingsGoal accounts={active.filter(account => account.user_id === Number(userID) && account.id > 0 && !account.archived)} onSaved={load} />}
           {userID && accounts && <InputCurrencySelect key={userID} userID={userID} accounts={active} onSaved={load} />}
           {active.length <= users.length && (
             <p className="hint">

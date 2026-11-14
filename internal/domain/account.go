@@ -30,6 +30,7 @@ type Account struct {
 	OpenedAt         Date      `json:"opened_at"`
 	Archived         bool      `json:"archived"`
 	CreatedAt        time.Time `json:"created_at"`
+	SavingsTarget    *Money    `json:"savings_target,omitempty"`
 }
 
 func (a Account) Main() bool { return a.ID == 0 }

@@ -566,6 +566,31 @@ html {
   font-size: 16px;
 }
 
+.savings-goal-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.savings-goal-heading h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.savings-goal p {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.savings-goal progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: var(--app-accent);
+}
+
 .workspace-panel .section-title:first-child {
   margin-top: 0;
 }

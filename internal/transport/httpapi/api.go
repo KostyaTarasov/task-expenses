@@ -125,6 +125,7 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("POST /api/accounts/reconcile", a.reconcileAccount)
 		mux.HandleFunc("PATCH /api/accounts/{id}", a.updateAccount)
 		mux.HandleFunc("DELETE /api/accounts/{id}", a.deleteAccount)
+		a.registerSavingsGoal(mux)
 		mux.HandleFunc("GET /api/transfers", a.listTransfers)
 		mux.HandleFunc("POST /api/transfers", a.createTransfer)
 		mux.HandleFunc("DELETE /api/transfers/{id}", a.deleteTransfer)

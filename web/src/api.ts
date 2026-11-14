@@ -271,6 +271,11 @@ export const api = {
     body: JSON.stringify({ user_id: userID, ...data }),
   }),
   accounts: (userID: string) => request<AccountList>(`/accounts${userID ? `?user_id=${userID}` : ''}`),
+  setSavingsGoal: (accountID: number, target: string) => request<void>('/accounts/savings-goal', {
+    method: 'PUT',
+    body: JSON.stringify({ account_id: accountID, target }),
+  }),
+  removeSavingsGoal: () => request<void>('/accounts/savings-goal', { method: 'DELETE' }),
   inputCurrency: (userID: string) => request<InputCurrencyResponse>(`/users/${userID}/input-currency`),
   setInputCurrency: (userID: string, currency: string) => request<void>(`/users/${userID}/input-currency`, {
     method: 'PUT',

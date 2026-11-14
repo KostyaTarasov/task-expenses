@@ -33,6 +33,7 @@ type Repository interface {
 type Service struct {
 	repo           Repository
 	accounts       AccountRepository
+	savingsGoals   SavingsGoalRepository
 	now            func() time.Time
 	location       *time.Location
 	rates          *RateCache
