@@ -28,6 +28,15 @@ type MonthTotals struct {
 	Expenses []CategoryAmount `json:"expenses"`
 }
 
+type MonthlyHighlights struct {
+	Month       Date
+	Income      Money
+	Expense     Money
+	TopCategory CategoryAmount
+	TopShare    int
+	PeakDay     DateAmount
+}
+
 type OperationTotal struct {
 	Date     time.Time
 	Category string

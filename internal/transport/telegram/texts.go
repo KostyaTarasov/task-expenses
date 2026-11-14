@@ -52,9 +52,24 @@ var BotCommands = []models.BotCommand{
 	{Command: "receipts", Description: "Открыть список чеков"},
 	{Command: "currency", Description: "Сменить валюту ввода"},
 	{Command: "subscription", Description: "Напоминания о подписках"},
+	{Command: "month", Description: "Итоги прошлого месяца"},
 	{Command: "gift", Description: "Собрать на подарок"},
 	{Command: "help", Description: "Открыть справку"},
 }
+
+const (
+	textMonthlyHighlightsTitle           = "Итоги месяца · %s"
+	textMonthlyHighlightsEmpty           = "За этот месяц нет записанных доходов и расходов."
+	textMonthlyHighlightsBalance         = "Доходы минус расходы"
+	textMonthlyHighlightsIncome          = "Доходы %s"
+	textMonthlyHighlightsExpense         = "Расходы %s"
+	textMonthlyHighlightsCategory        = "Больше всего расходов"
+	textMonthlyHighlightsCategoryDetails = "%s · %s расходов"
+	textMonthlyHighlightsPeak            = "Самый затратный день"
+	textMonthlyHighlightsUnderOne        = "меньше 1%"
+	textMonthlyHighlightsUsage           = "Отправь /month для итогов прошлого месяца или /month text для текста."
+	textMonthlyHighlightsFailed          = "Не удалось собрать итоги месяца. Попробуй ещё раз через /month."
+)
 
 const (
 	buttonProfileDelete        = "Удалить профиль ТратКота"
