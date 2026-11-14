@@ -37,7 +37,7 @@ func TestSavingsGoalUsesOnlyAuthenticatedUser(t *testing.T) {
 	authentication := auth.New(&memoryTokens{}, nil)
 	handler := New(budget.New(store, time.UTC).WithSavingsGoals(goals), &invest.Service{}, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)), authentication, "")
-	cookie := loginAs(t, handler, authentication, 2)
+	session := loginAs(t, handler, authentication, 2)
 	for _, tc := range []struct {
 		name, method, body string
 		auth               bool
@@ -52,7 +52,7 @@ func TestSavingsGoalUsesOnlyAuthenticatedUser(t *testing.T) {
 			*goals = savingsGoalRecorder{}
 			r := httptest.NewRequest(tc.method, "/api/accounts/savings-goal?user_id=1", strings.NewReader(tc.body))
 			if tc.auth {
-				r.AddCookie(cookie)
+				authorize(r, session)
 			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)

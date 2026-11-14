@@ -17,15 +17,6 @@ func (p *Store) SaveToken(ctx context.Context, hash string, userID int64, kind s
 	return err
 }
 
-func (p *Store) ConsumeToken(ctx context.Context, hash, kind string) (int64, error) {
-	var userID int64
-	err := p.db(ctx).QueryRow(ctx, `DELETE FROM auth_tokens WHERE token_hash=$1 AND kind=$2 AND expires_at > now() RETURNING user_id`, hash, kind).Scan(&userID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, domain.ErrUnauthorized
-	}
-	return userID, err
-}
-
 func (p *Store) TokenUser(ctx context.Context, hash, kind string) (int64, time.Time, error) {
 	var userID int64
 	var expires time.Time

@@ -8,31 +8,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
 )
-
-type receiptLoginRepo struct {
-	auth.Repository
-	store  *memory.Repository
-	issued map[int64]bool
-}
-
-func (r *receiptLoginRepo) SaveToken(ctx context.Context, _ string, userID int64, _ string, _ time.Time) error {
-	name, err := r.store.ReceiptUserName(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if name != "" {
-		r.issued[userID] = true
-		return nil
-	}
-	return domain.ErrUnauthorized
-}
 
 func sharedReceipt(t *testing.T, f *photoBot) domain.ReceiptCollaborationView {
 	t.Helper()
@@ -88,8 +68,6 @@ func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testin
 
 func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) {
 	f := newPhotoBot(t)
-	loginRepo := &receiptLoginRepo{store: f.store, issued: map[int64]bool{}}
-	f.h.WithPanel(auth.New(loginRepo, nil), "https://panel.example")
 	view := sharedReceipt(t, f)
 	view, err := f.h.receipts.AddCollaborationParticipant(context.Background(), view.ReceiptID, 42, view.Revision, 7, "Самвел")
 	if err != nil {
@@ -123,14 +101,11 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 	if len(items.InlineKeyboard) != 1 || len(items.InlineKeyboard[0]) != 1 || items.InlineKeyboard[0][0].Style != "primary" {
 		t.Fatalf("нужен акцент на кнопке выбора своей доли: %s", card.form["reply_markup"])
 	}
-	if loginRepo.issued[8] {
-		t.Fatal("outsider received login")
-	}
 	f.fake.mu.Lock()
 	defer f.fake.mu.Unlock()
 	for _, call := range f.fake.calls {
 		if call.method == "sendMessage" && call.form["chat_id"] == "8" && strings.Contains(call.form["reply_markup"], "receipt=") {
-			t.Fatal("outsider received login to shared receipt")
+			t.Fatal("outsider received a Mini App button for the shared receipt")
 		}
 	}
 }
@@ -333,7 +308,7 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 
 func TestSharedReceiptCardLinksNamesAndHasNoExtraButtons(t *testing.T) {
 	f := newPhotoBot(t)
-	f.h.WithPanel(auth.New(&receiptLoginRepo{store: f.store, issued: map[int64]bool{}}, nil), "https://panel.example")
+	f.h.WithPanel(auth.New(nil, nil), "https://panel.example")
 	view := sharedReceipt(t, f)
 	view, err := f.h.receipts.AddCollaborationParticipant(context.Background(), view.ReceiptID, 42, view.Revision, 7, "Самвел <3")
 	if err != nil {
@@ -358,7 +333,7 @@ func TestSharedReceiptCardLinksNamesAndHasNoExtraButtons(t *testing.T) {
 
 func TestReminderListsOnlyWaitingAndConfirmsDelivery(t *testing.T) {
 	f := newPhotoBot(t)
-	f.h.WithPanel(auth.New(&receiptLoginRepo{store: f.store, issued: map[int64]bool{}}, nil), "https://panel.example")
+	f.h.WithPanel(auth.New(nil, nil), "https://panel.example")
 	ctx := context.Background()
 	view := sharedReceipt(t, f)
 	var err error
@@ -399,7 +374,7 @@ func TestReminderListsOnlyWaitingAndConfirmsDelivery(t *testing.T) {
 
 func TestDebtsScreenLeadsToReceiptsAndOldButtonsStillWork(t *testing.T) {
 	f := newPhotoBot(t)
-	f.h.WithPanel(auth.New(&receiptLoginRepo{store: f.store, issued: map[int64]bool{}}, nil), "https://panel.example")
+	f.h.WithPanel(auth.New(nil, nil), "https://panel.example")
 	view := sharedReceipt(t, f)
 	view, err := f.h.receipts.AddCollaborationParticipant(context.Background(), view.ReceiptID, 42, view.Revision, 7, "Самвел")
 	if err != nil {
@@ -440,7 +415,7 @@ func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newPhotoBot(t)
-			f.h.WithPanel(auth.New(&receiptLoginRepo{store: f.store, issued: map[int64]bool{}}, nil), tt.panel)
+			f.h.WithPanel(auth.New(nil, nil), tt.panel)
 			view := sharedReceipt(t, f)
 			view, err := f.h.receipts.AddCollaborationParticipant(context.Background(), view.ReceiptID, 42, view.Revision, 7, "Самвел")
 			if err != nil {

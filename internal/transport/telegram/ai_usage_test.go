@@ -40,7 +40,7 @@ func TestAIUsageRecordsTextVoicePhotoAndReceiptOCR(t *testing.T) {
 	}
 	handler := New(assistant.New(chat, expenses, time.UTC), expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).
 		WithMedia(assistant.NewMedia(speech, vision)).
-		WithPanel(auth.New(photoLoginRepo{}, nil), "https://example.com").
+		WithPanel(auth.New(nil, nil), "https://example.com").
 		WithReceipts(receipt.New(store).WithLocation(time.UTC)).
 		WithAIUsage(store)
 

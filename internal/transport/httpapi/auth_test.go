@@ -47,14 +47,6 @@ func (m *memoryTokens) SaveToken(_ context.Context, hash string, userID int64, k
 	return nil
 }
 
-func (m *memoryTokens) ConsumeToken(ctx context.Context, hash, kind string) (int64, error) {
-	user, _, err := m.TokenUser(ctx, hash, kind)
-	if err == nil {
-		delete(m.tokens, hash)
-	}
-	return user, err
-}
-
 func (m *memoryTokens) TokenUser(_ context.Context, hash, kind string) (int64, time.Time, error) {
 	token, ok := m.tokens[hash]
 	if !ok || token.kind != kind || time.Now().After(token.expires) {
@@ -113,24 +105,36 @@ func (r *scopedRepo) ListUsers(context.Context) ([]domain.User, error) {
 	return []domain.User{{TelegramID: 1, Name: "Админ"}, {TelegramID: 2, Name: "Лена"}}, nil
 }
 
-func loginAs(t *testing.T, handler http.Handler, auth *auth.Service, userID int64) *http.Cookie {
+func loginAs(t *testing.T, handler http.Handler, service *auth.Service, userID int64) *string {
 	t.Helper()
-	token, err := auth.IssueLogin(context.Background(), userID)
+	const botToken = "123:secret"
+	service.WithBotToken(botToken)
+	initData := signedInitData(botToken, url.Values{
+		"auth_date": {strconv.FormatInt(time.Now().Unix(), 10)},
+		"user":      {`{"id":` + strconv.FormatInt(userID, 10) + `}`},
+	})
+	body, err := json.Marshal(webAppLoginInput{InitData: initData})
 	if err != nil {
 		t.Fatal(err)
 	}
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body)))
+	request.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/login?token="+url.QueryEscape(token), nil))
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/app" {
-		t.Fatalf("login status %d location %q", w.Code, w.Header().Get("Location"))
+	handler.ServeHTTP(w, request)
+	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("login: %d %s", w.Code, w.Body.String())
 	}
-	for _, cookie := range w.Result().Cookies() {
-		if cookie.Name == sessionCookie && cookie.HttpOnly {
-			return cookie
-		}
+	var response webAppLoginResponse
+	if err := json.NewDecoder(w.Body).Decode(&response); err != nil || response.Session == "" {
+		t.Fatalf("no session: %v", err)
 	}
-	t.Fatal("no session cookie")
-	return nil
+	return &response.Session
+}
+
+func authorize(r *http.Request, session *string) {
+	if session != nil {
+		r.Header.Set("Authorization", "Bearer "+*session)
+	}
 }
 
 func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
@@ -148,9 +152,9 @@ func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 	}
 
 	member := loginAs(t, handler, auth, 2)
-	send := func(method, path string, cookie *http.Cookie, family bool) *httptest.ResponseRecorder {
+	send := func(method, path string, session *string, family bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, nil)
-		r.AddCookie(cookie)
+		authorize(r, session)
 		if family {
 			r.Header.Set("X-Family-View", "1")
 		}
@@ -158,11 +162,11 @@ func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	request := func(method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
-		return send(method, path, cookie, false)
+	request := func(method, path string, session *string) *httptest.ResponseRecorder {
+		return send(method, path, session, false)
 	}
-	family := func(method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
-		return send(method, path, cookie, true)
+	family := func(method, path string, session *string) *httptest.ResponseRecorder {
+		return send(method, path, session, true)
 	}
 	userIDs := func(w *httptest.ResponseRecorder) []int64 {
 		var users struct {
@@ -195,9 +199,9 @@ func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 	if w := family(http.MethodGet, "/api/report/operations?kind=expenses&from=2025-01-01&to=2025-01-31&user_id=1", member); w.Code != http.StatusOK || store.lastSummary.UserID == nil || *store.lastSummary.UserID != 2 {
 		t.Fatalf("member report status %d filter %+v", w.Code, store.lastSummary.UserID)
 	}
-	setLimit := func(cookie *http.Cookie, body string) *httptest.ResponseRecorder {
+	setLimit := func(session *string, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPut, "/api/limits", strings.NewReader(body))
-		r.AddCookie(cookie)
+		authorize(r, session)
 		r.Header.Set("X-Family-View", "1")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -275,10 +279,10 @@ func TestLegacyFamilyHeaderKeepsMutationsScoped(t *testing.T) {
 				}
 				authentication := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 				handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authentication, "")
-				cookie := loginAs(t, handler, authentication, userID)
+				session := loginAs(t, handler, authentication, userID)
 				request := func(method, path, body string) *httptest.ResponseRecorder {
 					r := httptest.NewRequest(method, path, strings.NewReader(body))
-					r.AddCookie(cookie)
+					authorize(r, session)
 					r.Header.Set("X-Family-View", "1")
 					w := httptest.NewRecorder()
 					handler.ServeHTTP(w, r)
@@ -318,23 +322,7 @@ func TestLegacyFamilyHeaderKeepsMutationsScoped(t *testing.T) {
 	}
 }
 
-func TestLoginTokenWorksOnce(t *testing.T) {
-	auth := auth.New(&memoryTokens{}, nil)
-	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
-	token, err := auth.IssueLogin(context.Background(), 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, want := range []string{"/app", "/app?login=expired"} {
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/login?token="+url.QueryEscape(token), nil))
-		if got := w.Header().Get("Location"); got != want {
-			t.Fatalf("attempt %d location %q; want %q", i+1, got, want)
-		}
-	}
-}
-
-func TestTelegramBotLinkStartsPanelLogin(t *testing.T) {
+func TestTelegramBotLinkOpensPanelInBot(t *testing.T) {
 	handler := New(
 		budget.New(&repo{}, time.UTC),
 		nil,
@@ -345,7 +333,7 @@ func TestTelegramBotLinkStartsPanelLogin(t *testing.T) {
 	)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/telegram", nil))
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://t.me/family_expense_diary_bot?start=web" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://t.me/family_expense_diary_bot?start=panel" {
 		t.Fatalf("status %d location %q", w.Code, w.Header().Get("Location"))
 	}
 }
@@ -370,30 +358,61 @@ func TestSessionSlidesForwardOncePerDay(t *testing.T) {
 	tokens := &memoryTokens{}
 	auth := auth.New(tokens, nil)
 	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
-	cookie := loginAs(t, handler, auth, 3)
+	session := loginAs(t, handler, auth, 3)
 	call := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
-		r.AddCookie(cookie)
+		authorize(r, session)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	if w := call(); len(w.Result().Cookies()) != 0 {
-		t.Fatal("fresh session was re-issued on every request")
+	if w := call(); w.Code != http.StatusOK {
+		t.Fatalf("session rejected: %d", w.Code)
 	}
 	for hash, token := range tokens.tokens {
-		if token.kind == "session" {
-			token.expires = time.Now().Add(10 * 24 * time.Hour)
-			tokens.tokens[hash] = token
-		}
+		token.expires = time.Now().Add(10 * 24 * time.Hour)
+		tokens.tokens[hash] = token
 	}
-	w := call()
-	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].MaxAge != int((30*24*time.Hour).Seconds()) {
-		t.Fatalf("status %d cookies %v; want the session extended to 30 days", w.Code, w.Result().Cookies())
+	if w := call(); w.Code != http.StatusOK || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("session refresh: %d", w.Code)
 	}
 	for _, token := range tokens.tokens {
-		if token.kind == "session" && time.Until(token.expires) < 29*24*time.Hour {
-			t.Fatalf("stored expiry not extended: %v", token.expires)
+		if time.Until(token.expires) < 29*24*time.Hour {
+			t.Fatalf("session expiry did not extend: %v", token.expires)
+		}
+	}
+}
+
+func TestBrowserSessionsAndLoginLinksAreRejected(t *testing.T) {
+	tokens := &memoryTokens{}
+	service := auth.New(tokens, nil)
+	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "")
+	const oldToken = "old-browser-session"
+	sum := sha256.Sum256([]byte(oldToken))
+	if err := tokens.SaveToken(context.Background(), hex.EncodeToString(sum[:]), 2, "session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	session := loginAs(t, handler, service, 2)
+	for _, test := range []struct {
+		method, path, header, cookie string
+		want                         int
+	}{
+		{"GET", "/api/auth/me", "", *session, http.StatusUnauthorized},
+		{"GET", "/api/auth/me", "Bearer " + oldToken, oldToken, http.StatusUnauthorized},
+		{"GET", "/api/auth/login?token=old-link", "Bearer " + *session, "", http.StatusNotFound},
+		{"POST", "/api/auth/login/confirm", "Bearer " + *session, "", http.StatusNotFound},
+	} {
+		r := httptest.NewRequest(test.method, test.path, nil)
+		if test.header != "" {
+			r.Header.Set("Authorization", test.header)
+		}
+		if test.cookie != "" {
+			r.AddCookie(&http.Cookie{Name: "budget_session", Value: test.cookie})
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != test.want || len(w.Result().Cookies()) != 0 {
+			t.Errorf("%s %s: got %d, want %d", test.method, test.path, w.Code, test.want)
 		}
 	}
 }
@@ -404,10 +423,10 @@ func TestExportDownloadsOnlyOwnMonth(t *testing.T) {
 	}}}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 	handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
-	get := func(path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	get := func(path string, cookie *string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		if cookie != nil {
-			r.AddCookie(cookie)
+			authorize(r, cookie)
 		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -428,68 +447,6 @@ func TestExportDownloadsOnlyOwnMonth(t *testing.T) {
 		if w := get("/api/export?month=2026-1", cookie); w.Code != http.StatusBadRequest {
 			t.Fatalf("bad month: %d", w.Code)
 		}
-	}
-}
-
-func TestDifferentAccountLinkRequiresBrowserConfirmation(t *testing.T) {
-	service := auth.New(&memoryTokens{}, nil)
-	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "")
-	current := loginAs(t, handler, service, 7)
-	token, err := service.IssueLogin(context.Background(), 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodGet, "/api/auth/login?token="+url.QueryEscape(token), nil)
-	request.AddCookie(current)
-	page := httptest.NewRecorder()
-	handler.ServeHTTP(page, request)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Сменить аккаунт?") {
-		t.Fatalf("confirmation missing: %d %s", page.Code, page.Body.String())
-	}
-	var pending *http.Cookie
-	for _, cookie := range page.Result().Cookies() {
-		if cookie.Name == sessionCookie {
-			t.Fatal("session silently replaced")
-		}
-		if cookie.Name == pendingLoginCookie {
-			pending = cookie
-		}
-	}
-	if pending == nil || !pending.HttpOnly || pending.SameSite != http.SameSiteStrictMode {
-		t.Fatal("unsafe confirmation cookie")
-	}
-	_, nonce, _ := strings.Cut(pending.Value, ".")
-	confirm := func(nonce string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "/api/auth/login/confirm", strings.NewReader(url.Values{"nonce": {nonce}}.Encode()))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.AddCookie(pending)
-		r.AddCookie(current)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
-	}
-	if w := confirm("wrong"); w.Code != http.StatusForbidden {
-		t.Fatalf("CSRF accepted: %d", w.Code)
-	}
-	w := confirm(nonce)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("confirmation failed: %d %s", w.Code, w.Body.String())
-	}
-	var next *http.Cookie
-	for _, cookie := range w.Result().Cookies() {
-		if cookie.Name == sessionCookie {
-			next = cookie
-		}
-	}
-	if next == nil {
-		t.Fatal("no confirmed session")
-	}
-	viewer, _, err := service.Session(context.Background(), next.Value)
-	if err != nil || viewer.UserID != 8 {
-		t.Fatalf("wrong account: %+v %v", viewer, err)
-	}
-	if w := confirm(nonce); w.Code != http.StatusUnauthorized {
-		t.Fatalf("confirmation replayed: %d", w.Code)
 	}
 }
 
@@ -563,21 +520,21 @@ func TestWebAppLoginAcceptsOnlySignedFreshInitData(t *testing.T) {
 func TestWebAppLoginDoesNotSwapExistingSession(t *testing.T) {
 	service := auth.New(&memoryTokens{}, nil).WithBotToken("123:secret")
 	handler := New(budget.New(&scopedRepo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "")
-	cookie := loginAs(t, handler, service, 2)
+	session := loginAs(t, handler, service, 2)
 	fresh := strconv.FormatInt(time.Now().Unix(), 10)
 	for userID, want := range map[string]int{"1": http.StatusForbidden, "2": http.StatusOK} {
 		initData := signedInitData("123:secret", url.Values{"auth_date": {fresh}, "user": {`{"id":` + userID + `}`}})
 		body, _ := json.Marshal(map[string]string{"init_data": initData})
 		login := httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body)))
 		login.Header.Set("Content-Type", "application/json")
-		login.AddCookie(cookie)
+		authorize(login, session)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, login)
 		if w.Code != want {
 			t.Fatalf("user %s: status %d; want %d", userID, w.Code, want)
 		}
 		if want == http.StatusForbidden && len(w.Result().Cookies()) != 0 {
-			t.Fatal("foreign login replaced session cookie")
+			t.Fatal("foreign login changed the current session")
 		}
 	}
 }
@@ -595,10 +552,10 @@ func TestExportToTelegramSendsOnlyToViewerChat(t *testing.T) {
 		return nil
 	}
 	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "", nil, nil, nil, WithDocumentSender(send))
-	post := func(cookie *http.Cookie) int {
+	post := func(session *string) int {
 		r := httptest.NewRequest(http.MethodPost, "/api/export/telegram?month=2026-01", nil)
-		if cookie != nil {
-			r.AddCookie(cookie)
+		if session != nil {
+			authorize(r, session)
 		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -615,7 +572,7 @@ func TestExportToTelegramSendsOnlyToViewerChat(t *testing.T) {
 	}
 	withoutSender := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 	r := httptest.NewRequest(http.MethodPost, "/api/export/telegram?month=2026-01", nil)
-	r.AddCookie(loginAs(t, withoutSender, auth, 2))
+	authorize(r, loginAs(t, withoutSender, auth, 2))
 	w := httptest.NewRecorder()
 	withoutSender.ServeHTTP(w, r)
 	if w.Code != http.StatusBadRequest {

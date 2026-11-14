@@ -41,7 +41,23 @@ if (inTelegram) {
   window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + launchReceiptHash)
 }
 
-function App() {
+function TelegramEntry({ expired = false }: { expired?: boolean }) {
+  const unavailable = launchQuery.get('login') === 'telegram-unavailable'
+  return (
+    <main>
+      <section className="login">
+        <h1>ТратКот</h1>
+        <p>{expired ? 'Сессия завершилась. Открой панель заново из чата с ботом.' : 'Панель открывается внутри Telegram.'}</p>
+        {unavailable
+          ? <p className="error">Не удалось открыть бота. Попробуй позже.</p>
+          : <a className="login-button" href="/api/auth/telegram">Открыть бота в Telegram</a>}
+        <p><a href="/">На главную</a></p>
+      </section>
+    </main>
+  )
+}
+
+function App({ initData }: { initData: string }) {
   const [users, setUsers] = useState<User[]>([])
   const [today, setToday] = useState(() => localDateString(new Date()))
   const [localToday, setLocalToday] = useState(today)
@@ -137,7 +153,7 @@ function App() {
   }, [viewer?.admin, refreshFeedbackCount])
 
   useEffect(() => {
-    loadInitialData(telegramInitData, api, telegramClient)
+    loadInitialData(initData, api, telegramClient)
       .then(([me, userResponse, metaResponse]) => {
         setViewer(me)
         setUsers(userResponse.items)
@@ -150,26 +166,7 @@ function App() {
       .finally(() => setLoaded(true))
   }, [])
 
-  if (needLogin) {
-    const expired = new URLSearchParams(window.location.search).get('login') === 'expired'
-    return (
-      <main>
-        <section className="login">
-          <h1>Личный бюджет</h1>
-          {expired && <p className="error">Ссылка для входа устарела или уже использована.</p>}
-          {new URLSearchParams(window.location.search).get('login') === 'telegram-unavailable' ? (
-            <p className="error">Не удалось открыть Telegram-бота. Попробуй позже.</p>
-          ) : (
-            <>
-              <p>{receiptID ? 'Открой приглашение через Telegram-бота.' : 'Войди через Telegram-бота, чтобы открыть свои записи.'}</p>
-              <a className="login-button" href={receiptID ? `/api/auth/telegram?receipt=${encodeURIComponent(receiptID)}` : '/api/auth/telegram'}>🌐 Открыть бота и получить ссылку</a>
-            </>
-          )}
-          <p><a href="/privacy">Политика конфиденциальности</a></p>
-        </section>
-      </main>
-    )
-  }
+  if (needLogin) return <TelegramEntry expired />
 
   return (
     <main className={`app-shell${receiptID ? '' : ' has-bottom-nav'}`}>
@@ -204,4 +201,4 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(telegramInitData ? <App initData={telegramInitData} /> : <TelegramEntry />)

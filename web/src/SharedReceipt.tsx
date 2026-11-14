@@ -37,7 +37,7 @@ export function ReceiptRoute({ id }: { id: string }) {
   }, [id, reload])
   const refresh = () => setReload(current => current + 1)
   if (loading) return <p className="notice" role="status">Загружаю чек…</p>
-  if (needLogin) return <p className="error">Войди через Telegram-бота — он сразу откроет этот чек. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(id)}`}>Открыть чек через бота</a></p>
+  if (needLogin) return <p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p>
   if (error) return <section><p className="error" role="alert">{error}</p><button onClick={refresh}>Повторить</button></section>
   if (ordinary) return <ReceiptEditor id={id} onSharedChange={refresh} />
   return view ? <SharedReceipt key={`${id}:${reload}`} initial={view} refresh={refresh} /> : null
@@ -166,7 +166,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     </div>}
     {progress.complete && <p>Суммы зафиксированы. Завершение расчёта не означает, что участники уже вернули деньги.</p>}
   </section>
-  if (needLogin) return <p className="error">Войди через Telegram-бота — он сразу откроет этот чек. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(view.receipt_id)}`}>Открыть чек через бота</a></p>
+  if (needLogin) return <p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p>
   if (editing && view.owner && view.state === 'setup') return <ReceiptEditor id={view.receipt_id} sharedSetup collaborationMode={view.mode} onSharedChange={refresh} onBack={() => setEditing(false)} />
   if (result) return <section className="receipt-editor section-title">
     <h2>{input.place ? `Чек «${input.place}»` : 'Совместный чек'}</h2>
@@ -174,7 +174,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     <ReceiptPhoto id={view.receipt_id} />
     <p>{result.expense ? `Твой расход: ${money(result.expense.amount, 'RUB')}` : 'Твоей доли нет — расход для тебя не создан.'}</p>
     <ul className="receipt-result-list">{(result.debts ?? []).map(debt => <li key={debt.id}><strong>{debt.counterparty}: {money(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
-    {result.debts?.some(debt => debt.status === 'personal' || debt.status === 'pending') ? <><p>Ранее созданные неподтверждённые долги можно открыть в Telegram.</p><a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Открыть долги в Telegram</a></> : <p>Долги записаны участникам. Дополнительных подтверждений не требуется.</p>}
+    {result.debts?.some(debt => debt.status === 'personal' || debt.status === 'pending') ? <><p>Ранее созданные неподтверждённые долги можно открыть в Telegram.</p><button type="button" className="login-button" onClick={() => openReceiptInBot(view.receipt_id)}>Открыть долги в Telegram</button></> : <p>Долги записаны участникам. Дополнительных подтверждений не требуется.</p>}
     <p><a href="#">Вернуться в панель</a></p>
   </section>
 
@@ -193,7 +193,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
       <h3>Подготовка приглашений</h3>
       <p>{input.needs_review ? 'Сначала проверь распознанные позиции, валюту и сборы.' : 'Чек проверен. Людей можно добавить в карточке чека в боте кнопками «Недавние» или «Из контактов».'}</p>
       <div className="receipt-actions"><button className={input.needs_review ? undefined : 'text'} disabled={busy} onClick={() => setEditing(true)}>✏️ Изменить позиции и суммы</button>
-        {!input.needs_review && <a className="login-button" href={`/api/receipts/${encodeURIComponent(view.receipt_id)}/telegram`} onClick={event => openReceiptInBot(event, view.receipt_id)}>Выбрать участников в Telegram</a>}</div>
+        {!input.needs_review && <button type="button" className="login-button" onClick={() => openReceiptInBot(view.receipt_id)}>Выбрать участников в Telegram</button>}</div>
       <p className="hint">До отправки приглашений участники не получают сообщений. После отправки цены и состав участников фиксируются.</p>
     </section>}
 

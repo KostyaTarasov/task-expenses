@@ -106,7 +106,11 @@ export const api = {
     request<{ session: string }>('/auth/webapp', { method: 'POST', body: JSON.stringify({ init_data: initData, ...client }) }).then(response => {
       session = response.session
     }),
-  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  feedbackImage: async (feedbackID: number, imageID: number, signal: AbortSignal) => {
+    const response = await fetch(`/api/feedback/${feedbackID}/attachments/${imageID}`, { headers: authHeaders(), signal })
+    if (!response.ok) throw new HttpError(`Ошибка ${response.status}`, response.status)
+    return response.blob()
+  },
   feedback: (status: string, limit: number, offset: number, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
     if (status) params.set('status', status)
@@ -116,7 +120,7 @@ export const api = {
     method: 'PATCH',
     body: JSON.stringify({ status }),
   }),
-  receiptTelegram: (id: string) => request<{ link: string }>(`/receipts/${encodeURIComponent(id)}/telegram`, { headers: { Accept: 'application/json' } }),
+  receiptTelegram: (id: string) => request<{ link: string }>(`/receipts/${encodeURIComponent(id)}/telegram`),
   sharedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts'),
   closedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts?closed=1'),
   createReceipt: (input: { currency: string; date: string; total: string; participants: string[]; needs_review: boolean }) =>

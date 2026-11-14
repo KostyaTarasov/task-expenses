@@ -98,17 +98,6 @@ func collectionCallback(view domain.ReceiptCollaborationView, action string) str
 	return receiptBoundPrefix + view.ReceiptID + ":" + strconv.FormatInt(view.CallbackVersion, 36) + ":" + action
 }
 
-func (h *Handler) receiptEditorLink(ctx context.Context, userID int64, id string) (string, error) {
-	if h.auth == nil || h.panel == "" {
-		return "", fmt.Errorf("редактор чеков пока недоступен")
-	}
-	token, err := h.auth.IssueLogin(ctx, userID)
-	if err != nil {
-		return "", err
-	}
-	return h.panel + "/api/auth/login?" + url.Values{"token": {token}, "next": {"/app#receipt=" + id}}.Encode(), nil
-}
-
 func (h *Handler) receiptApp(id string) string {
 	app := h.panelApp()
 	if app == "" {
@@ -117,16 +106,15 @@ func (h *Handler) receiptApp(id string) string {
 	return app + "?" + url.Values{"receipt": {id}}.Encode()
 }
 
-func (h *Handler) receiptEditorButton(ctx context.Context, userID int64, id string) (models.InlineKeyboardButton, error) {
+func (h *Handler) receiptEditorButton(id string) (models.InlineKeyboardButton, error) {
 	if app := h.receiptApp(id); app != "" && h.auth != nil {
 		return models.InlineKeyboardButton{WebApp: &models.WebAppInfo{URL: app}}, nil
 	}
-	link, err := h.receiptEditorLink(ctx, userID, id)
-	return models.InlineKeyboardButton{URL: link}, err
+	return models.InlineKeyboardButton{}, fmt.Errorf("редактор чеков пока недоступен")
 }
 
 func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Message, draft domain.ReceiptDraft, promptID int, text string) {
-	editor, err := h.receiptEditorButton(ctx, m.From.ID, draft.ID)
+	editor, err := h.receiptEditorButton(draft.ID)
 	if err != nil {
 		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textReceiptDraftEditorFailed, nil)
 		return
@@ -203,7 +191,7 @@ func (h *Handler) updateReceiptOwnerCard(ctx context.Context, b *bot.Bot, id str
 		if errors.Is(err, domain.ErrReceiptNotFound) && messageID > 0 {
 			draft, getErr := h.receipts.Get(ctx, id, owner)
 			if getErr == nil && draft.Collaboration == nil {
-				editor, buttonErr := h.receiptEditorButton(ctx, owner, id)
+				editor, buttonErr := h.receiptEditorButton(id)
 				if buttonErr != nil {
 					return messageID, buttonErr
 				}
@@ -234,7 +222,7 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 		}
 		return h.renderSharedReceiptDebts(ctx, b, chatID, userID, draft, messageID)
 	}
-	editor, err := h.receiptEditorButton(ctx, userID, view.ReceiptID)
+	editor, err := h.receiptEditorButton(view.ReceiptID)
 	if err != nil {
 		return messageID, err
 	}

@@ -157,11 +157,7 @@ func (a *API) receiptTelegram(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link := url.URL{Scheme: "https", Host: "t.me", Path: a.botUsername, RawQuery: url.Values{"start": {"receipt_" + id}}.Encode()}
-	if r.Header.Get("Accept") == "application/json" {
-		writeJSON(w, http.StatusOK, telegramLinkResponse{Link: link.String()})
-		return
-	}
-	http.Redirect(w, r, link.String(), http.StatusSeeOther)
+	writeJSON(w, http.StatusOK, telegramLinkResponse{Link: link.String()})
 }
 
 func (a *API) receiptImage(w http.ResponseWriter, r *http.Request) {

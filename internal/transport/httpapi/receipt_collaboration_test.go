@@ -32,10 +32,10 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 	owner := loginAs(t, h, authService, 1)
 	member := loginAs(t, h, authService, 2)
 	stranger := loginAs(t, h, authService, 99)
-	request := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	request := func(method, path, body string, session *string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		if cookie != nil {
-			r.AddCookie(cookie)
+		if session != nil {
+			authorize(r, session)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
@@ -73,8 +73,8 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 		t.Fatalf("unconfirmed send: %d %s", w.Code, w.Body.String())
 	}
 
-	for _, cookie := range []*http.Cookie{nil, stranger} {
-		w := request("GET", path+"/collaboration", "", cookie)
+	for _, session := range []*string{nil, stranger} {
+		w := request("GET", path+"/collaboration", "", session)
 		if w.Code != 401 && w.Code != 404 {
 			t.Fatalf("unauthorized view=%d %s", w.Code, w.Body.String())
 		}

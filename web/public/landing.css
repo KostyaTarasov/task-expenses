@@ -22,7 +22,7 @@ a:focus-visible { outline: 3px solid #a14839; outline-offset: 5px; }
 }
 .brand { display: inline-flex; align-items: center; gap: .6rem; font-weight: 800; text-decoration: none; font-size: 1.125rem; }
 .brand img { border-radius: 12px; object-fit: cover; }
-.panel-link, .site-footer a { color: var(--purple); font-size: .94rem; text-underline-offset: .22em; }
+.site-footer a { color: var(--purple); font-size: .94rem; text-underline-offset: .22em; }
 .hero {
   display: grid;
   grid-template-columns: 1.25fr 1fr;
@@ -91,6 +91,6 @@ p { color: var(--muted); line-height: 1.55; }
 }
 @media (max-width: 370px) {
   .site-header, .site-footer { min-height: 62px; gap: .65rem; }
-  .panel-link, .site-footer a { font-size: .85rem; }
+  .site-footer a { font-size: .85rem; }
   h1 { font-size: 2.4rem; }
 }

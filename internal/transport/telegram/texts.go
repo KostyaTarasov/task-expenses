@@ -180,8 +180,8 @@ const (
 	textWarning            = "⚠️ "
 
 	textPanelNotConfigured = "Веб-панель не настроена."
-	textPanelLinkFailed    = "Не удалось подготовить ссылку, попробуй позже."
-	textPanelTitle         = "🌐 Вход в веб-панель"
+	textPanelOpenFailed    = "Не удалось открыть панель. Попробуй /panel ещё раз."
+	textPanelTitle         = "🌐 Веб-панель"
 	textPanelButton        = "Открыть панель"
 	textCardDebtTitle      = "🤝 Отправить приглашение в долг"
 	textCardDebt           = "🤝 <b>Долг в боте учёта расходов</b>\n"

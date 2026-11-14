@@ -10,17 +10,13 @@ test('legacy panel launches retain query and Telegram or receipt fragment', () =
   for (const suffix of [
     '#tgWebAppData=user%3Dexample%26hash%3Dtest&tgWebAppVersion=9.1',
     `?receipt=${receipt}#tgWebAppData=user%3Dexample`,
-    `?receipt=${receipt}`,
-    '?login=expired#receipt=' + receipt,
-    '?login=telegram-unavailable',
-    '?tab=operations&operation=e42',
   ]) {
     assert.equal(redirect('/' + suffix), '/app' + suffix)
   }
 })
 
-test('public homepage and unrelated URL parameters stay in place', () => {
-  for (const path of ['/', '/?utm_source=yandex#dolgi', '/#receipt=unknown', '/?login=other', '/app?tab=finances']) {
+test('public homepage stays in place without Telegram launch data', () => {
+  for (const path of ['/', '/?utm_source=yandex#dolgi', '/#receipt=' + receipt, '/?receipt=' + receipt, '/?tab=operations&operation=e42', '/?login=expired', '/app?tab=finances']) {
     assert.equal(redirect(path), undefined)
   }
 })

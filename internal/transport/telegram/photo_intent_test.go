@@ -66,10 +66,6 @@ type photoBot struct {
 	sentMessages atomic.Int32
 }
 
-type photoLoginRepo struct{ auth.Repository }
-
-func (photoLoginRepo) SaveToken(context.Context, string, int64, string, time.Time) error { return nil }
-
 func newPhotoBot(t *testing.T) *photoBot {
 	t.Helper()
 	f := &photoBot{fake: &fakeTelegram{forbidden: map[string]bool{}, broken: map[string]bool{}}, vision: &intentLLM{text: "Чек, итог 5 рублей"}, chat: &intentLLM{text: "Нужны уточнения"}, store: memory.New()}
@@ -98,7 +94,7 @@ func newPhotoBot(t *testing.T) *photoBot {
 	}
 	expenses := budget.New(f.store, time.UTC)
 	f.h = New(assistant.New(f.chat, expenses, time.UTC).WithDebts(debt.New(f.store, time.UTC)), expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).
-		WithDebts(debt.New(f.store, time.UTC)).WithBotUsername("family_bot").WithMedia(assistant.NewMedia(nil, f.vision)).WithPanel(auth.New(photoLoginRepo{}, nil), "https://panel.example").WithReceipts(receipt.New(f.store).WithAccounts(expenses))
+		WithDebts(debt.New(f.store, time.UTC)).WithBotUsername("family_bot").WithMedia(assistant.NewMedia(nil, f.vision)).WithPanel(auth.New(nil, nil), "https://panel.example").WithReceipts(receipt.New(f.store).WithAccounts(expenses))
 	return f
 }
 

@@ -500,7 +500,7 @@ func (h *Handler) photoSlot(ctx context.Context, b *bot.Bot, m *models.Message) 
 }
 
 func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, promptID int) {
-	if h.receipts == nil || h.auth == nil || h.panel == "" {
+	if h.receipts == nil || h.auth == nil || h.panelApp() == "" {
 		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textReceiptDraftUnavailable, nil)
 		return
 	}
@@ -595,12 +595,7 @@ func wantsEqualReceipt(caption string) bool {
 }
 
 func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.Message, id, text string) {
-	link, err := h.receiptEditorLink(ctx, m.From.ID, id)
-	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Черновик создан, но ссылку для входа подготовить не удалось. Попробуй позже открыть веб-панель.")
-		return
-	}
-	h.sendPanel(ctx, b, m.Chat.ID, text, link, h.receiptApp(id))
+	h.sendPanel(ctx, b, m.Chat.ID, text, h.receiptApp(id))
 }
 
 func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Message, id string) {
@@ -619,7 +614,7 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 		return
 	}
 	if draft.Status != domain.ReceiptStatusCommitted || draft.Result == nil {
-		if h.auth == nil || h.panel == "" {
+		if h.auth == nil || h.panelApp() == "" {
 			h.sendWithMenu(ctx, b, m.Chat.ID, "Чек ещё не подтверждён. Заверши его в редакторе.")
 			return
 		}

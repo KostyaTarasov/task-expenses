@@ -42,10 +42,10 @@ func TestFeedbackAPIRequiresAdministratorForMetadataStatusAndImages(t *testing.T
 	member := loginAs(t, handler, auth, 2)
 	path := "/api/feedback/" + strconv.FormatInt(item.ID, 10)
 	imagePath := path + "/attachments/" + strconv.FormatInt(item.Attachments[0].ID, 10)
-	call := func(h http.Handler, method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	call := func(h http.Handler, method, path, body string, session *string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		if cookie != nil {
-			r.AddCookie(cookie)
+		if session != nil {
+			authorize(r, session)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)

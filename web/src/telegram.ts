@@ -31,14 +31,14 @@ const webApp = (window as { Telegram?: { WebApp?: WebApp } }).Telegram?.WebApp
 
 const launchParams = new URLSearchParams(window.location.hash.slice(1))
 
-export const telegramInitData = launchParams.get('tgWebAppData')
+export const telegramInitData = launchParams.get('tgWebAppData') || webApp?.initData
 
 export const telegramClient = {
   version: launchParams.get('tgWebAppVersion') || webApp?.version || '',
   platform: launchParams.get('tgWebAppPlatform') || webApp?.platform || 'unknown',
 }
 
-export const inTelegram = !!(telegramInitData || webApp?.initData)
+export const inTelegram = !!telegramInitData
 
 export const closeTelegramApp = webApp && inTelegram ? () => {
   setClosingConfirmation(false)
@@ -188,10 +188,9 @@ export function showBackButton(onBack: () => void) {
   return pushBackButton?.(onBack)
 }
 
-export function openReceiptInBot(event: { preventDefault: () => void }, id: string) {
+export function openReceiptInBot(id: string) {
   if (!webApp || !inTelegram) return
-  event.preventDefault()
   api.receiptTelegram(id)
     .then(({ link }) => webApp.openTelegramLink(link))
-    .catch(() => window.location.assign(`/api/receipts/${encodeURIComponent(id)}/telegram`))
+    .catch(() => window.alert('Не удалось открыть карточку чека. Попробуй ещё раз.'))
 }

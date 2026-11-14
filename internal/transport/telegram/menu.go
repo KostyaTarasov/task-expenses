@@ -27,7 +27,6 @@ const (
 	actionDeposits  menuAction = "deposits"
 	actionWealth    menuAction = "wealth"
 	actionPanel     menuAction = "panel"
-	actionWebPanel  menuAction = "web_panel"
 	actionDebts     menuAction = "debts"
 	actionCredits   menuAction = "credits"
 	actionMenu      menuAction = "menu"
@@ -154,11 +153,8 @@ func actionFor(text string) menuAction {
 	command := strings.TrimPrefix(strings.SplitN(fields[0], "@", 2)[0], "/")
 	switch command {
 	case "start":
-		if len(fields) > 1 && fields[1] == "panel" {
+		if len(fields) > 1 && (fields[1] == "panel" || fields[1] == "web") {
 			return actionPanel
-		}
-		if len(fields) > 1 && fields[1] == "web" {
-			return actionWebPanel
 		}
 		if len(fields) > 1 && fields[1] == "feedback" {
 			return actionFeedback
@@ -206,13 +202,8 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 			h.logger.Warn("не удалось поставить кнопку веб-панели в чате", "error", err, "chat_id", chatID)
 		}
 	}
-	if action == actionPanel || action == actionWebPanel {
-		text, link := h.panelLink(ctx, userID)
-		app := h.panelApp()
-		if action == actionWebPanel {
-			app = ""
-		}
-		h.sendPanel(ctx, b, chatID, text, link, app)
+	if action == actionPanel {
+		h.sendPanel(ctx, b, chatID, textPanelTitle, h.panelApp())
 		return
 	}
 	if action == actionDebts {

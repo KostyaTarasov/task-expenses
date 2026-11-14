@@ -53,10 +53,10 @@ func TestDebtsEndpointIsScopedToViewer(t *testing.T) {
 		OwedToMe json.Number `json:"owed_to_me_rub"`
 		IOwe     json.Number `json:"i_owe_rub"`
 	}
-	get := func(path string, cookie *http.Cookie, family ...bool) listed {
+	get := func(path string, session *string, family ...bool) listed {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, path, nil)
-		r.AddCookie(cookie)
+		authorize(r, session)
 		if len(family) > 0 && family[0] {
 			r.Header.Set("X-Family-View", "1")
 		}
@@ -112,7 +112,7 @@ func TestDebtsEndpointReturnsNetSettlement(t *testing.T) {
 	handler := New(budget.New(store, time.UTC), nil, debts, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 	admin := loginAs(t, handler, auth, 1)
 	r := httptest.NewRequest(http.MethodGet, "/api/debts?user_id=1", nil)
-	r.AddCookie(admin)
+	authorize(r, admin)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
 	if w.Code != http.StatusOK {
@@ -171,10 +171,10 @@ func TestDebtsEndpointScopesSettlementRequestsWithoutPartyIDs(t *testing.T) {
 	}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 	handler := New(budget.New(store, time.UTC), nil, debts, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
-	read := func(userID int64, cookie *http.Cookie) map[string]any {
+	read := func(userID int64, session *string) map[string]any {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/debts?user_id=%d", userID), nil)
-		r.AddCookie(cookie)
+		authorize(r, session)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != http.StatusOK {

@@ -32,7 +32,7 @@ func TestInputCurrencyIsScopedToViewer(t *testing.T) {
 	expenses := budget.New(nil, time.UTC).WithInputCurrency(settings)
 	authService := auth.New(&memoryTokens{}, nil)
 	handler := New(expenses, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "")
-	cookie := loginAs(t, handler, authService, 1)
+	session := loginAs(t, handler, authService, 1)
 	for _, tc := range []struct {
 		method, path, body string
 		status             int
@@ -44,7 +44,7 @@ func TestInputCurrencyIsScopedToViewer(t *testing.T) {
 		{http.MethodGet, "/api/users/1/input-currency", "", http.StatusOK},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
-		r.AddCookie(cookie)
+		authorize(r, session)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != tc.status {

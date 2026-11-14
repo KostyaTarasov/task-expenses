@@ -37,7 +37,7 @@ func TestBudgetHistoryIsCumulativeAndScopedToViewer(t *testing.T) {
 	service := auth.New(&memoryTokens{}, nil)
 	handler := New(expenses, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "")
 	request := httptest.NewRequest(http.MethodGet, "/api/budget/history?user_id=3", nil)
-	request.AddCookie(loginAs(t, handler, service, 2))
+	authorize(request, loginAs(t, handler, service, 2))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, request)
 	var history domain.BudgetHistory

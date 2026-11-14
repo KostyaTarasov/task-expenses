@@ -35,10 +35,10 @@ func TestCreditsAPIIsScopedAndSupportsManagingSchedules(t *testing.T) {
 	)
 
 	member := loginAs(t, handler, authentication, 2)
-	request := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	request := func(method, path, body string, session *string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, bytes.NewBufferString(body))
-		r.AddCookie(cookie)
+		authorize(r, session)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
@@ -99,7 +99,7 @@ func TestCreditsAPIIsScopedAndSupportsManagingSchedules(t *testing.T) {
 		t.Fatalf("admin own update status=%d body=%s", own.Code, own.Body.String())
 	}
 	family := httptest.NewRequest(http.MethodPatch, "/api/credits/1", bytes.NewBufferString(`{"user_id":2,"active":true}`))
-	family.AddCookie(admin)
+	authorize(family, admin)
 	family.Header.Set("X-Family-View", "1")
 	foreignUpdate := httptest.NewRecorder()
 	handler.ServeHTTP(foreignUpdate, family)

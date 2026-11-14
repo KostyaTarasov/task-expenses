@@ -41,9 +41,9 @@ func TestLimitStatusesIgnoreLegacyFamilyHeader(t *testing.T) {
 		user, forged, spent int64
 		level               int
 	}{{1, 2, 80000, 80}, {2, 1, 20000, 0}, {3, 1, 0, 0}} {
-		cookie := loginAs(t, handler, login, tc.user)
+		session := loginAs(t, handler, login, tc.user)
 		request := httptest.NewRequest(http.MethodGet, "/api/limits/status?user_id="+strconv.FormatInt(tc.forged, 10), nil)
-		request.AddCookie(cookie)
+		authorize(request, session)
 		request.Header.Set("X-Family-View", "1")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)

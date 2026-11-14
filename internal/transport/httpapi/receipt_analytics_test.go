@@ -52,9 +52,9 @@ func TestReceiptOpenAnalyticsRequiresAccessAndDoesNotBlockViewing(t *testing.T) 
 		user int64
 		code int
 	}{{1, http.StatusOK}, {3, http.StatusNotFound}, {2, http.StatusOK}} {
-		cookie := loginAs(t, handler, login, test.user)
+		session := loginAs(t, handler, login, test.user)
 		r := httptest.NewRequest(http.MethodGet, "/api/receipts/"+draft.ID+"/collaboration", nil)
-		r.AddCookie(cookie)
+		authorize(r, session)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, r)
 		if response.Code != test.code {

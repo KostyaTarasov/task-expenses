@@ -46,7 +46,7 @@ func (h *Handler) sendReceiptReminder(ctx context.Context, b *bot.Bot, view doma
 	if !view.Owner {
 		return h.sendReceiptInvitation(ctx, b, view, person, true)
 	}
-	button, err := h.receiptEditorButton(ctx, person.UserID, view.ReceiptID)
+	button, err := h.receiptEditorButton(view.ReceiptID)
 	if err != nil {
 		return err
 	}

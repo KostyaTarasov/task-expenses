@@ -1,13 +1,10 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -19,17 +16,17 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-func TestReceiptAPIOwnershipDecimalsRevisionReviewAndSafeRedirect(t *testing.T) {
+func TestReceiptAPIOwnershipDecimalsRevisionReviewAndTelegramLink(t *testing.T) {
 	store := memory.New()
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 	receipts := receipt.New(store)
 	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "family_bot", nil, nil, receipts)
 	member := loginAs(t, handler, auth, 2)
 	admin := loginAs(t, handler, auth, 1)
-	request := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	request := func(method, path, body string, session *string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		if cookie != nil {
-			r.AddCookie(cookie)
+		if session != nil {
+			authorize(r, session)
 		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -82,39 +79,13 @@ func TestReceiptAPIOwnershipDecimalsRevisionReviewAndSafeRedirect(t *testing.T) 
 	if w = request("POST", path+"/commit", `{"revision":2,"reviewed":true}`, member); w.Code != 200 || w.Body.String() != first {
 		t.Fatalf("repeated commit changed result=%d %s first=%s", w.Code, w.Body.String(), first)
 	}
-	if w = request("GET", path+"/telegram", "", member); w.Code != 303 || w.Header().Get("Location") != "https://t.me/family_bot?start=receipt_"+draft.ID {
-		t.Fatalf("bot redirect=%d %q", w.Code, w.Header().Get("Location"))
-	}
 	linkRequest := httptest.NewRequest("GET", path+"/telegram", nil)
 	linkRequest.Header.Set("Accept", "application/json")
-	linkRequest.AddCookie(member)
+	authorize(linkRequest, member)
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, linkRequest)
 	if w.Code != 200 || w.Body.String() != `{"link":"https://t.me/family_bot?start=receipt_`+draft.ID+`"}`+"\n" {
 		t.Fatalf("bot link=%d %s", w.Code, w.Body.String())
-	}
-	for _, next := range []string{"https://evil.example", "//evil.example", "/#receipt=not-a-receipt", "/#receipt=" + draft.ID + "/evil"} {
-		token, err := auth.IssueLogin(context.Background(), 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		w = request("GET", "/api/auth/login?token="+url.QueryEscape(token)+"&next="+url.QueryEscape(next), "", nil)
-		if w.Code != 303 || w.Header().Get("Location") != "/app" {
-			t.Fatalf("unsafe next=%q redirect=%q", next, w.Header().Get("Location"))
-		}
-	}
-	for _, next := range []string{"/#receipt=" + draft.ID, "/app#receipt=" + draft.ID} {
-		token, err := auth.IssueLogin(context.Background(), 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := "/api/auth/login?token=" + url.QueryEscape(token) + "&next=" + url.QueryEscape(next)
-		if w = request("GET", path, "", nil); w.Code != 303 || w.Header().Get("Location") != "/app#receipt="+draft.ID {
-			t.Fatalf("safe next=%d %q", w.Code, w.Header().Get("Location"))
-		}
-		if w = request("GET", path, "", nil); w.Code != 303 || w.Header().Get("Location") != "/app?login=expired#receipt="+draft.ID {
-			t.Fatalf("expired next=%d %q", w.Code, w.Header().Get("Location"))
-		}
 	}
 	noAuth := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.Default(), nil, "family_bot", nil, nil, receipts)
 	w = httptest.NewRecorder()

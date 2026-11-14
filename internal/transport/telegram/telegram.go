@@ -91,18 +91,6 @@ func (h *Handler) WithPanel(auth *auth.Service, panelURL string) *Handler {
 	return h
 }
 
-func (h *Handler) panelLink(ctx context.Context, userID int64) (string, string) {
-	if h.auth == nil || h.panel == "" {
-		return textPanelNotConfigured, ""
-	}
-	token, err := h.auth.IssueLogin(ctx, userID)
-	if err != nil {
-		h.logger.Error("не удалось выдать ссылку для входа", "error", err, "user_id", userID)
-		return textPanelLinkFailed, ""
-	}
-	return textPanelTitle, h.panel + "/api/auth/login?token=" + token
-}
-
 func (h *Handler) panelApp() string {
 	if !strings.HasPrefix(h.panel, "https://") {
 		return ""
@@ -110,26 +98,19 @@ func (h *Handler) panelApp() string {
 	return h.panel + "/app"
 }
 
-func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, link, app string) {
-	if link == "" {
-		h.send(ctx, b, chatID, text)
+func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, app string) {
+	if app == "" {
+		h.send(ctx, b, chatID, textPanelNotConfigured)
 		return
 	}
-	button := models.InlineKeyboardButton{Text: textPanelButton, URL: link}
-	if app != "" {
-		button = models.InlineKeyboardButton{Text: textPanelButton, WebApp: &models.WebAppInfo{URL: app}}
-	}
-	_, err := b.SendMessage(ctx, &bot.SendMessageParams{
+	button := models.InlineKeyboardButton{Text: textPanelButton, WebApp: &models.WebAppInfo{URL: app}}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{
 		ChatID:      chatID,
 		Text:        text,
 		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{button}}},
-	})
-	if err != nil {
-		h.logger.Warn("Telegram не принял кнопку со ссылкой, отправляю текстом", "error", err)
-		disabled := true
-		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text + "\n" + link, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}}); err != nil {
-			h.logger.Error("не удалось отправить ссылку для входа", "error", err)
-		}
+	}); err != nil {
+		h.logger.Warn("не удалось отправить кнопку веб-панели", "error", withoutURL(err))
+		h.send(ctx, b, chatID, textPanelOpenFailed)
 	}
 }
 

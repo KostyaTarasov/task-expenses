@@ -12,17 +12,32 @@ function displayDate(value: string) {
 
 function Screenshot({ feedbackID, imageID, number }: { feedbackID: number; imageID: number; number: number }) {
   const [failed, setFailed] = useState(false)
-  const source = `/api/feedback/${feedbackID}/attachments/${imageID}`
+  const [source, setSource] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    let url = ''
+    api.feedbackImage(feedbackID, imageID, controller.signal).then(blob => {
+      if (controller.signal.aborted) return
+      url = URL.createObjectURL(blob)
+      setSource(url)
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true)
+    })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [feedbackID, imageID])
   return (
     <figure className="feedback-screenshot">
       {failed ? (
         <p className="error">Не удалось загрузить скриншот. Закрой и снова открой вложения, чтобы повторить.</p>
-      ) : (
+      ) : source && (
         <a href={source} target="_blank" rel="noreferrer">
           <img src={source} loading="lazy" alt={`Скриншот ${number}`} onError={() => setFailed(true)} />
         </a>
       )}
-      <figcaption>Скриншот {number}{!failed && ' · Нажми, чтобы открыть полностью'}</figcaption>
+      <figcaption>Скриншот {number}{!failed && source && ' · Нажми, чтобы открыть полностью'}</figcaption>
     </figure>
   )
 }
@@ -119,7 +134,7 @@ export function Feedback({ onChange }: { onChange?: () => void }) {
   }
 
   if (needLogin) {
-    return <section className="section-title"><p className="error">Сессия завершилась. <a href="/api/auth/telegram">Открой бота и получи ссылку для входа.</a></p></section>
+    return <section className="section-title"><p className="error">Сессия завершилась. <a href="/api/auth/telegram">Открой панель заново из чата с ботом.</a></p></section>
   }
 
   return (

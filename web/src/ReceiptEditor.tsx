@@ -178,14 +178,14 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     return { ...current, participants: current.participants.filter((_, i) => i !== index), manualShares: current.manualShares.filter((_, i) => i !== index), allocations, service: custom(current.service), tip: custom(current.tip) }
   })
 
-  if (needLogin) return <section className="section-title"><p className="error">Сессия завершилась. <a href={`/api/auth/telegram?receipt=${encodeURIComponent(id)}`}>Открой бота и получи новую ссылку на чек.</a></p></section>
+  if (needLogin) return <section className="section-title"><p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p></section>
   if (loading) return <p className="notice" role="status">Загружаю чек…</p>
   if (!draft || !form) return <section className="section-title"><p className="error" role="alert">{error || 'Чек недоступен.'}</p><button onClick={() => setReload(current => current + 1)}>Повторить</button></section>
 
   if (sharedSetup && checkedSaved) return <section className="receipt-editor section-title">
     <h2>Проверенный чек сохранён</h2>
     <div className="receipt-actions">
-      <a className="login-button" href={`/api/receipts/${encodeURIComponent(id)}/telegram`} onClick={event => openReceiptInBot(event, id)}>Открыть актуальную карточку в Telegram</a>
+      <button type="button" className="login-button" onClick={() => openReceiptInBot(id)}>Открыть актуальную карточку в Telegram</button>
       <button type="button" className="text" onClick={onSharedChange}>Вернуться к совместному чеку</button>
     </div>
   </section>
@@ -198,7 +198,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       <h3>Отдельные долги</h3>
       <ul className="receipt-result-list">{result.debts.map(debt => <li key={debt.id}><strong>{debt.counterparty}: {displayMoney(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
       <p>Открой бота и выбери получателя для каждого долга. Суммы появятся в общих долгах после подтверждения этих людей.</p>
-      <a className="login-button" href={`/api/receipts/${encodeURIComponent(id)}/telegram`} onClick={event => openReceiptInBot(event, id)}>Отправить долги в Telegram</a>
+      <button type="button" className="login-button" onClick={() => openReceiptInBot(id)}>Отправить долги в Telegram</button>
     </>}
     <p><a href="#">Вернуться в панель</a></p>
   </section>
