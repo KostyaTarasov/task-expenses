@@ -259,7 +259,7 @@ func inboxRoute(update *models.Update) (int64, int) {
 	}
 	if m := update.Message; m != nil && m.From != nil {
 		text := strings.TrimSpace(m.Text)
-		priority := actionFor(text) != actionNone || strings.HasPrefix(text, "/help") || text == "/menu" || text == "/start" || strings.HasPrefix(text, "/start help_")
+		priority := actionFor(text) != actionNone || profileDeletionCommand(text) || strings.HasPrefix(text, "/help") || text == "/menu" || text == "/start" || strings.HasPrefix(text, "/start help_")
 		if text == buttonHelp || strings.HasPrefix(text, "/help") || strings.HasPrefix(text, "/start help_") {
 			return m.From.ID, 2
 		}

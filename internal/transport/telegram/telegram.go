@@ -17,6 +17,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+	"github.com/KostyaTarasov/task-expenses/internal/app/profile"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
@@ -46,6 +47,7 @@ type Handler struct {
 	photoChoices      *photoChoiceStore
 	widgets           *widget.Service
 	usage             AIUsageRecorder
+	profile           *profile.Service
 
 	invitesMu    sync.Mutex
 	invites      map[int64]pendingInvite
@@ -142,6 +144,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if q := update.CallbackQuery; q != nil {
+		if h.handleProfileDeletionCallback(ctx, b, q) {
+			return
+		}
 		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) {
 			return
 		}
@@ -182,6 +187,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	m := update.Message
 	if m.Chat.Type != models.ChatTypePrivate {
+		return
+	}
+	if h.handleProfileDeletion(ctx, b, m) {
 		return
 	}
 	if h.notificationZoneReply(ctx, b, m) {
