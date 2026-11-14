@@ -11,4 +11,4 @@ web/dist/
 web/vite.config.js
 web/vite.config.d.ts
 test-task-expenses.md
-notes-todo.md
+/todo/

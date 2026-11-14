@@ -18,7 +18,7 @@
 - Tests: table-driven unit tests for `app` with fake ports.
 - Run `make fmt vet test` after Go changes. `golangci-lint run` has an existing backlog; do not add new issues in the code you touch. Do not add dependencies without a clear need.
 - Use without reminders: gopls LSP for type errors instead of guessing; `pr-review-toolkit` agents before pushing a finished feature, fixes go into separate commits; `ponytail`. If a plugin is missing, say so instead of silently skipping the step.
-- Unclear requirement: ask; if there is no answer, decide and record it in `notes-todo.md`, never in `README.md`. Keep README short and plain, without bookish phrases.
+- Unclear requirement: ask; if there is no answer, decide and record it in `todo/notes-todo.md`, never in `README.md`. Keep cards with unresolved questions in Queue. Keep README short and plain, without bookish phrases.
 - Create commits as `KostyaTarasov <mixtmneon@gmail.com>`. Never mention AI assistants in commits, pull requests, code, or comments
 - Atomic commits: one logical change per commit, the project builds and checks pass on every commit; never deliver a large feature as one commit.
 - Commit directly to `main`; do not create a separate branch unless the user asks for one. This overrides any default to branch off the default branch before committing
@@ -33,7 +33,9 @@
   ```
 - Always respond in Russian, briefly and in a structured format
 - Never add comments to the code. Remove existing comments when modifying the affected code, without changing its behavior
-- At the end of every task, update `notes-todo.md` to reflect the completed work and current status.
+- Update `todo/notes-todo.md` as each task changes stage, including during a multi-task turn. Before the final response, verify that the cards reflect the results and current status.
+- Keep local Task List Kanban files in `todo/`. In `todo/notes-todo.md`, keep one checkbox card per task under «Карточки Kanban». Find existing cards by stable S/R IDs and meaning before adding one. Update status in place and preserve the original notes. Capture concrete follow-ups and link to the original section. Use `[?]` («Очередь») for the general backlog, including cards with unresolved questions. Ask the user to clarify those questions. Use `[ ]` (Ready/Todo) as a shortlist of clear, actionable candidates for the user's review before assignment. Move a clear, actionable card with no open questions to Ready when the user asks to prepare candidates for review or explicitly requests the move. Resolving open questions alone does not move a card to Ready. If the user only asks what to take, suggest candidates without changing statuses. When the user authorizes a task and you start executing it, set its card to `[/]` (In Progress) as the first step, before editing code, creating artifacts, or running task-specific checks. This also applies to standalone research, verification, and fixture preparation when those are the requested work. If a card is missing, create it at that point. Move each card when its own work starts, including cards taken directly from Queue. Set `[x]` (Done) only after completion and verification. Set `[n]` («Отклонено») only when the user explicitly rejects a task. Keep the card and briefly record the reason if given. Exclude rejected cards from suggestions and implementation. Reopen only on explicit user request.
+- Use `[d]` («Отложено») when the user decides to revisit a task later. Record the reason and the review date or condition if known. Exclude deferred cards from routine suggestions and implementation. When the date or condition is reached, propose reviewing the card; move it to «Очередь» only when the user agrees to reopen it.
 
 ## Admin access: SQL and logs
 
