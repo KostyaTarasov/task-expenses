@@ -30,6 +30,14 @@ test('a debt without an exchange rate is not shown as a zero balance', () => {
   assert.equal(personNetText(person, String), 'нет курса')
 })
 
+test('anonymized debts do not group different people under the same label', () => {
+  const people = groupByPerson([
+    debt(1, { counterparty: 'Удалённый аккаунт', anonymized: true }),
+    debt(2, { counterparty: 'Удалённый аккаунт', anonymized: true, direction: 'i_owe' }),
+  ], '2026-11-03')
+  assert.deepEqual(people.map(person => person.debts.map(item => item.id)), [[1], [2]])
+})
+
 test('a known zero balance remains zero', () => {
   const [person] = groupByPerson([debt(1, { remaining: 0, remaining_rub: 0 })], '2026-11-03')
   assert.equal(personNetText(person, String), '0 ₽')

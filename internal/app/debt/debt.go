@@ -285,7 +285,7 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 			continue
 		}
 		list.Items = append(list.Items, d)
-		if !f.IncludeClosed && d.Remaining > 0 {
+		if !f.IncludeClosed && d.Remaining > 0 && !d.HasDeletedParty() {
 			name := d.Account
 			if name == "" {
 				name = d.Counterparty
@@ -559,7 +559,7 @@ func (s *Service) Repay(ctx context.Context, in domain.CreateDebtPayment) (domai
 	if in.Comment, err = note(in.Comment); err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	in.Confirmed = current.Status != domain.DebtConfirmed || current.Creditor(in.UserID)
+	in.Confirmed = current.Status != domain.DebtConfirmed || current.HasDeletedParty() || current.Creditor(in.UserID)
 	in.Status = current.Status
 	payment, err := s.repo.AddDebtPayment(ctx, in)
 	if err != nil {
@@ -646,11 +646,11 @@ func (s *Service) DeletePayment(ctx context.Context, id, userID int64) (domain.D
 	if err != nil {
 		return domain.DebtPayment{}, domain.Debt{}, err
 	}
-	if payment.SettlementID != nil {
+	if payment.FromSettlement() {
 		return domain.DebtPayment{}, domain.Debt{}, fmt.Errorf("%w: возврат взаимозачёта нельзя удалить отдельно", domain.ErrValidation)
 	}
 	kind := domain.PaymentRemoved
-	if current.Status == domain.DebtConfirmed {
+	if current.Status == domain.DebtConfirmed && !current.HasDeletedParty() {
 		switch {
 		case !payment.Confirmed && current.Creditor(userID):
 			kind = domain.PaymentRejected
@@ -665,7 +665,7 @@ func (s *Service) DeletePayment(ctx context.Context, id, userID int64) (domain.D
 
 func hasSettlementPayment(payments []domain.DebtPayment) bool {
 	for _, payment := range payments {
-		if payment.SettlementID != nil {
+		if payment.FromSettlement() {
 			return true
 		}
 	}
@@ -822,11 +822,11 @@ func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (d
 		}
 
 		var flow domain.Money
-		if d.SettlementID == nil && d.LentAt.Format(domain.DateLayout) >= since && !(d.DebtorPaidFor && d.Direction == domain.IOwe) {
+		if !d.FromSettlement() && d.LentAt.Format(domain.DateLayout) >= since && (!d.DebtorPaidFor || d.Direction != domain.IOwe) {
 			flow = d.Amount
 		}
 		for _, payment := range d.Payments {
-			if payment.SettlementID == nil && payment.Confirmed && payment.PaidAt.Format(domain.DateLayout) >= since {
+			if !payment.FromSettlement() && payment.Confirmed && payment.PaidAt.Format(domain.DateLayout) >= since {
 				flow -= payment.Amount
 			}
 		}

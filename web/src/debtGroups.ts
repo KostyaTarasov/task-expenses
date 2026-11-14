@@ -17,7 +17,9 @@ export function groupByPerson(items: (Debt & { user_id: number })[], today: stri
   const groups = new Map<string, Person>()
   for (const debt of items) {
     const name = debt.account || debt.counterparty
-    const key = `${debt.user_id}:${name.trim().toLowerCase().split(/\s+/).join(' ')}`
+    const key = debt.anonymized
+      ? `debt:${debt.user_id}:${debt.id}`
+      : `${debt.user_id}:${name.trim().toLowerCase().split(/\s+/).join(' ')}`
     let person = groups.get(key)
     if (!person) {
       person = { key, userID: debt.user_id, name, debts: [], owed: 0, owe: 0, net: 0, unknown: false, overdue: 0, nextDue: '' }

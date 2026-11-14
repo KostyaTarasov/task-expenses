@@ -29,7 +29,7 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 				}
 				return nil
 			}
-			if current.Status != domain.DebtConfirmed || current.SettlementID != nil || len(current.Payments) > 0 {
+			if current.Status != domain.DebtConfirmed || current.HasDeletedParty() || current.FromSettlement() || len(current.Payments) > 0 {
 				return fmt.Errorf("%w: %w", domain.ErrValidation, domain.ErrReceiptShareLocked)
 			}
 			if in.Amount == 0 {

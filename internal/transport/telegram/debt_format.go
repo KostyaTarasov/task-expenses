@@ -103,9 +103,10 @@ func linkOnly(d domain.Debt) bool {
 	return d.Status == domain.DebtPersonal && d.InviteeID == nil
 }
 
-// personKey — человек, к которому относится долг: связанный пользователь, а если долг ни с кем не связан, имя.
-// Так же группирует долги сервис, когда ищет встречные.
 func personKey(d domain.Debt, userID int64) string {
+	if d.HasDeletedParty() {
+		return "debt:" + strconv.FormatInt(d.ID, 10)
+	}
 	if other := d.Other(userID); other != 0 {
 		return "user:" + strconv.FormatInt(other, 10)
 	}
@@ -282,7 +283,7 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 		for _, d := range debts {
 			lines = append(lines, personLine(d, name, mixed, today))
 		}
-		if len(debts) > 1 || debts[0].SettlementID != nil {
+		if len(debts) > 1 || debts[0].FromSettlement() {
 			lines = append(lines, personTotal(owed, owe))
 		}
 		for _, d := range owe {

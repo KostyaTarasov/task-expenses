@@ -13,20 +13,20 @@ import (
 
 const debtSelect = `SELECT d.id, d.created_by, COALESCE(u.name, ''), COALESCE(pu.name, ''), COALESCE(iu.name, ''),
 	d.creditor_id, d.debtor_id, d.creditor_account_id, d.debtor_account_id, d.invitee_id, d.invite_expires_at,
-	d.status, d.counterparty, d.partner_label, d.settlement_id, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at, d.debtor_paid_for
+	d.status, d.counterparty, d.partner_label, d.settlement_id, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at, d.debtor_paid_for, d.anonymized_settlement
 	FROM debts d LEFT JOIN users u ON u.telegram_id = d.created_by
 	LEFT JOIN users pu ON pu.telegram_id = CASE WHEN d.creditor_id = d.created_by THEN d.debtor_id ELSE d.creditor_id END
 	LEFT JOIN users iu ON iu.telegram_id = d.invitee_id`
 
 const debtParty = `(d.creditor_id=$2 OR d.debtor_id=$2)`
 
-const debtPaymentColumns = `dp.id, dp.debt_id, dp.created_by, dp.amount, dp.confirmed, dp.paid_at, dp.comment, dp.created_at, dp.settlement_id`
+const debtPaymentColumns = `dp.id, dp.debt_id, dp.created_by, dp.amount, dp.confirmed, dp.paid_at, dp.comment, dp.created_at, dp.settlement_id, dp.anonymized_settlement`
 
 func scanDebt(row pgx.Row) (domain.Debt, error) {
 	var d domain.Debt
 	var due *time.Time
 	if err := row.Scan(&d.ID, &d.CreatedBy, &d.CreatorName, &d.PartnerName, &d.InviteeName, &d.CreditorID, &d.DebtorID, &d.CreditorAccountID, &d.DebtorAccountID, &d.InviteeID, &d.InviteUntil,
-		&d.Status, &d.Counterparty, &d.PartnerLabel, &d.SettlementID, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt, &d.DebtorPaidFor); err != nil {
+		&d.Status, &d.Counterparty, &d.PartnerLabel, &d.SettlementID, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt, &d.DebtorPaidFor, &d.AnonymizedSettlement); err != nil {
 		return domain.Debt{}, err
 	}
 	if due != nil {
@@ -37,7 +37,7 @@ func scanDebt(row pgx.Row) (domain.Debt, error) {
 
 func scanDebtPayment(row pgx.Row) (domain.DebtPayment, error) {
 	var payment domain.DebtPayment
-	err := row.Scan(&payment.ID, &payment.DebtID, &payment.CreatedBy, &payment.Amount, &payment.Confirmed, &payment.PaidAt, &payment.Comment, &payment.CreatedAt, &payment.SettlementID)
+	err := row.Scan(&payment.ID, &payment.DebtID, &payment.CreatedBy, &payment.Amount, &payment.Confirmed, &payment.PaidAt, &payment.Comment, &payment.CreatedAt, &payment.SettlementID, &payment.AnonymizedSettlement)
 	return payment, err
 }
 
@@ -260,7 +260,8 @@ func (p *Store) AddDebtPayment(ctx context.Context, in domain.CreateDebtPayment)
 		return domain.DebtPayment{}, domain.ErrDebtOverpaid
 	}
 	payment, err := scanDebtPayment(tx.QueryRow(ctx, `INSERT INTO debt_payments AS dp (debt_id,created_by,amount,confirmed,paid_at,comment)
-		VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+debtPaymentColumns, in.DebtID, in.UserID, in.Amount, in.Confirmed, in.PaidAt, in.Comment))
+		SELECT d.id,$2,$3,$4 OR d.status='confirmed' AND (d.creditor_id IS NULL OR d.debtor_id IS NULL),$5,$6
+		FROM debts d WHERE d.id=$1 AND `+debtParty+` RETURNING `+debtPaymentColumns, in.DebtID, in.UserID, in.Amount, in.Confirmed, in.PaidAt, in.Comment))
 	if err != nil {
 		return domain.DebtPayment{}, err
 	}

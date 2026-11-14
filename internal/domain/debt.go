@@ -67,18 +67,19 @@ func DebtParties(userID int64, direction DebtDirection) (creditor, debtor *int64
 }
 
 type Debt struct {
-	ID                int64                  `json:"id"`
-	CreatedBy         int64                  `json:"-"`
-	CreatorName       string                 `json:"-"`
-	PartnerName       string                 `json:"-"`
-	PartnerLabel      string                 `json:"-"`
-	SettlementID      *int64                 `json:"-"`
-	SettlementRequest *DebtSettlementRequest `json:"settlement_request,omitempty"`
-	InviteeName       string                 `json:"-"`
-	CreditorID        *int64                 `json:"-"`
-	DebtorID          *int64                 `json:"-"`
-	CreditorAccountID *int64                 `json:"-"`
-	DebtorAccountID   *int64                 `json:"-"`
+	ID                   int64                  `json:"id"`
+	CreatedBy            int64                  `json:"-"`
+	CreatorName          string                 `json:"-"`
+	PartnerName          string                 `json:"-"`
+	PartnerLabel         string                 `json:"-"`
+	SettlementID         *int64                 `json:"-"`
+	AnonymizedSettlement bool                   `json:"-"`
+	SettlementRequest    *DebtSettlementRequest `json:"settlement_request,omitempty"`
+	InviteeName          string                 `json:"-"`
+	CreditorID           *int64                 `json:"-"`
+	DebtorID             *int64                 `json:"-"`
+	CreditorAccountID    *int64                 `json:"-"`
+	DebtorAccountID      *int64                 `json:"-"`
 	// MoneyAccountID — счёт смотрящей стороны, через который прошли деньги долга и возвратов; nil — основной.
 	MoneyAccountID  *int64           `json:"money_account_id"`
 	DebtorPaidFor   bool             `json:"-"`
@@ -102,6 +103,7 @@ type Debt struct {
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
 	PayTo           []PaymentDetails `json:"-"`
+	Anonymized      bool             `json:"anonymized,omitempty"`
 }
 
 type PaymentDetails struct {
@@ -111,6 +113,7 @@ type PaymentDetails struct {
 }
 
 func (d Debt) ViewedBy(userID int64) Debt {
+	d.Anonymized = d.HasDeletedParty()
 	creatorLent := d.CreditorID != nil && *d.CreditorID == d.CreatedBy
 	d.Direction = IOwe
 	if creatorLent == (userID == d.CreatedBy) {
@@ -151,6 +154,12 @@ func (d Debt) Awaiting(now time.Time) bool {
 
 func (d Debt) Creditor(userID int64) bool { return d.CreditorID != nil && *d.CreditorID == userID }
 
+func (d Debt) HasDeletedParty() bool {
+	return d.Status == DebtConfirmed && (d.CreditorID == nil) != (d.DebtorID == nil)
+}
+
+func (d Debt) FromSettlement() bool { return d.SettlementID != nil || d.AnonymizedSettlement }
+
 // SideAccount — счёт стороны пользователя; у личного долга создатель — единственная сторона.
 func (d Debt) SideAccount(userID int64) *int64 {
 	switch {
@@ -175,17 +184,20 @@ func (d Debt) Other(userID int64) int64 {
 }
 
 type DebtPayment struct {
-	ID           int64     `json:"id"`
-	DebtID       int64     `json:"debt_id"`
-	SettlementID *int64    `json:"-"`
-	CreatedBy    int64     `json:"-"`
-	Amount       Money     `json:"amount"`
-	Currency     string    `json:"currency"`
-	Confirmed    bool      `json:"confirmed"`
-	PaidAt       Date      `json:"paid_at"`
-	Comment      string    `json:"comment"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID                   int64     `json:"id"`
+	DebtID               int64     `json:"debt_id"`
+	SettlementID         *int64    `json:"-"`
+	AnonymizedSettlement bool      `json:"-"`
+	CreatedBy            int64     `json:"-"`
+	Amount               Money     `json:"amount"`
+	Currency             string    `json:"currency"`
+	Confirmed            bool      `json:"confirmed"`
+	PaidAt               Date      `json:"paid_at"`
+	Comment              string    `json:"comment"`
+	CreatedAt            time.Time `json:"created_at"`
 }
+
+func (p DebtPayment) FromSettlement() bool { return p.SettlementID != nil || p.AnonymizedSettlement }
 
 type CreateDebt struct {
 	UserID         int64

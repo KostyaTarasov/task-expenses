@@ -18,7 +18,7 @@ func (s *Service) RepayAll(ctx context.Context, in domain.RepayAll) (domain.Repa
 	if err != nil {
 		return domain.RepayAllResult{}, err
 	}
-	if anchor.Status != domain.DebtConfirmed {
+	if anchor.Status != domain.DebtConfirmed || anchor.HasDeletedParty() {
 		return domain.RepayAllResult{}, fmt.Errorf("%w: сразу по нескольким долгам возврат отмечается только для подтверждённых долгов — отметь его по одному долгу", domain.ErrValidation)
 	}
 	if code := strings.ToUpper(strings.TrimSpace(in.Currency)); code != "" && code != anchor.Currency {
@@ -33,7 +33,7 @@ func (s *Service) RepayAll(ctx context.Context, in domain.RepayAll) (domain.Repa
 	var total domain.Money
 	for _, raw := range all {
 		d := s.view(ctx, raw, in.UserID)
-		if d.Status != domain.DebtConfirmed || d.Direction != anchor.Direction ||
+		if d.Status != domain.DebtConfirmed || d.HasDeletedParty() || d.Direction != anchor.Direction ||
 			d.Currency != anchor.Currency || personKey(d, in.UserID) != key || hasSettlementPayment(d.Payments) || d.Remaining-d.Unconfirmed <= 0 {
 			continue
 		}

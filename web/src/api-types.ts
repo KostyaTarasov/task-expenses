@@ -130,6 +130,7 @@ export type ReceiptDebt = {
   payments: DebtPayment[]
   created_at: string
   updated_at: string
+  anonymized?: boolean
 }
 export type ReceiptResult = {
   expense?: Expense | null
@@ -509,6 +510,7 @@ export type Debt = {
   payments: DebtPayment[]
   created_at: string
   updated_at: string
+  anonymized?: boolean
 }
 export type DebtList = {
   items: Debt[]

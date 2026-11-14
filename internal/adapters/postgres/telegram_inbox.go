@@ -57,7 +57,11 @@ func (p *Store) AcquireBot(ctx context.Context, botID int64) (func(), <-chan err
 }
 
 func (p *Store) RecoverUpdates(ctx context.Context, botID int64) error {
-	_, err := p.pool.Exec(ctx, `UPDATE telegram_inbox SET state='pending' WHERE bot_id=$1 AND state='running'`, botID)
+	_, err := p.pool.Exec(ctx, `UPDATE telegram_inbox SET
+ state=CASE WHEN payload @> '{"profile_deleted":true}'::jsonb THEN 'done' ELSE 'pending' END,
+ user_id=CASE WHEN payload @> '{"profile_deleted":true}'::jsonb THEN 0 ELSE user_id END,
+ payload=CASE WHEN payload @> '{"profile_deleted":true}'::jsonb THEN '{}'::jsonb ELSE payload END
+ WHERE bot_id=$1 AND state='running'`, botID)
 	return err
 }
 func (p *Store) PollOffset(ctx context.Context, botID int64) (int64, error) {
@@ -119,7 +123,15 @@ func (p *Store) ClaimUpdate(ctx context.Context, botID int64, priority int) (dom
 	err := p.pool.QueryRow(ctx, `WITH candidate AS (
  SELECT i.update_id FROM telegram_inbox i
  WHERE i.bot_id=$1 AND i.priority=$2 AND i.state='pending'
- AND NOT EXISTS(SELECT 1 FROM telegram_inbox earlier WHERE earlier.bot_id=i.bot_id AND earlier.user_id=i.user_id AND earlier.priority=i.priority AND earlier.state <> 'done' AND (earlier.state='running' OR earlier.update_id<i.update_id))
+ AND NOT EXISTS(
+  SELECT 1 FROM telegram_inbox earlier
+  WHERE earlier.bot_id=i.bot_id AND earlier.user_id=i.user_id AND earlier.update_id <> i.update_id AND earlier.state <> 'done'
+  AND (earlier.priority=i.priority
+       OR earlier.payload->'callback_query'->>'data' LIKE 'profile:delete:%'
+       OR earlier.payload @> '{"profile_deleted":true}'::jsonb
+       OR i.payload->'callback_query'->>'data' LIKE 'profile:delete:%')
+  AND (earlier.state='running' OR earlier.update_id<i.update_id)
+ )
  ORDER BY i.update_id FOR UPDATE SKIP LOCKED LIMIT 1
  ) UPDATE telegram_inbox i SET state='running' FROM candidate c WHERE i.bot_id=$1 AND i.update_id=c.update_id RETURNING i.update_id,i.user_id,i.priority,i.payload,i.rejected`, botID, priority).Scan(&update.ID, &update.UserID, &update.Priority, &update.Payload, &update.Rejected)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -128,7 +140,9 @@ func (p *Store) ClaimUpdate(ctx context.Context, botID int64, priority int) (dom
 	return update, err == nil, err
 }
 func (p *Store) FinishUpdate(ctx context.Context, botID, id int64) error {
-	_, err := p.pool.Exec(ctx, `UPDATE telegram_inbox SET state='done',payload='{}'::jsonb WHERE bot_id=$1 AND update_id=$2`, botID, id)
+	_, err := p.pool.Exec(ctx, `UPDATE telegram_inbox SET state='done',payload='{}'::jsonb,
+ user_id=CASE WHEN payload @> '{"profile_deleted":true}'::jsonb THEN 0 ELSE user_id END
+ WHERE bot_id=$1 AND update_id=$2`, botID, id)
 	return err
 }
 func (p *Store) PruneUpdates(ctx context.Context, botID int64) error {
