@@ -82,12 +82,9 @@ func TestDashboardWidgetHTMLCompressionAndChatDataLimits(t *testing.T) {
 		t.Fatalf("widget html zlib-9 size = %d, want <= 4096", compressed)
 	}
 	dash := domain.DailyDashboard{
-		HasBudgetBase: true,
-		CanSpendToday: 2450_00,
-		MonthBase:     100000_00,
-		MonthSpent:    42000_00,
-		MonthPercent:  42,
-		StreakDays:    15,
+		MonthSpent: 42000_00,
+		TodaySpent: 1300_00,
+		StreakDays: 15,
 		Limits: []domain.DashboardLimit{
 			{Category: domain.Food, Spent: 18000_00, Limit: 25000_00, Percent: 72},
 			{Category: domain.Cafes, Spent: 9000_00, Limit: 10000_00, Percent: 90},
@@ -209,7 +206,7 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
 
 	sentWidgets := callsOf(f.fake, "sendWidget")
-	if len(sentWidgets) != 1 || !strings.Contains(sentWidgets[0].form["caption"], "Остаток лимита на день:") {
+	if len(sentWidgets) != 1 || !strings.Contains(sentWidgets[0].form["caption"], "По записанным тратам: сегодня") {
 		t.Fatalf("unexpected sendWidget calls: %+v", sentWidgets)
 	}
 	var payload widgetDashboardPayload

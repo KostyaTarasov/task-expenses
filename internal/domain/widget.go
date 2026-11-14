@@ -60,13 +60,8 @@ type QuickExpense struct {
 }
 
 type DailyDashboard struct {
-	HasBudgetBase bool
-	CanSpendToday Money
-	MonthBase     Money
 	MonthSpent    Money
-	MonthPercent  int
 	TodaySpent    Money
-	DaysLeft      int
 	StreakDays    int
 	Limits        []DashboardLimit
 	QuickExpenses []QuickExpense

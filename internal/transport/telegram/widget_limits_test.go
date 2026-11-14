@@ -74,12 +74,8 @@ func TestWidgetChatDataLongestCyrillicCategoriesAndComment(t *testing.T) {
 	})
 	longComment := strings.Repeat("Большая закупка продуктов и бытовых мелочей для дома ", 12)
 	dash := domain.DailyDashboard{
-		HasBudgetBase: true,
-		CanSpendToday: 9876543_21,
-		MonthBase:     99999999_99,
-		MonthSpent:    87654321_99,
-		MonthPercent:  125,
-		DaysLeft:      29,
+		MonthSpent: 87654321_99,
+		TodaySpent: 9876543_21,
 		Limits: []domain.DashboardLimit{
 			{Category: sorted[0], Spent: 4567890_50, Limit: 5000000_00, Percent: 91},
 			{Category: sorted[1], Spent: 3456789_25, Limit: 3000000_00, Percent: 115},

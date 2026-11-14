@@ -22,14 +22,13 @@ const (
 
 var quickCurrencySigns = map[string]string{"RUB": "₽", "USD": "$", "EUR": "€", "GEL": "₾"}
 
-func (s *Service) DailyDashboard(ctx context.Context, userID int64, creditMonthly domain.Money) (domain.DailyDashboard, error) {
+func (s *Service) DailyDashboard(ctx context.Context, userID int64) (domain.DailyDashboard, error) {
 	if userID <= 0 {
 		return domain.DailyDashboard{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
 	today := s.today()
 	from := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, s.location)
 	to := from.AddDate(0, 1, -1)
-	daysLeft := max(1, to.Day()-today.Day()+1)
 
 	monthSummary, err := s.repo.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &from, To: &to})
 	if err != nil {
@@ -43,13 +42,11 @@ func (s *Service) DailyDashboard(ctx context.Context, userID int64, creditMonthl
 	if err != nil {
 		return domain.DailyDashboard{}, err
 	}
-	var limitsTotal domain.Money
 	limits := make([]domain.DashboardLimit, 0, len(statuses.Items))
 	for _, item := range statuses.Items {
 		if item.Limit <= 0 {
 			continue
 		}
-		limitsTotal += item.Limit
 		pct := int(int64(item.Spent) * 100 / int64(item.Limit))
 		limits = append(limits, domain.DashboardLimit{
 			Category: item.Category,
@@ -68,26 +65,10 @@ func (s *Service) DailyDashboard(ctx context.Context, userID int64, creditMonthl
 		return cmp.Compare(string(a.Category), string(b.Category))
 	})
 
-	var monthBase domain.Money
-	if limitsTotal > 0 {
-		monthBase = limitsTotal
-	} else if monthSummary.IncomeAmount > creditMonthly {
-		monthBase = monthSummary.IncomeAmount - creditMonthly
-	}
-
 	result := domain.DailyDashboard{
-		MonthBase:  monthBase,
 		MonthSpent: monthSummary.ExpenseAmount,
 		TodaySpent: todaySummary.ExpenseAmount,
-		DaysLeft:   daysLeft,
 		Limits:     limits,
-	}
-	if monthBase > 0 {
-		result.HasBudgetBase = true
-		result.MonthPercent = int(int64(monthSummary.ExpenseAmount) * 100 / int64(monthBase))
-		if remaining := monthBase - monthSummary.ExpenseAmount; remaining > 0 {
-			result.CanSpendToday = domain.Money(int64(remaining) / int64(daysLeft))
-		}
 	}
 
 	streak, err := s.streakDays(ctx, userID, today)

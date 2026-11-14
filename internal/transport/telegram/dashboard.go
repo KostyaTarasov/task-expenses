@@ -60,14 +60,12 @@ func widgetQueryFromContext(ctx context.Context) *WidgetQuery {
 }
 
 type widgetDashboardPayload struct {
-	HasBase bool        `json:"h,omitempty"`
-	Title   string      `json:"t,omitempty"`
-	Main    string      `json:"b"`
-	Sub     string      `json:"m,omitempty"`
-	Percent int         `json:"p"`
-	Limits  [][3]any    `json:"l,omitempty"`
-	Quick   [][2]string `json:"a,omitempty"`
-	Toast   string      `json:"ok,omitempty"`
+	Title  string      `json:"t,omitempty"`
+	Main   string      `json:"b"`
+	Sub    string      `json:"m,omitempty"`
+	Limits [][3]any    `json:"l,omitempty"`
+	Quick  [][2]string `json:"a,omitempty"`
+	Toast  string      `json:"ok,omitempty"`
 }
 
 func widgetErrorPayload(msg string) string {
@@ -109,25 +107,11 @@ func shortRubles(m domain.Money) string {
 }
 
 func dashboardCaption(dash domain.DailyDashboard) string {
-	if dash.HasBudgetBase {
-		return fmt.Sprintf(textDashboardCaptionBase, shortRubles(dash.CanSpendToday), dash.MonthPercent)
-	}
 	return fmt.Sprintf(textDashboardCaptionSpent, shortRubles(dash.TodaySpent), shortRubles(dash.MonthSpent))
 }
 
 func formatDashboardText(dash domain.DailyDashboard) string {
 	lines := []string{"📌 <b>" + html.EscapeString(dashboardCaption(dash)) + "</b>"}
-	if dash.HasBudgetBase {
-		lines = append(lines, fmt.Sprintf("%s <b>%d%%</b> · %s из %s · %s",
-			textProgressBar(dash.MonthPercent),
-			dash.MonthPercent,
-			html.EscapeString(shortRubles(dash.MonthSpent)),
-			html.EscapeString(shortRubles(dash.MonthBase)),
-			daysLeftLabel(dash.DaysLeft),
-		))
-	} else {
-		lines = append(lines, textDashboardHintNoBase)
-	}
 	if len(dash.Limits) > 0 {
 		lines = append(lines, "")
 		limitCount := min(3, len(dash.Limits))
@@ -153,23 +137,6 @@ func formatDashboardText(dash domain.DailyDashboard) string {
 	return strings.Join(lines, "\n")
 }
 
-func textProgressBar(pct int) string {
-	filled := max(0, min(10, (pct+5)/10))
-	return "[" + strings.Repeat("█", filled) + strings.Repeat("░", 10-filled) + "]"
-}
-
-func daysLeftLabel(days int) string {
-	mod10, mod100 := days%10, days%100
-	switch {
-	case mod10 == 1 && mod100 != 11:
-		return fmt.Sprintf(textDashboardDaysLeftOne, days)
-	case mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14):
-		return fmt.Sprintf(textDashboardDaysLeftFew, days)
-	default:
-		return fmt.Sprintf(textDashboardDaysLeftMany, days)
-	}
-}
-
 func capitalizeFirst(s string) string {
 	r, size := utf8.DecodeRuneInString(s)
 	if r == utf8.RuneError || size == 0 {
@@ -180,18 +147,10 @@ func capitalizeFirst(s string) string {
 
 func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error) {
 	payload := widgetDashboardPayload{
+		Title: textDashboardWidgetTitleDay,
+		Main:  shortRubles(dash.TodaySpent),
+		Sub:   fmt.Sprintf(textDashboardWidgetSubDay, shortRubles(dash.MonthSpent)),
 		Toast: truncateRunes(toast, 36),
-	}
-	if dash.HasBudgetBase {
-		payload.HasBase = true
-		payload.Title = textDashboardWidgetTitleBase
-		payload.Main = shortRubles(dash.CanSpendToday)
-		payload.Sub = fmt.Sprintf(textDashboardWidgetSubBase, shortRubles(dash.MonthSpent), shortRubles(dash.MonthBase), dash.MonthPercent)
-		payload.Percent = dash.MonthPercent
-	} else {
-		payload.Title = textDashboardWidgetTitleDay
-		payload.Main = shortRubles(dash.TodaySpent)
-		payload.Sub = fmt.Sprintf(textDashboardWidgetSubDay, shortRubles(dash.MonthSpent))
 	}
 	limitCount := min(3, len(dash.Limits))
 	for _, lim := range dash.Limits[:limitCount] {
@@ -263,28 +222,6 @@ func (h *Handler) dashboardKeyboard(dash domain.DailyDashboard) models.InlineKey
 	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
-func (h *Handler) activeCreditMonthly(ctx context.Context, userID int64) domain.Money {
-	if h.credits == nil {
-		return 0
-	}
-	list, err := h.credits.List(ctx, userID, true)
-	if err != nil {
-		h.logger.Warn("не удалось загрузить кредиты для панели", "user_id", userID, "error", err)
-		return 0
-	}
-	var total domain.Money
-	for _, c := range list {
-		if c.Active {
-			total += c.Amount
-		}
-	}
-	return total
-}
-
-func (h *Handler) buildDashboard(ctx context.Context, userID int64) (domain.DailyDashboard, error) {
-	return h.service.DailyDashboard(ctx, userID, h.activeCreditMonthly(ctx, userID))
-}
-
 func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID int64, pinIfNew bool) {
 	if h.widgets == nil || h.service == nil || b == nil || chatID != userID || userID <= 0 {
 		return
@@ -300,7 +237,7 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 	if !settings.Enabled && settings.DashboardMessageID <= 0 {
 		return
 	}
-	dash, err := h.buildDashboard(ctx, userID)
+	dash, err := h.service.DailyDashboard(ctx, userID)
 	if err != nil {
 		h.logger.Warn("не удалось собрать дневную панель", "user_id", userID, "error", err)
 		return
@@ -465,7 +402,7 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 	if q.Data != widgetSeenQuery {
 		failData = widgetErrorPayload(textWidgetActionFailed)
 	}
-	dash, err := h.buildDashboard(requestCtx, userID)
+	dash, err := h.service.DailyDashboard(requestCtx, userID)
 	if err != nil {
 		h.answerDashboardWidgetQuery(requestCtx, b, q, failData)
 		return
@@ -545,7 +482,7 @@ func (h *Handler) handleWidgetQuickSpend(ctx context.Context, b *bot.Bot, q *Wid
 	}
 	panelCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	dash, dashboardErr := h.buildDashboard(panelCtx, userID)
+	dash, dashboardErr := h.service.DailyDashboard(panelCtx, userID)
 	if !compactAnswer {
 		data := widgetErrorPayload(textQuickSpendSavedWithoutPanel)
 		if dashboardErr == nil {

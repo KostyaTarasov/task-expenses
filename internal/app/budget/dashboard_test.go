@@ -10,7 +10,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-func TestDailyDashboardUsesCategoryLimitsOrIncomeMinusCreditsAndTracksStreak(t *testing.T) {
+func TestDailyDashboardShowsRecordedSpendingAndCategoryLimits(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
 	now := time.Date(2026, 11, 21, 15, 0, 0, 0, time.UTC)
@@ -30,12 +30,12 @@ func TestDailyDashboardUsesCategoryLimitsOrIncomeMinusCreditsAndTracksStreak(t *
 		}
 	}
 
-	dash, err := svc.DailyDashboard(ctx, 7, 20000_00)
+	dash, err := svc.DailyDashboard(ctx, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !dash.HasBudgetBase || dash.MonthBase != 100000_00 || dash.MonthSpent != 3000_00 || dash.MonthPercent != 3 || dash.DaysLeft != 10 || dash.CanSpendToday != 9700_00 {
-		t.Fatalf("income base dashboard: %+v", dash)
+	if dash.MonthSpent != 3000_00 || dash.TodaySpent != 0 || len(dash.Limits) != 0 {
+		t.Fatalf("dashboard before category limits: %+v", dash)
 	}
 	if dash.StreakDays != 3 {
 		t.Fatalf("streak up to yesterday: got %d, want 3", dash.StreakDays)
@@ -53,12 +53,12 @@ func TestDailyDashboardUsesCategoryLimitsOrIncomeMinusCreditsAndTracksStreak(t *
 		t.Fatal(err)
 	}
 
-	dash, err = svc.DailyDashboard(ctx, 7, 20000_00)
+	dash, err = svc.DailyDashboard(ctx, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !dash.HasBudgetBase || dash.MonthBase != 30000_00 || dash.MonthSpent != 6000_00 || dash.TodaySpent != 3000_00 || dash.MonthPercent != 20 || dash.CanSpendToday != 2400_00 {
-		t.Fatalf("limits base dashboard: %+v", dash)
+	if dash.MonthSpent != 6000_00 || dash.TodaySpent != 3000_00 {
+		t.Fatalf("dashboard with category limits: %+v", dash)
 	}
 	if dash.StreakDays != 4 {
 		t.Fatalf("streak including today: got %d, want 4", dash.StreakDays)

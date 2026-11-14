@@ -11,7 +11,6 @@ body{font:var(--tg-text-font-size,14px)/1.35 system-ui,sans-serif;color:var(--tg
 .lbl{font-size:.8em;color:var(--tg-theme-hint-color,#62596A);text-transform:uppercase;letter-spacing:.04em}
 .val{font-size:1.55em;font-weight:700;letter-spacing:-.02em;margin-top:.12em}
 .sub{font-size:.88em;color:var(--tg-theme-hint-color,#62596A);margin-top:.15em}
-.bar{height:.5em;border-radius:99px;background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.16));overflow:hidden;margin:.45em 0 .75em}
 .fill{height:100%;border-radius:99px;background:light-dark(#146544,#83D3A4);transition:width .25s ease}
 .warn{background:light-dark(#B45309,#FFC58F)}
 .over{background:light-dark(#A5263A,#FFA5B0)}
@@ -60,7 +59,7 @@ top.className="top";
 var left=document.createElement("div");
 var lbl=document.createElement("div");
 lbl.className="lbl";
-lbl.textContent=d.t||"Остаток лимита на день";
+lbl.textContent=d.t||"По записанным тратам сегодня";
 var val=document.createElement("div");
 val.className="val";
 val.textContent=d.b||"0 ₽";
@@ -74,15 +73,6 @@ left.appendChild(sub);
 }
 top.appendChild(left);
 root.appendChild(top);
-if(typeof d.p==="number"&&d.h){
-var bar=document.createElement("div");
-bar.className="bar";
-var fill=document.createElement("div");
-fill.className=cls(d.p);
-fill.style.width=w(d.p);
-bar.appendChild(fill);
-root.appendChild(bar);
-}
 if(Array.isArray(d.l)&&d.l.length){
 var lims=document.createElement("div");
 lims.className="lims";
