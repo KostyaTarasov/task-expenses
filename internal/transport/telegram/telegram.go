@@ -207,6 +207,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if h.receiptListCommand(ctx, b, m) {
 		return
 	}
+	if h.inputCurrencyCommand(ctx, b, m) {
+		return
+	}
 	if m.UsersShared != nil {
 		h.clearPending(m.From.ID)
 		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)

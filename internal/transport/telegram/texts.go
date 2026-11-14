@@ -50,8 +50,15 @@ var BotCommands = []models.BotCommand{
 	{Command: "menu", Description: "Показать кнопки"},
 	{Command: "split", Description: "Разделить чек"},
 	{Command: "receipts", Description: "Открыть список чеков"},
+	{Command: "currency", Description: "Сменить валюту ввода"},
 	{Command: "help", Description: "Открыть справку"},
 }
+
+const (
+	textInputCurrencyHelp   = "Укажи код валюты для следующих сумм без валюты: /currency GEL для лари, /currency AMD для драмов, /currency RUB для рублей или /currency USD для долларов."
+	textInputCurrencySaved  = "Валюта ввода — %s. Она применяется к новым суммам без валюты. Старые операции остаются на своих счетах."
+	textInputCurrencyFailed = "Не удалось изменить валюту ввода. Попробуй ещё раз."
+)
 
 var legacyButtons = map[string]menuAction{
 	"💰 Всего денег":    actionCapital,
@@ -569,7 +576,7 @@ const (
 «ипотека, платёж 35 000 до 15 числа»
 
 Если счетов несколько, <b>укажи нужный</b>.
-Валюту для сумм без валюты можно выбрать в панели: <b>Капитал → Счета</b>.
+Валюту для следующих записей можно выбрать командой <b>/currency</b> или в панели <b>Капитал → Счета</b>.
 Кнопка «✅ Оплатил» у напоминания запишет платёж по кредиту.
 <b>Проверь сумму перед подтверждением.</b>`
 
