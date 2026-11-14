@@ -266,6 +266,7 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			}
 			editor.Text = "Посмотреть чек"
 		} else if view.Mode != domain.ReceiptModeEqual && view.State == domain.ReceiptStateCollecting {
+			editor.Style = "primary"
 			text += "\nТвоя доля записывается в долги сразу после ответа, независимо от других участников."
 		}
 		if view.State == domain.ReceiptStateCommitted {
@@ -1081,9 +1082,11 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 }
 
 func (h *Handler) sendReceiptInvitation(ctx context.Context, b *bot.Bot, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient, reminder bool) error {
-	open := models.InlineKeyboardButton{Text: textReceiptInviteOpen, URL: "https://t.me/" + h.botUsername + "?start=receipt_" + view.ReceiptID}
+	open := models.InlineKeyboardButton{Text: textReceiptInviteOpen}
 	if app := h.receiptApp(view.ReceiptID); app != "" && h.auth != nil {
-		open = models.InlineKeyboardButton{Text: textReceiptInviteOpen, WebApp: &models.WebAppInfo{URL: app}}
+		open.WebApp = &models.WebAppInfo{URL: app}
+	} else {
+		open.URL = "https://t.me/" + h.botUsername + "?start=receipt_" + view.ReceiptID
 	}
 	date := view.Input.Date.Time
 	day := fmt.Sprintf("%d %s", date.Day(), monthsGenitive[date.Month()-1])
@@ -1120,6 +1123,8 @@ func (h *Handler) sendReceiptInvitation(ctx context.Context, b *bot.Bot, view do
 			[]models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptEqualAccept, CallbackData: collectionCallback(view, "eqyes")}},
 			[]models.InlineKeyboardButton{{Style: "danger", Text: buttonReceiptEqualDecline, CallbackData: collectionCallback(view, "eqno")}},
 		)
+	} else {
+		open.Style = "primary"
 	}
 	rows = append(rows, []models.InlineKeyboardButton{open})
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}})

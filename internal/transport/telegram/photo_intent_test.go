@@ -140,7 +140,10 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
 		t.Fatal("photo was read before choosing intent")
 	}
-	f.fake.find(t, "sendMessage", "42", buttonPhotoMore)
+	photoMenu := f.fake.find(t, "sendMessage", "42", buttonPhotoMore)
+	if strings.Contains(photoMenu.form["reply_markup"], `"style"`) {
+		t.Fatalf("варианты действий с фото должны быть равноправны: %s", photoMenu.form["reply_markup"])
+	}
 	choice := f.choice(t)
 	f.click(choice, "more", 42, 42)
 	f.fake.find(t, "editMessageReplyMarkup", "42", buttonPhotoInspect)
@@ -293,6 +296,9 @@ func TestReceiptPhotoCreatesOnlyDraftAndPreservesEditorRedirect(t *testing.T) {
 		t.Fatalf("OCR wrote debts: %+v %v", rows, err)
 	}
 	markup := call.form["reply_markup"]
+	if strings.Contains(markup, `"style"`) {
+		t.Fatalf("выбор способа разделения чека должен быть равноправным: %s", markup)
+	}
 	start := strings.Index(markup, "?receipt=") + len("?receipt=")
 	id := markup[start : start+32]
 	if mime, data, err := f.h.receipts.Image(context.Background(), id, 42); err != nil || mime != "image/jpeg" || len(data) == 0 {

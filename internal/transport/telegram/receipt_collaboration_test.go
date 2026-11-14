@@ -115,7 +115,14 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 	for _, user := range []int64{7, 8} {
 		f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 200, From: &models.User{ID: user, FirstName: "Получатель"}, Chat: models.Chat{ID: user, Type: models.ChatTypePrivate}, Text: "/start receipt_" + view.ReceiptID}})
 	}
-	f.fake.find(t, "sendMessage", "7", "?receipt="+view.ReceiptID)
+	card := f.fake.find(t, "sendMessage", "7", "?receipt="+view.ReceiptID)
+	var items models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(card.form["reply_markup"]), &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items.InlineKeyboard) != 1 || len(items.InlineKeyboard[0]) != 1 || items.InlineKeyboard[0][0].Style != "primary" {
+		t.Fatalf("нужен акцент на кнопке выбора своей доли: %s", card.form["reply_markup"])
+	}
 	if loginRepo.issued[8] {
 		t.Fatal("outsider received login")
 	}
@@ -284,8 +291,16 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 		t.Fatalf("participant invitations: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
 	}
 	invitation := f.fake.find(t, "sendMessage", "7", "Твоя доля:")
-	if !strings.Contains(invitation.form["reply_markup"], "Подтвердить свою долю") || !strings.Contains(invitation.form["reply_markup"], "Это не мой чек") {
-		t.Fatalf("equal invitation has no consent actions: %s", invitation.form["reply_markup"])
+	var keyboard models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(invitation.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	rows := keyboard.InlineKeyboard
+	if len(rows) != 3 || len(rows[0]) != 1 || len(rows[1]) != 1 || len(rows[2]) != 1 ||
+		rows[0][0].Text != buttonReceiptEqualAccept || rows[0][0].Style != "success" ||
+		rows[1][0].Text != buttonReceiptEqualDecline || rows[1][0].Style != "danger" ||
+		rows[2][0].Text != textReceiptInviteOpen || rows[2][0].Style != "" {
+		t.Fatalf("приглашение должно выделять подтверждение доли и отказ: %s", invitation.form["reply_markup"])
 	}
 	if debts := f.h.debts; debts == nil {
 		t.Fatal("debt service missing")
@@ -441,6 +456,9 @@ func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {
 			var keyboard models.InlineKeyboardMarkup
 			if err := json.Unmarshal([]byte(invitation.form["reply_markup"]), &keyboard); err != nil {
 				t.Fatal(err)
+			}
+			if len(keyboard.InlineKeyboard) != 1 || len(keyboard.InlineKeyboard[0]) != 1 || keyboard.InlineKeyboard[0][0].Style != "primary" {
+				t.Fatalf("нужен акцент на открытии чека: %s", invitation.form["reply_markup"])
 			}
 			button := keyboard.InlineKeyboard[0][0]
 			app := ""
