@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -55,5 +56,11 @@ func TestReceiptPhotoIsVisibleToOwnerAndParticipantsOnly(t *testing.T) {
 	}
 	if _, _, err := s.Image(ctx, view.ReceiptID, 99); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("stranger saw the photo: %v", err)
+	}
+	s.now = func() time.Time { return view.ExpiresAt }
+	for _, viewer := range []int64{1, 2} {
+		if _, _, err := s.Image(ctx, view.ReceiptID, viewer); !errors.Is(err, domain.ErrReceiptNotFound) {
+			t.Fatalf("viewer %d reached the photo at expiry: %v", viewer, err)
+		}
 	}
 }

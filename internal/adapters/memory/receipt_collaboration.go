@@ -131,12 +131,12 @@ func (r *Repository) SaveReceiptImage(_ context.Context, id string, owner int64,
 	return nil
 }
 
-func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64) (string, []byte, error) {
+func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64, now time.Time) (string, []byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d, ok := r.receipts[id]
 	image, saved := r.receiptImages[id]
-	if !ok || !saved {
+	if !ok || !saved || (d.Status != domain.ReceiptStatusCommitted && !now.Before(d.ExpiresAt)) {
 		return "", nil, domain.ErrReceiptNotFound
 	}
 	allowed := d.UserID == viewer

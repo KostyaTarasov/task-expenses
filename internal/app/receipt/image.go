@@ -2,6 +2,7 @@ package receipt
 
 import (
 	"context"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -10,7 +11,7 @@ const MaxImageBytes = 2 << 20
 
 type imageRepository interface {
 	SaveReceiptImage(ctx context.Context, id string, owner int64, mime string, data []byte) error
-	ReceiptImage(ctx context.Context, id string, viewer int64) (string, []byte, error)
+	ReceiptImage(ctx context.Context, id string, viewer int64, now time.Time) (string, []byte, error)
 }
 
 func (s *Service) SaveImage(ctx context.Context, id string, owner int64, mime string, data []byte) error {
@@ -29,5 +30,5 @@ func (s *Service) Image(ctx context.Context, id string, viewer int64) (string, [
 	if !ok || !ValidID(id) || viewer <= 0 {
 		return "", nil, domain.ErrReceiptNotFound
 	}
-	return r.ReceiptImage(ctx, id, viewer)
+	return r.ReceiptImage(ctx, id, viewer, s.now())
 }

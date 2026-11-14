@@ -66,6 +66,19 @@ func TestPostgresCollaborationPersistsBindingsAndMergesIndependentReplies(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
+	photo := []byte{0xff, 0xd8, 0xff, 0xe0}
+	if err := s.SaveImage(ctx, draft.ID, owner, "image/jpeg", photo); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Image(ctx, draft.ID, friend); err != nil {
+		t.Fatalf("active photo for participant: %v", err)
+	}
+	expiresAt := view.ExpiresAt
+	for _, viewer := range []int64{owner, friend} {
+		if _, _, err := p.ReceiptImage(ctx, draft.ID, viewer, expiresAt); !errors.Is(err, domain.ErrReceiptNotFound) {
+			t.Fatalf("viewer %d reached the photo at expiry: %v", viewer, err)
+		}
+	}
 	for _, userID := range []int64{owner, friend, friend + 1} {
 		active, err := s.ListCollaborations(ctx, userID)
 		if err != nil {
@@ -123,6 +136,15 @@ func TestPostgresCollaborationPersistsBindingsAndMergesIndependentReplies(t *tes
 	again, err := receipt.New(p).Commit(ctx, draft.ID, owner, view.Revision)
 	if err != nil || again.Debts[0].ID != result.Debts[0].ID || again.Debts[0].Amount != 500 {
 		t.Fatalf("repeat=%+v %v", again, err)
+	}
+	for _, viewer := range []int64{owner, friend} {
+		mime, data, err := p.ReceiptImage(ctx, draft.ID, viewer, expiresAt.Add(time.Second))
+		if err != nil || mime != "image/jpeg" || string(data) != string(photo) {
+			t.Fatalf("confirmed photo for viewer %d: %q %v %v", viewer, mime, data, err)
+		}
+	}
+	if _, _, err := p.ReceiptImage(ctx, draft.ID, friend+1, expiresAt.Add(time.Second)); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("stranger saw confirmed photo: %v", err)
 	}
 }
 
