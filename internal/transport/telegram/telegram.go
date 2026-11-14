@@ -19,6 +19,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/app/profile"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/subscription"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -48,6 +49,7 @@ type Handler struct {
 	widgets           *widget.Service
 	usage             AIUsageRecorder
 	profile           *profile.Service
+	subscriptions     *subscription.Service
 
 	invitesMu    sync.Mutex
 	invites      map[int64]pendingInvite
@@ -147,6 +149,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleProfileDeletionCallback(ctx, b, q) {
 			return
 		}
+		if h.subscriptionReminderCallback(ctx, b, q) {
+			return
+		}
 		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) {
 			return
 		}
@@ -190,6 +195,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if h.handleProfileDeletion(ctx, b, m) {
+		return
+	}
+	if h.subscriptionReminderCommand(ctx, b, m) {
 		return
 	}
 	if h.notificationZoneReply(ctx, b, m) {

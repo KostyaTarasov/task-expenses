@@ -1,0 +1,155 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/app/subscription"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+)
+
+const subscriptionDeletePrefix = "sub:del:"
+
+func (h *Handler) WithSubscriptions(service *subscription.Service) *Handler {
+	h.subscriptions = service
+	return h
+}
+
+func (h *Handler) subscriptionReminderCommand(ctx context.Context, b *bot.Bot, m *models.Message) bool {
+	args := strings.Fields(m.Text)
+	if len(args) == 0 {
+		return false
+	}
+	command, _, _ := strings.Cut(args[0], "@")
+	if command != "/subscription" || m.Chat.ID != m.From.ID {
+		return false
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if h.subscriptions == nil || h.service == nil {
+		h.send(requestCtx, b, m.Chat.ID, textSubscriptionFailed)
+		return true
+	}
+	h.clearPending(m.From.ID)
+	switch {
+	case len(args) == 1:
+		h.sendSubscriptionReminders(requestCtx, b, m.From.ID)
+	case len(args) < 4:
+		h.send(requestCtx, b, m.Chat.ID, textSubscriptionHelp)
+	default:
+		if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
+			h.logger.Warn("не удалось сохранить пользователя для подписок", "user_id", m.From.ID, "error", err)
+			h.send(requestCtx, b, m.Chat.ID, textSubscriptionFailed)
+			return true
+		}
+		reminder, err := h.subscriptions.Save(requestCtx, m.From.ID, strings.Join(args[3:], " "), args[1], args[2])
+		if err != nil {
+			if errors.Is(err, domain.ErrValidation) {
+				h.send(requestCtx, b, m.Chat.ID, textSubscriptionInvalid+"\n\n"+textSubscriptionHelp)
+			} else {
+				h.logger.Warn("не удалось установить напоминание о подписке", "user_id", m.From.ID, "error", err)
+				h.send(requestCtx, b, m.Chat.ID, textSubscriptionFailed)
+			}
+			return true
+		}
+		text := fmt.Sprintf(textSubscriptionSaved, reminder.Name, reminder.DueOn.Format(domain.DateLayout), reminder.Zone)
+		if reminder.Sent {
+			text += "\n" + textSubscriptionAlreadySent
+		}
+		h.send(requestCtx, b, m.Chat.ID, text)
+	}
+	return true
+}
+
+func (h *Handler) sendSubscriptionReminders(ctx context.Context, b *bot.Bot, userID int64) {
+	items, err := h.subscriptions.List(ctx, userID)
+	if err != nil {
+		h.logger.Warn("не удалось получить список напоминаний о подписках", "user_id", userID, "error", err)
+		h.send(ctx, b, userID, textSubscriptionFailed)
+		return
+	}
+	h.send(ctx, b, userID, textSubscriptionHelp)
+	for page := range slices.Chunk(items, 10) {
+		lines := make([]string, 0, len(page))
+		buttons := make([][]models.InlineKeyboardButton, 0, len(page))
+		for _, item := range page {
+			lines = append(lines, fmt.Sprintf(textSubscriptionRow, item.Name, item.DueOn.Format(domain.DateLayout), item.Zone))
+			buttons = append(buttons, []models.InlineKeyboardButton{{
+				Text: fmt.Sprintf(buttonSubscriptionDelete, item.Name), CallbackData: fmt.Sprintf("%s%d:%d", subscriptionDeletePrefix, item.ID, item.Version),
+			}})
+		}
+		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{
+			ChatID: userID, Text: strings.Join(lines, "\n"), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: buttons},
+		}); err != nil {
+			h.logger.Warn("не удалось показать список напоминаний о подписках", "user_id", userID, "error", err)
+			return
+		}
+	}
+}
+
+func (h *Handler) subscriptionReminderCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	data, ok := strings.CutPrefix(q.Data, subscriptionDeletePrefix)
+	if !ok {
+		return false
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	m := q.Message.Message
+	idText, versionText, _ := strings.Cut(data, ":")
+	id, idErr := strconv.ParseInt(idText, 10, 64)
+	version, versionErr := strconv.ParseInt(versionText, 10, 64)
+	if h.subscriptions == nil || m == nil || m.Chat.Type != models.ChatTypePrivate || m.Chat.ID != q.From.ID || idErr != nil || versionErr != nil {
+		h.answer(requestCtx, b, q.ID, textSubscriptionStale, true)
+		return true
+	}
+	if err := h.subscriptions.Delete(requestCtx, q.From.ID, id, version); err != nil {
+		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrValidation) {
+			h.answer(requestCtx, b, q.ID, textSubscriptionStale, true)
+		} else {
+			h.logger.Warn("не удалось удалить напоминание о подписке", "user_id", q.From.ID, "error", err)
+			h.answer(requestCtx, b, q.ID, textSubscriptionFailed, true)
+		}
+		return true
+	}
+	h.answer(requestCtx, b, q.ID, textSubscriptionRemoved, false)
+	h.dropButtons(requestCtx, b, m)
+	h.sendSubscriptionReminders(requestCtx, b, q.From.ID)
+	return true
+}
+
+func (n *Notifier) NotifySubscriptionReminder(ctx context.Context, reminder domain.SubscriptionReminder) error {
+	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID: reminder.UserID, Text: fmt.Sprintf(textSubscriptionReminder, reminder.DueOn.Format(domain.DateLayout), reminder.Name),
+	}); err != nil {
+		return deliveryError(err)
+	}
+	return nil
+}
+
+func (h *Handler) RunSubscriptionReminders(ctx context.Context, notifier *Notifier) {
+	if h.subscriptions == nil {
+		return
+	}
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		runCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		err := h.subscriptions.SendReminders(runCtx, notifier)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			h.logger.Warn("не удалось обработать напоминания о подписках", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

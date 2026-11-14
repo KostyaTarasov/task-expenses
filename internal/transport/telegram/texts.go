@@ -51,6 +51,7 @@ var BotCommands = []models.BotCommand{
 	{Command: "split", Description: "Разделить чек"},
 	{Command: "receipts", Description: "Открыть список чеков"},
 	{Command: "currency", Description: "Сменить валюту ввода"},
+	{Command: "subscription", Description: "Напоминания о подписках"},
 	{Command: "help", Description: "Открыть справку"},
 }
 
@@ -62,6 +63,19 @@ const (
 	textProfileDeleteExpired   = "Кнопка больше не действует. Чтобы начать заново, отправь /delete_me."
 	textProfileDeleteFailed    = "Не удалось удалить профиль ТратКота. Попробуй снова через /delete_me."
 	textProfileDeleted         = "Профиль и личные записи удалены из ТратКота."
+)
+
+const (
+	buttonSubscriptionDelete    = "Убрать: %s"
+	textSubscriptionHelp        = "Чтобы поставить напоминание о подписке, отправь /subscription ГГГГ-ММ-ДД Europe/Moscow Название. Укажи ближайшую дату списания и свой часовой пояс. Для изменения даты или пояса повтори команду с тем же названием. Напомню накануне в 10:00 по указанному поясу. После списания следующую дату нужно указать вручную."
+	textSubscriptionInvalid     = "Проверь, что дата ещё не наступила, часовой пояс верный, а название не длиннее 80 символов."
+	textSubscriptionSaved       = "Сохранил «%s» на %s (%s)."
+	textSubscriptionAlreadySent = "Напоминание на эту дату уже было обработано."
+	textSubscriptionRow         = "«%s» · %s (%s)"
+	textSubscriptionReminder    = "🔔 Завтра, %s, списание по подписке «%s»."
+	textSubscriptionRemoved     = "Напоминание удалено."
+	textSubscriptionStale       = "Напоминание изменилось или удалено. Открой /subscription."
+	textSubscriptionFailed      = "Не удалось обработать напоминание о подписке. Попробуй позже."
 )
 
 const (
