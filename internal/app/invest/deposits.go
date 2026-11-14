@@ -11,66 +11,8 @@ import (
 )
 
 func (s *Service) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (domain.DepositView, error) {
-	if in.UserID <= 0 {
-		return domain.DepositView{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
-	}
-	if !in.Principal.Valid() {
-		return domain.DepositView{}, fmt.Errorf("%w: сумма вклада должна быть больше нуля", domain.ErrValidation)
-	}
-	if in.RateBP <= 0 || in.RateBP > 100000 {
-		return domain.DepositView{}, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", domain.ErrValidation)
-	}
-	if in.Payout == "" {
-		in.Payout = domain.PayoutMonthly
-	}
-	if !in.Payout.Valid() {
-		return domain.DepositView{}, fmt.Errorf("%w: период выплат: daily, monthly, quarterly, yearly или end", domain.ErrValidation)
-	}
-	if err := validateDepositTerm(in.TermMonths, in.TermDays); err != nil {
-		return domain.DepositView{}, err
-	}
-	if in.MaturityAt != nil {
-		if !budget.ValidDate(*in.MaturityAt) {
-			return domain.DepositView{}, fmt.Errorf("%w: дата окончания должна быть в формате YYYY-MM-DD", domain.ErrValidation)
-		}
-		maturity := budget.DateOnly(*in.MaturityAt, s.location)
-		in.MaturityAt = &maturity
-		switch {
-		case in.OpenedAt.IsZero() && in.TermMonths != nil:
-			in.OpenedAt = domain.AddMonths(maturity, -*in.TermMonths)
-			in.OpenedUnknown = false
-		case in.OpenedAt.IsZero() && in.TermDays != nil:
-			in.OpenedAt = maturity.AddDate(0, 0, -*in.TermDays)
-			in.OpenedUnknown = false
-		}
-	}
-	if in.OpenedUnknown {
-		in.OpenedAt = s.today()
-		in.PreStart = true
-		in.Comment = budget.WithNote(in.Comment, "дата открытия неизвестна, проценты считаются с даты записи")
-	}
-	if in.OpenedAt.IsZero() {
-		in.OpenedAt = s.today()
-	}
-	if !budget.ValidDate(in.OpenedAt) {
-		return domain.DepositView{}, fmt.Errorf("%w: дата открытия должна быть в формате YYYY-MM-DD", domain.ErrValidation)
-	}
-	in.OpenedAt = budget.DateOnly(in.OpenedAt, s.location)
-	months, days, err := depositTerm(in.OpenedAt, in.TermMonths, in.TermDays, in.MaturityAt)
+	in, err := s.prepareDeposit(ctx, in)
 	if err != nil {
-		return domain.DepositView{}, err
-	}
-	in.TermMonths, in.TermDays = months, days
-	if in.Payout == domain.PayoutAtEnd && months == nil && days == nil {
-		return domain.DepositView{}, fmt.Errorf("%w: для выплаты в конце срока укажи срок или дату окончания", domain.ErrValidation)
-	}
-	in.Bank = strings.TrimSpace(in.Bank)
-	currency, err := s.depositCurrency(ctx, in.Currency)
-	if err != nil {
-		return domain.DepositView{}, err
-	}
-	in.Currency = currency
-	if in.AccountID, err = s.pickAccount(ctx, in.UserID, in.AccountID, in.Currency); err != nil {
 		return domain.DepositView{}, err
 	}
 	if !in.AllowDuplicate {
@@ -92,6 +34,72 @@ func (s *Service) CreateDeposit(ctx context.Context, in domain.CreateDeposit) (d
 		return domain.DepositView{}, err
 	}
 	return s.depositView(ctx, deposit), nil
+}
+
+func (s *Service) prepareDeposit(ctx context.Context, in domain.CreateDeposit) (domain.CreateDeposit, error) {
+	if in.UserID <= 0 {
+		return domain.CreateDeposit{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	if !in.Principal.Valid() {
+		return domain.CreateDeposit{}, fmt.Errorf("%w: сумма вклада должна быть больше нуля", domain.ErrValidation)
+	}
+	if in.RateBP <= 0 || in.RateBP > 100000 {
+		return domain.CreateDeposit{}, fmt.Errorf("%w: ставка должна быть от 0.01%% до 1000%%", domain.ErrValidation)
+	}
+	if in.Payout == "" {
+		in.Payout = domain.PayoutMonthly
+	}
+	if !in.Payout.Valid() {
+		return domain.CreateDeposit{}, fmt.Errorf("%w: период выплат: daily, monthly, quarterly, yearly или end", domain.ErrValidation)
+	}
+	if err := validateDepositTerm(in.TermMonths, in.TermDays); err != nil {
+		return domain.CreateDeposit{}, err
+	}
+	if in.MaturityAt != nil {
+		if !budget.ValidDate(*in.MaturityAt) {
+			return domain.CreateDeposit{}, fmt.Errorf("%w: дата окончания должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+		}
+		maturity := budget.DateOnly(*in.MaturityAt, s.location)
+		in.MaturityAt = &maturity
+		switch {
+		case in.OpenedAt.IsZero() && in.TermMonths != nil:
+			in.OpenedAt = domain.AddMonths(maturity, -*in.TermMonths)
+			in.OpenedUnknown = false
+		case in.OpenedAt.IsZero() && in.TermDays != nil:
+			in.OpenedAt = maturity.AddDate(0, 0, -*in.TermDays)
+			in.OpenedUnknown = false
+		}
+	}
+	if in.OpenedUnknown {
+		in.OpenedAt = s.today()
+		in.PreStart = true
+		in.Comment = budget.WithNote(in.Comment, "дата открытия неизвестна, проценты считаются с даты записи")
+	}
+	if in.OpenedAt.IsZero() {
+		in.OpenedAt = s.today()
+	}
+	if !budget.ValidDate(in.OpenedAt) {
+		return domain.CreateDeposit{}, fmt.Errorf("%w: дата открытия должна быть в формате YYYY-MM-DD", domain.ErrValidation)
+	}
+	in.OpenedAt = budget.DateOnly(in.OpenedAt, s.location)
+	months, days, err := depositTerm(in.OpenedAt, in.TermMonths, in.TermDays, in.MaturityAt)
+	if err != nil {
+		return domain.CreateDeposit{}, err
+	}
+	in.TermMonths, in.TermDays = months, days
+	if in.Payout == domain.PayoutAtEnd && months == nil && days == nil {
+		return domain.CreateDeposit{}, fmt.Errorf("%w: для выплаты в конце срока укажи срок или дату окончания", domain.ErrValidation)
+	}
+	in.Bank = strings.TrimSpace(in.Bank)
+	currency, err := s.depositCurrency(ctx, in.Currency)
+	if err != nil {
+		return domain.CreateDeposit{}, err
+	}
+	in.Currency = currency
+	if in.AccountID, err = s.pickAccount(ctx, in.UserID, in.AccountID, in.Currency); err != nil {
+		return domain.CreateDeposit{}, err
+	}
+	return in, nil
 }
 
 func (s *Service) ListDeposits(ctx context.Context, userID *int64) ([]domain.DepositView, error) {

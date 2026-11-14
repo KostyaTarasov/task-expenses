@@ -100,36 +100,40 @@ func (s *Service) accountDate(value time.Time, what string) (time.Time, error) {
 	return value, nil
 }
 
-// CreateAccount заводит счёт. Стартовый остаток — деньги, которые уже лежали на счёте и не являются доходом.
-// По умолчанию они считаются перенесёнными с основного счёта, и капитал не меняется; с OpeningUntracked
-// остаток прибавляется к стартовым накоплениям по курсу ЦБ на дату остатка. Курс запрашивается и для
-// нулевого остатка, чтобы не завести счёт в валюте, по которой ЦБ курс не публикует.
 func (s *Service) CreateAccount(ctx context.Context, in domain.CreateAccount) (domain.Account, error) {
-	if err := s.accountsEnabled(); err != nil {
+	prepared, err := s.PrepareAccount(ctx, in)
+	if err != nil {
 		return domain.Account{}, err
 	}
+	return s.accounts.CreateAccount(ctx, prepared)
+}
+
+func (s *Service) PrepareAccount(ctx context.Context, in domain.CreateAccount) (domain.CreateAccount, error) {
+	if err := s.accountsEnabled(); err != nil {
+		return domain.CreateAccount{}, err
+	}
 	if in.UserID <= 0 {
-		return domain.Account{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+		return domain.CreateAccount{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
 	name, err := accountName(in.Name)
 	if err != nil {
-		return domain.Account{}, err
+		return domain.CreateAccount{}, err
 	}
 	in.Name = name
 	in.Currency = normalizeCurrency(in.Currency)
 	if !ValidCurrency(in.Currency) {
-		return domain.Account{}, fmt.Errorf("%w: код валюты счёта — три латинские буквы, например GEL", domain.ErrValidation)
+		return domain.CreateAccount{}, fmt.Errorf("%w: код валюты счёта — три латинские буквы, например GEL", domain.ErrValidation)
 	}
 	if in.OpeningBalance < 0 {
-		return domain.Account{}, fmt.Errorf("%w: стартовый остаток не может быть отрицательным", domain.ErrValidation)
+		return domain.CreateAccount{}, fmt.Errorf("%w: стартовый остаток не может быть отрицательным", domain.ErrValidation)
 	}
 	if in.OpenedAt, err = s.accountDate(in.OpenedAt, "дата остатка"); err != nil {
-		return domain.Account{}, err
+		return domain.CreateAccount{}, err
 	}
 	if in.OpeningRUB, err = s.rubles(ctx, in.OpeningBalance, in.Currency, in.OpenedAt); err != nil {
-		return domain.Account{}, err
+		return domain.CreateAccount{}, err
 	}
-	return s.accounts.CreateAccount(ctx, in)
+	return in, nil
 }
 
 func (s *Service) UpdateAccount(ctx context.Context, id int64, userID *int64, in domain.UpdateAccount) (domain.Account, error) {
