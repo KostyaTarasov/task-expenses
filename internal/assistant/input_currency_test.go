@@ -111,12 +111,30 @@ func TestBotInputCurrency(t *testing.T) {
 func TestRepeatedExpenseUsesInputCurrencyOverHistory(t *testing.T) {
 	ctx := context.Background()
 	store := memory.New()
-	expenses := budget.New(store, time.UTC).WithRates(followupRates{}).WithInputCurrency(inputCurrencies{7: "GEL"})
-	if _, err := expenses.Create(ctx, domain.CreateExpense{UserID: 7, Amount: 1000, Category: domain.Food, Comment: "Кофе"}); err != nil {
+	expenses := budget.New(store, time.UTC).WithRates(followupRates{}).WithInputCurrency(inputCurrencies{})
+	userID := int64(7)
+	old, err := expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: 1000, Category: domain.Food, Comment: "Кофе"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := expenses.SetInputCurrency(ctx, userID, "GEL"); err != nil {
 		t.Fatal(err)
 	}
 	a := New(&scriptedLLM{}, expenses, time.UTC)
-	if reply, err := a.Handle(ctx, 7, "кофе 5"); err != nil || !strings.Contains(reply, "5 ₾") {
+	if reply, err := a.Handle(ctx, userID, "кофе 5"); err != nil || !strings.Contains(reply, "5 ₾ (150 ₽ по курсу ЦБ на «Основном»)") {
 		t.Fatalf("reply = %q, err = %v", reply, err)
+	}
+	unchanged, err := expenses.Get(ctx, old.ID, &userID)
+	if err != nil || unchanged.Amount != old.Amount || unchanged.Source == nil || unchanged.Source.Currency != "RUB" {
+		t.Fatalf("previous expense = %+v, err = %v", unchanged, err)
+	}
+	list, err := expenses.List(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || list.TotalCount != 2 {
+		t.Fatalf("expenses = %+v, err = %v", list, err)
+	}
+	for _, expense := range list.Items {
+		if expense.ID != old.ID && (expense.AccountID != nil || expense.Amount != 15000 || expense.Source == nil || expense.Source.Currency != "GEL" || expense.Source.Amount != 500) {
+			t.Fatalf("foreign expense = %+v", expense)
+		}
 	}
 }

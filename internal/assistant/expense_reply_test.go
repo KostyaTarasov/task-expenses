@@ -28,7 +28,8 @@ func TestDecimalExpenseConfirmationUsesSavedAmountAndOmitsToday(t *testing.T) {
 			if parseErr != nil {
 				t.Fatal(parseErr)
 			}
-			if err != nil || reply != "Записано: "+domain.MoneyText(want, "GEL")+" · продукты." {
+			booked := domain.ConvertAt(want, 3_000_000_000)
+			if err != nil || reply != "Записано: "+domain.MoneyText(want, "GEL")+" ("+domain.MoneyText(booked, "RUB")+" по курсу ЦБ на «Основном») · продукты." {
 				t.Fatalf("reply=%q err=%v", reply, err)
 			}
 			user := int64(7)

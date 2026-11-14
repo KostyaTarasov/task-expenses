@@ -150,7 +150,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
               </div>
             ))}
           </section>
-          {userID && <InputCurrencySelect key={userID} userID={userID} accounts={active} />}
+          {userID && accounts && <InputCurrencySelect key={userID} userID={userID} accounts={active} />}
           {active.length <= users.length && (
             <p className="hint">
               Траты и доходы в валюте счёта бот отнесёт к нему автоматически. Перевод можно описать сообщением:
@@ -296,18 +296,25 @@ function InputCurrencySelect({ userID, accounts }: { userID: string; accounts: A
     }
   }
 
-  const options = new Set([...currencies, ...accounts.filter(account => !account.archived).map(account => account.currency)])
+  const active = accounts.filter(account => !account.archived)
+  const matching = active.filter(account => account.currency === currency)
+  const options = new Set([...currencies, ...active.map(account => account.currency)])
   if (currency) options.add(currency)
   return (
     <div className="capital-secondary">
       <label className="input-currency">
-        Валюта по умолчанию в боте
+        Валюта ввода в боте
         <select value={currency ?? ''} disabled={currency === undefined || saving} onChange={event => void change(event.target.value)}>
           <option value="">Автоматически</option>
           {[...options].map(code => <option key={code} value={code}>{code}</option>)}
         </select>
       </label>
-      <p className="hint">Для новых расходов, доходов и долгов. Если назовёшь валюту или счёт, бот учтёт их.</p>
+      <p className="hint">Для новых расходов, доходов и долгов, если в сообщении сумма без валюты. Валюта счетов и старые записи сохраняются.</p>
+      {currency && currency !== 'RUB' && (
+        <p className="hint">{matching.length === 1
+          ? `Расходы и доходы в ${currency} без указания счёта попадут на «${matching[0].name}».`
+          : `Расходы и доходы в ${currency} без указания счёта попадут на «Основной» в рублях по курсу на дату операции. Исходная сумма сохранится в ${currency}.`}</p>
+      )}
       {saving && <p role="status">Сохранение…</p>}
       {saved && <p className="notice-ok" role="status">Валюта сохранена</p>}
       {error && <p className="error" role="alert">{error} {currency === undefined && <button type="button" className="text" onClick={load}>Повторить</button>}</p>}

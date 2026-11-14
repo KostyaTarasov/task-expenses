@@ -35,7 +35,11 @@ func expenseReply(text string, calls []llm.ToolCall, results []llm.Message, now 
 	if source := record.Source; source != nil && source.Amount.Valid() && source.Currency != "" {
 		amount, currency = source.Amount, source.Currency
 	}
-	reply := fmt.Sprintf(replyExpenseSaved, domain.MoneyText(amount, currency), record.Category)
+	saved := domain.MoneyText(amount, currency)
+	if currency != "RUB" && record.AccountID == nil {
+		saved = fmt.Sprintf(replyExpenseMainAccount, saved, domain.MoneyText(record.Amount, "RUB"))
+	}
+	reply := fmt.Sprintf(replyExpenseSaved, saved, record.Category)
 	comment, _, _ := budget.SplitRateNote(record.Comment)
 	if comment = strings.Join(strings.Fields(comment), " "); comment != "" && !strings.EqualFold(comment, string(record.Category)) {
 		reply += " · " + comment
