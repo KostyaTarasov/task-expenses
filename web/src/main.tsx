@@ -38,6 +38,7 @@ if (inTelegram) {
 function App() {
   const [users, setUsers] = useState<User[]>([])
   const [today, setToday] = useState(() => localDateString(new Date()))
+  const [localToday, setLocalToday] = useState(today)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>(initialTab)
@@ -68,14 +69,25 @@ function App() {
 
   useEffect(() => {
     let active = true
+    let midnightTimer: number
+    const refreshLocalDate = () => {
+      const now = new Date()
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+      setLocalToday(localDateString(now))
+      window.clearTimeout(midnightTimer)
+      midnightTimer = window.setTimeout(refreshLocalDate, midnight.getTime() - now.getTime())
+    }
     const refreshDate = () => {
       if (document.visibilityState !== 'visible') return
+      refreshLocalDate()
       api.meta().then(meta => { if (active) setToday(previous => meta.today > previous ? meta.today : previous) }).catch(() => undefined)
     }
+    refreshLocalDate()
     document.addEventListener('visibilitychange', refreshDate)
     const stopTelegram = onTelegramActivated(refreshDate)
     return () => {
       active = false
+      window.clearTimeout(midnightTimer)
       document.removeEventListener('visibilitychange', refreshDate)
       stopTelegram?.()
     }
@@ -177,8 +189,8 @@ function App() {
       {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} active={tab === 'operations'} users={users} today={today} viewerID={viewer?.user_id ?? 0} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} /></div>}
-        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} /></div>}
-        {tab === 'settlements' && <Settlements users={users} today={today} />}
+        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} localToday={localToday} /></div>}
+        {tab === 'settlements' && <Settlements users={users} today={today} localToday={localToday} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Suspense>}
       {!receiptID && viewer && <BottomNavigation tab={tab} onSelect={selectTab} />}

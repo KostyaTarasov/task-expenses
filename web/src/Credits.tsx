@@ -7,12 +7,12 @@ import { formatMoney } from './format'
 import { chartDay, daysBetween, relativeDay } from './date'
 import type { CreditResponse, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; onLoaded?: (items: CreditResponse[]) => void; onFailed?: () => void }
+type Props = { users: User[]; today: string; localToday: string; userID: string; onLoaded?: (items: CreditResponse[]) => void; onFailed?: () => void }
 type CreditForm = { user_id: string; name: string; amount: string; due_day: string }
 
 const blankForm = (userID: string): CreditForm => ({ user_id: userID, name: '', amount: '', due_day: '' })
 
-export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
+export function Credits({ users, today, localToday, userID, onLoaded, onFailed }: Props) {
   const [items, setItems] = useState<CreditResponse[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -100,8 +100,8 @@ export function Credits({ users, today, userID, onLoaded, onFailed }: Props) {
                 <tr key={`${item.user_id}-${item.id}`}>
                   <td>
                     <strong>{item.name}</strong>
-                    <small className={`sub${item.active && daysBetween(today, item.next_due_at) <= 7 ? ' due' : ''}`}>
-                      {item.active ? `Следующий платёж ${chartDay(item.next_due_at).toLocaleDateString('ru-RU')} · ${relativeDay(item.next_due_at, today)}` : `до ${item.due_day}-го числа каждого месяца`}
+                    <small className={`sub${item.active && daysBetween(localToday, item.next_due_at) <= 7 ? ' due' : ''}`}>
+                      {item.active ? `Следующий платёж ${chartDay(item.next_due_at).toLocaleDateString('ru-RU')} · ${relativeDay(item.next_due_at, localToday)}` : `до ${item.due_day}-го числа каждого месяца`}
                     </small>
                     <div className="card-actions">
                       <button className="text" onClick={() => openEdit(item)}>Изменить</button>

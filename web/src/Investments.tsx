@@ -23,6 +23,7 @@ import { Details } from './Details'
 type Props = {
   users: User[]
   today: string
+  localToday: string
   userID: string
   revision: number
   active: boolean
@@ -37,7 +38,7 @@ type Props = {
   onSummarySettled: (source: string) => void
 }
 
-export function Investments({ users, today, userID, revision, active, onRefresh, isOpen, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
+export function Investments({ users, today, localToday, userID, revision, active, onRefresh, isOpen, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
@@ -130,7 +131,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
   }
 
   const currentDeposits = userID ? deposits.filter(deposit => String(deposit.user_id) === userID) : deposits
-  const depositEvents = upcomingDepositEvents(currentDeposits, today)
+  const depositEvents = upcomingDepositEvents(currentDeposits, localToday)
   const depositTotal = depositRubles(deposits)
 
   return (
@@ -163,7 +164,7 @@ export function Investments({ users, today, userID, revision, active, onRefresh,
                     {title && <p className="hint group-title deposit-group-title"><span>{title}</span></p>}
                     <ul className="deposit-list">
                       {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
-                        <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || 'Вклад'}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(today, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, today)}</small></span>
+                        <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || 'Вклад'}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(localToday, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, localToday)}</small></span>
                         <span className="deposit-amount"><strong className="capital-list-value">{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="capital-list-detail profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
                       </button></li>)}
                     </ul>
