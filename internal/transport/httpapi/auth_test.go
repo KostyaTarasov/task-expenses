@@ -121,7 +121,7 @@ func loginAs(t *testing.T, handler http.Handler, auth *auth.Service, userID int6
 	}
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/login?token="+url.QueryEscape(token), nil))
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/app" {
 		t.Fatalf("login status %d location %q", w.Code, w.Header().Get("Location"))
 	}
 	for _, cookie := range w.Result().Cookies() {
@@ -325,7 +325,7 @@ func TestLoginTokenWorksOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []string{"/", "/?login=expired"} {
+	for i, want := range []string{"/app", "/app?login=expired"} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/login?token="+url.QueryEscape(token), nil))
 		if got := w.Header().Get("Location"); got != want {
@@ -361,7 +361,7 @@ func TestTelegramBotLinkWithoutUsernameReturnsToConfigurationHint(t *testing.T) 
 	)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/auth/telegram", nil))
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/?login=telegram-unavailable" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/app?login=telegram-unavailable" {
 		t.Fatalf("status %d location %q", w.Code, w.Header().Get("Location"))
 	}
 }

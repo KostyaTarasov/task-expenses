@@ -668,7 +668,7 @@ func TestStartPinsWebPanelButtonInChat(t *testing.T) {
 	f.fake.mu.Lock()
 	defer f.fake.mu.Unlock()
 	for _, call := range f.fake.calls {
-		if call.method == "setChatMenuButton" && call.form["chat_id"] == "42" && strings.Contains(call.form["menu_button"], `"url":"https://panel.example/"`) {
+		if call.method == "setChatMenuButton" && call.form["chat_id"] == "42" && strings.Contains(call.form["menu_button"], `"url":"https://panel.example/app"`) {
 			return
 		}
 	}

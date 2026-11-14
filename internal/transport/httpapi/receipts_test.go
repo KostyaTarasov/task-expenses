@@ -99,17 +99,22 @@ func TestReceiptAPIOwnershipDecimalsRevisionReviewAndSafeRedirect(t *testing.T) 
 			t.Fatal(err)
 		}
 		w = request("GET", "/api/auth/login?token="+url.QueryEscape(token)+"&next="+url.QueryEscape(next), "", nil)
-		if w.Code != 303 || w.Header().Get("Location") != "/" {
+		if w.Code != 303 || w.Header().Get("Location") != "/app" {
 			t.Fatalf("unsafe next=%q redirect=%q", next, w.Header().Get("Location"))
 		}
 	}
-	token, err := auth.IssueLogin(context.Background(), 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := "/#receipt=" + draft.ID
-	if w = request("GET", "/api/auth/login?token="+url.QueryEscape(token)+"&next="+url.QueryEscape(next), "", nil); w.Code != 303 || w.Header().Get("Location") != next {
-		t.Fatalf("safe next=%d %q", w.Code, w.Header().Get("Location"))
+	for _, next := range []string{"/#receipt=" + draft.ID, "/app#receipt=" + draft.ID} {
+		token, err := auth.IssueLogin(context.Background(), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/auth/login?token=" + url.QueryEscape(token) + "&next=" + url.QueryEscape(next)
+		if w = request("GET", path, "", nil); w.Code != 303 || w.Header().Get("Location") != "/app#receipt="+draft.ID {
+			t.Fatalf("safe next=%d %q", w.Code, w.Header().Get("Location"))
+		}
+		if w = request("GET", path, "", nil); w.Code != 303 || w.Header().Get("Location") != "/app?login=expired#receipt="+draft.ID {
+			t.Fatalf("expired next=%d %q", w.Code, w.Header().Get("Location"))
+		}
 	}
 	noAuth := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.Default(), nil, "family_bot", nil, nil, receipts)
 	w = httptest.NewRecorder()

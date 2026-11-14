@@ -434,7 +434,7 @@ func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {
 		wantApp string
 		wantURL string
 	}{
-		{name: "панель в Telegram открывается сразу", panel: "https://panel.example", wantApp: "https://panel.example/?receipt="},
+		{name: "панель в Telegram открывается сразу", panel: "https://panel.example", wantApp: "https://panel.example/app?receipt="},
 		{name: "без https остаётся ссылка на бота", panel: "http://panel.local", wantURL: "https://t.me/family_bot?start=receipt_"},
 	}
 	for _, tt := range tests {

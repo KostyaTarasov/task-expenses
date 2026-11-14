@@ -28,11 +28,17 @@ const launchQuery = new URLSearchParams(window.location.search)
 const requestedTab = launchQuery.get('tab')
 const initialTab: Tab = requestedTab === 'operations' || requestedTab === 'finances' || requestedTab === 'settlements' ? requestedTab : defaultTab
 const launchOperation = launchQuery.get('operation')?.match(/^([ei])([1-9][0-9]{0,18})$/)
-const launchReceipt = inTelegram ? launchQuery.get('receipt') : null
+const launchFragment = new URLSearchParams(window.location.hash.slice(1))
+const launchReceipt = (launchQuery.get('receipt') ?? launchFragment.get('receipt'))?.match(/^[a-f0-9]{32}$/)?.[0] ?? null
+const launchReceiptHash = launchReceipt ? `#receipt=${launchReceipt}` : ''
 
 if (inTelegram) {
-  window.history.replaceState(null, '', window.location.pathname + (launchReceipt ? `#receipt=${encodeURIComponent(launchReceipt)}` : ''))
+  window.history.replaceState(null, '', window.location.pathname + launchReceiptHash)
   setupTelegram()
+} else if (launchReceipt && launchQuery.has('receipt')) {
+  launchQuery.delete('receipt')
+  const query = launchQuery.toString()
+  window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + launchReceiptHash)
 }
 
 function App() {
@@ -116,7 +122,7 @@ function App() {
     return () => window.removeEventListener('hashchange', changed)
   }, [receiptID])
 
-  const closesApp = receiptID === launchReceipt ? closeTelegramApp : undefined
+  const closesApp = inTelegram && receiptID === launchReceipt ? closeTelegramApp : undefined
   const closeReceipt = async () => {
     if (closesApp) {
       if (await canLeaveReceipt()) closesApp()
@@ -155,7 +161,7 @@ function App() {
             <p className="error">Не удалось открыть Telegram-бота. Попробуй позже.</p>
           ) : (
             <>
-              <p>Войди через Telegram-бота — он пришлёт ссылку для доступа к чеку и панели.</p>
+              <p>{receiptID ? 'Открой приглашение через Telegram-бота.' : 'Войди через Telegram-бота, чтобы открыть свои записи.'}</p>
               <a className="login-button" href={receiptID ? `/api/auth/telegram?receipt=${encodeURIComponent(receiptID)}` : '/api/auth/telegram'}>🌐 Открыть бота и получить ссылку</a>
             </>
           )}

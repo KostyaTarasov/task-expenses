@@ -117,7 +117,7 @@ func main() {
 	}
 	var menuButton models.InputMenuButton = models.MenuButtonCommands{Type: models.MenuButtonTypeCommands}
 	if strings.HasPrefix(cfg.PanelURL, "https://") {
-		menuButton = models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: telegramadapter.PanelButton, WebApp: models.WebAppInfo{URL: cfg.PanelURL + "/"}}
+		menuButton = models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: telegramadapter.PanelButton, WebApp: models.WebAppInfo{URL: cfg.PanelURL + "/app"}}
 	}
 	if _, err := b.SetChatMenuButton(ctx, &bot.SetChatMenuButtonParams{MenuButton: menuButton}); err != nil {
 		logger.Warn("не удалось установить кнопку меню", "error", err)

@@ -107,7 +107,7 @@ func (h *Handler) panelApp() string {
 	if !strings.HasPrefix(h.panel, "https://") {
 		return ""
 	}
-	return h.panel + "/"
+	return h.panel + "/app"
 }
 
 func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, link, app string) {

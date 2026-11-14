@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -596,12 +595,11 @@ func wantsEqualReceipt(caption string) bool {
 }
 
 func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.Message, id, text string) {
-	token, err := h.auth.IssueLogin(ctx, m.From.ID)
+	link, err := h.receiptEditorLink(ctx, m.From.ID, id)
 	if err != nil {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Черновик создан, но ссылку для входа подготовить не удалось. Попробуй позже открыть веб-панель.")
 		return
 	}
-	link := h.panel + "/api/auth/login?" + url.Values{"token": []string{token}, "next": []string{"/#receipt=" + id}}.Encode()
 	h.sendPanel(ctx, b, m.Chat.ID, text, link, h.receiptApp(id))
 }
 

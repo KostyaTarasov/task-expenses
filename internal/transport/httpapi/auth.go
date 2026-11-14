@@ -21,7 +21,7 @@ const sessionCookie = "budget_session"
 func (a *API) telegramBot(w http.ResponseWriter, r *http.Request) {
 	if a.botUsername == "" {
 		a.logger.Warn("не задан TELEGRAM_BOT_USERNAME; невозможно открыть бота из панели")
-		http.Redirect(w, r, "/?login=telegram-unavailable", http.StatusSeeOther)
+		http.Redirect(w, r, "/app?login=telegram-unavailable", http.StatusSeeOther)
 		return
 	}
 	start := "web"
@@ -61,7 +61,7 @@ func (a *API) scope(r *http.Request) *int64 {
 
 func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	if a.auth == nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, "/app", http.StatusSeeOther)
 		return
 	}
 	target, targetErr := a.auth.LoginUser(r.Context(), r.URL.Query().Get("token"))
@@ -80,10 +80,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	}
 	session, _, err := a.auth.Login(r.Context(), r.URL.Query().Get("token"))
 	if errors.Is(err, domain.ErrUnauthorized) {
-		target := "/?login=expired"
-		if next := receiptNext(r.URL.Query().Get("next")); next != "/" {
-			target += "#receipt=" + strings.TrimPrefix(next, "/#receipt=")
-		}
+		target := "/app?login=expired" + strings.TrimPrefix(receiptNext(r.URL.Query().Get("next")), "/app")
 		http.Redirect(w, r, target, http.StatusSeeOther)
 		return
 	}
@@ -184,16 +181,17 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func receiptNext(next string) string {
-	prefix := "/#receipt="
-	if strings.HasPrefix(next, prefix) && receipt.ValidID(strings.TrimPrefix(next, prefix)) {
-		return next
+	for _, prefix := range []string{"/app#receipt=", "/#receipt="} {
+		if id, ok := strings.CutPrefix(next, prefix); ok && receipt.ValidID(id) {
+			return "/app#receipt=" + id
+		}
 	}
-	return "/"
+	return "/app"
 }
 
 const pendingLoginCookie = "budget_pending_login"
 
-var loginConfirmationPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Смена аккаунта</title><body><h1>Сменить аккаунт?</h1><p>Сейчас ты в аккаунте Telegram ID {{.Current}}. Ссылка ведёт в аккаунт Telegram ID {{.Target}}.</p><p>Продолжай, только если это твой аккаунт.</p><form method="post" action="/api/auth/login/confirm"><input type="hidden" name="nonce" value="{{.Nonce}}"><input type="hidden" name="next" value="{{.Next}}"><button type="submit">Войти в другой аккаунт</button></form><p><a href="/">Остаться в текущем аккаунте</a></p></body></html>`))
+var loginConfirmationPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Смена аккаунта</title><body><h1>Сменить аккаунт?</h1><p>Сейчас ты в аккаунте Telegram ID {{.Current}}. Ссылка ведёт в аккаунт Telegram ID {{.Target}}.</p><p>Продолжай, только если это твой аккаунт.</p><form method="post" action="/api/auth/login/confirm"><input type="hidden" name="nonce" value="{{.Nonce}}"><input type="hidden" name="next" value="{{.Next}}"><button type="submit">Войти в другой аккаунт</button></form><p><a href="/app">Остаться в текущем аккаунте</a></p></body></html>`))
 
 func (a *API) prepareLogin(w http.ResponseWriter, r *http.Request, current domain.Viewer) {
 	var raw [32]byte

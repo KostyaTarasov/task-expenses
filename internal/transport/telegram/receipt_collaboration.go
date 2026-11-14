@@ -106,7 +106,7 @@ func (h *Handler) receiptEditorLink(ctx context.Context, userID int64, id string
 	if err != nil {
 		return "", err
 	}
-	return h.panel + "/api/auth/login?" + url.Values{"token": {token}, "next": {"/#receipt=" + id}}.Encode(), nil
+	return h.panel + "/api/auth/login?" + url.Values{"token": {token}, "next": {"/app#receipt=" + id}}.Encode(), nil
 }
 
 func (h *Handler) receiptApp(id string) string {
