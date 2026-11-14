@@ -18,3 +18,6 @@ if ! gcloud storage ls "$BUCKET/monthly/expenses-$month-*" > /dev/null 2>&1; the
   gcloud storage cp --quiet "$tmp" "$BUCKET/monthly/$name"
 fi
 echo "сохранён $name"
+if [[ ${1:-} == --prune-monthly ]]; then
+  BUCKET="$BUCKET" bash /usr/local/bin/task-expenses-db-backup-prune --apply
+fi

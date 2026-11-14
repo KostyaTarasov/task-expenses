@@ -15,9 +15,10 @@ while IFS= read -r object; do
   seen=$((seen + 1))
   if (( seen <= 2 )); then
     printf 'Оставить: %s\n' "$object"
-  elif [[ ${1:-} == --apply ]]; then
-    gcloud storage rm "$object"
   else
     printf 'Удалить: %s\n' "$object"
+    if [[ ${1:-} == --apply ]]; then
+      gcloud storage rm "$object"
+    fi
   fi
 done < <(printf '%s\n' "$objects" | LC_ALL=C sort -ru)

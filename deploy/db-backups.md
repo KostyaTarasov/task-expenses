@@ -2,12 +2,12 @@
 
 Сценарий `deploy/db-backup.sh` делает `pg_dump` базы, проверяет, что дамп читается, и кладёт его в Cloud Storage:
 
-- `daily/` — каждая копия, удаляется правилом бакета через 30 дней;
-- `monthly/` — первая копия месяца, ротация выполняется отдельно от загрузки.
+- `daily/` — дамп примерно раз в два дня, срок хранения 30 дней;
+- `monthly/` — первый дамп месяца. Ротация оставляет два самых свежих файла и запускается после успешного бэкапа, если указан `--prune-monthly`.
 
-После появления новой месячной копии запусти `BUCKET=gs://budget-bot-512015-db-backups bash deploy/db-backup-prune.sh`. Команда покажет, какие месячные дампы останутся (два самых свежих) и какие можно удалить. После сверки запусти с `--apply` от аккаунта, которому уже разрешено удалять объекты. Правило `daily/` остаётся прежним.
+Для просмотра плана ротации запусти `BUCKET=gs://budget-bot-512015-db-backups bash deploy/db-backup-prune.sh`. Удаление начинается с третьего по дате дампа. Объекты можно восстановить в течение 7 дней через Soft Delete.
 
-Сервер работает от сервисного аккаунта `db-backup` с ролями `storage.objectCreator` и `storage.objectViewer` только на бакет: он может добавлять и читать копии, но не удалять их. Отдельно Compute Engine каждый день снимает весь диск, снимки хранятся 7 дней.
+Сервер работает от сервисного аккаунта `db-backup` с ролями `storage.objectCreator` и `storage.objectViewer` на бакете. Для ротации ему нужна отдельная роль с одним разрешением `storage.objects.delete` и условием на имена месячных дампов. Отдельно Compute Engine каждый день снимает весь диск, снимки хранятся 7 дней.
 
 ## Установка
 
@@ -20,6 +20,28 @@
 ```
 
 Журнал запусков: `journalctl -t db-backup`.
+
+## Включение ротации месячных копий
+
+Администратор проекта один раз создаёт роль и привязывает её к бакету с условием на месячные дампы:
+
+```bash
+gcloud iam roles create monthlyBackupDelete --project=budget-bot-512015 \
+  --title='Delete monthly backup objects' --permissions=storage.objects.delete --stage=GA
+gcloud storage buckets add-iam-policy-binding gs://budget-bot-512015-db-backups \
+  --member=serviceAccount:db-backup@budget-bot-512015.iam.gserviceaccount.com \
+  --role=projects/budget-bot-512015/roles/monthlyBackupDelete \
+  --condition="title=monthly-backup-dumps,expression=resource.type == 'storage.googleapis.com/Object' && resource.name.startsWith('projects/_/buckets/budget-bot-512015-db-backups/objects/monthly/expenses-') && resource.name.endsWith('.dump')"
+```
+
+На сервере установи сценарий ротации и обнови сценарий бэкапа:
+
+```bash
+sudo install -m 755 deploy/db-backup-prune.sh /usr/local/bin/task-expenses-db-backup-prune
+sudo install -m 755 deploy/db-backup.sh /usr/local/bin/task-expenses-db-backup
+```
+
+В существующей строке cron добавь `--prune-monthly` после `/usr/local/bin/task-expenses-db-backup` перед перенаправлением вывода. По журналу проверь, что после сохранения дампа ротация выводит два имени. При ошибке следующая запланированная копия снова запустит ротацию.
 
 ## Восстановление
 
