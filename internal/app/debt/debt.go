@@ -728,20 +728,24 @@ func savedButUndelivered(err error) error {
 
 func (s *Service) view(ctx context.Context, d domain.Debt, userID int64) domain.Debt {
 	d = d.ViewedBy(userID)
-	if value, ok := s.rubles(ctx, d.Remaining, d.Currency); ok {
+	day := s.today()
+	if value, ok := s.rubles(ctx, d.Remaining, d.Currency, day); ok {
 		d.RemainingRUB = &value
+		if d.Currency != "" && d.Currency != "RUB" {
+			d.RUBEstimateDate = &domain.Date{Time: day}
+		}
 	}
 	return d
 }
 
-func (s *Service) rubles(ctx context.Context, amount domain.Money, currency string) (domain.Money, bool) {
+func (s *Service) rubles(ctx context.Context, amount domain.Money, currency string, day time.Time) (domain.Money, bool) {
 	if currency == "" || currency == "RUB" {
 		return amount, true
 	}
 	if s.rates == nil {
 		return 0, false
 	}
-	rate, err := s.rates.Rate(ctx, currency, s.today())
+	rate, err := s.rates.Rate(ctx, currency, day)
 	if err != nil {
 		return 0, false
 	}
@@ -826,7 +830,7 @@ func (s *Service) Balance(ctx context.Context, userID int64, start time.Time) (d
 				flow -= payment.Amount
 			}
 		}
-		flowRUB, ok := s.rubles(ctx, flow, d.Currency)
+		flowRUB, ok := s.rubles(ctx, flow, d.Currency, s.today())
 		if !ok {
 			balance.Warning = "Для части долгов нет курса, они не учтены в итоге"
 			continue

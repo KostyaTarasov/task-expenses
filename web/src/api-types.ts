@@ -123,6 +123,7 @@ export type ReceiptDebt = {
   awaiting_confirmation: number
   remaining: number
   remaining_rub?: number | null
+  rub_estimate_date?: string | null
   lent_at: string
   due_at: string | null
   comment: string
@@ -501,6 +502,7 @@ export type Debt = {
   awaiting_confirmation: number
   remaining: number
   remaining_rub?: number | null
+  rub_estimate_date?: string | null
   lent_at: string
   due_at: string | null
   comment: string

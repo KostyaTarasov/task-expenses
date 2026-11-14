@@ -5,7 +5,7 @@ import { AccountSelect } from './Accounts'
 import { formatMoney } from './format'
 import { showBackButton } from './telegram'
 import { groupByPerson, overdue, personNetText, type Person } from './debtGroups'
-import { chartDay, daysBetween, relativeDay } from './date'
+import { chartDay, daysBetween, relativeDay, shownDate } from './date'
 import type { AccountBalance, Debt, DebtList, DebtStatus } from './types'
 
 type Props = { today: string; userID: string; active?: boolean; onLoaded?: (list: DebtList) => void; onFailed?: () => void; onPersonOpen?: () => void }
@@ -80,11 +80,11 @@ export function Debts({ today, userID, active = true, onLoaded, onFailed, onPers
         list ? <>
           {!person && <section className="cards">
             <div className="card">
-              <span>Мне должны</span>
+              <span>Мне должны · оценка в ₽</span>
               <strong>{formatMoney(list?.owed_to_me_rub ?? 0)}</strong>
             </div>
             <div className="card">
-              <span>Мои долги</span>
+              <span>Мои долги · оценка в ₽</span>
               <strong className={list?.i_owe_rub ? 'loss' : ''}>{formatMoney(list?.i_owe_rub ?? 0)}</strong>
             </div>
           </section>}
@@ -125,7 +125,7 @@ export function Debts({ today, userID, active = true, onLoaded, onFailed, onPers
               </h3>
               <section className="cards">
                 <div className="card">
-                  <span>{person.net > 0 ? 'Итого должен мне' : person.net < 0 ? 'Итого я должен' : 'В расчёте'}</span>
+                  <span>{person.net > 0 ? 'Должен мне · оценка в ₽' : person.net < 0 ? 'Я должен · оценка в ₽' : 'В расчёте'}</span>
                   <strong className={netClass(person)}>{personNetText(person, formatMoney)}</strong>
                   {person.owed > 0 && person.owe > 0 && <small>мне должен {formatMoney(person.owed / 100)} · я должен {formatMoney(person.owe / 100)}</small>}
                   {person.unknown && <small>В итоге не учтены долги без курса</small>}
@@ -151,7 +151,9 @@ export function Debts({ today, userID, active = true, onLoaded, onFailed, onPers
                         </td>
                         <td className="num">
                           <strong className={debt.remaining === 0 ? '' : debt.direction === 'owed_to_me' ? 'profit' : 'loss'}>{debt.remaining === 0 ? 'возвращён' : formatMoney(debt.remaining, debt.currency)}</strong>
-                          {debt.remaining > 0 && debt.remaining_rub != null && debt.currency !== 'RUB' && <small className="sub nowrap">≈ {formatMoney(debt.remaining_rub)}</small>}
+                          {debt.remaining > 0 && debt.remaining_rub != null && debt.currency !== 'RUB' && <small className="sub">
+                            Справочно ≈ {formatMoney(debt.remaining_rub)}{debt.rub_estimate_date && <> · на {shownDate(debt.rub_estimate_date)}</>}
+                          </small>}
                           {debt.repaid > 0 && <small className="sub">вернули {formatMoney(debt.repaid, debt.currency)} из {formatMoney(debt.amount, debt.currency)}</small>}
                           {debt.awaiting_confirmation > 0 && <small className="sub">+{formatMoney(debt.awaiting_confirmation, debt.currency)} ждёт подтверждения</small>}
                         </td>
@@ -179,7 +181,7 @@ export function Debts({ today, userID, active = true, onLoaded, onFailed, onPers
                       </td>
                       <td className="num">
                         <strong className={netClass(item)}>{personNetText(item, formatMoney)}</strong>
-                        <small className="sub">{item.net > 0 ? 'должен мне' : item.net < 0 ? 'я должен' : 'в расчёте'}</small>
+                        <small className="sub">{item.net > 0 ? 'должен мне · оценка в ₽' : item.net < 0 ? 'я должен · оценка в ₽' : 'в расчёте'}</small>
                         {(item.owed > 0 || item.owe > 0) && <small className="sub">{debtCount(item.debts.length)}</small>}
                       </td>
                       <td className="chevron">›</td>

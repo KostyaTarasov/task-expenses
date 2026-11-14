@@ -169,6 +169,42 @@ func TestForeignCurrencyDebtShowsRubles(t *testing.T) {
 	}
 }
 
+type changingDebtRates struct{}
+
+func (changingDebtRates) Rate(_ context.Context, _ string, date time.Time) (domain.Price, error) {
+	return domain.Price(date.Day()) * 100_000_000, nil
+}
+
+func TestDebtEstimateChangesWithoutChangingDebt(t *testing.T) {
+	ctx := t.Context()
+	s, _ := linkedService(t)
+	day := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return day }
+	s.WithRates(changingDebtRates{})
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 500, Currency: "GEL"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.RUBEstimateDate == nil || d.RUBEstimateDate.String() != "2026-11-10" || d.RemainingRUB == nil || *d.RemainingRUB != 5000 {
+		t.Fatalf("оценка первого дня: %+v", d)
+	}
+	share(t, s, stranger, d)
+	day = day.AddDate(0, 0, 1)
+	list, err := s.List(ctx, domain.DebtFilter{UserID: lender})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 {
+		t.Fatalf("ожидался один долг: %+v", list)
+	}
+	next := list.Items[0]
+	if next.Amount != 500 || next.Remaining != 500 || next.Currency != "GEL" ||
+		next.RUBEstimateDate == nil || next.RUBEstimateDate.String() != "2026-11-11" ||
+		next.RemainingRUB == nil || *next.RemainingRUB != 5500 {
+		t.Fatalf("долг и оценка второго дня: %+v", next)
+	}
+}
+
 func TestInviteLinkMakesDebtVisibleToBoth(t *testing.T) {
 	ctx := context.Background()
 	s, notifier := linkedService(t)
