@@ -46,6 +46,7 @@ type Service struct {
 
 type ShareDebts interface {
 	SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDebt) (int64, error)
+	Get(ctx context.Context, id, userID int64) (domain.Debt, error)
 }
 
 func New(repo Repository) *Service { return &Service{repo: repo, now: time.Now, location: time.UTC} }
@@ -109,6 +110,9 @@ func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.Rece
 	}
 	if d.Status != domain.ReceiptStatusCommitted && !d.HasUnfinishedCollection() && !s.now().Before(d.ExpiresAt) {
 		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
+	}
+	if err := s.refreshDeletedAmounts(ctx, &d); err != nil {
+		return domain.ReceiptDraft{}, err
 	}
 	return d, nil
 }

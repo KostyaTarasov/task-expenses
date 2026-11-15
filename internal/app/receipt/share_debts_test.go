@@ -189,35 +189,21 @@ func TestAmountAnswersOverTotalAreReportedNotSaved(t *testing.T) {
 	ctx := context.Background()
 	s, repo, view, answers := sharedWithDebts(t, "amounts", domain.ReceiptInput{Currency: "RUB", Total: 3000})
 	amount := func(v domain.Money) *domain.Money { return &v }
-	for user, value := range map[int64]domain.Money{2: 2000, 3: 1500} {
-		if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, user, 1, nil, amount(value)); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 2, 1, nil, amount(2000)); err != nil {
+		t.Fatal(err)
 	}
-	if len(*answers) != 1 || (*answers)[0].Problem == "" || (*answers)[0].Result != nil {
-		t.Fatalf("answers = %+v; want a problem", *answers)
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, 3, 1, nil, amount(1500)); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("inconsistent total was accepted: %v", err)
+	}
+	if len(*answers) != 0 || len(owed(t, repo, 2)) != 1 || len(owed(t, repo, 3)) != 0 {
+		t.Fatalf("invalid share altered debts or triggered completion: %+v", *answers)
 	}
 	if saved, err := s.Get(ctx, view.ReceiptID, 1); err != nil || saved.Status != "draft" || saved.Collaboration.State != "collecting" {
 		t.Fatalf("receipt changed despite mismatch: %+v, err = %v", saved, err)
 	}
-	if len(owed(t, repo, 2)) != 1 || len(owed(t, repo, 3)) != 1 {
-		t.Fatal("entered answers must stay as debts")
-	}
-	view, err := s.Collaboration(ctx, view.ReceiptID, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); !errors.Is(err, domain.ErrValidation) {
-		t.Fatalf("inconsistent total was accepted: %v", err)
-	}
-	corrected := domain.Money(900)
-	view, err = s.SubmitCollaboration(ctx, view.ReceiptID, 3, 2, nil, &corrected)
-	if err != nil || view.State != domain.ReceiptStateCollecting {
-		t.Fatalf("corrected = %+v, err = %v", view, err)
-	}
-	view, err = s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision)
+	view, err := s.SubmitCollaboration(ctx, view.ReceiptID, 3, 1, nil, amount(900))
 	if err != nil || view.State != domain.ReceiptStateCommitted {
-		t.Fatalf("retry = %+v, err = %v", view, err)
+		t.Fatalf("corrected = %+v, err = %v", view, err)
 	}
 	if _, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, view.Revision); err != nil {
 		t.Fatal(err)

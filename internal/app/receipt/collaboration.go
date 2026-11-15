@@ -298,6 +298,7 @@ func (s *Service) submitCollaboration(ctx context.Context, id string, viewer, ve
 		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, domain.ErrReceiptStale
 	}
 	amountText := ""
+	var previousAmount domain.Money
 	switch d.Collaboration.Mode {
 	case domain.ReceiptModeItems:
 		if amount != nil {
@@ -308,6 +309,12 @@ func (s *Service) submitCollaboration(ctx context.Context, id string, viewer, ve
 			return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, invalid("укажи окончательную сумму с сервисом и чаевыми")
 		}
 		amountText = amount.String()
+		if member.Submitted {
+			previousAmount, err = domain.ParseMoneyOrZeroJSON([]byte(member.Amount))
+			if err != nil {
+				return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, fmt.Errorf("прочитать прежнюю долю: %w", err)
+			}
+		}
 	case domain.ReceiptModeEqual:
 		view, err := s.collaborationViewForViewer(ctx, d, viewer)
 		return view, domain.ReceiptAnswer{}, err
@@ -322,6 +329,15 @@ func (s *Service) submitCollaboration(ctx context.Context, id string, viewer, ve
 	last := !member.Submitted && viewer != d.UserID && guestsSubmitted(d.Collaboration, d.UserID, slot)
 	member.ItemIDs, member.Amount, member.Submitted = ids, amountText, true
 	member.Version++
+	if d.Collaboration.Mode == domain.ReceiptModeAmounts && *amount > previousAmount {
+		in, err := guestInput(d, true)
+		if err != nil {
+			return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, err
+		}
+		if _, err := Calculate(in); err != nil {
+			return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, err
+		}
+	}
 	var changes []domain.ReceiptShareChange
 	if s.debts != nil {
 		changes, err = s.syncShareDebts(ctx, &d, slot)
@@ -576,7 +592,33 @@ func (s *Service) collaborationDraft(ctx context.Context, id string, viewer int6
 	if d.Status != domain.ReceiptStatusCommitted && !s.now().Before(d.ExpiresAt) && !canResolve {
 		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
 	}
+	if err := s.refreshDeletedAmounts(ctx, &d); err != nil {
+		return domain.ReceiptDraft{}, err
+	}
 	return d, nil
+}
+
+func (s *Service) refreshDeletedAmounts(ctx context.Context, d *domain.ReceiptDraft) error {
+	if s.debts == nil || d.Status != domain.ReceiptStatusDraft || d.Collaboration == nil ||
+		d.Collaboration.Mode != domain.ReceiptModeAmounts || d.Collaboration.State != domain.ReceiptStateCollecting {
+		return nil
+	}
+	for i := range d.Collaboration.Members {
+		member := &d.Collaboration.Members[i]
+		if member.UserID != 0 || member.DebtID == 0 {
+			continue
+		}
+		debt, err := s.debts.Get(ctx, member.DebtID, d.UserID)
+		if errors.Is(err, domain.ErrDebtNotFound) {
+			member.DebtID, member.Amount, member.Rejected = 0, "0.00", true
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("проверить обезличенный долг по чеку: %w", err)
+		}
+		member.Amount = debt.Amount.String()
+	}
+	return nil
 }
 func (s *Service) ownerCollaboration(ctx context.Context, id string, owner, revision int64, state string) (domain.ReceiptDraft, error) {
 	d, err := s.Get(ctx, id, owner)
@@ -1136,6 +1178,11 @@ func finalGuestInput(d domain.ReceiptDraft) (domain.ReceiptInput, domain.Receipt
 	}
 	in, err := guestInput(d, true)
 	if err != nil {
+		if member := slices.IndexFunc(d.Collaboration.Members, func(member domain.ReceiptMember) bool {
+			return d.Collaboration.Mode == domain.ReceiptModeAmounts && member.UserID == 0 && member.DebtID > 0
+		}); member >= 0 {
+			return in, domain.ReceiptPreview{}, fmt.Errorf("%w. Проверь сумму обезличенного долга №%d и при необходимости исправь её в боте", err, d.Collaboration.Members[member].DebtID)
+		}
 		return in, domain.ReceiptPreview{}, err
 	}
 	preview, err := Calculate(in)

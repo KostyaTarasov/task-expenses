@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -593,5 +594,72 @@ func TestPostgresRecalculatesShareExpenseOnItsExistingAccount(t *testing.T) {
 				t.Fatalf("main account was not preserved: %+v", entry)
 			}
 		})
+	}
+}
+
+func TestPostgresRecoversReceiptWithIncorrectDeletedShare(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := t.Context()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	users := analyticsUsers(t, p, 3)
+	owner, guest := users[0], users[1]
+	debts := debt.New(p, time.UTC)
+	s := receipt.New(p).WithShareDebts(debts)
+	view := publishIntegrationReceipt(t, s, users, domain.ReceiptModeAmounts, domain.ReceiptInput{Total: 10000})
+	excess, valid := domain.Money(20000), domain.Money(9000)
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, guest, 1, nil, &excess); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("submitted excessive share: %v", err)
+	}
+	if records, err := p.ListDebts(ctx, domain.DebtFilter{UserID: guest}); err != nil || len(records) != 0 {
+		t.Fatalf("invalid submission created a debt: %+v, %v", records, err)
+	}
+	if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, guest, 1, nil, &valid); err != nil {
+		t.Fatal(err)
+	}
+	records, err := p.ListDebts(ctx, domain.DebtFilter{UserID: guest})
+	if err != nil || len(records) != 1 {
+		t.Fatalf("valid share did not create a debt: %+v, %v", records, err)
+	}
+	debtID := records[0].ID
+	if _, err := p.UpdateDebt(ctx, debtID, owner, domain.UpdateDebt{Amount: &excess}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.AddDebtPayment(ctx, domain.CreateDebtPayment{DebtID: debtID, UserID: owner, Amount: 3000, PaidAt: time.Now(), Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.DeleteProfile(ctx, guest); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Collaboration(ctx, view.ReceiptID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PreviewFinishWithoutPending(ctx, view.ReceiptID, owner, current.Revision); !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), fmt.Sprint("№", debtID)) {
+		t.Fatalf("cannot locate the incorrect debt: %v", err)
+	}
+	if _, err := debts.Update(ctx, debtID, owner, domain.UpdateDebt{Amount: &valid}); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := s.PreviewFinishWithoutPending(ctx, view.ReceiptID, owner, current.Revision)
+	if err != nil || preview.Amount != 1000 {
+		t.Fatalf("incorrect preview after recovery: %+v, %v", preview, err)
+	}
+	if _, err := s.FinishWithoutPending(ctx, view.ReceiptID, owner, current.Revision); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.Get(ctx, view.ReceiptID, owner)
+	if err != nil || saved.Result == nil || len(saved.Result.Debts) != 1 || saved.Result.Debts[0].Amount != valid {
+		t.Fatalf("incorrect completed receipt: %+v, %v", saved.Result, err)
+	}
+	recovered, err := debts.Get(ctx, debtID, owner)
+	if err != nil || recovered.Repaid != 3000 {
+		t.Fatalf("recorded repayment changed: %+v, %v", recovered, err)
 	}
 }
