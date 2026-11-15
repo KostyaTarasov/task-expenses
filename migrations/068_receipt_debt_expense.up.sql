@@ -20,6 +20,8 @@ WITH shares AS (
         ORDER BY id DESC LIMIT 1
     ) e ON TRUE
     WHERE d.status='confirmed' AND NOT d.debtor_paid_for
+      AND (e.id IS NOT NULL OR s.expense_id IS NOT NULL
+           AND NOT EXISTS (SELECT FROM expenses WHERE id=s.expense_id))
 )
 UPDATE debts d SET debtor_paid_for=TRUE, receipt_expense_id=m.expense_id
 FROM matched m WHERE d.id=m.id;

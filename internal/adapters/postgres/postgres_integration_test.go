@@ -351,6 +351,64 @@ func TestOperationSourceMigrationDoesNotTrustMalformedComments(t *testing.T) {
 	}
 }
 
+func TestReceiptDebtExpenseMigrationPreservesUnlinkedBalance(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := t.Context()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := tx.Exec(ctx, `
+		CREATE TEMP TABLE expenses(id bigint PRIMARY KEY, user_id bigint, spent_at date, comment text);
+		CREATE TEMP TABLE debts(id bigint PRIMARY KEY, creditor_id bigint, debtor_id bigint, lent_at date, status text, comment text, debtor_paid_for boolean);
+		CREATE TEMP TABLE receipt_drafts(id text, user_id bigint, collaboration jsonb);
+		INSERT INTO expenses VALUES (21,2,'2026-11-10','Первый расход'), (31,3,'2026-11-10','Исправленный комментарий');
+		INSERT INTO debts VALUES (20,1,2,'2026-11-10','confirmed','',false),
+			(30,1,3,'2026-11-10','confirmed','',false), (40,1,4,'2026-11-10','confirmed','',false);
+		INSERT INTO receipt_drafts VALUES ('00000000000000000000000000000001',1,
+			'{"members":[{"user_id":2,"debt_id":20,"expense_id":21},{"user_id":3,"debt_id":30},{"user_id":4,"debt_id":40,"expense_id":41}]}');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../../migrations/068_receipt_debt_expense.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, string(migration)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		debtID, expenseID int64
+		paidFor           bool
+	}{
+		{20, 21, true},
+		{30, 0, false},
+		{40, 0, true},
+	} {
+		var link int64
+		var paidFor bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(receipt_expense_id,0), debtor_paid_for FROM debts WHERE id=$1`, tc.debtID).Scan(&link, &paidFor); err != nil {
+			t.Fatal(err)
+		}
+		if link != tc.expenseID || paidFor != tc.paidFor {
+			t.Fatalf("debt %d: expense = %d, paid for = %v", tc.debtID, link, paidFor)
+		}
+	}
+}
+
 func TestEffectAllowsParallelCapitalReadsOnOneTransaction(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
