@@ -18,7 +18,7 @@ type WeeklyDigestStore interface {
 	WeeklyDigestRecipients(ctx context.Context, day time.Time) ([]int64, error)
 	MarkWeeklyDigestSent(ctx context.Context, userID int64, day time.Time) error
 	EntryReminderRecipients(ctx context.Context) ([]domain.EntryReminderRecipient, error)
-	ClaimEntryReminder(ctx context.Context, userID int64, day time.Time, zone string) (bool, error)
+	ClaimEntryReminder(ctx context.Context, userID int64, zone string, day, from, to time.Time) (bool, error)
 }
 
 type WeeklyDigestNotifier interface {

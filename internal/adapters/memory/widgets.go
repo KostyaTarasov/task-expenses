@@ -150,19 +150,22 @@ func (r *Repository) EntryReminderRecipients(_ context.Context) ([]domain.EntryR
 	return recipients, nil
 }
 
-func (r *Repository) ClaimEntryReminder(_ context.Context, userID int64, day time.Time, zone string) (bool, error) {
+func (r *Repository) ClaimEntryReminder(_ context.Context, userID int64, zone string, day, from, to time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.entryReminderZones[userID] != zone || !r.entryReminderSentOn[userID].Before(day) {
 		return false, nil
 	}
+	recorded := func(date, created time.Time) bool {
+		return date.Format(time.DateOnly) == day.Format(time.DateOnly) || !created.Before(from) && created.Before(to)
+	}
 	for _, e := range r.expenses {
-		if e.UserID == userID && e.SpentAt.Format(time.DateOnly) == day.Format(time.DateOnly) {
+		if e.UserID == userID && recorded(e.SpentAt.Time, e.CreatedAt) {
 			return false, nil
 		}
 	}
 	for _, i := range r.incomes {
-		if i.UserID == userID && i.ReceivedAt.Format(time.DateOnly) == day.Format(time.DateOnly) {
+		if i.UserID == userID && recorded(i.ReceivedAt.Time, i.CreatedAt) {
 			return false, nil
 		}
 	}

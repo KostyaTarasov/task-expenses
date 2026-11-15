@@ -204,3 +204,37 @@ func TestWeeklyDigestRequiresOptInAndSkipsUsersWithoutExpenses(t *testing.T) {
 		t.Fatalf("expected idempotent second run, got sent=%d err=%v", sentAgain, err)
 	}
 }
+
+type entryWindowStore struct {
+	*memory.Repository
+	from, to time.Time
+}
+
+func (s *entryWindowStore) ClaimEntryReminder(ctx context.Context, userID int64, zone string, day, from, to time.Time) (bool, error) {
+	s.from, s.to = from, to
+	return s.Repository.ClaimEntryReminder(ctx, userID, zone, day, from, to)
+}
+
+func TestEntryReminderChecksRecordsMadeDuringLocalDay(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	store := &entryWindowStore{Repository: repo}
+	svc := New(repo, time.UTC).WithWeeklyDigest(store, &fakeWeeklyNotifier{}, nil, nil)
+	svc.now = func() time.Time { return time.Date(2026, 11, 15, 1, 0, 0, 0, time.UTC) }
+	if err := repo.UpsertUser(ctx, 1, "User"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetNotificationZone(ctx, 1, "America/New_York"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendEntryReminders(ctx); err != nil {
+		t.Fatal(err)
+	}
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if from := time.Date(2026, 11, 14, 0, 0, 0, 0, newYork); !store.from.Equal(from) || !store.to.Equal(from.AddDate(0, 0, 1)) {
+		t.Fatalf("local day window = %v..%v", store.from, store.to)
+	}
+}

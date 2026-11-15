@@ -51,14 +51,14 @@ func (p *Store) EntryReminderRecipients(ctx context.Context) ([]domain.EntryRemi
 	return recipients, rows.Err()
 }
 
-func (p *Store) ClaimEntryReminder(ctx context.Context, userID int64, day time.Time, zone string) (bool, error) {
+func (p *Store) ClaimEntryReminder(ctx context.Context, userID int64, zone string, day, from, to time.Time) (bool, error) {
 	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET entry_reminder_sent_on=$2
 		WHERE telegram_id=$1 AND weekly_digest_enabled AND entry_reminder_zone=$3
 		AND (entry_reminder_sent_on IS NULL OR entry_reminder_sent_on < $2)
-		AND NOT EXISTS (SELECT 1 FROM expenses WHERE user_id=$1 AND spent_at=$2)
-		AND NOT EXISTS (SELECT 1 FROM incomes WHERE user_id=$1 AND received_at=$2)
-		AND NOT EXISTS (SELECT 1 FROM transfers WHERE user_id=$1 AND made_at=$2)
-	`, userID, day, zone)
+		AND NOT EXISTS (SELECT 1 FROM expenses WHERE user_id=$1 AND (spent_at=$2 OR created_at >= $4 AND created_at < $5))
+		AND NOT EXISTS (SELECT 1 FROM incomes WHERE user_id=$1 AND (received_at=$2 OR created_at >= $4 AND created_at < $5))
+		AND NOT EXISTS (SELECT 1 FROM transfers WHERE user_id=$1 AND (made_at=$2 OR created_at >= $4 AND created_at < $5))
+	`, userID, day, zone, from, to)
 	return tag.RowsAffected() == 1, err
 }
 

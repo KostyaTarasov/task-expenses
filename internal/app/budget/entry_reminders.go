@@ -35,7 +35,8 @@ func (s *Service) SendEntryReminders(ctx context.Context) (int, error) {
 		if !recipient.SentOn.Before(day) {
 			continue
 		}
-		needed, err := s.digestStore.ClaimEntryReminder(ctx, recipient.UserID, day, recipient.Zone)
+		from := time.Date(y, m, d, 0, 0, 0, 0, zone)
+		needed, err := s.digestStore.ClaimEntryReminder(ctx, recipient.UserID, recipient.Zone, day, from, from.AddDate(0, 0, 1))
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("проверить записи за день: %w", err))
 			continue
