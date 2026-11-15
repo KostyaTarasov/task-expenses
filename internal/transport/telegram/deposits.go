@@ -22,11 +22,6 @@ const (
 	depositBack     = "back"
 )
 
-var (
-	textMonthForms = [3]string{"месяц", "месяца", "месяцев"}
-	textDayForms   = [3]string{"день", "дня", "дней"}
-)
-
 func (n *Notifier) NotifyDepositMatured(ctx context.Context, deposit domain.DepositView) error {
 	if deposit.State.MaturityAt != nil && !deposit.State.Matured {
 		text := advanceMaturityCard(deposit.Deposit)
@@ -47,17 +42,17 @@ func (n *Notifier) NotifyDepositMatured(ctx context.Context, deposit domain.Depo
 func advanceMaturityCard(deposit domain.Deposit) string {
 	maturity := *deposit.MaturityAt()
 	return fmt.Sprintf(textDepositAdvanceCard,
-		html.EscapeString(depositTitle(deposit)), maturity.Format("02.01.2006"), money(deposit.Payoff(maturity), deposit.Currency))
+		html.EscapeString(depositTitle(deposit)), maturity.Format("02.01.2006"), money(deposit.ClosingPayout(maturity), deposit.Currency))
 }
 
 func maturityCard(deposit domain.Deposit) (string, models.InlineKeyboardMarkup) {
 	maturity := *deposit.MaturityAt()
-	text := fmt.Sprintf("⏰ Срок вклада «%s» закончился %s.\nС процентами: <b>%s</b>\n\nЧто сделал банк?",
-		html.EscapeString(depositTitle(deposit)), maturity.Format("02.01.2006"), money(deposit.Payoff(maturity), deposit.Currency))
+	text := fmt.Sprintf(textDepositMaturityCard,
+		html.EscapeString(depositTitle(deposit)), maturity.Format("02.01.2006"), money(deposit.ClosingPayout(maturity), deposit.Currency))
 	return text, models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-		{{Style: "success", Text: "💸 Деньги пришли на счёт", CallbackData: depositData(depositPaid, deposit.ID)}},
-		{{Style: "primary", Text: "🔁 Вклад продлён", CallbackData: depositData(depositRenew, deposit.ID)}},
-		{{Text: "Позже", CallbackData: depositData(depositLater, deposit.ID)}},
+		{{Style: "success", Text: buttonDepositPaid, CallbackData: depositData(depositPaid, deposit.ID)}},
+		{{Style: "primary", Text: buttonDepositRenew, CallbackData: depositData(depositRenew, deposit.ID)}},
+		{{Text: buttonDepositLater, CallbackData: depositData(depositLater, deposit.ID)}},
 	}}
 }
 
@@ -69,7 +64,7 @@ func depositTitle(deposit domain.Deposit) string {
 	if deposit.Bank != "" {
 		return deposit.Bank
 	}
-	return "на " + money(deposit.Principal, deposit.Currency)
+	return textDepositTitlePrefix + money(deposit.Principal, deposit.Currency)
 }
 
 func depositTermText(deposit domain.Deposit) string {
@@ -111,7 +106,7 @@ func (h *Handler) handleDepositCallback(ctx context.Context, b *bot.Bot, q *mode
 	}
 	title := html.EscapeString(depositTitle(deposit))
 	if deposit.ID == 0 || deposit.ClosedAt != nil || deposit.MaturityAt() == nil {
-		h.answer(ctx, b, q.ID, "Этот вклад уже закрыт или продлён.", false)
+		h.answer(ctx, b, q.ID, textDepositAlreadyClosed, false)
 		h.dropButtons(requestCtx, b, message)
 		return true
 	}
@@ -122,22 +117,28 @@ func (h *Handler) handleDepositCallback(ctx context.Context, b *bot.Bot, q *mode
 			h.answer(ctx, b, q.ID, h.depositError(err), true)
 			return true
 		}
-		h.answer(ctx, b, q.ID, "Вклад закрыт", false)
-		h.editCard(requestCtx, b, message, fmt.Sprintf("✅ Вклад «%s» закрыт: %s вернулись на счёт.", title, money(closed.Payoff(closed.ClosedAt.Time), closed.Currency)))
+		h.answer(ctx, b, q.ID, textDepositClosed, false)
+		label := textDepositLinkedAccount
+		if account, err := h.service.Account(requestCtx, userID, closed.AccountID); err != nil {
+			h.logger.Warn("не удалось загрузить счёт закрытого вклада", "user_id", userID, "error", err)
+		} else {
+			label = fmt.Sprintf(textDepositAccountLabel, html.EscapeString(account.Name), html.EscapeString(account.Currency))
+		}
+		h.editCard(requestCtx, b, message, fmt.Sprintf(textDepositClosedCard, title, money(closed.ClosingPayout(closed.ClosedAt.Time), closed.Currency), label))
 	case depositRenew:
 		h.answer(ctx, b, q.ID, "", false)
-		question := fmt.Sprintf("🔁 Под какую ставку и на какой срок продлили вклад «%s»?\nНапиши, например: <i>15%% на 3 месяца</i>", title)
-		same := "🔁 На тех же условиях · " + rate(domain.DepositView{Deposit: deposit, State: deposit.StateAt(*deposit.MaturityAt())}.CurrentRateBP())
+		question := fmt.Sprintf(textDepositRenewQuestion, title)
+		same := buttonDepositSame + rate(domain.DepositView{Deposit: deposit, State: deposit.StateAt(*deposit.MaturityAt())}.CurrentRateBP())
 		if term := depositTermText(deposit); term != "" {
 			same += ", " + term
 		}
 		h.editMarkup(requestCtx, b, message, question, [][]models.InlineKeyboardButton{
 			{{Style: "primary", Text: same, CallbackData: depositData(depositSame, id)}},
-			{{Text: "← Назад", CallbackData: depositData(depositBack, id)}},
+			{{Text: buttonDepositBack, CallbackData: depositData(depositBack, id)}},
 		})
 		if h.agent != nil {
-			h.agent.Remember(userID, fmt.Sprintf("Банк продлил вклад «%s» (id %d), срок которого закончился %s", depositTitle(deposit), id, deposit.MaturityAt().Format("02.01.2006")),
-				fmt.Sprintf("Под какую ставку и на какой срок продлили вклад «%s»? Напиши, например: 15%% на 3 месяца", depositTitle(deposit)))
+			h.agent.Remember(userID, fmt.Sprintf(textDepositRenewContext, depositTitle(deposit), id, deposit.MaturityAt().Format("02.01.2006")),
+				fmt.Sprintf(textDepositRenewReply, depositTitle(deposit)))
 		}
 	case depositSame:
 		current := domain.DepositView{Deposit: deposit, State: deposit.StateAt(*deposit.MaturityAt())}
@@ -146,15 +147,15 @@ func (h *Handler) handleDepositCallback(ctx context.Context, b *bot.Bot, q *mode
 			h.answer(ctx, b, q.ID, h.depositError(err), true)
 			return true
 		}
-		h.answer(ctx, b, q.ID, "Вклад продлён", false)
-		h.editCard(requestCtx, b, message, fmt.Sprintf("✅ Вклад «%s» продлён: <b>%s</b> под %s до %s.", title, money(created.Principal, created.Currency), rate(created.RateBP), created.State.MaturityAt.Format("02.01.2006")))
+		h.answer(ctx, b, q.ID, textDepositRenewed, false)
+		h.editCard(requestCtx, b, message, fmt.Sprintf(textDepositRenewedCard, title, money(created.Principal, created.Currency), rate(created.RateBP), created.State.MaturityAt.Format("02.01.2006")))
 	case depositLater:
 		if err := h.investments.SnoozeMaturityReminder(requestCtx, id, userID); err != nil {
 			h.answer(ctx, b, q.ID, h.depositError(err), true)
 			return true
 		}
-		h.answer(ctx, b, q.ID, "Напомню завтра", false)
-		h.editCard(requestCtx, b, message, fmt.Sprintf("⏰ Вклад «%s»: напомню завтра в 15:00.", title))
+		h.answer(ctx, b, q.ID, textDepositSnoozed, false)
+		h.editCard(requestCtx, b, message, fmt.Sprintf(textDepositSnoozedCard, title))
 	case depositBack:
 		h.answer(ctx, b, q.ID, "", false)
 		text, markup := maturityCard(deposit)
@@ -177,7 +178,7 @@ func (h *Handler) editMarkup(ctx context.Context, b *bot.Bot, message *models.Me
 func (h *Handler) depositError(err error) string {
 	switch {
 	case errors.Is(err, domain.ErrDepositNotFound):
-		return "Этот вклад уже закрыт или продлён."
+		return textDepositAlreadyClosed
 	case errors.Is(err, domain.ErrValidation):
 		return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
 	}

@@ -200,6 +200,23 @@ func (s *Service) DeleteAccount(ctx context.Context, id int64, userID *int64) (d
 }
 
 // AccountBalances возвращает дополнительные счета (без основного) с остатками.
+func (s *Service) Account(ctx context.Context, userID int64, accountID *int64) (domain.Account, error) {
+	if userID <= 0 || accountID != nil && *accountID < 0 {
+		return domain.Account{}, fmt.Errorf("%w: некорректный пользователь или счёт", domain.ErrValidation)
+	}
+	if accountID == nil || *accountID == 0 {
+		return domain.MainAccount(userID), nil
+	}
+	if err := s.accountsEnabled(); err != nil {
+		return domain.Account{}, err
+	}
+	account, err := s.accounts.GetAccount(ctx, *accountID, &userID)
+	if err != nil {
+		return domain.Account{}, fmt.Errorf("загрузить счёт: %w", err)
+	}
+	return account, nil
+}
+
 func (s *Service) AccountBalances(ctx context.Context, userID *int64) (domain.AccountList, error) {
 	list := domain.AccountList{Items: []domain.AccountBalance{}}
 	if s.accounts == nil {

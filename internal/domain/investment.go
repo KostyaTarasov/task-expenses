@@ -629,9 +629,17 @@ func (d Deposit) StateAt(asOf time.Time) DepositState {
 }
 
 func (d Deposit) Payoff(at time.Time) Money {
+	return d.payoff(at, d.Payout == PayoutAtEnd)
+}
+
+func (d Deposit) ClosingPayout(at time.Time) Money {
+	return d.payoff(at, true)
+}
+
+func (d Deposit) payoff(at time.Time, includePayout bool) Money {
 	state := d.StateAt(at)
 	total := state.Balance + state.AccruedInterest
-	if d.Payout == PayoutAtEnd {
+	if includePayout {
 		for _, payout := range d.PaidPayouts(at) {
 			if payout.Day.Format(DateLayout) == at.Format(DateLayout) {
 				total += payout.Amount

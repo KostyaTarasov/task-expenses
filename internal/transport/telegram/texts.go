@@ -15,6 +15,33 @@ import (
 )
 
 const (
+	buttonDepositPaid        = "💸 Деньги пришли на счёт"
+	buttonDepositRenew       = "🔁 Вклад продлён"
+	buttonDepositLater       = "Позже"
+	buttonDepositBack        = "← Назад"
+	buttonDepositSame        = "🔁 На тех же условиях · "
+	textDepositTitlePrefix   = "на "
+	textDepositMaturityCard  = "⏰ Срок вклада «%s» закончился %s.\nС процентами: <b>%s</b>\n\nЧто сделал банк?"
+	textDepositAlreadyClosed = "Этот вклад уже закрыт или продлён."
+	textDepositClosed        = "Вклад закрыт"
+	textDepositClosedCard    = "✅ Вклад «%s» закрыт.\nСумма по вкладу: <b>%s</b>\nСчёт зачисления: %s"
+	textDepositAccountLabel  = "«%s» · %s"
+	textDepositLinkedAccount = "привязанный к вкладу"
+	textDepositRenewQuestion = "🔁 Под какую ставку и на какой срок продлили вклад «%s»?\nНапиши, например: <i>15%% на 3 месяца</i>"
+	textDepositRenewContext  = "Банк продлил вклад «%s» (id %d), срок которого закончился %s"
+	textDepositRenewReply    = "Под какую ставку и на какой срок продлили вклад «%s»? Напиши, например: 15%% на 3 месяца"
+	textDepositRenewed       = "Вклад продлён"
+	textDepositRenewedCard   = "✅ Вклад «%s» продлён: <b>%s</b> под %s до %s."
+	textDepositSnoozed       = "Напомню завтра"
+	textDepositSnoozedCard   = "⏰ Вклад «%s»: напомню завтра в 15:00."
+)
+
+var (
+	textMonthForms = [3]string{"месяц", "месяца", "месяцев"}
+	textDayForms   = [3]string{"день", "дня", "дней"}
+)
+
+const (
 	buttonBudget         = "🕒 История"
 	buttonCapital        = "💰 Всего"
 	buttonWealth         = "💼 Финансы"

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -57,13 +58,27 @@ func (r *maturedDepositsRepo) SnoozeDepositReminder(_ context.Context, id, userI
 	return domain.ErrDepositNotFound
 }
 
+type depositAccountRepo struct {
+	budget.AccountRepository
+	account domain.Account
+}
+
+func (r depositAccountRepo) GetAccount(_ context.Context, id int64, userID *int64) (domain.Account, error) {
+	if id != r.account.ID || userID == nil || *userID != r.account.UserID {
+		return domain.Account{}, domain.ErrAccountNotFound
+	}
+	return r.account, nil
+}
+
 func TestMaturedDepositButtonsCloseProlongAndSnoozeOnlyOwnDeposit(t *testing.T) {
 	d := newDebtBot(t)
 	days := 14
+	account := domain.Account{ID: 3, UserID: 1, Name: "TBC & карта", Currency: "GEL", Archived: true}
+	d.handler.service.WithAccounts(depositAccountRepo{account: account})
 	opened := domain.Date{Time: time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)}
 	repo := &maturedDepositsRepo{snoozed: map[int64]bool{}, deposits: []domain.Deposit{
 		{ID: 1, UserID: 1, Bank: "Яндекс Банк", Principal: 10000000, Currency: "RUB", RateBP: 1400, OpenedAt: opened, TermDays: &days, Payout: domain.PayoutAtEnd},
-		{ID: 2, UserID: 1, Bank: "Альфа", Principal: 5000000, Currency: "RUB", RateBP: 1200, OpenedAt: opened, TermDays: &days, Payout: domain.PayoutAtEnd},
+		{ID: 2, UserID: 1, Bank: "TBC", Principal: 5000000, Currency: "GEL", RateBP: 1200, OpenedAt: opened, TermDays: &days, Payout: domain.PayoutMonthly, AccountID: &account.ID},
 	}}
 	notifier := NewNotifier(d.client, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	d.handler.WithMenu(invest.New(repo, nil, time.Hour, time.UTC).WithMaturityReminders(repo, notifier))
@@ -98,5 +113,5 @@ func TestMaturedDepositButtonsCloseProlongAndSnoozeOnlyOwnDeposit(t *testing.T) 
 	if !repo.snoozed[2] || repo.deposits[1].ClosedAt == nil || repo.deposits[1].ClosedAt.Format(domain.DateLayout) != "2021-01-15" {
 		t.Fatalf("snoozed=%v closed=%v", repo.snoozed, repo.deposits[1].ClosedAt)
 	}
-	d.fake.find(t, "editMessageText", "1", "50 230,13 ₽ вернулись на счёт")
+	d.fake.find(t, "editMessageText", "1", "Сумма по вкладу: <b>50 230,13 ₾</b>\nСчёт зачисления: «TBC &amp; карта» · GEL")
 }

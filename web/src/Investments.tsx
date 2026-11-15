@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { api } from './api'
 import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
-import { formatMoney, formatPrice } from './format'
+import { accountLabel, formatMoney, formatPrice } from './format'
 import { PortfolioChart } from './PortfolioChart'
 import { daysBetween, relativeDay, shownDate } from './date'
 import { depositEventTitle, depositRubles, upcomingDepositEvents } from './depositDates'
@@ -110,7 +110,10 @@ export function Investments({ users, today, localToday, userID, revision, active
   }
 
   const closeDeposit = async (deposit: Deposit) => {
-    if (!await confirmAction(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}» и вернуть его в свободные деньги?`)) return
+    const accountID = deposit.account_id ?? 0
+    const account = accounts.find(item => item.id === accountID && item.user_id === deposit.user_id)
+    const destination = account ? accountLabel(account) : accountID === 0 ? 'Основной · RUB' : 'привязанный к вкладу'
+    if (!await confirmAction(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}»?\nСчёт зачисления: ${destination}`)) return
     api.closeDeposit(deposit.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 

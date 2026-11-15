@@ -36,3 +36,24 @@ func TestDayDepositPaysOnceAtEndAndStopsAccruing(t *testing.T) {
 		}
 	}
 }
+
+func TestDepositClosingPayoutIncludesOnlyInterestPaidOnClosingDay(t *testing.T) {
+	opened := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	days := 14
+	for _, tc := range []struct {
+		payout       Payout
+		capitalize   bool
+		close, renew Money
+	}{
+		{PayoutDaily, false, 100_100, 100_000},
+		{PayoutMonthly, false, 101_400, 100_000},
+		{PayoutAtEnd, false, 101_400, 101_400},
+		{PayoutMonthly, true, 101_400, 101_400},
+	} {
+		deposit := Deposit{Principal: 100_000, RateBP: 3650, OpenedAt: Date{Time: opened}, TermDays: &days, Payout: tc.payout, Capitalization: tc.capitalize}
+		day := *deposit.MaturityAt()
+		if closeAmount, renewAmount := deposit.ClosingPayout(day), deposit.Payoff(day); closeAmount != tc.close || renewAmount != tc.renew {
+			t.Errorf("%s capitalization=%v: closing %v, renewal %v; want %v, %v", tc.payout, tc.capitalize, closeAmount, renewAmount, tc.close, tc.renew)
+		}
+	}
+}
