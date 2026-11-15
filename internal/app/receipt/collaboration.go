@@ -572,7 +572,8 @@ func (s *Service) collaborationDraft(ctx context.Context, id string, viewer int6
 	if err := checkCollectionGeneration(ctx, d); err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	if d.Status != domain.ReceiptStatusCommitted && !s.now().Before(d.ExpiresAt) && !(viewer == d.UserID && d.HasUnfinishedCollection()) {
+	canResolve := viewer == d.UserID && d.HasUnfinishedCollection()
+	if d.Status != domain.ReceiptStatusCommitted && !s.now().Before(d.ExpiresAt) && !canResolve {
 		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
 	}
 	return d, nil
