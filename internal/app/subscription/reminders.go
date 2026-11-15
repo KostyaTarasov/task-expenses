@@ -18,6 +18,7 @@ type Repository interface {
 	DeleteSubscriptionReminder(ctx context.Context, userID, id, version int64) (bool, error)
 	DueSubscriptionReminders(ctx context.Context, now time.Time) ([]domain.SubscriptionReminder, error)
 	ClaimSubscriptionReminder(ctx context.Context, userID, id, version int64, now time.Time) (bool, error)
+	ReleaseSubscriptionReminder(ctx context.Context, userID, id, version int64) error
 }
 
 type Notifier interface {
@@ -115,6 +116,12 @@ func (s *Service) SendReminders(ctx context.Context, notifier Notifier) error {
 		cancel()
 		if err != nil && !errors.Is(err, domain.ErrUnreachable) {
 			failed = errors.Join(failed, fmt.Errorf("отправить напоминание о подписке: %w", err))
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			err := s.repo.ReleaseSubscriptionReminder(releaseCtx, reminder.UserID, reminder.ID, reminder.Version)
+			cancel()
+			if err != nil {
+				failed = errors.Join(failed, fmt.Errorf("вернуть напоминание о подписке в очередь: %w", err))
+			}
 		}
 	}
 	return failed

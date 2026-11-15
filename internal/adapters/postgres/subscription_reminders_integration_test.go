@@ -71,6 +71,14 @@ func TestSubscriptionReminderPersistence(t *testing.T) {
 	claim(other, video, when, false)
 	claim(owner, video, when, true)
 	claim(owner, video, when, false)
+	if err := store.ReleaseSubscriptionReminder(ctx, other, video.ID, video.Version); err != nil {
+		t.Fatal(err)
+	}
+	claim(owner, video, when, false)
+	if err := store.ReleaseSubscriptionReminder(ctx, owner, video.ID, video.Version); err != nil {
+		t.Fatal(err)
+	}
+	claim(owner, video, when, true)
 	reminders, err := store.DueSubscriptionReminders(ctx, when)
 	if err != nil {
 		t.Fatal(err)

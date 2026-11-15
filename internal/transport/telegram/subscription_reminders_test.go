@@ -40,6 +40,10 @@ func (*subscriptionFixture) DueSubscriptionReminders(context.Context, time.Time)
 	return nil, nil
 }
 
+func (*subscriptionFixture) ReleaseSubscriptionReminder(context.Context, int64, int64, int64) error {
+	return nil
+}
+
 func (*subscriptionFixture) ClaimSubscriptionReminder(context.Context, int64, int64, int64, time.Time) (bool, error) {
 	return false, nil
 }

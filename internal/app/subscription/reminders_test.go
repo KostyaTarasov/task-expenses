@@ -47,6 +47,11 @@ func (r *reminderRepo) ClaimSubscriptionReminder(_ context.Context, _, id, _ int
 	return true, nil
 }
 
+func (r *reminderRepo) ReleaseSubscriptionReminder(_ context.Context, _, id, _ int64) error {
+	delete(r.claimed, id)
+	return nil
+}
+
 type reminderNotifier struct {
 	recipients []int64
 	err        error
@@ -97,16 +102,17 @@ func TestSaveSchedulesOnPreviousCalendarDay(t *testing.T) {
 
 func TestSendReminderClaimsOnceAndSkipsStaleState(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		sendErr  error
-		claimErr error
-		wantErr  error
-		want     []int64
+		name      string
+		sendErr   error
+		claimErr  error
+		wantErr   error
+		wantRetry error
+		want      []int64
 	}{
-		{"success", nil, nil, nil, []int64{7, 8}},
-		{"telegram request failed", context.DeadlineExceeded, nil, context.DeadlineExceeded, []int64{7, 8}},
-		{"telegram user blocked bot", domain.ErrUnreachable, nil, nil, []int64{7, 8}},
-		{"claim failed", nil, context.DeadlineExceeded, context.DeadlineExceeded, nil},
+		{"success", nil, nil, nil, nil, []int64{7, 8}},
+		{"telegram request failed is retried", context.DeadlineExceeded, nil, context.DeadlineExceeded, context.DeadlineExceeded, []int64{7, 8, 7, 8}},
+		{"telegram user blocked bot", domain.ErrUnreachable, nil, nil, nil, []int64{7, 8}},
+		{"claim failed", nil, context.DeadlineExceeded, context.DeadlineExceeded, context.DeadlineExceeded, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &reminderRepo{
@@ -119,8 +125,8 @@ func TestSendReminderClaimsOnceAndSkipsStaleState(t *testing.T) {
 			notifier := &reminderNotifier{err: tc.sendErr}
 			for i := 0; i < 2; i++ {
 				wantErr := tc.wantErr
-				if i > 0 && tc.claimErr == nil {
-					wantErr = nil
+				if i > 0 {
+					wantErr = tc.wantRetry
 				}
 				if err := service.SendReminders(t.Context(), notifier); !errors.Is(err, wantErr) {
 					t.Fatalf("run %d: error %v, want %v", i, err, wantErr)

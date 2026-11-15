@@ -59,6 +59,12 @@ func collectSubscriptionReminders(rows pgx.Rows) ([]domain.SubscriptionReminder,
 	})
 }
 
+func (p *Store) ReleaseSubscriptionReminder(ctx context.Context, userID, id, version int64) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE subscription_reminders SET last_attempt_on=NULL
+		WHERE user_id=$1 AND id=$2 AND version=$3 AND last_attempt_on=due_on`, userID, id, version)
+	return err
+}
+
 func (p *Store) ClaimSubscriptionReminder(ctx context.Context, userID, id, version int64, now time.Time) (bool, error) {
 	tag, err := p.db(ctx).Exec(ctx, `UPDATE subscription_reminders SET last_attempt_on=due_on
 		WHERE user_id=$1 AND id=$2 AND version=$3 AND last_attempt_on IS DISTINCT FROM due_on AND notify_at<=$4 AND notify_until>$4`, userID, id, version, now)
