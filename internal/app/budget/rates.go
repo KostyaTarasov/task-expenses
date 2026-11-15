@@ -57,6 +57,9 @@ func CacheFor(rates Rates, now, today func() time.Time) *RateCache {
 }
 
 func (c *RateCache) Rate(ctx context.Context, currency string, date time.Time) (domain.Price, error) {
+	if currency == "USDT" {
+		currency = "USD"
+	}
 	day := date.Format("2006-01-02")
 	key := currency + day
 	for {

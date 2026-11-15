@@ -202,6 +202,17 @@ func TestTransferRecordsLossAgainstCentralBankRate(t *testing.T) {
 	}
 }
 
+func TestUSDTAccountKeepsCurrencyAndUsesDollarValuation(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newAccountsService(t)
+	gel := addAccount(t, s, "TBC", "GEL", 50000)
+	wallet := addAccount(t, s, "Walt", "usdt", 0)
+	result, err := s.CreateTransfer(ctx, domain.CreateTransfer{UserID: 1, FromAccountID: gel.ID, ToAccountID: wallet.ID, Amount: 50000, Received: 19011, MadeAt: opDate})
+	if err != nil || wallet.Currency != "USDT" || result.Transfer.Received != 19011 || result.Transfer.ToRUB != 1710990 || result.Transfer.Loss != -210990 {
+		t.Fatalf("wallet = %+v, transfer = %+v, err = %v", wallet, result, err)
+	}
+}
+
 func TestTransferBetterThanCentralBankIsIncome(t *testing.T) {
 	s, _ := newAccountsService(t)
 	gel := addAccount(t, s, "TBC", "GEL", 0)

@@ -131,7 +131,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
                 <div className="account-secondary">
                   {account.currency !== 'RUB' ? (
                     <small className="capital-list-detail">
-                    ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} по курсу ЦБ
+                    ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} {account.currency === 'USDT' ? 'по курсу USD (1 USDT ≈ 1 USD)' : 'по курсу ЦБ'}
                     {account.balance !== 0 && account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
                       <> · переоценка <Delta value={account.value_rub - account.booked_rub} /></>
                     )}
@@ -308,7 +308,7 @@ function InputCurrencySelect({ userID, accounts, onSaved }: { userID: string; ac
   const active = accounts.filter(account => !account.archived)
   const matching = active.filter(account => account.currency === currency)
   const wallet = active.find(account => account.id === setting?.account_id)
-  const options = new Set([...currencies, ...active.map(account => account.currency)])
+  const options = new Set([...currencies, ...active.filter(account => account.currency !== 'USDT').map(account => account.currency)])
   if (currency) options.add(currency)
   return (
     <div className="capital-secondary">
@@ -384,13 +384,13 @@ function AccountModal({ users, userID, today, onClose, onSaved, onError }: Accou
           <input
             required
             list="currencies"
-            pattern="[A-Za-z]{3}"
-            title="Три латинские буквы, например GEL"
+            pattern="[A-Za-z]{3}|[Uu][Ss][Dd][Tt]"
+            title="Например GEL, USD или USDT"
             value={form.currency}
             onChange={event => setForm({ ...form, currency: event.target.value })}
           />
           <datalist id="currencies">
-            {currencies.map(code => <option key={code} value={code} />)}
+            {[...currencies, 'USDT'].map(code => <option key={code} value={code} />)}
           </datalist>
         </label>
         <label>

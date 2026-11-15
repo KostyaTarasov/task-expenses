@@ -121,8 +121,8 @@ func (s *Service) PrepareAccount(ctx context.Context, in domain.CreateAccount) (
 	}
 	in.Name = name
 	in.Currency = normalizeCurrency(in.Currency)
-	if !ValidCurrency(in.Currency) {
-		return domain.CreateAccount{}, fmt.Errorf("%w: код валюты счёта — три латинские буквы, например GEL", domain.ErrValidation)
+	if !ValidCurrency(in.Currency) && in.Currency != "USDT" {
+		return domain.CreateAccount{}, fmt.Errorf("%w: код валюты счёта — например GEL, USD или USDT", domain.ErrValidation)
 	}
 	if in.OpeningBalance < 0 {
 		return domain.CreateAccount{}, fmt.Errorf("%w: стартовый остаток не может быть отрицательным", domain.ErrValidation)
