@@ -13,6 +13,7 @@ import (
 )
 
 type LimitEventRepository interface {
+	NotificationsEnabled(context.Context, int64) (bool, error)
 	ClaimLimitEvent(context.Context, string, time.Time, time.Time) (domain.CategoryLimitEvent, bool, error)
 	FinishLimitEvent(context.Context, domain.CategoryLimitEvent, string, int, time.Time) error
 	SentLimitLevel(context.Context, domain.CategoryLimitEvent) (int, error)
@@ -130,6 +131,13 @@ func (s *Service) drainLimitNotifications(ctx context.Context) error {
 func (s *Service) sendLimitNotification(ctx context.Context, event domain.CategoryLimitEvent) (int, error) {
 	from := s.limitMonth()
 	if event.UserID <= 0 || !event.Category.Valid() || event.Month.String() != from.Format(domain.DateLayout) {
+		return 0, nil
+	}
+	enabled, err := s.limitEvents.NotificationsEnabled(ctx, event.UserID)
+	if err != nil {
+		return 0, fmt.Errorf("check category limit notification preference: %w", err)
+	}
+	if !enabled {
 		return 0, nil
 	}
 	limits, err := s.repo.CategoryLimits(ctx, &event.UserID)

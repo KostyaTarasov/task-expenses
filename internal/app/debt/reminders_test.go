@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -41,6 +42,11 @@ func remindersFixture(t *testing.T) (*Service, *recordingNotifier) {
 	shared := confirmedDebt(t, s)
 	if _, err := s.Update(ctx, shared.ID, borrower, domain.UpdateDebt{DueAt: day(15)}); err != nil {
 		t.Fatal(err)
+	}
+	for _, user := range []int64{lender, borrower, stranger} {
+		if err := s.repo.(*memory.Repository).SetNotificationZone(ctx, user, "UTC"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	notifier.sent = nil
 	return s, notifier
@@ -101,6 +107,25 @@ func TestRemindersComeAsOneDigestPerUserPerDay(t *testing.T) {
 	notifier.digests = nil
 	if sent, err := s.SendReminders(ctx); err != nil || sent != 1 || len(received(notifier)[lender][0]) != 2 {
 		t.Fatalf("week later sent = %d, err = %v, digests = %v", sent, err, received(notifier))
+	}
+}
+
+func TestDebtReminderUsesEachPartysPreference(t *testing.T) {
+	ctx := t.Context()
+	s, notifier := remindersFixture(t)
+	repo := s.repo.(*memory.Repository)
+	at(s, 15, 10)
+	if err := repo.SetNotificationZone(ctx, borrower, ""); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 1 || len(received(notifier)[borrower]) != 0 {
+		t.Fatalf("before opt-in: sent = %d, recipients = %v, err = %v", sent, received(notifier), err)
+	}
+	if err := repo.SetNotificationZone(ctx, borrower, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 1 || len(received(notifier)[borrower]) != 1 {
+		t.Fatalf("after opt-in: sent = %d, recipients = %v, err = %v", sent, received(notifier), err)
 	}
 }
 

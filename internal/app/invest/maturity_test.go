@@ -22,6 +22,11 @@ type maturityLog struct {
 	notified []int64
 	owners   map[int64]int64
 	fail     error
+	disabled bool
+}
+
+func (m *maturityLog) NotificationsEnabled(context.Context, int64) (bool, error) {
+	return !m.disabled, nil
 }
 
 func (m *maturityLog) NotifyDepositMatured(_ context.Context, deposit domain.DepositView) error {
@@ -119,6 +124,11 @@ func TestMaturityRemindersComeAtThreeOnceAndAfterSnoozeNextDay(t *testing.T) {
 		t.Fatalf("before 15:00 sent = %d, err = %v", sent, err)
 	}
 	*now = time.Date(2026, 10, 19, 15, 0, 0, 0, time.UTC)
+	log.disabled = true
+	if sent, err := s.SendMaturityReminders(ctx); err != nil || sent != 0 || len(log.notified) != 0 || memory.deposits[0].RemindedOn != nil {
+		t.Fatalf("opted out: sent = %d, err = %v", sent, err)
+	}
+	log.disabled = false
 	log.fail = errors.New("telegram down")
 	if sent, err := s.SendMaturityReminders(ctx); err == nil || sent != 0 || memory.deposits[0].RemindedOn != nil {
 		t.Fatalf("failed delivery: sent = %d, err = %v", sent, err)

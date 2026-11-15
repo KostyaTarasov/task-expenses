@@ -49,7 +49,8 @@ func limitNotificationStore(t *testing.T) *Store {
 		}
 		root.Close()
 	})
-	_, err = pool.Exec(ctx, `CREATE TABLE users (telegram_id BIGINT PRIMARY KEY,name TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+	_, err = pool.Exec(ctx, `CREATE TABLE users (telegram_id BIGINT PRIMARY KEY,name TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		weekly_digest_enabled BOOLEAN NOT NULL DEFAULT FALSE,entry_reminder_zone TEXT);
 		CREATE TABLE expenses (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(telegram_id),
 		amount BIGINT NOT NULL,category TEXT NOT NULL,spent_at DATE NOT NULL,comment TEXT NOT NULL DEFAULT '',
 		account_id BIGINT,account_amount BIGINT,transfer_id BIGINT,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -97,6 +98,12 @@ func TestLimitEventsWakeOnlyAfterExpenseCommitAndKeepRecipientsIsolated(t *testi
 		if err := store.UpsertUser(ctx, id, "limit test"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := store.SetNotificationZone(ctx, 1, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetNotificationZone(ctx, 2, "UTC"); err != nil {
+		t.Fatal(err)
 	}
 	sink := &limitNotificationSink{messages: make(chan domain.CategoryLimitNotification, 10), release: make(chan struct{})}
 	service := budget.New(store, time.UTC).WithLimitNotifications(store, sink)

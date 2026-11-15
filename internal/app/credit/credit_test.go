@@ -29,6 +29,12 @@ func (n *recordingNotifier) NotifyCreditReminders(_ context.Context, _ int64, pa
 func TestSameDayPaymentsAreGroupedPerUser(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
+	if err := repo.SetNotificationZone(ctx, 8, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetNotificationZone(ctx, 7, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	notifier := &recordingNotifier{}
 	s := New(repo, time.UTC).WithNotifier(notifier)
 	s.now = func() time.Time { return time.Date(2027, 2, 28, 10, 0, 0, 0, time.UTC) }
@@ -57,6 +63,12 @@ func TestPaymentReminderAndConfirmationAreIdempotent(t *testing.T) {
 		t.Fatalf("early reminder sent=%d payments=%d err=%v", sent, len(notifier.payments), err)
 	}
 	now = now.Add(time.Minute)
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 0 || len(notifier.payments) != 0 {
+		t.Fatalf("opted out: sent=%d payments=%d err=%v", sent, len(notifier.payments), err)
+	}
+	if err := repo.SetNotificationZone(ctx, 7, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	if sent, err := s.SendReminders(ctx); err != nil || sent != 1 || len(notifier.payments) != 1 {
 		t.Fatalf("first reminder sent=%d payments=%d err=%v", sent, len(notifier.payments), err)
 	}
@@ -97,6 +109,9 @@ func TestPaymentReminderAndConfirmationAreIdempotent(t *testing.T) {
 func TestReminderRetriesAreBoundedAndDelayed(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
+	if err := repo.SetNotificationZone(ctx, 9, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	notifier := &recordingNotifier{fail: errors.New("Telegram is unavailable")}
 	s := New(repo, time.UTC).WithNotifier(notifier)
 	now := time.Date(2026, time.April, 30, 10, 0, 0, 0, time.UTC)
@@ -146,6 +161,9 @@ func moneyPtr(value domain.Money) *domain.Money { return &value }
 func TestDeleteRemovesScheduleButKeepsPaidExpenses(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
+	if err := repo.SetNotificationZone(ctx, 7, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	notifier := &recordingNotifier{}
 	s := New(repo, time.UTC).WithNotifier(notifier)
 	s.now = func() time.Time { return time.Date(2027, time.February, 15, 10, 0, 0, 0, time.UTC) }
@@ -193,6 +211,9 @@ func TestDeleteRemovesScheduleButKeepsPaidExpenses(t *testing.T) {
 func TestMissedReminderIsSentAfterDowntime(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
+	if err := repo.SetNotificationZone(ctx, 7, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	notifier := &recordingNotifier{}
 	s := New(repo, time.UTC).WithNotifier(notifier)
 	at := func(day int) {
@@ -220,6 +241,9 @@ func TestMissedReminderIsSentAfterDowntime(t *testing.T) {
 func TestCreditAddedAfterDueDayDoesNotRemindBackdated(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
+	if err := repo.SetNotificationZone(ctx, 7, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	notifier := &recordingNotifier{}
 	s := New(repo, time.UTC).WithNotifier(notifier)
 	at := func(day int) {

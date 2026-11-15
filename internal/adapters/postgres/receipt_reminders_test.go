@@ -60,8 +60,22 @@ func TestReceiptRemindersClaimOnlyEligibleMembersAndOwnerOnce(t *testing.T) {
 		}
 	}
 
+	for _, id := range ids {
+		if err := store.SetNotificationZone(ctx, id, "UTC"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if got := claim(time.Now()); len(got) != 0 {
 		t.Fatalf("напоминание отправилось раньше срока: %v", got)
+	}
+	if err := store.SetNotificationZone(ctx, ids[1], ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := claim(time.Now().Add(25 * time.Hour)); len(got) != 0 {
+		t.Fatalf("opted out: %v", got)
+	}
+	if err := store.SetNotificationZone(ctx, ids[1], "UTC"); err != nil {
+		t.Fatal(err)
 	}
 	if got := claim(time.Now().Add(25 * time.Hour)); len(got) != 1 || !got[ids[1]] {
 		t.Fatalf("напоминание ушло постороннему или не ушло молчащему: %v", got)

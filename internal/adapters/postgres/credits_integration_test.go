@@ -56,6 +56,12 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 	if err := store.EnsureDueCreditPayments(ctx, []time.Time{today}, now); err != nil {
 		t.Fatal(err)
 	}
+	if payments, err := store.ClaimDueCreditPayments(ctx, today, today, now, 10); err != nil || len(payments) != 0 {
+		t.Fatalf("opted out: payments=%+v err=%v", payments, err)
+	}
+	if err := store.SetNotificationZone(ctx, userID, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	payments, err := store.ClaimDueCreditPayments(ctx, today, today, now, 10)
 	if err != nil || len(payments) != 1 || payments[0].DueAt.Format(domain.DateLayout) != "2027-02-28" {
 		t.Fatalf("payments=%+v err=%v", payments, err)
@@ -142,6 +148,9 @@ func TestPostgresCreditRemindersCatchUpMissedDays(t *testing.T) {
 	done, err := store.CreditRemindersDone(ctx)
 	if err != nil || done.Format(domain.DateLayout) < "2031-03-16" {
 		t.Fatalf("done=%v err=%v", done, err)
+	}
+	if err := store.SetNotificationZone(ctx, userID, "UTC"); err != nil {
+		t.Fatal(err)
 	}
 	payments, err := store.ClaimDueCreditPayments(ctx, day(13), day(16), now, 100)
 	if err != nil {

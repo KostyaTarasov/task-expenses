@@ -48,6 +48,10 @@ func (r *maturedDepositsRepo) MarkDepositReminded(context.Context, int64, int64,
 	return nil
 }
 
+func (r *maturedDepositsRepo) NotificationsEnabled(context.Context, int64) (bool, error) {
+	return false, nil
+}
+
 func (r *maturedDepositsRepo) SnoozeDepositReminder(_ context.Context, id, userID int64) error {
 	for _, deposit := range r.deposits {
 		if deposit.ID == id && deposit.UserID == userID {

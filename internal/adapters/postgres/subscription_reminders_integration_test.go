@@ -69,6 +69,16 @@ func TestSubscriptionReminderPersistence(t *testing.T) {
 	claim(owner, video, when.Add(-time.Second), false)
 	claim(owner, video, video.NotifyUntil, false)
 	claim(other, video, when, false)
+	claim(owner, video, when, false)
+	if due, err := store.DueSubscriptionReminders(ctx, when); err != nil || len(due) != 0 {
+		t.Fatalf("opted out: reminders=%+v err=%v", due, err)
+	}
+	if err := store.SetNotificationZone(ctx, owner, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetNotificationZone(ctx, other, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	claim(owner, video, when, true)
 	claim(owner, video, when, false)
 	if err := store.FinishSubscriptionReminder(ctx, other, video.ID, when.Add(time.Minute), false); err != nil {

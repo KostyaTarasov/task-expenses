@@ -47,7 +47,8 @@ func (p *Store) DeleteSubscriptionReminder(ctx context.Context, userID, id, vers
 
 func (p *Store) DueSubscriptionReminders(ctx context.Context, now time.Time) ([]domain.SubscriptionReminder, error) {
 	rows, err := p.db(ctx).Query(ctx, `SELECT `+subscriptionReminderColumns+` FROM subscription_reminders
-		WHERE last_attempt_on IS DISTINCT FROM due_on AND notify_at<=$1 AND notify_until>$1
+		WHERE EXISTS (SELECT FROM users WHERE telegram_id=subscription_reminders.user_id AND weekly_digest_enabled)
+		AND last_attempt_on IS DISTINCT FROM due_on AND notify_at<=$1 AND notify_until>$1
 		AND (lease_until IS NULL OR lease_until<=$1) ORDER BY notify_at, id`, now)
 	if err != nil {
 		return nil, err
@@ -71,6 +72,7 @@ func (p *Store) FinishSubscriptionReminder(ctx context.Context, userID, id int64
 func (p *Store) ClaimSubscriptionReminder(ctx context.Context, userID, id, version int64, now, leaseUntil time.Time) (bool, error) {
 	tag, err := p.db(ctx).Exec(ctx, `UPDATE subscription_reminders SET lease_until=$5
 		WHERE user_id=$1 AND id=$2 AND version=$3 AND last_attempt_on IS DISTINCT FROM due_on
+		AND EXISTS (SELECT FROM users WHERE telegram_id=$1 AND weekly_digest_enabled)
 		AND notify_at<=$4 AND notify_until>$4 AND (lease_until IS NULL OR lease_until<=$4)`, userID, id, version, now, leaseUntil)
 	return tag.RowsAffected() == 1, err
 }

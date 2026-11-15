@@ -145,7 +145,7 @@ func (r *Repository) ClaimDueCreditPayments(_ context.Context, from, today, now 
 		ready := payment.Status == domain.CreditPaymentPending && !payment.NextAttemptAt.After(now)
 		expired := payment.Status == domain.CreditPaymentSending && payment.LeaseUntil != nil && !payment.LeaseUntil.After(now) && payment.Attempts < 3
 		due := payment.DueAt.Format(domain.DateLayout)
-		if (ready || expired) && due >= from.Format(domain.DateLayout) && due <= today.Format(domain.DateLayout) {
+		if r.digestEnabled[payment.UserID] && (ready || expired) && due >= from.Format(domain.DateLayout) && due <= today.Format(domain.DateLayout) {
 			ids = append(ids, id)
 		}
 	}

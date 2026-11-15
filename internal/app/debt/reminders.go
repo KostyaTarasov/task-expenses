@@ -3,6 +3,7 @@ package debt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 
@@ -69,9 +70,17 @@ func (s *Service) SendReminders(ctx context.Context) (int, error) {
 	sent := 0
 	var failed error
 	for _, user := range recipients {
-		err := s.notifier.NotifyReminders(ctx, user, digests[user])
+		enabled, err := s.repo.NotificationsEnabled(ctx, user)
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("check debt reminder preference: %w", err))
+			continue
+		}
+		if !enabled {
+			continue
+		}
+		err = s.notifier.NotifyReminders(ctx, user, digests[user])
 		if err != nil && !errors.Is(err, domain.ErrUnreachable) {
-			failed = err
+			failed = errors.Join(failed, err)
 			continue
 		}
 		if markErr := s.repo.MarkUserReminded(ctx, user, today); markErr != nil {

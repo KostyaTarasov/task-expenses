@@ -15,6 +15,7 @@ const (
 )
 
 type MaturityStore interface {
+	NotificationsEnabled(context.Context, int64) (bool, error)
 	MarkDepositReminded(ctx context.Context, id, userID int64, day time.Time) error
 	SnoozeDepositReminder(ctx context.Context, id, userID int64) error
 }
@@ -43,7 +44,15 @@ func (s *Service) SendMaturityReminders(ctx context.Context) (int, error) {
 		if !maturityDue(deposit, today) || s.touchedOn(deposit, today) {
 			continue
 		}
-		err := s.maturityNotifier.NotifyDepositMatured(ctx, s.depositView(ctx, deposit))
+		enabled, err := s.maturityStore.NotificationsEnabled(ctx, deposit.UserID)
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("check deposit reminder preference: %w", err))
+			continue
+		}
+		if !enabled {
+			continue
+		}
+		err = s.maturityNotifier.NotifyDepositMatured(ctx, s.depositView(ctx, deposit))
 		if err != nil && !errors.Is(err, domain.ErrUnreachable) {
 			failed = errors.Join(failed, err)
 			continue

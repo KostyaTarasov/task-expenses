@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (p *Store) WeeklyDigestEnabled(ctx context.Context, userID int64) (bool, error) {
+func (p *Store) NotificationsEnabled(ctx context.Context, userID int64) (bool, error) {
 	var enabled bool
 	err := p.db(ctx).QueryRow(ctx, `SELECT weekly_digest_enabled FROM users WHERE telegram_id=$1`, userID).Scan(&enabled)
 	if errors.Is(err, pgx.ErrNoRows) {

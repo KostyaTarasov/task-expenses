@@ -13,7 +13,7 @@ import (
 const weeklyDigestHour = 18
 
 type WeeklyDigestStore interface {
-	WeeklyDigestEnabled(ctx context.Context, userID int64) (bool, error)
+	NotificationsEnabled(ctx context.Context, userID int64) (bool, error)
 	SetNotificationZone(ctx context.Context, userID int64, zone string) error
 	WeeklyDigestRecipients(ctx context.Context, day time.Time) ([]int64, error)
 	MarkWeeklyDigestSent(ctx context.Context, userID int64, day time.Time) error
@@ -43,14 +43,14 @@ func (s *Service) WithWeeklyDigest(store WeeklyDigestStore, notifier WeeklyDiges
 	return s
 }
 
-func (s *Service) WeeklyDigestEnabled(ctx context.Context, userID int64) (bool, error) {
+func (s *Service) NotificationsEnabled(ctx context.Context, userID int64) (bool, error) {
 	if userID <= 0 {
 		return false, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
 	if s.digestStore == nil {
 		return false, nil
 	}
-	return s.digestStore.WeeklyDigestEnabled(ctx, userID)
+	return s.digestStore.NotificationsEnabled(ctx, userID)
 }
 
 func (s *Service) SetNotificationZone(ctx context.Context, userID int64, zone string) error {
@@ -75,7 +75,7 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	if userID <= 0 {
 		return domain.WeeklyDigest{}, false, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
-	enabled, err := s.WeeklyDigestEnabled(ctx, userID)
+	enabled, err := s.NotificationsEnabled(ctx, userID)
 	if err != nil {
 		return domain.WeeklyDigest{}, false, err
 	}

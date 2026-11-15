@@ -118,7 +118,7 @@ func (r *Repository) WidgetEventCount(event domain.WidgetEvent) int {
 	return r.widgetEvents[event]
 }
 
-func (r *Repository) WeeklyDigestEnabled(_ context.Context, userID int64) (bool, error) {
+func (r *Repository) NotificationsEnabled(_ context.Context, userID int64) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.digestEnabled[userID], nil

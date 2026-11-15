@@ -378,6 +378,9 @@ func TestCreditPaymentCallbackWritesOnlyForOwnerAndOnce(t *testing.T) {
 	if err := d.store.EnsureDueCreditPayments(ctx, []time.Time{today}, today.Add(10*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	if err := d.store.SetNotificationZone(ctx, 1, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	payments, err := d.store.ClaimDueCreditPayments(ctx, today, today, today.Add(10*time.Hour), 10)
 	if err != nil || len(payments) != 1 {
 		t.Fatalf("payments=%+v err=%v", payments, err)

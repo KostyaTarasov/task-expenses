@@ -34,6 +34,7 @@ type Repository interface {
 	AddDebtInviteEvent(context.Context, int64, int64, domain.InviteEvent) error
 	CountDebtInviteEvents(context.Context, domain.InviteEventFilter) (int, error)
 	DueDebts(context.Context, time.Time) ([]domain.Debt, error)
+	NotificationsEnabled(context.Context, int64) (bool, error)
 	RemindedUsers(context.Context, time.Time) ([]int64, error)
 	MarkUserReminded(context.Context, int64, time.Time) error
 }

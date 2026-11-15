@@ -13,12 +13,17 @@ import (
 )
 
 type limitTestEvents struct {
-	repo    *memory.Repository
-	event   *domain.CategoryLimitEvent
-	sent    map[string]int
-	queries []int64
-	token   string
-	retryAt time.Time
+	repo     *memory.Repository
+	event    *domain.CategoryLimitEvent
+	sent     map[string]int
+	queries  []int64
+	token    string
+	retryAt  time.Time
+	disabled bool
+}
+
+func (f *limitTestEvents) NotificationsEnabled(context.Context, int64) (bool, error) {
+	return !f.disabled, nil
 }
 
 func limitEventKey(e domain.CategoryLimitEvent) string {
@@ -128,6 +133,32 @@ func TestLimitNotificationsArePersonalAndDeduplicatedAcrossRestarts(t *testing.T
 	process()
 	if len(notifier.messages) != 3 || notifier.messages[2].Level != 80 {
 		t.Fatalf("new month=%+v", notifier.messages)
+	}
+}
+
+func TestDisabledLimitNotificationDoesNotMarkThresholdSent(t *testing.T) {
+	ctx := t.Context()
+	repo := memory.New()
+	store := &limitTestEvents{repo: repo, sent: map[string]int{}, disabled: true}
+	notifier := &limitTestNotifier{}
+	s := New(repo, time.UTC).WithLimitNotifications(store, notifier)
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	if err := s.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: 1, Category: domain.Food, Amount: 10000}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.CreateExpense(ctx, domain.CreateExpense{UserID: 1, Category: domain.Food, Amount: 8000, SpentAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	event := domain.CategoryLimitEvent{UserID: 1, Category: domain.Food, Month: domain.Date{Time: s.limitMonth()}}
+	for _, enabled := range []bool{false, true} {
+		store.disabled, store.event = !enabled, &event
+		if err := s.RunLimitNotifications(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if (len(notifier.messages) == 1) != enabled || (store.sent[limitEventKey(event)] == 80) != enabled {
+			t.Fatalf("enabled = %v, messages = %v, sent = %v", enabled, notifier.messages, store.sent)
+		}
 	}
 }
 

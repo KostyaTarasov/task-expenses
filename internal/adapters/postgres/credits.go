@@ -143,7 +143,8 @@ func (p *Store) ClaimDueCreditPayments(ctx context.Context, from, today, now tim
 	rows, err := p.db(ctx).Query(ctx, `WITH due AS (
 		SELECT cp.id
 		FROM credit_payments cp JOIN credits c ON c.id=cp.credit_id
-		WHERE cp.due_at BETWEEN $4::date AND $1::date
+		JOIN users u ON u.telegram_id=c.user_id
+		WHERE u.weekly_digest_enabled AND cp.due_at BETWEEN $4::date AND $1::date
 		  AND c.active
 		  AND cp.attempts < 3
 		  AND ((cp.status='pending' AND cp.next_attempt_at <= $2)

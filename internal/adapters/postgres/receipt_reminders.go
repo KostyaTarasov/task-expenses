@@ -46,7 +46,7 @@ func (p *Store) ClaimReceiptReminder(ctx context.Context, now, invitedBefore, ex
 						AND (d.collaboration->>'published_at' IS NULL OR e.occurred_at >= (d.collaboration->>'published_at')::timestamptz)
 					)) <= $2)
 			)
-			AND NOT COALESCE(claim.attempted, FALSE)
+			AND u.weekly_digest_enabled AND NOT COALESCE(claim.attempted, FALSE)
 			ORDER BY d.expires_at, d.id, u.telegram_id
 			LIMIT 1 FOR UPDATE OF d SKIP LOCKED
 		), claimed AS (
