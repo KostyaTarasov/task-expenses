@@ -49,6 +49,12 @@ func (s *Service) SendEntryReminders(ctx context.Context) (int, error) {
 		cancel()
 		if err != nil && !errors.Is(err, domain.ErrUnreachable) {
 			failed = errors.Join(failed, fmt.Errorf("отправить напоминание об учёте: %w", err))
+			releaseCtx, release := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			err := s.digestStore.ReleaseEntryReminder(releaseCtx, recipient.UserID, day, recipient.SentOn)
+			release()
+			if err != nil {
+				failed = errors.Join(failed, fmt.Errorf("вернуть напоминание об учёте в очередь: %w", err))
+			}
 			continue
 		}
 		if err == nil {

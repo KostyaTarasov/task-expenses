@@ -62,6 +62,12 @@ func (p *Store) ClaimEntryReminder(ctx context.Context, userID int64, zone strin
 	return tag.RowsAffected() == 1, err
 }
 
+func (p *Store) ReleaseEntryReminder(ctx context.Context, userID int64, day, previousDay time.Time) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET entry_reminder_sent_on=NULLIF($3::date, DATE '0001-01-01')
+		WHERE telegram_id=$1 AND entry_reminder_sent_on=$2`, userID, day, previousDay)
+	return err
+}
+
 func (p *Store) WeeklyDigestRecipients(ctx context.Context, day time.Time) ([]int64, error) {
 	rows, err := p.db(ctx).Query(ctx, `SELECT telegram_id FROM users WHERE weekly_digest_enabled=TRUE AND (weekly_digest_sent_on IS NULL OR weekly_digest_sent_on < $1) ORDER BY telegram_id`, day)
 	if err != nil {

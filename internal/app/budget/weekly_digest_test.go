@@ -2,6 +2,7 @@ package budget
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 type fakeWeeklyNotifier struct {
 	sent      []domain.WeeklyDigest
 	reminders []int64
+	entryErr  error
 }
 
 func (f *fakeWeeklyNotifier) NotifyWeeklyDigest(_ context.Context, d domain.WeeklyDigest) error {
@@ -23,7 +25,45 @@ func (f *fakeWeeklyNotifier) NotifyWeeklyDigest(_ context.Context, d domain.Week
 
 func (f *fakeWeeklyNotifier) NotifyEntryReminder(_ context.Context, userID int64) error {
 	f.reminders = append(f.reminders, userID)
-	return nil
+	return f.entryErr
+}
+
+func TestEntryReminderRetriesTransientDeliveryErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure error
+		retries int
+	}{
+		{"timeout", context.DeadlineExceeded, 1},
+		{"blocked bot", domain.ErrUnreachable, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			repo := memory.New()
+			notifier := &fakeWeeklyNotifier{entryErr: tc.failure}
+			svc := New(repo, time.UTC).WithWeeklyDigest(repo, notifier, nil, nil)
+			now := time.Date(2026, 11, 15, 20, 0, 0, 0, time.UTC)
+			svc.now = func() time.Time { return now }
+			if err := repo.UpsertUser(ctx, 1, "User"); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.SetNotificationZone(ctx, 1, "UTC"); err != nil {
+				t.Fatal(err)
+			}
+			_, err := svc.SendEntryReminders(ctx)
+			if tc.retries > 0 && !errors.Is(err, tc.failure) || tc.retries == 0 && err != nil {
+				t.Fatalf("delivery error = %v", err)
+			}
+			notifier.entryErr = nil
+			now = now.Add(10 * time.Minute)
+			if sent, err := svc.SendEntryReminders(ctx); err != nil || sent != tc.retries || len(notifier.reminders) != 1+tc.retries {
+				t.Fatalf("retry = %d, attempts = %d, err = %v", sent, len(notifier.reminders), err)
+			}
+			if sent, err := svc.SendEntryReminders(ctx); err != nil || sent != 0 {
+				t.Fatalf("another retry = %d, err = %v", sent, err)
+			}
+		})
+	}
 }
 
 func TestEntryRemindersUseChosenTimezoneAndSkipUsersWithEntries(t *testing.T) {

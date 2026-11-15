@@ -41,4 +41,21 @@ func TestEntryReminderSeesRecordsCreatedDuringLocalDay(t *testing.T) {
 	if claimed, err := p.ClaimEntryReminder(ctx, user, "America/New_York", localDay, now.Add(-48*time.Hour), now.Add(-24*time.Hour)); err != nil || !claimed {
 		t.Fatalf("no reminder for empty day: claimed=%v err=%v", claimed, err)
 	}
+	claim := func(day time.Time, want bool) {
+		t.Helper()
+		if claimed, err := p.ClaimEntryReminder(ctx, user, "America/New_York", day, now.Add(-48*time.Hour), now.Add(-24*time.Hour)); err != nil || claimed != want {
+			t.Fatalf("claim at %s = %v, %v; want %v", day, claimed, err, want)
+		}
+	}
+	nextDay := localDay.AddDate(0, 0, 1)
+	claim(nextDay, true)
+	if err := p.ReleaseEntryReminder(ctx, user, localDay, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	claim(nextDay, false)
+	if err := p.ReleaseEntryReminder(ctx, user, nextDay, localDay); err != nil {
+		t.Fatal(err)
+	}
+	claim(localDay, false)
+	claim(nextDay, true)
 }

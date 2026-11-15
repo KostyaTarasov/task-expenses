@@ -176,6 +176,15 @@ func (r *Repository) ClaimEntryReminder(_ context.Context, userID int64, zone st
 	return true, nil
 }
 
+func (r *Repository) ReleaseEntryReminder(_ context.Context, userID int64, day, previousDay time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.entryReminderSentOn[userID].Equal(day) {
+		r.entryReminderSentOn[userID] = previousDay
+	}
+	return nil
+}
+
 func (r *Repository) WeeklyDigestRecipients(_ context.Context, day time.Time) ([]int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
