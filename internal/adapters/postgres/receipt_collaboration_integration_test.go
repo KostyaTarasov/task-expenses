@@ -75,8 +75,9 @@ func TestPostgresCollaborationPersistsBindingsAndMergesIndependentReplies(t *tes
 		t.Fatalf("active photo for participant: %v", err)
 	}
 	expiresAt := view.ExpiresAt
+	imageCutoff := expiresAt.Add(-30 * 24 * time.Hour)
 	for _, viewer := range []int64{owner, friend} {
-		if _, _, err := p.ReceiptImage(ctx, draft.ID, viewer, expiresAt); !errors.Is(err, domain.ErrReceiptNotFound) {
+		if _, _, err := p.ReceiptImage(ctx, draft.ID, viewer, expiresAt, imageCutoff); !errors.Is(err, domain.ErrReceiptNotFound) {
 			t.Fatalf("viewer %d reached the photo at expiry: %v", viewer, err)
 		}
 	}
@@ -139,13 +140,34 @@ func TestPostgresCollaborationPersistsBindingsAndMergesIndependentReplies(t *tes
 		t.Fatalf("repeat=%+v %v", again, err)
 	}
 	for _, viewer := range []int64{owner, friend} {
-		mime, data, err := p.ReceiptImage(ctx, draft.ID, viewer, expiresAt.Add(time.Second))
+		mime, data, err := p.ReceiptImage(ctx, draft.ID, viewer, expiresAt.Add(time.Second), imageCutoff)
 		if err != nil || mime != "image/jpeg" || string(data) != string(photo) {
 			t.Fatalf("confirmed photo for viewer %d: %q %v %v", viewer, mime, data, err)
 		}
 	}
-	if _, _, err := p.ReceiptImage(ctx, draft.ID, friend+1, expiresAt.Add(time.Second)); !errors.Is(err, domain.ErrReceiptNotFound) {
+	if _, _, err := p.ReceiptImage(ctx, draft.ID, friend+1, expiresAt.Add(time.Second), imageCutoff); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("stranger saw confirmed photo: %v", err)
+	}
+	if err := s.PurgeExpiredImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Image(ctx, draft.ID, owner); err != nil {
+		t.Fatalf("purge removed a recent image: %v", err)
+	}
+	if _, err := p.pool.Exec(ctx, `UPDATE receipt_images SET created_at=now()-interval '31 days' WHERE receipt_id=$1`, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, viewer := range []int64{owner, friend} {
+		if _, _, err := s.Image(ctx, draft.ID, viewer); !errors.Is(err, domain.ErrReceiptNotFound) {
+			t.Fatalf("viewer %d reached an old image: %v", viewer, err)
+		}
+	}
+	if err := s.PurgeExpiredImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var imageExists bool
+	if err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM receipt_images WHERE receipt_id=$1)`, draft.ID).Scan(&imageExists); err != nil || imageExists {
+		t.Fatalf("old image still in the database: %v, %v", imageExists, err)
 	}
 }
 

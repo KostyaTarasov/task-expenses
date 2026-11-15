@@ -94,9 +94,9 @@ func (p *Store) EnsureReceiptUser(ctx context.Context, userID int64, name string
 	return err
 }
 
-func (p *Store) SaveReceiptImage(ctx context.Context, id string, owner int64, mime string, data []byte) error {
-	tag, err := p.db(ctx).Exec(ctx, `INSERT INTO receipt_images (receipt_id, mime, data) SELECT id, $3, $4 FROM receipt_drafts WHERE id=$1 AND user_id=$2
-		ON CONFLICT (receipt_id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, created_at=now()`, id, owner, mime, data)
+func (p *Store) SaveReceiptImage(ctx context.Context, id string, owner int64, mime string, data []byte, now time.Time) error {
+	tag, err := p.db(ctx).Exec(ctx, `INSERT INTO receipt_images (receipt_id, mime, data, created_at) SELECT id, $3, $4, $5 FROM receipt_drafts WHERE id=$1 AND user_id=$2
+		ON CONFLICT (receipt_id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, created_at=EXCLUDED.created_at`, id, owner, mime, data, now)
 	if err != nil {
 		return err
 	}
@@ -106,16 +106,23 @@ func (p *Store) SaveReceiptImage(ctx context.Context, id string, owner int64, mi
 	return nil
 }
 
-func (p *Store) ReceiptImage(ctx context.Context, id string, viewer int64, now time.Time) (string, []byte, error) {
+func (p *Store) ReceiptImage(ctx context.Context, id string, viewer int64, now, cutoff time.Time) (string, []byte, error) {
 	var mime string
 	var data []byte
 	err := p.db(ctx).QueryRow(ctx, `SELECT i.mime, i.data FROM receipt_images i JOIN receipt_drafts d ON d.id = i.receipt_id
-		WHERE i.receipt_id=$1 AND (d.status='committed' OR d.expires_at>$3)
-		AND (d.user_id=$2 OR d.collaboration->>'state' <> 'setup' AND d.collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`, id, viewer, now).Scan(&mime, &data)
+		WHERE i.receipt_id=$1 AND (d.status='committed' OR d.expires_at>$3) AND i.created_at>$4
+		AND (d.user_id=$2 OR d.collaboration->>'state' <> 'setup' AND d.collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $2::bigint))))`, id, viewer, now, cutoff).Scan(&mime, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, domain.ErrReceiptNotFound
 	}
 	return mime, data, err
+}
+
+func (p *Store) PurgeReceiptImages(ctx context.Context, cutoff time.Time) error {
+	if _, err := p.db(ctx).Exec(ctx, `DELETE FROM receipt_images WHERE created_at<=$1`, cutoff); err != nil {
+		return fmt.Errorf("удалить старые фото чеков: %w", err)
+	}
+	return nil
 }
 
 func (p *Store) ListClosedReceipts(ctx context.Context, userID int64, limit int) ([]domain.ReceiptDraft, error) {

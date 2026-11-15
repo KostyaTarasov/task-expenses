@@ -124,11 +124,12 @@ func (r *Repository) EnsureReceiptUser(_ context.Context, userID int64, name str
 }
 
 type receiptImage struct {
-	mime string
-	data []byte
+	mime      string
+	data      []byte
+	createdAt time.Time
 }
 
-func (r *Repository) SaveReceiptImage(_ context.Context, id string, owner int64, mime string, data []byte) error {
+func (r *Repository) SaveReceiptImage(_ context.Context, id string, owner int64, mime string, data []byte, now time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d, ok := r.receipts[id]
@@ -138,16 +139,16 @@ func (r *Repository) SaveReceiptImage(_ context.Context, id string, owner int64,
 	if r.receiptImages == nil {
 		r.receiptImages = map[string]receiptImage{}
 	}
-	r.receiptImages[id] = receiptImage{mime: mime, data: append([]byte(nil), data...)}
+	r.receiptImages[id] = receiptImage{mime: mime, data: append([]byte(nil), data...), createdAt: now}
 	return nil
 }
 
-func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64, now time.Time) (string, []byte, error) {
+func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64, now, cutoff time.Time) (string, []byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d, ok := r.receipts[id]
 	image, saved := r.receiptImages[id]
-	if !ok || !saved || (d.Status != domain.ReceiptStatusCommitted && !now.Before(d.ExpiresAt)) {
+	if !ok || !saved || !image.createdAt.After(cutoff) || d.Status != domain.ReceiptStatusCommitted && !now.Before(d.ExpiresAt) {
 		return "", nil, domain.ErrReceiptNotFound
 	}
 	allowed := d.UserID == viewer
@@ -160,6 +161,17 @@ func (r *Repository) ReceiptImage(_ context.Context, id string, viewer int64, no
 		return "", nil, domain.ErrReceiptNotFound
 	}
 	return image.mime, append([]byte(nil), image.data...), nil
+}
+
+func (r *Repository) PurgeReceiptImages(_ context.Context, cutoff time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, image := range r.receiptImages {
+		if !image.createdAt.After(cutoff) {
+			delete(r.receiptImages, id)
+		}
+	}
+	return nil
 }
 
 func (r *Repository) ListClosedReceipts(_ context.Context, userID int64, limit int) ([]domain.ReceiptDraft, error) {

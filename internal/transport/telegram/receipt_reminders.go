@@ -20,6 +20,9 @@ func (h *Handler) RunReceiptReminders(ctx context.Context, b *bot.Bot) {
 		if err := h.receipts.RecordExpiredReceipts(runCtx); err != nil && ctx.Err() == nil {
 			h.logger.Warn("не удалось учесть истёкшие чеки", "error", err)
 		}
+		if err := h.receipts.PurgeExpiredImages(runCtx); err != nil && ctx.Err() == nil {
+			h.logger.Warn("не удалось удалить старые фото чеков", "error", err)
+		}
 		var err error
 		if h.panel != "" && h.botUsername != "" {
 			err = h.receipts.SendReminders(runCtx, func(ctx context.Context, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient) {
