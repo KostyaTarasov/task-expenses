@@ -298,13 +298,8 @@ func TestPostgresCancelCollaboration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			owner := time.Now().UnixNano()
-			guests := []int64{owner + 1, owner + 2, owner + 3}
-			for _, id := range append([]int64{owner}, guests...) {
-				if err := p.UpsertUser(ctx, id, "Отмена сбора"); err != nil {
-					t.Fatal(err)
-				}
-			}
+			users := analyticsUsers(t, p, 4)
+			owner, guests := users[0], users[1:]
 			s := receipt.New(p).WithShareDebts(debt.New(p, time.UTC))
 			draft, err := s.Create(ctx, owner, domain.ReceiptInput{
 				Currency: "RUB", Total: 2000,
