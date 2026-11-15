@@ -49,16 +49,18 @@ var updateAccountTool = tool{
 }
 
 var addTransferTool = tool{
-	spec: function("add_transfer", "Перевод между своими счетами или обмен валюты; не расход и не доход. Разницу с курсом ЦБ и комиссию сервис сам запишет расходом", objectSchema(map[string]jsonSchema{
-		"from_account": {Type: "string", Description: "Откуда: название счёта; «Основной» — рублёвый счёт по умолчанию"},
-		"to_account":   {Type: "string", Description: "Куда: название счёта; «Основной» — рублёвый счёт по умолчанию"},
-		"amount":       {Type: "number", Description: "Сколько отправлено в валюте счёта-источника, без комиссии"},
-		"received":     {Type: "number", Description: "Сколько пришло в валюте счёта-получателя, если пользователь назвал"},
-		"rate":         {Type: "number", Description: "Курс обмена, как назвал пользователь; сам не пересчитывай и не переворачивай"},
-		"fee":          {Type: "number", Description: "Комиссия в валюте счёта-источника, списанная сверху"},
-		"made_at":      {Type: "string", Description: "YYYY-MM-DD"},
-		"comment":      {Type: "string"},
-	}, "from_account", "to_account", "amount")),
+	spec: function("add_transfer", "Перевод между своими счетами или обмен валюты; сервис учтёт курсовую разницу и комиссию", objectSchema(map[string]jsonSchema{
+		"from_account":  {Type: "string", Description: "Название исходного счёта, если назван"},
+		"to_account":    {Type: "string", Description: "Название счёта назначения, если назван"},
+		"from_currency": {Type: "string", Description: "Валюта списания, если названа"},
+		"to_currency":   {Type: "string", Description: "Валюта зачисления, если названа, включая USDT"},
+		"amount":        {Type: "number", Description: "Сколько отправлено в валюте счёта-источника, без комиссии"},
+		"received":      {Type: "number", Description: "Сколько пришло в валюте счёта-получателя, если пользователь назвал"},
+		"rate":          {Type: "number", Description: "Курс обмена, как назвал пользователь; сам не пересчитывай и не переворачивай"},
+		"fee":           {Type: "number", Description: "Комиссия в валюте счёта-источника, списанная сверху"},
+		"made_at":       {Type: "string", Description: "YYYY-MM-DD"},
+		"comment":       {Type: "string"},
+	}, "amount")),
 	run: (*Agent).addTransfer,
 }
 
@@ -282,14 +284,16 @@ func (a *Agent) updateAccount(ctx context.Context, userID int64, raw string) str
 }
 
 type addTransferArgs struct {
-	FromAccount string          `json:"from_account"`
-	ToAccount   string          `json:"to_account"`
-	Amount      json.RawMessage `json:"amount"`
-	Received    json.RawMessage `json:"received"`
-	Rate        json.RawMessage `json:"rate"`
-	Fee         json.RawMessage `json:"fee"`
-	MadeAt      *string         `json:"made_at"`
-	Comment     string          `json:"comment"`
+	FromAccount  string          `json:"from_account"`
+	ToAccount    string          `json:"to_account"`
+	FromCurrency string          `json:"from_currency"`
+	ToCurrency   string          `json:"to_currency"`
+	Amount       json.RawMessage `json:"amount"`
+	Received     json.RawMessage `json:"received"`
+	Rate         json.RawMessage `json:"rate"`
+	Fee          json.RawMessage `json:"fee"`
+	MadeAt       *string         `json:"made_at"`
+	Comment      string          `json:"comment"`
 }
 
 func (a *Agent) addTransfer(ctx context.Context, userID int64, raw string) string {
@@ -298,30 +302,12 @@ func (a *Agent) addTransfer(ctx context.Context, userID int64, raw string) strin
 		return toolError(err)
 	}
 	transfer := domain.CreateTransfer{UserID: userID, Comment: in.Comment}
-	for _, side := range []struct {
-		name   string
-		target *int64
-	}{{in.FromAccount, &transfer.FromAccountID}, {in.ToAccount, &transfer.ToAccountID}} {
-		id, err := a.accountID(ctx, userID, side.name)
-		if err != nil {
-			return toolError(err)
-		}
-		if id != nil {
-			*side.target = *id
-		}
-	}
 	var err error
 	if transfer.Amount, err = domain.ParseMoneyJSON(in.Amount); err != nil {
 		return toolError(err)
 	}
-	for _, field := range []struct {
-		raw    json.RawMessage
-		target *domain.Money
-	}{{in.Received, &transfer.Received}, {in.Fee, &transfer.Fee}} {
-		if !present(field.raw) {
-			continue
-		}
-		if *field.target, err = domain.ParseMoneyOrZeroJSON(field.raw); err != nil {
+	if present(in.Received) {
+		if transfer.Received, err = domain.ParseMoneyOrZeroJSON(in.Received); err != nil {
 			return toolError(err)
 		}
 	}
@@ -335,11 +321,7 @@ func (a *Agent) addTransfer(ctx context.Context, userID int64, raw string) strin
 	if transfer.MadeAt, err = parseToolDate(in.MadeAt, a.expenses); err != nil {
 		return toolError(err)
 	}
-	result, err := a.expenses.CreateTransfer(ctx, transfer)
-	if err != nil {
-		return toolError(err)
-	}
-	return encoded(result)
+	return a.recordTransfer(ctx, in, transfer)
 }
 
 func (a *Agent) deleteTransfer(ctx context.Context, userID int64, raw string) string {

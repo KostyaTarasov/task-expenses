@@ -146,6 +146,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	a.mu.Unlock()
 	ctx, security := a.beginSecurity(ctx, userID, text, now, epoch)
 	defer func() { a.saveSecurity(userID, security, a.now()) }()
+	if reply, handled := a.confirmTransfer(ctx, userID, text, security, old.messages, now); handled {
+		return reply, nil, nil
+	}
 	if reply, debts, handled := a.correctCurrency(ctx, userID, text, old.messages, now); handled {
 		return reply, debts, nil
 	}
@@ -210,6 +213,12 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		createdDebts = append(createdDebts, offeredDebtIDs(response.ToolCalls, results)...)
 		recordCreatedEntries(ctx, freshCalls, freshResults)
 		done = append(done, writtenToday(freshCalls, freshResults, now)...)
+		if security.transferReply != "" {
+			return a.saveReply(userID, messages, withDone(done, security.transferReply), now), createdDebts, nil
+		}
+		if security.exchange && len(security.transfers) == 1 && len(done) == 1 {
+			return a.saveReply(userID, messages, done[0], now), createdDebts, nil
+		}
 		if choice := balanceChoiceFrom(ctx); choice != nil && choice.Name != "" {
 			return a.saveReply(userID, messages, withDone(done, "Как учесть разницу: корректировкой за этот месяц или исправлением стартового остатка?"), now), createdDebts, nil
 		}

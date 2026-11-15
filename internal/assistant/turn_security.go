@@ -27,23 +27,30 @@ type userTurnLock struct {
 	epoch uint64
 }
 type deletionMemory struct {
-	until       time.Time
-	intent      bool
-	intentTools map[string]bool
-	pending     map[string]bool
-	choices     map[string]string
-	effects     map[string]bool
+	until        time.Time
+	intent       bool
+	intentTools  map[string]bool
+	pending      map[string]bool
+	choices      map[string]string
+	effects      map[string]bool
+	transfer     *transferDraft
+	transferText string
 }
 type turnSecurity struct {
-	explicit  bool
-	prompted  bool
-	questions map[string]string
-	epoch     uint64
-	selector  string
-	allowed   map[string]bool
-	confirmed map[string]bool
-	next      deletionMemory
-	replay    map[string]string
+	explicit      bool
+	prompted      bool
+	questions     map[string]string
+	epoch         uint64
+	selector      string
+	allowed       map[string]bool
+	confirmed     map[string]bool
+	next          deletionMemory
+	replay        map[string]string
+	transfer      *transferDraft
+	transferText  string
+	transferReply string
+	exchange      bool
+	transfers     map[transferKey]bool
 }
 type turnSecurityKey struct{}
 
@@ -99,6 +106,15 @@ func (a *Agent) beginSecurity(ctx context.Context, userID int64, text string, no
 	own := ownWords(text)
 	state := &turnSecurity{epoch: epoch, explicit: deletionRequested(own, nil) && photoToolAllowed(ctx, "delete_expense"), allowed: map[string]bool{}, confirmed: map[string]bool{}, replay: map[string]string{}, questions: map[string]string{}, next: deletionMemory{until: now.Add(deletionTTL), pending: map[string]bool{}, choices: map[string]string{}, effects: map[string]bool{}}}
 	photo := strings.Contains(text, photoMarker)
+	if !photo {
+		state.transfer = old.transfer
+		state.transferText = own
+		if old.transfer == nil && old.transferText != "" && shortSelection(own) && !cancelsDeletion(own) && len(old.transferText)+len(own) <= 1000 {
+			state.transferText = old.transferText + " " + own
+		}
+		amounts, _ := transferAmounts(state.transferText)
+		state.exchange = singleExchange(state.transferText, amounts)
+	}
 	if !photo && deletionReply(own) && len(old.pending) == 1 {
 		for key := range old.pending {
 			state.allowed[key] = true
@@ -157,7 +173,7 @@ func (a *Agent) saveSecurity(userID int64, state *turnSecurity, now time.Time) {
 	if len(a.security) >= maxSecurityStates {
 		return
 	}
-	if state.next.intent || len(state.next.pending) > 0 || len(state.next.effects) > 0 {
+	if state.next.intent || len(state.next.pending) > 0 || len(state.next.effects) > 0 || state.next.transferText != "" {
 		a.security[userID] = state.next
 	}
 }
@@ -343,7 +359,18 @@ func (s *turnSecurity) observe(call llm.ToolCall, result string) {
 	}
 	created := map[string]string{"add_expense": "delete_expense", "add_income": "delete_income", "add_debt": "delete_debt", "add_credit": "delete_credit", "add_holding": "delete_holding", "sell_holding": "delete_holding_sale", "add_deposit": "delete_deposit", "add_transfer": "delete_transfer"}
 	if tool := created[call.Function.Name]; tool != "" {
-		for _, record := range recordsIn(object) {
+		var value any = object
+		if call.Function.Name == "add_transfer" {
+			value = object["transfer"]
+			var transfer recordedTransfer
+			if json.Unmarshal([]byte(result), &transfer) == nil && transfer.Transfer.ID > 0 {
+				if s.transfers == nil {
+					s.transfers = map[transferKey]bool{}
+				}
+				s.transfers[savedTransferKey(transfer.Transfer)] = true
+			}
+		}
+		for _, record := range recordsIn(value) {
 			s.next.effects[tool+":"+recordID(record)] = true
 		}
 	}
@@ -369,7 +396,14 @@ func (a *Agent) runCalls(ctx context.Context, userID int64, calls []llm.ToolCall
 	results := make([]llm.Message, len(calls))
 	var freshCalls []llm.ToolCall
 	var freshResults []llm.Message
+	state := securityFrom(ctx)
 	for i := 0; i < len(calls); {
+		if state != nil && state.transferReply != "" {
+			for j := i; j < len(calls); j++ {
+				results[j] = llm.Message{Role: "tool", ToolCallID: calls[j].ID, Content: toolError(errors.New(state.transferReply))}
+			}
+			break
+		}
 		if choice := balanceChoiceFrom(ctx); choice != nil && choice.Name != "" {
 			for j := i; j < len(calls); j++ {
 				results[j] = llm.Message{Role: "tool", ToolCallID: calls[j].ID, Content: toolError(errors.New("сначала выбери способ изменения баланса"))}
@@ -377,6 +411,11 @@ func (a *Agent) runCalls(ctx context.Context, userID int64, calls []llm.ToolCall
 			break
 		}
 		if _, write := writeTools[calls[i].Function.Name]; write {
+			if state != nil && state.exchange && (calls[i].Function.Name != "add_transfer" || len(state.transfers) != 0) {
+				results[i] = llm.Message{Role: "tool", ToolCallID: calls[i].ID, Content: encoded(map[string]bool{"transfer_only": true})}
+				i++
+				continue
+			}
 			result, replayed := a.executeOnce(ctx, userID, calls[i])
 			results[i] = llm.Message{Role: "tool", ToolCallID: calls[i].ID, Content: result}
 			if !replayed {
@@ -402,7 +441,7 @@ func (a *Agent) runCalls(ctx context.Context, userID int64, calls []llm.ToolCall
 			}(j)
 		}
 		wg.Wait()
-		if state := securityFrom(ctx); state != nil {
+		if state != nil {
 			for j := i; j < end; j++ {
 				state.observe(calls[j], results[j].Content)
 			}

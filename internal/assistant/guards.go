@@ -154,6 +154,13 @@ func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 		if decoder.Decode(&result) != nil || result["error"] != nil || result["needs_confirmation"] == true || result["needs_currency"] == true || result["needs_direction"] == true || result["needs_balance_choice"] == true {
 			continue
 		}
+		if call.Function.Name == "add_transfer" {
+			var transfer recordedTransfer
+			if json.Unmarshal([]byte(results[i].Content), &transfer) == nil && transfer.Transfer.ID > 0 {
+				done = append(done, transferResultText(transfer))
+			}
+			continue
+		}
 		if warning, ok := result["warning"].(string); ok && result["saved"] == true {
 			done = append(done, warning)
 			continue

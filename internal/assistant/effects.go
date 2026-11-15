@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -64,6 +65,16 @@ func (a *Agent) previousUpdate(ctx context.Context, userID int64) (string, error
 	for _, result := range results {
 		object := resultObject(result)
 		if object == nil || object["needs_confirmation"] == true || object["needs_currency"] == true {
+			continue
+		}
+		if object["transfer"] != nil && object["deleted"] != true {
+			var transfer recordedTransfer
+			if json.Unmarshal([]byte(result), &transfer) == nil && transfer.Transfer.ID > 0 {
+				lines = append(lines, transferResultText(transfer))
+			}
+			continue
+		}
+		if object["transfer_duplicate"] == true {
 			continue
 		}
 		records := recordsIn(object)
