@@ -21,7 +21,7 @@ import { formatMoney, formatRubles } from './format'
 import { LimitEditor } from './LimitEditor'
 import { Donut } from './Donut'
 import { EntryModal } from './EntryModal'
-import { buildSubscriptionsSummary } from './subscriptionsSummary'
+import { buildSubscriptionsSummary, loadSubscriptionEntries } from './subscriptionsSummary'
 
 const perPage = 30
 
@@ -248,6 +248,8 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const [activeBar, setActiveBar] = useState<number | null>(null)
   const [listState, setData] = useState<EntryList & { key: string }>()
   const [reportState, setReport] = useState<{ current: OperationsReport; previous?: OperationsReport; compared: Period | null; key: string }>()
+  const [subscriptionState, setSubscriptionState] = useState<{ key: string; items: Entry[]; error?: string }>()
+  const [subscriptionRetry, setSubscriptionRetry] = useState(0)
   const [listError, setListError] = useState<{ key: string; message: string }>()
   const [reportError, setReportError] = useState<{ key: string; message: string }>()
   const [loading, setLoading] = useState(true)
@@ -427,11 +429,27 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
 
   const series = current?.series ?? []
   const bar = activeBar === null ? undefined : series[activeBar]
+  const showSubscriptions = kind === 'expenses' && (!category || category === 'подписки')
+  const hasSubscriptions = category === 'подписки' || (current?.categories ?? []).some(item => item.category === 'подписки' && item.amount > 0)
+  const subscriptionKey = JSON.stringify([userID, period.from, period.to, currency, version, subscriptionRetry])
+  const subscriptionData = subscriptionState?.key === subscriptionKey ? subscriptionState : undefined
+  useEffect(() => {
+    if (!screenActive || !open || !showSubscriptions || !hasSubscriptions) return
+    const controller = new AbortController()
+    loadSubscriptionEntries({ user_id: userID, from: period.from, to: period.to, display_currency: currency }, api.expenses, controller.signal)
+      .then(items => {
+        if (!controller.signal.aborted) setSubscriptionState({ key: subscriptionKey, items })
+      })
+      .catch((cause: Error) => {
+        if (!controller.signal.aborted) setSubscriptionState({ key: subscriptionKey, items: [], error: cause.message })
+      })
+    return () => controller.abort()
+  }, [screenActive, open, showSubscriptions, hasSubscriptions, subscriptionKey, userID, period.from, period.to, currency])
   const subscriptions = useMemo(
-    () => (kind === 'expenses' && (!category || category === 'подписки')
-      ? buildSubscriptionsSummary(current?.categories ?? [], data?.items ?? [], viewerID)
+    () => (showSubscriptions
+      ? buildSubscriptionsSummary(current?.categories ?? [], subscriptionData?.items ?? [], viewerID)
       : null),
-    [kind, category, current, data, viewerID],
+    [showSubscriptions, current, subscriptionData, viewerID],
   )
 
   return (
@@ -553,7 +571,9 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
             </summary>
             <div className="ops-subs-body">
               <p className="hint">Собрано по твоим записям в категории «подписки». Автоматического списания нет — нажми на сервис, чтобы проверить или повторить запись вручную.</p>
-              {subscriptions.services.length > 0 ? (
+              {!subscriptionData ? <p role="status">Загрузка подписок…</p> : subscriptionData.error ? (
+                <p className="error" role="alert">{subscriptionData.error} <button className="text" onClick={() => setSubscriptionRetry(retry => retry + 1)}>Повторить</button></p>
+              ) : subscriptions.services.length > 0 ? (
                 <div className="ops-month-list ops-subs-list">
                   {subscriptions.services.map(service => (
                     <button type="button" key={service.key} onClick={() => edit(service.latestEntry)}>

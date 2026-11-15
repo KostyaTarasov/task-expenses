@@ -1,4 +1,26 @@
-import type { CategoryAmount, Entry } from './types'
+import type { CategoryAmount, Entry, ExpenseList, Filters } from './types'
+
+type SubscriptionFilters = Pick<Filters, 'user_id' | 'from' | 'to' | 'display_currency'>
+
+export async function loadSubscriptionEntries(
+  { user_id, from, to, display_currency }: SubscriptionFilters,
+  list: (filters: Filters, signal: AbortSignal) => Promise<ExpenseList>,
+  signal: AbortSignal,
+): Promise<Entry[]> {
+  const entries = new Map<number, Entry>()
+  let offset = 0
+  while (!signal.aborted) {
+    const page = await list({ user_id, from, to, display_currency, category: 'подписки', limit: '100', offset: String(offset) }, signal)
+    if (page.display?.currency !== display_currency || page.items.some(item => !item.display)) {
+      throw new Error('Не удалось получить суммы подписок в выбранной валюте.')
+    }
+    for (const item of page.items) entries.set(item.id, item)
+    offset += page.items.length
+    if (offset >= page.total_count) break
+    if (!page.items.length) throw new Error('Список подписок изменился во время загрузки.')
+  }
+  return [...entries.values()]
+}
 
 export type SubscriptionServiceGroup = {
   key: string

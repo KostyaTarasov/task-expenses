@@ -1,6 +1,31 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildSubscriptionsSummary } from '../src/subscriptionsSummary.ts'
+import { buildSubscriptionsSummary, loadSubscriptionEntries } from '../src/subscriptionsSummary.ts'
+
+test('loads every page of subscriptions with independent period and currency filters', async () => {
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    id: 101 - index,
+    user_id: 7,
+    category: 'подписки',
+    spent_at: '2026-11-01',
+    comment: index === 100 ? 'Видео' : 'Музыка',
+    display: { amount: index === 100 ? 150 : 1 },
+  }))
+  const filters = { user_id: '7', from: '2026-11-01', to: '2026-11-30', display_currency: 'GEL' }
+  const signal = new AbortController().signal
+  const offsets = []
+  const entries = await loadSubscriptionEntries(filters, async (request, requestSignal) => {
+    const { offset, ...query } = request
+    assert.deepEqual(query, { ...filters, category: 'подписки', limit: '100' })
+    assert.equal(requestSignal, signal)
+    offsets.push(Number(offset))
+    return { items: rows.slice(Number(offset), Number(offset) + 100), total_count: rows.length, display: { currency: 'GEL' } }
+  }, signal)
+  assert.deepEqual(offsets, [0, 100])
+  const summary = buildSubscriptionsSummary([], entries, 7)
+  assert.equal(summary.totalAmount, 250)
+  assert.deepEqual(summary.services.map(({ title, count }) => [title, count]), [['Видео', 1], ['Музыка', 100]])
+})
 
 test('returns null when there are no subscription expenses', () => {
   const result = buildSubscriptionsSummary(
