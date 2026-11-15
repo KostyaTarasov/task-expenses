@@ -472,6 +472,7 @@ const (
 	textExpenseWidgetLegacyCat      = "Для смены категории открой расход в панели"
 	textExpenseWidgetLegacyUndo     = "Отмени запись кнопкой под сообщением."
 	textExpenseWidgetUndoMissing    = "Расход уже удалён или недоступен"
+	textExpenseWidgetLimitStatus    = "\nЛимит «%s»: %s из %s (%d%%)"
 	textDashboardCaptionSpent       = "По записанным тратам: сегодня %s · месяц %s"
 	buttonDashboardLimits           = "Лимиты"
 	textDashboardLimitInvalid       = "Укажи сумму больше нуля"
