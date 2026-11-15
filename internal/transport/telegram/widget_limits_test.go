@@ -42,6 +42,8 @@ func TestWidgetHTMLSizeGuardAndTelegramGuideCompliance(t *testing.T) {
 				"system-ui,sans-serif",
 				"light-dark(#146544,#83D3A4)",
 				"light-dark(#A5263A,#FFA5B0)",
+				"color-mix(in srgb,var(--tg-theme-button-color",
+				`ov.className="err"`,
 				"prefers-reduced-motion:reduce",
 				"Сохраняю…",
 				"Слишком часто",
