@@ -65,13 +65,27 @@ func (p *Store) DeleteProfile(ctx context.Context, userID int64) error {
 
 func (p *Store) anonymizeProfileReceipts(ctx context.Context, userID int64) error {
 	db := p.db(ctx)
-	debtRows, err := db.Query(ctx, `SELECT id FROM debts WHERE (creditor_id=$1 OR debtor_id=$1) AND status='confirmed'`, userID)
+	type confirmedDebt struct {
+		id     int64
+		amount domain.Money
+	}
+	debtRows, err := db.Query(ctx, `SELECT id, amount FROM debts WHERE (creditor_id=$1 OR debtor_id=$1) AND status='confirmed'`, userID)
 	if err != nil {
 		return fmt.Errorf("найти долги удаляемого профиля: %w", err)
 	}
-	debtIDs, err := pgx.CollectRows(debtRows, pgx.RowTo[int64])
+	debts, err := pgx.CollectRows(debtRows, func(row pgx.CollectableRow) (confirmedDebt, error) {
+		var d confirmedDebt
+		err := row.Scan(&d.id, &d.amount)
+		return d, err
+	})
 	if err != nil {
 		return fmt.Errorf("прочитать долги удаляемого профиля: %w", err)
+	}
+	debtIDs := make([]int64, 0, len(debts))
+	debtAmounts := make(map[int64]domain.Money, len(debts))
+	for _, d := range debts {
+		debtIDs = append(debtIDs, d.id)
+		debtAmounts[d.id] = d.amount
 	}
 	rows, err := db.Query(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE user_id<>$1 AND (
 		collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $1::bigint)))
@@ -86,37 +100,43 @@ func (p *Store) anonymizeProfileReceipts(ctx context.Context, userID int64) erro
 	}
 	for _, draft := range drafts {
 		var collaboration, result []byte
-		if draft.Status == domain.ReceiptStatusDraft {
-			draft.Input.Participants = []string{"Я"}
-			draft.Input.Allocations = map[string][]int{}
-			draft.Input.Shares = nil
-			draft.Input.NeedsReview = true
-			for _, charge := range []*domain.ReceiptCharge{&draft.Input.Service, &draft.Input.Tip} {
-				if charge.Method == domain.ChargeCustom {
-					charge.Method, charge.Custom = domain.ChargeProportional, nil
+		if draft.Collaboration != nil {
+			for i, member := range draft.Collaboration.Members {
+				if member.UserID != userID {
+					continue
 				}
+				if draft.Collaboration.State == domain.ReceiptStateSetup && draft.Status == domain.ReceiptStatusDraft {
+					draft.Collaboration.Members = slices.Delete(draft.Collaboration.Members, i, i+1)
+					if i < len(draft.Input.Participants) {
+						draft.Input.Participants = slices.Delete(draft.Input.Participants, i, i+1)
+					}
+					for _, charge := range []*domain.ReceiptCharge{&draft.Input.Service, &draft.Input.Tip} {
+						if i < len(charge.Custom) {
+							charge.Custom[0] += charge.Custom[i]
+							charge.Custom = slices.Delete(charge.Custom, i, i+1)
+						}
+					}
+					break
+				}
+				member.Name = anonymizeReceiptParticipant(draft.Input.Participants, i)
+				member.UserID, member.ExpenseID, member.ShareUpdateBlocked = 0, 0, false
+				if draft.Status == domain.ReceiptStatusDraft {
+					amount, found := debtAmounts[member.DebtID]
+					member.Amount, member.Submitted, member.Rejected = amount.String(), true, !found
+					if !found {
+						member.DebtID, member.ItemIDs = 0, nil
+					}
+				}
+				draft.Collaboration.Members[i] = member
 			}
-			if _, err := db.Exec(ctx, `DELETE FROM receipt_reminder_claims WHERE receipt_id=$1`, draft.ID); err != nil {
-				return fmt.Errorf("отозвать напоминания общего чека: %w", err)
+			collaboration, err = json.Marshal(draft.Collaboration)
+			if err != nil {
+				return fmt.Errorf("обезличить участников чека: %w", err)
 			}
-		} else {
+		}
+		if draft.Status == domain.ReceiptStatusCommitted {
 			if draft.Result == nil {
 				return fmt.Errorf("проверить сохранённый расчёт: %w", domain.ErrReceiptStale)
-			}
-			if draft.Collaboration != nil {
-				for i, member := range draft.Collaboration.Members {
-					if member.UserID != userID {
-						continue
-					}
-					name := anonymizeReceiptParticipant(draft.Input.Participants, i)
-					draft.Collaboration.Members[i].UserID = 0
-					draft.Collaboration.Members[i].ExpenseID = 0
-					draft.Collaboration.Members[i].Name = name
-				}
-				collaboration, err = json.Marshal(draft.Collaboration)
-				if err != nil {
-					return fmt.Errorf("обезличить участников чека: %w", err)
-				}
 			}
 			for i := range draft.Result.Debts {
 				debt := &draft.Result.Debts[i]
@@ -143,10 +163,7 @@ func (p *Store) anonymizeProfileReceipts(ctx context.Context, userID int64) erro
 		if err != nil {
 			return fmt.Errorf("обезличить данные чека: %w", err)
 		}
-		if _, err := db.Exec(ctx, `UPDATE receipt_drafts SET input=$2, result=$4,
-			collaboration=CASE WHEN $3::jsonb IS NULL THEN NULL ELSE jsonb_set($3, '{members}', (
-				SELECT jsonb_agg(CASE WHEN member->>'user_id'='0' THEN member - 'user_id' ELSE member END ORDER BY slot)
-				FROM jsonb_array_elements($3->'members') WITH ORDINALITY AS entries(member,slot))) END,
+		if _, err := db.Exec(ctx, `UPDATE receipt_drafts SET input=$2, result=$4, collaboration=$3,
 			revision=revision+1, updated_at=now() WHERE id=$1 AND user_id<>$5`, draft.ID, input, collaboration, result, userID); err != nil {
 			return fmt.Errorf("сохранить обезличенный чек: %w", err)
 		}

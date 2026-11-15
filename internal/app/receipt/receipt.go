@@ -207,6 +207,12 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 	}
 	for i, share := range preview.Shares[1:] {
 		if member := sharedMember(d, i+1); member != nil && s.debts != nil {
+			if member.UserID == 0 {
+				if member.DebtID > 0 {
+					writes.Existing = append(writes.Existing, member.DebtID)
+				}
+				continue
+			}
 			if !member.Submitted && share.Amount == 0 {
 				continue
 			}

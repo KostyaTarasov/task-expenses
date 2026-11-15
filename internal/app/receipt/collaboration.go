@@ -482,6 +482,12 @@ func (s *Service) CancelCollaboration(ctx context.Context, id string, owner, rev
 			return domain.ErrReceiptStale
 		}
 		for _, member := range current.Collaboration.Members {
+			if member.UserID == 0 {
+				if member.DebtID > 0 {
+					return invalid("сбор нельзя отменить: по доле есть подтверждённый долг удалённого аккаунта")
+				}
+				continue
+			}
 			if s.debts == nil || member.UserID == owner || !member.Submitted && member.DebtID == 0 && member.ExpenseID == 0 {
 				continue
 			}
@@ -511,7 +517,7 @@ func (s *Service) Recipients(ctx context.Context, id string, owner int64) ([]dom
 	}
 	out := []domain.ReceiptRecipient{}
 	for i, m := range d.Collaboration.Members {
-		if m.UserID != owner {
+		if m.UserID > 0 && m.UserID != owner {
 			out = append(out, domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Slot: i, Notified: m.Notified})
 		}
 	}
@@ -795,7 +801,7 @@ func (s *Service) syncShareDebts(ctx context.Context, d *domain.ReceiptDraft, sl
 	var changes []domain.ReceiptShareChange
 	for i := range d.Collaboration.Members {
 		member := &d.Collaboration.Members[i]
-		if member.UserID == d.UserID || !member.Submitted && member.DebtID == 0 {
+		if member.UserID == 0 || member.UserID == d.UserID || !member.Submitted && member.DebtID == 0 {
 			continue
 		}
 		share := domain.ReceiptShare{}
@@ -843,6 +849,9 @@ func previewGuestShares(d domain.ReceiptDraft, final bool) (domain.ReceiptPrevie
 			}
 			return preview, nil
 		}
+		return domain.ReceiptPreview{}, err
+	}
+	if err := keepDeletedMemberShares(d.Collaboration, &in, &preview); err != nil {
 		return domain.ReceiptPreview{}, err
 	}
 	return preview, nil
@@ -1116,7 +1125,39 @@ func finalGuestInput(d domain.ReceiptDraft) (domain.ReceiptInput, domain.Receipt
 		return in, domain.ReceiptPreview{}, err
 	}
 	preview, err := Calculate(in)
+	if err == nil {
+		err = keepDeletedMemberShares(d.Collaboration, &in, &preview)
+	}
 	return in, preview, err
+}
+
+func keepDeletedMemberShares(c *domain.ReceiptCollaboration, in *domain.ReceiptInput, preview *domain.ReceiptPreview) error {
+	if c.Mode != domain.ReceiptModeItems {
+		return nil
+	}
+	changed := false
+	for i, member := range c.Members {
+		if member.UserID != 0 || member.DebtID == 0 {
+			continue
+		}
+		fixed, err := domain.ParseMoneyOrZeroJSON([]byte(member.Amount))
+		if err != nil {
+			return fmt.Errorf("прочитать сохранённую долю: %w", err)
+		}
+		changed = changed || fixed != preview.Shares[i].Amount
+		preview.Shares[0].Amount += preview.Shares[i].Amount - fixed
+		preview.Shares[i].Amount = fixed
+	}
+	if preview.Shares[0].Amount < 0 {
+		return invalid("для этой доли не хватает остатка после сохранённых долей удалённых аккаунтов")
+	}
+	if changed {
+		in.Shares = make([]domain.Money, len(preview.Shares))
+		for i, share := range preview.Shares {
+			in.Shares[i] = share.Amount
+		}
+	}
+	return nil
 }
 
 func guestInput(d domain.ReceiptDraft, final bool) (domain.ReceiptInput, error) {
@@ -1157,7 +1198,8 @@ func guestInput(d domain.ReceiptDraft, final bool) (domain.ReceiptInput, error) 
 				in.Allocations[item.ID] = []int{owner}
 			}
 		}
-		if final && owner >= 0 && !guestsSubmitted(d.Collaboration, d.UserID, -1) {
+		unassigned := func(m domain.ReceiptMember) bool { return m.UserID == 0 && m.Rejected || final && !m.Submitted }
+		if owner >= 0 && slices.ContainsFunc(d.Collaboration.Members, unassigned) {
 			for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
 				if charge.Method != domain.ChargeEqual || charge.Amount == 0 {
 					continue
@@ -1169,7 +1211,7 @@ func guestInput(d domain.ReceiptDraft, final bool) (domain.ReceiptInput, error) 
 				charge.Custom = shares
 				charge.Method = domain.ChargeCustom
 				for i, member := range d.Collaboration.Members {
-					if i != owner && !member.Submitted {
+					if i != owner && unassigned(member) {
 						charge.Custom[owner] += charge.Custom[i]
 						charge.Custom[i] = 0
 					}

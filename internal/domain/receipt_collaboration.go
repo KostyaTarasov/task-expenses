@@ -39,7 +39,7 @@ type ReceiptReminder struct {
 }
 type ReceiptMember struct {
 	Notified           bool     `json:"notified"`
-	UserID             int64    `json:"user_id"`
+	UserID             int64    `json:"user_id,omitempty"`
 	Name               string   `json:"name"`
 	Submitted          bool     `json:"submitted"`
 	Rejected           bool     `json:"rejected,omitempty"`

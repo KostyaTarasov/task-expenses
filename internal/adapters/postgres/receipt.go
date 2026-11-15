@@ -133,7 +133,7 @@ func (p *Store) CommitReceipt(ctx context.Context, id string, userID, revision i
 		result.Debts = append(result.Debts, debt.ViewedBy(userID))
 	}
 	for _, id := range writes.Existing {
-		debt, err := scanDebt(tx.QueryRow(ctx, debtSelect+` WHERE d.id=$1 AND d.created_by=$2`, id, userID))
+		debt, err := scanDebt(tx.QueryRow(ctx, debtSelect+` WHERE d.id=$1 AND d.creditor_id=$2`, id, userID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return result, domain.ErrDebtNotFound
 		}

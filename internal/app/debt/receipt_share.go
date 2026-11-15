@@ -20,7 +20,8 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 			return err
 		}
 		if found {
-			if current.Status == domain.DebtConfirmed && current.Amount == in.Amount && current.Comment == in.Comment {
+			locked := current.HasDeletedParty() || current.FromSettlement() || len(current.Payments) > 0
+			if current.Status == domain.DebtConfirmed && current.Amount == in.Amount && (current.Comment == in.Comment || locked) {
 				id = current.ID
 				if in.ExpenseID > 0 && in.ExpenseID != current.ReceiptExpenseID {
 					_, err := s.repo.UpdateDebt(ctx, current.ID, in.Owner, domain.UpdateDebt{ReceiptExpenseID: in.ExpenseID, Status: domain.DebtConfirmed})
@@ -28,7 +29,7 @@ func (s *Service) SyncReceiptDebt(ctx context.Context, in domain.ReceiptShareDeb
 				}
 				return nil
 			}
-			if current.Status != domain.DebtConfirmed || current.HasDeletedParty() || current.FromSettlement() || len(current.Payments) > 0 {
+			if current.Status != domain.DebtConfirmed || locked {
 				return fmt.Errorf("%w: %w", domain.ErrValidation, domain.ErrReceiptShareLocked)
 			}
 			if in.Amount == 0 {
