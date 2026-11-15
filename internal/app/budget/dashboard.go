@@ -139,7 +139,7 @@ func (s *Service) QuickExpenses(ctx context.Context, userID int64) ([]domain.Qui
 	}
 	byExact := make(map[candidateKey]*quickCandidate)
 	for _, e := range list.Items {
-		if e.UserID != userID || e.Category == domain.TransferFees || e.Category == domain.AssetLoss || !e.Category.Valid() {
+		if !ownSpending(e, userID) {
 			continue
 		}
 		clean, noteAmount, noteCurrency := SplitRateNote(strings.TrimSpace(e.Comment))
@@ -345,7 +345,7 @@ func (s *Service) rememberedExpense(ctx context.Context, userID int64, comment s
 	var matches []domain.Expense
 	var bestCorrected, found bool
 	for _, e := range list.Items {
-		if e.UserID != userID || !e.Category.Valid() || e.Category == domain.TransferFees || e.Category == domain.BalanceCorrection || e.Category == domain.AssetLoss {
+		if !ownSpending(e, userID) {
 			continue
 		}
 		itemClean, _, _ := SplitRateNote(strings.TrimSpace(e.Comment))

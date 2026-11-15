@@ -91,6 +91,9 @@ func TestQuickExpensesDeduplicatesAndQuickSpendPreventsDuplicates(t *testing.T) 
 		{"такси", domain.Transport, 890_00, 8},
 		{"кино", domain.Entertainment, 700_00, 9},
 		{"книга", domain.Other, 950_00, 10},
+		{"сверка", domain.BalanceCorrection, 137_00, 11},
+		{"сверка", domain.BalanceCorrection, 137_00, 12},
+		{"сверка", domain.BalanceCorrection, 137_00, 13},
 	}
 	for _, item := range entries {
 		if _, err := repo.CreateExpense(ctx, domain.CreateExpense{

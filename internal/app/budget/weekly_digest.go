@@ -95,7 +95,7 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	}
 	byCategory := make(map[domain.Category]domain.Money)
 	for _, e := range current.Items {
-		if !digestCountableExpense(e, userID) {
+		if !ownSpending(e, userID) {
 			continue
 		}
 		base.Spent += e.Amount
@@ -115,7 +115,7 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	prevFrom := prevTo.AddDate(0, 0, -6)
 	if prev, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID, From: &prevFrom, To: &prevTo, Limit: 500}); err == nil {
 		for _, e := range prev.Items {
-			if digestCountableExpense(e, userID) {
+			if ownSpending(e, userID) {
 				base.PrevWeekSpent += e.Amount
 			}
 		}
@@ -134,11 +134,8 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	return base, true, nil
 }
 
-func digestCountableExpense(e domain.Expense, userID int64) bool {
-	if e.UserID != userID || !e.Amount.Valid() || !e.Category.Valid() {
-		return false
-	}
-	return e.Category != domain.TransferFees && e.Category != domain.AssetLoss && e.Category != domain.BalanceCorrection
+func ownSpending(e domain.Expense, userID int64) bool {
+	return e.UserID == userID && e.Amount.Valid() && e.Category.Valid() && e.Category != domain.TransferFees && e.Category != domain.BalanceCorrection
 }
 
 func (s *Service) weeklyDigestAction(ctx context.Context, userID int64, today time.Time) (string, string, string) {
