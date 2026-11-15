@@ -11,7 +11,7 @@ import { confirmAction } from './telegram'
 import { accountLabel, formatMoney } from './format'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
-type Props = { users: User[]; today: string; userID: string; revision: number; screenActive: boolean; onRefresh: () => void; onLoaded: (accounts: AccountList) => void; onSummarySettled: () => void }
+type Props = { users: User[]; today: string; userID: string; revision: number; screenActive: boolean; onRefresh: () => void; onLoaded: (accounts: AccountList | undefined) => void; onSummarySettled: () => void }
 
 const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
 
@@ -45,7 +45,11 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
         setAccounts(accountResponse)
         onLoaded(accountResponse)
       })
-      .catch((cause: Error) => { if (current()) setError(cause.message) })
+      .catch((cause: Error) => {
+        if (!current()) return
+        setError(cause.message)
+        onLoaded(undefined)
+      })
       .finally(() => { if (current()) onSummarySettled() })
     const transfersRequest = api.transfers(userID)
       .then(transferResponse => {

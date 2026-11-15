@@ -866,6 +866,10 @@ input[type="date"]::-webkit-date-and-time-value {
   font-size: 12px;
 }
 
+.capital-total .capital-total-detail {
+  flex-basis: 100%;
+}
+
 .capital-total strong {
   min-width: 12ch;
   font-size: 22px;
