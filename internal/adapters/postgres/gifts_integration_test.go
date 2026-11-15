@@ -137,8 +137,12 @@ func TestGiftCollectionScopesAndDeduplicatesContributions(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, err = store.GiftForOwner(ctx, owner, token)
-	if err != nil || view.Total != 0 {
-		t.Fatalf("deleted contributor remains in total: %+v, %v", view, err)
+	if err != nil || view.Total != 30_00 || len(view.Confirmed) != 1 || view.Confirmed[0].Name != "" || len(view.Pending) != 0 {
+		t.Fatalf("confirmed contribution did not survive anonymously: %+v, %v", view, err)
+	}
+	own, err = store.GiftForGuest(ctx, guest, token)
+	if err != nil || own.Contribution.ID != 0 {
+		t.Fatalf("deleted account can still see its contribution: %+v, %v", own, err)
 	}
 	if err := store.DeleteProfile(ctx, owner); err != nil {
 		t.Fatal(err)

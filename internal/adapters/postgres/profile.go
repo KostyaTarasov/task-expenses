@@ -228,5 +228,6 @@ var profileDeletion = []struct {
 	{"удалить отзывы и вложения", `DELETE FROM feedback WHERE user_id=$1`},
 	{"удалить черновики отзывов", `DELETE FROM feedback_intake WHERE user_id=$1`},
 	{"удалить журнал сообщений", `DELETE FROM telegram_inbox WHERE user_id=$1 AND state <> 'running'`},
+	{"обезличить подтверждённые взносы", `UPDATE gift_contributions SET participant_id=NULL, message_id=0 WHERE participant_id=$1 AND received`},
 	{"удалить профиль и токены", `DELETE FROM users WHERE telegram_id=$1`},
 }
