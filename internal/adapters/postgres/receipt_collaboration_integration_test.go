@@ -230,3 +230,49 @@ func TestPostgresFinishWithoutPendingRacesWithAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestPostgresStoresParticipantExpenseLink(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	owner := time.Now().UnixNano()
+	friend := owner + 1
+	for _, id := range []int64{owner, friend} {
+		if err = p.UpsertUser(ctx, id, "Связь расхода"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := receipt.New(p)
+	draft, err := s.Create(ctx, owner, domain.ReceiptInput{Currency: "RUB", Total: 1000, Items: []domain.ReceiptItem{{ID: "1", Name: "Суп", Amount: 1000}}, Participants: []string{"Я"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.StartCollaboration(ctx, draft.ID, owner, draft.Revision, "items")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AddCollaborationParticipant(ctx, draft.ID, owner, view.Revision, friend, "Друг"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := p.GetCollaborationReceipt(ctx, draft.ID, friend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetReceiptMemberExpense(ctx, draft.ID, 1, owner, 42); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("link saved for the wrong member: %v", err)
+	}
+	if err := p.SetReceiptMemberExpense(ctx, draft.ID, 1, friend, 42); err != nil {
+		t.Fatal(err)
+	}
+	after, err := p.GetCollaborationReceipt(ctx, draft.ID, friend)
+	if err != nil || after.Collaboration.Members[1].ExpenseID != 42 || after.Revision != before.Revision {
+		t.Fatalf("stored link %+v revision %d -> %d, err %v", after.Collaboration.Members[1], before.Revision, after.Revision, err)
+	}
+}

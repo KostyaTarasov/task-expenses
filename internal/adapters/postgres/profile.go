@@ -110,6 +110,7 @@ func (p *Store) anonymizeProfileReceipts(ctx context.Context, userID int64) erro
 					}
 					name := anonymizeReceiptParticipant(draft.Input.Participants, i)
 					draft.Collaboration.Members[i].UserID = 0
+					draft.Collaboration.Members[i].ExpenseID = 0
 					draft.Collaboration.Members[i].Name = name
 				}
 				collaboration, err = json.Marshal(draft.Collaboration)

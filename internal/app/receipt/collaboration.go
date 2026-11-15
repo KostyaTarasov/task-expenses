@@ -23,6 +23,8 @@ type collaborationRepository interface {
 }
 
 type collaborationExpenseRepository interface {
+	GetExpense(context.Context, int64, *int64) (domain.Expense, error)
+	SetReceiptMemberExpense(ctx context.Context, receiptID string, slot int, userID, expenseID int64) error
 	CreateExpense(context.Context, domain.CreateExpense) (domain.Expense, error)
 	ListExpenses(context.Context, domain.ExpenseFilter) (domain.ExpenseList, error)
 	UpdateExpense(context.Context, int64, *int64, domain.UpdateExpense) (domain.Expense, error)
@@ -584,7 +586,7 @@ func (s *Service) collaborationViewForViewer(ctx context.Context, d domain.Recei
 	if err != nil || view.Owner || view.SelfSlot < 0 || view.SelfSlot >= len(view.Participants) {
 		return view, err
 	}
-	existing, found, err := s.findMemberExpense(ctx, d, viewer)
+	existing, found, err := s.findMemberExpense(ctx, d, d.Collaboration.Members[view.SelfSlot])
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
@@ -886,7 +888,7 @@ func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewe
 		if share.Amount <= 0 {
 			return invalid("твоя доля в чеке равна нулю")
 		}
-		existing, found, err := s.findMemberExpense(ctx, d, viewer)
+		existing, found, err := s.findMemberExpense(ctx, d, member)
 		if err != nil {
 			return err
 		}
@@ -895,12 +897,17 @@ func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewe
 			return err
 		}
 		if !found {
-			if _, err := store.CreateExpense(ctx, desired); err != nil {
+			if existing, err = store.CreateExpense(ctx, desired); err != nil {
 				return err
 			}
 		} else if existing.Amount != desired.Amount || existing.Comment != desired.Comment || existing.Category != desired.Category {
 			if _, err := store.UpdateExpense(ctx, existing.ID, &viewer, domain.UpdateExpense{Source: desired.Source, Amount: &desired.Amount, Category: &desired.Category, Comment: &desired.Comment, AccountID: desired.AccountID, AccountAmount: &desired.AccountAmount}); err != nil {
 				return err
+			}
+		}
+		if member.ExpenseID != existing.ID {
+			if err := store.SetReceiptMemberExpense(ctx, d.ID, slot, viewer, existing.ID); err != nil {
+				return fmt.Errorf("связать расход с чеком: %w", err)
 			}
 		}
 		if s.debts != nil {
@@ -918,10 +925,18 @@ func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewe
 	return s.Collaboration(ctx, id, viewer)
 }
 
-func (s *Service) findMemberExpense(ctx context.Context, d domain.ReceiptDraft, userID int64) (domain.Expense, bool, error) {
+func (s *Service) findMemberExpense(ctx context.Context, d domain.ReceiptDraft, member domain.ReceiptMember) (domain.Expense, bool, error) {
 	store, ok := s.repo.(collaborationExpenseRepository)
+	userID := member.UserID
 	if !ok || userID <= 0 || len(d.ID) < 6 {
 		return domain.Expense{}, false, nil
+	}
+	if member.ExpenseID > 0 {
+		expense, err := store.GetExpense(ctx, member.ExpenseID, &userID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.Expense{}, false, nil
+		}
+		return expense, err == nil, err
 	}
 	marker := "🧾 Чек №" + d.ID[len(d.ID)-6:]
 	date := d.Input.Date.Time
@@ -938,7 +953,7 @@ func (s *Service) findMemberExpense(ctx context.Context, d domain.ReceiptDraft, 
 }
 
 func (s *Service) syncReceiptShare(ctx context.Context, d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, account *int64) (int64, error) {
-	existing, found, err := s.findMemberExpense(ctx, d, member.UserID)
+	existing, found, err := s.findMemberExpense(ctx, d, member)
 	if err != nil {
 		return 0, fmt.Errorf("не удалось найти расход по чеку: %w", err)
 	}

@@ -50,6 +50,16 @@ func (r *Repository) SaveCollaborationReceipt(_ context.Context, d domain.Receip
 	r.receipts[d.ID] = stored
 	return copyReceipt(stored)
 }
+func (r *Repository) SetReceiptMemberExpense(_ context.Context, id string, slot int, userID, expenseID int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, ok := r.receipts[id]
+	if !ok || d.Collaboration == nil || slot < 0 || slot >= len(d.Collaboration.Members) || d.Collaboration.Members[slot].UserID != userID {
+		return domain.ErrReceiptNotFound
+	}
+	d.Collaboration.Members[slot].ExpenseID = expenseID
+	return nil
+}
 func (r *Repository) ReceiptByContactRequest(_ context.Context, owner int64, requestID int32) (domain.ReceiptDraft, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

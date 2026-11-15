@@ -46,6 +46,18 @@ func receiptCollaborationError(err error) error {
 	}
 	return err
 }
+func (p *Store) SetReceiptMemberExpense(ctx context.Context, id string, slot int, userID, expenseID int64) error {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE receipt_drafts
+		SET collaboration=jsonb_set(collaboration, ARRAY['members', $2::int::text, 'expense_id'], to_jsonb($4::bigint))
+		WHERE id=$1 AND (collaboration->'members'->($2::int)->>'user_id')::bigint=$3`, id, slot, userID, expenseID)
+	if err != nil {
+		return fmt.Errorf("сохранить расход участника чека: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrReceiptNotFound
+	}
+	return nil
+}
 func (p *Store) ReceiptByContactRequest(ctx context.Context, owner int64, requestID int32) (domain.ReceiptDraft, error) {
 	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE user_id=$1 AND collaboration->>'request_id'=$2::int::text`, owner, requestID))
 }

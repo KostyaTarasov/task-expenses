@@ -454,6 +454,17 @@ func TestParticipantVoluntarilySavesShareAsPersonalExpenseWithoutDoubleCounting(
 	if againView.Participants[againView.SelfSlot].ExpenseID != expenseID {
 		t.Fatalf("idempotent call changed ExpenseID: got %d, want %d", againView.Participants[againView.SelfSlot].ExpenseID, expenseID)
 	}
+	renamed, movedTo := "ужин с друзьями", time.Now().UTC().AddDate(0, 0, -5)
+	if _, err := repo.UpdateExpense(ctx, expenseID, &vasyaID, domain.UpdateExpense{Comment: &renamed, SpentAt: &movedTo}); err != nil {
+		t.Fatal(err)
+	}
+	editedView, err := s.SaveCollaborationExpense(ctx, view.ReceiptID, vasyaID, domain.Cafes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if editedView.Participants[editedView.SelfSlot].ExpenseID != expenseID {
+		t.Fatalf("edited expense lost its receipt link: got %d, want %d", editedView.Participants[editedView.SelfSlot].ExpenseID, expenseID)
+	}
 	expenses, err := repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &vasyaID})
 	if err != nil || len(expenses.Items) != 1 || expenses.Items[0].Amount != 3000 {
 		t.Fatalf("vasya expenses after save = %+v, err = %v", expenses.Items, err)

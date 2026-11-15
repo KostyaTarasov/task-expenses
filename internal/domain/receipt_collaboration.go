@@ -47,6 +47,7 @@ type ReceiptMember struct {
 	Amount             string   `json:"amount,omitempty"`
 	Version            int64    `json:"version"`
 	DebtID             int64    `json:"debt_id,omitempty"`
+	ExpenseID          int64    `json:"expense_id,omitempty"`
 	ShareUpdateBlocked bool     `json:"share_update_blocked,omitempty"`
 }
 type ReceiptParticipantView struct {
