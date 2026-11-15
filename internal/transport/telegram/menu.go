@@ -227,7 +227,13 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 			h.send(ctx, b, chatID, textSectionUnavailable)
 			return
 		}
-		go h.investments.CapitalForUser(context.WithoutCancel(ctx), userID, h.service)
+		go func() {
+			warmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			if _, _, err := h.investments.CapitalForUser(warmCtx, userID, h.service); err != nil {
+				h.logger.Warn("не удалось заранее посчитать капитал", "user_id", userID, "error", err)
+			}
+		}()
 		h.sendKeyboardMessage(ctx, b, chatID, textWealthMenu, models.ParseModeHTML, wealthKeyboard())
 		return
 	}
@@ -237,7 +243,6 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	}
 	started := time.Now()
 	text, err := h.menuText(ctx, userID, action)
-	// Время подготовки экрана: по нему видно, что тормозит — база или внешние котировки.
 	h.logger.Info("экран меню", "user_id", userID, "action", action, "ms", time.Since(started).Milliseconds(), "error", errText(err))
 	if err != nil {
 		h.logger.Error("не удалось подготовить ответ меню", "error", err, "user_id", userID, "action", action)
