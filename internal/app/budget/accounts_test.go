@@ -213,6 +213,32 @@ func TestUSDTAccountKeepsCurrencyAndUsesDollarValuation(t *testing.T) {
 	}
 }
 
+func TestResolveTransferAccountDoesNotGuess(t *testing.T) {
+	ctx := context.Background()
+	s, store := newAccountsService(t)
+	usd := addAccount(t, s, "Walt", "USD", 0)
+	usdt := addAccount(t, s, "Токены", "USDT", 0)
+	archived := addAccount(t, s, "Архив", "GEL", 0)
+	store.accounts[archived.ID-1].Archived = true
+	for _, tc := range []struct {
+		user       int64
+		name, code string
+		id         int64
+		wantErr    error
+	}{
+		{1, "walt", "USDT", usd.ID, nil},
+		{1, "", "USDT", usdt.ID, nil},
+		{1, "Walt", "GEL", 0, domain.ErrValidation},
+		{1, "Архив", "GEL", 0, domain.ErrValidation},
+		{2, "Walt", "USDT", 0, domain.ErrAccountNotFound},
+	} {
+		account, err := s.ResolveTransferAccount(ctx, tc.user, tc.name, tc.code)
+		if !errors.Is(err, tc.wantErr) || account.ID != tc.id {
+			t.Errorf("ResolveTransferAccount(%d, %q, %q) = %+v, %v", tc.user, tc.name, tc.code, account, err)
+		}
+	}
+}
+
 func TestTransferBetterThanCentralBankIsIncome(t *testing.T) {
 	s, _ := newAccountsService(t)
 	gel := addAccount(t, s, "TBC", "GEL", 0)

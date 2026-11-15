@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -447,45 +448,65 @@ func (s *Service) transferAccount(ctx context.Context, userID, id int64) (domain
 	return *account, nil
 }
 
-// CreateTransfer записывает перевод между счетами. Сколько пришло, можно назвать прямо (Received) или
-// курсом обмена (Rate); комиссия Fee списывается со счёта-источника сверху. Обе стороны оцениваются по
-// курсу ЦБ на день перевода, и разница записывается расходом «комиссии переводов» — или доходом
-// «прочее», если обмен вышел выгоднее курса ЦБ. Так свободные деньги уменьшаются ровно на потерю.
 func (s *Service) CreateTransfer(ctx context.Context, in domain.CreateTransfer) (domain.TransferResult, error) {
+	transfer, err := s.PrepareTransfer(ctx, in)
+	if err != nil {
+		return domain.TransferResult{}, err
+	}
+	return s.accounts.CreateTransfer(ctx, transfer)
+}
+
+func (s *Service) PrepareTransfer(ctx context.Context, in domain.CreateTransfer) (domain.NewTransfer, error) {
 	if len(in.IdempotencyKey) > 80 || strings.ContainsAny(in.IdempotencyKey, " \t\n\r") {
-		return domain.TransferResult{}, fmt.Errorf("%w: некорректный ключ операции", domain.ErrValidation)
+		return domain.NewTransfer{}, fmt.Errorf("%w: некорректный ключ операции", domain.ErrValidation)
 	}
 	raw, err := json.Marshal(in)
 	if err != nil {
-		return domain.TransferResult{}, err
+		return domain.NewTransfer{}, fmt.Errorf("подготовить ключ перевода: %w", err)
 	}
 	hash := sha256.Sum256(raw)
 	requestHash := hex.EncodeToString(hash[:])
 	if err := s.accountsEnabled(); err != nil {
-		return domain.TransferResult{}, err
+		return domain.NewTransfer{}, err
 	}
 	if in.UserID <= 0 {
-		return domain.TransferResult{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+		return domain.NewTransfer{}, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
 	}
 	if !in.Amount.Valid() {
-		return domain.TransferResult{}, fmt.Errorf("%w: сумма перевода должна быть больше нуля", domain.ErrValidation)
+		return domain.NewTransfer{}, fmt.Errorf("%w: сумма перевода должна быть больше нуля", domain.ErrValidation)
 	}
 	if in.Fee < 0 || in.Received < 0 || in.Rate < 0 {
-		return domain.TransferResult{}, fmt.Errorf("%w: комиссия, полученная сумма и курс не могут быть отрицательными", domain.ErrValidation)
+		return domain.NewTransfer{}, fmt.Errorf("%w: комиссия, полученная сумма и курс не могут быть отрицательными", domain.ErrValidation)
 	}
-	if in.FromAccountID == in.ToAccountID {
-		return domain.TransferResult{}, fmt.Errorf("%w: счёт списания и счёт зачисления совпадают", domain.ErrValidation)
+	if in.Amount > math.MaxInt64-in.Fee {
+		return domain.NewTransfer{}, fmt.Errorf("%w: сумма перевода с комиссией слишком велика", domain.ErrValidation)
+	}
+	if in.Destination == nil && in.FromAccountID == in.ToAccountID {
+		return domain.NewTransfer{}, fmt.Errorf("%w: счёт списания и счёт зачисления совпадают", domain.ErrValidation)
+	}
+	if in.Destination != nil && in.ToAccountID != 0 {
+		return domain.NewTransfer{}, fmt.Errorf("%w: выбери существующий или новый счёт зачисления", domain.ErrValidation)
 	}
 	if in.MadeAt, err = s.accountDate(in.MadeAt, "дата перевода"); err != nil {
-		return domain.TransferResult{}, err
+		return domain.NewTransfer{}, err
 	}
 	from, err := s.transferAccount(ctx, in.UserID, in.FromAccountID)
 	if err != nil {
-		return domain.TransferResult{}, err
+		return domain.NewTransfer{}, err
 	}
-	to, err := s.transferAccount(ctx, in.UserID, in.ToAccountID)
-	if err != nil {
-		return domain.TransferResult{}, err
+	var to domain.Account
+	if in.Destination == nil {
+		to, err = s.transferAccount(ctx, in.UserID, in.ToAccountID)
+		if err != nil {
+			return domain.NewTransfer{}, err
+		}
+	} else {
+		account, err := s.PrepareAccount(ctx, domain.CreateAccount{UserID: in.UserID, Name: in.Destination.Name, Currency: in.Destination.Currency, OpenedAt: in.MadeAt})
+		if err != nil {
+			return domain.NewTransfer{}, err
+		}
+		in.Destination = &account
+		to = domain.Account{Name: account.Name, Currency: account.Currency}
 	}
 	if in.Received == 0 {
 		switch {
@@ -493,10 +514,12 @@ func (s *Service) CreateTransfer(ctx context.Context, in domain.CreateTransfer) 
 			in.Received = in.Amount
 		case in.Rate > 0:
 			if in.Received, err = s.exchange(ctx, in.Amount, in.Rate, from.Currency, to.Currency, in.MadeAt); err != nil {
-				return domain.TransferResult{}, err
+				return domain.NewTransfer{}, err
 			}
+		case equivalentTransferCurrency(from.Currency, to.Currency):
+			in.Received = in.Amount
 		default:
-			return domain.TransferResult{}, fmt.Errorf("%w: укажи, сколько пришло на счёт «%s» в %s, или курс обмена", domain.ErrValidation, to.Name, to.Currency)
+			return domain.NewTransfer{}, fmt.Errorf("%w: укажи, сколько пришло на счёт «%s» в %s, или курс обмена", domain.ErrValidation, to.Name, to.Currency)
 		}
 	}
 	if from.Currency == to.Currency {
@@ -504,11 +527,11 @@ func (s *Service) CreateTransfer(ctx context.Context, in domain.CreateTransfer) 
 	}
 	fromRUB, err := s.rubles(ctx, in.Amount+in.Fee, from.Currency, in.MadeAt)
 	if err != nil {
-		return domain.TransferResult{}, err
+		return domain.NewTransfer{}, err
 	}
 	toRUB, err := s.rubles(ctx, in.Received, to.Currency, in.MadeAt)
 	if err != nil {
-		return domain.TransferResult{}, err
+		return domain.NewTransfer{}, err
 	}
 	in.Comment = strings.TrimSpace(in.Comment)
 	transfer := domain.NewTransfer{RequestHash: requestHash, CreateTransfer: in, FromRUB: fromRUB, ToRUB: toRUB}
@@ -519,7 +542,7 @@ func (s *Service) CreateTransfer(ctx context.Context, in domain.CreateTransfer) 
 	case diff < 0:
 		transfer.Income = &domain.CreateIncome{UserID: in.UserID, Amount: -diff, Category: domain.OtherIncome, ReceivedAt: in.MadeAt, Comment: "Выгода при обмене: " + note}
 	}
-	return s.accounts.CreateTransfer(ctx, transfer)
+	return transfer, nil
 }
 
 // exchange считает, сколько придёт по курсу обмена. Курс называют в обе стороны («29,5 рубля за лари»

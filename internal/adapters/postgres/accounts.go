@@ -35,7 +35,11 @@ func accountError(err error, name string) error {
 }
 
 func (p *Store) CreateAccount(ctx context.Context, in domain.CreateAccount) (domain.Account, error) {
-	a, err := scanAccount(p.db(ctx).QueryRow(ctx, `INSERT INTO accounts (user_id,name,currency,opening_balance,opening_rub,opening_untracked,opened_at)
+	return insertAccount(ctx, p.db(ctx), in)
+}
+
+func insertAccount(ctx context.Context, db executor, in domain.CreateAccount) (domain.Account, error) {
+	a, err := scanAccount(db.QueryRow(ctx, `INSERT INTO accounts (user_id,name,currency,opening_balance,opening_rub,opening_untracked,opened_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+accountColumns, in.UserID, in.Name, in.Currency, in.OpeningBalance, in.OpeningRUB, in.OpeningUntracked, in.OpenedAt))
 	return a, accountError(err, in.Name)
 }
@@ -183,7 +187,6 @@ func accountRef(id *int64) *int64 {
 	return id
 }
 
-// CreateTransfer записывает перевод и его курсовую разницу одной транзакцией.
 func (p *Store) CreateTransfer(ctx context.Context, in domain.NewTransfer) (domain.TransferResult, error) {
 	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
@@ -210,6 +213,13 @@ func (p *Store) CreateTransfer(ctx context.Context, in domain.NewTransfer) (doma
 			}
 			return result, nil
 		}
+	}
+	if in.Destination != nil {
+		account, err := insertAccount(ctx, tx, *in.Destination)
+		if err != nil {
+			return domain.TransferResult{}, fmt.Errorf("создать счёт для перевода: %w", err)
+		}
+		in.ToAccountID = account.ID
 	}
 	var rate *domain.Price
 	if in.Rate > 0 {

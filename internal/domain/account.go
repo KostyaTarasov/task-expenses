@@ -126,13 +126,12 @@ type Transfer struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
-// CreateTransfer: счёт 0 — основной. Received 0 — посчитать из Amount по курсу обмена Rate;
-// для счетов в одной валюте без Received пришло столько же, сколько отправлено.
 type CreateTransfer struct {
 	IdempotencyKey string
 	UserID         int64
 	FromAccountID  int64
 	ToAccountID    int64
+	Destination    *CreateAccount `json:",omitempty"`
 	Amount         Money
 	Fee            Money
 	Received       Money

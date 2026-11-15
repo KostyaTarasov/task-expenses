@@ -117,6 +117,51 @@ func TestAccountsAndTransfers(t *testing.T) {
 	}
 }
 
+func TestTransferWithNewDestinationIsAtomic(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	store, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	user := time.Now().UnixNano()
+	if err := store.UpsertUser(ctx, user, "transfer destination"); err != nil {
+		t.Fatal(err)
+	}
+	service := budget.New(store, time.UTC).WithAccounts(store).WithRates(operationDisplayRates{})
+	input := domain.CreateTransfer{UserID: user, Amount: 50000, Received: 19011, IdempotencyKey: "exchange-confirmation",
+		Destination: &domain.CreateAccount{Name: "Walt", Currency: "USDT"},
+	}
+	prepared, err := service.PrepareTransfer(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared.ToRUB = -1
+	if _, err := store.CreateTransfer(ctx, prepared); err == nil {
+		t.Fatal("invalid transfer unexpectedly saved")
+	}
+	if accounts, err := store.ListAccounts(ctx, &user); err != nil || len(accounts) != 0 {
+		t.Fatalf("orphan account after rollback: %+v, %v", accounts, err)
+	}
+	first, err := service.CreateTransfer(ctx, input)
+	if err != nil || first.Transfer.ID <= 0 || first.Transfer.ToName != "Walt" || first.Transfer.ToCurrency != "USDT" {
+		t.Fatalf("first = %+v, err = %v", first, err)
+	}
+	again, err := service.CreateTransfer(ctx, input)
+	if err != nil || first.Transfer.ID != again.Transfer.ID {
+		t.Fatalf("repeat = %+v, err = %v", again, err)
+	}
+	accounts, err := store.ListAccounts(ctx, &user)
+	if err != nil || len(accounts) != 1 || accounts[0].OpeningBalance != 0 || accounts[0].Balance() != input.Received {
+		t.Fatalf("accounts = %+v, err = %v", accounts, err)
+	}
+}
+
 func TestOperationAccountsForHoldingsDepositsAndDebts(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
