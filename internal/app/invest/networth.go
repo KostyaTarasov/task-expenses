@@ -122,7 +122,9 @@ func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, 
 			worth.OpeningCash += account.OpeningRUB
 		}
 		if account.ValueRUB == nil {
-			worth.Warning = "Для части валютных счетов нет курса ЦБ на сегодня, они учтены по курсу на дни операций"
+			if worth.Warning == "" {
+				worth.Warning = "Для части валютных счетов нет курса ЦБ на сегодня, они учтены по курсу на дни операций"
+			}
 			continue
 		}
 		worth.Revaluation += *account.ValueRUB - account.BookedRUB

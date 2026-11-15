@@ -70,6 +70,57 @@ func TestClosingPreStartCapitalizedDepositKeepsCapital(t *testing.T) {
 	}
 }
 
+func TestDepositClosureKeepsNativeBalanceWithoutExchangeRate(t *testing.T) {
+	const principal domain.Money = 100_000
+	const payoff domain.Money = 101_400
+	for _, tc := range []struct {
+		name, currency string
+		accountID      *int64
+		wantBalance    domain.Money
+	}{
+		{"счёт в лари", "GEL", ptr(int64(5)), payoff},
+		{"счёт в рублях", "RUB", ptr(int64(5)), 0},
+		{"основной счёт", "GEL", nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			s, repo, _, _ := newTestInvestments()
+			d := maturedDeposit()
+			d.Principal, d.RateBP, d.Currency, d.AccountID = principal, 3650, "GEL", tc.accountID
+			d.PreStart = true
+			repo.deposits = []domain.Deposit{d}
+			accounts := domain.AccountList{Items: []domain.AccountBalance{{Account: domain.Account{ID: 5, UserID: d.UserID, Currency: tc.currency}, ValueRUB: ptr(domain.Money(0))}}}
+			if _, err := s.CloseDeposit(ctx, d.ID, &d.UserID); err != nil {
+				t.Fatal(err)
+			}
+			worth, list, err := s.Capital(ctx, d.UserID, domain.Summary{}, accounts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if list.Items[0].Balance != 0 || list.Items[1].Balance != tc.wantBalance || worth.FreeCash != 0 || worth.Warning == "" {
+				t.Fatalf("without rate: accounts=%+v, capital=%+v", list.Items, worth)
+			}
+			s.WithRates(gelRates{})
+			worth, list, err = s.Capital(ctx, d.UserID, domain.Summary{}, accounts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantRUB := domain.ConvertAt(principal, 3_188_760_000) + domain.ConvertAt(payoff-principal, 3_188_760_000)
+			wantMain, wantExtra := domain.Money(0), tc.wantBalance
+			if tc.accountID == nil {
+				wantMain = wantRUB
+			} else if tc.currency == "RUB" {
+				wantExtra = wantRUB
+			} else {
+				wantRUB = domain.ConvertAt(payoff, 3_188_760_000)
+			}
+			if list.Items[0].Balance != wantMain || list.Items[1].Balance != wantExtra || worth.FreeCash != wantRUB || worth.Warning != "" {
+				t.Fatalf("with rate: accounts=%+v, capital=%+v", list.Items, worth)
+			}
+		})
+	}
+}
+
 func ptr[T any](v T) *T { return &v }
 
 func TestDepositTopUpAndWithdrawalMoveMoneyOnTheirAccount(t *testing.T) {

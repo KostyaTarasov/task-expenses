@@ -45,7 +45,10 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 		}
 		value, ok := s.rubles(ctx, amount, deposit.Currency, date)
 		if !ok {
-			cash.warning = "Для части валютных вкладов нет курса, они учтены не полностью"
+			cash.warning = "Для части операций по вкладам нет курса, рублёвая оценка неполная"
+			if flows != nil && deposit.AccountID != nil && flows.currency[*deposit.AccountID] == deposit.Currency {
+				flows.add(ctx, deposit.AccountID, sign*amount, deposit.Currency, 0, date)
+			}
 			return
 		}
 		*target += value
