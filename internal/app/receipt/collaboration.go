@@ -468,20 +468,34 @@ func (s *Service) finishCollaboration(ctx context.Context, id string, owner, rev
 	return view, err
 }
 func (s *Service) CancelCollaboration(ctx context.Context, id string, owner, revision int64) (domain.ReceiptCollaborationView, error) {
-	d, err := s.Get(ctx, id, owner)
-	if err != nil {
-		return domain.ReceiptCollaborationView{}, err
-	}
-	if d.Revision != revision || d.Status != domain.ReceiptStatusDraft || d.Collaboration == nil {
-		return domain.ReceiptCollaborationView{}, domain.ErrReceiptStale
-	}
-	d.Collaboration = nil
-	d.Input.NeedsReview = true
 	r, err := s.collaborationRepo()
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
-	d, err = r.SaveCollaborationReceipt(ctx, d, revision, s.now())
+	var d domain.ReceiptDraft
+	err = s.atomic(ctx, func(ctx context.Context) error {
+		current, err := s.Get(ctx, id, owner)
+		if err != nil {
+			return err
+		}
+		if current.Revision != revision || current.Status != domain.ReceiptStatusDraft || current.Collaboration == nil {
+			return domain.ErrReceiptStale
+		}
+		for _, member := range current.Collaboration.Members {
+			if s.debts == nil || member.UserID == owner || !member.Submitted && member.DebtID == 0 && member.ExpenseID == 0 {
+				continue
+			}
+			if _, err := s.syncReceiptShare(ctx, current, member, domain.ReceiptShare{}, current.Input.AccountID); errors.Is(err, domain.ErrReceiptShareLocked) {
+				return invalid("сбор нельзя отменить: по доле участника уже есть возврат или зачёт")
+			} else if err != nil {
+				return err
+			}
+		}
+		current.Collaboration = nil
+		current.Input.NeedsReview = true
+		d, err = r.SaveCollaborationReceipt(ctx, current, revision, s.now())
+		return err
+	})
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}

@@ -276,3 +276,116 @@ func TestPostgresStoresParticipantExpenseLink(t *testing.T) {
 		t.Fatalf("stored link %+v revision %d -> %d, err %v", after.Collaboration.Members[1], before.Revision, after.Revision, err)
 	}
 }
+
+func TestPostgresCancelCollaboration(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	p, err := Open(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	for _, tc := range []struct {
+		name   string
+		repaid bool
+	}{
+		{name: "removes linked debts and expenses"},
+		{name: "repayment rolls back the whole cancellation", repaid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			owner := time.Now().UnixNano()
+			guests := []int64{owner + 1, owner + 2, owner + 3}
+			for _, id := range append([]int64{owner}, guests...) {
+				if err := p.UpsertUser(ctx, id, "Отмена сбора"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := receipt.New(p).WithShareDebts(debt.New(p, time.UTC))
+			draft, err := s.Create(ctx, owner, domain.ReceiptInput{
+				Currency: "RUB", Total: 2000,
+				Items: []domain.ReceiptItem{{ID: "1", Name: "Суп", Amount: 1000}, {ID: "2", Name: "Чай", Amount: 1000}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err := s.StartCollaboration(ctx, draft.ID, owner, draft.Revision, "items")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, name := range []string{"Первый", "Второй", "Третий"} {
+				view, err = s.AddCollaborationParticipant(ctx, draft.ID, owner, view.Revision, guests[i], name)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.PublishCollaboration(ctx, draft.ID, owner, view.Revision); err != nil {
+				t.Fatal(err)
+			}
+			answered := guests[:2]
+			var debtIDs, expenseIDs []int64
+			for i, guest := range answered {
+				if _, err := s.SubmitCollaboration(ctx, draft.ID, guest, 1, []string{draft.Input.Items[i].ID}, nil); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.SaveCollaborationExpense(ctx, draft.ID, guest, domain.Cafes); err != nil {
+					t.Fatal(err)
+				}
+				debts, err := p.ListDebts(ctx, domain.DebtFilter{UserID: guest})
+				if err != nil || len(debts) != 1 || debts[0].Status != domain.DebtConfirmed {
+					t.Fatalf("confirmed debt before cancel for guest %d: %+v, %v", i, debts, err)
+				}
+				expenses, err := p.ListExpenses(ctx, domain.ExpenseFilter{UserID: &guest})
+				if err != nil || len(expenses.Items) != 1 {
+					t.Fatalf("saved expense before cancel for guest %d: %+v, %v", i, expenses, err)
+				}
+				debtIDs = append(debtIDs, debts[0].ID)
+				expenseIDs = append(expenseIDs, expenses.Items[0].ID)
+			}
+			if tc.repaid {
+				if _, err := p.AddDebtPayment(ctx, domain.CreateDebtPayment{
+					DebtID: debtIDs[1], UserID: owner, Amount: 500, PaidAt: time.Now(), Confirmed: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := s.Get(ctx, draft.ID, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.CancelCollaboration(ctx, draft.ID, owner, before.Revision)
+			if tc.repaid && !errors.Is(err, domain.ErrValidation) || !tc.repaid && err != nil {
+				t.Fatalf("cancel: %v", err)
+			}
+			after, err := s.Get(ctx, draft.ID, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.repaid {
+				if after.Collaboration == nil || after.Revision != before.Revision {
+					t.Fatalf("collection changed despite the repayment: %+v", after)
+				}
+			} else if after.Collaboration != nil || after.Status != domain.ReceiptStatusDraft || !after.Input.NeedsReview {
+				t.Fatalf("cancel did not restore a regular draft: %+v", after)
+			}
+			for i, guest := range answered {
+				debt, debtErr := p.GetDebt(ctx, debtIDs[i], guest)
+				_, expenseErr := p.GetExpense(ctx, expenseIDs[i], &guest)
+				if tc.repaid {
+					if debtErr != nil || expenseErr != nil {
+						t.Fatalf("guest %d lost a debt or expense after rollback: %v, %v", i, debtErr, expenseErr)
+					}
+					if i == 1 && (len(debt.Payments) != 1 || !debt.Payments[0].Confirmed || debt.Payments[0].Amount != 500) {
+						t.Fatalf("repayment changed after rollback: %+v", debt.Payments)
+					}
+				} else if !errors.Is(debtErr, domain.ErrDebtNotFound) || !errors.Is(expenseErr, domain.ErrNotFound) {
+					t.Fatalf("cancel left a debt or expense for guest %d: %v, %v", i, debtErr, expenseErr)
+				}
+			}
+		})
+	}
+}

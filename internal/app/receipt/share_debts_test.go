@@ -528,3 +528,43 @@ func TestParticipantVoluntarilySavesShareAsPersonalExpenseWithoutDoubleCounting(
 		t.Fatalf("net worth after repayment subtracted twice: delta = %d, want -2500", netWorthDelta)
 	}
 }
+
+func TestCancelSharedReceiptRemovesAnsweredSharesUnlessRepaid(t *testing.T) {
+	ctx := context.Background()
+	vasya := int64(2)
+	in := domain.ReceiptInput{Currency: "RUB", Total: 3000, Items: []domain.ReceiptItem{{ID: "a", Name: "Пицца", Amount: 1500}, {ID: "b", Name: "Стейк", Amount: 1500}}}
+	for _, repaid := range []bool{false, true} {
+		s, repo, view, _ := sharedWithDebts(t, "items", in)
+		if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, vasya, 1, []string{"a"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SaveCollaborationExpense(ctx, view.ReceiptID, vasya, domain.Cafes); err != nil {
+			t.Fatal(err)
+		}
+		debts := owed(t, repo, vasya)
+		if len(debts) != 1 {
+			t.Fatalf("debts before cancel = %+v", debts)
+		}
+		if repaid {
+			if _, err := repo.AddDebtPayment(ctx, domain.CreateDebtPayment{DebtID: debts[0].ID, UserID: 1, Amount: 500, PaidAt: time.Now().UTC(), Confirmed: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		current, err := s.Collaboration(ctx, view.ReceiptID, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.CancelCollaboration(ctx, view.ReceiptID, 1, current.Revision)
+		expenses, listErr := repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &vasya})
+		if listErr != nil {
+			t.Fatal(listErr)
+		}
+		left := 0
+		if repaid {
+			left = 1
+		}
+		if repaid != errors.Is(err, domain.ErrValidation) || !repaid && err != nil || len(owed(t, repo, vasya)) != left || len(expenses.Items) != left {
+			t.Fatalf("repaid=%v: cancel err %v, debts %+v, expenses %+v", repaid, err, owed(t, repo, vasya), expenses.Items)
+		}
+	}
+}
