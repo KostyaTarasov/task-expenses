@@ -17,6 +17,8 @@ import (
 //go:embed monthly_highlights_widget.html
 var monthlyHighlightsWidgetHTML string
 
+const monthlyHighlightsTextCallback = "month:text"
+
 type monthlyHighlightsCard struct {
 	Month  string                   `json:"month"`
 	Slides []monthlyHighlightsSlide `json:"slides"`
@@ -129,10 +131,27 @@ func (h *Handler) tryMonthlyHighlightsWidget(ctx context.Context, b *bot.Bot, ch
 	}
 	_, err = h.sendWidget(widgetCtx, b, sendWidgetParams{
 		ChatID: chatID, HTML: monthlyHighlightsWidgetHTML, ChatData: string(data), Caption: caption,
+		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
+			{Text: buttonMonthlyHighlightsText, CallbackData: monthlyHighlightsTextCallback},
+		}}},
 	})
 	if err != nil {
 		h.logger.Warn("не удалось отправить виджет итогов месяца", "user_id", chatID, "error", withoutURL(err))
 		return false
 	}
+	return true
+}
+
+func (h *Handler) handleMonthlyHighlightsCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	if q.Data != monthlyHighlightsTextCallback {
+		return false
+	}
+	message := q.Message.Message
+	if message == nil || message.Chat.Type != models.ChatTypePrivate || message.Chat.ID != q.From.ID || message.Caption == "" {
+		h.answer(ctx, b, q.ID, textMonthlyHighlightsUsage, true)
+		return true
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	h.send(ctx, b, message.Chat.ID, message.Caption)
 	return true
 }

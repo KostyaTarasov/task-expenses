@@ -132,9 +132,11 @@ func TestWidgetChatDataLongestCyrillicCategoriesAndComment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, expData, err := f.handler.buildExpenseWidgetChatData(ctx, 7, exp.ID, "✓ "+string(cat))
+		payload := f.handler.expenseReplyPayload(ctx, 7, exp)
+		payload.Toast = "✓ " + string(cat)
+		expData, err := marshalExpenseWidgetPayload(payload)
 		if err != nil {
-			t.Fatalf("buildExpenseWidgetChatData(%q): %v", cat, err)
+			t.Fatalf("marshalExpenseWidgetPayload(%q): %v", cat, err)
 		}
 		if len(expData) > maxWidgetChatData {
 			t.Fatalf("expense chat_data(%q) = %d bytes, want <= %d", cat, len(expData), maxWidgetChatData)

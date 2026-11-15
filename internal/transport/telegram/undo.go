@@ -40,9 +40,18 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 		h.rememberUndo(chatID, ids, expenses, incomes)
 		return ids
 	}
-	if msgID, ok := h.trySendExpenseWidgetReply(ctx, b, chatID, text, expenses, incomes, markup); ok {
-		h.rememberUndo(chatID, []int{msgID}, expenses, incomes)
-		return []int{msgID}
+	if chatID > 0 && h.service != nil && len(expenses) == 1 && len(incomes) == 0 {
+		if expense, err := h.service.Get(ctx, expenses[0], &chatID); err == nil {
+			payload := h.expenseReplyPayload(ctx, chatID, expense)
+			text += payload.limitText()
+			markup = withExpenseCategoryButtons(markup, payload)
+			if msgID, ok := h.trySendExpenseWidgetReply(ctx, b, chatID, text, payload, markup); ok {
+				h.rememberUndo(chatID, []int{msgID}, expenses, incomes)
+				return []int{msgID}
+			}
+		} else {
+			h.logger.Warn("не удалось загрузить карточку расхода", "user_id", chatID, "error", err)
+		}
 	}
 	var ids []int
 	for len(text) > 0 {

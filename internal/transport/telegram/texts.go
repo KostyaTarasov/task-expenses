@@ -67,6 +67,7 @@ const (
 	textMonthlyHighlightsPeak            = "Самый затратный день"
 	textMonthlyHighlightsUnderOne        = "меньше 1%"
 	textMonthlyHighlightsUsage           = "Отправь /month для итогов прошлого месяца или /month text для текста."
+	buttonMonthlyHighlightsText          = "Показать текст"
 	textMonthlyHighlightsFailed          = "Не удалось собрать итоги месяца. Попробуй ещё раз через /month."
 )
 

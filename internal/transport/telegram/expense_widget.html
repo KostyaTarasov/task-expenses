@@ -172,7 +172,7 @@ pull();
 if(tw.HapticFeedback&&typeof tw.HapticFeedback.impactOccurred==="function")tw.HapticFeedback.impactOccurred("light");
 tw.request(q).then(function(r){
 busy=false;
-var d=r&&parse(r.data);
+var d=r&&parse(r.result);
 if(d&&d.e){err=d.e;toast="";pull()}
 else if(d){err="";render(d)}
 else{err="Не получилось, попробуй ещё раз";toast="";pull()}

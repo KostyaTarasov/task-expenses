@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,6 +43,50 @@ func TestExpenseWidgetHTMLCompressionAndChatDataLimits(t *testing.T) {
 	}
 	if len(raw) > maxWidgetChatData {
 		t.Fatalf("expense widget chat_data size = %d, want <= %d", len(raw), maxWidgetChatData)
+	}
+}
+
+func TestTextExpenseCategoryButtonAndLimit(t *testing.T) {
+	f := newFeedbackBot(t)
+	ctx := t.Context()
+	expense, err := f.handler.service.Create(ctx, domain.CreateExpense{
+		UserID: 7, Amount: 350_00, Category: domain.Food, Comment: "кофе", SpentAt: f.handler.service.Today(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []domain.CategoryLimit{
+		{UserID: 7, Category: domain.Food, Amount: 3000_00},
+		{UserID: 7, Category: domain.Cafes, Amount: 5000_00},
+	} {
+		if err := f.handler.service.SetCategoryLimit(ctx, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := fmt.Sprintf("%s%d:%s", expenseWidgetCatPrefix, expense.ID, expenseWidgetCategoryKey(domain.Cafes))
+	ids := f.handler.sendEntryReply(ctx, f.client, 7, "Записал кофе", []int64{expense.ID}, nil)
+	messages := callsOf(f.fake, "sendMessage")
+	if len(ids) != 1 || len(messages) != 1 || !strings.Contains(messages[0].form["reply_markup"], data) ||
+		!strings.Contains(messages[0].form["text"], "Лимит «продукты»: 350 ₽ из 3 000 ₽") {
+		t.Fatalf("нет сохранённой суммы лимита или кнопки: %+v", messages)
+	}
+	for _, userID := range []int64{8, 7} {
+		f.handler.Handle(ctx, f.client, &models.Update{CallbackQuery: &models.CallbackQuery{
+			ID: "expense-category", Data: data, From: models.User{ID: userID},
+			Message: models.MaybeInaccessibleMessage{Message: &models.Message{
+				ID: ids[0], Text: messages[0].form["text"], Chat: models.Chat{ID: userID, Type: models.ChatTypePrivate},
+			}},
+		}})
+	}
+	edits := callsOf(f.fake, "editMessageText")
+	if len(edits) != 1 || edits[0].form["chat_id"] != "7" || !strings.Contains(edits[0].form["text"], "Лимит «кафе и рестораны»: 350 ₽ из 5 000 ₽") ||
+		!strings.Contains(edits[0].form["reply_markup"], "undo_ops:e") {
+		t.Fatalf("после смены категории ожидается текст с новым лимитом и отменой: %+v", edits)
+	}
+	ownerID := int64(7)
+	saved, err := f.handler.service.Get(ctx, expense.ID, &ownerID)
+	if err != nil || saved.Category != domain.Cafes {
+		t.Fatalf("категория не сохранена: %+v (%v)", saved, err)
 	}
 }
 

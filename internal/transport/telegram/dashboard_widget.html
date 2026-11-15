@@ -147,7 +147,7 @@ pull();
 if(tw.HapticFeedback&&typeof tw.HapticFeedback.impactOccurred==="function")tw.HapticFeedback.impactOccurred("light");
 tw.request("qe2:"+key).then(function(r){
 busy=false;
-var d=r&&parse(r.data);
+var d=r&&parse(r.result);
 if(d&&d.e){err=d.e;toast="";pull()}
 else if(d&&d.ok){toast=d.ok;err="";pull()}
 else{err="Не получилось, попробуй ещё раз";toast="";pull()}
@@ -163,7 +163,7 @@ pull();
 if(typeof tw.ready==="function")tw.ready();
 if(typeof tw.request==="function"){
 tw.request("seen").then(function(r){
-var d=r&&parse(r.data);
+var d=r&&parse(r.result);
 if(d&&!d.e)render(d);
 }).catch(function(){});
 }

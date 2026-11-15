@@ -92,6 +92,18 @@ func TestMonthlyHighlightsUsesPrivateWidgetAndFullTextFallback(t *testing.T) {
 				if len(card.Slides) != 3 || card.text() != summary || form["public_data"] != "" || form["allow_queries"] != "" || form["chat_id"] != "7" {
 					t.Fatalf("invalid widget payload: %+v", form)
 				}
+				if !strings.Contains(form["reply_markup"], monthlyHighlightsTextCallback) {
+					t.Fatal("под виджетом нет кнопки текстовых итогов")
+				}
+				f.handler.Handle(ctx, f.client, &models.Update{CallbackQuery: &models.CallbackQuery{
+					ID: "month-text", Data: monthlyHighlightsTextCallback, From: models.User{ID: 7},
+					Message: models.MaybeInaccessibleMessage{Message: &models.Message{
+						Caption: summary, Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate},
+					}},
+				}})
+				if replies := callsOf(f.fake, "sendMessage"); len(replies) != 1 || replies[0].form["text"] != summary {
+					t.Fatalf("кнопка должна отправить те же итоги обычным сообщением: %+v", replies)
+				}
 			} else {
 				if len(sentWidgets) != 0 || len(messages) != 1 || messages[0].form["chat_id"] != "7" {
 					t.Fatalf("expected a text fallback, got %d widgets and %d messages", len(sentWidgets), len(messages))

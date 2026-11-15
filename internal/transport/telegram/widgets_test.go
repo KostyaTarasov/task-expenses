@@ -337,6 +337,37 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	}
 }
 
+func TestDashboardPinsTextWithoutWidgetSupport(t *testing.T) {
+	f := newFeedbackBot(t)
+	ctx := t.Context()
+	widgets := widget.New(f.store)
+	f.handler.WithWidgets(widgets)
+	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
+		t.Fatal(err)
+	}
+	if err := widgets.RecordClient(ctx, 7, "10.3", "android"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := f.store.CreateExpense(ctx, domain.CreateExpense{
+			UserID: 7, Amount: 250_00, Category: domain.Food, Comment: "кофе",
+			SpentAt: f.handler.service.Today().AddDate(0, 0, -1),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
+	settings, err := widgets.Settings(ctx, 7)
+	if err != nil || settings.DashboardMessageID <= 0 || settings.DashboardIsWidget {
+		t.Fatalf("не сохранена текстовая панель: %+v (%v)", settings, err)
+	}
+	messages := callsOf(f.fake, "sendMessage")
+	if len(messages) != 1 || !strings.Contains(messages[0].form["reply_markup"], "⚡ кофе") ||
+		len(callsOf(f.fake, "pinChatMessage")) != 1 || len(callsOf(f.fake, "sendWidget")) != 0 {
+		t.Fatalf("ожидалась закреплённая текстовая панель с быстрой тратой: %+v", messages)
+	}
+}
+
 func TestUnseenWidgetFallsBackToTextOnUserMessage(t *testing.T) {
 	f := newFeedbackBot(t)
 	widgets := widget.New(f.store)

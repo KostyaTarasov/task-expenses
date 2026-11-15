@@ -238,9 +238,6 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 	if !pinIfNew && settings.DashboardMessageID <= 0 {
 		return
 	}
-	if !settings.Enabled && settings.DashboardMessageID <= 0 {
-		return
-	}
 	dash, err := h.service.DailyDashboard(ctx, userID)
 	if err != nil {
 		h.logger.Warn("не удалось собрать дневную панель", "user_id", userID, "error", err)
@@ -249,13 +246,15 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 	caption := dashboardCaption(dash)
 	text := formatDashboardText(dash)
 	keyboard := h.dashboardKeyboard(dash)
-	chatData, err := dashboardChatData(dash, "")
-	if err != nil {
-		h.logger.Warn("не удалось подготовить данные виджета", "user_id", userID, "error", err)
-		return
+	var chatData string
+	if settings.Enabled {
+		chatData, err = dashboardChatData(dash, "")
+		if err != nil {
+			h.logger.Warn("не удалось подготовить данные виджета, переключаю на текст", "user_id", userID, "error", err)
+		}
 	}
 
-	if settings.Enabled {
+	if settings.Enabled && err == nil {
 		if settings.DashboardMessageID > 0 && settings.DashboardIsWidget {
 			err := h.editMessageWidgetData(ctx, b, chatID, settings.DashboardMessageID, chatData)
 			if err == nil || isNotModifiedError(err) {

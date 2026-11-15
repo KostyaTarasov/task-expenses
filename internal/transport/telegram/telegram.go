@@ -138,7 +138,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) {
 			return
 		}
-		if h.handleUndoCallback(ctx, b, q) {
+		if h.handleUndoCallback(ctx, b, q) || h.handleExpenseCategoryCallback(ctx, b, q) {
 			return
 		}
 		if h.handleHelpCallback(ctx, b, q) {
@@ -147,7 +147,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleAdminFeedbackCallback(ctx, b, q) {
 			return
 		}
-		if h.handleWidgetCallback(ctx, b, q) {
+		if h.handleWidgetCallback(ctx, b, q) || h.handleMonthlyHighlightsCallback(ctx, b, q) {
 			return
 		}
 		if h.handleDigestCallback(ctx, b, q) {
