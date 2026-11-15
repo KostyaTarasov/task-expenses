@@ -54,7 +54,6 @@ func main() {
 	}
 	defer repo.Close()
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second).WithLogger(logger)
-	// Один кэш курсов ЦБ на все сервисы: курс на дату скачивается один раз, а не в каждом сервисе заново.
 	rates := budget.SharedRates(quoteClient, cfg.Location)
 	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo).WithInputCurrency(repo)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
@@ -123,127 +122,15 @@ func main() {
 		logger.Warn("не удалось установить кнопку меню", "error", err)
 	}
 	logger.Info("Бот запущен")
-	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { handler.RunReceiptReminders(jobCtx, b) }, func(jobCtx context.Context) { remindCredits(jobCtx, credits, logger) }, func(jobCtx context.Context) { remindDeposits(jobCtx, investments, logger) }, func(jobCtx context.Context) { remindWeeklyDigest(jobCtx, expenses, logger) }, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }, func(jobCtx context.Context) { handler.RunSubscriptionReminders(jobCtx, notifier) }); err != nil {
+	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { handler.RunReceiptReminders(jobCtx, b) }, func(jobCtx context.Context) {
+		every(jobCtx, time.Minute, logger, "напоминания о кредитах", credits.SendReminders)
+	}, func(jobCtx context.Context) {
+		every(jobCtx, 5*time.Minute, logger, "напоминания об окончании вкладов", investments.SendMaturityReminders)
+	}, func(jobCtx context.Context) {
+		every(jobCtx, 10*time.Minute, logger, "итоги недели", expenses.SendWeeklyDigests)
+	}, func(jobCtx context.Context) {
+		every(jobCtx, 10*time.Minute, logger, "напоминания об учёте", expenses.SendEntryReminders)
+	}, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }, func(jobCtx context.Context) { handler.RunSubscriptionReminders(jobCtx, notifier) }); err != nil {
 		logger.Error("бот остановлен", "error", err)
-	}
-
-}
-
-func remindWeeklyDigest(ctx context.Context, expenses *budget.Service, logger *slog.Logger) {
-	ticker := time.NewTicker(10 * time.Minute)
-	defer ticker.Stop()
-	for {
-		sent, err := expenses.SendWeeklyDigests(ctx)
-		if err != nil {
-			logger.Error("не удалось отправить итоги недели", "error", err)
-		} else if sent > 0 {
-			logger.Info("отправлены итоги недели", "users", sent)
-		}
-		if _, err := expenses.SendEntryReminders(ctx); err != nil {
-			logger.Error("не удалось отправить напоминания об учёте", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func watchCategoryLimits(ctx context.Context, expenses *budget.Service, logger *slog.Logger) {
-	retry := time.Second
-	for ctx.Err() == nil {
-		if err := expenses.RunLimitNotifications(ctx); err != nil && ctx.Err() == nil {
-			logger.Error("не удалось обработать предупреждения о лимитах", "error", err)
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		timer := time.NewTimer(retry)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		retry = min(retry*2, time.Minute)
-	}
-}
-
-func remindCredits(ctx context.Context, credits *credit.Service, logger *slog.Logger) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		sent, err := credits.SendReminders(ctx)
-		if err != nil {
-			logger.Error("не удалось отправить напоминания о кредитах", "error", err)
-		} else if sent > 0 {
-			logger.Info("отправлены напоминания о кредитах", "payments", sent)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func remindDeposits(ctx context.Context, investments *invest.Service, logger *slog.Logger) {
-	ticker := time.NewTicker(5 * time.Minute)
-	defer ticker.Stop()
-	for {
-		sent, err := investments.SendMaturityReminders(ctx)
-		if err != nil {
-			logger.Error("не удалось отправить напоминания об окончании вкладов", "error", err)
-		} else if sent > 0 {
-			logger.Info("отправлены напоминания об окончании вкладов", "deposits", sent)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func syncPriceHistory(ctx context.Context, investments *invest.Service, logger *slog.Logger) {
-	for {
-		wait := 3 * time.Hour
-		if err := investments.SyncPriceHistory(ctx); err != nil {
-			wait = 20 * time.Minute
-			logger.Warn("история цен загружена не полностью, повторю позже", "error", err, "retry_in", wait.String())
-		}
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
-}
-
-func remindDebts(ctx context.Context, debts *debt.Service, logger *slog.Logger) {
-	const firstRetry, maxRetry = 10 * time.Minute, time.Hour
-	retry := firstRetry
-	for {
-		sent, err := debts.SendReminders(ctx)
-		wait := time.Until(debts.NextReminder())
-		if err != nil {
-			logger.Error("не удалось разослать напоминания о долгах, повторю позже", "error", err, "retry_in", retry.String())
-			wait, retry = retry, min(retry*2, maxRetry)
-		} else {
-			retry = firstRetry
-			if sent > 0 {
-				logger.Info("разосланы напоминания о долгах", "users", sent)
-			}
-		}
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
 	}
 }
