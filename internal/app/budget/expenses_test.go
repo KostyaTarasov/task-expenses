@@ -289,3 +289,37 @@ func TestCommentCannotChangeOriginalCurrencyAmount(t *testing.T) {
 		t.Fatal("legacy amount changed")
 	}
 }
+
+func TestUndoWorksOnlyWithinTwoDays(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		elapsed time.Duration
+		expired bool
+	}{
+		{"fresh", time.Hour, false},
+		{"old", UndoWindow + time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := memory.New()
+			svc := New(repo, time.UTC)
+			expense, err := svc.Create(ctx, domain.CreateExpense{UserID: 7, Amount: 100_00, Category: domain.Food})
+			if err != nil {
+				t.Fatal(err)
+			}
+			income, err := svc.CreateIncome(ctx, domain.CreateIncome{UserID: 7, Amount: 100_00, Category: domain.Salary})
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().Add(tc.elapsed)
+			svc.now = func() time.Time { return now }
+			_, expenseErr := svc.UndoExpense(ctx, expense.ID, 7)
+			_, incomeErr := svc.UndoIncome(ctx, income.ID, 7)
+			for _, err := range []error{expenseErr, incomeErr} {
+				if errors.Is(err, ErrUndoExpired) != tc.expired || !tc.expired && err != nil {
+					t.Fatalf("undo after %v: %v", tc.elapsed, err)
+				}
+			}
+		})
+	}
+}

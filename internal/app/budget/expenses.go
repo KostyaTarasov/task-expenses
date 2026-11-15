@@ -317,11 +317,22 @@ func (s *Service) Delete(ctx context.Context, id int64, userID *int64) (domain.E
 	return s.deleteExpense(ctx, id, userID, false)
 }
 
+const UndoWindow = 48 * time.Hour
+
+var ErrUndoExpired = fmt.Errorf("%w: отменить запись можно только в течение двух суток", domain.ErrValidation)
+
 func (s *Service) UndoExpense(ctx context.Context, id, userID int64) (domain.Expense, error) {
 	if userID <= 0 {
 		return domain.Expense{}, domain.ErrUnauthorized
 	}
 	return s.deleteExpense(ctx, id, &userID, true)
+}
+
+func (s *Service) UndoIncome(ctx context.Context, id, userID int64) (domain.Income, error) {
+	if userID <= 0 {
+		return domain.Income{}, domain.ErrUnauthorized
+	}
+	return s.deleteIncome(ctx, id, &userID, true)
 }
 
 func (s *Service) deleteExpense(ctx context.Context, id int64, userID *int64, undo bool) (domain.Expense, error) {
@@ -334,6 +345,9 @@ func (s *Service) deleteExpense(ctx context.Context, id int64, userID *int64, un
 	}
 	if current.TransferID != nil {
 		return domain.Expense{}, errTransferLinked
+	}
+	if undo && s.now().Sub(current.CreatedAt) > UndoWindow {
+		return domain.Expense{}, ErrUndoExpired
 	}
 	if undo {
 		if repo, ok := s.repo.(interface {
@@ -452,6 +466,10 @@ func (s *Service) UpdateIncome(ctx context.Context, id int64, userID *int64, in 
 }
 
 func (s *Service) DeleteIncome(ctx context.Context, id int64, userID *int64) (domain.Income, error) {
+	return s.deleteIncome(ctx, id, userID, false)
+}
+
+func (s *Service) deleteIncome(ctx context.Context, id int64, userID *int64, undo bool) (domain.Income, error) {
 	if id <= 0 {
 		return domain.Income{}, fmt.Errorf("%w: некорректный ID дохода", domain.ErrValidation)
 	}
@@ -461,6 +479,9 @@ func (s *Service) DeleteIncome(ctx context.Context, id int64, userID *int64) (do
 	}
 	if current.TransferID != nil {
 		return domain.Income{}, errTransferLinked
+	}
+	if undo && s.now().Sub(current.CreatedAt) > UndoWindow {
+		return domain.Income{}, ErrUndoExpired
 	}
 	return s.repo.DeleteIncome(ctx, id, userID)
 }

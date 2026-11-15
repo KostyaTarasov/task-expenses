@@ -195,6 +195,7 @@ const (
 	textUndoDone      = "↩️ Отменил:"
 	textUndoKept      = "Оставил как есть."
 	textUndoExpired   = "Отменить уже нельзя: запись удалена или бот перезапускался. Удали её в веб-панели."
+	textUndoTooOld    = "Отменить можно в течение двух суток. Удали запись в панели."
 	textUndoExpense   = "расход"
 	textUndoIncome    = "доход"
 	buttonUndoDelete  = "🗑 Удалить"

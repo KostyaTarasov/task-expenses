@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -327,6 +328,10 @@ func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, 
 	exp, err := h.service.UndoExpense(ctx, expenseID, userID)
 	if errors.Is(err, domain.ErrNotFound) {
 		answer(widgetErrorPayload(textExpenseWidgetUndoMissing))
+		return
+	}
+	if errors.Is(err, budget.ErrUndoExpired) {
+		answer(widgetErrorPayload(textUndoTooOld))
 		return
 	}
 	if err != nil {

@@ -2,12 +2,14 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -17,7 +19,7 @@ const (
 	undoPrefix       = "undo:"
 	undoDirectPrefix = "undo_ops:"
 	undoKeep         = "undo_keep"
-	undoTTL          = 48 * time.Hour
+	undoTTL          = budget.UndoWindow
 	undoPerChat      = 50
 	undoReaction     = "👎"
 )
@@ -251,10 +253,13 @@ func undoLine(kind, comment, category string, amount interface{ String() string 
 	return "• " + kind + " «" + what + "» — " + original
 }
 
-func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry undoEntry) (lines []string, lastExpense domain.Expense) {
+func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry undoEntry) (lines []string, lastExpense domain.Expense, failure string) {
+	failure = textUndoFailed
 	undoneExpense := false
 	for _, id := range entry.expenses {
-		if expense, err := h.service.UndoExpense(ctx, id, userID); err != nil {
+		if expense, err := h.service.UndoExpense(ctx, id, userID); errors.Is(err, budget.ErrUndoExpired) {
+			failure = textUndoTooOld
+		} else if err != nil {
 			h.logger.Warn("не удалось отменить расход", "error", err, "id", id)
 		} else {
 			undoneExpense = true
@@ -266,13 +271,15 @@ func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry und
 		h.recordWidgetEvent(ctx, domain.WidgetEventButtonUndo)
 	}
 	for _, id := range entry.incomes {
-		if income, err := h.service.DeleteIncome(ctx, id, &userID); err != nil {
+		if income, err := h.service.UndoIncome(ctx, id, userID); errors.Is(err, budget.ErrUndoExpired) {
+			failure = textUndoTooOld
+		} else if err != nil {
 			h.logger.Warn("не удалось отменить доход", "error", err, "id", id)
 		} else {
 			lines = append(lines, undoLine(textUndoIncome, income.Comment, string(income.Category), income.Amount))
 		}
 	}
-	return lines, lastExpense
+	return lines, lastExpense, failure
 }
 
 func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
@@ -291,9 +298,9 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 			return true
 		}
 		isCaptionMsg := strings.TrimSpace(message.Text) == "" && strings.TrimSpace(message.Caption) != ""
-		lines, expense := h.deleteUndoRecords(ctx, q.From.ID, entry)
+		lines, expense, failure := h.deleteUndoRecords(ctx, q.From.ID, entry)
 		if len(lines) == 0 {
-			h.answer(ctx, b, q.ID, textUndoFailed, true)
+			h.answer(ctx, b, q.ID, failure, true)
 			return true
 		}
 		h.forgetUndoByIDs(message.Chat.ID, entry)
@@ -332,9 +339,9 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 			h.answer(ctx, b, q.ID, textUndoExpired, true)
 			return true
 		}
-		lines, _ := h.deleteUndoRecords(ctx, q.From.ID, entry)
+		lines, _, failure := h.deleteUndoRecords(ctx, q.From.ID, entry)
 		if len(lines) == 0 {
-			h.answer(ctx, b, q.ID, textUndoFailed, true)
+			h.answer(ctx, b, q.ID, failure, true)
 			return true
 		}
 		h.forgetUndoByIDs(message.Chat.ID, entry)
