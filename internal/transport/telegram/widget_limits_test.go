@@ -10,6 +10,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
 
@@ -176,5 +177,16 @@ func TestWidgetQueryErrorsReturnVisibleErrorPayload(t *testing.T) {
 	answers = callsOf(f.fake, "answerWidgetQuery")
 	if len(answers) != 1 || !strings.Contains(answers[0].form["data"], `"e":"`+textWidgetActionFailed+`"`) {
 		t.Fatalf("expected error payload for failed category switch, got %+v", answers)
+	}
+}
+
+func TestWidgetCallErrorHidesBotToken(t *testing.T) {
+	b, err := bot.New("123:secret-token", bot.WithServerURL("http://127.0.0.1:1"), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = callBotMultipart(context.Background(), b, "sendWidget", map[string]string{"chat_id": "7"}, nil)
+	if err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Fatalf("widget call error leaks token: %v", err)
 	}
 }

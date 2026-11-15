@@ -727,12 +727,12 @@ func callBotMultipart(ctx context.Context, b *bot.Bot, method string, fields map
 	endpoint := strings.TrimRight(botBaseURL(b), "/") + "/bot" + b.Token() + "/" + method
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
 	if err != nil {
-		return err
+		return withoutURL(err)
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	resp, err := widgetHTTPClient.Do(req)
 	if err != nil {
-		return err
+		return withoutURL(err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
