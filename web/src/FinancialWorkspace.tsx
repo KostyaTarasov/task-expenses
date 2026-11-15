@@ -25,9 +25,10 @@ const capitalSections = [
 ] as const
 const capitalSummarySources = ['netWorth', 'accounts', 'portfolio', 'deposits']
 
-export function Finances({ users, today, localToday, active }: Props & { active: boolean }) {
+export function Finances({ users, today, localToday, active, onFirstExpense }: Props & { active: boolean; onFirstExpense: () => void }) {
   const userID = String(users[0]?.telegram_id ?? '')
   const [revision, setRevision] = useState(0)
+  const [noOperations, setNoOperations] = useState(false)
   const { isOpen, toggleSection, showSection } = useWorkspaceSections<CapitalSectionID>('capital')
   const [accounts, setAccounts] = useState<AccountList>()
   const [worth, setWorth] = useState<NetWorth>()
@@ -41,6 +42,19 @@ export function Finances({ users, today, localToday, active }: Props & { active:
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const depositOpened = useCallback(() => setRequestedDeposit(null), [])
   const beginRequest = useRequestGuard(userID)
+  useEffect(() => {
+    setNoOperations(false)
+    if (!active || !userID) return
+    const controller = new AbortController()
+    const filters = { user_id: userID, limit: '1' }
+    Promise.all([api.expenses(filters, controller.signal), api.incomes(filters, controller.signal)])
+      .then(([expenses, incomes]) => {
+        if (!controller.signal.aborted) setNoOperations(expenses.total_count === 0 && incomes.total_count === 0)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [active, userID])
+
   useEffect(() => {
     if (!active) return
     const current = beginRequest()
@@ -66,6 +80,7 @@ export function Finances({ users, today, localToday, active }: Props & { active:
           {!summariesVisible || !summarySettled('netWorth') ? <strong key="pending"><SummaryPlaceholder /></strong> : <strong key="value">{worth && !worth.warning ? formatMoney(worth.total) : '—'}</strong>}
         </div>
       </WorkspaceToolbar>
+      {noOperations && <div className="workspace-toolbar"><button type="button" className="workspace-main-action" onClick={onFirstExpense}>Добавить первый расход</button></div>}
       {error && <p className="error">{error}</p>}
       {worth?.warning && <p className="error">{worth.warning}{worth.stale_prices && <> <button type="button" className="text" onClick={refresh} disabled={worthLoading}>Повторить</button></>}</p>}
       {nextEvent && <section className="capital-upcoming" aria-label="Ближайшее событие по вкладам">

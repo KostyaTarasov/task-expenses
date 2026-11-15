@@ -16,11 +16,10 @@ type ModalProps = {
   today: string
   onClose: () => void
   onSaved: () => void
-  onError: (message: string) => void
   onRemove: (entry: Entry) => void
 }
 
-export function EntryModal({ config, users, categories, entry, recentEntries = [], today, onClose, onSaved, onError, onRemove }: ModalProps) {
+export function EntryModal({ config, users, categories, entry, recentEntries = [], today, onClose, onSaved, onRemove }: ModalProps) {
   const dialog = useModalFocus(true, onClose)
   const [form, setForm] = useState<EntryForm & { user_id: string }>(() => (
     entry
@@ -30,6 +29,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [accountOwner, setAccountOwner] = useState('')
   const [accountError, setAccountError] = useState('')
+  const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
   const [categoryTouched, setCategoryTouched] = useState(Boolean(entry))
 
@@ -68,9 +68,10 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
     if (!ready || saving || !entry) return
     const fields = entryFields({ ...form, date: today }, null, config.dateKey, currency!)
     setSaving(true)
+    setSaveError('')
     config.create({ ...fields, user_id: Number(form.user_id) })
       .then(onSaved)
-      .catch((cause: Error) => onError(cause.message))
+      .catch((cause: Error) => setSaveError(cause.message))
       .finally(() => setSaving(false))
   }
 
@@ -80,10 +81,11 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
     const fields = entryFields(form, entry, config.dateKey, currency!)
     if (entry && Object.keys(fields).length === 0) { onSaved(); return }
     setSaving(true)
+    setSaveError('')
     const request = entry
       ? config.update(entry.id, fields)
       : config.create({ ...fields, user_id: Number(form.user_id) })
-    request.then(onSaved).catch((cause: Error) => onError(cause.message)).finally(() => setSaving(false))
+    request.then(onSaved).catch((cause: Error) => setSaveError(cause.message)).finally(() => setSaving(false))
   }
 
   return (
@@ -91,6 +93,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
       <form className="modal" role="dialog" aria-modal="true" aria-label={entry ? `Изменить ${config.one}` : config.add} {...dialog} onSubmit={submit}>
         <ModalHeading title={entry ? `Изменить ${config.one}` : config.add} onClose={onClose} />
         {accountError && <p className="error">{accountError}</p>}
+        {saveError && <p className="error" role="alert">{saveError}</p>}
         {!ready && !accountError && <p>Загрузка счетов…</p>}
         {templates.length > 0 && (
           <div className="quick-templates" role="group" aria-label="Частые операции">
@@ -114,6 +117,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
           <input
             required
             inputMode="decimal"
+            data-modal-focus
             value={form.amount}
             onChange={event => setForm({ ...form, amount: event.target.value })}
             placeholder="350.00"
