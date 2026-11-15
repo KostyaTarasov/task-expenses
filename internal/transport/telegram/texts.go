@@ -439,6 +439,7 @@ const (
 	textExpenseWidgetUndoMissing    = "Расход уже удалён или недоступен"
 	textExpenseWidgetLimitStatus    = "\nЛимит «%s»: %s из %s (%d%%)"
 	textDashboardCaptionSpent       = "По записанным тратам: сегодня %s · месяц %s"
+	textDashboardStreak             = "\n🔥 Записи %s подряд"
 	textDashboardQuickPrompt        = "Быстрый ввод в одно касание:"
 	textDashboardWidgetTitleDay     = "По записанным тратам сегодня"
 	textDashboardWidgetSubDay       = "За месяц: %s"

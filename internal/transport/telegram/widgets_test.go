@@ -394,3 +394,20 @@ func TestUnseenWidgetFallsBackToTextOnUserMessage(t *testing.T) {
 		t.Fatalf("текстовых замен панели: %d", count)
 	}
 }
+
+func TestDashboardCaptionShowsStreak(t *testing.T) {
+	for _, tc := range []struct {
+		days int
+		want string
+	}{
+		{0, ""},
+		{1, ""},
+		{2, "🔥 Записи 2 дня подряд"},
+		{15, "🔥 Записи 15 дней подряд"},
+	} {
+		caption := dashboardCaption(domain.DailyDashboard{StreakDays: tc.days})
+		if tc.want == "" && strings.Contains(caption, "🔥") || tc.want != "" && !strings.Contains(caption, tc.want) {
+			t.Fatalf("streak %d: caption %q", tc.days, caption)
+		}
+	}
+}

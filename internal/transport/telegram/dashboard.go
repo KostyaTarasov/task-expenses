@@ -107,7 +107,11 @@ func shortRubles(m domain.Money) string {
 }
 
 func dashboardCaption(dash domain.DailyDashboard) string {
-	return fmt.Sprintf(textDashboardCaptionSpent, shortRubles(dash.TodaySpent), shortRubles(dash.MonthSpent))
+	caption := fmt.Sprintf(textDashboardCaptionSpent, shortRubles(dash.TodaySpent), shortRubles(dash.MonthSpent))
+	if dash.StreakDays >= 2 {
+		caption += fmt.Sprintf(textDashboardStreak, plural(dash.StreakDays, textDayForms))
+	}
+	return caption
 }
 
 func formatDashboardText(dash domain.DailyDashboard) string {
