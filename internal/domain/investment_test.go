@@ -251,3 +251,24 @@ func TestDepositInterestUsesLeapYearBase(t *testing.T) {
 		t.Fatalf("paid = %v; want 1 017.92", state.PaidInterest)
 	}
 }
+
+func TestConversionRoundsHalfAwayFromZero(t *testing.T) {
+	half, third := Price(50_000_000), Price(300_000_000)
+	for _, tc := range []struct {
+		name string
+		got  Money
+		want Money
+	}{
+		{"exact", ConvertAt(150, half), 75},
+		{"exact negative", ConvertAt(-150, half), -75},
+		{"half kopeck", ConvertAt(151, half), 76},
+		{"half kopeck negative", ConvertAt(-151, half), -76},
+		{"back exact negative", ConvertBack(-75, half), -150},
+		{"back below half", ConvertBack(-1, third), 0},
+		{"back above half negative", ConvertBack(-2, third), -1},
+	} {
+		if tc.got != tc.want {
+			t.Fatalf("%s: got %d, want %d", tc.name, tc.got, tc.want)
+		}
+	}
+}

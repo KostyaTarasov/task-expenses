@@ -248,13 +248,25 @@ func ConvertPrice(price, rate Price) Price {
 }
 
 func ConvertAt(amount Money, rate Price) Money {
-	n := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(int64(rate)))
-	n.Add(n, big.NewInt(decimalFactor/2))
-	n.Quo(n, big.NewInt(decimalFactor))
-	if !n.IsInt64() {
+	return divideRounded(new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(int64(rate))), decimalFactor)
+}
+
+func divideRounded(n *big.Int, divisor int64) Money {
+	half := big.NewInt(divisor / 2)
+	if n.Sign() < 0 {
+		n.Sub(n, half)
+	} else {
+		n.Add(n, half)
+	}
+	n.Quo(n, big.NewInt(divisor))
+	switch {
+	case n.IsInt64():
+		return Money(n.Int64())
+	case n.Sign() < 0:
+		return Money(math.MinInt64)
+	default:
 		return Money(math.MaxInt64)
 	}
-	return Money(n.Int64())
 }
 
 type Holding struct {

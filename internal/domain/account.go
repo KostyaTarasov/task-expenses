@@ -2,7 +2,6 @@ package domain
 
 import (
 	"errors"
-	"math"
 	"math/big"
 	"time"
 )
@@ -169,18 +168,11 @@ type TransferList struct {
 	TotalCount int        `json:"total_count"`
 }
 
-// ConvertBack переводит рубли в валюту по курсу (рублей за единицу) с округлением до ближайшего.
 func ConvertBack(amount Money, rate Price) Money {
 	if rate <= 0 {
 		return 0
 	}
-	n := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(decimalFactor))
-	n.Add(n, big.NewInt(int64(rate)/2))
-	n.Quo(n, big.NewInt(int64(rate)))
-	if !n.IsInt64() {
-		return Money(math.MaxInt64)
-	}
-	return Money(n.Int64())
+	return divideRounded(new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(decimalFactor)), int64(rate))
 }
 
 // Closer сообщает, что a ближе к target, чем b, в разах: max(a,t)/min(a,t) < max(b,t)/min(b,t).
