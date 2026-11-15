@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"testing"
@@ -498,4 +499,99 @@ func TestPostgresDeletingShareExpenseRestoresDebtCashFlow(t *testing.T) {
 		t.Fatalf("finish expired receipt: %+v, %v", finished, err)
 	}
 	checkBalance(0)
+}
+
+func publishIntegrationReceipt(t *testing.T, s *receipt.Service, users []int64, mode string, input domain.ReceiptInput) domain.ReceiptCollaborationView {
+	t.Helper()
+	ctx := t.Context()
+	draft, err := s.Create(ctx, users[0], input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.StartCollaboration(ctx, draft.ID, users[0], draft.Revision, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, userID := range users[1:] {
+		view, err = s.AddCollaborationParticipant(ctx, draft.ID, users[0], view.Revision, userID, fmt.Sprint("Гость ", i+1))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	view, err = s.PublishCollaboration(ctx, draft.ID, users[0], view.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return view
+}
+
+func TestPostgresRecalculatesShareExpenseOnItsExistingAccount(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	p, err := Open(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, tc := range []struct {
+		name string
+		move bool
+	}{
+		{"main account", false},
+		{"manually selected archived account", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			users := analyticsUsers(t, p, 3)
+			guest := users[1]
+			expenses := budget.New(p, time.UTC).WithAccounts(p)
+			s := receipt.New(p).WithShareDebts(debt.New(p, time.UTC)).WithAccounts(expenses)
+			view := publishIntegrationReceipt(t, s, users, domain.ReceiptModeItems, domain.ReceiptInput{
+				Total: 10000, Items: []domain.ReceiptItem{{ID: "1", Name: "Суп", Amount: 10000}},
+			})
+			if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, guest, 1, []string{"1"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := s.SaveCollaborationExpense(ctx, view.ReceiptID, guest, domain.Cafes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			expenseID := saved.Participants[saved.SelfSlot].ExpenseID
+			var accountID int64
+			if tc.move {
+				defer func() {
+					if err := p.DeleteProfile(ctx, guest); err != nil {
+						t.Error(err)
+					}
+				}()
+				account, err := expenses.CreateAccount(ctx, domain.CreateAccount{UserID: guest, Name: "Карта", Currency: "RUB"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				accountID = account.ID
+				if _, err := expenses.Update(ctx, expenseID, &guest, domain.UpdateExpense{AccountID: &accountID}); err != nil {
+					t.Fatal(err)
+				}
+				archived := true
+				if _, err := p.UpdateAccount(ctx, accountID, &guest, domain.UpdateAccount{Archived: &archived}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.SubmitCollaboration(ctx, view.ReceiptID, users[2], 1, []string{"1"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			entry, err := p.GetExpense(ctx, expenseID, &guest)
+			if err != nil || entry.Amount != 5000 {
+				t.Fatalf("recalculated expense = %+v, %v", entry, err)
+			}
+			switch {
+			case tc.move && (entry.AccountID == nil || *entry.AccountID != accountID || entry.AccountAmount == nil || *entry.AccountAmount != 5000):
+				t.Fatalf("archived account was not preserved: %+v", entry)
+			case !tc.move && (entry.AccountID != nil || entry.AccountAmount != nil):
+				t.Fatalf("main account was not preserved: %+v", entry)
+			}
+		})
+	}
 }

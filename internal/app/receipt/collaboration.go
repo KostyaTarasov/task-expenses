@@ -922,22 +922,13 @@ func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewe
 		if share.Amount <= 0 {
 			return invalid("твоя доля в чеке равна нулю")
 		}
-		existing, found, err := s.findMemberExpense(ctx, d, member)
+		existing, _, err := s.findMemberExpense(ctx, d, member)
 		if err != nil {
 			return err
 		}
-		desired, err := s.buildMemberExpense(ctx, d, member, share, category)
+		existing, err = s.saveMemberExpense(ctx, store, d, member, share, category, existing)
 		if err != nil {
 			return err
-		}
-		if !found {
-			if existing, err = store.CreateExpense(ctx, desired); err != nil {
-				return err
-			}
-		} else if existing.Amount != desired.Amount || existing.Comment != desired.Comment || existing.Category != desired.Category {
-			if _, err := store.UpdateExpense(ctx, existing.ID, &viewer, domain.UpdateExpense{Source: desired.Source, Amount: &desired.Amount, Category: &desired.Category, Comment: &desired.Comment, AccountID: desired.AccountID, AccountAmount: &desired.AccountAmount}); err != nil {
-				return err
-			}
 		}
 		if member.ExpenseID != existing.ID {
 			if err := store.SetReceiptMemberExpense(ctx, d.ID, slot, viewer, existing.ID); err != nil {
@@ -1008,24 +999,36 @@ func (s *Service) syncReceiptShare(ctx context.Context, d domain.ReceiptDraft, m
 		}
 		return id, nil
 	}
-	desired, err := s.buildMemberExpense(ctx, d, member, share, existing.Category)
-	if err != nil {
-		return 0, err
-	}
-	if existing.Amount != desired.Amount || existing.Comment != desired.Comment {
-		if _, err := store.UpdateExpense(ctx, existing.ID, &userID, domain.UpdateExpense{Source: desired.Source, Amount: &desired.Amount, Comment: &desired.Comment, AccountID: desired.AccountID, AccountAmount: &desired.AccountAmount}); err != nil {
-			return 0, fmt.Errorf("не удалось обновить расход по чеку: %w", err)
-		}
+	if _, err := s.saveMemberExpense(ctx, store, d, member, share, existing.Category, existing); err != nil {
+		return 0, fmt.Errorf("не удалось обновить расход по чеку: %w", err)
 	}
 	return id, nil
 }
 
-func (s *Service) buildMemberExpense(ctx context.Context, d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, category domain.Category) (domain.CreateExpense, error) {
+func (s *Service) saveMemberExpense(ctx context.Context, store collaborationExpenseRepository, d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, category domain.Category, existing domain.Expense) (domain.Expense, error) {
+	desired, err := s.buildMemberExpense(ctx, d, member, share, category, existing)
+	if err != nil {
+		return domain.Expense{}, err
+	}
+	if existing.ID == 0 {
+		return store.CreateExpense(ctx, desired)
+	}
+	if existing.Amount == desired.Amount && existing.Comment == desired.Comment && existing.Category == desired.Category {
+		return existing, nil
+	}
+	update := domain.UpdateExpense{Source: desired.Source, Amount: &desired.Amount, Category: &desired.Category, Comment: &desired.Comment}
+	if existing.AccountID != nil {
+		update.AccountAmount = &desired.AccountAmount
+	}
+	return store.UpdateExpense(ctx, existing.ID, &member.UserID, update)
+}
+
+func (s *Service) buildMemberExpense(ctx context.Context, d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, category domain.Category, existing domain.Expense) (domain.CreateExpense, error) {
 	if !category.Valid() {
 		category = domain.Cafes
 	}
-	var account *int64
-	if s.accounts != nil {
+	account := existing.AccountID
+	if existing.ID == 0 && s.accounts != nil {
 		var err error
 		account, err = s.accounts.PickAccount(ctx, member.UserID, nil, d.Input.Currency)
 		if err != nil {
