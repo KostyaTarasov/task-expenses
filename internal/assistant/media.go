@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -40,8 +41,7 @@ func (m *Media) Voice(ctx context.Context, audio []byte, name string) (string, e
 }
 
 func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (string, error) {
-	url := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(image)
-	answer, err := m.vision.Chat(ctx, []llm.Message{{Role: "user", Content: readPhotoPrompt, Images: []string{url}}}, nil)
+	answer, err := m.readImage(ctx, image, mime, readPhotoPrompt)
 	if err != nil {
 		return "", err
 	}
@@ -53,6 +53,15 @@ func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (
 		text = string(runes[:maxPhotoText]) + "…"
 	}
 	return strings.TrimSpace(caption) + photoMarker + text, nil
+}
+
+func (m *Media) readImage(ctx context.Context, image []byte, mime, prompt string) (llm.Message, error) {
+	url := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(image)
+	answer, err := m.vision.Chat(ctx, []llm.Message{{Role: "user", Content: prompt, Images: []string{url}}}, nil)
+	if err != nil {
+		return llm.Message{}, fmt.Errorf("read image: %w", err)
+	}
+	return answer, nil
 }
 
 func ownWords(content string) string {

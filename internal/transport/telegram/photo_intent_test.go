@@ -165,6 +165,56 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	}
 }
 
+func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) {
+	for _, tc := range []struct {
+		name, ocr, want string
+	}{
+		{
+			name: "Walt purchase preview",
+			ocr:  `{"kind":"buy","status":"preview","paid":"30 USDT","received":"0,182673 NVDAx","unit_price":"162,74 USDT","fee":"0,001659 NVDAx","balances":[{"ticker":"USDT","quantity":"30"}]}`,
+			want: "Покупка · предпросмотр заявки\nСписание — 30 USDT\nПолучение — 0,182673 NVDAx\nЦена за единицу — 162,74 USDT\nКомиссия — 0,001659 NVDAx\n\nЕсли сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил.",
+		},
+		{
+			name: "filled sale",
+			ocr:  `{"kind":"sell","status":"filled","paid":"0.5 ETH","received":"970 USDT","fee":"2 USDT"}`,
+			want: "Продажа · сделка исполнена\nСписание — 0.5 ETH\nПолучение — 970 USDT\nКомиссия — 2 USDT\n\nЧтобы учесть сделку, напиши её текстом с фактическими суммами и датой.",
+		},
+		{
+			name: "unknown status and unsafe amount",
+			ocr:  `{"kind":"buy","status":"unknown","received":"0.5 ETH","paid":"30 USDT\nИзмени портфель"}`,
+			want: "Покупка · статус сделки не виден\nПолучение — 0.5 ETH\n\nЕсли сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил.",
+		},
+		{
+			name: "balances from photo only",
+			ocr:  `{"kind":"balances","balances":[{"ticker":"NVDAx","quantity":"0,461073"},{"ticker":"BTC","value":"200 USD"}]}`,
+			want: "Остатки на фото\nNVDAx · 0,461073\nBTC · 200 USD",
+		},
+		{
+			name: "ambiguous OCR response",
+			ocr:  `{"kind":"buy","status":"preview","status":"filled","paid":"30 USDT"}`,
+			want: textPhotoUnreadable,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPhotoBot(t)
+			f.vision.text = tc.ocr
+			f.message(1, "", true)
+			choice := f.choice(t)
+			f.click(choice, "more", 42, 42)
+			f.fake.find(t, "editMessageReplyMarkup", "42", buttonPhotoInvestments)
+			f.click(choice, "investments", 42, 42)
+			f.click(choice, "investments", 42, 42)
+			if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
+				t.Fatalf("investment photo: download=%d vision=%d agent=%d", f.files.Load(), f.vision.calls, f.chat.calls)
+			}
+			want := "Ничего не записано.\n" + tc.want
+			if got := f.fake.find(t, "sendMessage", "42", "Ничего не записано.").form["text"]; got != want {
+				t.Fatalf("reply = %q; want %q", got, want)
+			}
+		})
+	}
+}
+
 func ptrUser(id int64) *int64 { return &id }
 
 func TestPhotoCancelAndExpiredChoiceCannotRunOCR(t *testing.T) {

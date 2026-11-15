@@ -2,7 +2,6 @@ package assistant
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -54,8 +52,7 @@ func (m *Media) Receipt(ctx context.Context, image []byte, mime string) (Receipt
 		mime != "image/jpeg" && mime != "image/png" && mime != "image/webp" {
 		return ReceiptExtraction{}, ErrReceiptExtraction
 	}
-	url := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(image)
-	answer, err := m.vision.Chat(ctx, []llm.Message{{Role: "user", Content: readReceiptPrompt, Images: []string{url}}}, nil)
+	answer, err := m.readImage(ctx, image, mime, readReceiptPrompt)
 	if err != nil {
 		return ReceiptExtraction{}, err
 	}

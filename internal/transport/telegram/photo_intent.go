@@ -446,7 +446,7 @@ func (h *Handler) recordPhotoIntent(ctx context.Context, token, intent string) {
 func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoChoice, intent, caption string, started time.Time) {
 	m := choice.message
 	if !h.media.Sees() {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Распознавание фото сейчас недоступно. Для разделения чека можно открыть ручной редактор командой /split, для другой записи напиши данные текстом.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoUnavailable)
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
@@ -455,7 +455,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		h.sendWithMenu(ctx, b, m.Chat.ID, textUnavailable)
 		return
 	}
-	if intent == "inspect" {
+	if intent == "inspect" || intent == "investments" {
 		h.acknowledgeAI(ctx, b, &m)
 		release, err := h.photoSlot(requestCtx, b, &m)
 		if err != nil {
@@ -465,11 +465,18 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		defer release()
 		data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
 		if err != nil {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось загрузить фото. Пришли его ещё раз.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
 			return
 		}
 		ocrCtx, usage := llm.WithUsage(requestCtx)
-		text, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
+		var text string
+		if intent == "investments" {
+			var photo assistant.InvestmentPhoto
+			photo, err = h.media.InvestmentPhoto(ocrCtx, data, choice.file.mime)
+			text = investmentPhotoText(photo)
+		} else {
+			text, err = h.media.Photo(ocrCtx, data, choice.file.mime, "")
+		}
 		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 		if err != nil {
 			h.sendFailure(ctx, b, &m, err)
@@ -478,10 +485,10 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		if strings.TrimSpace(text) == "" {
 			text = textPhotoUnreadable
 		}
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Ничего не записано.\n"+strings.TrimSpace(text))
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoNotSaved+"\n"+strings.TrimSpace(text))
 		return
 	}
-	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "debt": "Запиши отдельный долг по фото.", "investments": "Покажи активы и суммы с фото без изменения записей."}[intent]
+	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "debt": "Запиши отдельный долг по фото."}[intent]
 	if prefix == "" {
 		return
 	}

@@ -444,8 +444,11 @@ const (
 	textExpenseWidgetLegacyCat      = "Для смены категории открой расход в панели"
 	textExpenseWidgetLegacyUndo     = "Отмени запись кнопкой под сообщением."
 	textExpenseWidgetUndoMissing    = "Расход уже удалён или недоступен"
-	textExpenseWidgetLimitStatus    = "\nЛимит «%s»: %s из %s (%d%%)"
 	textDashboardCaptionSpent       = "По записанным тратам: сегодня %s · месяц %s"
+	buttonDashboardLimits           = "Лимиты"
+	textDashboardLimitInvalid       = "Укажи сумму больше нуля"
+	textDashboardLimitSaved         = "Лимит сохранён"
+	textDashboardLimitRemoved       = "Лимит удалён"
 	textDashboardStreak             = "\n🔥 Записи %s подряд"
 	textDashboardQuickPrompt        = "Быстрый ввод в одно касание:"
 	textDashboardWidgetTitleDay     = "По записанным тратам сегодня"
@@ -711,6 +714,26 @@ const (
 	textPhotoDebtOrSplit    = "Что подготовить: один долг или разделить общий чек между участниками?"
 	textPhotoAuthorOnly     = "Это действие доступно только автору фото в его личном чате."
 	textPhotoFinishFeedback = "Сначала заверши режим предложений кнопкой меню."
+)
+
+const (
+	textPhotoUnavailable    = "Распознавание фото сейчас недоступно. Для разделения чека можно открыть ручной редактор командой /split, для другой записи напиши данные текстом."
+	textPhotoDownloadFailed = "Не удалось загрузить фото. Пришли его ещё раз."
+	textPhotoNotSaved       = "Ничего не записано."
+	textPhotoBuy            = "Покупка"
+	textPhotoSell           = "Продажа"
+	textPhotoTradePreview   = "предпросмотр заявки"
+	textPhotoTradePending   = "заявка в работе"
+	textPhotoTradeFilled    = "сделка исполнена"
+	textPhotoTradeClosed    = "заявка отменена или отклонена"
+	textPhotoTradeUnknown   = "статус сделки не виден"
+	textPhotoTradePaid      = "Списание"
+	textPhotoTradeReceived  = "Получение"
+	textPhotoTradeUnitPrice = "Цена за единицу"
+	textPhotoTradeFee       = "Комиссия"
+	textPhotoTradeCheck     = "Если сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил."
+	textPhotoTradeRecord    = "Чтобы учесть сделку, напиши её текстом с фактическими суммами и датой."
+	textPhotoBalances       = "Остатки на фото"
 )
 
 const (

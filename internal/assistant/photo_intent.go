@@ -11,7 +11,7 @@ type photoIntentKey struct{}
 
 func WithPhotoIntent(ctx context.Context, intent string) context.Context {
 	switch intent {
-	case "expense", "income", "debt", "investments":
+	case "expense", "income", "debt":
 		return context.WithValue(ctx, photoIntentKey{}, intent)
 	}
 	return ctx
@@ -53,8 +53,6 @@ func photoTopics(ctx context.Context, regular topics) topics {
 		return topics{}
 	case "debt":
 		return topics{debts: true}
-	case "investments":
-		return topics{assets: true, deposits: true}
 	}
 	return regular
 }
