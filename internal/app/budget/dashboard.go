@@ -367,8 +367,8 @@ func newerRememberedExpense(a, b domain.Expense) bool {
 	if !a.UpdatedAt.Equal(b.UpdatedAt) {
 		return a.UpdatedAt.After(b.UpdatedAt)
 	}
-	if !a.SpentAt.Time.Equal(b.SpentAt.Time) {
-		return a.SpentAt.Time.After(b.SpentAt.Time)
+	if !a.SpentAt.Equal(b.SpentAt.Time) {
+		return a.SpentAt.After(b.SpentAt.Time)
 	}
 	return a.ID > b.ID
 }

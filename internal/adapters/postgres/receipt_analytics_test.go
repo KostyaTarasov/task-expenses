@@ -169,9 +169,10 @@ func TestReceiptFunnelReportRespectsSourcesAndObservationWindows(t *testing.T) {
 			t.Fatal(err)
 		}
 		firstDay := -40
-		if i == 2 {
+		switch i {
+		case 2:
 			firstDay = -5
-		} else if i == 3 {
+		case 3:
 			firstDay = -35
 		}
 		receipts[i] = fmt.Sprintf("%032x", user)
