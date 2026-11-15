@@ -101,8 +101,6 @@ func (p *Store) CreditRemindersDone(ctx context.Context) (time.Time, error) {
 	return day, err
 }
 
-// EnsureDueCreditPayments заводит платежи кредитов, у которых срок выпадает на один из days, и запоминает
-// последний из них как обработанный. days идут по возрастанию.
 func (p *Store) EnsureDueCreditPayments(ctx context.Context, days []time.Time, now time.Time) error {
 	if len(days) == 0 {
 		return nil
@@ -117,14 +115,7 @@ func (p *Store) EnsureDueCreditPayments(ctx context.Context, days []time.Time, n
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO credit_payments (credit_id,period,due_at,credit_name,amount,status,next_attempt_at)
-		SELECT c.id, date_trunc('month',d.day)::date, d.day, c.name, c.amount, 'pending', $2
-		FROM credits c, unnest($1::date[]) AS d(day)
-		WHERE c.active
-		  AND date_trunc('month',d.day)::date
-		    + LEAST(c.due_day, EXTRACT(DAY FROM (date_trunc('month',d.day) + interval '1 month - 1 day'))::int) - 1
-		    = d.day
-		ON CONFLICT (credit_id,period) DO NOTHING`, days, now)
+	_, err = tx.Exec(ctx, insertCreditPayments, days, now, nil)
 	if err != nil {
 		return err
 	}
@@ -134,6 +125,34 @@ func (p *Store) EnsureDueCreditPayments(ctx context.Context, days []time.Time, n
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+const insertCreditPayments = `INSERT INTO credit_payments (credit_id,period,due_at,credit_name,amount,status,next_attempt_at)
+	SELECT c.id, date_trunc('month',d.day)::date, d.day, c.name, c.amount, 'pending', $2
+	FROM credits c, unnest($1::date[]) AS d(day)
+	WHERE c.active AND ($3::bigint IS NULL OR c.user_id=$3)
+	  AND date_trunc('month',d.day)::date
+	    + LEAST(c.due_day, EXTRACT(DAY FROM (date_trunc('month',d.day) + interval '1 month - 1 day'))::int) - 1
+	    = d.day
+	ON CONFLICT (credit_id,period) DO NOTHING`
+
+func (p *Store) PrepareCreditPayments(ctx context.Context, userID int64, today, now time.Time) ([]domain.CreditPayment, error) {
+	if _, err := p.db(ctx).Exec(ctx, insertCreditPayments, []time.Time{today}, now, userID); err != nil {
+		return nil, fmt.Errorf("создать платежи на сегодня: %w", err)
+	}
+	rows, err := p.db(ctx).Query(ctx, `SELECT cp.id, cp.credit_id, c.user_id, cp.credit_name, cp.amount, cp.due_at, cp.period, cp.status
+		FROM credit_payments cp JOIN credits c ON c.id=cp.credit_id
+		WHERE c.user_id=$1 AND c.active AND cp.status<>'paid'
+		  AND cp.period=date_trunc('month',$2::date)::date AND cp.due_at<=$2
+		ORDER BY cp.due_at, cp.id`, userID, today)
+	if err != nil {
+		return nil, fmt.Errorf("выбрать платежи текущего месяца: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.CreditPayment, error) {
+		var payment domain.CreditPayment
+		err := row.Scan(&payment.ID, &payment.CreditID, &payment.UserID, &payment.CreditName, &payment.Amount, &payment.DueAt, &payment.Period, &payment.Status)
+		return payment, err
+	})
 }
 
 func (p *Store) ClaimDueCreditPayments(ctx context.Context, from, today, now time.Time, limit int) ([]domain.CreditPayment, error) {
@@ -220,7 +239,7 @@ func (p *Store) RetryCreditPaymentReminder(ctx context.Context, id, userID int64
 	return nil
 }
 
-func (p *Store) ConfirmCreditPayment(ctx context.Context, id, userID int64) (domain.CreditPayment, domain.Expense, error) {
+func (p *Store) ConfirmCreditPayment(ctx context.Context, id, userID int64, manualToday *time.Time) (domain.CreditPayment, domain.Expense, error) {
 	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.CreditPayment{}, domain.Expense{}, err
@@ -232,7 +251,8 @@ func (p *Store) ConfirmCreditPayment(ctx context.Context, id, userID int64) (dom
 		cp.status, cp.attempts, cp.expense_id, cp.created_at, cp.updated_at
 		FROM credit_payments cp JOIN credits c ON c.id=cp.credit_id
 		WHERE cp.id=$1 AND c.user_id=$2
-		FOR UPDATE OF cp`, id, userID).Scan(
+		  AND ($3::date IS NULL OR cp.due_at<=$3 AND (c.active OR cp.status='paid'))
+		FOR UPDATE OF cp`, id, userID, manualToday).Scan(
 		&payment.ID, &payment.CreditID, &payment.UserID, &payment.CreditName, &payment.Amount, &payment.DueAt,
 		&payment.Period, &payment.Status, &payment.Attempts, &payment.ExpenseID, &payment.CreatedAt, &payment.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -251,7 +271,7 @@ func (p *Store) ConfirmCreditPayment(ctx context.Context, id, userID int64) (dom
 		}
 		return payment, expense, nil
 	}
-	if payment.Status != domain.CreditPaymentSending && payment.Status != domain.CreditPaymentSent {
+	if manualToday == nil && payment.Status != domain.CreditPaymentSending && payment.Status != domain.CreditPaymentSent {
 		return domain.CreditPayment{}, domain.Expense{}, domain.ErrCreditPaymentNotFound
 	}
 	comment := "Платёж по кредиту: " + payment.CreditName

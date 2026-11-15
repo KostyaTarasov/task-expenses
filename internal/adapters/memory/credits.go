@@ -104,30 +104,55 @@ func (r *Repository) EnsureDueCreditPayments(_ context.Context, days []time.Time
 			r.creditsDone = day
 		}
 		for _, credit := range r.credits {
-			if !credit.Active {
-				continue
-			}
-			lastDay := time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
-			if day.Day() != min(credit.DueDay, lastDay) {
-				continue
-			}
-			period := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
-			key := creditPaymentKey(credit.ID, period)
-			if _, ok := r.creditPaymentKey[key]; ok {
-				continue
-			}
-			r.nextCreditPayID++
-			payment := domain.CreditPayment{
-				ID: r.nextCreditPayID, CreditID: credit.ID, UserID: credit.UserID, CreditName: credit.Name,
-				Amount: credit.Amount, DueAt: domain.Date{Time: day}, Period: domain.Date{Time: period},
-				Status: domain.CreditPaymentPending, CreatedAt: time.Now(), UpdatedAt: time.Now(),
-				NextAttemptAt: now,
-			}
-			r.creditPayments[payment.ID] = payment
-			r.creditPaymentKey[key] = payment.ID
+			r.ensureCreditPayment(credit, day, now)
 		}
 	}
 	return nil
+}
+
+func (r *Repository) ensureCreditPayment(credit domain.Credit, day, now time.Time) {
+	lastDay := time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	if !credit.Active || day.Day() != min(credit.DueDay, lastDay) {
+		return
+	}
+	period := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+	key := creditPaymentKey(credit.ID, period)
+	if _, ok := r.creditPaymentKey[key]; ok {
+		return
+	}
+	r.nextCreditPayID++
+	payment := domain.CreditPayment{
+		ID: r.nextCreditPayID, CreditID: credit.ID, UserID: credit.UserID, CreditName: credit.Name,
+		Amount: credit.Amount, DueAt: domain.Date{Time: day}, Period: domain.Date{Time: period},
+		Status: domain.CreditPaymentPending, CreatedAt: now, UpdatedAt: now, NextAttemptAt: now,
+	}
+	r.creditPayments[payment.ID] = payment
+	r.creditPaymentKey[key] = payment.ID
+}
+
+func (r *Repository) PrepareCreditPayments(_ context.Context, userID int64, today, now time.Time) ([]domain.CreditPayment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	day := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	for _, credit := range r.credits {
+		if credit.UserID == userID {
+			r.ensureCreditPayment(credit, day, now)
+		}
+	}
+	var payments []domain.CreditPayment
+	for _, payment := range r.creditPayments {
+		if payment.UserID == userID && r.credits[payment.CreditID].Active && payment.Status != domain.CreditPaymentPaid &&
+			payment.Period.Year() == day.Year() && payment.Period.Month() == day.Month() && !payment.DueAt.After(day) {
+			payments = append(payments, payment)
+		}
+	}
+	sort.Slice(payments, func(i, j int) bool {
+		if payments[i].DueAt.Equal(payments[j].DueAt.Time) {
+			return payments[i].ID < payments[j].ID
+		}
+		return payments[i].DueAt.Before(payments[j].DueAt.Time)
+	})
+	return payments, nil
 }
 
 func creditPaymentKey(creditID int64, period time.Time) string {
@@ -204,11 +229,15 @@ func (r *Repository) RetryCreditPaymentReminder(_ context.Context, id, userID in
 	return nil
 }
 
-func (r *Repository) ConfirmCreditPayment(_ context.Context, id, userID int64) (domain.CreditPayment, domain.Expense, error) {
+func (r *Repository) ConfirmCreditPayment(_ context.Context, id, userID int64, manualToday *time.Time) (domain.CreditPayment, domain.Expense, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	payment, ok := r.creditPayments[id]
 	if !ok || payment.UserID != userID {
+		return domain.CreditPayment{}, domain.Expense{}, domain.ErrCreditPaymentNotFound
+	}
+	if manualToday != nil && (payment.DueAt.String() > manualToday.Format(domain.DateLayout) ||
+		!r.credits[payment.CreditID].Active && payment.Status != domain.CreditPaymentPaid) {
 		return domain.CreditPayment{}, domain.Expense{}, domain.ErrCreditPaymentNotFound
 	}
 	if payment.Status == domain.CreditPaymentPaid && payment.ExpenseID != nil {
@@ -218,7 +247,7 @@ func (r *Repository) ConfirmCreditPayment(_ context.Context, id, userID int64) (
 		}
 		return payment, expense, nil
 	}
-	if payment.Status != domain.CreditPaymentSending && payment.Status != domain.CreditPaymentSent {
+	if manualToday == nil && payment.Status != domain.CreditPaymentSending && payment.Status != domain.CreditPaymentSent {
 		return domain.CreditPayment{}, domain.Expense{}, domain.ErrCreditPaymentNotFound
 	}
 	r.nextID++

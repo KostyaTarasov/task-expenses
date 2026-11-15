@@ -31,7 +31,8 @@ type Repository interface {
 	ClaimDueCreditPayments(ctx context.Context, from, today, now time.Time, limit int) ([]domain.CreditPayment, error)
 	MarkCreditPaymentSent(context.Context, int64, int64) error
 	RetryCreditPaymentReminder(context.Context, int64, int64, time.Time, bool) error
-	ConfirmCreditPayment(context.Context, int64, int64) (domain.CreditPayment, domain.Expense, error)
+	PrepareCreditPayments(ctx context.Context, userID int64, today, now time.Time) ([]domain.CreditPayment, error)
+	ConfirmCreditPayment(ctx context.Context, id, userID int64, manualToday *time.Time) (domain.CreditPayment, domain.Expense, error)
 }
 
 type Notifier interface {
@@ -192,10 +193,35 @@ func reminderRetry(attempt int) time.Duration {
 }
 
 func (s *Service) ConfirmPayment(ctx context.Context, id, userID int64) (domain.CreditPayment, domain.Expense, error) {
+	return s.confirmPayment(ctx, id, userID, nil)
+}
+
+func (s *Service) ConfirmListedPayment(ctx context.Context, id, userID int64) (domain.CreditPayment, domain.Expense, error) {
+	today := dateOnly(s.now(), s.location)
+	return s.confirmPayment(ctx, id, userID, &today)
+}
+
+func (s *Service) confirmPayment(ctx context.Context, id, userID int64, manualToday *time.Time) (domain.CreditPayment, domain.Expense, error) {
 	if id <= 0 || userID <= 0 {
 		return domain.CreditPayment{}, domain.Expense{}, fmt.Errorf("%w: некорректный ID платежа или пользователя", domain.ErrValidation)
 	}
-	return s.repo.ConfirmCreditPayment(ctx, id, userID)
+	payment, expense, err := s.repo.ConfirmCreditPayment(ctx, id, userID, manualToday)
+	if err != nil {
+		return domain.CreditPayment{}, domain.Expense{}, fmt.Errorf("подтвердить платёж по кредиту: %w", err)
+	}
+	return payment, expense, nil
+}
+
+func (s *Service) PaymentsToConfirm(ctx context.Context, userID int64) ([]domain.CreditPayment, error) {
+	if userID <= 0 {
+		return nil, fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	now := s.now()
+	payments, err := s.repo.PrepareCreditPayments(ctx, userID, dateOnly(now, s.location), now)
+	if err != nil {
+		return nil, fmt.Errorf("найти платежи по кредитам: %w", err)
+	}
+	return payments, nil
 }
 
 func dateOnly(value time.Time, location *time.Location) time.Time {

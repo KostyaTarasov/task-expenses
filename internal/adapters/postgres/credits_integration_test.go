@@ -78,13 +78,13 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 		}
 	}
 	checkNextDue("2027-02-28")
-	if _, _, err := store.ConfirmCreditPayment(ctx, payment.ID, userID+1); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
+	if _, _, err := store.ConfirmCreditPayment(ctx, payment.ID, userID+1, nil); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
 		t.Fatalf("other user confirmed payment: %v", err)
 	}
 	if err := store.MarkCreditPaymentSent(ctx, payment.ID, userID); err != nil {
 		t.Fatal(err)
 	}
-	first, expense, err := store.ConfirmCreditPayment(ctx, payment.ID, userID)
+	first, expense, err := store.ConfirmCreditPayment(ctx, payment.ID, userID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 	if err != nil || !updated.LastPaidPeriod.Equal(payment.Period.Time) {
 		t.Fatalf("updated credit must retain its paid period: %+v, %v", updated, err)
 	}
-	second, duplicate, err := store.ConfirmCreditPayment(ctx, payment.ID, userID)
+	second, duplicate, err := store.ConfirmCreditPayment(ctx, payment.ID, userID, nil)
 	if err != nil || first.Status != domain.CreditPaymentPaid || second.ExpenseID == nil ||
 		*second.ExpenseID != expense.ID || duplicate.ID != expense.ID {
 		t.Fatalf("first=%+v second=%+v expenses=%+v/%+v err=%v", first, second, expense, duplicate, err)
@@ -115,6 +115,75 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 	}
 	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM expenses WHERE id=$1`, expense.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("paid expense of deleted credit=%d err=%v", count, err)
+	}
+}
+
+func TestPostgresManualCreditPaymentDoesNotNeedReminder(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := t.Context()
+	store, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	userID := time.Now().UnixNano()
+	if err := store.UpsertUser(ctx, userID, "credit manual integration"); err != nil {
+		t.Fatal(err)
+	}
+	today := time.Date(2027, time.February, 28, 0, 0, 0, 0, time.FixedZone("GMT+4", 4*60*60))
+	for _, name := range []string{"Ипотека", "Рассрочка"} {
+		if _, err := store.CreateCredit(ctx, domain.CreateCredit{UserID: userID, Name: name, Amount: 10000, DueDay: 31}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	payments, err := store.PrepareCreditPayments(ctx, userID, today, today)
+	if err != nil || len(payments) != 2 || payments[0].DueAt.String() != "2027-02-28" {
+		t.Fatalf("payments=%+v err=%v", payments, err)
+	}
+	if claimed, err := store.ClaimDueCreditPayments(ctx, today, today, today, 100); err != nil || len(claimed) != 0 {
+		t.Fatalf("opted-out owner: claimed=%+v err=%v", claimed, err)
+	}
+	yesterday := today.AddDate(0, 0, -1)
+	if _, _, err := store.ConfirmCreditPayment(ctx, payments[0].ID, userID, &yesterday); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
+		t.Fatalf("confirmed before the due date: %v", err)
+	}
+	if _, _, err := store.ConfirmCreditPayment(ctx, payments[0].ID, userID+1, &today); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
+		t.Fatalf("another user could confirm: %v", err)
+	}
+	if _, _, err := store.ConfirmCreditPayment(ctx, payments[0].ID, userID, &today); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetNotificationZone(ctx, userID, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimDueCreditPayments(ctx, today, today, today, 100)
+	if err != nil || len(claimed) != 1 || claimed[0].ID != payments[1].ID {
+		t.Fatalf("claimed=%+v err=%v", claimed, err)
+	}
+	if err := store.RetryCreditPaymentReminder(ctx, payments[1].ID, userID, today, true); err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		expense domain.Expense
+		err     error
+	}
+	confirmed := make(chan result, 2)
+	for range 2 {
+		go func() {
+			_, expense, err := store.ConfirmCreditPayment(ctx, payments[1].ID, userID, &today)
+			confirmed <- result{expense: expense, err: err}
+		}()
+	}
+	first, second := <-confirmed, <-confirmed
+	if first.err != nil || second.err != nil || first.expense.ID <= 0 || first.expense.ID != second.expense.ID {
+		t.Fatalf("concurrent confirmations: first=%+v second=%+v", first, second)
+	}
+	if remaining, err := store.PrepareCreditPayments(ctx, userID, today.AddDate(0, 0, 1), today); err != nil || len(remaining) != 0 {
+		t.Fatalf("paid payment appeared in the next period: remaining=%+v err=%v", remaining, err)
 	}
 }
 

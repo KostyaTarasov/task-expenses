@@ -280,15 +280,19 @@ const (
 	textDepositUnnamed = "Вклад"
 	textDepositMatured = "срок истёк"
 
-	textCreditsTitle  = "💳 <b>Кредиты</b>"
-	textCreditsEmpty  = "💳 Кредитов пока нет. Напиши, например: «ипотека 35 000 рублей до 15 числа» — напомню в день платежа."
-	textCreditName    = "Кредит"
-	textCreditAmount  = "Платёж"
-	textCreditNext    = "Когда"
-	textCreditToday   = "сегодня"
-	textCreditsTotal  = "В месяц: "
-	textCreditsPaused = "⏸ На паузе: "
-	textCreditsHint   = "В день платежа после 10:00 придёт напоминание, кнопка в нём запишет расход «кредиты»."
+	textCreditsTitle             = "💳 <b>Кредиты</b>"
+	textCreditsEmpty             = "💳 Кредитов пока нет. Напиши, например: «ипотека 35 000 рублей до 15 числа»."
+	textCreditName               = "Кредит"
+	textCreditAmount             = "Платёж"
+	textCreditNext               = "Когда"
+	textCreditToday              = "сегодня"
+	textCreditsTotal             = "В месяц: "
+	textCreditsPaused            = "⏸ На паузе: "
+	textCreditsHint              = "Нажми «Оплатил» у платежа, чтобы записать расход за дату по графику. Автоматические напоминания включаются через /digest."
+	buttonCreditPayFromList      = "✅ Оплатил %s · %s · %s"
+	textCreditPaymentUnavailable = "Этот платёж уже обработан или недоступен."
+	textCreditPaymentSaved       = "Расход записан"
+	textCreditPaymentSavedCard   = "✅ Платёж по кредиту «%s» отмечен.\nРасход %s записан за %s."
 
 	textRecentEmpty        = "🕒 Записей пока нет. Напиши, например: «кофе 350»."
 	textRecentTitle        = "<b>Сегодня:</b>"
@@ -705,7 +709,7 @@ const (
 
 Если счетов несколько, <b>укажи нужный</b>.
 Валюту для следующих записей можно выбрать командой <b>/currency</b> или в панели <b>Капитал → Счета</b>.
-Кнопка «✅ Оплатил» у напоминания запишет платёж по кредиту.
+Кнопка «✅ Оплатил» в /credits или под напоминанием запишет платёж по кредиту.
 <b>Проверь сумму перед подтверждением.</b>`
 
 	textHelpInvest = `📈 <b>Инвестиции и вклады</b>

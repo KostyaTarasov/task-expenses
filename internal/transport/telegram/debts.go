@@ -154,19 +154,7 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		return
 	}
 	if creditAction {
-		payment, expense, err := h.credits.ConfirmPayment(requestCtx, id, userID)
-		if err != nil {
-			h.answer(ctx, b, q.ID, h.creditUserError(err), true)
-			if message != nil {
-				h.dropButtons(requestCtx, b, message)
-			}
-			return
-		}
-		h.answer(ctx, b, q.ID, "Расход записан", false)
-		if message != nil {
-			h.editCard(requestCtx, b, message, fmt.Sprintf("✅ Платёж по кредиту «%s» отмечен.\nРасход %s записан за %s.",
-				html.EscapeString(payment.CreditName), rubles(expense.Amount), expense.SpentAt.Format("02.01.2006")))
-		}
+		h.confirmCreditPayment(requestCtx, b, q, id, fromList)
 		return
 	}
 	if quick {
@@ -360,7 +348,7 @@ func (h *Handler) userError(err error, userID int64) string {
 
 func (h *Handler) creditUserError(err error) string {
 	if errors.Is(err, domain.ErrCreditPaymentNotFound) {
-		return "Этот платёж уже обработан или недоступен."
+		return textCreditPaymentUnavailable
 	}
 	if errors.Is(err, domain.ErrValidation) {
 		return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")

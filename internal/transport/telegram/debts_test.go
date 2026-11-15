@@ -427,6 +427,39 @@ func TestNewDebtImmediatelyShowsContactPicker(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
 }
 
+func TestCreditsMenuConfirmsPaymentsWithoutReminder(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := t.Context()
+	today := d.handler.service.Today()
+	for _, in := range []domain.CreateCredit{
+		{UserID: 1, Name: "Ипотека", Amount: 3000000, DueDay: today.Day()},
+		{UserID: 1, Name: "Рассрочка", Amount: 1000000, DueDay: today.Day()},
+		{UserID: 2, Name: "Чужой кредит", Amount: 200, DueDay: today.Day()},
+	} {
+		if _, err := d.credits.Create(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.message(1, "/credits", nil)
+	sent := d.fake.find(t, "sendMessage", "1", "Оплатил "+today.Format("02.01"))
+	if strings.Contains(sent.form["reply_markup"], "Чужой") {
+		t.Fatalf("leaked another user's payment: %s", sent.form["reply_markup"])
+	}
+	payments, err := d.credits.PaymentsToConfirm(ctx, 1)
+	if err != nil || len(payments) != 2 {
+		t.Fatalf("payments=%+v err=%v", payments, err)
+	}
+	pay, next := callback(cbCreditPaid, payments[0].ID, true), callback(cbCreditPaid, payments[1].ID, true)
+	if !strings.Contains(sent.form["reply_markup"], pay) || !strings.Contains(sent.form["reply_markup"], next) {
+		t.Fatalf("payment buttons missing: %s", sent.form["reply_markup"])
+	}
+	d.press(1, pay)
+	edited := d.fake.find(t, "editMessageText", "1", "Расход "+rubles(payments[0].Amount)+" записан")
+	if strings.Contains(edited.form["reply_markup"], `"`+pay+`"`) || !strings.Contains(edited.form["reply_markup"], next) {
+		t.Fatalf("remaining payment buttons: %s", edited.form["reply_markup"])
+	}
+}
+
 var debtBotNames = map[int64]string{1: "Константин", 2: "Вася", 3: "Петя"}
 
 func (d *debtBot) message(from int64, text string, shared *models.UsersShared) {

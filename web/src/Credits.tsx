@@ -88,10 +88,10 @@ export function Credits({ users, today, localToday, userID, onLoaded, onFailed }
       <p className="section-row">
         <button className="text section-add" onClick={openCreate} disabled={!users.length}>+ Кредит</button>
       </p>
-      <p className="hint">Напоминания приходят после 10:00 в день платежа. При подтверждении в Telegram расход записывается за эту дату. Автоматического списания и подключения к банкам нет.</p>
+      <p className="hint">Чтобы отметить платёж, открой /credits в Telegram и нажми «Оплатил». Расход запишется за дату по графику. Напоминания включаются через /digest и приходят после 10:00 в день платежа.</p>
       {error && <p className="error">{error}</p>}
       {loading && !items.length ? <p>Загрузка…</p> : !items.length ? (
-        <p className="empty">Графиков пока нет. Добавь кредит, чтобы получать напоминания о ежемесячном платеже.</p>
+        <p className="empty">Графиков пока нет. Добавь кредит, чтобы отмечать ежемесячные платежи.</p>
       ) : (
         <div className="table-wrap">
           <table className="compact wrap">
@@ -110,7 +110,7 @@ export function Credits({ users, today, localToday, userID, onLoaded, onFailed }
                   </td>
                   <td className="num">
                     <strong>{formatMoney(item.amount)}</strong>
-                    <small className="sub">{item.active ? 'напоминания включены' : 'на паузе'}</small>
+                    {!item.active && <small className="sub">на паузе</small>}
                   </td>
                 </tr>
               ))}
@@ -137,7 +137,7 @@ export function Credits({ users, today, localToday, userID, onLoaded, onFailed }
               Платить до числа месяца
               <input required type="number" min="1" max="31" step="1" value={form.due_day} onChange={event => setForm({ ...form, due_day: event.target.value })} placeholder="15" />
             </label>
-            <p className="hint">Если такого числа в месяце нет, напоминание придёт в последний день месяца.</p>
+            <p className="hint">Если такого числа в месяце нет, срок платежа сдвинется на последний день месяца.</p>
             <div className="actions">
               <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
             </div>

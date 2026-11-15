@@ -133,6 +133,69 @@ func TestReminderRetriesAreBoundedAndDelayed(t *testing.T) {
 	}
 }
 
+func TestConfirmListedPaymentWithoutNotifications(t *testing.T) {
+	ctx := t.Context()
+	repo := memory.New()
+	notifier := &recordingNotifier{}
+	location := time.FixedZone("GMT+4", 4*60*60)
+	s := New(repo, location).WithNotifier(notifier)
+	now := time.Date(2027, time.February, 27, 19, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	for _, userID := range []int64{7, 8} {
+		if _, err := s.Create(ctx, domain.CreateCredit{UserID: userID, Name: "Кредит", Amount: 10000, DueDay: 31}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if payments, err := s.PaymentsToConfirm(ctx, 7); err != nil || len(payments) != 0 {
+		t.Fatalf("before due date: payments=%+v err=%v", payments, err)
+	}
+	now = now.Add(time.Hour)
+	payments, err := s.PaymentsToConfirm(ctx, 7)
+	if err != nil || len(payments) != 1 || payments[0].DueAt.String() != "2027-02-28" {
+		t.Fatalf("on the due date: payments=%+v err=%v", payments, err)
+	}
+	payment := payments[0]
+	if done, err := repo.CreditRemindersDone(ctx); err != nil || !done.IsZero() {
+		t.Fatalf("opening credits moved reminder state: day=%v err=%v", done, err)
+	}
+	if _, _, err := s.ConfirmListedPayment(ctx, payment.ID, 8); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
+		t.Fatalf("foreign confirmation: %v", err)
+	}
+	if _, _, err := s.ConfirmPayment(ctx, payment.ID, 7); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
+		t.Fatalf("unsent reminder confirmed outside the list: %v", err)
+	}
+	amount := domain.Money(20000)
+	if _, err := s.Update(ctx, payment.CreditID, 7, domain.UpdateCredit{Active: new(bool), Amount: &amount}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ConfirmListedPayment(ctx, payment.ID, 7); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
+		t.Fatalf("paused credit confirmed: %v", err)
+	}
+	active := true
+	if _, err := s.Update(ctx, payment.CreditID, 7, domain.UpdateCredit{Active: &active}); err != nil {
+		t.Fatal(err)
+	}
+	later, err := s.PaymentsToConfirm(ctx, 7)
+	if err != nil || len(later) != 1 || later[0].ID != payment.ID || later[0].Amount != payment.Amount {
+		t.Fatalf("existing payment lost its amount: payments=%+v err=%v", later, err)
+	}
+	_, expense, err := s.ConfirmListedPayment(ctx, payment.ID, 7)
+	if err != nil || expense.Amount != 10000 || expense.SpentAt.String() != "2027-02-28" {
+		t.Fatalf("confirmation: expense=%+v err=%v", expense, err)
+	}
+	_, duplicate, err := s.ConfirmListedPayment(ctx, payment.ID, 7)
+	if err != nil || duplicate.ID != expense.ID {
+		t.Fatalf("repeated confirmation: expense=%+v err=%v", duplicate, err)
+	}
+	if payments, err := s.PaymentsToConfirm(ctx, 7); err != nil || len(payments) != 0 {
+		t.Fatalf("paid payment still listed: payments=%+v err=%v", payments, err)
+	}
+	now = now.Add(12 * time.Hour)
+	if sent, err := s.SendReminders(ctx); err != nil || sent != 0 || len(notifier.payments) != 0 {
+		t.Fatalf("manual confirmation enabled reminders: sent=%d err=%v", sent, err)
+	}
+}
+
 func TestCreditValidationAndIsolation(t *testing.T) {
 	ctx := context.Background()
 	s := New(memory.New(), time.UTC)

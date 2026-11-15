@@ -210,6 +210,10 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		h.sendDebts(ctx, b, chatID, userID)
 		return
 	}
+	if action == actionCredits {
+		h.sendCredits(ctx, b, chatID, userID)
+		return
+	}
 	if action == actionDigest {
 		h.sendWeeklyDigest(ctx, b, chatID, userID)
 		return
@@ -275,16 +279,6 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 	if action == actionDebts {
 		text, _, err := h.debtsScreen(ctx, userID)
 		return text, err
-	}
-	if action == actionCredits {
-		if h.credits == nil {
-			return textSectionUnavailable, nil
-		}
-		credits, err := h.credits.List(ctx, userID, true)
-		if err != nil {
-			return "", err
-		}
-		return formatCredits(credits, h.service.Today()), nil
 	}
 	if h.investments == nil {
 		return textSectionUnavailable, nil
