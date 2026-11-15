@@ -13,22 +13,17 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
-const (
-	maxRecentPartners = 5
-	inviteStepTTL     = 30 * time.Minute
-)
+const inviteStepTTL = 30 * time.Minute
 
-// pendingInvite — долг, который пользователь сейчас отправляет кнопками внизу. Кнопки клавиатуры
-// присылают только текст, поэтому, какой это долг, бот помнит сам; после перезапуска шаг начинается заново.
 type pendingInvite struct {
-	debtID   int64
-	title    string
-	prompt   string
-	partners []domain.DebtPartner
-	labels   []string
-	listing  bool
-	batch    inviteBatch
-	until    time.Time
+	debtID       int64
+	recentPrompt string
+	prompt       string
+	partners     []domain.DebtPartner
+	labels       []string
+	listing      bool
+	batch        inviteBatch
+	until        time.Time
 }
 
 // inviteBatch — долги из одного сообщения (например, доли поделённого счёта): клавиатура внизу одна, поэтому
@@ -61,20 +56,19 @@ func (q inviteBatch) excludes(userID int64) bool {
 	return false
 }
 
-// newPendingInvite подписывает недавних так, чтобы подписи не совпадали: кнопка присылает только текст,
-// и у двух «Саш» он должен различаться, иначе запрос мог бы уйти не тому.
-func newPendingInvite(debtID int64, title, prompt string, partners []domain.DebtPartner) pendingInvite {
+func newPendingInvite(debtID int64, recentPrompt, prompt string, partners []domain.DebtPartner) pendingInvite {
 	labels := make([]string, len(partners))
-	seen := map[string]int{}
+	used := make(map[string]bool, len(partners))
 	for i, partner := range partners {
-		label := fmt.Sprintf(buttonQuickSend, partnerTitle(partner))
-		seen[label]++
-		if seen[label] > 1 {
-			label = fmt.Sprintf("%s · %d", label, seen[label])
+		base := fmt.Sprintf(buttonQuickSend, partnerTitle(partner))
+		label := base
+		for suffix := 2; used[label]; suffix++ {
+			label = fmt.Sprintf("%s · %d", base, suffix)
 		}
+		used[label] = true
 		labels[i] = label
 	}
-	return pendingInvite{debtID: debtID, title: title, prompt: prompt, partners: partners, labels: labels}
+	return pendingInvite{debtID: debtID, recentPrompt: recentPrompt, prompt: prompt, partners: partners, labels: labels}
 }
 
 func (h *Handler) rememberInvite(userID int64, invite pendingInvite) {
@@ -161,36 +155,32 @@ func (h *Handler) forgetInvite(userID int64) {
 	delete(h.invites, userID)
 }
 
-// sendInviteStep показывает шаг выбора: «Недавние» и «Из контактов» или список недавних.
 func (h *Handler) sendInviteStep(ctx context.Context, b *bot.Bot, chatID int64, invite pendingInvite) {
-	text, keyboard := invite.prompt, chooseKeyboard(invite)
+	text := invite.prompt
 	if invite.listing {
-		text, keyboard = recentPartnerChoicesText(invite), partnersKeyboard(invite)
+		text = recentPartnerChoicesText(invite)
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: keyboard}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: chooseKeyboard(invite)}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
 }
 
 func chooseKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
+	rows := make([][]models.KeyboardButton, 0, len(invite.labels)+2)
 	row := []models.KeyboardButton{}
-	if len(invite.partners) > 0 {
+	if invite.listing {
+		for _, label := range invite.labels {
+			rows = append(rows, []models.KeyboardButton{{Text: label}})
+		}
+	} else if len(invite.partners) > 0 {
 		row = append(row, models.KeyboardButton{Text: buttonRecentPartners})
 	}
 	row = append(row, models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: int32(invite.debtID), MaxQuantity: 1, RequestName: true}})
 	last := []models.KeyboardButton{{Text: buttonBack}}
-	if len(invite.batch.next) > 0 {
+	if !invite.listing && len(invite.batch.next) > 0 {
 		last = []models.KeyboardButton{{Text: buttonSkipInvite}, {Text: buttonBack}}
 	}
-	return models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{row, last}, ResizeKeyboard: true}
-}
-
-func partnersKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
-	rows := make([][]models.KeyboardButton, 0, len(invite.partners)+1)
-	for _, label := range invite.labels {
-		rows = append(rows, []models.KeyboardButton{{Text: label}})
-	}
-	return models.ReplyKeyboardMarkup{Keyboard: append(rows, []models.KeyboardButton{{Text: buttonBack}}), ResizeKeyboard: true}
+	return models.ReplyKeyboardMarkup{Keyboard: append(rows, row, last), ResizeKeyboard: true}
 }
 
 func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {
@@ -299,7 +289,7 @@ func (h *Handler) retryInBatch(ctx context.Context, b *bot.Bot, chatID, userID, 
 }
 
 func recentPartnerChoicesText(invite pendingInvite) string {
-	text := fmt.Sprintf(textRecentPartners, invite.title)
+	text := invite.recentPrompt
 	for i, partner := range invite.partners {
 		label := partnerTitle(partner)
 		if i < len(invite.labels) {
@@ -307,5 +297,5 @@ func recentPartnerChoicesText(invite pendingInvite) string {
 		}
 		text += fmt.Sprintf("\n<a href=\"tg://user?id=%d\">%s</a>", partner.UserID, html.EscapeString(label))
 	}
-	return text
+	return text + textRecentPartnerHint
 }

@@ -22,7 +22,6 @@ var (
 	accountsPrompt          = mustRender("accounts.tmpl")
 	falseClaimNudge         = mustRender("false_claim.tmpl")
 	duplicateInstruction    = mustRender("duplicate.tmpl")
-	samePersonInstruction   = mustRender("same_person.tmpl")
 	deleteSharedInstruction = mustRender("confirm_delete.tmpl")
 	photoPrompt             = mustRender("photo.tmpl")
 	readPhotoPrompt         = mustRender("read_photo.tmpl")

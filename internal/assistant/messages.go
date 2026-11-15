@@ -68,7 +68,6 @@ var internalNames = map[string]string{
 	"i_owe_rub":                "мои долги в рублях",
 	"awaiting_confirmation":    "ждёт подтверждения",
 	"needs_confirmation":       "нужно подтверждение",
-	"same_person":              "тот же человек",
 	"pending":                  "ждёт подтверждения",
 	"confirmed":                "подтверждён",
 	"list_accounts":            "список счетов",

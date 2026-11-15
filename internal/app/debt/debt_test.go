@@ -547,9 +547,7 @@ func TestOtherUserCannotReachDebt(t *testing.T) {
 	}
 }
 
-func samePerson(value bool) *bool { return &value }
-
-func TestCreateAsksBeforeTouchingSharedDebtWithSameName(t *testing.T) {
+func TestCreateLeavesSharedDebtWithSameNameAlone(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
 	notifier := &recordingNotifier{fail: map[int64]bool{}, unreachable: map[int64]bool{}}
@@ -557,20 +555,7 @@ func TestCreateAsksBeforeTouchingSharedDebtWithSameName(t *testing.T) {
 	shared := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
 	notifier.sent = nil
 
-	_, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "гиорги", Amount: 3000})
-	var match *domain.PersonMatchError
-	if !errors.As(err, &match) || match.Counterparty != "Гиорги" {
-		t.Fatalf("err = %v", err)
-	}
-	if len(notifier.sent) != 0 {
-		t.Fatalf("notified before confirmation: %+v", notifier.sent)
-	}
-	list, err := s.List(ctx, domain.DebtFilter{UserID: 1, IncludeClosed: true})
-	if err != nil || len(list.Items) != 1 || len(list.SettlementRequests) != 0 {
-		t.Fatalf("something was written before confirmation: %+v, err = %v", list, err)
-	}
-
-	separate, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Гиорги", Amount: 3000, SamePerson: samePerson(false)})
+	separate, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "гиорги", Amount: 3000})
 	if err != nil || separate.ID == shared.ID || separate.Status != domain.DebtPersonal || separate.SettlementRequest != nil {
 		t.Fatalf("separate = %+v, err = %v", separate, err)
 	}
@@ -757,7 +742,7 @@ func TestSentShareIsNamedAfterRecipientOnlyForPlaceholders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гоша", Amount: 400, SamePerson: samePerson(false)})
+	plain, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Гоша", Amount: 400})
 	if err != nil {
 		t.Fatal(err)
 	}

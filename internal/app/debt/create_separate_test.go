@@ -12,7 +12,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-func TestCreateSamePersonAlwaysInvitesToSeparateDebt(t *testing.T) {
+func TestSendingSeparateDebtToKnownPartner(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		directions []domain.DebtDirection
@@ -62,13 +62,11 @@ func TestCreateSamePersonAlwaysInvitesToSeparateDebt(t *testing.T) {
 				Amount: 500, Currency: tc.currency, Comment: "за такси",
 				LentAt: s.today(), DueAt: &due,
 			}
-			_, err := s.Create(ctx, in)
-			var match *domain.PersonMatchError
-			if !errors.As(err, &match) || len(notifier.sent) != 0 {
-				t.Fatalf("before matching person: err = %v, notifications = %+v", err, notifier.sent)
+			draft, err := s.Create(ctx, in)
+			if err != nil || draft.Status != domain.DebtPersonal || len(notifier.sent) != 0 {
+				t.Fatalf("before choosing the recipient: draft = %+v, err = %v, notifications = %+v", draft, err, notifier.sent)
 			}
-			in.SamePerson = samePerson(true)
-			created, err := s.Create(ctx, in)
+			_, created, _, err := s.SendToPartner(ctx, draft.ID, lender, borrower)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -157,14 +155,14 @@ func TestCreateSamePersonAlwaysInvitesToSeparateDebt(t *testing.T) {
 	}
 }
 
-func TestCreateSamePersonChecksInviteLimitsBeforeWriting(t *testing.T) {
+func TestSendingSeparateDebtRespectsInviteLimits(t *testing.T) {
 	for _, event := range []domain.InviteEvent{domain.InviteRejected, domain.InviteSent} {
 		t.Run(string(event), func(t *testing.T) {
 			ctx := context.Background()
 			repo := memory.New()
 			notifier := &recordingNotifier{}
 			s := New(repo, time.UTC).WithNotifier(notifier)
-			shared := createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
+			createLinkedDebt(t, ctx, s, repo, domain.OwedToMe, 10000, "RUB")
 			limit := maxInvitesPerDay
 			if event == domain.InviteRejected {
 				limit = maxRejectionsBeforeCooldown
@@ -174,15 +172,19 @@ func TestCreateSamePersonChecksInviteLimitsBeforeWriting(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, err := s.Create(ctx, domain.CreateDebt{
-				UserID: lender, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 500, SamePerson: samePerson(true),
+			draft, err := s.Create(ctx, domain.CreateDebt{
+				UserID: lender, Direction: domain.OwedToMe, Counterparty: "Гиорги", Amount: 500,
 			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, _, err = s.SendToPartner(ctx, draft.ID, lender, borrower)
 			if !errors.Is(err, domain.ErrValidation) || len(notifier.sent) != 0 {
 				t.Fatalf("limit not respected: err = %v, notifications = %+v", err, notifier.sent)
 			}
-			all, err := repo.ListDebts(ctx, domain.DebtFilter{UserID: lender, IncludeClosed: true})
-			if err != nil || len(all) != 1 || all[0].ID != shared.ID {
-				t.Fatalf("debt created despite limit: %+v, err = %v", all, err)
+			stored, err := s.Get(ctx, draft.ID, lender)
+			if err != nil || stored.Status != domain.DebtPersonal || stored.InviteeID != nil {
+				t.Fatalf("draft sent despite limit: %+v, err = %v", stored, err)
 			}
 		})
 	}
@@ -196,9 +198,9 @@ func TestCreateSeparateDebtDoesNotNeedOldCurrencyRate(t *testing.T) {
 	s.rates = nil
 	created, err := s.Create(ctx, domain.CreateDebt{
 		UserID: lender, Direction: domain.OwedToMe, Counterparty: "Гиорги",
-		Amount: 500, SamePerson: samePerson(true),
+		Amount: 500,
 	})
-	if err != nil || created.Status != domain.DebtPending || created.Amount != 500 || created.Currency != "RUB" {
+	if err != nil || created.Status != domain.DebtPersonal || created.Amount != 500 || created.Currency != "RUB" {
 		t.Fatalf("separate debt depended on old currency rate: %+v, err = %v", created, err)
 	}
 }
@@ -210,9 +212,12 @@ func TestNewDebtMergesWithOppositeDebtsRightAfterConfirmation(t *testing.T) {
 	owed, _ := createSettlementDebts(t, ctx, s, repo)
 	created, err := s.Create(ctx, domain.CreateDebt{
 		UserID: lender, Direction: domain.OwedToMe, Counterparty: "Гиорги",
-		Amount: 500, Comment: "за кофе", SamePerson: samePerson(true),
+		Amount: 500, Comment: "за кофе",
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.SendToPartner(ctx, created.ID, lender, borrower); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RequestSettlement(ctx, owed.ID, lender); !errors.Is(err, domain.ErrValidation) {

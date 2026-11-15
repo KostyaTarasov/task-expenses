@@ -216,42 +216,23 @@ func TestSavedNotificationFailureIsCountedAsCompletedWrite(t *testing.T) {
 	}
 }
 
-func TestSameNameAsksWhichPersonBeforeSendingAnything(t *testing.T) {
+func TestSameNameCreatesDraftWithoutSendingAnything(t *testing.T) {
 	debts, shared := linkedDebts(t)
 	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
 	ctx := context.Background()
-	result := a.addDebt(ctx, 7, `{"direction":"i_owe","counterparty":"Вася","amount":3000}`)
-	if !strings.Contains(result, `"needs_confirmation":true`) || !strings.Contains(result, `"account":"Вася Петров"`) || !strings.Contains(result, "same_person") {
-		t.Fatalf("result = %s", result)
+	result := a.addDebt(ctx, 7, `{"direction":"i_owe","counterparty":"Вася","amount":3000,"same_person":true}`)
+	var draft domain.Debt
+	if err := json.Unmarshal([]byte(result), &draft); err != nil || draft.ID <= 0 || draft.Status != domain.DebtPersonal {
+		t.Fatalf("result = %s, err = %v", result, err)
 	}
 	calls := []llm.ToolCall{{Function: llm.Function{Name: "add_debt"}}}
-	if ids := successfulDebtIDs(calls, []llm.Message{{Content: result}}); len(ids) != 0 {
-		t.Fatalf("contact button offered for nothing: %v", ids)
-	}
-	if theirs, err := debts.List(ctx, domain.DebtFilter{UserID: 8}); err != nil || len(theirs.SettlementRequests) != 0 {
-		t.Fatalf("request sent before the answer: %+v, err = %v", theirs, err)
-	}
-	separate := a.addDebt(ctx, 7, `{"direction":"i_owe","counterparty":"Вася","amount":3000,"same_person":false}`)
-	if strings.Contains(separate, "error") || strings.Contains(separate, `"settlement_request":{`) {
-		t.Fatalf("separate = %s", separate)
-	}
-	if theirs, err := debts.List(ctx, domain.DebtFilter{UserID: 8}); err != nil || len(theirs.SettlementRequests) != 0 || len(theirs.Items) != 1 || theirs.Items[0].ID != shared.ID {
-		t.Fatalf("other person affected by a separate debt: %+v, err = %v", theirs, err)
-	}
-	same := a.addDebt(ctx, 7, `{"direction":"owed_to_me","counterparty":"Вася","amount":1000,"same_person":true}`)
-	if strings.Contains(same, "error") || strings.Contains(same, `"settlement_request":{`) || !strings.Contains(same, `"status":"pending"`) {
-		t.Fatalf("same person = %s", same)
-	}
-	if ids := successfulDebtIDs(calls, []llm.Message{{Content: same}}); len(ids) != 0 {
-		t.Fatalf("already invited debt offered for sending again: %v", ids)
-	}
-	if done := completedWrites(calls, []llm.Message{{Content: same}}); len(done) != 1 || !strings.HasPrefix(done[0], "ждёт подтверждения отдельный долг") {
-		t.Fatalf("pending debt described as confirmed: %v", done)
+	if ids := successfulDebtIDs(calls, []llm.Message{{Content: result}}); len(ids) != 1 || ids[0] != draft.ID {
+		t.Fatalf("recipient picker ids = %v", ids)
 	}
 	if theirs, err := debts.List(ctx, domain.DebtFilter{UserID: 8}); err != nil ||
 		len(theirs.Items) != 1 || theirs.Items[0].ID != shared.ID ||
-		len(theirs.Invites) != 1 || theirs.Invites[0].Amount != 100000 || len(theirs.SettlementRequests) != 0 {
-		t.Fatalf("recipient = %+v, err = %v", theirs, err)
+		len(theirs.Invites) != 0 || len(theirs.SettlementRequests) != 0 {
+		t.Fatalf("recipient before selection = %+v, err = %v", theirs, err)
 	}
 }
 
@@ -274,9 +255,8 @@ func TestAddingDebtsForTwoKnownPeopleDoesNotMergeOrAddModelCalls(t *testing.T) {
 		{2, "Самвел", domain.IOwe, 2000},
 		{3, "Володя", domain.OwedToMe, 401},
 	} {
-		separate := false
 		d, err := debts.Create(ctx, domain.CreateDebt{
-			UserID: 1, Counterparty: in.name, Direction: in.direction, Amount: in.amount, SamePerson: &separate,
+			UserID: 1, Counterparty: in.name, Direction: in.direction, Amount: in.amount,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -291,25 +271,24 @@ func TestAddingDebtsForTwoKnownPeopleDoesNotMergeOrAddModelCalls(t *testing.T) {
 	}
 	fake := &scriptedLLM{messages: []llm.Message{
 		{Role: "assistant", ToolCalls: []llm.ToolCall{
-			{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Самвел","amount":5,"same_person":true}`}},
-			{ID: "2", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Володя","amount":5,"same_person":true}`}},
+			{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Самвел","amount":5}`}},
+			{ID: "2", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Володя","amount":5}`}},
 		}},
-		{Role: "assistant", Content: "Два новых отдельных долга ждут подтверждения."},
+		{Role: "assistant", Content: "Выбери, кому отправить два новых долга."},
 	}}
 	a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
-	_, ids, err := a.HandleWithEffects(ctx, 1, "Да, это те же Самвел и Володя, мне должны по 5 рублей")
-	if err != nil || len(ids) != 0 || len(fake.seen) != 2 {
-		t.Fatalf("err = %v, repeat invitations = %v, LLM calls = %d", err, ids, len(fake.seen))
+	_, ids, err := a.HandleWithEffects(ctx, 1, "Самвел и Володя должны мне по 5 рублей")
+	if err != nil || len(ids) != 2 || len(fake.seen) != 2 {
+		t.Fatalf("err = %v, recipient picker ids = %v, LLM calls = %d", err, ids, len(fake.seen))
 	}
 	mine, err := debts.List(ctx, domain.DebtFilter{UserID: 1})
-	if err != nil || len(mine.Items) != 3 || len(mine.Outgoing) != 2 ||
+	if err != nil || len(mine.Items) != 3 || len(mine.Unsent) != 2 || len(mine.Outgoing) != 0 ||
 		len(mine.SettlementRequests) != 0 || mine.OwedToMe != 10401 || mine.IOwe != 2000 {
 		t.Fatalf("old debts changed: %+v, err = %v", mine, err)
 	}
 	for _, partner := range []int64{2, 3} {
 		incoming, err := debts.List(ctx, domain.DebtFilter{UserID: partner})
-		if err != nil || len(incoming.Invites) != 1 || incoming.Invites[0].Amount != 500 ||
-			incoming.Invites[0].Direction != domain.IOwe || len(incoming.SettlementRequests) != 0 {
+		if err != nil || len(incoming.Invites) != 0 || len(incoming.SettlementRequests) != 0 {
 			t.Fatalf("recipient %d: %+v, err = %v", partner, incoming, err)
 		}
 	}
@@ -549,9 +528,8 @@ func TestRepayAllRefusesDebtOfAnotherPerson(t *testing.T) {
 		}
 	}
 	debts := debt.New(store, time.UTC)
-	separate := false
 	link := func(debtor int64, label string, amount domain.Money) domain.Debt {
-		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: label, Amount: amount, SamePerson: &separate, AllowDuplicate: true})
+		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: label, Amount: amount, AllowDuplicate: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -687,10 +665,9 @@ func TestRepayRefusesFullRepaymentWhenUserNamedAmount(t *testing.T) {
 		}
 	}
 	debts := debt.New(store, time.UTC)
-	separate := false
 	var first domain.Debt
 	for _, amount := range []domain.Money{1545, 1110, 1121, 1625} {
-		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.IOwe, Counterparty: "Костя", Amount: amount, SamePerson: &separate, AllowDuplicate: true})
+		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.IOwe, Counterparty: "Костя", Amount: amount, AllowDuplicate: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -730,9 +707,8 @@ func TestRepayDifferentAmountsToTwoPeopleInOnePhrase(t *testing.T) {
 		}
 	}
 	debts := debt.New(store, time.UTC)
-	separate := false
 	owe := func(creditor int64, name string, amount domain.Money) domain.Debt {
-		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.IOwe, Counterparty: name, Amount: amount, SamePerson: &separate, AllowDuplicate: true})
+		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.IOwe, Counterparty: name, Amount: amount, AllowDuplicate: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -792,9 +768,8 @@ func saribekyanDebts(t *testing.T) (*debt.Service, []domain.Debt) {
 		}
 	}
 	debts := debt.New(store, time.UTC)
-	separate := false
 	link := func(debtor int64, label, comment string, amount domain.Money) domain.Debt {
-		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: label, Comment: comment, Amount: amount, SamePerson: &separate, AllowDuplicate: true})
+		d, err := debts.Create(ctx, domain.CreateDebt{UserID: 7, Direction: domain.OwedToMe, Counterparty: label, Comment: comment, Amount: amount, AllowDuplicate: true})
 		if err != nil {
 			t.Fatal(err)
 		}

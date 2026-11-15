@@ -51,7 +51,6 @@ func (h *Handler) offerInvites(ctx context.Context, b *bot.Bot, chatID, userID i
 	h.offerInvite(ctx, b, chatID, userID, ids[0], inviteBatch{next: ids[1:], number: 1, total: len(ids)})
 }
 
-// offerInvite показывает, как отправить долг. Вызывающий держит inviteLock пользователя.
 func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, debtID int64, batch inviteBatch) {
 	token, d, err := h.debts.CreateInvite(ctx, debtID, userID)
 	if err != nil {
@@ -59,12 +58,12 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		h.continueBatch(ctx, b, chatID, userID, batch, 0)
 		return
 	}
-	partners, err := h.debts.QuickPartners(ctx, debtID, userID)
+	partners, matched, err := h.debts.QuickPartners(ctx, debtID, userID)
 	if err != nil {
 		h.logger.Warn("не удалось подобрать частых собеседников", "error", err, "user_id", userID)
 		partners = nil
 	}
-	// Кому уже ушла доля из этой же очереди, второй раз среди недавних не показываем.
+	showRecent := matched && len(partners) > 0 && !batch.excludes(partners[0].UserID)
 	var fresh []domain.DebtPartner
 	for _, partner := range partners {
 		if !batch.excludes(partner.UserID) {
@@ -79,30 +78,27 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		h.continueBatch(ctx, b, chatID, userID, batch, 0)
 		return
 	}
-	// Кому отправить, выбирается кнопками внизу: недавние — сразу в бот, из контактов — в бот, если
-	// человек им пользуется, а иначе бот предложит приглашение ссылкой.
-	matched := namedPartner(partners, d.Counterparty)
-	if matched > 0 {
-		partners = append([]domain.DebtPartner{partners[matched]}, append(partners[:matched:matched], partners[matched+1:]...)...)
-	}
-	if len(partners) > maxRecentPartners {
-		partners = partners[:maxRecentPartners]
-	}
-	prompt := fmt.Sprintf(textInviteChoose, name, sum)
+	prefix := ""
 	if batch.total > 1 {
-		prompt = fmt.Sprintf(textInviteBatch, batch.number, batch.total) + prompt
+		prefix = fmt.Sprintf(textInviteBatch, batch.number, batch.total)
 	}
+	note := ""
+	if d.Comment != "" {
+		note = "\n" + fmt.Sprintf(textInviteCardNote, html.EscapeString(d.Comment))
+	}
+	prompt := prefix + fmt.Sprintf(textInviteChoose, name, sum) + note
+	recentPrompt := prefix + fmt.Sprintf(textRecentPartners, sum) + note
 	if len(partners) > 0 {
 		prompt += textInviteChooseRecent
 	}
 	prompt += textInviteChooseContact
 	if hasComments(d) {
 		prompt += textInviteComments
+		recentPrompt += textInviteComments
 	}
-	// В вопросе над недавними только сумма: имя из записи легко спутать с подписью кнопки.
-	invite := newPendingInvite(debtID, sum, prompt, partners)
+	invite := newPendingInvite(debtID, recentPrompt, prompt, partners)
 	invite.batch = batch
-	invite.listing = matched >= 0
+	invite.listing = showRecent
 	h.rememberInvite(userID, invite)
 	h.sendInviteStep(ctx, b, chatID, invite)
 }
@@ -287,22 +283,4 @@ func fitName(name string, build func(string) string) string {
 		text = build(strings.TrimSpace(string(short)) + "…")
 	}
 	return text
-}
-
-func namedPartner(partners []domain.DebtPartner, name string) int {
-	want := normalizeTitle(name)
-	if want == "" || domain.IsSplitPlaceholder(strings.TrimSpace(name)) {
-		return -1
-	}
-	found := -1
-	for i, partner := range partners {
-		if normalizeTitle(partner.Label) != want && normalizeTitle(partner.Name) != want {
-			continue
-		}
-		if found >= 0 {
-			return -1
-		}
-		found = i
-	}
-	return found
 }

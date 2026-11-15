@@ -12,7 +12,7 @@ import (
 // sharedDebt — подтверждённый долг: debtor должен creditor, записал его creditor.
 func sharedDebt(t *testing.T, ctx context.Context, s *Service, repo *memory.Repository, creditor, debtor int64, amount domain.Money, day int) domain.Debt {
 	t.Helper()
-	d, err := s.Create(ctx, domain.CreateDebt{UserID: creditor, Direction: domain.OwedToMe, Counterparty: "Володя", Amount: amount, LentAt: time.Date(2026, 10, day, 0, 0, 0, 0, time.UTC), SamePerson: samePerson(false), AllowDuplicate: true})
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: creditor, Direction: domain.OwedToMe, Counterparty: "Володя", Amount: amount, LentAt: time.Date(2026, 10, day, 0, 0, 0, 0, time.UTC), AllowDuplicate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

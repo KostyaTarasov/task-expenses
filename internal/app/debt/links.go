@@ -49,16 +49,20 @@ func (s *Service) InviteReceiptDebt(ctx context.Context, expected domain.Debt, o
 	return s.sendInvite(ctx, expected, owner, inviteeID, "", false)
 }
 
-func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain.DebtPartner, error) {
+func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain.DebtPartner, bool, error) {
 	current, err := s.inviting(ctx, id, userID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	partners, err := s.repo.ListDebtPartners(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	preferred := matchingPartnerID(partners, current.Counterparty)
 	sort.Slice(partners, func(i, j int) bool {
+		if partners[i].UserID == preferred || partners[j].UserID == preferred {
+			return partners[i].UserID == preferred && partners[j].UserID != preferred
+		}
 		if !partners[i].LastAt.Equal(partners[j].LastAt) {
 			return partners[i].LastAt.After(partners[j].LastAt)
 		}
@@ -74,13 +78,31 @@ func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain
 		}
 		blocked, err := s.rejectionCooldown(ctx, userID, partner.UserID)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if !blocked {
 			quick = append(quick, partner)
 		}
 	}
-	return quick, nil
+	return quick, len(quick) > 0 && quick[0].UserID == preferred, nil
+}
+
+func matchingPartnerID(partners []domain.DebtPartner, counterparty string) int64 {
+	name := normalizeName(counterparty)
+	if name == "" || domain.IsSplitPlaceholder(counterparty) {
+		return 0
+	}
+	var matched int64
+	for _, partner := range partners {
+		if normalizeName(partner.Label) != name && normalizeName(partner.Name) != name {
+			continue
+		}
+		if matched != 0 {
+			return 0
+		}
+		matched = partner.UserID
+	}
+	return matched
 }
 
 func (s *Service) RecentPartners(ctx context.Context, userID int64) ([]domain.DebtPartner, error) {

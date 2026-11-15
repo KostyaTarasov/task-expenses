@@ -27,7 +27,6 @@ var addDebtTool = tool{
 		"comment":           {Type: "string", Description: "За что или на что долг, если сказано"},
 		"money_account":     {Type: "string", Description: "Счёт или карта, через которые прошли деньги долга и пойдут возвраты, только если пользователь назвал («на TBC», «с основной»); иначе не передавай — выберется по валюте долга"},
 		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
-		"same_person":       {Type: "boolean", Description: "Передавай только после ответа пользователя на вопрос, тот ли это человек, с которым уже есть общий долг: true — тот же, false — другой"},
 	}, "direction", "counterparty", "amount")),
 	run: (*Agent).addDebt,
 }
@@ -144,7 +143,6 @@ var deleteDebtPaymentTool = tool{
 
 type addDebtArgs struct {
 	ConfirmDuplicate bool                 `json:"confirm_duplicate"`
-	SamePerson       *bool                `json:"same_person"`
 	Direction        domain.DebtDirection `json:"direction"`
 	Counterparty     string               `json:"counterparty"`
 	Amount           json.RawMessage      `json:"amount"`
@@ -179,7 +177,7 @@ func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
 	if err != nil {
 		return currencyError(err)
 	}
-	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: in.SamePerson, AccountID: account})
+	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, AccountID: account})
 	if err != nil {
 		return writeError(err)
 	}
@@ -253,9 +251,6 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	}
 	in.Currency = currency
 	result := splitBillResult{People: in.People, Shares: shares, OwnShare: own, Currency: in.Currency}
-	separate := false
-	// Доли называются «Участник N», пока их не отправят: после отправки долг называется по тому, кто его
-	// получил, поэтому порядок выбора людей не важен и имена не перепутаются.
 	err = a.expenses.Atomic(ctx, func(txCtx context.Context) error {
 		e, err := a.expenses.Create(txCtx, domain.CreateExpense{UserID: userID, Amount: own, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: in.Currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 		if err != nil {
@@ -263,7 +258,7 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 		}
 		result.Expense = e
 		for i := 1; i < in.People; i++ {
-			d, err := a.debts.Create(txCtx, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(i), Amount: shares[i-1], Currency: in.Currency, LentAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, SamePerson: &separate, AccountID: account})
+			d, err := a.debts.Create(txCtx, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(i), Amount: shares[i-1], Currency: in.Currency, LentAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, AccountID: account})
 			if err != nil {
 				return err
 			}

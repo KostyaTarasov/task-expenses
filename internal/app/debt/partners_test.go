@@ -33,7 +33,7 @@ func shareWith(t *testing.T, s *Service, partner int64, name string) domain.Debt
 
 func quickIDs(t *testing.T, s *Service, debtID int64) []int64 {
 	t.Helper()
-	partners, err := s.QuickPartners(context.Background(), debtID, lender)
+	partners, _, err := s.QuickPartners(context.Background(), debtID, lender)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +50,14 @@ func TestQuickPartnersAreTheFiveMostRecent(t *testing.T) {
 	first := shareWith(t, s, 10, "Аня")
 	for id := int64(11); id <= 16; id++ {
 		shareWith(t, s, id, fmt.Sprintf("Друг %d", id))
+	}
+	draft, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "аня", Amount: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	partners, suggested, err := s.QuickPartners(ctx, draft.ID, lender)
+	if err != nil || !suggested || len(partners) != 5 || partners[0].UserID != 10 {
+		t.Fatalf("older match not promoted: partners = %+v, suggested = %v, err = %v", partners, suggested, err)
 	}
 	if _, _, err := s.Repay(ctx, domain.CreateDebtPayment{UserID: lender, DebtID: first.ID, Amount: 100}); err != nil {
 		t.Fatal(err)
@@ -68,9 +76,24 @@ func TestQuickPartnersAreTheFiveMostRecent(t *testing.T) {
 			t.Fatalf("quick = %v, want %v", got, want)
 		}
 	}
-	partners, err := s.QuickPartners(ctx, own.ID, lender)
-	if err != nil || partners[0].Name != "Аня" || partners[0].Label != "Аня" {
+	partners, suggested, err = s.QuickPartners(ctx, own.ID, lender)
+	if err != nil || suggested || partners[0].Name != "Аня" || partners[0].Label != "Аня" {
 		t.Fatalf("first partner = %+v, err = %v", partners, err)
+	}
+}
+
+func TestQuickPartnersLeavesNamesakesForManualSelection(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkedService(t)
+	shareWith(t, s, 10, "Имран")
+	shareWith(t, s, 11, "Имран")
+	draft, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "Имран", Amount: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	partners, suggested, err := s.QuickPartners(ctx, draft.ID, lender)
+	if err != nil || suggested || len(partners) != 2 || partners[0].UserID != 11 || partners[1].UserID != 10 {
+		t.Fatalf("namesakes: partners = %+v, suggested = %v, err = %v", partners, suggested, err)
 	}
 }
 
@@ -113,7 +136,7 @@ func TestQuickPartnersSkipPendingInviteeAndBlocked(t *testing.T) {
 	if got := quickIDs(t, s, pending.ID); len(got) != 1 || got[0] != 10 {
 		t.Fatalf("quick = %v, want [10]", got)
 	}
-	if partners, err := s.QuickPartners(ctx, pending.ID, borrower); !errors.Is(err, domain.ErrDebtNotFound) || partners != nil {
+	if partners, _, err := s.QuickPartners(ctx, pending.ID, borrower); !errors.Is(err, domain.ErrDebtNotFound) || partners != nil {
 		t.Fatalf("someone else's debt: %v, err = %v", partners, err)
 	}
 }
@@ -122,7 +145,7 @@ func TestSendToPartnerOnlyToKnownPeopleAndOnce(t *testing.T) {
 	ctx := context.Background()
 	s, notifier := linkedService(t)
 	shareWith(t, s, 10, "Аня")
-	own, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "Аня", Amount: 500, SamePerson: samePerson(false)})
+	own, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.IOwe, Counterparty: "Аня", Amount: 500})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +190,7 @@ func TestSendToPartnerNamesShareByMostUsedLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, label := range []string{"Сарибекян", "Сарибекян", "Сыр Пикен"} {
-		d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: label, Amount: 1000, AllowDuplicate: true, SamePerson: samePerson(true)})
+		d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: label, Amount: 1000, AllowDuplicate: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +202,7 @@ func TestSendToPartnerNamesShareByMostUsedLabel(t *testing.T) {
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	share, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(1), Amount: 500, AllowDuplicate: true, SamePerson: samePerson(false)})
+	share, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: domain.SplitPlaceholder(1), Amount: 500, AllowDuplicate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

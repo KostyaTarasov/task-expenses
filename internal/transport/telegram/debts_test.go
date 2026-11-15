@@ -21,6 +21,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
@@ -416,7 +417,10 @@ func TestNewDebtImmediatelyShowsContactPicker(t *testing.T) {
 		t.Fatalf("LLM calls = %d; expected tool call and response", client.calls)
 	}
 	d.fake.find(t, "sendMessage", "1", "Записал долг.")
-	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
+	choice := d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
+	if strings.Contains(choice.form["reply_markup"], buttonRecentPartners) {
+		t.Fatalf("empty recent list offered: %s", choice.form["reply_markup"])
+	}
 	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
 }
 
@@ -935,7 +939,7 @@ func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
 }
 
 func TestRecentPartnersWithSameNameGetDistinctButtons(t *testing.T) {
-	invite := newPendingInvite(1, "Самвел — 11 ₽", "", []domain.DebtPartner{{UserID: 10, Name: "Саша"}, {UserID: 11, Name: "Саша"}, {UserID: 12, Name: "Саша"}})
+	invite := newPendingInvite(1, "Самвел — 11 ₽", "", []domain.DebtPartner{{UserID: 10, Name: "Саша"}, {UserID: 11, Name: "Саша"}, {UserID: 12, Name: "Саша · 2"}})
 	if invite.labels[0] == invite.labels[1] || invite.labels[1] == invite.labels[2] || invite.labels[0] != "📨 Саша" || invite.labels[1] != "📨 Саша · 2" {
 		t.Fatalf("labels = %q", invite.labels)
 	}
@@ -989,8 +993,7 @@ func (c *splitBillLLM) Chat(context.Context, []llm.Message, []llm.Tool) (llm.Mes
 func (d *debtBot) linkPartner(t *testing.T, partnerID int64, label string) {
 	t.Helper()
 	ctx := context.Background()
-	separate := false
-	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: label, Amount: 100 * domain.Money(partnerID), SamePerson: &separate, AllowDuplicate: true})
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: label, Amount: 100 * domain.Money(partnerID), AllowDuplicate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1408,7 +1411,16 @@ func TestMergedDebtAloneShowsTotal(t *testing.T) {
 	}
 }
 
-func TestShareNamedLikeRecentPartnerOpensListWithHimFirst(t *testing.T) {
+func TestNewDebtOffersMatchingProfileAndContacts(t *testing.T) {
+	for _, mode := range []domain.WidgetMode{domain.WidgetModeOff, domain.WidgetModeOn} {
+		t.Run(string(mode), func(t *testing.T) {
+			checkMatchingDebtChoice(t, mode)
+		})
+	}
+}
+
+func checkMatchingDebtChoice(t *testing.T, mode domain.WidgetMode) {
+	t.Helper()
 	d := newDebtBot(t)
 	ctx := context.Background()
 	for id, name := range map[int64]string{2: "Some_well_boy", 3: "Вася"} {
@@ -1420,8 +1432,7 @@ func TestShareNamedLikeRecentPartnerOpensListWithHimFirst(t *testing.T) {
 		id    int64
 		label string
 	}{{2, "Самвел"}, {3, "Вася"}} {
-		separate := false
-		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: partner.label, Amount: 100, SamePerson: &separate})
+		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: partner.label, Amount: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1433,14 +1444,23 @@ func TestShareNamedLikeRecentPartnerOpensListWithHimFirst(t *testing.T) {
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	separate := false
-	share, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Самвел", Amount: 500, SamePerson: &separate})
-	if err != nil {
+	client := &scriptedLLM{replies: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Самвел","amount":5,"comment":"за обед <3"}`}}}},
+		{Role: "assistant", Content: "Выбери получателя ниже."},
+	}}
+	service := budget.New(d.store, time.UTC)
+	d.handler = New(assistant.New(client, service, time.UTC).WithDebts(d.debts), service, slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts).WithBotUsername("@family_bot")
+	settings := widget.New(d.store)
+	if err := settings.SetMode(ctx, 1, mode); err != nil {
 		t.Fatal(err)
 	}
+	d.handler.WithWidgets(settings)
 	d.fake.reset()
-	d.handler.offerInvites(ctx, d.client, 1, 1, []int64{share.ID})
+	d.message(1, "Самвел мне должен 5 рублей за обед <3", nil)
 	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 5 ₽?")
+	if !strings.Contains(list.form["text"], "за обед &lt;3") || !strings.Contains(list.form["text"], `href="tg://user?id=2">📨 Самвел (Some_well_boy)</a>`) {
+		t.Fatalf("choice text = %q", list.form["text"])
+	}
 	var keyboard models.ReplyKeyboardMarkup
 	if err := json.Unmarshal([]byte(list.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatal(err)
@@ -1448,8 +1468,25 @@ func TestShareNamedLikeRecentPartnerOpensListWithHimFirst(t *testing.T) {
 	if len(keyboard.Keyboard) < 3 || !strings.Contains(keyboard.Keyboard[0][0].Text, "Самвел") || keyboard.Keyboard[len(keyboard.Keyboard)-1][0].Text != buttonBack {
 		t.Fatalf("keyboard = %+v", keyboard.Keyboard)
 	}
-	if d.fake.sentTo("2") != 0 {
-		t.Fatal("share was sent without a tap")
+	contact := keyboard.Keyboard[len(keyboard.Keyboard)-2][0]
+	if contact.Text != buttonPickContact || contact.RequestUsers == nil || contact.RequestUsers.RequestID <= 0 {
+		t.Fatalf("contact picker missing from the recent list: %+v", contact)
+	}
+	if d.fake.sentTo("2") != 0 || d.fake.sentTo("3") != 0 || len(callsOf(d.fake, "sendWidget")) != 0 {
+		t.Fatal("the picker should be a chat message and await explicit selection")
+	}
+	if mode == domain.WidgetModeOff {
+		d.message(1, keyboard.Keyboard[0][0].Text, nil)
+		d.fake.find(t, "sendMessage", "2", "просит подтвердить долг")
+		if d.fake.sentTo("3") != 0 {
+			t.Fatal("request sent to someone else")
+		}
+	} else {
+		d.message(1, "", &models.UsersShared{RequestID: int(contact.RequestUsers.RequestID), Users: []models.SharedUser{{UserID: 3}}})
+		d.fake.find(t, "sendMessage", "3", "просит подтвердить долг")
+		if d.fake.sentTo("2") != 0 {
+			t.Fatal("suggested recipient received the request despite contact selection")
+		}
 	}
 }
 

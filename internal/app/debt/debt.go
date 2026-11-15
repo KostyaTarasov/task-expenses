@@ -163,23 +163,6 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	var linkedUserID int64
-	var matched domain.Debt
-	for _, raw := range existing {
-		d := raw.ViewedBy(in.UserID)
-		otherID := d.Other(in.UserID)
-		if d.Status != domain.DebtConfirmed || d.Remaining <= 0 || otherID == 0 ||
-			!sameCounterpartyName(d, in.Counterparty) {
-			continue
-		}
-		if linkedUserID != 0 && linkedUserID != otherID {
-			return domain.Debt{}, fmt.Errorf("%w: найдено несколько подтверждённых долгов с таким именем; укажи имя из связанного долга", domain.ErrValidation)
-		}
-		linkedUserID, matched = otherID, d
-	}
-	if linkedUserID != 0 && in.SamePerson == nil {
-		return domain.Debt{}, &domain.PersonMatchError{Counterparty: matched.Counterparty, Account: matched.Account}
-	}
 	if in.AccountID, err = s.pickAccount(ctx, in.UserID, in.AccountID, in.Currency); err != nil {
 		return domain.Debt{}, err
 	}
@@ -194,26 +177,11 @@ func (s *Service) Create(ctx context.Context, in domain.CreateDebt) (domain.Debt
 			}
 		}
 	}
-	invite := linkedUserID != 0 && in.SamePerson != nil && *in.SamePerson
-	if invite {
-		if err := s.checkInviteLimits(ctx, in.UserID, linkedUserID); err != nil {
-			return domain.Debt{}, err
-		}
-	}
 	created, err := s.repo.CreateDebt(ctx, in)
 	if err != nil {
 		return domain.Debt{}, err
 	}
-	if invite {
-		_, pending, _, err := s.sendInvite(ctx, created, in.UserID, linkedUserID, "", false)
-		return pending, err
-	}
 	return s.view(ctx, created, in.UserID), nil
-}
-
-func sameCounterpartyName(d domain.Debt, name string) bool {
-	wanted := normalizeName(name)
-	return wanted != "" && (normalizeName(d.Counterparty) == wanted || normalizeName(d.Account) == wanted)
 }
 
 func normalizeName(value string) string {

@@ -29,18 +29,6 @@ var (
 	ErrDebtChanged           = fmt.Errorf("%w: долг изменился — открой его ещё раз, проверь условия и повтори действие", ErrValidation)
 )
 
-type PersonMatchError struct {
-	Counterparty string
-	Account      string
-}
-
-func (e *PersonMatchError) Error() string {
-	if e.Account == "" || e.Account == e.Counterparty {
-		return fmt.Sprintf("уже есть общий долг с «%s» — нужно уточнить, тот ли это человек", e.Counterparty)
-	}
-	return fmt.Sprintf("уже есть общий долг с «%s» (в Telegram: %s) — нужно уточнить, тот ли это человек", e.Counterparty, e.Account)
-}
-
 type DebtDirection string
 
 const (
@@ -210,7 +198,6 @@ type CreateDebt struct {
 	DueAt          *time.Time
 	Comment        string
 	AllowDuplicate bool
-	SamePerson     *bool
 	// AccountID — счёт, через который прошли деньги: nil — выбрать по валюте долга, 0 — основной.
 	AccountID *int64
 }
