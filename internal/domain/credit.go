@@ -11,14 +11,15 @@ var (
 )
 
 type Credit struct {
-	ID        int64     `json:"id"`
-	UserID    int64     `json:"-"`
-	Name      string    `json:"name"`
-	Amount    Money     `json:"amount"`
-	DueDay    int       `json:"due_day"`
-	Active    bool      `json:"active"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID             int64     `json:"id"`
+	UserID         int64     `json:"-"`
+	Name           string    `json:"name"`
+	Amount         Money     `json:"amount"`
+	DueDay         int       `json:"due_day"`
+	Active         bool      `json:"active"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	LastPaidPeriod time.Time `json:"-"`
 }
 
 type CreateCredit struct {
@@ -62,12 +63,13 @@ type CreditPayment struct {
 	UpdatedAt     time.Time           `json:"updated_at"`
 }
 
-// NextDueAt — ближайший платёж начиная с today: день платежа в этом месяце, а если он уже прошёл — в
-// следующем. Если в месяце нет такого дня, платёж в последний день месяца, как и напоминание.
 func (c Credit) NextDueAt(today time.Time) time.Time {
 	due := creditDue(today.Year(), today.Month(), c.DueDay, today.Location())
 	if today.Day() > due.Day() {
 		due = creditDue(today.Year(), today.Month()+1, c.DueDay, today.Location())
+	}
+	if !c.LastPaidPeriod.IsZero() && due.Year() == c.LastPaidPeriod.Year() && due.Month() == c.LastPaidPeriod.Month() {
+		due = creditDue(due.Year(), due.Month()+1, c.DueDay, today.Location())
 	}
 	return due
 }

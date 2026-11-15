@@ -232,5 +232,10 @@ func (r *Repository) ConfirmCreditPayment(_ context.Context, id, userID int64) (
 	payment.Status = domain.CreditPaymentPaid
 	payment.UpdatedAt = now
 	r.creditPayments[id] = payment
+	credit := r.credits[payment.CreditID]
+	if payment.Period.After(credit.LastPaidPeriod) {
+		credit.LastPaidPeriod = payment.Period.Time
+		r.credits[credit.ID] = credit
+	}
 	return payment, expense, nil
 }

@@ -12,20 +12,25 @@ import (
 )
 
 const creditColumns = `id, user_id, name, amount, due_day, active, created_at, updated_at`
+const creditLastPaidPeriod = `(SELECT max(period) FROM credit_payments WHERE credit_id = credits.id AND status = 'paid')`
 
 func scanCredit(row pgx.Row) (domain.Credit, error) {
 	var credit domain.Credit
-	err := row.Scan(&credit.ID, &credit.UserID, &credit.Name, &credit.Amount, &credit.DueDay, &credit.Active, &credit.CreatedAt, &credit.UpdatedAt)
+	var paidPeriod *time.Time
+	err := row.Scan(&credit.ID, &credit.UserID, &credit.Name, &credit.Amount, &credit.DueDay, &credit.Active, &credit.CreatedAt, &credit.UpdatedAt, &paidPeriod)
+	if paidPeriod != nil {
+		credit.LastPaidPeriod = *paidPeriod
+	}
 	return credit, err
 }
 
 func (p *Store) CreateCredit(ctx context.Context, in domain.CreateCredit) (domain.Credit, error) {
 	return scanCredit(p.db(ctx).QueryRow(ctx, `INSERT INTO credits (user_id,name,amount,due_day)
-		VALUES ($1,$2,$3,$4) RETURNING `+creditColumns, in.UserID, in.Name, in.Amount, in.DueDay))
+		VALUES ($1,$2,$3,$4) RETURNING `+creditColumns+`, NULL::date`, in.UserID, in.Name, in.Amount, in.DueDay))
 }
 
 func (p *Store) ListCredits(ctx context.Context, userID int64, includeInactive bool) ([]domain.Credit, error) {
-	query := `SELECT ` + creditColumns + ` FROM credits WHERE user_id=$1`
+	query := `SELECT ` + creditColumns + `, ` + creditLastPaidPeriod + ` FROM credits WHERE user_id=$1`
 	if !includeInactive {
 		query += ` AND active`
 	}
@@ -70,7 +75,7 @@ func (p *Store) UpdateCredit(ctx context.Context, id, userID int64, in domain.Up
 	sets = append(sets, "updated_at=now()")
 	args = append(args, id, userID)
 	credit, err := scanCredit(p.db(ctx).QueryRow(ctx, `UPDATE credits SET `+strings.Join(sets, ", ")+
-		fmt.Sprintf(" WHERE id=$%d AND user_id=$%d RETURNING ", len(args)-1, len(args))+creditColumns, args...))
+		fmt.Sprintf(" WHERE id=$%d AND user_id=$%d RETURNING ", len(args)-1, len(args))+creditColumns+`, `+creditLastPaidPeriod, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Credit{}, domain.ErrCreditNotFound
 	}
@@ -79,7 +84,7 @@ func (p *Store) UpdateCredit(ctx context.Context, id, userID int64, in domain.Up
 
 // DeleteCredit удаляет график вместе с напоминаниями; записанные по нему расходы остаются.
 func (p *Store) DeleteCredit(ctx context.Context, id, userID int64) (domain.Credit, error) {
-	credit, err := scanCredit(p.db(ctx).QueryRow(ctx, `DELETE FROM credits WHERE id=$1 AND user_id=$2 RETURNING `+creditColumns, id, userID))
+	credit, err := scanCredit(p.db(ctx).QueryRow(ctx, `DELETE FROM credits WHERE id=$1 AND user_id=$2 RETURNING `+creditColumns+`, NULL::date`, id, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Credit{}, domain.ErrCreditNotFound
 	}

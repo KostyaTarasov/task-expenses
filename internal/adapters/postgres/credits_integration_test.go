@@ -61,6 +61,17 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 		t.Fatalf("payments=%+v err=%v", payments, err)
 	}
 	payment := payments[0]
+	checkNextDue := func(want string) {
+		t.Helper()
+		credits, err := store.ListCredits(ctx, userID, true)
+		if err != nil || len(credits) != 1 {
+			t.Fatalf("credits=%+v err=%v", credits, err)
+		}
+		if got := credits[0].NextDueAt(today).Format(domain.DateLayout); got != want {
+			t.Fatalf("next due date = %s, want %s", got, want)
+		}
+	}
+	checkNextDue("2027-02-28")
 	if _, _, err := store.ConfirmCreditPayment(ctx, payment.ID, userID+1); !errors.Is(err, domain.ErrCreditPaymentNotFound) {
 		t.Fatalf("other user confirmed payment: %v", err)
 	}
@@ -70,6 +81,12 @@ func TestPostgresCreditPaymentIsScopedAndIdempotent(t *testing.T) {
 	first, expense, err := store.ConfirmCreditPayment(ctx, payment.ID, userID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	checkNextDue("2027-03-31")
+	dueDay := 15
+	updated, err := store.UpdateCredit(ctx, credit.ID, userID, domain.UpdateCredit{DueDay: &dueDay})
+	if err != nil || !updated.LastPaidPeriod.Equal(payment.Period.Time) {
+		t.Fatalf("updated credit must retain its paid period: %+v, %v", updated, err)
 	}
 	second, duplicate, err := store.ConfirmCreditPayment(ctx, payment.ID, userID)
 	if err != nil || first.Status != domain.CreditPaymentPaid || second.ExpenseID == nil ||
