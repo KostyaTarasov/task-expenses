@@ -68,7 +68,6 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/webapp", a.webAppLogin)
 	mux.HandleFunc("GET /api/auth/telegram", a.telegramBot)
 	mux.HandleFunc("GET /api/auth/me", a.me)
-	mux.HandleFunc("POST /api/auth/logout", a.logout)
 	mux.HandleFunc("GET /api/categories", a.categories)
 	mux.HandleFunc("GET /api/income-categories", a.incomeCategories)
 	mux.HandleFunc("GET /api/users", a.users)

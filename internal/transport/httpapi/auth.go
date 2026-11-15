@@ -108,13 +108,3 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, viewer)
 }
-
-func (a *API) logout(w http.ResponseWriter, r *http.Request) {
-	if a.auth != nil {
-		if err := a.auth.Logout(r.Context(), sessionToken(r)); err != nil {
-			a.error(w, err)
-			return
-		}
-	}
-	w.WriteHeader(http.StatusNoContent)
-}

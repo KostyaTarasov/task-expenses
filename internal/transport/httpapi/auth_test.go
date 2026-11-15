@@ -262,13 +262,6 @@ func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 	if w := setLimit(admin, `{"category":"продукты","amount":"700"}`); w.Code != http.StatusNoContent || store.lastLimit.UserID != 1 || store.lastLimit.Amount != 70000 {
 		t.Fatalf("admin family limit status %d limit %+v", w.Code, store.lastLimit)
 	}
-
-	if w := request(http.MethodPost, "/api/auth/logout", member); w.Code != http.StatusNoContent {
-		t.Fatalf("logout %d", w.Code)
-	}
-	if w := request(http.MethodGet, "/api/expenses", member); w.Code != http.StatusUnauthorized {
-		t.Fatalf("after logout %d", w.Code)
-	}
 }
 
 func TestLegacyFamilyHeaderKeepsMutationsScoped(t *testing.T) {
