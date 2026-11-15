@@ -61,7 +61,7 @@ func TestSubscriptionReminderPersistence(t *testing.T) {
 	}
 	claim := func(userID int64, r domain.SubscriptionReminder, at time.Time, want bool) {
 		t.Helper()
-		got, err := store.ClaimSubscriptionReminder(ctx, userID, r.ID, r.Version, at)
+		got, err := store.ClaimSubscriptionReminder(ctx, userID, r.ID, r.Version, at, at.Add(time.Minute))
 		if err != nil || got != want {
 			t.Fatalf("claim %d at %s = %v, %v; want %v", r.ID, at, got, err, want)
 		}
@@ -71,14 +71,28 @@ func TestSubscriptionReminderPersistence(t *testing.T) {
 	claim(other, video, when, false)
 	claim(owner, video, when, true)
 	claim(owner, video, when, false)
-	if err := store.ReleaseSubscriptionReminder(ctx, other, video.ID, video.Version); err != nil {
+	if err := store.FinishSubscriptionReminder(ctx, other, video.ID, when.Add(time.Minute), false); err != nil {
 		t.Fatal(err)
 	}
 	claim(owner, video, when, false)
-	if err := store.ReleaseSubscriptionReminder(ctx, owner, video.ID, video.Version); err != nil {
+	input.UserID = owner
+	editedInput := input
+	editedInput.Name = "ВИДЕО"
+	edited := save("видео", editedInput)
+	if edited.Sent || edited.Version != video.Version+1 {
+		t.Fatalf("editing during delivery changed its result: %+v", edited)
+	}
+	claim(owner, edited, when, false)
+	if err := store.FinishSubscriptionReminder(ctx, owner, video.ID, when.Add(time.Minute), false); err != nil {
 		t.Fatal(err)
 	}
-	claim(owner, video, when, true)
+	claim(owner, video, when, false)
+	video = save("видео", input)
+	retry := when.Add(time.Second)
+	claim(owner, video, retry, true)
+	if err := store.FinishSubscriptionReminder(ctx, owner, video.ID, retry.Add(time.Minute), true); err != nil {
+		t.Fatal(err)
+	}
 	reminders, err := store.DueSubscriptionReminders(ctx, when)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +104,14 @@ func TestSubscriptionReminderPersistence(t *testing.T) {
 	if seen[video.ID] || !seen[music.ID] || !seen[otherVideo.ID] {
 		t.Fatalf("unexpected due reminders: %+v", reminders)
 	}
-	input.UserID = owner
+	claim(owner, music, when, true)
+	claim(owner, music, when.Add(time.Second), false)
+	resumed := when.Add(time.Minute)
+	claim(owner, music, resumed, true)
+	if err := store.FinishSubscriptionReminder(ctx, owner, music.ID, resumed, false); err != nil {
+		t.Fatal(err)
+	}
+	claim(owner, music, resumed, false)
 	same := save("видео", input)
 	if !same.Sent || same.Version != video.Version {
 		t.Fatalf("repeat changed reminder: %+v", same)

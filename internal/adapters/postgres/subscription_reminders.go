@@ -24,6 +24,7 @@ func (p *Store) SaveSubscriptionReminder(ctx context.Context, nameKey string, r 
 		ON CONFLICT (user_id, name_key) DO UPDATE SET
 			name=EXCLUDED.name, due_on=EXCLUDED.due_on, zone=EXCLUDED.zone,
 			notify_at=EXCLUDED.notify_at, notify_until=EXCLUDED.notify_until,
+			lease_until=CASE WHEN subscription_reminders.due_on=EXCLUDED.due_on THEN subscription_reminders.lease_until END,
 			version=subscription_reminders.version +
 				((subscription_reminders.name, subscription_reminders.due_on, subscription_reminders.zone)
 				 IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.due_on, EXCLUDED.zone))::int
@@ -46,7 +47,8 @@ func (p *Store) DeleteSubscriptionReminder(ctx context.Context, userID, id, vers
 
 func (p *Store) DueSubscriptionReminders(ctx context.Context, now time.Time) ([]domain.SubscriptionReminder, error) {
 	rows, err := p.db(ctx).Query(ctx, `SELECT `+subscriptionReminderColumns+` FROM subscription_reminders
-		WHERE last_attempt_on IS DISTINCT FROM due_on AND notify_at<=$1 AND notify_until>$1 ORDER BY notify_at, id`, now)
+		WHERE last_attempt_on IS DISTINCT FROM due_on AND notify_at<=$1 AND notify_until>$1
+		AND (lease_until IS NULL OR lease_until<=$1) ORDER BY notify_at, id`, now)
 	if err != nil {
 		return nil, err
 	}
@@ -59,14 +61,16 @@ func collectSubscriptionReminders(rows pgx.Rows) ([]domain.SubscriptionReminder,
 	})
 }
 
-func (p *Store) ReleaseSubscriptionReminder(ctx context.Context, userID, id, version int64) error {
-	_, err := p.db(ctx).Exec(ctx, `UPDATE subscription_reminders SET last_attempt_on=NULL
-		WHERE user_id=$1 AND id=$2 AND version=$3 AND last_attempt_on=due_on`, userID, id, version)
+func (p *Store) FinishSubscriptionReminder(ctx context.Context, userID, id int64, leaseUntil time.Time, done bool) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE subscription_reminders SET lease_until=NULL,
+		last_attempt_on=CASE WHEN $4 THEN due_on ELSE last_attempt_on END
+		WHERE user_id=$1 AND id=$2 AND lease_until=$3`, userID, id, leaseUntil, done)
 	return err
 }
 
-func (p *Store) ClaimSubscriptionReminder(ctx context.Context, userID, id, version int64, now time.Time) (bool, error) {
-	tag, err := p.db(ctx).Exec(ctx, `UPDATE subscription_reminders SET last_attempt_on=due_on
-		WHERE user_id=$1 AND id=$2 AND version=$3 AND last_attempt_on IS DISTINCT FROM due_on AND notify_at<=$4 AND notify_until>$4`, userID, id, version, now)
+func (p *Store) ClaimSubscriptionReminder(ctx context.Context, userID, id, version int64, now, leaseUntil time.Time) (bool, error) {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE subscription_reminders SET lease_until=$5
+		WHERE user_id=$1 AND id=$2 AND version=$3 AND last_attempt_on IS DISTINCT FROM due_on
+		AND notify_at<=$4 AND notify_until>$4 AND (lease_until IS NULL OR lease_until<=$4)`, userID, id, version, now, leaseUntil)
 	return tag.RowsAffected() == 1, err
 }

@@ -17,8 +17,8 @@ type Repository interface {
 	ListSubscriptionReminders(ctx context.Context, userID int64) ([]domain.SubscriptionReminder, error)
 	DeleteSubscriptionReminder(ctx context.Context, userID, id, version int64) (bool, error)
 	DueSubscriptionReminders(ctx context.Context, now time.Time) ([]domain.SubscriptionReminder, error)
-	ClaimSubscriptionReminder(ctx context.Context, userID, id, version int64, now time.Time) (bool, error)
-	ReleaseSubscriptionReminder(ctx context.Context, userID, id, version int64) error
+	ClaimSubscriptionReminder(ctx context.Context, userID, id, version int64, now, leaseUntil time.Time) (bool, error)
+	FinishSubscriptionReminder(ctx context.Context, userID, id int64, leaseUntil time.Time, done bool) error
 }
 
 type Notifier interface {
@@ -103,9 +103,11 @@ func (s *Service) SendReminders(ctx context.Context, notifier Notifier) error {
 		if ctx.Err() != nil {
 			return errors.Join(failed, ctx.Err())
 		}
-		claimed, err := s.repo.ClaimSubscriptionReminder(ctx, reminder.UserID, reminder.ID, reminder.Version, s.now())
+		now := s.now()
+		leaseUntil := now.Add(time.Minute)
+		claimed, err := s.repo.ClaimSubscriptionReminder(ctx, reminder.UserID, reminder.ID, reminder.Version, now, leaseUntil)
 		if err != nil {
-			failed = errors.Join(failed, fmt.Errorf("отметить отправку напоминания о подписке: %w", err))
+			failed = errors.Join(failed, fmt.Errorf("взять напоминание о подписке в работу: %w", err))
 			continue
 		}
 		if !claimed {
@@ -114,14 +116,15 @@ func (s *Service) SendReminders(ctx context.Context, notifier Notifier) error {
 		sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err = notifier.NotifySubscriptionReminder(sendCtx, reminder)
 		cancel()
-		if err != nil && !errors.Is(err, domain.ErrUnreachable) {
+		done := err == nil || errors.Is(err, domain.ErrUnreachable)
+		if !done {
 			failed = errors.Join(failed, fmt.Errorf("отправить напоминание о подписке: %w", err))
-			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			err := s.repo.ReleaseSubscriptionReminder(releaseCtx, reminder.UserID, reminder.ID, reminder.Version)
-			cancel()
-			if err != nil {
-				failed = errors.Join(failed, fmt.Errorf("вернуть напоминание о подписке в очередь: %w", err))
-			}
+		}
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		err = s.repo.FinishSubscriptionReminder(finishCtx, reminder.UserID, reminder.ID, leaseUntil, done)
+		cancel()
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("сохранить результат отправки напоминания о подписке: %w", err))
 		}
 	}
 	return failed

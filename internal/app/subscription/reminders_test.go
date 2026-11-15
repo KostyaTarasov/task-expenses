@@ -36,7 +36,7 @@ func (r *reminderRepo) DueSubscriptionReminders(context.Context, time.Time) ([]d
 	return r.due, nil
 }
 
-func (r *reminderRepo) ClaimSubscriptionReminder(_ context.Context, _, id, _ int64, _ time.Time) (bool, error) {
+func (r *reminderRepo) ClaimSubscriptionReminder(_ context.Context, _, id, _ int64, _, _ time.Time) (bool, error) {
 	if r.claimErr != nil {
 		return false, r.claimErr
 	}
@@ -47,8 +47,10 @@ func (r *reminderRepo) ClaimSubscriptionReminder(_ context.Context, _, id, _ int
 	return true, nil
 }
 
-func (r *reminderRepo) ReleaseSubscriptionReminder(_ context.Context, _, id, _ int64) error {
-	delete(r.claimed, id)
+func (r *reminderRepo) FinishSubscriptionReminder(_ context.Context, _, id int64, _ time.Time, done bool) error {
+	if !done {
+		delete(r.claimed, id)
+	}
 	return nil
 }
 
