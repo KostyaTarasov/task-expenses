@@ -177,6 +177,12 @@ func (r *Repository) DeleteExpense(_ context.Context, id int64, userID *int64) (
 		return domain.Expense{}, err
 	}
 	delete(r.expenses, id)
+	for debtID, debt := range r.debts {
+		if debt.ReceiptExpenseID == id && debt.Debtor(expense.UserID) {
+			debt.ReceiptExpenseID, debt.DebtorPaidFor = 0, true
+			r.debts[debtID] = debt
+		}
+	}
 	return expense, nil
 }
 

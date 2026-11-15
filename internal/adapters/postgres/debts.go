@@ -13,7 +13,8 @@ import (
 
 const debtSelect = `SELECT d.id, d.created_by, COALESCE(u.name, ''), COALESCE(pu.name, ''), COALESCE(iu.name, ''),
 	d.creditor_id, d.debtor_id, d.creditor_account_id, d.debtor_account_id, d.invitee_id, d.invite_expires_at,
-	d.status, d.counterparty, d.partner_label, d.settlement_id, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at, d.debtor_paid_for, d.anonymized_settlement
+	d.status, d.counterparty, d.partner_label, d.settlement_id, d.currency, d.amount, d.lent_at, d.due_at, d.comment, d.created_at, d.updated_at,
+	d.debtor_paid_for AND d.receipt_expense_id IS NULL, d.anonymized_settlement, COALESCE(d.receipt_expense_id, 0)
 	FROM debts d LEFT JOIN users u ON u.telegram_id = d.created_by
 	LEFT JOIN users pu ON pu.telegram_id = CASE WHEN d.creditor_id = d.created_by THEN d.debtor_id ELSE d.creditor_id END
 	LEFT JOIN users iu ON iu.telegram_id = d.invitee_id`
@@ -26,7 +27,7 @@ func scanDebt(row pgx.Row) (domain.Debt, error) {
 	var d domain.Debt
 	var due *time.Time
 	if err := row.Scan(&d.ID, &d.CreatedBy, &d.CreatorName, &d.PartnerName, &d.InviteeName, &d.CreditorID, &d.DebtorID, &d.CreditorAccountID, &d.DebtorAccountID, &d.InviteeID, &d.InviteUntil,
-		&d.Status, &d.Counterparty, &d.PartnerLabel, &d.SettlementID, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt, &d.DebtorPaidFor, &d.AnonymizedSettlement); err != nil {
+		&d.Status, &d.Counterparty, &d.PartnerLabel, &d.SettlementID, &d.Currency, &d.Amount, &d.LentAt, &due, &d.Comment, &d.CreatedAt, &d.UpdatedAt, &d.DebtorPaidFor, &d.AnonymizedSettlement, &d.ReceiptExpenseID); err != nil {
 		return domain.Debt{}, err
 	}
 	if due != nil {
@@ -160,8 +161,9 @@ func (p *Store) UpdateDebt(ctx context.Context, id, userID int64, in domain.Upda
 	if in.Comment != nil {
 		add("comment", *in.Comment)
 	}
-	if in.DebtorPaidFor != nil {
-		add("debtor_paid_for", *in.DebtorPaidFor)
+	if in.ReceiptExpenseID > 0 {
+		add("receipt_expense_id", in.ReceiptExpenseID)
+		add("debtor_paid_for", true)
 	}
 	if in.AccountID != nil {
 		args = append(args, accountRef(in.AccountID), userID)

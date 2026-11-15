@@ -926,7 +926,7 @@ func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewe
 		}
 		if s.debts != nil {
 			debtIn := shareDebt(d, member, share, d.Input.AccountID)
-			debtIn.Expensed = true
+			debtIn.ExpenseID = existing.ID
 			if _, err := s.debts.SyncReceiptDebt(ctx, debtIn); err != nil {
 				return err
 			}
@@ -972,7 +972,9 @@ func (s *Service) syncReceiptShare(ctx context.Context, d domain.ReceiptDraft, m
 		return 0, fmt.Errorf("не удалось найти расход по чеку: %w", err)
 	}
 	debtIn := shareDebt(d, member, share, account)
-	debtIn.Expensed = found && share.Amount > 0
+	if found && share.Amount > 0 {
+		debtIn.ExpenseID = existing.ID
+	}
 	id, err := s.debts.SyncReceiptDebt(ctx, debtIn)
 	if err != nil || !found {
 		return id, err

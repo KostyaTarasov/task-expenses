@@ -80,6 +80,7 @@ type Debt struct {
 	DebtorID             *int64                 `json:"-"`
 	CreditorAccountID    *int64                 `json:"-"`
 	DebtorAccountID      *int64                 `json:"-"`
+	ReceiptExpenseID     int64                  `json:"-"`
 	// MoneyAccountID — счёт смотрящей стороны, через который прошли деньги долга и возвратов; nil — основной.
 	MoneyAccountID  *int64           `json:"money_account_id"`
 	DebtorPaidFor   bool             `json:"-"`
@@ -215,18 +216,18 @@ type CreateDebt struct {
 }
 
 type UpdateDebt struct {
-	Expected      *Debt
-	CancelInvite  bool
-	Counterparty  *string
-	PartnerLabel  *string
-	Amount        *Money
-	Currency      string
-	LentAt        *time.Time
-	DueAt         *time.Time
-	Comment       *string
-	AccountID     *int64
-	DebtorPaidFor *bool
-	Status        DebtStatus
+	Expected         *Debt
+	CancelInvite     bool
+	Counterparty     *string
+	PartnerLabel     *string
+	Amount           *Money
+	Currency         string
+	LentAt           *time.Time
+	DueAt            *time.Time
+	Comment          *string
+	AccountID        *int64
+	ReceiptExpenseID int64
+	Status           DebtStatus
 }
 
 type CreateDebtPayment struct {

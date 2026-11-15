@@ -118,5 +118,5 @@ type ReceiptShareDebt struct {
 	Amount    Money
 	LentAt    time.Time
 	AccountID *int64
-	Expensed  bool
+	ExpenseID int64
 }

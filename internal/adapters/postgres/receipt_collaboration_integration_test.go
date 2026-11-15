@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -382,5 +383,69 @@ func TestPostgresCancelCollaboration(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPostgresDeletingShareExpenseRestoresDebtCashFlow(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := t.Context()
+	p, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	users := analyticsUsers(t, p, 3)
+	owner, guest := users[0], users[1]
+	debts := debt.New(p, time.UTC)
+	receipts := receipt.New(p).WithShareDebts(debts)
+	expenses := budget.New(p, time.UTC)
+	draft, err := receipts.Create(ctx, owner, domain.ReceiptInput{Currency: "RUB", Total: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := receipts.StartCollaboration(ctx, draft.ID, owner, draft.Revision, domain.ReceiptModeAmounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range users[1:] {
+		view, err = receipts.AddCollaborationParticipant(ctx, draft.ID, owner, view.Revision, id, []string{"Друг", "Другой"}[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = receipts.PublishCollaboration(ctx, draft.ID, owner, view.Revision); err != nil {
+		t.Fatal(err)
+	}
+	amount := domain.Money(1000)
+	if _, err = receipts.SubmitCollaboration(ctx, draft.ID, guest, 1, nil, &amount); err != nil {
+		t.Fatal(err)
+	}
+	checkBalance := func(want domain.Money) {
+		t.Helper()
+		got, err := debts.Balance(ctx, guest, time.Now().Add(-48*time.Hour))
+		if err != nil || got.IOwe != amount || got.CashShift != want {
+			t.Fatalf("balance = %+v, cash shift want %d, err = %v", got, want, err)
+		}
+	}
+	checkBalance(0)
+	for _, undo := range []bool{false, true} {
+		view, err = receipts.SaveCollaborationExpense(ctx, draft.ID, guest, domain.Cafes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkBalance(amount)
+		id := view.Participants[view.SelfSlot].ExpenseID
+		if undo {
+			_, err = expenses.UndoExpense(ctx, id, guest)
+		} else {
+			_, err = expenses.Delete(ctx, id, &guest)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkBalance(0)
 	}
 }
