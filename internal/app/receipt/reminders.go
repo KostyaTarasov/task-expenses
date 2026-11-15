@@ -37,7 +37,7 @@ func (s *Service) SendReminders(ctx context.Context, notify func(context.Context
 		if slot < 0 || slot > 0 && d.Collaboration.Members[slot].Submitted {
 			continue
 		}
-		view, err := collaborationView(d, reminder.UserID)
+		view, err := s.collaborationView(d, reminder.UserID)
 		if err != nil {
 			return err
 		}

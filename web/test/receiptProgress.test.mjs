@@ -20,11 +20,18 @@ test('a saved share does not mark the whole receipt complete', () => {
 
 test('only the payer can retry completion after every guest answered', () => {
   const answered = participants.map(person => ({ ...person, status: person.slot === 0 ? 'pending' : 'submitted' }))
-  for (const state of ['collecting', 'review']) {
+  for (const state of ['collecting', 'review', 'expired']) {
     assert.equal(receiptProgress({ state, owner: true, participants: answered }).canFinish, true)
     assert.equal(receiptProgress({ state, owner: false, participants: answered }).canFinish, false)
   }
   assert.equal(receiptProgress({ state: 'collecting', owner: true, participants: [] }).canFinish, false)
+})
+
+test('an expired receipt can be closed by the payer without new answers', () => {
+  const progress = receiptProgress({ state: 'expired', owner: true, participants })
+  assert.equal(progress.canFinishWithoutPending, true)
+  assert.equal(progress.canFinish, false)
+  assert.equal(receiptProgress({ state: 'expired', owner: false, participants }).canFinishWithoutPending, false)
 })
 
 test('a declined equal share counts as a response', () => {

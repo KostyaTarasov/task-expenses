@@ -6,7 +6,7 @@ export type { CreditResponse }
 export type SharedReceiptMode = 'equal' | 'items' | 'amounts'
 export type SharedReceiptView = Omit<import('./api-types').ReceiptCollaborationView, 'mode' | 'state'> & {
   mode: SharedReceiptMode
-  state: 'setup' | 'collecting' | 'review' | 'committed'
+  state: 'setup' | 'collecting' | 'review' | 'expired' | 'committed'
 }
 
 export type ReceiptInputPayload = {

@@ -290,11 +290,13 @@ func TestPostgresCancelCollaboration(t *testing.T) {
 	defer p.Close()
 
 	for _, tc := range []struct {
-		name   string
-		repaid bool
+		name    string
+		repaid  bool
+		expired bool
 	}{
 		{name: "removes linked debts and expenses"},
 		{name: "repayment rolls back the whole cancellation", repaid: true},
+		{name: "expired receipt can still be cancelled", expired: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -352,6 +354,11 @@ func TestPostgresCancelCollaboration(t *testing.T) {
 			before, err := s.Get(ctx, draft.ID, owner)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.expired {
+				if _, err := p.pool.Exec(ctx, `UPDATE receipt_drafts SET expires_at=now() WHERE id=$1 AND user_id=$2`, draft.ID, owner); err != nil {
+					t.Fatal(err)
+				}
 			}
 			_, err = s.CancelCollaboration(ctx, draft.ID, owner, before.Revision)
 			if tc.repaid && !errors.Is(err, domain.ErrValidation) || !tc.repaid && err != nil {
@@ -448,4 +455,25 @@ func TestPostgresDeletingShareExpenseRestoresDebtCashFlow(t *testing.T) {
 		}
 		checkBalance(0)
 	}
+	if _, err := p.pool.Exec(ctx, `UPDATE receipt_drafts SET expires_at=now() WHERE id=$1 AND user_id=$2`, draft.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := receipts.Collaboration(ctx, draft.ID, guest); !errors.Is(err, domain.ErrReceiptExpired) {
+		t.Fatalf("guest sees expired receipt: %v", err)
+	}
+	if _, err := receipts.SubmitCollaboration(ctx, draft.ID, users[2], 1, nil, &amount); !errors.Is(err, domain.ErrReceiptExpired) {
+		t.Fatalf("guest can submit after expiry: %v", err)
+	}
+	listed, err := receipts.ListCollaborations(ctx, owner)
+	if err != nil || len(listed) != 1 || listed[0].State != domain.ReceiptStateExpired {
+		t.Fatalf("owner lost expired receipt: %+v, %v", listed, err)
+	}
+	preview, err := receipts.PreviewFinishWithoutPending(ctx, draft.ID, owner, listed[0].Revision)
+	if err != nil || preview.Amount != 2000 {
+		t.Fatalf("preview for expired receipt: %+v, %v", preview, err)
+	}
+	if finished, err := receipts.FinishWithoutPending(ctx, draft.ID, owner, listed[0].Revision); err != nil || finished.State != domain.ReceiptStateCommitted {
+		t.Fatalf("finish expired receipt: %+v, %v", finished, err)
+	}
+	checkBalance(0)
 }

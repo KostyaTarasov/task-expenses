@@ -3,7 +3,7 @@ import { api } from './api'
 import { loadReceiptList } from './receiptLoading'
 import type { SharedReceiptView } from './types'
 
-const states = { setup: 'подготовка', collecting: 'сбор ответов', review: 'проверка итога', committed: 'сохранён' }
+const states = { setup: 'подготовка', collecting: 'сбор ответов', review: 'проверка итога', expired: 'приём ответов закрыт', committed: 'сохранён' }
 
 export function Receipts({ today, onLoaded, onFailed }: { today: string; onLoaded?: (items: SharedReceiptView[]) => void; onFailed?: () => void }) {
   const [items, setItems] = useState<SharedReceiptView[] | null>(null)

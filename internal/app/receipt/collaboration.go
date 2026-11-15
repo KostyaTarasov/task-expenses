@@ -94,7 +94,7 @@ func (s *Service) AddCollaborationParticipant(ctx context.Context, id string, ow
 	}
 	for _, member := range d.Collaboration.Members {
 		if member.UserID == userID {
-			return collaborationView(d, owner)
+			return s.collaborationView(d, owner)
 		}
 	}
 	if len(d.Collaboration.Members) >= 10 {
@@ -275,6 +275,9 @@ func (s *Service) submitCollaboration(ctx context.Context, id string, viewer, ve
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, err
 	}
+	if d.Status == domain.ReceiptStatusDraft && !s.now().Before(d.ExpiresAt) {
+		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, domain.ErrReceiptExpired
+	}
 	slot := memberSlot(d.Collaboration, viewer)
 	if slot < 0 {
 		return domain.ReceiptCollaborationView{}, domain.ReceiptAnswer{}, domain.ErrReceiptNotFound
@@ -445,14 +448,14 @@ func (s *Service) finishCollaboration(ctx context.Context, id string, owner, rev
 			return domain.ErrReceiptNotFound
 		}
 		if d.Status == domain.ReceiptStatusCommitted {
-			view, err = collaborationView(d, owner)
+			view, err = s.collaborationView(d, owner)
 			return err
 		}
 		if d.Revision != revision || d.Collaboration.State != domain.ReceiptStateCollecting && d.Collaboration.State != domain.ReceiptStateReview {
 			return domain.ErrReceiptStale
 		}
 		if !withoutPending && d.Collaboration.State == domain.ReceiptStateCollecting && !guestsSubmitted(d.Collaboration, owner, -1) {
-			view, err = collaborationView(d, owner)
+			view, err = s.collaborationView(d, owner)
 			return err
 		}
 		if _, err := s.commitCollaboration(ctx, d); err != nil {
@@ -462,7 +465,7 @@ func (s *Service) finishCollaboration(ctx context.Context, id string, owner, rev
 		if err != nil {
 			return err
 		}
-		view, err = collaborationView(d, owner)
+		view, err = s.collaborationView(d, owner)
 		return err
 	})
 	return view, err
@@ -499,7 +502,11 @@ func (s *Service) CancelCollaboration(ctx context.Context, id string, owner, rev
 		}
 		current.Collaboration = nil
 		current.Input.NeedsReview = true
-		d, err = r.SaveCollaborationReceipt(ctx, current, revision, s.now())
+		now := s.now()
+		if !now.Before(current.ExpiresAt) {
+			current.ExpiresAt = now.Add(draftTTL)
+		}
+		d, err = r.SaveCollaborationReceipt(ctx, current, revision, now)
 		return err
 	})
 	if err != nil {
@@ -565,7 +572,7 @@ func (s *Service) collaborationDraft(ctx context.Context, id string, viewer int6
 	if err := checkCollectionGeneration(ctx, d); err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	if d.Status != domain.ReceiptStatusCommitted && !s.now().Before(d.ExpiresAt) {
+	if d.Status != domain.ReceiptStatusCommitted && !s.now().Before(d.ExpiresAt) && !(viewer == d.UserID && d.HasUnfinishedCollection()) {
 		return domain.ReceiptDraft{}, domain.ErrReceiptExpired
 	}
 	return d, nil
@@ -602,7 +609,7 @@ func (s *Service) saveCollaboration(ctx context.Context, d domain.ReceiptDraft, 
 	return s.collaborationViewForViewer(ctx, d, viewer)
 }
 func (s *Service) collaborationViewForViewer(ctx context.Context, d domain.ReceiptDraft, viewer int64) (domain.ReceiptCollaborationView, error) {
-	view, err := collaborationView(d, viewer)
+	view, err := s.collaborationView(d, viewer)
 	if err != nil || view.Owner || view.SelfSlot < 0 || view.SelfSlot >= len(view.Participants) {
 		return view, err
 	}
@@ -630,7 +637,7 @@ func memberNames(c *domain.ReceiptCollaboration) []string {
 	}
 	return out
 }
-func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptCollaborationView, error) {
+func (s *Service) collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptCollaborationView, error) {
 	c := d.Collaboration
 	if c == nil {
 		return domain.ReceiptCollaborationView{}, domain.ErrReceiptNotFound
@@ -653,6 +660,9 @@ func collaborationView(d domain.ReceiptDraft, viewer int64) (domain.ReceiptColla
 		in.Participants[0] = name
 	}
 	view := domain.ReceiptCollaborationView{CallbackVersion: collectionGeneration(c), OwnerID: d.UserID, ReceiptID: d.ID, PayerName: name, Revision: d.Revision, Total: collaborationTotal(in), Mode: c.Mode, State: c.State, Owner: viewer == d.UserID, SelfSlot: slot, SelfVersion: c.Members[slot].Version, ExpiresAt: d.ExpiresAt, Input: in, Participants: []domain.ReceiptParticipantView{}}
+	if view.Owner && d.HasUnfinishedCollection() && !s.now().Before(d.ExpiresAt) {
+		view.State = domain.ReceiptStateExpired
+	}
 	var shares []domain.ReceiptShare
 	if d.Status == domain.ReceiptStatusCommitted {
 		view.State = domain.ReceiptStateCommitted
@@ -708,7 +718,7 @@ func (s *Service) ClaimCollaborationNotification(ctx context.Context, id string,
 		if err != nil {
 			return domain.ReceiptRecipient{}, false, err
 		}
-		if d.Collaboration == nil || d.Collaboration.State != domain.ReceiptStateCollecting || slot <= 0 || slot >= len(d.Collaboration.Members) {
+		if !s.now().Before(d.ExpiresAt) || d.Collaboration == nil || d.Collaboration.State != domain.ReceiptStateCollecting || slot <= 0 || slot >= len(d.Collaboration.Members) {
 			return domain.ReceiptRecipient{}, false, domain.ErrReceiptStale
 		}
 		m := &d.Collaboration.Members[slot]
@@ -757,7 +767,7 @@ func (s *Service) ListCollaborations(ctx context.Context, userID int64) ([]domai
 		if d.Collaboration.State == domain.ReceiptStateSetup && d.UserID != userID {
 			continue
 		}
-		view, err := collaborationView(d, userID)
+		view, err := s.collaborationView(d, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -1404,7 +1414,7 @@ func (s *Service) ListClosed(ctx context.Context, userID int64) ([]domain.Receip
 			}
 			continue
 		}
-		view, err := collaborationView(d, userID)
+		view, err := s.collaborationView(d, userID)
 		if err != nil {
 			continue
 		}

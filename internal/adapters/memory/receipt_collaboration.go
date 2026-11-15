@@ -32,7 +32,8 @@ func (r *Repository) SaveCollaborationReceipt(_ context.Context, d domain.Receip
 	if !ok || old.UserID != d.UserID {
 		return domain.ReceiptDraft{}, domain.ErrReceiptNotFound
 	}
-	if old.Status != domain.ReceiptStatusDraft || old.Revision != revision || !now.Before(old.ExpiresAt) {
+	resolving := old.HasUnfinishedCollection() && (d.Collaboration == nil || d.Collaboration.State == domain.ReceiptStateReview)
+	if old.Status != domain.ReceiptStatusDraft || old.Revision != revision || !now.Before(old.ExpiresAt) && !resolving {
 		return domain.ReceiptDraft{}, domain.ErrReceiptStale
 	}
 	if d.Collaboration != nil {
@@ -75,7 +76,7 @@ func (r *Repository) ListCollaborationReceipts(_ context.Context, userID int64, 
 	defer r.mu.Unlock()
 	out := []domain.ReceiptDraft{}
 	for _, d := range r.receipts {
-		if d.Status != domain.ReceiptStatusDraft || d.Collaboration == nil || !now.Before(d.ExpiresAt) {
+		if d.Status != domain.ReceiptStatusDraft || d.Collaboration == nil || !now.Before(d.ExpiresAt) && !(d.UserID == userID && d.HasUnfinishedCollection()) {
 			continue
 		}
 		allowed := d.UserID == userID

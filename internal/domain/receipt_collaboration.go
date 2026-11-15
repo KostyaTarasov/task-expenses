@@ -11,6 +11,7 @@ const (
 	ReceiptStateReview     = "review"
 	ReceiptStateCommitted  = "committed"
 	ReceiptStateCancelled  = "cancelled"
+	ReceiptStateExpired    = "expired"
 
 	ReceiptModeEqual   = "equal"
 	ReceiptModeItems   = "items"
@@ -20,6 +21,11 @@ const (
 	ReceiptParticipantSubmitted = "submitted"
 	ReceiptParticipantDeclined  = "declined"
 )
+
+func (d ReceiptDraft) HasUnfinishedCollection() bool {
+	return d.Status == ReceiptStatusDraft && d.Collaboration != nil &&
+		(d.Collaboration.State == ReceiptStateCollecting || d.Collaboration.State == ReceiptStateReview)
+}
 
 type ReceiptCollaboration struct {
 	PublishedAt *time.Time      `json:"published_at,omitempty"`

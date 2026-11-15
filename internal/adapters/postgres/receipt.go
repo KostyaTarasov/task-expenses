@@ -106,7 +106,7 @@ func (p *Store) CommitReceipt(ctx context.Context, id string, userID, revision i
 	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateReview {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
-	if !now.Before(d.ExpiresAt) {
+	if d.Collaboration == nil && !now.Before(d.ExpiresAt) {
 		return domain.ReceiptResult{}, domain.ErrReceiptExpired
 	}
 	result := domain.ReceiptResult{Debts: []domain.Debt{}}

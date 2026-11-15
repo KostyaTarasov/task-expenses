@@ -32,7 +32,10 @@ func (p *Store) SaveCollaborationReceipt(ctx context.Context, d domain.ReceiptDr
 			return d, err
 		}
 	}
-	updated, err := scanReceipt(p.db(ctx).QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,collaboration=$5,expires_at=$6,revision=revision+1,updated_at=$7 WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND expires_at>$7 RETURNING `+receiptColumns, d.ID, d.UserID, revision, input, collaboration, d.ExpiresAt, now))
+	updated, err := scanReceipt(p.db(ctx).QueryRow(ctx, `UPDATE receipt_drafts SET input=$4,collaboration=$5,expires_at=$6,revision=revision+1,updated_at=$7
+		WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft'
+		AND (expires_at>$7 OR collaboration->>'state' IN ('collecting','review') AND ($5::jsonb IS NULL OR $5->>'state'='review'))
+		RETURNING `+receiptColumns, d.ID, d.UserID, revision, input, collaboration, d.ExpiresAt, now))
 	if errors.Is(err, domain.ErrReceiptNotFound) {
 		return updated, domain.ErrReceiptStale
 	}
@@ -62,7 +65,10 @@ func (p *Store) ReceiptByContactRequest(ctx context.Context, owner int64, reques
 	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE user_id=$1 AND collaboration->>'request_id'=$2::int::text`, owner, requestID))
 }
 func (p *Store) ListCollaborationReceipts(ctx context.Context, userID int64, now time.Time, limit int) ([]domain.ReceiptDraft, error) {
-	rows, err := p.db(ctx).Query(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE status='draft' AND expires_at>$2 AND collaboration IS NOT NULL AND (user_id=$1 OR (collaboration->>'state'<>'setup' AND collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $1::bigint))))) ORDER BY updated_at DESC,id LIMIT $3`, userID, now, limit)
+	rows, err := p.db(ctx).Query(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE status='draft' AND collaboration IS NOT NULL
+		AND (user_id=$1 AND (expires_at>$2 OR collaboration->>'state' IN ('collecting','review'))
+			OR expires_at>$2 AND collaboration->>'state'<>'setup' AND collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $1::bigint))))
+		ORDER BY updated_at DESC,id LIMIT $3`, userID, now, limit)
 	if err != nil {
 		return nil, err
 	}

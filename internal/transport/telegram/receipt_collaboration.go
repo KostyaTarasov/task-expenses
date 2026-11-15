@@ -233,11 +233,11 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 	}
 	text = html.EscapeString(text)
 	if view.PayerName != "" {
-		text += "\nОплатил: " + html.EscapeString(view.PayerName)
+		text += textReceiptCardPayer + html.EscapeString(view.PayerName)
 	}
 	var rows [][]models.InlineKeyboardButton
 	if !view.Owner {
-		editor.Text = "Выбрать своё"
+		editor.Text = buttonReceiptCardChoose
 		if view.Mode == domain.ReceiptModeEqual && view.State == domain.ReceiptStateCollecting {
 			participant := view.Participants[view.SelfSlot]
 			switch participant.Status {
@@ -252,10 +252,10 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			default:
 				text += textReceiptEqualParticipantAccepted
 			}
-			editor.Text = "Посмотреть чек"
+			editor.Text = buttonReceiptCardView
 		} else if view.Mode != domain.ReceiptModeEqual && view.State == domain.ReceiptStateCollecting {
 			editor.Style = "primary"
-			text += "\nТвоя доля записывается в долги сразу после ответа, независимо от других участников."
+			text += textReceiptCardGuestDebt
 		}
 		if view.State == domain.ReceiptStateCommitted {
 			switch view.Participants[view.SelfSlot].Status {
@@ -264,9 +264,9 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			case domain.ReceiptParticipantDeclined:
 				text += textReceiptEqualFinalDeclined
 			default:
-				text += " Доля по этому чеку уже рассчитана и записана."
+				text += textReceiptCardGuestDone
 			}
-			editor.Text = "Посмотреть свой чек"
+			editor.Text = buttonReceiptCardViewOwn
 		}
 		rows = append(rows, []models.InlineKeyboardButton{editor})
 	} else {
@@ -280,9 +280,9 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			bySlot[person.Slot] = person
 		}
 		for _, participant := range view.Participants {
-			status := "ждём ответа"
+			status := textReceiptCardWaiting
 			if participant.Status == domain.ReceiptParticipantSubmitted {
-				status = "ответил"
+				status = textReceiptCardAnswered
 				if view.Mode == domain.ReceiptModeEqual {
 					status = textReceiptEqualOwnerConfirmed
 				}
@@ -294,8 +294,8 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			if guest && participant.Status == domain.ReceiptParticipantPending {
 				waiting++
 			}
-			if !guest && view.Mode != domain.ReceiptModeEqual && participant.Status != domain.ReceiptParticipantSubmitted {
-				status = "плательщик, отвечать не обязательно"
+			if participant.Slot == 0 && view.Mode != domain.ReceiptModeEqual && participant.Status != domain.ReceiptParticipantSubmitted {
+				status = textReceiptCardOptionalPayer
 			}
 			if person, ok := bySlot[participant.Slot]; ok {
 				name = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, person.UserID, name)
@@ -303,13 +303,13 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			text += "\n• " + name + " — " + status
 		}
 		if view.State == domain.ReceiptStateSetup {
-			text += "\n\nДобавь людей, проверь суммы и сборы в редакторе. Затем отправь приглашения. Ничего ещё не отправлено и долги не созданы."
+			text += textReceiptCardSetup
 			if view.Mode == domain.ReceiptModeEqual && len(view.Participants) > 1 {
 				text += textReceiptEqualSetupHint
 				rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptEqualPreview, CallbackData: collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36))}})
 			}
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "Недавние", CallbackData: collectionCallback(view, "recent")}, {Text: "Из контактов", CallbackData: collectionCallback(view, "contacts")}})
-			editor.Text = "✏️ Позиции и суммы"
+			rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardRecent, CallbackData: collectionCallback(view, "recent")}, {Text: buttonReceiptCardContacts, CallbackData: collectionCallback(view, "contacts")}})
+			editor.Text = buttonReceiptCardEdit
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			if view.Mode != domain.ReceiptModeEqual {
 				rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonReceiptSend, CallbackData: collectionCallback(view, "send")}})
@@ -324,19 +324,23 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 				}
 				text += fmt.Sprintf(textReceiptEqualProgress, answered, len(view.Participants)-1)
 			} else {
-				text += "\n\nДолг каждого записывается сразу после его ответа. Ответы остальных и подтверждение плательщика для этого не нужны."
+				text += textReceiptCardOwnerDebts
 			}
-			editor.Text = "Открыть ответы и доли"
+			editor.Text = buttonReceiptCardAnswers
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 			if unsent > 0 {
-				rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf("📨 Отправить приглашения, кому ещё не ушли (%d)", unsent), CallbackData: collectionCallback(view, "send")}})
+				rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonReceiptCardInviteMore, unsent), CallbackData: collectionCallback(view, "send")}})
 			}
 			if waiting > 0 {
-				rows = append(rows, []models.InlineKeyboardButton{{Text: "🔔 Напомнить участнику", CallbackData: collectionCallback(view, "resends")}})
+				rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardRemind, CallbackData: collectionCallback(view, "resends")}})
 			}
+		} else if view.State == domain.ReceiptStateExpired {
+			text += textReceiptCardExpired
+			editor.Text = buttonReceiptExpiryReminder
+			rows = append(rows, []models.InlineKeyboardButton{editor})
 		} else {
-			text += "\n\nДоли сохраняются автоматически, дополнительное подтверждение не требуется."
-			editor.Text = "Открыть чек"
+			text += textReceiptCardAutomatic
+			editor.Text = buttonReceiptCardOpen
 			rows = append(rows, []models.InlineKeyboardButton{editor})
 		}
 	}
