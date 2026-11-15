@@ -79,12 +79,12 @@ func (h *Handler) giftMessage(ctx context.Context, b *bot.Bot, message *models.M
 func (h *Handler) createGift(ctx context.Context, b *bot.Bot, message *models.Message, title string) {
 	userID := message.From.ID
 	if err := h.service.UpsertUser(ctx, userID, fullName(message.From.FirstName, message.From.LastName)); err != nil {
-		h.giftFailed(ctx, b, userID)
+		h.giftFailed(ctx, b, userID, err)
 		return
 	}
 	currency, err := h.service.InputCurrency(ctx, userID)
 	if err != nil {
-		h.giftFailed(ctx, b, userID)
+		h.giftFailed(ctx, b, userID, err)
 		return
 	}
 	collection, err := h.gifts.Create(ctx, userID, message.ID, title, currency.Code)
@@ -96,7 +96,7 @@ func (h *Handler) createGift(ctx context.Context, b *bot.Bot, message *models.Me
 	case errors.Is(err, domain.ErrValidation):
 		h.sendGiftPrompt(ctx, b, userID, textGiftNamePrompt, "")
 	default:
-		h.giftFailed(ctx, b, userID)
+		h.giftFailed(ctx, b, userID, err)
 	}
 }
 
@@ -108,12 +108,12 @@ func (h *Handler) claimGift(ctx context.Context, b *bot.Bot, message *models.Mes
 		return
 	}
 	if err := h.service.UpsertUser(ctx, userID, fullName(message.From.FirstName, message.From.LastName)); err != nil {
-		h.giftFailed(ctx, b, userID)
+		h.giftFailed(ctx, b, userID, err)
 		return
 	}
 	notice, err := h.gifts.Claim(ctx, userID, token, message.ID, amount)
 	if err != nil {
-		h.giftFailed(ctx, b, userID)
+		h.giftFailed(ctx, b, userID, err)
 		return
 	}
 	if notice.UserID != 0 {
@@ -137,7 +137,7 @@ func (h *Handler) sendGiftOwner(ctx context.Context, b *bot.Bot, ownerID int64, 
 		return
 	}
 	if err != nil {
-		h.giftFailed(ctx, b, ownerID)
+		h.giftFailed(ctx, b, ownerID, err)
 		return
 	}
 	lines := []string{
@@ -188,7 +188,7 @@ func (h *Handler) sendGiftGuest(ctx context.Context, b *bot.Bot, userID int64, t
 		return
 	}
 	if err != nil {
-		h.giftFailed(ctx, b, userID)
+		h.giftFailed(ctx, b, userID, err)
 		return
 	}
 	if view.OwnCollection {
@@ -260,7 +260,7 @@ func (h *Handler) giftCallback(ctx context.Context, b *bot.Bot, query *models.Ca
 		if action == "confirm" {
 			h.confirmGift(request, b, userID, token, id)
 		} else if err := h.gifts.Cancel(request, userID, token, id); err != nil {
-			h.giftFailed(request, b, userID)
+			h.giftFailed(request, b, userID, err)
 		} else {
 			h.dropButtons(request, b, message)
 			h.sendGiftGuest(request, b, userID, token)
@@ -270,7 +270,7 @@ func (h *Handler) giftCallback(ctx context.Context, b *bot.Bot, query *models.Ca
 		case errors.Is(err, domain.ErrGiftNotFound):
 			h.send(request, b, userID, textGiftUnavailable)
 		case err != nil:
-			h.giftFailed(request, b, userID)
+			h.giftFailed(request, b, userID, err)
 		default:
 			h.dropButtons(request, b, message)
 			h.sendGiftOwner(request, b, userID, token)
@@ -288,7 +288,7 @@ func (h *Handler) confirmGift(ctx context.Context, b *bot.Bot, ownerID int64, to
 		return
 	}
 	if err != nil {
-		h.giftFailed(ctx, b, ownerID)
+		h.giftFailed(ctx, b, ownerID, err)
 		return
 	}
 	if notice.UserID != 0 {
@@ -306,7 +306,7 @@ func (h *Handler) sendGiftPrompt(ctx context.Context, b *bot.Bot, userID int64, 
 		}}
 	}
 	if _, err := b.SendMessage(ctx, params); err != nil {
-		h.logger.Warn("не удалось отправить запрос данных для сбора", "user_id", userID)
+		h.logger.Warn("не удалось отправить запрос данных для сбора", "user_id", userID, "error", err)
 	}
 }
 
@@ -317,11 +317,11 @@ func (h *Handler) sendGiftCard(ctx context.Context, b *bot.Bot, userID int64, te
 		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: rows}
 	}
 	if _, err := b.SendMessage(ctx, params); err != nil {
-		h.logger.Warn("не удалось отправить карточку сбора", "user_id", userID)
+		h.logger.Warn("не удалось отправить карточку сбора", "user_id", userID, "error", err)
 	}
 }
 
-func (h *Handler) giftFailed(ctx context.Context, b *bot.Bot, userID int64) {
-	h.logger.Error("не удалось обработать сбор", "user_id", userID)
+func (h *Handler) giftFailed(ctx context.Context, b *bot.Bot, userID int64, err error) {
+	h.logger.Error("не удалось обработать сбор", "user_id", userID, "error", err)
 	h.send(ctx, b, userID, textGiftFailed)
 }

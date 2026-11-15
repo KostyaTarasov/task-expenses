@@ -87,7 +87,7 @@ func (h *Handler) handleStartingBalancesCallback(ctx context.Context, b *bot.Bot
 		}
 	}
 	if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: userID, MessageID: m.ID}); err != nil {
-		h.logger.Warn("не удалось убрать кнопки стартовых остатков", "user_id", userID)
+		h.logger.Warn("не удалось убрать кнопки стартовых остатков", "user_id", userID, "error", err)
 	}
 	h.send(ctx, b, userID, result)
 	return true
