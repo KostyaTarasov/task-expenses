@@ -7,6 +7,7 @@ import (
 	"html"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
@@ -118,13 +119,20 @@ func (h *Handler) handleDepositCallback(ctx context.Context, b *bot.Bot, q *mode
 			return true
 		}
 		h.answer(ctx, b, q.ID, textDepositClosed, false)
-		label := textDepositLinkedAccount
+		payout := closed.ClosingPayout(closed.ClosedAt.Time)
+		label, warning := textDepositLinkedAccount, ""
 		if account, err := h.service.Account(requestCtx, userID, closed.AccountID); err != nil {
 			h.logger.Warn("не удалось загрузить счёт закрытого вклада", "user_id", userID, "error", err)
 		} else {
 			label = fmt.Sprintf(textDepositAccountLabel, html.EscapeString(account.Name), html.EscapeString(account.Currency))
+			rateCtx, stop := context.WithTimeout(requestCtx, 3*time.Second)
+			canBook := h.investments.CanBookDepositPayout(rateCtx, closed, account.Currency, payout)
+			stop()
+			if !canBook {
+				warning = textDepositRateMissing
+			}
 		}
-		h.editCard(requestCtx, b, message, fmt.Sprintf(textDepositClosedCard, title, money(closed.ClosingPayout(closed.ClosedAt.Time), closed.Currency), label))
+		h.editCard(requestCtx, b, message, fmt.Sprintf(textDepositClosedCard, title, money(payout, closed.Currency), label)+warning)
 	case depositRenew:
 		h.answer(ctx, b, q.ID, "", false)
 		question := fmt.Sprintf(textDepositRenewQuestion, title)

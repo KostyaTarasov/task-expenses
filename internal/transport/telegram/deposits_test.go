@@ -117,5 +117,21 @@ func TestMaturedDepositButtonsCloseProlongAndSnoozeOnlyOwnDeposit(t *testing.T) 
 	if !repo.snoozed[2] || repo.deposits[1].ClosedAt == nil || repo.deposits[1].ClosedAt.Format(domain.DateLayout) != "2021-01-15" {
 		t.Fatalf("snoozed=%v closed=%v", repo.snoozed, repo.deposits[1].ClosedAt)
 	}
-	d.fake.find(t, "editMessageText", "1", "Сумма по вкладу: <b>50 230,13 ₾</b>\nСчёт зачисления: «TBC &amp; карта» · GEL")
+	d.fake.find(t, "editMessageText", "1", "Сумма по вкладу: <b>50 230,13 ₾</b>\nПривязанный счёт: «TBC &amp; карта» · GEL")
+}
+
+func TestCloseForeignDepositWarnsWhenMainAccountCannotBeCreditedWithoutRate(t *testing.T) {
+	d := newDebtBot(t)
+	days := 14
+	repo := &maturedDepositsRepo{deposits: []domain.Deposit{{
+		ID: 1, UserID: 1, Bank: "TBC", Principal: 5000000, Currency: "GEL", RateBP: 1200, TermDays: &days,
+		Payout: domain.PayoutMonthly, OpenedAt: domain.Date{Time: time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}}}
+	d.handler.WithMenu(invest.New(repo, nil, time.Hour, time.UTC))
+
+	d.press(1, depositData(depositPaid, 1))
+	if repo.deposits[0].ClosedAt == nil {
+		t.Fatal("deposit should close even without a rate")
+	}
+	d.fake.find(t, "editMessageText", "1", "Привязанный счёт: «Основной» · RUB"+textDepositRateMissing)
 }

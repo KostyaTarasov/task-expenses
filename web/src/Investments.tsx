@@ -112,8 +112,10 @@ export function Investments({ users, today, localToday, userID, revision, active
   const closeDeposit = async (deposit: Deposit) => {
     const accountID = deposit.account_id ?? 0
     const account = accounts.find(item => item.id === accountID && item.user_id === deposit.user_id)
-    const destination = account ? accountLabel(account) : accountID === 0 ? 'Основной · RUB' : 'привязанный к вкладу'
-    if (!await confirmAction(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}»?\nСчёт зачисления: ${destination}`)) return
+    const destination = account ? accountLabel(account) : accountID === 0 ? 'Основной · RUB' : 'не удалось загрузить'
+    const currency = account?.currency ?? (accountID === 0 ? 'RUB' : '')
+    const rateHint = currency && currency !== deposit.currency ? '\nДля зачисления на счёт в другой валюте нужен курс на дату закрытия.' : ''
+    if (!await confirmAction(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}»?\nПривязанный счёт: ${destination}${rateHint}`)) return
     api.closeDeposit(deposit.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 

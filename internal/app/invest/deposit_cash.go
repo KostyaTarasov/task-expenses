@@ -27,6 +27,22 @@ func after(date, bound time.Time) bool {
 	return date.Format(domain.DateLayout) > bound.Format(domain.DateLayout)
 }
 
+func (s *Service) CanBookDepositPayout(ctx context.Context, deposit domain.Deposit, accountCurrency string, payout domain.Money) bool {
+	if deposit.ClosedAt == nil {
+		return false
+	}
+	if payout == 0 || deposit.Currency == accountCurrency {
+		return true
+	}
+	day := deposit.ClosedAt.Time
+	rub, ok := s.rubles(ctx, payout, deposit.Currency, day)
+	if !ok {
+		return false
+	}
+	_, ok = s.fromRubles(ctx, rub, accountCurrency, day)
+	return ok
+}
+
 func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, opening domain.Opening, lower, upper time.Time, flows *accountFlows) depositCash {
 	var cash depositCash
 	owned := opening.Owned(deposit.PreStart, deposit.OpenedAt.Time)

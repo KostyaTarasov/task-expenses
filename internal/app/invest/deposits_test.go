@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -122,6 +123,46 @@ func TestDepositClosureKeepsNativeBalanceWithoutExchangeRate(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+type depositClosingRates struct {
+	day      time.Time
+	currency string
+}
+
+func (r depositClosingRates) Rate(_ context.Context, currency string, day time.Time) (domain.Price, error) {
+	if !day.Equal(r.day) || currency != r.currency {
+		return 0, errors.New("missing rate")
+	}
+	return 9_000_000_000, nil
+}
+
+func TestCanBookDepositPayoutUsesBothRatesOnClosingDay(t *testing.T) {
+	day := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, deposit, account string
+		rates                  budget.Rates
+		want                   bool
+	}{
+		{"same currency", "GEL", "GEL", nil, true},
+		{"no rate for deposit on main account", "GEL", "RUB", nil, false},
+		{"no rate for destination", "RUB", "USD", nil, false},
+		{"deposit rate available but destination missing", "GEL", "USD", depositClosingRates{day, "GEL"}, false},
+		{"rate available for main account", "GEL", "RUB", depositClosingRates{day, "GEL"}, true},
+		{"destination rate available", "RUB", "USD", depositClosingRates{day, "USD"}, true},
+		{"both rates available", "GEL", "USD", dailyPayoutRates{}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _, _ := newTestInvestments()
+			if tc.rates != nil {
+				s.WithRates(tc.rates)
+			}
+			d := domain.Deposit{Currency: tc.deposit, ClosedAt: &domain.Date{Time: day}}
+			if got := s.CanBookDepositPayout(t.Context(), d, tc.account, 100_00); got != tc.want {
+				t.Fatalf("can book payout = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestDepositTopUpAndWithdrawalMoveMoneyOnTheirAccount(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
