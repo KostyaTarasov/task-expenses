@@ -53,7 +53,6 @@ var BotCommands = []models.BotCommand{
 	{Command: "currency", Description: "Сменить валюту ввода"},
 	{Command: "subscription", Description: "Напоминания о подписках"},
 	{Command: "month", Description: "Итоги прошлого месяца"},
-	{Command: "gift", Description: "Собрать на подарок"},
 	{Command: "help", Description: "Открыть справку"},
 }
 
@@ -101,6 +100,7 @@ const (
 	textGiftUnavailable     = "Сбор недоступен. Попроси организатора прислать ссылку."
 	textGiftFailed          = "Не удалось открыть или обновить сбор. Попробуй ещё раз."
 	textGiftAnonymous       = "Участник"
+	buttonGiftCollections   = "🎁 Сборы на подарки"
 	buttonGiftCreate        = "Создать сбор"
 	buttonGiftCopy          = "Скопировать ссылку"
 	buttonGiftOpen          = "Открыть сбор"
@@ -109,6 +109,11 @@ const (
 	buttonGiftCancel        = "Отменить отметку"
 	buttonGiftClaim         = "Я перевёл"
 	buttonGiftConfirm       = "Получено · %s · %s"
+)
+
+const (
+	buttonOpenReceipts        = "🧾 Открыть чеки"
+	buttonOpenReceiptsWithNum = "🧾 Открыть чеки · незавершённых: %d"
 )
 
 const (

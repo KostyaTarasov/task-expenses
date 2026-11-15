@@ -59,16 +59,20 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 	if err != nil {
 		return "", nil, err
 	}
-	rows := debtsKeyboard(list, userID)
+	var rows [][]models.InlineKeyboardButton
+	if h.receipts != nil {
+		label := buttonOpenReceipts
+		if open, err := h.receipts.ListCollaborations(ctx, userID); err == nil && len(open) > 0 {
+			label = fmt.Sprintf(buttonOpenReceiptsWithNum, len(open))
+		}
+		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: label, CallbackData: receiptListCallback}})
+	}
+	if h.gifts != nil && h.botUsername != "" {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonGiftCollections, CallbackData: giftCallbackPrefix + "owner"}})
+	}
+	rows = append(rows, debtsKeyboard(list, userID)...)
 	if row := h.paymentRow(ctx, userID, list); row != nil {
 		rows = append(rows, row)
-	}
-	if h.receipts != nil {
-		label := "🧾 Открыть чеки"
-		if open, err := h.receipts.ListCollaborations(ctx, userID); err == nil && len(open) > 0 {
-			label = fmt.Sprintf("🧾 Открыть чеки · незавершённых: %d", len(open))
-		}
-		rows = append([][]models.InlineKeyboardButton{{{Style: "primary", Text: label, CallbackData: receiptListCallback}}}, rows...)
 	}
 	return formatDebts(list, userID, h.service.Today()), rows, nil
 }

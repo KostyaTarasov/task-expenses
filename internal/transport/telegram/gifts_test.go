@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/gift"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
@@ -63,8 +65,26 @@ func (r *giftFlowRepo) ConfirmGiftContribution(_ context.Context, ownerID int64,
 func TestGiftInviteAndAmountReplyRouteToCollection(t *testing.T) {
 	f := newFeedbackBot(t)
 	repo := &giftFlowRepo{}
-	f.handler.WithBotUsername("synthetic_gifts_bot").WithGifts(gift.New(repo))
-	f.message(1, 7, "/gift", false)
+	f.handler.WithDebts(debt.New(f.store, time.UTC)).WithBotUsername("synthetic_gifts_bot").WithGifts(gift.New(repo))
+	for _, command := range BotCommands {
+		if command.Command == "gift" {
+			t.Fatal("/gift should not be suggested in Telegram")
+		}
+	}
+	f.message(1, 7, buttonDebts, false)
+	screen := f.fake.find(t, "sendMessage", "7", "Долгов пока нет")
+	var keyboard models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(screen.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	if len(keyboard.InlineKeyboard) == 0 || len(keyboard.InlineKeyboard[0]) == 0 {
+		t.Fatal("gift button missing from debts screen")
+	}
+	first := keyboard.InlineKeyboard[0][0]
+	if first.Text != buttonGiftCollections || first.CallbackData != giftCallbackPrefix+"owner" {
+		t.Fatalf("gift button = %+v", first)
+	}
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, first.CallbackData)
 	f.fake.find(t, "sendMessage", "7", textGiftEmpty)
 	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, giftCallbackPrefix+"new")
 	f.fake.find(t, "sendMessage", "7", textGiftNamePrompt)
@@ -90,6 +110,9 @@ func TestGiftInviteAndAmountReplyRouteToCollection(t *testing.T) {
 	}
 
 	link := f.handler.giftLink(collection.Token)
+	f.fake.find(t, "sendMessage", "7", link)
+	f.fake.reset()
+	f.message(5, 7, "/gift", false)
 	f.fake.find(t, "sendMessage", "7", link)
 	f.message(3, 8, "/start "+giftStartPrefix+collection.Token, false)
 	f.fake.find(t, "sendMessage", "8", "Организатор — Мария")

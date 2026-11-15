@@ -241,9 +241,7 @@ func (h *Handler) giftCallback(ctx context.Context, b *bot.Bot, query *models.Ca
 	case "new":
 		h.sendGiftPrompt(request, b, userID, textGiftNamePrompt, "")
 	case "owner":
-		if token != "" {
-			h.sendGiftOwner(request, b, userID, token)
-		}
+		h.sendGiftOwner(request, b, userID, token)
 	case "amount":
 		view, err := h.gifts.Guest(request, userID, token)
 		if err != nil || view.OwnCollection || view.Closed || view.Contribution.ID != 0 {
