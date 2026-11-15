@@ -13,13 +13,6 @@ body{font:var(--tg-text-font-size,14px)/1.35 system-ui,sans-serif;color:var(--tg
 .sub{font-size:.88em;color:var(--tg-theme-hint-color,#62596A);margin-top:.15em}
 .pill{display:inline-flex;align-items:center;padding:.3em .65em;border-radius:99px;font-size:.86em;font-weight:600;background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.12));white-space:nowrap}
 .pill.done{color:light-dark(#A5263A,#FFA5B0)}
-.lim{margin:.6em 0 .75em}
-.lim-hd{display:flex;justify-content:space-between;font-size:.8em;color:var(--tg-theme-hint-color,#62596A);margin-bottom:.28em}
-.lim-hd b{color:var(--tg-theme-text-color,#241F2C);font-weight:600}
-.bar{height:.45em;border-radius:99px;background:light-dark(rgba(36,31,44,.09),rgba(255,255,255,.14));overflow:hidden}
-.fill{height:100%;border-radius:99px;background:light-dark(#146544,#83D3A4);transition:width .25s ease}
-.warn{background:light-dark(#B45309,#FFC58F)}
-.over{background:light-dark(#A5263A,#FFA5B0)}
 .sec{font-size:.8em;color:var(--tg-theme-hint-color,#62596A);margin-bottom:.45em;display:flex;justify-content:space-between;align-items:center;gap:.5em}
 .ok{color:light-dark(#146544,#83D3A4);font-weight:600}
 .err{color:light-dark(#A5263A,#FFA5B0);font-weight:600}
@@ -41,8 +34,6 @@ button:disabled:not([aria-pressed="true"]){background:var(--tg-theme-secondary-b
 (function(){
 var tw=typeof TelegramWidget!=="undefined"?TelegramWidget:null;
 var busy=false,toast="",err="",confirmUndo=false;
-function cls(p){return p>=100?"fill over":p>=80?"fill warn":"fill"}
-function w(p){return Math.max(0,Math.min(100,p||0))+"%"}
 function parse(raw){
 if(!raw)return null;
 try{return JSON.parse(raw)}catch(e){return null}
@@ -81,34 +72,6 @@ pill.className=d.u?"pill done":"pill";
 pill.textContent=d.u?"Отменено":(d.c||"расход");
 top.appendChild(pill);
 root.appendChild(top);
-if(!d.u&&typeof d.lp==="number"&&d.ll){
-var lim=document.createElement("div");
-lim.className="lim";
-var hd=document.createElement("div");
-hd.className="lim-hd";
-var nm=document.createElement("b");
-nm.textContent="Лимит «"+d.c+"»";
-var tx=document.createElement("span");
-var base=(d.ls||"0 ₽")+" / "+d.ll+" · ";
-if(d.lp>=100){
-tx.textContent=base;
-var ov=document.createElement("span");
-ov.className="err";
-ov.textContent=d.lp+"%";
-tx.appendChild(ov);
-}else{tx.textContent=base+d.lp+"%"}
-hd.appendChild(nm);
-hd.appendChild(tx);
-var bar=document.createElement("div");
-bar.className="bar";
-var fill=document.createElement("div");
-fill.className=cls(d.lp);
-fill.style.width=w(d.lp);
-bar.appendChild(fill);
-lim.appendChild(hd);
-lim.appendChild(bar);
-root.appendChild(lim);
-}
 var hasCs=!d.u&&Array.isArray(d.ks)&&d.ks.length;
 var stTxt=err||(busy?"Сохраняю…":toast);
 if(hasCs||(!d.u&&stTxt)){

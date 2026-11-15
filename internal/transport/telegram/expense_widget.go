@@ -41,9 +41,6 @@ type expenseWidgetPayload struct {
 	Category   string             `json:"c"`
 	CatKey     string             `json:"ck,omitempty"`
 	Categories []expenseWidgetCat `json:"ks,omitempty"`
-	LimitSpent string             `json:"ls,omitempty"`
-	LimitTotal string             `json:"ll,omitempty"`
-	LimitPct   *int               `json:"lp,omitempty"`
 	Undone     bool               `json:"u,omitempty"`
 	Toast      string             `json:"t,omitempty"`
 }
@@ -118,25 +115,9 @@ func expenseDisplayParts(exp domain.Expense) (what string, amount string) {
 	return truncateRunes(what, 48), truncateRunes(original, 32)
 }
 
-func (h *Handler) findCategoryLimitStatus(ctx context.Context, userID int64, category domain.Category) (domain.CategoryLimitStatus, bool) {
-	if h.service == nil || userID <= 0 {
-		return domain.CategoryLimitStatus{}, false
-	}
-	statuses, err := h.service.CategoryLimitStatuses(ctx, userID)
-	if err != nil {
-		return domain.CategoryLimitStatus{}, false
-	}
-	for _, item := range statuses.Items {
-		if item.Category == category && item.Limit > 0 {
-			return item, true
-		}
-	}
-	return domain.CategoryLimitStatus{}, false
-}
-
-func (h *Handler) expenseReplyPayload(ctx context.Context, userID int64, exp domain.Expense) expenseWidgetPayload {
+func expenseReplyPayload(exp domain.Expense) expenseWidgetPayload {
 	what, amountStr := expenseDisplayParts(exp)
-	payload := expenseWidgetPayload{
+	return expenseWidgetPayload{
 		ID:         exp.ID,
 		What:       what,
 		Amount:     amountStr,
@@ -144,13 +125,6 @@ func (h *Handler) expenseReplyPayload(ctx context.Context, userID int64, exp dom
 		CatKey:     expenseWidgetCategoryKey(exp.Category),
 		Categories: quickExpenseCategories(exp.Category),
 	}
-	if status, ok := h.findCategoryLimitStatus(ctx, userID, exp.Category); ok {
-		pct := int((int64(status.Spent) * 100) / int64(status.Limit))
-		payload.LimitSpent = shortRubles(status.Spent)
-		payload.LimitTotal = shortRubles(status.Limit)
-		payload.LimitPct = &pct
-	}
-	return payload
 }
 
 func undoneExpenseWidgetData(exp domain.Expense) (string, error) {
@@ -167,8 +141,6 @@ func undoneExpenseWidgetData(exp domain.Expense) (string, error) {
 func marshalExpenseWidgetPayload(payload expenseWidgetPayload) (string, error) {
 	payload.Category = truncateRunes(payload.Category, 32)
 	payload.Amount = truncateRunes(payload.Amount, 32)
-	payload.LimitSpent = truncateRunes(payload.LimitSpent, 24)
-	payload.LimitTotal = truncateRunes(payload.LimitTotal, 24)
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
@@ -189,13 +161,6 @@ func marshalExpenseWidgetPayload(payload expenseWidgetPayload) (string, error) {
 		return "", fmt.Errorf("размер chat_data виджета расхода %d превышает %d байт", len(raw), maxWidgetChatData)
 	}
 	return string(raw), nil
-}
-
-func (p expenseWidgetPayload) limitText() string {
-	if p.LimitPct == nil {
-		return ""
-	}
-	return fmt.Sprintf(textExpenseWidgetLimitStatus, p.Category, p.LimitSpent, p.LimitTotal, *p.LimitPct)
 }
 
 func withExpenseCategoryButtons(markup models.InlineKeyboardMarkup, p expenseWidgetPayload) models.InlineKeyboardMarkup {
@@ -261,12 +226,17 @@ func parseExpenseCategoryQuery(data string) (int64, domain.Category, bool) {
 	if err != nil || expenseID <= 0 {
 		return 0, "", false
 	}
+	category := expenseCategoryByKey(key)
+	return expenseID, category, category != ""
+}
+
+func expenseCategoryByKey(key string) domain.Category {
 	for _, category := range domain.Categories {
 		if expenseWidgetCategoryKey(category) == key {
-			return expenseID, category, true
+			return category
 		}
 	}
-	return 0, "", false
+	return ""
 }
 
 func parseExpenseUndoQuery(data string) (int64, bool) {
@@ -295,7 +265,7 @@ func (h *Handler) handleExpenseWidgetCategoryQuery(ctx context.Context, b *bot.B
 		return
 	}
 	defer h.recordWidgetEvent(ctx, domain.WidgetEventCategoryChanged)
-	payload := h.expenseReplyPayload(ctx, userID, updated)
+	payload := expenseReplyPayload(updated)
 	payload.Toast = truncateRunes("✓ "+shortExpenseCategoryLabel(newCat), 32)
 	chatData, err := marshalExpenseWidgetPayload(payload)
 	if err != nil {
@@ -330,7 +300,7 @@ func (h *Handler) handleExpenseCategoryCallback(ctx context.Context, b *bot.Bot,
 		return true
 	}
 	h.answer(requestCtx, b, q.ID, "✓ "+shortExpenseCategoryLabel(category), false)
-	payload := h.expenseReplyPayload(requestCtx, userID, expense)
+	payload := expenseReplyPayload(expense)
 	h.refreshExpenseReply(requestCtx, b, userID, message.ID, payload, message.Text == "" && message.Caption != "")
 	h.syncDashboard(requestCtx, b, userID, userID, false)
 	return true
@@ -339,7 +309,7 @@ func (h *Handler) handleExpenseCategoryCallback(ctx context.Context, b *bot.Bot,
 func (h *Handler) refreshExpenseReply(ctx context.Context, b *bot.Bot, userID int64, messageID int, payload expenseWidgetPayload, isWidget bool) {
 	markup, _ := h.undoReplyKeyboard([]int64{payload.ID}, nil)
 	markup = withExpenseCategoryButtons(markup, payload)
-	text := fmt.Sprintf(textExpenseWidgetUpdated, payload.What, payload.Amount, payload.Category) + payload.limitText()
+	text := fmt.Sprintf(textExpenseWidgetUpdated, payload.What, payload.Amount, payload.Category)
 	if isWidget {
 		data, err := marshalExpenseWidgetPayload(payload)
 		if err == nil {

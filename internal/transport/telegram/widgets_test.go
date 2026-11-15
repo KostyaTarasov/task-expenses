@@ -339,6 +339,7 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 
 func TestDashboardPinsTextWithoutWidgetSupport(t *testing.T) {
 	f := newFeedbackBot(t)
+	f.handler.WithPanel(nil, "https://panel.example")
 	ctx := t.Context()
 	widgets := widget.New(f.store)
 	f.handler.WithWidgets(widgets)
@@ -363,8 +364,60 @@ func TestDashboardPinsTextWithoutWidgetSupport(t *testing.T) {
 	}
 	messages := callsOf(f.fake, "sendMessage")
 	if len(messages) != 1 || !strings.Contains(messages[0].form["reply_markup"], "⚡ кофе") ||
+		!strings.Contains(messages[0].form["reply_markup"], `https://panel.example/app?tab=operations\u0026limits=1`) ||
 		len(callsOf(f.fake, "pinChatMessage")) != 1 || len(callsOf(f.fake, "sendWidget")) != 0 {
 		t.Fatalf("ожидалась закреплённая текстовая панель с быстрой тратой: %+v", messages)
+	}
+}
+
+func TestDashboardWidgetEditsOnlyPersonalLimits(t *testing.T) {
+	f := newFeedbackBot(t)
+	ctx := t.Context()
+	if err := f.handler.service.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: 8, Category: domain.Food, Amount: 9_00}); err != nil {
+		t.Fatal(err)
+	}
+	key := expenseWidgetCategoryKey(domain.Food)
+	query := func(chatID int64, command string) string {
+		t.Helper()
+		f.fake.reset()
+		f.handler.Handle(WithWidgetQuery(ctx, &WidgetQuery{
+			ID: "limits", From: models.User{ID: 7}, MessageID: 60, Data: dashboardLimitsPrefix + command,
+			Chat: &models.Chat{ID: chatID, Type: models.ChatTypePrivate},
+		}), f.client, &models.Update{})
+		answers := callsOf(f.fake, "answerWidgetQuery")
+		if len(answers) != 1 {
+			t.Fatalf("ожидался один ответ виджету: %+v", answers)
+		}
+		return answers[0].form["data"]
+	}
+	checkAmount := func(amount string) {
+		t.Helper()
+		raw := query(7, "page:0")
+		var page dashboardLimitsPage
+		if err := json.Unmarshal([]byte(raw), &page); err != nil || len(raw) > maxWidgetChatData || len(page.Categories) != dashboardLimitsPageSize ||
+			page.Categories[0] != [3]string{key, "Продукты", amount} {
+			t.Fatalf("неверная страница личных лимитов: %s (%v)", raw, err)
+		}
+	}
+	checkAmount("")
+	for _, step := range []struct{ command, result, amount string }{
+		{"set:" + key + ":1000", textDashboardLimitSaved, "1000.00"},
+		{"set:" + key + ":1250.50", textDashboardLimitSaved, "1250.50"},
+		{"set:" + key + ":0", textDashboardLimitInvalid, "1250.50"},
+		{"remove:" + key, textDashboardLimitRemoved, ""},
+	} {
+		if result := query(7, step.command); !strings.Contains(result, step.result) {
+			t.Fatalf("%s: %s", step.command, result)
+		}
+		checkAmount(step.amount)
+	}
+	if result := query(8, "set:"+key+":10"); !strings.Contains(result, textInvalidButton) {
+		t.Fatalf("чужой чат не должен менять лимит: %s", result)
+	}
+	checkAmount("")
+	statuses, err := f.handler.service.CategoryLimitStatuses(ctx, 8)
+	if err != nil || len(statuses.Items) != 1 || statuses.Items[0].Limit != 9_00 {
+		t.Fatalf("чужой лимит изменился: %+v (%v)", statuses, err)
 	}
 }
 

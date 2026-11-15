@@ -7,7 +7,7 @@
 :root{color-scheme:light dark}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{font:var(--tg-text-font-size,14px)/1.35 system-ui,sans-serif;color:var(--tg-theme-text-color,#241F2C);padding:.85em;user-select:none;overflow:hidden}
-.top{display:flex;justify-content:space-between;align-items:flex-start;gap:.6em;margin-bottom:.75em}
+.top{margin-bottom:.75em}
 .lbl{font-size:.8em;color:var(--tg-theme-hint-color,#62596A);text-transform:uppercase;letter-spacing:.04em}
 .val{font-size:1.55em;font-weight:700;letter-spacing:-.02em;margin-top:.12em}
 .sub{font-size:.88em;color:var(--tg-theme-hint-color,#62596A);margin-top:.15em}
@@ -15,6 +15,13 @@ body{font:var(--tg-text-font-size,14px)/1.35 system-ui,sans-serif;color:var(--tg
 .warn{background:light-dark(#B45309,#FFC58F)}
 .over{background:light-dark(#A5263A,#FFA5B0)}
 .lims{display:flex;flex-direction:column;gap:.45em;margin-bottom:.75em}
+.lim-title{display:flex;align-items:center;justify-content:space-between;gap:.4em;font-size:.88em}
+button.quiet{background:none;border-color:transparent;box-shadow:none;color:var(--tg-theme-link-color,light-dark(#315899,#AEC8FF));min-height:38px}
+.limit-editor{display:grid;gap:.5em}
+.keypad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35em}
+.keypad button,.limit-editor .category{min-height:40px}
+.limit-editor .category{text-align:left}
+.limit-amount{font-size:1.45em;font-variant-numeric:tabular-nums}
 .lim-hd{display:flex;justify-content:space-between;font-size:.8em;color:var(--tg-theme-hint-color,#62596A);margin-bottom:.22em}
 .lim-hd b{color:var(--tg-theme-text-color,#241F2C);font-weight:600}
 .lim-bar{height:.38em;border-radius:99px;background:light-dark(rgba(36,31,44,.09),rgba(255,255,255,.14));overflow:hidden}
@@ -35,7 +42,7 @@ button:disabled{background:var(--tg-theme-secondary-bg-color,rgba(128,128,128,.0
 (function(){
 var tw=typeof TelegramWidget!=="undefined"?TelegramWidget:null;
 var busy=false,toast="",err="";
-var panel=null;
+var panel=null,limits=null,category=null,amount="",replaceAmount=false,remove=false;
 function cls(p){return p>=100?"fill over":p>=80?"fill warn":"fill"}
 function w(p){return Math.max(0,Math.min(100,p||0))+"%"}
 function parse(raw){
@@ -48,35 +55,128 @@ if(m.indexOf("RATE_LIMITED")>=0)return"Слишком часто";
 if(m.indexOf("BUSY")>=0)return"Подожди секунду";
 return"Не получилось, попробуй ещё раз";
 }
+function addButton(parent,title,click,className,disabled){
+var btn=document.createElement("button");
+btn.type="button";
+btn.textContent=title;
+btn.className=className||"";
+btn.disabled=busy||!!disabled;
+btn.onclick=click;
+parent.appendChild(btn);
+return btn;
+}
+function openLimits(page){
+ask("limit:page:"+page,function(data){
+if(Array.isArray(data.c))limits=data;
+});
+}
+function editAmount(key){
+if(replaceAmount&&key!=="⌫")amount="";
+replaceAmount=false;
+var point=amount.indexOf(".");
+if(key==="⌫")amount=amount.slice(0,-1);
+else if(key===","){
+if(point<0)amount=(amount||"0")+".";
+}else if(amount.length<19&&(point<0||amount.length-point<3)){
+amount=amount==="0"?key:amount+key;
+}
+pull();
+}
+function saveLimit(deleting){
+var query="limit:"+(deleting?"remove:":"set:")+category[0];
+if(!deleting)query+=":"+amount.replace(/\.$/,"");
+ask(query,function(data){
+if(!data.ok)return;
+limits=category=null;remove=false;
+toast=data.ok;
+});
+}
+function renderLimitEditor(root){
+var section=document.createElement("div"),heading=document.createElement("div"),title=document.createElement("strong");
+section.className="limit-editor";
+heading.className="lim-title";
+title.textContent=category?category[1]:"Месячные лимиты";
+heading.appendChild(title);
+addButton(heading,"‹ Назад",function(){
+if(remove)remove=false;
+else if(category)category=null;
+else limits=null;
+err="";
+pull();
+},"quiet");
+section.appendChild(heading);
+if(!category){
+limits.c.forEach(function(row){
+addButton(section,row[1]+(row[2]?" · "+row[2].replace(/\.00$/,"").replace(".",",")+" ₽":""),function(){
+category=row;amount=row[2].replace(/\.00$/,"");replaceAmount=true;err="";pull();
+},"category");
+});
+var nav=document.createElement("div");
+nav.className="lim-title";
+var position=document.createElement("span");
+position.textContent=(limits.p+1)+" / "+limits.n;
+var prev=addButton(nav,"‹",function(){openLimits(limits.p-1);},"quiet",limits.p===0);
+prev.setAttribute("aria-label","Предыдущие категории");
+nav.appendChild(position);
+var next=addButton(nav,"›",function(){openLimits(limits.p+1);},"quiet",limits.p+1===limits.n);
+next.setAttribute("aria-label","Следующие категории");
+section.appendChild(nav);
+}else if(remove){
+addButton(section,"Удалить лимит",function(){saveLimit(true);});
+}else{
+var display=document.createElement("div"),keys=document.createElement("div");
+display.className="limit-amount";
+display.textContent=(amount.replace(".",",")||"0")+" ₽";
+keys.className="keypad";
+["1","2","3","4","5","6","7","8","9",",","0","⌫"].forEach(function(key){
+addButton(keys,key,function(){editAmount(key);});
+});
+section.appendChild(display);
+section.appendChild(keys);
+addButton(section,"Сохранить",function(){saveLimit(false);},"",!/[1-9]/.test(amount));
+if(category[2])addButton(section,"Убрать лимит",function(){remove=true;err="";pull();},"quiet");
+}
+if(busy||err){
+var status=document.createElement("div");
+status.className=err?"err":"busy";
+status.textContent=err||"Подожди…";
+section.appendChild(status);
+}
+root.appendChild(section);
+}
 function render(d){
-if(!d)return;
 panel=d;
 if(d.ok){toast=d.ok;err=""}
 var root=document.getElementById("app");
 root.textContent="";
+if(limits){renderLimitEditor(root);return}
 var top=document.createElement("div");
 top.className="top";
-var left=document.createElement("div");
 var lbl=document.createElement("div");
 lbl.className="lbl";
 lbl.textContent=d.t||"По записанным тратам сегодня";
 var val=document.createElement("div");
 val.className="val";
 val.textContent=d.b||"0 ₽";
-left.appendChild(lbl);
-left.appendChild(val);
+top.appendChild(lbl);
+top.appendChild(val);
 if(d.m){
 var sub=document.createElement("div");
 sub.className="sub";
 sub.textContent=d.m;
-left.appendChild(sub);
+top.appendChild(sub);
 }
-top.appendChild(left);
 root.appendChild(top);
-if(Array.isArray(d.l)&&d.l.length){
+if(typeof tw.request==="function"||Array.isArray(d.l)&&d.l.length){
 var lims=document.createElement("div");
 lims.className="lims";
-d.l.forEach(function(it){
+var limHeader=document.createElement("div"),limLabel=document.createElement("strong");
+limHeader.className="lim-title";
+limLabel.textContent="Лимиты";
+limHeader.appendChild(limLabel);
+if(typeof tw.request==="function")addButton(limHeader,d.l&&d.l.length?"Настроить":"Задать лимит",function(){openLimits(0);},"quiet");
+lims.appendChild(limHeader);
+(d.l||[]).forEach(function(it){
 var row=document.createElement("div");
 var hd=document.createElement("div");
 hd.className="lim-hd";
@@ -125,12 +225,7 @@ if(hasQ){
 var grid=document.createElement("div");
 grid.className="grid";
 d.a.forEach(function(item){
-var btn=document.createElement("button");
-btn.type="button";
-btn.disabled=busy;
-btn.textContent="⚡ "+item[0];
-btn.onclick=function(){tap(item[1])};
-grid.appendChild(btn);
+addButton(grid,"⚡ "+item[0],function(){tap(item[1]);});
 });
 root.appendChild(grid);
 }
@@ -140,18 +235,21 @@ if(!tw)return;
 var d=panel||parse(tw.chatData)||parse(tw.publicData);
 if(d)render(d);
 }
-function tap(key){
+function ask(query,done){
 if(!tw||typeof tw.request!=="function"||busy)return;
 busy=true;err="";toast="";
 pull();
-if(tw.HapticFeedback&&typeof tw.HapticFeedback.impactOccurred==="function")tw.HapticFeedback.impactOccurred("light");
-tw.request("qe2:"+key).then(function(r){
+tw.request(query).then(function(r){
 busy=false;
 var d=r&&parse(r.result);
-if(d&&d.e){err=d.e;toast="";pull()}
-else if(d&&d.ok){toast=d.ok;err="";pull()}
-else{err="Не получилось, попробуй ещё раз";toast="";pull()}
+if(d&&!d.e)done(d);
+else err=d&&d.e||"Не получилось, попробуй ещё раз";
+pull();
 }).catch(function(ex){busy=false;toast="";err=failMsg(ex);pull()});
+}
+function tap(key){
+if(tw.HapticFeedback&&typeof tw.HapticFeedback.impactOccurred==="function")tw.HapticFeedback.impactOccurred("light");
+ask("qe2:"+key,function(data){toast=data.ok||"";});
 }
 if(tw){
 if(typeof tw.setResizeAnchor==="function")tw.setResizeAnchor("top");

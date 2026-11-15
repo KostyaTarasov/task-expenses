@@ -19,6 +19,7 @@ import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsRe
 import type { OperationSectionID } from './navigation'
 import { formatMoney, formatRubles } from './format'
 import { LimitEditor } from './LimitEditor'
+import { LimitSettings } from './LimitSettings'
 import { Donut } from './Donut'
 import { EntryModal } from './EntryModal'
 import { buildSubscriptionsSummary, loadSubscriptionEntries } from './subscriptionsSummary'
@@ -92,11 +93,12 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return { slices, rest }
 }
 
-type Props = { initialOperation?: RegExpMatchArray | null; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
+type Props = { initialOperation?: RegExpMatchArray | null; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation, addingExpense, setAddingExpense }: Props) {
+export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation, initialLimits, addingExpense, setAddingExpense }: Props) {
+  const [limitsOpen, setLimitsOpen] = useState(initialLimits ?? false)
   const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
   const userID = String(viewerID || '')
@@ -181,7 +183,9 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
     <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label="Разделы операций" />
     <div className="workspace-toolbar">
       <button id="add-expense" type="button" className="workspace-main-action" disabled={!users.length} onClick={() => setAddingExpense(true)}>+ Расход</button>
+      <button type="button" className="text" onClick={() => setLimitsOpen(true)}>Лимиты</button>
     </div>
+    {active && limitsOpen && <LimitSettings onClose={() => setLimitsOpen(false)} onChanged={() => { refresh(); onChanged?.() }} />}
     <WorkspaceToolbar label="Период и валюта операций">
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />

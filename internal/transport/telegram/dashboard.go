@@ -196,7 +196,7 @@ func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error)
 	}
 }
 
-func (h *Handler) dashboardKeyboard(dash domain.DailyDashboard) models.InlineKeyboardMarkup {
+func (h *Handler) dashboardKeyboard(dash domain.DailyDashboard, isWidget bool) models.InlineKeyboardMarkup {
 	var rows [][]models.InlineKeyboardButton
 	for i := 0; i < len(dash.QuickExpenses); i += 2 {
 		row := []models.InlineKeyboardButton{{
@@ -217,6 +217,12 @@ func (h *Handler) dashboardKeyboard(dash domain.DailyDashboard) models.InlineKey
 			Text:   textPanelButton,
 			WebApp: &models.WebAppInfo{URL: app},
 		})
+		if !isWidget {
+			bottom = append(bottom, models.InlineKeyboardButton{
+				Text:   buttonDashboardLimits,
+				WebApp: &models.WebAppInfo{URL: app + "?tab=operations&limits=1"},
+			})
+		}
 	}
 	bottom = append(bottom, models.InlineKeyboardButton{
 		Text:         buttonDashboardRefresh,
@@ -245,7 +251,7 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 	}
 	caption := dashboardCaption(dash)
 	text := formatDashboardText(dash)
-	keyboard := h.dashboardKeyboard(dash)
+	keyboard := h.dashboardKeyboard(dash, false)
 	var chatData string
 	if settings.Enabled {
 		chatData, err = dashboardChatData(dash, "")
@@ -255,6 +261,7 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 	}
 
 	if settings.Enabled && err == nil {
+		widgetKeyboard := h.dashboardKeyboard(dash, true)
 		if settings.DashboardMessageID > 0 && settings.DashboardIsWidget {
 			err := h.editMessageWidgetData(ctx, b, chatID, settings.DashboardMessageID, chatData)
 			if err == nil || isNotModifiedError(err) {
@@ -262,7 +269,7 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 					ChatID:      chatID,
 					MessageID:   settings.DashboardMessageID,
 					Caption:     caption,
-					ReplyMarkup: keyboard,
+					ReplyMarkup: widgetKeyboard,
 				})
 				return
 			}
@@ -296,7 +303,7 @@ func (h *Handler) syncDashboard(ctx context.Context, b *bot.Bot, chatID, userID 
 			Caption:             caption,
 			AllowQueries:        true,
 			DisableNotification: true,
-			ReplyMarkup:         keyboard,
+			ReplyMarkup:         widgetKeyboard,
 		})
 		if err == nil && msgID > 0 {
 			if err := h.widgets.RecordSent(ctx, userID, msgID); err != nil {
@@ -373,6 +380,9 @@ func (h *Handler) handleWidgetQuery(ctx context.Context, b *bot.Bot, q *WidgetQu
 		return
 	}
 	h.confirmWidgetSeen(requestCtx, q)
+	if h.handleDashboardLimitsQuery(requestCtx, b, q) {
+		return
+	}
 	if q.Data == expenseWidgetSeenQuery {
 		_ = h.answerWidgetQuery(requestCtx, b, q.ID, "")
 		h.recordWidgetEvent(requestCtx, domain.WidgetEventExpenseSeen)
@@ -524,7 +534,7 @@ func (h *Handler) updateDashboardWidget(ctx context.Context, b *bot.Bot, q *Widg
 		ChatID:      userID,
 		MessageID:   msgID,
 		Caption:     dashboardCaption(dash),
-		ReplyMarkup: h.dashboardKeyboard(dash),
+		ReplyMarkup: h.dashboardKeyboard(dash, true),
 	}); err != nil && !isNotModifiedError(err) {
 		h.logger.Warn("не удалось обновить подпись дневной панели", "user_id", userID, "error", withoutURL(err))
 	}

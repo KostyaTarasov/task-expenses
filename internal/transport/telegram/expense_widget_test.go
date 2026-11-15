@@ -25,7 +25,6 @@ func TestExpenseWidgetHTMLCompressionAndChatDataLimits(t *testing.T) {
 	if compressed > 4096 {
 		t.Fatalf("expense widget html zlib-9 size = %d, want <= 4096", compressed)
 	}
-	pct := 45
 	raw, err := marshalExpenseWidgetPayload(expenseWidgetPayload{
 		ID:         12345,
 		What:       "Большая закупка продуктов на всю неделю в супермаркете",
@@ -33,9 +32,6 @@ func TestExpenseWidgetHTMLCompressionAndChatDataLimits(t *testing.T) {
 		Category:   string(domain.Food),
 		CatKey:     expenseWidgetCategoryKey(domain.Food),
 		Categories: quickExpenseCategories(domain.Food),
-		LimitSpent: "13 500 ₽",
-		LimitTotal: "30 000 ₽",
-		LimitPct:   &pct,
 		Toast:      "✓ продукты",
 	})
 	if err != nil {
@@ -46,7 +42,7 @@ func TestExpenseWidgetHTMLCompressionAndChatDataLimits(t *testing.T) {
 	}
 }
 
-func TestTextExpenseCategoryButtonAndLimit(t *testing.T) {
+func TestTextExpenseCategoryButtonWithoutLimitReminder(t *testing.T) {
 	f := newFeedbackBot(t)
 	ctx := t.Context()
 	expense, err := f.handler.service.Create(ctx, domain.CreateExpense{
@@ -67,8 +63,8 @@ func TestTextExpenseCategoryButtonAndLimit(t *testing.T) {
 	ids := f.handler.sendEntryReply(ctx, f.client, 7, "Записал кофе", []int64{expense.ID}, nil)
 	messages := callsOf(f.fake, "sendMessage")
 	if len(ids) != 1 || len(messages) != 1 || !strings.Contains(messages[0].form["reply_markup"], data) ||
-		!strings.Contains(messages[0].form["text"], "Лимит «продукты»: 350 ₽ из 3 000 ₽") {
-		t.Fatalf("нет сохранённой суммы лимита или кнопки: %+v", messages)
+		messages[0].form["text"] != "Записал кофе" {
+		t.Fatalf("ожидался текст записи с кнопкой и без повтора лимита: %+v", messages)
 	}
 	for _, userID := range []int64{8, 7} {
 		f.handler.Handle(ctx, f.client, &models.Update{CallbackQuery: &models.CallbackQuery{
@@ -79,9 +75,9 @@ func TestTextExpenseCategoryButtonAndLimit(t *testing.T) {
 		}})
 	}
 	edits := callsOf(f.fake, "editMessageText")
-	if len(edits) != 1 || edits[0].form["chat_id"] != "7" || !strings.Contains(edits[0].form["text"], "Лимит «кафе и рестораны»: 350 ₽ из 5 000 ₽") ||
+	if len(edits) != 1 || edits[0].form["chat_id"] != "7" || !strings.Contains(edits[0].form["text"], "(кафе и рестораны)") || strings.Contains(edits[0].form["text"], "Лимит") ||
 		!strings.Contains(edits[0].form["reply_markup"], "undo_ops:e") {
-		t.Fatalf("после смены категории ожидается текст с новым лимитом и отменой: %+v", edits)
+		t.Fatalf("после смены категории ожидается текст с кнопкой отмены: %+v", edits)
 	}
 	ownerID := int64(7)
 	saved, err := f.handler.service.Get(ctx, expense.ID, &ownerID)
@@ -126,8 +122,7 @@ func TestExpenseWidgetCategorySwitchAndUndoSyncCaptionAndWidgetData(t *testing.T
 	}
 	sentWidgets := callsOf(f.fake, "sendWidget")
 	if len(sentWidgets) != 1 ||
-		!strings.Contains(sentWidgets[0].form["chat_data"], `"ls":"350 ₽"`) ||
-		!strings.Contains(sentWidgets[0].form["chat_data"], `"ll":"35 000 ₽"`) ||
+		strings.Contains(sentWidgets[0].form["chat_data"], `"lp":`) ||
 		!strings.Contains(sentWidgets[0].form["reply_markup"], "undo_ops:e"+strconv.FormatInt(exp.ID, 10)) {
 		t.Fatalf("unexpected sendWidget call: %+v", sentWidgets)
 	}
@@ -183,13 +178,13 @@ func TestExpenseWidgetCategorySwitchAndUndoSyncCaptionAndWidgetData(t *testing.T
 	if err != nil || updated.Category != domain.Cafes {
 		t.Fatalf("expected category to change to %q, got %+v (%v)", domain.Cafes, updated, err)
 	}
-	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || !strings.Contains(answers[0].form["data"], `"c":"кафе и рестораны"`) || !strings.Contains(answers[0].form["data"], `"ll":"10 000 ₽"`) {
+	if answers := callsOf(f.fake, "answerWidgetQuery"); len(answers) != 1 || !strings.Contains(answers[0].form["data"], `"c":"кафе и рестораны"`) || strings.Contains(answers[0].form["data"], `"lp":`) {
 		t.Fatalf("unexpected answerWidgetQuery on category switch: %+v", answers)
 	}
 	if edits := callsOf(f.fake, "editMessageWidgetData"); len(edits) != 1 {
 		t.Fatalf("expected editMessageWidgetData on category switch, got %+v", edits)
 	}
-	if captions := callsOf(f.fake, "editMessageCaption"); len(captions) != 1 || !strings.Contains(captions[0].form["caption"], "(кафе и рестораны)") || !strings.Contains(captions[0].form["caption"], "Лимит «кафе и рестораны»") {
+	if captions := callsOf(f.fake, "editMessageCaption"); len(captions) != 1 || !strings.Contains(captions[0].form["caption"], "(кафе и рестораны)") || strings.Contains(captions[0].form["caption"], "Лимит") {
 		t.Fatalf("expected updated caption on category switch, got %+v", captions)
 	}
 

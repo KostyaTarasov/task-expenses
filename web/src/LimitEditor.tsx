@@ -11,9 +11,9 @@ export function LimitEditor({ spent, limit, canEdit, onSave }: { spent: number; 
   }
   if (editing) {
     return (
-      <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); save(value.trim() || '0') }}>
+      <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); if (value.trim()) save(value.trim()) }}>
         <input inputMode="decimal" autoFocus placeholder="Лимит на месяц, ₽" aria-label="Лимит на месяц в рублях" value={value} onChange={event => setValue(event.target.value)} />
-        <button type="submit" disabled={saving}>Сохранить</button>
+        <button type="submit" disabled={saving || !value.trim()}>Сохранить</button>
         {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>Убрать</button>}
         <button type="button" className="text" onClick={() => setEditing(false)}>Отмена</button>
       </form>
