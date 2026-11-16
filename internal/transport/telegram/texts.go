@@ -772,8 +772,6 @@ const (
 	buttonPhotoCancel       = "✖️ Отмена"
 	buttonPhotoInspect      = "🔍 Просто разобрать"
 	buttonPhotoInvestments  = "📈 Инвестиции"
-	buttonPhotoSingleDebt   = "🤝 Один долг"
-	textPhotoDebtOrSplit    = "Что подготовить: один долг или разделить общий чек между участниками?"
 	textPhotoAuthorOnly     = "Это действие доступно только автору фото в его личном чате."
 	textPhotoFinishFeedback = "Сначала заверши режим предложений кнопкой меню."
 )

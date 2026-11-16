@@ -25,7 +25,7 @@ const (
 	maxPhotoChoices     = 256
 	photoCallbackPrefix = "photo:"
 	photoChoiceExpired  = "Выбор для этого фото истёк или бот перезапустился. Пришли фото ещё раз; ничего не записано."
-	textPhotoChoose     = "Что сделать с фото? До выбора ничего не распознаётся и не записывается. «Разделить чек» откроет редактор блюд, общих позиций и чаевых."
+	textPhotoChoose     = "Что сделать с фото? До выбора ничего не распознаётся и не записывается.\n«Долг» — один человек должен всю сумму или её часть.\n«Разделить чек» — счёт на нескольких: по блюдам, поровну, с чаевыми."
 	photoDebtDetails    = "Кто кому и сколько должен? Напиши, например: «Самвел должен мне 5 лари» или «Я должен Володе 10 лари» — имя, направление и сумму цифрами. Фото сохранено на 10 минут; до уточнения ничего не записывается. Можно выйти любой кнопкой меню или написать «Отмена»."
 )
 
@@ -136,7 +136,7 @@ func photoIntentKeyboard(token string) models.InlineKeyboardMarkup {
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
 		{button(buttonPhotoExpense, "expense"), button(buttonPhotoIncome, "income"), button(buttonPhotoInvestments, "investments")},
 		{button(buttonPhotoDebt, "debt"), button(buttonPhotoSplit, "split")},
-		{button(buttonPhotoInspect, "inspect"), button(buttonPhotoCancel, "cancel")},
+		{button(buttonPhotoInspect, "inspect")},
 	}}
 }
 
@@ -385,31 +385,12 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 		return true
 	}
 	switch parts[2] {
-	case "expense", "income", "debt", "single_debt", "split", "investments", "inspect", "cancel":
+	case "expense", "income", "debt", "split", "investments", "inspect":
 	default:
 		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
 		return true
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	if parts[2] == "debt" {
-		keyboard := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-			{{Text: buttonPhotoSingleDebt, CallbackData: photoCallbackPrefix + choice.token + ":single_debt"}},
-			{{Text: buttonPhotoSplit, CallbackData: photoCallbackPrefix + choice.token + ":split"}},
-			{{Text: buttonPhotoCancel, CallbackData: photoCallbackPrefix + choice.token + ":cancel"}},
-		}}
-		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: choice.message.Chat.ID, Text: textPhotoDebtOrSplit, ReplyMarkup: keyboard})
-		if err != nil {
-			h.logger.Warn("не удалось предложить разделение чека", "error", err)
-			return true
-		}
-		choice.mu.Lock()
-		choice.promptID = prompt.ID
-		choice.mu.Unlock()
-		return true
-	}
-	if parts[2] == "single_debt" {
-		parts[2] = "debt"
-	}
 	h.usePhotoChoice(ctx, b, choice, parts[2], choice.message.Caption, time.Now())
 	return true
 }
@@ -433,10 +414,6 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	h.clearPhotoAwaiting(choice)
 	choice.mu.Unlock()
 	h.recordPhotoIntent(ctx, choice.token, intent)
-	if intent == "cancel" {
-		h.sendWithMenu(ctx, b, choice.message.Chat.ID, "Выбор для фото отменён, ничего не записано.")
-		return
-	}
 	if intent == "split" {
 		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID)
 		return

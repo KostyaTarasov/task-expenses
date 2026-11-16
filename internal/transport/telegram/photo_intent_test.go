@@ -258,22 +258,14 @@ func TestPhotoReferenceReadsOnlyTheRepliedPhoto(t *testing.T) {
 	}
 }
 
-func TestPhotoCancelAndExpiredChoiceCannotRunOCR(t *testing.T) {
-	for _, action := range []string{"cancel", "expired"} {
-		t.Run(action, func(t *testing.T) {
-			f := newPhotoBot(t)
-			f.message(1, "", true)
-			choice := f.choice(t)
-			if action == "expired" {
-				choice.until = time.Now().Add(-time.Second)
-			} else {
-				f.click(choice, "cancel", 42, 42)
-			}
-			f.click(choice, "expense", 42, 42)
-			if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
-				t.Fatal("expired/cancelled choice performed work")
-			}
-		})
+func TestPhotoExpiredChoiceCannotRunOCR(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, "", true)
+	choice := f.choice(t)
+	choice.until = time.Now().Add(-time.Second)
+	f.click(choice, "expense", 42, 42)
+	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
+		t.Fatal("expired choice performed work")
 	}
 }
 
@@ -323,7 +315,6 @@ func TestPhotoDebtWaitsForPersonDirectionAndAmount(t *testing.T) {
 	f.message(1, "", true)
 	choice := f.choice(t)
 	f.click(choice, "debt", 42, 42)
-	f.click(choice, "single_debt", 42, 42)
 	if f.files.Load() != 0 || f.chat.calls != 0 {
 		t.Fatal("debt read without details")
 	}
