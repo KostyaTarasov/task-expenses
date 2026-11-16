@@ -446,9 +446,6 @@ func (h *Handler) handleInvestmentPhotoCallback(ctx context.Context, b *bot.Bot,
 	}
 	if len(parts) == 4 {
 		id, err := strconv.ParseInt(parts[3], 10, 64)
-		if err == nil && h.service != nil {
-			_, err = h.service.Account(requestCtx, pending.userID, &id)
-		}
 		if err != nil {
 			h.investPhotoMu.Lock()
 			pending.processing = false
