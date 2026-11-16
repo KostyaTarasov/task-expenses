@@ -3,6 +3,12 @@ import type { AccountBalance } from './types'
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
 export const formatRubles = (value: number) => rubles.format(value)
 
+export const currencyCodes = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
+
+export function formatWholeMoney(value: number, currency: string) {
+  return currency === 'RUB' ? formatRubles(value) : new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value)
+}
+
 export const accountLabel = (account: Pick<AccountBalance, 'name' | 'currency'>) => `${account.name} · ${account.currency}`
 
 export function formatPrice(value: number, currency: string) {

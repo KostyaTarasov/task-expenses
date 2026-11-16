@@ -185,7 +185,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
       <button id="add-expense" type="button" className="workspace-main-action" disabled={!users.length} onClick={() => setAddingExpense(true)}>+ Расход</button>
       <button type="button" className="text" onClick={() => setLimitsOpen(true)}>Лимиты</button>
     </div>
-    {active && limitsOpen && <LimitSettings onClose={() => setLimitsOpen(false)} onChanged={() => { refresh(); onChanged?.() }} />}
+    {active && limitsOpen && <LimitSettings userID={userID} onClose={() => setLimitsOpen(false)} onChanged={() => { refresh(); onChanged?.() }} />}
     <WorkspaceToolbar label="Период и валюта операций">
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
@@ -371,8 +371,12 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const shownTotal = current?.amount ?? 0
   const before = report?.previous?.amount ?? 0
   const change = before > 0 ? shownTotal - before : 0
-  const limits = new Map((current?.limits ?? []).map(item => [item.category, item.amount]))
+  const limits = new Map((current?.limits ?? []).map(item => [item.category, item]))
   const monthly = kind === 'expenses' && period.unit === 'month'
+  const chipLimit = (key: string) => {
+    const limit = !category && monthly ? limits.get(key) : undefined
+    return limit?.currency === currency ? limit.amount : undefined
+  }
   const ownLimits = viewerID > 0 && (userID ? Number(userID) : users.length === 1 ? users[0].telegram_id : 0) === viewerID
 
   const { slices, rest } = category
@@ -410,7 +414,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
     if (distance > 0 || shiftPeriod(period, 1).from <= today) move(distance < 0 ? 1 : -1)
   }
 
-  const saveLimit = (amount: string) => api.setLimit(category, amount)
+  const saveLimit = (amount: string, currency: string) => api.setLimit(category, amount, currency)
     .then(() => { onRefresh(); onChanged?.() })
     .catch((cause: Error) => { setError(cause.message); throw cause })
 
@@ -494,7 +498,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
             {report?.compared && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${money(before)}`}
           </span>
           {monthly && category && !automaticCategories.includes(category) && report && (
-            <LimitEditor key={`${category}:${userID}`} spent={current?.rub_amount ?? 0} limit={limits.get(category) ?? 0} canEdit={ownLimits} onSave={saveLimit} />
+            <LimitEditor key={`${category}:${userID}`} spent={limits.get(category)?.spent ?? 0} spentRub={limits.get(category)?.spent_rub ?? 0} limit={limits.get(category)?.amount ?? 0} currency={limits.get(category)?.currency ?? ''} userID={String(viewerID || '')} canEdit={ownLimits} onSave={saveLimit} />
           )}
         </section>}
 
@@ -560,7 +564,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
               label={slice.label}
               amount={slice.amount}
               currency={currency}
-              limit={currency === 'RUB' && !category && monthly ? limits.get(slice.key) : undefined}
+              limit={chipLimit(slice.key)}
               active={slice.key === activeSlice || slice.key === other && showOther}
               onClick={() => choose(slice.key)}
             />
@@ -572,7 +576,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
               label={item.label}
               amount={item.amount}
               currency={currency}
-              limit={currency === 'RUB' && !category && monthly ? limits.get(item.key) : undefined}
+              limit={chipLimit(item.key)}
               active={!!selected && item.key.toLowerCase() === selected}
               onClick={() => choose(item.key)}
             />

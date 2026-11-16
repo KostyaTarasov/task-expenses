@@ -6,7 +6,7 @@ import { ModalHeading } from './ModalHeading'
 import type { CategoryLimitStatuses } from './types'
 import { useModalFocus } from './useModalFocus'
 
-export function LimitSettings({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
+export function LimitSettings({ userID, onClose, onChanged }: { userID: string; onClose: () => void; onChanged: () => void }) {
   const dialog = useModalFocus(true, onClose)
   const [data, setData] = useState<{ categories: string[]; statuses: CategoryLimitStatuses }>()
   const [category, setCategory] = useState('')
@@ -28,10 +28,10 @@ export function LimitSettings({ onClose, onChanged }: { onClose: () => void; onC
     setLoadError(false)
     setRevision(value => value + 1)
   }
-  const save = async (amount: string) => {
+  const save = async (amount: string, currency: string) => {
     setSaveError('')
     try {
-      await api.setLimit(category, amount)
+      await api.setLimit(category, amount, currency)
       refresh()
       onChanged()
     } catch (cause) {
@@ -55,7 +55,7 @@ export function LimitSettings({ onClose, onChanged }: { onClose: () => void; onC
             {data.categories.map(item => <option key={item} value={item}>{capitalize(item)}</option>)}
           </select>
         </label>
-        {category && <LimitEditor key={category} spent={selected?.spent ?? 0} limit={selected?.limit ?? 0} canEdit onSave={save} />}
+        {category && <LimitEditor key={category} spent={selected?.spent ?? 0} spentRub={selected?.spent_rub ?? 0} limit={selected?.limit ?? 0} currency={selected?.currency ?? ''} userID={userID} canEdit onSave={save} />}
       </>}
     </section>
   </div>

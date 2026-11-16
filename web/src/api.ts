@@ -230,9 +230,9 @@ export const api = {
     if (category) params.set('category', category)
     return request<OperationsReport>(`/report/operations?${params.toString()}`, { signal })
   },
-  setLimit: (category: string, amount: string) => request<void>('/limits', {
+  setLimit: (category: string, amount: string, currency = '') => request<void>('/limits', {
     method: 'PUT',
-    body: JSON.stringify({ category, amount }),
+    body: JSON.stringify({ category, amount, currency }),
   }),
   yearReport: (userID: string, year: number, currency = 'RUB') => {
     const params = new URLSearchParams({ year: String(year), display_currency: currency })

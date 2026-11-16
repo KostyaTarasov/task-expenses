@@ -8,12 +8,11 @@ import { OpeningBalances } from './OpeningBalances'
 import { SavingsGoal } from './SavingsGoal'
 import { appendTransferPage, type TransferPage } from './transferPages'
 import { confirmAction } from './telegram'
-import { accountLabel, formatMoney } from './format'
+import { accountLabel, currencyCodes, formatMoney } from './format'
 import type { AccountBalance, AccountList, Transfer, User } from './types'
 
 type Props = { users: User[]; today: string; userID: string; revision: number; screenActive: boolean; onRefresh: () => void; onLoaded: (accounts: AccountList | undefined) => void; onSummarySettled: () => void }
 
-const currencies = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
 
 export function Accounts({ users, today, userID, revision, screenActive, onRefresh, onLoaded, onSummarySettled }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
@@ -308,7 +307,7 @@ function InputCurrencySelect({ userID, accounts, onSaved }: { userID: string; ac
   const active = accounts.filter(account => !account.archived)
   const matching = active.filter(account => account.currency === currency)
   const wallet = active.find(account => account.id === setting?.account_id)
-  const options = new Set([...currencies, ...active.filter(account => account.currency !== 'USDT').map(account => account.currency)])
+  const options = new Set([...currencyCodes, ...active.filter(account => account.currency !== 'USDT').map(account => account.currency)])
   if (currency) options.add(currency)
   return (
     <div className="capital-secondary">
@@ -390,7 +389,7 @@ function AccountModal({ users, userID, today, onClose, onSaved, onError }: Accou
             onChange={event => setForm({ ...form, currency: event.target.value })}
           />
           <datalist id="currencies">
-            {[...currencies, 'USDT'].map(code => <option key={code} value={code} />)}
+            {[...currencyCodes, 'USDT'].map(code => <option key={code} value={code} />)}
           </datalist>
         </label>
         <label>
