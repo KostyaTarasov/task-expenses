@@ -53,3 +53,15 @@ set -a; . ./.env; set +a; docker compose exec -T db psql -U expenses -d expenses
 ```bash
 docker compose up -d api bot
 ```
+
+## Server access via SSH
+
+Use the local SSH client for commands on the shared Google Cloud VM `budget-bot`. Keep host-key verification enabled. If the environment restricts outbound traffic, use its network permission mechanism. Use browser SSH only when local SSH is unavailable.
+
+The project's `.env` defines `IP`. Use it if `IP` is already available in the shell environment. If it is unavailable, get the SSH host from `.claude/skills/server-status/status.sh`. Never open, read, or source `.env` to obtain the address.
+
+```bash
+ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 "mixtmneon@${IP:?Set IP to the SSH host first}" 'cd ~/task-expenses && docker compose logs --tail 50 bot'
+```
+
+Run the requested command directly in the remote project directory. Get service names from `docker-compose.yml`. For a known service, use `docker compose exec -T <service> <command>` directly. List containers when the task requires checking their status or running images. Scope operations to this project's resources.
