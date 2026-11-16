@@ -308,8 +308,6 @@ func (s *Service) ForeignCurrencies(ctx context.Context, userID int64) ([]string
 	return currencies, nil
 }
 
-// operationAccount выбирает счёт операции: явно указанный (0 — основной), иначе единственный активный
-// счёт в валюте суммы, иначе основной. nil — основной счёт.
 func (s *Service) operationAccount(ctx context.Context, userID int64, requested *int64, currency string) (*domain.Account, error) {
 	if requested != nil {
 		if *requested == 0 {
@@ -338,22 +336,26 @@ func (s *Service) operationAccount(ctx context.Context, userID int64, requested 
 	if err != nil {
 		return nil, err
 	}
-	var found *domain.Account
+	var exact, equivalent []domain.Account
 	for _, t := range totals {
-		if t.Archived || t.Currency != currency {
+		if t.Archived || !equivalentTransferCurrency(t.Currency, currency) {
 			continue
 		}
-		if found != nil {
-			return nil, nil
+		if t.Currency == currency {
+			exact = append(exact, t.Account)
+		} else {
+			equivalent = append(equivalent, t.Account)
 		}
-		account := t.Account
-		found = &account
 	}
-	return found, nil
+	if len(exact) == 1 {
+		return &exact[0], nil
+	}
+	if len(exact) == 0 && len(equivalent) == 1 {
+		return &equivalent[0], nil
+	}
+	return nil, nil
 }
 
-// PickAccount выбирает счёт для покупки, вклада или долга по тем же правилам, что и для трат: явно
-// указанный (0 — основной), иначе единственный активный счёт в валюте суммы, иначе основной. nil — основной.
 func (s *Service) PickAccount(ctx context.Context, userID int64, requested *int64, currency string) (*int64, error) {
 	account, err := s.operationAccount(ctx, userID, requested, currency)
 	if err != nil || account == nil {
@@ -362,11 +364,9 @@ func (s *Service) PickAccount(ctx context.Context, userID int64, requested *int6
 	return &account.ID, nil
 }
 
-// accountAmount — сумма операции в валюте счёта: названная пользователем, если валюты совпадают,
-// иначе рубли операции по курсу ЦБ на её дату.
 func (s *Service) accountAmount(ctx context.Context, account domain.Account, original domain.Money, currency string, rubles domain.Money, date time.Time) (domain.Money, error) {
 	switch {
-	case account.Currency == normalizeCurrency(currency):
+	case equivalentTransferCurrency(account.Currency, normalizeCurrency(currency)):
 		return original, nil
 	case account.Currency == "RUB":
 		return rubles, nil

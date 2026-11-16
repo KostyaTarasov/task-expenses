@@ -263,3 +263,30 @@ func TestReconcileOtherAccountsAndEqualBalancesStayWithReconcile(t *testing.T) {
 		t.Fatalf("fallbacks = %d, err = %v", fallbacks, err)
 	}
 }
+
+type driftedUSDRates struct{}
+
+func (driftedUSDRates) Rate(context.Context, string, time.Time) (domain.Price, error) {
+	return 9_200_000_000, nil
+}
+
+func TestUSDPurchaseMovesOneToOneOnUSDTAccount(t *testing.T) {
+	s, repo, _, _ := newTestInvestments()
+	s.WithRates(driftedUSDRates{})
+	ctx := context.Background()
+	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	repo.openings = []domain.Opening{{UserID: 1, Cash: 20000000, StartedAt: domain.Date{Time: start}}}
+	usdt := int64(9)
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 1500000, Cost: 3000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}, AccountID: &usdt}}
+	value := domain.Money(920000)
+	extras := domain.AccountList{Items: []domain.AccountBalance{
+		{Account: domain.Account{ID: usdt, UserID: 1, Name: "Walt", Currency: "USDT", OpeningBalance: 10000, OpeningRUB: 920000}, Balance: 10000, BookedRUB: 920000, ValueRUB: &value},
+	}}
+	list, err := s.Accounts(ctx, 1, domain.Summary{}, extras)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list.Items[1].Balance != 7000 {
+		t.Fatalf("USDT balance = %v; want 70,00 USDT (100 - 30 1:1)", list.Items[1].Balance)
+	}
+}

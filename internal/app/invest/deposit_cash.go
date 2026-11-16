@@ -31,7 +31,7 @@ func (s *Service) CanBookDepositPayout(ctx context.Context, deposit domain.Depos
 	if deposit.ClosedAt == nil {
 		return false
 	}
-	if payout == 0 || deposit.Currency == accountCurrency {
+	if payout == 0 || equivalentAccountCurrency(deposit.Currency, accountCurrency) {
 		return true
 	}
 	day := deposit.ClosedAt.Time
@@ -46,7 +46,6 @@ func (s *Service) CanBookDepositPayout(ctx context.Context, deposit domain.Depos
 func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, opening domain.Opening, lower, upper time.Time, flows *accountFlows) depositCash {
 	var cash depositCash
 	owned := opening.Owned(deposit.PreStart, deposit.OpenedAt.Time)
-	// День начала учёта уже учитывается, как траты и доходы этого дня.
 	beforeStart := opening.StartedAt.AddDate(0, 0, -1)
 	if owned && after(beforeStart, lower) {
 		lower = beforeStart
@@ -62,7 +61,7 @@ func (s *Service) depositCash(ctx context.Context, deposit domain.Deposit, openi
 		value, ok := s.rubles(ctx, amount, deposit.Currency, date)
 		if !ok {
 			cash.warning = "Для части операций по вкладам нет курса, рублёвая оценка неполная"
-			if flows != nil && deposit.AccountID != nil && flows.currency[*deposit.AccountID] == deposit.Currency {
+			if flows != nil && deposit.AccountID != nil && equivalentAccountCurrency(flows.currency[*deposit.AccountID], deposit.Currency) {
 				flows.add(ctx, deposit.AccountID, sign*amount, deposit.Currency, 0, date)
 			}
 			return

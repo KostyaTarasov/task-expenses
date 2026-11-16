@@ -428,3 +428,22 @@ func TestReconcileRecordsDifferenceOnTheAccount(t *testing.T) {
 		t.Fatalf("err = %v; another user's account must be rejected", err)
 	}
 }
+
+func TestPickAccountMatchesEquivalentUSDAndUSDT(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newAccountsService(t)
+	usdt := addAccount(t, s, "Walt", "USDT", 10000)
+	picked, err := s.PickAccount(ctx, 1, nil, "USD")
+	if err != nil || picked == nil || *picked != usdt.ID {
+		t.Fatalf("picked = %v, err = %v; want USDT account %d", picked, err, usdt.ID)
+	}
+	e, err := s.Create(ctx, domain.CreateExpense{UserID: 1, Amount: 3000, Currency: "USD", Category: domain.Food, SpentAt: opDate})
+	if err != nil || e.AccountID == nil || *e.AccountID != usdt.ID || e.AccountAmount == nil || *e.AccountAmount != 3000 {
+		t.Fatalf("expense = %+v, err = %v; want 30 USDT 1:1 on Walt", e, err)
+	}
+	usd := addAccount(t, s, "IBKR", "USD", 10000)
+	picked, err = s.PickAccount(ctx, 1, nil, "USD")
+	if err != nil || picked == nil || *picked != usd.ID {
+		t.Fatalf("picked = %v, err = %v; exact USD account %d must win", picked, err, usd.ID)
+	}
+}
