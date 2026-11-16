@@ -175,7 +175,7 @@ func (s *Service) QuickExpenses(ctx context.Context, userID int64) ([]domain.Qui
 			byExact[exact] = entry
 		}
 		entry.count++
-		if e.SpentAt.Time.After(entry.latest) || (e.SpentAt.Time.Equal(entry.latest) && e.ID > entry.lastID) {
+		if e.SpentAt.After(entry.latest) || (e.SpentAt.Equal(entry.latest) && e.ID > entry.lastID) {
 			entry.latest = e.SpentAt.Time
 			entry.lastID = e.ID
 		}

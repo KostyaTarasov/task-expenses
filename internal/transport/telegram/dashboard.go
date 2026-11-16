@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"reflect"
@@ -714,7 +715,7 @@ func botBaseURL(b *bot.Bot) string {
 		return "https://api.telegram.org"
 	}
 	val := reflect.ValueOf(b)
-	if val.Kind() == reflect.Ptr && !val.IsNil() {
+	if val.Kind() == reflect.Pointer && !val.IsNil() {
 		elem := val.Elem()
 		if elem.Kind() == reflect.Struct {
 			field := elem.FieldByName("url")
@@ -747,8 +748,10 @@ func callBotMultipart(ctx context.Context, b *bot.Bot, method string, fields map
 	if err != nil {
 		return withoutURL(err)
 	}
-	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if closeErr := resp.Body.Close(); closeErr != nil {
+		slog.WarnContext(ctx, "could not close Telegram widget response", "method", method)
+	}
 	if err != nil {
 		return err
 	}
