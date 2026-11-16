@@ -30,8 +30,20 @@ var bothInvestmentStems = []string{
 
 var investmentTickers = map[string]bool{
 	"btc": true, "eth": true, "ton": true, "usdt": true, "usdc": true, "sol": true, "bnb": true, "xrp": true, "doge": true, "trx": true, "ada": true,
+	"ltc": true, "avax": true, "sui": true, "apt": true, "pepe": true, "shib": true, "bch": true, "xlm": true,
+	"nvdax": true, "tslax": true, "aaplx": true, "msftx": true, "googlx": true, "amznx": true, "metax": true, "spyx": true, "qqqx": true,
+	"coinx": true, "mstrx": true, "nflxx": true, "avgox": true, "pltrx": true, "hoodx": true, "crclx": true, "gldx": true,
 	"sber": true, "sberp": true, "lkoh": true, "gazp": true, "ydex": true, "vtbr": true, "rosn": true, "gmkn": true, "nvtk": true,
 	"mgnt": true, "tatn": true, "plzl": true, "mtss": true, "aflt": true, "moex": true,
+}
+
+var fractionalTickerLot = regexp.MustCompile(`(?:^|[^\p{L}\p{N}])\d+[.,]\d{3,8}\s+([A-Z][A-Za-z0-9]{1,14})(?:$|[^\p{L}\p{N}])`)
+
+var fiatTickerExclusions = map[string]bool{
+	"RUB": true, "RUR": true, "USD": true, "EUR": true, "GEL": true, "KZT": true, "AMD": true,
+	"TRY": true, "CNY": true, "AED": true, "THB": true, "GBP": true, "CHF": true, "JPY": true,
+	"BYN": true, "RSD": true, "UZS": true, "KGS": true, "AZN": true, "CAD": true, "AUD": true,
+	"PLN": true, "CZK": true, "ILS": true, "INR": true, "KRW": true, "HKD": true, "SGD": true,
 }
 
 func aboutInvestments(text string, history []llm.Message) bool {
@@ -120,6 +132,11 @@ func mentionsAssets(text string) bool {
 	}
 	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		if investmentTickers[word] {
+			return true
+		}
+	}
+	for _, match := range fractionalTickerLot.FindAllStringSubmatch(text, -1) {
+		if !fiatTickerExclusions[strings.ToUpper(match[1])] {
 			return true
 		}
 	}

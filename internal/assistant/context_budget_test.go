@@ -189,3 +189,25 @@ func TestIndependentExpenseDoesNotCarryFinishedTopics(t *testing.T) {
 		t.Fatal("pending debt context lost")
 	}
 }
+
+func TestAssetRoutingRecognizesTokenizedStocksAndFractionalLots(t *testing.T) {
+	for _, positive := range []string{
+		"купил 2 NVDAx за 325 долларов",
+		"списали 30$, получил 0,182673 NVDAx",
+		"купил 0.0045 AAVE за 20$",
+		"купил 0,125 XMR за 25$",
+	} {
+		if !mentionsAssets(positive) {
+			t.Errorf("mentionsAssets(%q) = false; want true", positive)
+		}
+	}
+	for _, negative := range []string{
+		"кофе 350",
+		"купил 1 iPhone за 999,99 USD",
+		"молоко 0,5 л 120",
+	} {
+		if mentionsAssets(negative) {
+			t.Errorf("mentionsAssets(%q) = true; want false", negative)
+		}
+	}
+}
