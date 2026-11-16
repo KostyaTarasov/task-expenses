@@ -20,6 +20,18 @@ export function handleModalKey(event: KeyboardEvent<HTMLElement>, modal: HTMLEle
   else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus() }
 }
 
+function isEditableControl(element: Element) {
+  const tag = element.tagName?.toUpperCase()
+  return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA'
+}
+
+export function restoreModalFocus(modal: HTMLElement | null, active: Element | null, opener: Element | null, touch = false) {
+  if (active && 'blur' in active && typeof active.blur === 'function' && modal?.contains(active)) active.blur()
+  if (!opener || !('focus' in opener) || typeof opener.focus !== 'function' || !opener.isConnected) return
+  if (touch && isEditableControl(opener)) return
+  ;(opener as HTMLElement).focus({ preventScroll: true })
+}
+
 export function useModalFocus(open: boolean, onClose: () => void) {
   const modal = useRef<HTMLElement | null>(null)
   const close = useRef(onClose)
@@ -32,7 +44,7 @@ export function useModalFocus(open: boolean, onClose: () => void) {
     const touch = window.matchMedia('(pointer: coarse)').matches
     const first = touch ? null : element?.querySelector<HTMLElement>('[data-modal-focus]') ?? element?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]')
     ;(first ?? element)?.focus({ preventScroll: true })
-    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus() }
+    return () => restoreModalFocus(element, document.activeElement, opener, touch)
   }, [open])
 
   return { ref: (element: HTMLElement | null) => { modal.current = element }, tabIndex: -1, onKeyDown: (event: KeyboardEvent<HTMLElement>) => handleModalKey(event, modal.current, document.activeElement, () => close.current()) }

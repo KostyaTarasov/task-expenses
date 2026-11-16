@@ -103,7 +103,9 @@ function watchMainButton(app: WebApp) {
   let submit: HTMLButtonElement | null = null
   let shown = ''
   app.MainButton.onClick(() => {
-    if (submit && !submit.matches(':disabled')) submit.form?.requestSubmit(submit)
+    if (!submit || submit.matches(':disabled')) return
+    if (document.activeElement instanceof HTMLElement && submit.form?.contains(document.activeElement)) document.activeElement.blur()
+    submit.form?.requestSubmit(submit)
   })
   const sync = () => {
     submit = document.querySelector<HTMLButtonElement>('form.modal button[type="submit"], .receipt-share-form button[type="submit"]')

@@ -42,6 +42,7 @@ function GoalForm({ accounts, goal, onClose, onSaved }: Props & { goal?: Account
 
   const save = async (action: () => Promise<void>) => {
     if (inFlight.current) return
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.modal')) document.activeElement.blur()
     inFlight.current = true
     setSaving(true)
     setError('')
