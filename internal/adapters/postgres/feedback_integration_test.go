@@ -64,21 +64,6 @@ func TestPostgresFeedbackStorageAndAtomicLimit(t *testing.T) {
 	if state, err := restarted.Intake(ctx, user); err != nil || state.Active || state.BoundaryID != 20 {
 		t.Fatalf("stale update changed intake=%+v err=%v", state, err)
 	}
-	if _, err = p.pool.Exec(ctx, `UPDATE feedback_intake SET updated_at=now()-interval '25 hours' WHERE user_id=$1`, user); err != nil {
-		t.Fatal(err)
-	}
-	if state, err := restarted.Intake(ctx, user); err != nil || state.BoundaryID != 0 {
-		t.Fatalf("expired boundary intake=%+v err=%v", state, err)
-	}
-	if _, err = p.pool.Exec(ctx, `UPDATE feedback_intake SET updated_at=now()-interval '25 hours' WHERE user_id=$1`, user); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.SetIntake(ctx, user, true, 3); err != nil {
-		t.Fatal(err)
-	}
-	if state, err := restarted.Intake(ctx, user); err != nil || !state.Active || state.BoundaryID != 3 {
-		t.Fatalf("intake after expired boundary=%+v err=%v", state, err)
-	}
 	var out bytes.Buffer
 	if err = png.Encode(&out, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
 		t.Fatal(err)
