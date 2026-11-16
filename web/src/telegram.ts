@@ -33,9 +33,18 @@ const launchParams = new URLSearchParams(window.location.hash.slice(1))
 
 export const telegramInitData = launchParams.get('tgWebAppData') || webApp?.initData
 
+function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+  } catch {
+    return ''
+  }
+}
+
 export const telegramClient = {
   version: launchParams.get('tgWebAppVersion') || webApp?.version || '',
   platform: launchParams.get('tgWebAppPlatform') || webApp?.platform || 'unknown',
+  time_zone: browserTimeZone(),
 }
 
 export const inTelegram = !!telegramInitData

@@ -278,3 +278,48 @@ func TestEntryReminderChecksRecordsMadeDuringLocalDay(t *testing.T) {
 		t.Fatalf("local day window = %v..%v", store.from, store.to)
 	}
 }
+
+func TestRememberAndPreserveNotificationZoneAcrossToggle(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	notifier := &fakeWeeklyNotifier{}
+	moscow, err := time.LoadLocation("Europe/Moscow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(repo, moscow).WithWeeklyDigest(repo, notifier, nil, nil)
+	svc.now = func() time.Time { return time.Date(2026, 11, 16, 13, 0, 0, 0, time.UTC) }
+	if err := repo.UpsertUser(ctx, 1, "User"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := svc.EffectiveNotificationZone(ctx, 1); err != nil || got != "Europe/Moscow" {
+		t.Fatalf("fallback zone = %q, err = %v", got, err)
+	}
+	if err := svc.RememberNotificationZone(ctx, 1, "Asia/Tbilisi"); err != nil {
+		t.Fatal(err)
+	}
+	if enabled, err := svc.NotificationsEnabled(ctx, 1); err != nil || enabled {
+		t.Fatalf("remembering zone must not enable notifications: enabled=%v err=%v", enabled, err)
+	}
+	if sent, err := svc.SendEntryReminders(ctx); err != nil || sent != 0 {
+		t.Fatalf("disabled user must not receive entry reminder: sent=%d err=%v", sent, err)
+	}
+	if err := svc.RememberNotificationZone(ctx, 1, "Europe/Berlin"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := svc.NotificationZone(ctx, 1); err != nil || got != "Asia/Tbilisi" {
+		t.Fatalf("existing zone overwritten: got=%q err=%v", got, err)
+	}
+	if err := svc.SetNotificationZone(ctx, 1, "UTC+7"); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := svc.SendEntryReminders(ctx); err != nil || sent != 1 {
+		t.Fatalf("expected reminder at 20:00 UTC+7, got sent=%d err=%v", sent, err)
+	}
+	if err := svc.SetNotificationZone(ctx, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := svc.NotificationZone(ctx, 1); err != nil || got != "UTC+7" {
+		t.Fatalf("zone lost after disabling notifications: got=%q err=%v", got, err)
+	}
+}

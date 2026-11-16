@@ -22,8 +22,25 @@ func (p *Store) NotificationsEnabled(ctx context.Context, userID int64) (bool, e
 	return enabled, nil
 }
 
+func (p *Store) NotificationZone(ctx context.Context, userID int64) (string, error) {
+	var zone string
+	err := p.db(ctx).QueryRow(ctx, `SELECT COALESCE(entry_reminder_zone, '') FROM users WHERE telegram_id=$1`, userID).Scan(&zone)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return zone, nil
+}
+
+func (p *Store) RememberNotificationZone(ctx context.Context, userID int64, zone string) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE users SET entry_reminder_zone=$2 WHERE telegram_id=$1 AND (entry_reminder_zone IS NULL OR entry_reminder_zone='')`, userID, zone)
+	return err
+}
+
 func (p *Store) SetNotificationZone(ctx context.Context, userID int64, zone string) error {
-	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET weekly_digest_enabled=($2 <> ''), entry_reminder_zone=NULLIF($2, '') WHERE telegram_id=$1`, userID, zone)
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE users SET weekly_digest_enabled=($2 <> ''), entry_reminder_zone=CASE WHEN $2 <> '' THEN $2 ELSE entry_reminder_zone END WHERE telegram_id=$1`, userID, zone)
 	if err != nil {
 		return err
 	}

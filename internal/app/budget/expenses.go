@@ -624,6 +624,7 @@ func (s *Service) justCreated(createdAt time.Time) bool {
 }
 
 func (s *Service) Users(ctx context.Context) ([]domain.User, error) { return s.repo.ListUsers(ctx) }
+func (s *Service) Now() time.Time                                   { return s.now() }
 func (s *Service) Today() time.Time                                 { return s.today() }
 func (s *Service) today() time.Time                                 { return DateOnly(s.now().In(s.location), s.location) }
 

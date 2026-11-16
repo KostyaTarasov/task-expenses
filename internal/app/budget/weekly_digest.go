@@ -14,6 +14,8 @@ const weeklyDigestHour = 18
 
 type WeeklyDigestStore interface {
 	NotificationsEnabled(ctx context.Context, userID int64) (bool, error)
+	NotificationZone(ctx context.Context, userID int64) (string, error)
+	RememberNotificationZone(ctx context.Context, userID int64, zone string) error
 	SetNotificationZone(ctx context.Context, userID int64, zone string) error
 	WeeklyDigestRecipients(ctx context.Context, day time.Time) ([]int64, error)
 	MarkWeeklyDigestSent(ctx context.Context, userID int64, day time.Time) error
@@ -53,6 +55,47 @@ func (s *Service) NotificationsEnabled(ctx context.Context, userID int64) (bool,
 	return s.digestStore.NotificationsEnabled(ctx, userID)
 }
 
+func (s *Service) NotificationZone(ctx context.Context, userID int64) (string, error) {
+	if userID <= 0 {
+		return "", fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	if s.digestStore == nil {
+		return "", nil
+	}
+	return s.digestStore.NotificationZone(ctx, userID)
+}
+
+func (s *Service) EffectiveNotificationZone(ctx context.Context, userID int64) (string, error) {
+	zone, err := s.NotificationZone(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	if zone != "" {
+		return zone, nil
+	}
+	if s.location != nil && s.location != time.Local && s.location.String() != "" {
+		return s.location.String(), nil
+	}
+	return "UTC", nil
+}
+
+func (s *Service) RememberNotificationZone(ctx context.Context, userID int64, zone string) error {
+	if userID <= 0 {
+		return fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
+	}
+	if s.digestStore == nil {
+		return nil
+	}
+	canonical, _, err := domain.ParseTimeZone(zone)
+	if err != nil {
+		return err
+	}
+	if err := s.digestStore.RememberNotificationZone(ctx, userID, canonical); err != nil {
+		return fmt.Errorf("запомнить часовой пояс уведомлений: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) SetNotificationZone(ctx context.Context, userID int64, zone string) error {
 	if userID <= 0 {
 		return fmt.Errorf("%w: требуется user_id", domain.ErrValidation)
@@ -61,9 +104,11 @@ func (s *Service) SetNotificationZone(ctx context.Context, userID int64, zone st
 		return fmt.Errorf("%w: еженедельная сводка не настроена", domain.ErrValidation)
 	}
 	if zone != "" {
-		if _, err := time.LoadLocation(zone); err != nil || zone == "Local" || len(zone) > 50 {
-			return fmt.Errorf("%w: указан неизвестный часовой пояс", domain.ErrValidation)
+		canonical, _, err := domain.ParseTimeZone(zone)
+		if err != nil {
+			return err
 		}
+		zone = canonical
 	}
 	if err := s.digestStore.SetNotificationZone(ctx, userID, zone); err != nil {
 		return fmt.Errorf("сохранить настройки уведомлений: %w", err)
@@ -79,6 +124,10 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	if err != nil {
 		return domain.WeeklyDigest{}, false, err
 	}
+	zone, err := s.NotificationZone(ctx, userID)
+	if err != nil {
+		return domain.WeeklyDigest{}, false, err
+	}
 	to := s.today()
 	from := to.AddDate(0, 0, -6)
 	base := domain.WeeklyDigest{
@@ -86,6 +135,7 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 		From:    domain.Date{Time: from},
 		To:      domain.Date{Time: to},
 		Enabled: enabled,
+		Zone:    zone,
 	}
 	if s.repo == nil {
 		return base, false, nil

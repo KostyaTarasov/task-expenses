@@ -124,6 +124,24 @@ func (r *Repository) NotificationsEnabled(_ context.Context, userID int64) (bool
 	return r.digestEnabled[userID], nil
 }
 
+func (r *Repository) NotificationZone(_ context.Context, userID int64) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.entryReminderZones[userID], nil
+}
+
+func (r *Repository) RememberNotificationZone(_ context.Context, userID int64, zone string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.entryReminderZones == nil {
+		r.entryReminderZones = make(map[int64]string)
+	}
+	if r.entryReminderZones[userID] == "" {
+		r.entryReminderZones[userID] = zone
+	}
+	return nil
+}
+
 func (r *Repository) SetNotificationZone(_ context.Context, userID int64, zone string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -134,7 +152,9 @@ func (r *Repository) SetNotificationZone(_ context.Context, userID int64, zone s
 		r.entryReminderZones = make(map[int64]string)
 	}
 	r.digestEnabled[userID] = zone != ""
-	r.entryReminderZones[userID] = zone
+	if zone != "" {
+		r.entryReminderZones[userID] = zone
+	}
 	return nil
 }
 
@@ -143,8 +163,10 @@ func (r *Repository) EntryReminderRecipients(_ context.Context) ([]domain.EntryR
 	defer r.mu.Unlock()
 	var recipients []domain.EntryReminderRecipient
 	for id := range r.names {
-		if zone := r.entryReminderZones[id]; zone != "" {
-			recipients = append(recipients, domain.EntryReminderRecipient{UserID: id, Zone: zone, SentOn: r.entryReminderSentOn[id]})
+		if r.digestEnabled[id] {
+			if zone := r.entryReminderZones[id]; zone != "" {
+				recipients = append(recipients, domain.EntryReminderRecipient{UserID: id, Zone: zone, SentOn: r.entryReminderSentOn[id]})
+			}
 		}
 	}
 	return recipients, nil
@@ -153,7 +175,7 @@ func (r *Repository) EntryReminderRecipients(_ context.Context) ([]domain.EntryR
 func (r *Repository) ClaimEntryReminder(_ context.Context, userID int64, zone string, day, from, to time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.entryReminderZones[userID] != zone || !r.entryReminderSentOn[userID].Before(day) {
+	if !r.digestEnabled[userID] || r.entryReminderZones[userID] != zone || !r.entryReminderSentOn[userID].Before(day) {
 		return false, nil
 	}
 	recorded := func(date, created time.Time) bool {

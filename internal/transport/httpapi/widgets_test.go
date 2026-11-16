@@ -52,3 +52,40 @@ func TestWebAppLoginRecordsTelegramVersionForWidgets(t *testing.T) {
 		}
 	}
 }
+
+func TestWebAppLoginRemembersClientTimeZoneWithoutEnablingNotifications(t *testing.T) {
+	store := memory.New()
+	expenses := budget.New(store, time.UTC).WithWeeklyDigest(store, nil, nil, nil)
+	service := auth.New(&memoryTokens{}, nil).WithBotToken("123:secret")
+	handler := NewWithReceipts(expenses, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "", nil, nil, nil)
+	login := func(userID, zone string) int {
+		initData := signedInitData("123:secret", url.Values{"auth_date": {strconv.FormatInt(time.Now().Unix(), 10)}, "user": {`{"id":` + userID + `}`}})
+		body, _ := json.Marshal(map[string]string{"init_data": initData, "time_zone": zone})
+		request := httptest.NewRequest(http.MethodPost, "/api/auth/webapp", strings.NewReader(string(body)))
+		request.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, request)
+		return w.Code
+	}
+	if code := login("7", "Asia/Tbilisi"); code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	if enabled, err := expenses.NotificationsEnabled(context.Background(), 7); err != nil || enabled {
+		t.Fatalf("enabled=%v err=%v", enabled, err)
+	}
+	if zone, err := expenses.NotificationZone(context.Background(), 7); err != nil || zone != "Asia/Tbilisi" {
+		t.Fatalf("zone=%q err=%v", zone, err)
+	}
+	if code := login("7", "Europe/Moscow"); code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	if zone, err := expenses.NotificationZone(context.Background(), 7); err != nil || zone != "Asia/Tbilisi" {
+		t.Fatalf("existing zone overwritten: %q err=%v", zone, err)
+	}
+	if code := login("8", "Bad/Zone"); code != http.StatusOK {
+		t.Fatalf("bad zone blocked login: %d", code)
+	}
+	if zone, err := expenses.NotificationZone(context.Background(), 8); err != nil || zone != "" {
+		t.Fatalf("bad zone saved: %q err=%v", zone, err)
+	}
+}

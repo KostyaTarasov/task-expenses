@@ -102,7 +102,7 @@ export const api = {
   limitStatuses: (signal?: AbortSignal) => request<import('./types').CategoryLimitStatuses>('/limits/status', { signal }),
   me: () => request<Viewer>('/auth/me'),
   sendMonthToTelegram: (month: string) => request<void>(`/export/telegram?month=${encodeURIComponent(month)}`, { method: 'POST' }),
-  webAppLogin: (initData: string, client?: { version: string; platform: string }) =>
+  webAppLogin: (initData: string, client?: { version: string; platform: string; time_zone?: string }) =>
     request<{ session: string }>('/auth/webapp', { method: 'POST', body: JSON.stringify({ init_data: initData, ...client }) }).then(response => {
       session = response.session
     }),

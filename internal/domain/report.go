@@ -147,4 +147,5 @@ type WeeklyDigest struct {
 	ActionReceiptID    string
 	ActionText         string
 	Enabled            bool
+	Zone               string
 }

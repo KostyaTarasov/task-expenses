@@ -49,6 +49,7 @@ type webAppLoginInput struct {
 	InitData string `json:"init_data"`
 	Version  string `json:"version"`
 	Platform string `json:"platform"`
+	TimeZone string `json:"time_zone"`
 }
 
 func WithWidgets(service *widget.Service) Option {
@@ -94,6 +95,11 @@ func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
 	if a.widgets != nil && input.Version != "" {
 		if err := a.widgets.RecordClient(r.Context(), viewer.UserID, input.Version, input.Platform); err != nil {
 			a.logger.Warn("не удалось сохранить версию Telegram", "user_id", viewer.UserID, "error", err)
+		}
+	}
+	if a.service != nil && input.TimeZone != "" {
+		if err := a.service.RememberNotificationZone(r.Context(), viewer.UserID, input.TimeZone); err != nil {
+			a.logger.Warn("не удалось сохранить часовой пояс клиента", "user_id", viewer.UserID, "error", err)
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")

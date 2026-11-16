@@ -21,7 +21,7 @@ func (s *Service) SendEntryReminders(ctx context.Context) (int, error) {
 	sent := 0
 	var failed error
 	for _, recipient := range recipients {
-		zone, err := time.LoadLocation(recipient.Zone)
+		zone, err := domain.LoadTimeZone(recipient.Zone)
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("загрузить пояс получателя напоминания: %w", err))
 			continue
