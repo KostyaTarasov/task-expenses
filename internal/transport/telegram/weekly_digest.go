@@ -29,12 +29,12 @@ var notificationPresetZones = []struct {
 	zone   string
 	cities string
 }{
-	{zone: "Europe/Moscow", cities: "Москва, Минск"},
-	{zone: "Asia/Tbilisi", cities: "Тбилиси, Ереван"},
-	{zone: "Asia/Tashkent", cities: "Алматы, Ташкент, Екб"},
-	{zone: "Asia/Novosibirsk", cities: "Новосибирск, Бангкок"},
-	{zone: "Europe/Kaliningrad", cities: "Калининград"},
-	{zone: "Europe/Berlin", cities: "Белград, Берлин"},
+	{zone: "Europe/Moscow", cities: textZonePresetMoscow},
+	{zone: "Asia/Tbilisi", cities: textZonePresetTbilisi},
+	{zone: "Asia/Tashkent", cities: textZonePresetTashkent},
+	{zone: "Asia/Novosibirsk", cities: textZonePresetNovosibirsk},
+	{zone: "Europe/Kaliningrad", cities: textZonePresetKaliningrad},
+	{zone: "Europe/Berlin", cities: textZonePresetBerlin},
 }
 
 func (n *Notifier) NotifyWeeklyDigest(ctx context.Context, digest domain.WeeklyDigest) error {
@@ -89,7 +89,7 @@ func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus b
 		lines = append(lines, fmt.Sprintf(textDigestSubscriptionsMonth, rubles(digest.SubscriptionsSpent), plural(digest.SubscriptionsCount, textExpenseForms)))
 	}
 	if strings.TrimSpace(digest.ActionText) != "" {
-		lines = append(lines, "", "👉 "+html.EscapeString(digest.ActionText))
+		lines = append(lines, "", textDigestActionPrefix+html.EscapeString(digest.ActionText))
 	}
 	if includeStatus {
 		lines = append(lines, "", statusLine)
