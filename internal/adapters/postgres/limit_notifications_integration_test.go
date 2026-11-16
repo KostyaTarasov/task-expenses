@@ -58,7 +58,7 @@ func limitNotificationStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"../../../migrations/041_category_limits.up.sql", "../../../migrations/042_category_limit_notifications.up.sql"} {
+	for _, path := range []string{"../../../migrations/041_category_limits.up.sql", "../../../migrations/042_category_limit_notifications.up.sql", "../../../migrations/073_category_limit_currency.up.sql"} {
 		migration, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

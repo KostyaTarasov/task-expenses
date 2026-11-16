@@ -64,27 +64,21 @@ func (s *Service) CategoryLimitStatuses(ctx context.Context, userID int64) (doma
 			return result, fmt.Errorf("%w: владелец лимита не совпадает с пользователем", domain.ErrValidation)
 		}
 		if limit.Amount > 0 && limit.Category.Valid() {
-			result.Items = append(result.Items, domain.CategoryLimitStatus{Category: limit.Category, Limit: limit.Amount})
+			result.Items = append(result.Items, domain.CategoryLimitStatus{Category: limit.Category, Limit: limit.Amount, Currency: normalizeCurrency(limit.Currency)})
 		}
 	}
-	if len(result.Items) == 0 {
-		return result, nil
-	}
-	rows, err := s.repo.OperationTotals(ctx, domain.SummaryFilter{UserID: &userID, From: &from, To: &to}, false)
-	if err != nil {
-		return result, err
-	}
-	spent := map[string]domain.Money{}
-	for _, row := range rows {
-		amount := spent[row.Category]
-		if err := addDisplayMoney(&amount, row.Amount); err != nil {
-			return result, err
-		}
-		spent[row.Category] = amount
-	}
+	spent := map[string]map[string]domain.Money{}
 	for i := range result.Items {
 		item := &result.Items[i]
-		item.Spent = spent[string(item.Category)]
+		for _, code := range []string{"RUB", item.Currency} {
+			if spent[code] == nil {
+				if spent[code], err = s.categorySpent(ctx, userID, from, to, code); err != nil {
+					return result, err
+				}
+			}
+		}
+		item.Spent = spent[item.Currency][string(item.Category)]
+		item.SpentRUB = spent["RUB"][string(item.Category)]
 		item.Remaining = item.Limit - item.Spent
 		item.Level = limitLevel(item.Spent, item.Limit)
 	}
@@ -95,6 +89,39 @@ func (s *Service) CategoryLimitStatuses(ctx context.Context, userID int64) (doma
 		return cmp.Compare(a.Category, b.Category)
 	})
 	return result, nil
+}
+
+func (s *Service) categorySpent(ctx context.Context, userID int64, from, to time.Time, currency string) (map[string]domain.Money, error) {
+	filter := domain.SummaryFilter{UserID: &userID, From: &from, To: &to}
+	var rows []domain.OperationTotal
+	if currency == "RUB" {
+		var err error
+		if rows, err = s.repo.OperationTotals(ctx, filter, false); err != nil {
+			return nil, err
+		}
+	} else {
+		details, err := s.repo.OperationDetails(ctx, domain.OperationFilter{SummaryFilter: filter}, false)
+		if err != nil {
+			return nil, err
+		}
+		values, err := s.convertOperations(ctx, details, currency)
+		if err != nil {
+			return nil, err
+		}
+		for i, row := range details {
+			row.Amount = values[i].Amount
+			rows = append(rows, row.OperationTotal)
+		}
+	}
+	spent := map[string]domain.Money{}
+	for _, row := range rows {
+		amount := spent[row.Category]
+		if err := addDisplayMoney(&amount, row.Amount); err != nil {
+			return nil, err
+		}
+		spent[row.Category] = amount
+	}
+	return spent, nil
 }
 
 func (s *Service) RunLimitNotifications(ctx context.Context) error {
@@ -145,20 +172,30 @@ func (s *Service) sendLimitNotification(ctx context.Context, event domain.Catego
 		return 0, err
 	}
 	var limit domain.Money
+	currency := "RUB"
 	for _, item := range limits {
 		if item.UserID != event.UserID {
 			return 0, fmt.Errorf("%w: владелец лимита не совпадает с получателем", domain.ErrValidation)
 		}
 		if item.Category == event.Category {
-			limit = item.Amount
+			limit, currency = item.Amount, normalizeCurrency(item.Currency)
 		}
 	}
 	if limit <= 0 {
 		return 0, nil
 	}
-	spent, err := s.limitEvents.CategoryLimitSpent(ctx, event.UserID, event.Category, from, from.AddDate(0, 1, -1))
+	to := from.AddDate(0, 1, -1)
+	spentRUB, err := s.limitEvents.CategoryLimitSpent(ctx, event.UserID, event.Category, from, to)
 	if err != nil {
 		return 0, err
+	}
+	spent := spentRUB
+	if currency != "RUB" {
+		totals, err := s.categorySpent(ctx, event.UserID, from, to, currency)
+		if err != nil {
+			return 0, err
+		}
+		spent = totals[string(event.Category)]
 	}
 	level := limitLevel(spent, limit)
 	if level == 0 {
@@ -168,7 +205,7 @@ func (s *Service) sendLimitNotification(ctx context.Context, event domain.Catego
 	if err != nil || sent >= level {
 		return 0, err
 	}
-	notice := domain.CategoryLimitNotification{UserID: event.UserID, Month: event.Month, CategoryLimitStatus: domain.CategoryLimitStatus{Category: event.Category, Limit: limit, Spent: spent, Remaining: limit - spent, Level: level}}
+	notice := domain.CategoryLimitNotification{UserID: event.UserID, Month: event.Month, CategoryLimitStatus: domain.CategoryLimitStatus{Category: event.Category, Limit: limit, Currency: currency, Spent: spent, SpentRUB: spentRUB, Remaining: limit - spent, Level: level}}
 	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := s.limitNotifier.NotifyCategoryLimit(sendCtx, notice); err != nil && !errors.Is(err, domain.ErrUnreachable) {

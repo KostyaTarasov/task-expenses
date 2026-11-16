@@ -42,7 +42,7 @@ type Repository struct {
 	paymentPrompted     map[int64]bool
 	inviteEvents        []inviteEvent
 	reminded            map[string]map[int64]bool
-	limits              map[limitKey]domain.Money
+	limits              map[limitKey]domain.CategoryLimit
 	digestEnabled       map[int64]bool
 	digestSentOn        map[int64]time.Time
 	entryReminderZones  map[int64]string
@@ -75,7 +75,7 @@ func New() *Repository {
 		inviteHashes:     make(map[int64]string),
 		names:            make(map[int64]string),
 		reminded:         make(map[string]map[int64]bool),
-		limits:           make(map[limitKey]domain.Money),
+		limits:           make(map[limitKey]domain.CategoryLimit),
 	}
 }
 
@@ -340,9 +340,9 @@ func (r *Repository) CategoryLimits(_ context.Context, userID *int64) ([]domain.
 	defer r.mu.Unlock()
 
 	limits := []domain.CategoryLimit{}
-	for key, amount := range r.limits {
+	for key, limit := range r.limits {
 		if userID == nil || key.userID == *userID {
-			limits = append(limits, domain.CategoryLimit{UserID: key.userID, Category: key.category, Amount: amount})
+			limits = append(limits, limit)
 		}
 	}
 	return limits, nil
@@ -356,7 +356,10 @@ func (r *Repository) SetCategoryLimit(_ context.Context, limit domain.CategoryLi
 	if limit.Amount == 0 {
 		delete(r.limits, key)
 	} else {
-		r.limits[key] = limit.Amount
+		if limit.Currency == "" {
+			limit.Currency = "RUB"
+		}
+		r.limits[key] = limit
 	}
 	return nil
 }

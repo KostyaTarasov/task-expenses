@@ -14,14 +14,14 @@ func (p *Store) SetCategoryLimitAndQueue(ctx context.Context, limit domain.Categ
 		return p.SetCategoryLimit(ctx, limit)
 	}
 	_, err := p.db(ctx).Exec(ctx, `WITH changed AS (
-		INSERT INTO category_limits (user_id,category,amount) VALUES ($1,$2,$3)
-		ON CONFLICT (user_id,category) DO UPDATE SET amount=EXCLUDED.amount,updated_at=now()
+		INSERT INTO category_limits (user_id,category,amount,currency) VALUES ($1,$2,$3,COALESCE(NULLIF($5,''),'RUB'))
+		ON CONFLICT (user_id,category) DO UPDATE SET amount=EXCLUDED.amount,currency=EXCLUDED.currency,updated_at=now()
 		RETURNING user_id,category
 	), queued AS (
 		INSERT INTO category_limit_events (user_id,category,month) SELECT user_id,category,$4::date FROM changed
 		ON CONFLICT (user_id,category,month) DO UPDATE SET revision=category_limit_events.revision+1,available_at=now()
 		RETURNING user_id
-	) SELECT pg_notify('category_limit_events','changed') FROM queued`, limit.UserID, limit.Category, limit.Amount, month)
+	) SELECT pg_notify('category_limit_events','changed') FROM queued`, limit.UserID, limit.Category, limit.Amount, month, limit.Currency)
 	return err
 }
 

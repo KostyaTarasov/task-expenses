@@ -204,7 +204,7 @@ func (p *Store) OperationTotals(ctx context.Context, f domain.SummaryFilter, inc
 }
 
 func (p *Store) CategoryLimits(ctx context.Context, userID *int64) ([]domain.CategoryLimit, error) {
-	query, args := `SELECT user_id, category, amount FROM category_limits`, []any{}
+	query, args := `SELECT user_id, category, amount, currency FROM category_limits`, []any{}
 	if userID != nil {
 		query, args = query+` WHERE user_id=$1`, append(args, *userID)
 	}
@@ -216,7 +216,7 @@ func (p *Store) CategoryLimits(ctx context.Context, userID *int64) ([]domain.Cat
 	limits := []domain.CategoryLimit{}
 	for rows.Next() {
 		var limit domain.CategoryLimit
-		if err := rows.Scan(&limit.UserID, &limit.Category, &limit.Amount); err != nil {
+		if err := rows.Scan(&limit.UserID, &limit.Category, &limit.Amount, &limit.Currency); err != nil {
 			return nil, err
 		}
 		limits = append(limits, limit)
@@ -229,8 +229,8 @@ func (p *Store) SetCategoryLimit(ctx context.Context, limit domain.CategoryLimit
 		_, err := p.db(ctx).Exec(ctx, `DELETE FROM category_limits WHERE user_id=$1 AND category=$2`, limit.UserID, limit.Category)
 		return err
 	}
-	_, err := p.db(ctx).Exec(ctx, `INSERT INTO category_limits (user_id, category, amount) VALUES ($1, $2, $3)
-		ON CONFLICT (user_id, category) DO UPDATE SET amount=EXCLUDED.amount, updated_at=now()`, limit.UserID, limit.Category, limit.Amount)
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO category_limits (user_id, category, amount, currency) VALUES ($1, $2, $3, COALESCE(NULLIF($4, ''), 'RUB'))
+		ON CONFLICT (user_id, category) DO UPDATE SET amount=EXCLUDED.amount, currency=EXCLUDED.currency, updated_at=now()`, limit.UserID, limit.Category, limit.Amount, limit.Currency)
 	return err
 }
 

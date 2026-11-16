@@ -180,12 +180,69 @@ func (s *Service) OperationsReportInCurrency(ctx context.Context, f domain.Summa
 	slices.SortFunc(report.Places, func(a, b domain.PlaceAmount) int {
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Place, b.Place))
 	})
-	sums := map[string]domain.Money{}
-	for _, limit := range limits {
-		sums[string(limit.Category)] += limit.Amount
+	if report.Limits, err = s.reportLimits(ctx, limits, rows, values, currency); err != nil {
+		return domain.OperationsReport{}, err
 	}
-	report.Limits = categoryTotals(sums)
 	return report, nil
+}
+
+func (s *Service) reportLimits(ctx context.Context, limits []domain.CategoryLimit, rows []domain.OperationDetail, values []domain.OperationDisplay, display string) ([]domain.ReportLimit, error) {
+	spent := map[string]map[string]domain.Money{}
+	total := func(code string) (map[string]domain.Money, error) {
+		if totals, ok := spent[code]; ok {
+			return totals, nil
+		}
+		amounts := make([]domain.Money, len(rows))
+		switch code {
+		case "RUB":
+			for i, row := range rows {
+				amounts[i] = row.Amount
+			}
+		case display:
+			for i, value := range values {
+				amounts[i] = value.Amount
+			}
+		default:
+			converted, err := s.convertOperations(ctx, rows, code)
+			if err != nil {
+				return nil, err
+			}
+			for i, value := range converted {
+				amounts[i] = value.Amount
+			}
+		}
+		totals := map[string]domain.Money{}
+		for i, row := range rows {
+			if amounts[i] > 0 {
+				totals[row.Category] += amounts[i]
+			}
+		}
+		spent[code] = totals
+		return totals, nil
+	}
+	result := make([]domain.ReportLimit, 0, len(limits))
+	index := map[[2]string]int{}
+	for _, limit := range limits {
+		currency, category := normalizeCurrency(limit.Currency), string(limit.Category)
+		if i, ok := index[[2]string{category, currency}]; ok {
+			result[i].Amount += limit.Amount
+			continue
+		}
+		inCurrency, err := total(currency)
+		if err != nil {
+			return nil, err
+		}
+		inRUB, err := total("RUB")
+		if err != nil {
+			return nil, err
+		}
+		index[[2]string{category, currency}] = len(result)
+		result = append(result, domain.ReportLimit{Category: category, Amount: limit.Amount, Currency: currency, Spent: inCurrency[category], SpentRUB: inRUB[category]})
+	}
+	slices.SortFunc(result, func(a, b domain.ReportLimit) int {
+		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Category, b.Category))
+	})
+	return result, nil
 }
 
 func (s *Service) SetCategoryLimit(ctx context.Context, limit domain.CategoryLimit) error {
@@ -198,12 +255,47 @@ func (s *Service) SetCategoryLimit(ctx context.Context, limit domain.CategoryLim
 	if limit.Amount < 0 {
 		return fmt.Errorf("%w: лимит не может быть отрицательным", domain.ErrValidation)
 	}
+	limit.Currency = strings.ToUpper(strings.TrimSpace(limit.Currency))
+	if limit.Amount > 0 {
+		if limit.Currency == "" {
+			currency, err := s.defaultLimitCurrency(ctx, limit)
+			if err != nil {
+				return err
+			}
+			limit.Currency = currency
+		}
+		if !ValidCurrency(limit.Currency) {
+			return fmt.Errorf("%w: код валюты лимита должен состоять из трёх латинских букв", domain.ErrValidation)
+		}
+		if limit.Currency != "RUB" {
+			if _, err := s.rate(ctx, limit.Currency, s.today()); err != nil {
+				return err
+			}
+		}
+	}
 	if repo, ok := s.repo.(interface {
 		SetCategoryLimitAndQueue(context.Context, domain.CategoryLimit, time.Time) error
 	}); ok {
 		return repo.SetCategoryLimitAndQueue(ctx, limit, s.limitMonth())
 	}
 	return s.repo.SetCategoryLimit(ctx, limit)
+}
+
+func (s *Service) defaultLimitCurrency(ctx context.Context, limit domain.CategoryLimit) (string, error) {
+	limits, err := s.repo.CategoryLimits(ctx, &limit.UserID)
+	if err != nil {
+		return "", err
+	}
+	for _, item := range limits {
+		if item.UserID == limit.UserID && item.Category == limit.Category {
+			return normalizeCurrency(item.Currency), nil
+		}
+	}
+	setting, err := s.InputCurrency(ctx, limit.UserID)
+	if err != nil {
+		return "", err
+	}
+	return normalizeCurrency(setting.Code), nil
 }
 
 func categoryTotals(sums map[string]domain.Money) []domain.CategoryAmount {

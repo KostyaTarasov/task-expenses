@@ -74,6 +74,15 @@ type CategoryLimit struct {
 	UserID   int64
 	Category Category
 	Amount   Money
+	Currency string
+}
+
+type ReportLimit struct {
+	Category string `json:"category"`
+	Amount   Money  `json:"amount"`
+	Currency string `json:"currency"`
+	Spent    Money  `json:"spent"`
+	SpentRUB Money  `json:"spent_rub"`
 }
 
 type PlaceAmount struct {
@@ -94,7 +103,7 @@ type OperationsReport struct {
 	Amount     Money            `json:"amount"`
 	Categories []CategoryAmount `json:"categories"`
 	Places     []PlaceAmount    `json:"places"`
-	Limits     []CategoryAmount `json:"limits"`
+	Limits     []ReportLimit    `json:"limits"`
 	Step       string           `json:"step"`
 	Series     []DateAmount     `json:"series"`
 }

@@ -570,6 +570,7 @@ func (a *API) operationsReport(w http.ResponseWriter, r *http.Request) {
 type limitInput struct {
 	Category domain.Category `json:"category"`
 	Amount   json.RawMessage `json:"amount"`
+	Currency string          `json:"currency"`
 }
 
 func (a *API) setLimit(w http.ResponseWriter, r *http.Request) {
@@ -588,7 +589,7 @@ func (a *API) setLimit(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	if err := a.service.SetCategoryLimit(r.Context(), domain.CategoryLimit{UserID: viewer.UserID, Category: input.Category, Amount: amount}); err != nil {
+	if err := a.service.SetCategoryLimit(r.Context(), domain.CategoryLimit{UserID: viewer.UserID, Category: input.Category, Amount: amount, Currency: input.Currency}); err != nil {
 		a.error(w, err)
 		return
 	}

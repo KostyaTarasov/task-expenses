@@ -48,6 +48,7 @@ type DashboardLimit struct {
 	Category Category
 	Spent    Money
 	Limit    Money
+	Currency string
 	Percent  int
 }
 

@@ -3,7 +3,9 @@ package domain
 type CategoryLimitStatus struct {
 	Category  Category `json:"category"`
 	Limit     Money    `json:"limit"`
+	Currency  string   `json:"currency"`
 	Spent     Money    `json:"spent"`
+	SpentRUB  Money    `json:"spent_rub"`
 	Remaining Money    `json:"remaining"`
 	Level     int      `json:"level"`
 }

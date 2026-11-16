@@ -11,13 +11,22 @@ export type CreditPaymentStatus = 'pending' | 'sending' | 'sent' | 'paid' | 'fai
 export type CategoryLimitStatus = {
   category: Category
   limit: number
+  currency: string
   spent: number
+  spent_rub: number
   remaining: number
   level: number
 }
 export type CategoryLimitStatuses = {
   month: string
   items: CategoryLimitStatus[]
+}
+export type ReportLimit = {
+  category: string
+  amount: number
+  currency: string
+  spent: number
+  spent_rub: number
 }
 export type OperationDisplay = {
   amount: number
@@ -339,7 +348,7 @@ export type OperationsReport = {
   amount: number
   categories: CategoryAmount[]
   places: PlaceAmount[]
-  limits: CategoryAmount[]
+  limits: ReportLimit[]
   step: string
   series: DateAmount[]
 }

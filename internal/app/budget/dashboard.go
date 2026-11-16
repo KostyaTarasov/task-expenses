@@ -52,6 +52,7 @@ func (s *Service) DailyDashboard(ctx context.Context, userID int64) (domain.Dail
 			Category: item.Category,
 			Spent:    item.Spent,
 			Limit:    item.Limit,
+			Currency: item.Currency,
 			Percent:  pct,
 		})
 	}

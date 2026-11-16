@@ -50,6 +50,7 @@ var unions = []union{
 var objects = []object{
 	{"CategoryLimitStatus", typeOf[domain.CategoryLimitStatus]()},
 	{"CategoryLimitStatuses", typeOf[domain.CategoryLimitStatuses]()},
+	{"ReportLimit", typeOf[domain.ReportLimit]()},
 	{"OperationDisplay", typeOf[domain.OperationDisplay]()},
 	{"OperationListDisplay", typeOf[domain.OperationListDisplay]()},
 	{"OperationSource", typeOf[domain.OperationSource]()},

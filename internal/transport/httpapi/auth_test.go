@@ -217,6 +217,12 @@ func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
 	if w := setLimit(member, `{"category":"продукты","amount":"5000"}`); w.Code != http.StatusNoContent || store.lastLimit.UserID != 2 || store.lastLimit.Amount != 500000 {
 		t.Fatalf("member limit status %d limit %+v", w.Code, store.lastLimit)
 	}
+	if w := setLimit(member, `{"category":"продукты","amount":"5000","currency":"RUB"}`); w.Code != http.StatusNoContent || store.lastLimit.Currency != "RUB" {
+		t.Fatalf("member limit with currency status %d limit %+v", w.Code, store.lastLimit)
+	}
+	if w := setLimit(member, `{"category":"продукты","amount":"5000","currency":"ZZ"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("member limit with invalid currency status %d", w.Code)
+	}
 	if w := setLimit(member, `{"user_id":1,"category":"продукты","amount":"1"}`); w.Code != http.StatusBadRequest || store.lastLimit.Amount != 500000 {
 		t.Fatalf("member set limit for another user: status %d limit %+v", w.Code, store.lastLimit)
 	}

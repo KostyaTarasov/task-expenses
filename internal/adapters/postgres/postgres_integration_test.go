@@ -679,8 +679,15 @@ func TestOperationTotalsAndLimitsMatchSummaryAndScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if limits, err := p.CategoryLimits(ctx, &user); err != nil || len(limits) != 1 || limits[0] != (domain.CategoryLimit{UserID: user, Category: domain.Food, Amount: 40000}) {
+	if limits, err := p.CategoryLimits(ctx, &user); err != nil || len(limits) != 1 || limits[0] != (domain.CategoryLimit{UserID: user, Category: domain.Food, Amount: 40000, Currency: "RUB"}) {
 		t.Fatalf("own limits = %+v, err = %v", limits, err)
+	}
+	gel := domain.CategoryLimit{UserID: user, Category: domain.Food, Amount: 1200, Currency: "GEL"}
+	if err := p.SetCategoryLimitAndQueue(ctx, gel, time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if limits, err := p.CategoryLimits(ctx, &user); err != nil || len(limits) != 1 || limits[0] != gel {
+		t.Fatalf("GEL limits = %+v, err = %v", limits, err)
 	}
 	if err := p.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: user, Category: domain.Food}); err != nil {
 		t.Fatal(err)
