@@ -144,6 +144,7 @@ const (
 const (
 	buttonOpenReceipts        = "🧾 Открыть чеки"
 	buttonOpenReceiptsWithNum = "🧾 Открыть чеки · незавершённых: %d"
+	buttonDebtsDivider        = "— По долгам —"
 )
 
 const (

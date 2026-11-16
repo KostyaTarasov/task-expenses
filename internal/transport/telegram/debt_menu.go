@@ -277,14 +277,14 @@ func (h *Handler) paymentRow(ctx context.Context, userID int64, list domain.Debt
 	}
 	switch {
 	case len(details) == 1:
-		return []models.InlineKeyboardButton{{Text: fitName(details[0].Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentMine, bank) }), CallbackData: paymentCallback}}
+		return []models.InlineKeyboardButton{{Style: "primary", Text: fitName(details[0].Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentMine, bank) }), CallbackData: paymentCallback}}
 	case len(details) > 1:
-		return []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonPaymentMany, len(details)), CallbackData: paymentCallback}}
+		return []models.InlineKeyboardButton{{Style: "primary", Text: fmt.Sprintf(buttonPaymentMany, len(details)), CallbackData: paymentCallback}}
 	}
 	for _, group := range [][]domain.Debt{list.Items, list.Outgoing, list.Unsent} {
 		for _, d := range group {
 			if d.Direction == domain.OwedToMe {
-				return []models.InlineKeyboardButton{{Text: buttonPaymentSet, CallbackData: paymentCallback}}
+				return []models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}}
 			}
 		}
 	}

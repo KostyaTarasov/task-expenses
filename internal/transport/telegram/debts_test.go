@@ -21,6 +21,8 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/credit"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
+	"github.com/KostyaTarasov/task-expenses/internal/app/gift"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -1566,4 +1568,60 @@ func TestSentDebtsListOpensCardAndRemindRespectsInterval(t *testing.T) {
 	if d.fake.sentTo("3") != before {
 		t.Fatal("someone else reminded the debt")
 	}
+}
+
+func TestDebtsScreenTopButtonsOrderStyleAndDivider(t *testing.T) {
+	d := newDebtBot(t)
+	d.handler.WithReceipts(receipt.New(d.store)).WithGifts(gift.New(&giftFlowRepo{}))
+	ctx := context.Background()
+	if _, err := d.debts.AddPaymentDetails(ctx, 1, "Т-Банк +79001234567"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, rows, err := d.handler.debtsScreen(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("without debts expected 3 rows (no divider), got %d: %+v", len(rows), rows)
+	}
+
+	if _, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 50000, Currency: "RUB"}); err != nil {
+		t.Fatal(err)
+	}
+	_, rows, err = d.handler.debtsScreen(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) < 5 {
+		t.Fatalf("expected top 3 + divider + debt rows, got %d: %+v", len(rows), rows)
+	}
+	wantTop := []struct {
+		text string
+		data string
+	}{
+		{buttonOpenReceipts, receiptListCallback},
+		{buttonGiftCollections, giftCallbackPrefix + "owner"},
+		{fmt.Sprintf(buttonPaymentMine, "Т-Банк"), paymentCallback},
+	}
+	for i, want := range wantTop {
+		if len(rows[i]) != 1 {
+			t.Fatalf("row %d = %+v", i, rows[i])
+		}
+		btn := rows[i][0]
+		if btn.Text != want.text || btn.CallbackData != want.data || btn.Style != "primary" {
+			t.Fatalf("row %d = %+v, want text=%q data=%q style=primary", i, btn, want.text, want.data)
+		}
+	}
+	divider := rows[3][0]
+	if divider.Text != buttonDebtsDivider || divider.CallbackData != cbDebtsDivider || divider.Style != "" {
+		t.Fatalf("divider = %+v", divider)
+	}
+	if rows[4][0].Style != "" {
+		t.Fatalf("debt row should stay unstyled, got %+v", rows[4][0])
+	}
+
+	d.fake.reset()
+	d.press(1, cbDebtsDivider)
+	d.fake.find(t, "answerCallbackQuery", "", "")
 }

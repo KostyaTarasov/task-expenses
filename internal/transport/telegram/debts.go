@@ -36,6 +36,7 @@ const (
 	cbDebtKeep          = "debt_keep"
 	cbDebtSend          = "debt_send"
 	cbCreditPaid        = "credit_paid"
+	cbDebtsDivider      = "debt_divider"
 	maxScreenRunes      = 4000
 )
 
@@ -68,12 +69,16 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: label, CallbackData: receiptListCallback}})
 	}
 	if h.gifts != nil && h.botUsername != "" {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonGiftCollections, CallbackData: giftCallbackPrefix + "owner"}})
+		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonGiftCollections, CallbackData: giftCallbackPrefix + "owner"}})
 	}
-	rows = append(rows, debtsKeyboard(list, userID)...)
 	if row := h.paymentRow(ctx, userID, list); row != nil {
 		rows = append(rows, row)
 	}
+	debtRows := debtsKeyboard(list, userID)
+	if len(rows) > 0 && len(debtRows) > 0 {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonDebtsDivider, CallbackData: cbDebtsDivider}})
+	}
+	rows = append(rows, debtRows...)
 	return formatDebts(list, userID, h.service.Today()), rows, nil
 }
 
@@ -131,6 +136,10 @@ func screenParts(text string) []string {
 func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {
 	if q.Data == cbBudgetShow || q.Data == cbBudgetHide {
 		h.toggleBudget(ctx, b, q)
+		return
+	}
+	if q.Data == cbDebtsDivider {
+		h.answer(ctx, b, q.ID, "", false)
 		return
 	}
 	if action, ids, fromList, ok := parseBatchCallback(q.Data); ok && h.debts != nil {
