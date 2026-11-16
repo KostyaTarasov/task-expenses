@@ -328,6 +328,14 @@ func (s *Service) operationAccount(ctx context.Context, userID int64, requested 
 		}
 		return &account, nil
 	}
+	accounts, err := s.CurrencyAccounts(ctx, userID, currency)
+	if err != nil || len(accounts) != 1 {
+		return nil, err
+	}
+	return &accounts[0], nil
+}
+
+func (s *Service) CurrencyAccounts(ctx context.Context, userID int64, currency string) ([]domain.Account, error) {
 	currency = normalizeCurrency(currency)
 	if s.accounts == nil || currency == "RUB" {
 		return nil, nil
@@ -347,13 +355,10 @@ func (s *Service) operationAccount(ctx context.Context, userID int64, requested 
 			equivalent = append(equivalent, t.Account)
 		}
 	}
-	if len(exact) == 1 {
-		return &exact[0], nil
+	if len(exact) > 0 {
+		return exact, nil
 	}
-	if len(exact) == 0 && len(equivalent) == 1 {
-		return &equivalent[0], nil
-	}
-	return nil, nil
+	return equivalent, nil
 }
 
 func (s *Service) PickAccount(ctx context.Context, userID int64, requested *int64, currency string) (*int64, error) {

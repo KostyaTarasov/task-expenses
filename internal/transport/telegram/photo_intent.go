@@ -457,7 +457,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		ocrCtx, usage := llm.WithUsage(requestCtx)
 		if intent == "investments" {
 			photo, err := h.media.InvestmentPhoto(ocrCtx, data, choice.file.mime)
-			text := investmentPhotoText(photo, false)
+			text := investmentPhotoText(photo, false, false)
 			h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 			if err != nil {
 				h.sendFailure(ctx, b, &m, err)
@@ -468,7 +468,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		}
 		text, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
 		if photo, ok := assistant.TradeJournalFromPhoto(text); ok {
-			text = investmentPhotoText(photo, false)
+			text = investmentPhotoText(photo, false, false)
 		}
 		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 		if err != nil {

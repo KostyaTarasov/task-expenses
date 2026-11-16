@@ -362,7 +362,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		}
 		if photo, ok := assistant.TradeJournalFromPhoto(text); !file.voice && ok {
 			release()
-			read := investmentPhotoText(photo, false)
+			read := investmentPhotoText(photo, false, false)
 			usageOK = read != ""
 			if !usageOK {
 				read = textPhotoUnreadable

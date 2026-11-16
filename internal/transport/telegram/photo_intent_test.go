@@ -864,7 +864,7 @@ func TestInvestmentPhotoFeedbackGuardAndRubleAssets(t *testing.T) {
 }
 
 func TestInvestmentPhotoEdgeCases(t *testing.T) {
-	t.Run("multiple USDT accounts do not pick unrelated USD account", func(t *testing.T) {
+	t.Run("several USDT accounts ask which one, without unrelated USD account", func(t *testing.T) {
 		f, repo := newInvestPhotoBot(t,
 			domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USDT"},
 			domain.Account{ID: 8, UserID: 42, Name: "Bybit", Currency: "USDT"},
@@ -872,9 +872,33 @@ func TestInvestmentPhotoEdgeCases(t *testing.T) {
 		)
 		f.vision.text = waltNVDAxPreviewOCR
 		f.message(1, "крипта", true)
-		f.clickInvest(f.pendingInvest(t), "save", 42, 42)
-		if len(repo.holdings) != 1 || repo.holdings[0].AccountID != nil {
-			t.Fatalf("holding=%+v; want main account (nil), not IBKR", repo.holdings)
+		markup := f.fake.find(t, "sendMessage", "42", "выбери счёт списания").form["reply_markup"]
+		if !strings.Contains(markup, "✅ Walt") || !strings.Contains(markup, "✅ Bybit") || strings.Contains(markup, "IBKR") || strings.Contains(markup, buttonPhotoTradeSave) {
+			t.Fatalf("клавиатура выбора счёта: %s", markup)
+		}
+		pending := f.pendingInvest(t)
+		f.message(2, "Запиши", false)
+		if len(repo.holdings) != 0 {
+			t.Fatalf("покупка записана без выбора счёта: %+v", repo.holdings)
+		}
+		f.fake.find(t, "sendMessage", "42", textPhotoTradePickAccountText)
+		f.clickInvest(pending, "save:8", 42, 42)
+		if len(repo.holdings) != 1 || repo.holdings[0].AccountID == nil || *repo.holdings[0].AccountID != 8 {
+			t.Fatalf("holding=%+v; want Bybit", repo.holdings)
+		}
+	})
+
+	t.Run("foreign account of another user is rejected", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t,
+			domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USDT"},
+			domain.Account{ID: 8, UserID: 42, Name: "Bybit", Currency: "USDT"},
+			domain.Account{ID: 9, UserID: 77, Name: "Чужой", Currency: "USDT"},
+		)
+		f.vision.text = waltNVDAxPreviewOCR
+		f.message(1, "крипта", true)
+		f.clickInvest(f.pendingInvest(t), "save:9", 42, 42)
+		if len(repo.holdings) != 0 {
+			t.Fatalf("покупка списана с чужого счёта: %+v", repo.holdings)
 		}
 	})
 
