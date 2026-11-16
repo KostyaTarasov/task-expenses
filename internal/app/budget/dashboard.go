@@ -10,14 +10,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
 const (
-	maxQuickExpenses   = 6
-	quickHistoryWindow = 100
+	maxQuickExpenses       = 6
+	minQuickExpenseRepeats = 2
+	quickHistoryWindow     = 100
 )
 
 var quickCurrencySigns = map[string]string{"RUB": "₽", "USD": "$", "EUR": "€", "GEL": "₾"}
@@ -116,12 +118,177 @@ func (s *Service) streakDays(ctx context.Context, userID int64, today time.Time)
 	return streak, nil
 }
 
+type quickVariantKey struct {
+	normComment string
+	category    domain.Category
+}
+
+type quickVariant struct {
+	comment   string
+	category  domain.Category
+	count     int
+	hadPrep   bool
+	corrected bool
+	latest    time.Time
+	lastID    int64
+}
+
 type quickCandidate struct {
-	item   domain.QuickExpense
-	key    string
-	count  int
-	latest time.Time
-	lastID int64
+	item         domain.QuickExpense
+	concept      string
+	genericCat   domain.Category
+	isGeneric    bool
+	count        int
+	conceptCount int
+	latest       time.Time
+	lastID       int64
+	variants     map[quickVariantKey]*quickVariant
+}
+
+var genericQuickCategories = buildGenericQuickCategories()
+
+func buildGenericQuickCategories() map[string]domain.Category {
+	m := map[string]domain.Category{
+		"проезд": domain.Transport,
+		"общественный транспорт": domain.Transport,
+		"дорога":              domain.Transport,
+		"еда":                 domain.Food,
+		"продуктовый":         domain.Food,
+		"продукты питания":    domain.Food,
+		"фастфуд":             domain.FastFood,
+		"фаст фуд":            domain.FastFood,
+		"перекус":             domain.FastFood,
+		"перекусы":            domain.FastFood,
+		"кафе":                domain.Cafes,
+		"ресторан":            domain.Cafes,
+		"рестораны":           domain.Cafes,
+		"здоровье":            domain.Health,
+		"аптека":              domain.Health,
+		"лекарства":           domain.Health,
+		"лекарство":           domain.Health,
+		"личные расходы":      domain.Personal,
+		"развлечение":         domain.Entertainment,
+		"досуг":               domain.Entertainment,
+		"сигарета":            domain.Cigarettes,
+		"пачка сигарет":       domain.Cigarettes,
+		"табак":               domain.Cigarettes,
+		"красота":             domain.Beauty,
+		"уход":                domain.Beauty,
+		"подписка":            domain.Subscriptions,
+		"подарок":             domain.Gifts,
+		"прочее":              domain.Other,
+		"разное":              domain.Other,
+		"другое":              domain.Other,
+		"непредвиденное":      domain.Other,
+		"жилье":               domain.Housing,
+		"жкх":                 domain.Housing,
+		"коммуналка":          domain.Housing,
+		"коммунальные":        domain.Housing,
+		"коммунальные услуги": domain.Housing,
+		"квартплата":          domain.Housing,
+		"покупки":             domain.Shopping,
+		"покупка":             domain.Shopping,
+		"хотелки":             domain.Shopping,
+		"шопинг":              domain.Shopping,
+		"налог":               domain.Taxes,
+		"электроника":         domain.Electronics,
+		"путешествие":         domain.Travel,
+		"авто":                domain.Car,
+		"машина":              domain.Car,
+	}
+	for _, cat := range domain.Categories {
+		m[normalizeQuickTitle(string(cat))] = cat
+	}
+	return m
+}
+
+var quickItemAliases = map[string]string{
+	"бензин":            "бензин",
+	"топливо":           "бензин",
+	"заправка":          "бензин",
+	"азс":               "бензин",
+	"парковка":          "парковка",
+	"стоянка":           "парковка",
+	"бизнес ланч":       "обед",
+	"ланч":              "обед",
+	"обед":              "обед",
+	"мобильная связь":   "связь",
+	"сотовая связь":     "связь",
+	"домашний интернет": "интернет",
+	"стрижка":           "стрижка",
+	"барбершоп":         "стрижка",
+	"парикмахерская":    "стрижка",
+}
+
+func normalizeQuickTitle(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range strings.ToLower(raw) {
+		if r == 'ё' {
+			r = 'е'
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	norm := strings.Join(strings.Fields(b.String()), " ")
+	for _, prefix := range []string{"на ", "за "} {
+		if rest, ok := strings.CutPrefix(norm, prefix); ok && rest != "" {
+			norm = rest
+			break
+		}
+	}
+	return norm
+}
+
+func quickConcept(clean string, category domain.Category) (string, domain.Category, bool) {
+	norm := normalizeQuickTitle(clean)
+	if norm == "" {
+		return "cat:" + string(category), category, true
+	}
+	if genericCat, ok := genericQuickCategories[norm]; ok {
+		return "cat:" + string(genericCat), genericCat, true
+	}
+	if alias, ok := quickItemAliases[norm]; ok {
+		norm = alias
+	}
+	return "item:" + norm, category, false
+}
+
+func isGeneratedQuickComment(clean string) bool {
+	lower := strings.ToLower(strings.Join(strings.Fields(clean), " "))
+	for _, prefix := range []string{"доля по чеку", "по чеку:", "🧾 чек №", "чек №", "платёж по кредиту:", "платеж по кредиту:"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func eligibleQuickExpense(e domain.Expense, userID int64, clean string) bool {
+	if !ownSpending(e, userID) || e.TransferID != nil || e.Category == domain.CreditCategory {
+		return false
+	}
+	return !isGeneratedQuickComment(clean)
+}
+
+func trimQuickPreposition(clean string) (string, bool) {
+	lower := strings.ToLower(clean)
+	for _, prefix := range []string{"на ", "за "} {
+		if strings.HasPrefix(lower, prefix) {
+			rest := strings.TrimSpace(clean[len(prefix):])
+			if rest != "" {
+				return rest, true
+			}
+		}
+	}
+	return clean, false
+}
+
+func newerQuickSlot(spentAt time.Time, id int64, prevSpentAt time.Time, prevID int64) bool {
+	return spentAt.After(prevSpentAt) || (spentAt.Equal(prevSpentAt) && id > prevID)
 }
 
 func (s *Service) QuickExpenses(ctx context.Context, userID int64) ([]domain.QuickExpense, error) {
@@ -133,17 +300,18 @@ func (s *Service) QuickExpenses(ctx context.Context, userID int64) ([]domain.Qui
 		return nil, err
 	}
 	type candidateKey struct {
-		title    string
-		category domain.Category
+		concept  string
 		amount   domain.Money
 		currency string
 	}
 	byExact := make(map[candidateKey]*quickCandidate)
+	conceptTotals := make(map[string]int)
 	for _, e := range list.Items {
-		if !ownSpending(e, userID) {
+		clean, noteAmount, noteCurrency := SplitRateNote(strings.TrimSpace(e.Comment))
+		clean = strings.Join(strings.Fields(clean), " ")
+		if !eligibleQuickExpense(e, userID, clean) {
 			continue
 		}
-		clean, noteAmount, noteCurrency := SplitRateNote(strings.TrimSpace(e.Comment))
 		amount, currency := e.Amount, "RUB"
 		if e.Source != nil && e.Source.Currency != "" && e.Source.Amount.Valid() {
 			amount, currency = e.Source.Amount, e.Source.Currency
@@ -153,56 +321,115 @@ func (s *Service) QuickExpenses(ctx context.Context, userID int64) ([]domain.Qui
 		if !amount.Valid() {
 			continue
 		}
-		title := strings.ToLower(clean)
-		exact := candidateKey{title: title, category: e.Category, amount: amount, currency: currency}
+		concept, genericCat, isGeneric := quickConcept(clean, e.Category)
+		conceptTotals[concept]++
+		exact := candidateKey{concept: concept, amount: amount, currency: currency}
 		entry, ok := byExact[exact]
 		if !ok {
-			name := clean
-			if name == "" {
-				name = string(e.Category)
-			}
 			entry = &quickCandidate{
 				item: domain.QuickExpense{
-					Label:    formatQuickLabel(name, amount, currency),
-					Category: e.Category,
-					Comment:  clean,
 					Amount:   amount,
 					Currency: currency,
 				},
-				key:    title + "|" + string(e.Category),
-				latest: e.SpentAt.Time,
-				lastID: e.ID,
+				concept:    concept,
+				genericCat: genericCat,
+				isGeneric:  isGeneric,
+				latest:     e.SpentAt.Time,
+				lastID:     e.ID,
+				variants:   make(map[quickVariantKey]*quickVariant),
 			}
 			byExact[exact] = entry
 		}
 		entry.count++
-		if e.SpentAt.After(entry.latest) || (e.SpentAt.Equal(entry.latest) && e.ID > entry.lastID) {
+		if newerQuickSlot(e.SpentAt.Time, e.ID, entry.latest, entry.lastID) {
 			entry.latest = e.SpentAt.Time
 			entry.lastID = e.ID
 		}
+		trimmed, hadPrep := trimQuickPreposition(clean)
+		vKey := quickVariantKey{normComment: normalizeQuickTitle(clean), category: e.Category}
+		v, ok := entry.variants[vKey]
+		if !ok {
+			v = &quickVariant{
+				comment:  trimmed,
+				category: e.Category,
+				hadPrep:  hadPrep,
+				latest:   e.SpentAt.Time,
+				lastID:   e.ID,
+			}
+			entry.variants[vKey] = v
+		} else {
+			if v.hadPrep && !hadPrep {
+				v.comment = trimmed
+				v.hadPrep = false
+			} else if newerQuickSlot(e.SpentAt.Time, e.ID, v.latest, v.lastID) && (!hadPrep || v.hadPrep) {
+				v.comment = trimmed
+				v.hadPrep = hadPrep
+			}
+		}
+		v.count++
+		if e.UpdatedAt.After(e.CreatedAt) {
+			v.corrected = true
+		}
+		if newerQuickSlot(e.SpentAt.Time, e.ID, v.latest, v.lastID) {
+			v.latest = e.SpentAt.Time
+			v.lastID = e.ID
+		}
 	}
 
-	byTitle := make(map[string]*quickCandidate, len(byExact))
-	titleCount := make(map[string]int, len(byExact))
-	titleLatest := make(map[string]time.Time, len(byExact))
-	titleLastID := make(map[string]int64, len(byExact))
+	byConcept := make(map[string]*quickCandidate, len(byExact))
 	for _, c := range byExact {
-		titleCount[c.key] += c.count
-		if prevLatest, ok := titleLatest[c.key]; !ok || c.latest.After(prevLatest) || (c.latest.Equal(prevLatest) && c.lastID > titleLastID[c.key]) {
-			titleLatest[c.key] = c.latest
-			titleLastID[c.key] = c.lastID
+		if c.count < minQuickExpenseRepeats {
+			continue
 		}
-		if prev, ok := byTitle[c.key]; !ok || compareQuickCandidate(c, prev) < 0 {
-			byTitle[c.key] = c
+		c.conceptCount = conceptTotals[c.concept]
+		best := bestQuickVariant(c.variants, c.genericCat, c.isGeneric)
+		name := best.comment
+		if name == "" {
+			name = string(best.category)
+		}
+		c.item.Label = formatQuickLabel(name, c.item.Amount, c.item.Currency)
+		c.item.Category = best.category
+		c.item.Comment = best.comment
+		if prev, ok := byConcept[c.concept]; !ok || compareQuickCandidate(c, prev) < 0 {
+			byConcept[c.concept] = c
 		}
 	}
-	deduped := make([]*quickCandidate, 0, len(byTitle))
-	for _, c := range byTitle {
-		c.count = titleCount[c.key]
-		c.latest = titleLatest[c.key]
-		c.lastID = titleLastID[c.key]
+
+	type priceSlot struct {
+		category domain.Category
+		amount   domain.Money
+		currency string
+	}
+	specificBySlot := make(map[priceSlot]*quickCandidate, len(byConcept))
+	for _, c := range byConcept {
+		if c.isGeneric {
+			continue
+		}
+		slot := priceSlot{category: c.item.Category, amount: c.item.Amount, currency: c.item.Currency}
+		if prev, ok := specificBySlot[slot]; !ok || compareQuickCandidate(c, prev) < 0 {
+			specificBySlot[slot] = c
+		}
+	}
+	deduped := make([]*quickCandidate, 0, len(byConcept))
+	for _, c := range byConcept {
+		if c.isGeneric {
+			slot := priceSlot{category: c.item.Category, amount: c.item.Amount, currency: c.item.Currency}
+			if specific, ok := specificBySlot[slot]; ok {
+				if compareQuickCandidate(c, specific) < 0 {
+					specific.item = c.item
+				}
+				specific.count += c.count
+				specific.conceptCount += c.conceptCount
+				if newerQuickSlot(c.latest, c.lastID, specific.latest, specific.lastID) {
+					specific.latest = c.latest
+					specific.lastID = c.lastID
+				}
+				continue
+			}
+		}
 		deduped = append(deduped, c)
 	}
+
 	slices.SortFunc(deduped, compareQuickCandidate)
 	if len(deduped) > maxQuickExpenses {
 		deduped = deduped[:maxQuickExpenses]
@@ -214,8 +441,52 @@ func (s *Service) QuickExpenses(ctx context.Context, userID int64) ([]domain.Qui
 	return out, nil
 }
 
+func bestQuickVariant(variants map[quickVariantKey]*quickVariant, genericCat domain.Category, isGeneric bool) *quickVariant {
+	var best *quickVariant
+	for _, v := range variants {
+		if best == nil || compareQuickVariant(v, best, genericCat, isGeneric) < 0 {
+			best = v
+		}
+	}
+	return best
+}
+
+func compareQuickVariant(a, b *quickVariant, genericCat domain.Category, isGeneric bool) int {
+	if c := cmp.Compare(b.count, a.count); c != 0 {
+		return c
+	}
+	if (a.comment != "") != (b.comment != "") {
+		if a.comment != "" {
+			return -1
+		}
+		return 1
+	}
+	if a.corrected != b.corrected {
+		if a.corrected {
+			return -1
+		}
+		return 1
+	}
+	if isGeneric && (a.category == genericCat) != (b.category == genericCat) {
+		if a.category == genericCat {
+			return -1
+		}
+		return 1
+	}
+	if !a.latest.Equal(b.latest) {
+		if a.latest.After(b.latest) {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Compare(b.lastID, a.lastID)
+}
+
 func compareQuickCandidate(a, b *quickCandidate) int {
 	if c := cmp.Compare(b.count, a.count); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(b.conceptCount, a.conceptCount); c != 0 {
 		return c
 	}
 	if !a.latest.Equal(b.latest) {
