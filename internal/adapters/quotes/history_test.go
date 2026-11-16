@@ -3,6 +3,7 @@ package quotes
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,14 +25,14 @@ func TestHistoryUsesBinanceAndFallsBackToCoinGeckoAndReadsMOEXPages(t *testing.T
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/klines") && r.URL.Query().Get("symbol") == "BTCUSDT":
 			start := day("2024-12-12").UnixMilli()
-			fmt.Fprintf(w, `[[%d,"1","2","0.5","100000.5","9"],[%d,"1","2","0.5","101000.25","9"]]`, start, start+86400000)
+			writeQuoteResponse(t, w, fmt.Sprintf(`[[%d,"1","2","0.5","100000.5","9"],[%d,"1","2","0.5","101000.25","9"]]`, start, start+86400000))
 		case strings.HasSuffix(r.URL.Path, "/klines"):
 			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprint(w, `{"code":-1121,"msg":"Invalid symbol."}`)
+			writeQuoteResponse(t, w, `{"code":-1121,"msg":"Invalid symbol."}`)
 		case r.URL.Path == "/search":
-			fmt.Fprint(w, `{"coins":[{"id":"tesla-xstock","name":"Tesla xStock","symbol":"TSLAX","market_cap_rank":900}]}`)
+			writeQuoteResponse(t, w, `{"coins":[{"id":"tesla-xstock","name":"Tesla xStock","symbol":"TSLAX","market_cap_rank":900}]}`)
 		case r.URL.Path == "/coins/tesla-xstock/market_chart":
-			fmt.Fprintf(w, `{"prices":[[%d,410.1],[%d,412.2],[%d,413.3]]}`, day("2026-10-23").UnixMilli(), day("2026-10-24").UnixMilli(), day("2026-10-24").UnixMilli()+3600000)
+			writeQuoteResponse(t, w, fmt.Sprintf(`{"prices":[[%d,410.1],[%d,412.2],[%d,413.3]]}`, day("2026-10-23").UnixMilli(), day("2026-10-24").UnixMilli(), day("2026-10-24").UnixMilli()+3600000))
 		case strings.Contains(r.URL.Path, "/securities/SBER.json"):
 			if r.URL.Query().Get("start") == "0" {
 				rows := make([]string, moexPage)
@@ -39,10 +40,10 @@ func TestHistoryUsesBinanceAndFallsBackToCoinGeckoAndReadsMOEXPages(t *testing.T
 					rows[i] = fmt.Sprintf(`["%s", %d.5]`, day("2024-06-14").AddDate(0, 0, i).Format(domain.DateLayout), 300+i)
 				}
 				rows[1] = `["2024-06-15", null]`
-				fmt.Fprintf(w, `{"history":{"data":[%s]}}`, strings.Join(rows, ","))
+				writeQuoteResponse(t, w, fmt.Sprintf(`{"history":{"data":[%s]}}`, strings.Join(rows, ",")))
 				return
 			}
-			fmt.Fprint(w, `{"history":{"data":[["2024-09-22", 250.1]]}}`)
+			writeQuoteResponse(t, w, `{"history":{"data":[["2024-09-22", 250.1]]}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -71,7 +72,7 @@ func TestRateHistorySkipsDaysWithoutPublishedRates(t *testing.T) {
 		case "/dynamic":
 			w.WriteHeader(http.StatusForbidden)
 		case "/archive/2025/01/09/daily_json.js":
-			_, _ = w.Write([]byte(`{"Valute":{"USD":{"Nominal":1,"Value":101.6797}}}`))
+			writeQuoteResponse(t, w, `{"Valute":{"USD":{"Nominal":1,"Value":101.6797}}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -95,7 +96,7 @@ func TestRateHistoryReadsCBRDynamicInOneRequest(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/xml; charset=windows-1251")
-		fmt.Fprint(w, `<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01235" DateRange1="12.12.2024" DateRange2="14.12.2024" name="Foreign Currency Market Dynamic"><Record Date="12.12.2024" Id="R01235"><Nominal>1</Nominal><Value>103,3837</Value></Record><Record Date="14.12.2024" Id="R01235"><Nominal>1</Nominal><Value>104,5</Value></Record></ValCurs>`)
+		writeQuoteResponse(t, w, `<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01235" DateRange1="12.12.2024" DateRange2="14.12.2024" name="Foreign Currency Market Dynamic"><Record Date="12.12.2024" Id="R01235"><Nominal>1</Nominal><Value>103,3837</Value></Record><Record Date="14.12.2024" Id="R01235"><Nominal>1</Nominal><Value>104,5</Value></Record></ValCurs>`)
 	}))
 	defer server.Close()
 	client := New(server.URL, server.URL, 5*time.Second).WithCBRDynamic(server.URL)
@@ -103,5 +104,12 @@ func TestRateHistoryReadsCBRDynamicInOneRequest(t *testing.T) {
 	rates, err := client.RateHistory(context.Background(), domain.Asset{Type: "fx", Ticker: "USD"}, from, from.AddDate(0, 0, 2))
 	if err != nil || requests != 1 || len(rates) != 2 || rates[0].Price != 10338370000 || rates[1].Day.String() != "2024-12-14" || rates[0].Currency != domain.RUB {
 		t.Fatalf("rates = %+v, requests = %d, err = %v", rates, requests, err)
+	}
+}
+
+func writeQuoteResponse(t *testing.T, w http.ResponseWriter, body string) {
+	t.Helper()
+	if _, err := io.WriteString(w, body); err != nil {
+		t.Errorf("write quote response: %v", err)
 	}
 }

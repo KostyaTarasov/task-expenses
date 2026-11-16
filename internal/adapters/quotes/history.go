@@ -48,7 +48,7 @@ func (c *Client) History(ctx context.Context, asset domain.Asset, from, to time.
 	if coinGeckoErr == nil {
 		return prices, nil
 	}
-	return nil, errors.Join(fmt.Errorf("Binance: %w", binanceErr), fmt.Errorf("CoinGecko: %w", coinGeckoErr))
+	return nil, errors.Join(fmt.Errorf("история Binance: %w", binanceErr), fmt.Errorf("история CoinGecko: %w", coinGeckoErr))
 }
 
 func (c *Client) binanceHistory(ctx context.Context, asset domain.Asset, from, to time.Time) ([]domain.DailyPrice, error) {
@@ -120,7 +120,7 @@ func (c *Client) coinGeckoHistory(ctx context.Context, asset domain.Asset, from,
 		ids = []string{id}
 	}
 	days := min(maxCoinGeckoDays, int(time.Since(from).Hours()/24)+1)
-	var lastErr error = errNoHistory
+	lastErr := errNoHistory
 	for _, id := range ids {
 		var body struct {
 			Prices [][]json.Number `json:"prices"`
@@ -252,7 +252,7 @@ func (c *Client) cbrDynamic(ctx context.Context, asset domain.Asset, from, to ti
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer c.closeResponseBody(ctx, response.Body)
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
 		return nil, fmt.Errorf("HTTP %d", response.StatusCode)

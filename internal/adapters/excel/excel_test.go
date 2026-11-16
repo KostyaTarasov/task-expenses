@@ -34,7 +34,7 @@ func TestMonthWorkbookMatchesBudgetLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer checkClose(t, f)
 	const sheet = "Октябрь 2026"
 	if sheets := f.GetSheetList(); len(sheets) != 1 || sheets[0] != sheet {
 		t.Fatalf("sheets = %v", sheets)
@@ -138,7 +138,7 @@ func TestMonthWorkbookLabelsTopExpensesAndGroupsRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer checkClose(t, f)
 	rows, err := f.GetRows("Октябрь 2026", excelize.Options{RawCellValue: true})
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func drawing(t *testing.T, file []byte) []byte {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer reader.Close()
+			defer checkClose(t, reader)
 			content, err := io.ReadAll(reader)
 			if err != nil {
 				t.Fatal(err)
@@ -204,6 +204,13 @@ func drawing(t *testing.T, file []byte) []byte {
 func itoa(n int) string {
 	name, _ := excelize.CoordinatesToCellName(1, n)
 	return name[1:]
+}
+
+func checkClose(t *testing.T, resource io.Closer) {
+	t.Helper()
+	if err := resource.Close(); err != nil {
+		t.Errorf("close: %v", err)
+	}
 }
 
 func TestMonthWorkbookAddsDebtsSheet(t *testing.T) {
@@ -223,7 +230,7 @@ func TestMonthWorkbookAddsDebtsSheet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer checkClose(t, f)
 	if sheets := f.GetSheetList(); len(sheets) != 2 || sheets[1] != "Долги" {
 		t.Fatalf("sheets = %v", sheets)
 	}

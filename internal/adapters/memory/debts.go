@@ -466,10 +466,11 @@ func (r *Repository) RespondDebtSettlement(_ context.Context, id, userID int64, 
 		items[item.DebtID] = item
 	}
 	for debtID, d := range r.debts {
-		if !sameDebtPair(d, request.CreatorID, request.CounterpartyID) &&
-			!(d.Status == domain.DebtPending && d.InviteeID != nil &&
+		sameParties := sameDebtPair(d, request.CreatorID, request.CounterpartyID) ||
+			d.Status == domain.DebtPending && d.InviteeID != nil &&
 				(d.CreatedBy == request.CreatorID && *d.InviteeID == request.CounterpartyID ||
-					d.CreatedBy == request.CounterpartyID && *d.InviteeID == request.CreatorID)) {
+					d.CreatedBy == request.CounterpartyID && *d.InviteeID == request.CreatorID)
+		if !sameParties {
 			continue
 		}
 		if d.Status != domain.DebtConfirmed {

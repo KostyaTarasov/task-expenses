@@ -482,7 +482,9 @@ func (o *OpenAI) post(ctx context.Context, e endpoint, path, contentType string,
 			continue
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(res.Body, 2<<20))
-		res.Body.Close()
+		if err := res.Body.Close(); err != nil {
+			o.logger.WarnContext(ctx, "не удалось закрыть тело ответа LLM")
+		}
 		if readErr != nil {
 			if usage, ok := ctx.Value(usageKey{}).(*Usage); ok {
 				usage.FailedAttempts.Add(1)

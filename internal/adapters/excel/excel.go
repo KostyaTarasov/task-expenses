@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"log/slog"
 	"sort"
 	"strings"
 	"unicode"
@@ -36,7 +37,11 @@ func FileName(month string) string {
 
 func MonthWorkbook(r domain.MonthReport) ([]byte, error) {
 	f := excelize.NewFile()
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			slog.Warn("не удалось закрыть временные файлы Excel")
+		}
+	}()
 	sheet := months[r.Month.Month()-1] + " " + fmt.Sprint(r.Month.Year())
 	if err := f.SetSheetName("Sheet1", sheet); err != nil {
 		return nil, err

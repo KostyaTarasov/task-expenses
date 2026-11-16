@@ -472,7 +472,7 @@ func (c *Client) get(ctx context.Context, endpoint string, target any) error {
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer c.closeResponseBody(ctx, response.Body)
 	if response.StatusCode == http.StatusNotFound && strings.Contains(endpoint, "/archive/") {
 		return errNoRates
 	}
@@ -483,6 +483,12 @@ func (c *Client) get(ctx context.Context, endpoint string, target any) error {
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
 	decoder.UseNumber()
 	return decoder.Decode(target)
+}
+
+func (c *Client) closeResponseBody(ctx context.Context, body io.ReadCloser) {
+	if err := body.Close(); err != nil {
+		c.logger.WarnContext(ctx, "не удалось закрыть ответ поставщика котировок")
+	}
 }
 
 func chunks(items []string) [][]string {

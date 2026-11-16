@@ -55,7 +55,9 @@ func (w *Writer) open() error {
 	}
 	info, err := file.Stat()
 	if err != nil {
-		file.Close()
+		if closeErr := file.Close(); closeErr != nil {
+			return errors.Join(err, fmt.Errorf("закрыть файл логов: %w", closeErr))
+		}
 		return err
 	}
 	w.file, w.size = file, info.Size()
@@ -157,7 +159,9 @@ func (r Reader) Tail(service string, filter domain.LogFilter) ([]string, error) 
 			ring = append(ring, line)
 		}
 		err = scanner.Err()
-		file.Close()
+		if closeErr := file.Close(); closeErr != nil {
+			slog.Warn("не удалось закрыть файл при чтении логов", "service", service)
+		}
 		if err != nil {
 			return nil, err
 		}

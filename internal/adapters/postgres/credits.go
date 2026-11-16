@@ -101,7 +101,7 @@ func (p *Store) CreditRemindersDone(ctx context.Context) (time.Time, error) {
 	return day, err
 }
 
-func (p *Store) EnsureDueCreditPayments(ctx context.Context, days []time.Time, now time.Time) error {
+func (p *Store) EnsureDueCreditPayments(ctx context.Context, days []time.Time, now time.Time) (err error) {
 	if len(days) == 0 {
 		return nil
 	}
@@ -109,7 +109,11 @@ func (p *Store) EnsureDueCreditPayments(ctx context.Context, days []time.Time, n
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("отменить создание напоминаний по кредитам: %w", rollbackErr))
+		}
+	}()
 	_, err = tx.Exec(ctx, `UPDATE credit_payments SET status='failed', lease_until=NULL, updated_at=$1
 		WHERE status='sending' AND attempts>=3 AND lease_until < $1`, now)
 	if err != nil {
@@ -239,14 +243,17 @@ func (p *Store) RetryCreditPaymentReminder(ctx context.Context, id, userID int64
 	return nil
 }
 
-func (p *Store) ConfirmCreditPayment(ctx context.Context, id, userID int64, manualToday *time.Time) (domain.CreditPayment, domain.Expense, error) {
+func (p *Store) ConfirmCreditPayment(ctx context.Context, id, userID int64, manualToday *time.Time) (payment domain.CreditPayment, expense domain.Expense, err error) {
 	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {
 		return domain.CreditPayment{}, domain.Expense{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("отменить подтверждение платежа по кредиту: %w", rollbackErr))
+		}
+	}()
 
-	var payment domain.CreditPayment
 	err = tx.QueryRow(ctx, `SELECT cp.id, cp.credit_id, c.user_id, cp.credit_name, cp.amount, cp.due_at, cp.period,
 		cp.status, cp.attempts, cp.expense_id, cp.created_at, cp.updated_at
 		FROM credit_payments cp JOIN credits c ON c.id=cp.credit_id
@@ -275,7 +282,7 @@ func (p *Store) ConfirmCreditPayment(ctx context.Context, id, userID int64, manu
 		return domain.CreditPayment{}, domain.Expense{}, domain.ErrCreditPaymentNotFound
 	}
 	comment := "Платёж по кредиту: " + payment.CreditName
-	expense, err := scanExpense(tx.QueryRow(ctx, `INSERT INTO expenses (user_id,amount,category,spent_at,comment)
+	expense, err = scanExpense(tx.QueryRow(ctx, `INSERT INTO expenses (user_id,amount,category,spent_at,comment)
 		VALUES ($1,$2,$3,$4,$5) RETURNING `+expenseColumns,
 		userID, payment.Amount, domain.CreditCategory, payment.DueAt, comment))
 	if err != nil {
