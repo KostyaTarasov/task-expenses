@@ -95,15 +95,23 @@ func compressedWidgetLen(raw string) (int, error) {
 }
 
 func shortRubles(m domain.Money) string {
+	return shortMoney(m, "RUB")
+}
+
+func shortMoney(m domain.Money, currency string) string {
+	symbol := currencySigns[currency]
+	if symbol == "" {
+		symbol = currency
+	}
 	val := int64(m)
 	sign := ""
 	if val < 0 {
 		sign, val = "−", -val
 	}
 	if val%100 == 0 {
-		return fmt.Sprintf("%s%s ₽", sign, groupDigits(val/100))
+		return fmt.Sprintf("%s%s %s", sign, groupDigits(val/100), symbol)
 	}
-	return fmt.Sprintf("%s%s,%02d ₽", sign, groupDigits(val/100), val%100)
+	return fmt.Sprintf("%s%s,%02d %s", sign, groupDigits(val/100), val%100, symbol)
 }
 
 func dashboardCaption(dash domain.DailyDashboard) string {
@@ -129,8 +137,8 @@ func formatDashboardText(dash domain.DailyDashboard) string {
 			lines = append(lines, fmt.Sprintf("%s <b>%s:</b> %s / %s (%d%%)",
 				badge,
 				html.EscapeString(capitalizeFirst(string(lim.Category))),
-				html.EscapeString(shortRubles(lim.Spent)),
-				html.EscapeString(shortRubles(lim.Limit)),
+				html.EscapeString(shortMoney(lim.Spent, lim.Currency)),
+				html.EscapeString(shortMoney(lim.Limit, lim.Currency)),
 				lim.Percent,
 			))
 		}
@@ -161,7 +169,7 @@ func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error)
 		payload.Limits = append(payload.Limits, [3]any{
 			truncateRunes(capitalizeFirst(string(lim.Category)), 28),
 			lim.Percent,
-			fmt.Sprintf("%s / %s (%d%%)", shortRubles(lim.Spent), shortRubles(lim.Limit), lim.Percent),
+			fmt.Sprintf("%s / %s (%d%%)", shortMoney(lim.Spent, lim.Currency), shortMoney(lim.Limit, lim.Currency), lim.Percent),
 		})
 	}
 	for _, q := range dash.QuickExpenses {

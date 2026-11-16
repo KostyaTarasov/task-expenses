@@ -14,18 +14,26 @@ func (n *Notifier) NotifyCategoryLimit(ctx context.Context, notice domain.Catego
 	if notice.UserID <= 0 || notice.Limit <= 0 || !notice.Category.Valid() || notice.Level != 80 && notice.Level != 100 {
 		return domain.ErrValidation
 	}
-	title := "⚠️ Лимит категории почти исчерпан"
+	title := textLimitAlmostTitle
 	if notice.Level == 100 {
-		title = "🚨 Лимит категории исчерпан"
+		title = textLimitExhaustedTitle
 	}
-	text := fmt.Sprintf("%s\n\n<b>%s</b> · %s\nПотрачено: %s из %s.", title, html.EscapeString(string(notice.Category)), notice.Month.Format("01.2006"), rubles(notice.Spent), rubles(notice.Limit))
+	currency := notice.Currency
+	if currency == "" {
+		currency = "RUB"
+	}
+	spent := shortMoney(notice.Spent, currency)
+	if currency != "RUB" {
+		spent += fmt.Sprintf(textLimitSpentRUB, shortRubles(notice.SpentRUB))
+	}
+	text := fmt.Sprintf(textLimitNotice, title, html.EscapeString(string(notice.Category)), notice.Month.Format("01.2006"), spent, shortMoney(notice.Limit, currency))
 	left := notice.Limit - notice.Spent
 	if left > 0 {
-		text += "\nОсталось: " + rubles(left) + "."
+		text += textLimitLeft + shortMoney(left, currency) + "."
 	} else if left < 0 {
-		text += "\nПревышение: " + rubles(-left) + "."
+		text += textLimitOver + shortMoney(-left, currency) + "."
 	}
-	text += "\nЭто твой личный лимит на месяц."
+	text += textLimitPersonal
 	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: notice.UserID, Text: text, ParseMode: models.ParseModeHTML}); err != nil {
 		return deliveryError(err)
 	}
