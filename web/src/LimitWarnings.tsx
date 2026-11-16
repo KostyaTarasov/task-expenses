@@ -41,7 +41,7 @@ export function LimitWarnings({ revision }: { revision: number }) {
       <h2>Мои лимиты · {chartDay(statuses!.month).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })}</h2>
       {warnings.map(item => <div key={item.category} className={`limit-warning${item.level >= 100 ? ' exhausted' : ''}`} role="status">
         <strong>{capitalize(item.category)} · {item.level >= 100 ? 'лимит исчерпан' : 'осталось не больше 20%'}</strong>
-        <span>Потрачено {formatMoney(item.spent, item.currency)} из {formatMoney(item.limit, item.currency)}{item.currency !== 'RUB' && ` (≈ ${formatMoney(item.spent_rub)})`}.</span>
+        <span>Потрачено {formatMoney(item.spent, item.currency)} из {formatMoney(item.limit, item.currency)}{Boolean(item.currency && item.currency !== 'RUB' && item.spent_rub > 0) && ` (≈ ${formatMoney(item.spent_rub)})`}.</span>
         <span>{item.remaining < 0 ? `Превышение ${formatMoney(-item.remaining, item.currency)}.` : `Осталось ${formatMoney(item.remaining, item.currency)}.`}</span>
       </div>)}
     </>}

@@ -5,8 +5,12 @@ export const formatRubles = (value: number) => rubles.format(value)
 
 export const currencyCodes = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
 
-export function formatWholeMoney(value: number, currency: string) {
-  return currency === 'RUB' ? formatRubles(value) : new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value)
+export function formatLimitMoney(value: number, currency = 'RUB') {
+  const code = currency || 'RUB'
+  const hasCents = Math.round(Math.abs(value) * 100) % 100 !== 0
+  const digits = hasCents ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 }
+  if (code === 'RUB' && !hasCents) return formatRubles(value)
+  return new Intl.NumberFormat('ru-RU', { style: 'currency', currency: code, ...digits }).format(value)
 }
 
 export const accountLabel = (account: Pick<AccountBalance, 'name' | 'currency'>) => `${account.name} · ${account.currency}`

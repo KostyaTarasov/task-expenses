@@ -1,32 +1,42 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from './api'
-import { currencyCodes, formatRubles, formatWholeMoney } from './format'
+import { formatLimitMoney, formatRubles } from './format'
+import { applyLoadedInputCurrency, initialLimitCurrencyState, limitCurrencyOptions, submittedLimitCurrency, type LimitCurrencyState } from './limits'
 
 type Props = {
   spent: number
   spentRub: number
   limit: number
   currency: string
+  defaultCurrency?: string
+  currencies?: string[]
   userID: string
   canEdit: boolean
   onSave: (amount: string, currency: string) => Promise<void>
 }
 
-export function LimitEditor({ spent, spentRub, limit, currency, userID, canEdit, onSave }: Props) {
+export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency, currencies, userID, canEdit, onSave }: Props) {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState('')
-  const [code, setCode] = useState(currency || 'RUB')
+  const [currencyState, setCurrencyState] = useState<LimitCurrencyState>(() => initialLimitCurrencyState(limit, currency, defaultCurrency, Boolean(userID)))
+  const currencyRef = useRef(currencyState)
+  const requestID = useRef(0)
   const [saving, setSaving] = useState(false)
+  const updateCurrency = (next: LimitCurrencyState) => {
+    currencyRef.current = next
+    setCurrencyState(next)
+  }
   const save = (amount: string) => {
     setSaving(true)
-    onSave(amount, code).then(() => setEditing(false), () => undefined).finally(() => setSaving(false))
+    onSave(amount, submittedLimitCurrency(amount, currencyRef.current)).then(() => setEditing(false), () => undefined).finally(() => setSaving(false))
   }
   if (editing) {
+    const code = currencyState.code
     return (
       <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); if (value.trim()) save(value.trim()) }}>
         <input inputMode="decimal" autoFocus placeholder="Лимит на месяц" aria-label={`Лимит на месяц в ${code}`} value={value} onChange={event => setValue(event.target.value)} />
-        <select aria-label="Валюта лимита" value={code} onChange={event => setCode(event.target.value)}>
-          {Array.from(new Set([code, ...currencyCodes])).map(item => <option key={item} value={item}>{item}</option>)}
+        <select aria-label="Валюта лимита" value={code} onChange={event => updateCurrency({ code: event.target.value, resolved: true, touched: true })}>
+          {limitCurrencyOptions(code, currencies).map(item => <option key={item} value={item}>{item}</option>)}
         </select>
         <button type="submit" disabled={saving || !value.trim()}>Сохранить</button>
         {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>Убрать</button>}
@@ -35,11 +45,20 @@ export function LimitEditor({ spent, spentRub, limit, currency, userID, canEdit,
     )
   }
   const start = () => {
+    const initial = initialLimitCurrencyState(limit, currency, defaultCurrency, Boolean(userID))
+    const currentRequest = ++requestID.current
     setValue(limit ? String(limit) : '')
-    setCode(currency || 'RUB')
+    updateCurrency(initial)
     setEditing(true)
-    if (!limit && !currency && userID) {
-      api.inputCurrency(userID).then(setting => { if (setting.currency) setCode(setting.currency) }, () => undefined)
+    if (!initial.resolved && userID) {
+      api.inputCurrency(userID).then(
+        setting => {
+          if (requestID.current === currentRequest) updateCurrency(applyLoadedInputCurrency(currencyRef.current, setting.currency))
+        },
+        () => {
+          if (requestID.current === currentRequest) updateCurrency({ ...currencyRef.current, resolved: true })
+        },
+      )
     }
   }
   if (!limit) {
@@ -47,7 +66,8 @@ export function LimitEditor({ spent, spentRub, limit, currency, userID, canEdit,
       ? <button className="text ops-limit-add" onClick={start}>+ Лимит на месяц</button>
       : <span className="hint">Лимит можно поставить только себе.</span>
   }
-  const money = (amount: number) => formatWholeMoney(amount, currency)
+  const limitCurrency = currency || 'RUB'
+  const money = (amount: number) => formatLimitMoney(amount, limitCurrency)
   const left = limit - spent
   return (
     <div className="ops-limit">
@@ -56,7 +76,7 @@ export function LimitEditor({ spent, spentRub, limit, currency, userID, canEdit,
       </div>
       <span className={left < 0 ? 'loss' : 'hint'}>
         {left >= 0 ? `Осталось ${money(left)} из ${money(limit)}` : `Лимит ${money(limit)} превышен на ${money(-left)}`}
-        {currency !== 'RUB' && spentRub > 0 && ` · потрачено ≈ ${formatRubles(spentRub)}`}
+        {limitCurrency !== 'RUB' && spentRub > 0 && ` · потрачено ≈ ${formatRubles(spentRub)}`}
       </span>
       {canEdit && <button className="text" onClick={start}>Изменить</button>}
     </div>

@@ -15,9 +15,10 @@ import { categoryColor, categoryShade, otherColor } from './categoryColors'
 import { allTimePeriod, capitalize, chartDay, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
 import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
-import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, User } from './types'
+import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, ReportLimit, User } from './types'
 import type { OperationSectionID } from './navigation'
-import { formatMoney, formatRubles } from './format'
+import { formatMoney } from './format'
+import { describeChipLimit } from './limits'
 import { LimitEditor } from './LimitEditor'
 import { LimitSettings } from './LimitSettings'
 import { Donut } from './Donut'
@@ -147,6 +148,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
     return () => { isCurrent = false }
   }, [active, userID, accountsRevision])
 
+  const accountCurrencies = useMemo(() => accounts.filter(account => !account.archived).map(account => account.currency), [accounts])
   const currencies = Array.from(new Set(['RUB', currency, ...accounts.map(account => account.currency), ...Object.values(currencyScopes).flatMap(item => item?.scope === currencyScope ? item.values : [])]))
     .filter(validDisplayCurrency).sort((a, b) => a === b ? 0 : a === 'RUB' ? -1 : b === 'RUB' ? 1 : a.localeCompare(b))
   const selectCurrency = (value: string) => {
@@ -185,7 +187,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
       <button id="add-expense" type="button" className="workspace-main-action" disabled={!users.length} onClick={() => setAddingExpense(true)}>+ Расход</button>
       <button type="button" className="text" onClick={() => setLimitsOpen(true)}>Лимиты</button>
     </div>
-    {active && limitsOpen && <LimitSettings userID={userID} onClose={() => setLimitsOpen(false)} onChanged={() => { refresh(); onChanged?.() }} />}
+    {active && limitsOpen && <LimitSettings userID={userID} currencies={accountCurrencies} onClose={() => setLimitsOpen(false)} onChanged={() => { refresh(); onChanged?.() }} />}
     <WorkspaceToolbar label="Период и валюта операций">
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
@@ -365,6 +367,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   }, [report, kind, currencyScope, onCurrencies])
 
   const accountByID = useMemo(() => new Map(accounts.filter(account => account.id).map(account => [account.id, account])), [accounts])
+  const accountCurrencies = useMemo(() => accounts.filter(account => !account.archived).map(account => account.currency), [accounts])
   const money = (value: number) => formatMoney(value, currency)
 
   const current = report?.current
@@ -373,10 +376,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const change = before > 0 ? shownTotal - before : 0
   const limits = new Map((current?.limits ?? []).map(item => [item.category, item]))
   const monthly = kind === 'expenses' && period.unit === 'month'
-  const chipLimit = (key: string) => {
-    const limit = !category && monthly ? limits.get(key) : undefined
-    return limit?.currency === currency ? limit.amount : undefined
-  }
+  const chipLimit = (key: string) => !category && monthly ? limits.get(key) : undefined
   const ownLimits = viewerID > 0 && (userID ? Number(userID) : users.length === 1 ? users[0].telegram_id : 0) === viewerID
 
   const { slices, rest } = category
@@ -498,7 +498,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
             {report?.compared && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${money(before)}`}
           </span>
           {monthly && category && !automaticCategories.includes(category) && report && (
-            <LimitEditor key={`${category}:${userID}`} spent={limits.get(category)?.spent ?? 0} spentRub={limits.get(category)?.spent_rub ?? 0} limit={limits.get(category)?.amount ?? 0} currency={limits.get(category)?.currency ?? ''} userID={String(viewerID || '')} canEdit={ownLimits} onSave={saveLimit} />
+            <LimitEditor key={`${category}:${userID}`} spent={limits.get(category)?.spent ?? 0} spentRub={limits.get(category)?.spent_rub ?? 0} limit={limits.get(category)?.amount ?? 0} currency={limits.get(category)?.currency ?? ''} currencies={accountCurrencies} userID={String(viewerID || '')} canEdit={ownLimits} onSave={saveLimit} />
           )}
         </section>}
 
@@ -699,13 +699,14 @@ function Chip({ active, onClick, onClear, children }: { active: boolean; onClick
   )
 }
 
-function LegendChip({ color, label, amount, currency, limit, active, onClick }: { color: string; label: string; amount: number; currency: string; limit?: number; active: boolean; onClick: () => void }) {
+function LegendChip({ color, label, amount, currency, limit, active, onClick }: { color: string; label: string; amount: number; currency: string; limit?: ReportLimit; active: boolean; onClick: () => void }) {
+  const limitInfo = describeChipLimit(limit, currency)
   return (
-    <button className={`legend-chip${active ? ' active' : ''}${limit && amount > limit ? ' over' : ''}`} aria-pressed={active} onClick={onClick}>
+    <button className={`legend-chip${active ? ' active' : ''}${limitInfo?.over ? ' over' : ''}`} aria-pressed={active} onClick={onClick}>
       <span className="legend-dot" style={{ background: color }} />
       <span className="legend-label">{label}</span>
       <strong>{formatMoney(amount, currency)}</strong>
-      {!!limit && <small>из {formatRubles(limit)}</small>}
+      {limitInfo && <small>{limitInfo.text}</small>}
     </button>
   )
 }

@@ -6,22 +6,23 @@ import { ModalHeading } from './ModalHeading'
 import type { CategoryLimitStatuses } from './types'
 import { useModalFocus } from './useModalFocus'
 
-export function LimitSettings({ userID, onClose, onChanged }: { userID: string; onClose: () => void; onChanged: () => void }) {
+export function LimitSettings({ userID, currencies, onClose, onChanged }: { userID: string; currencies?: string[]; onClose: () => void; onChanged: () => void }) {
   const dialog = useModalFocus(true, onClose)
-  const [data, setData] = useState<{ categories: string[]; statuses: CategoryLimitStatuses }>()
+  const [data, setData] = useState<{ categories: string[]; statuses: CategoryLimitStatuses; defaultCurrency: string }>()
   const [category, setCategory] = useState('')
   const [loadError, setLoadError] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [revision, setRevision] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
-    Promise.all([api.categories(), api.limitStatuses(controller.signal)])
-      .then(([categories, statuses]) => {
-        if (!controller.signal.aborted) setData({ categories: categories.items, statuses })
+    const inputCurrency = userID ? api.inputCurrency(userID).catch(() => ({ currency: '' })) : Promise.resolve({ currency: '' })
+    Promise.all([api.categories(), api.limitStatuses(controller.signal), inputCurrency])
+      .then(([categories, statuses, input]) => {
+        if (!controller.signal.aborted) setData({ categories: categories.items, statuses, defaultCurrency: input.currency || 'RUB' })
       })
       .catch(() => { if (!controller.signal.aborted) setLoadError(true) })
     return () => controller.abort()
-  }, [revision])
+  }, [revision, userID])
 
   const refresh = () => {
     setData(undefined)
@@ -55,7 +56,7 @@ export function LimitSettings({ userID, onClose, onChanged }: { userID: string; 
             {data.categories.map(item => <option key={item} value={item}>{capitalize(item)}</option>)}
           </select>
         </label>
-        {category && <LimitEditor key={category} spent={selected?.spent ?? 0} spentRub={selected?.spent_rub ?? 0} limit={selected?.limit ?? 0} currency={selected?.currency ?? ''} userID={userID} canEdit onSave={save} />}
+        {category && <LimitEditor key={category} spent={selected?.spent ?? 0} spentRub={selected?.spent_rub ?? 0} limit={selected?.limit ?? 0} currency={selected?.currency ?? ''} defaultCurrency={data.defaultCurrency} currencies={currencies} userID={userID} canEdit onSave={save} />}
       </>}
     </section>
   </div>
