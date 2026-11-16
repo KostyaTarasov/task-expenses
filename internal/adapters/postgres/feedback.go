@@ -157,7 +157,7 @@ func (p *Store) FeedbackImage(ctx context.Context, feedbackID, imageID int64) (d
 
 func (p *Store) FeedbackIntake(ctx context.Context, userID int64) (domain.FeedbackIntake, error) {
 	var state domain.FeedbackIntake
-	err := p.db(ctx).QueryRow(ctx, `SELECT active,boundary_message_id FROM feedback_intake WHERE user_id=$1`, userID).Scan(&state.Active, &state.BoundaryID)
+	err := p.db(ctx).QueryRow(ctx, `SELECT active,CASE WHEN updated_at>now()-interval '1 day' THEN boundary_message_id ELSE 0 END FROM feedback_intake WHERE user_id=$1`, userID).Scan(&state.Active, &state.BoundaryID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.FeedbackIntake{}, nil
 	}
@@ -167,7 +167,7 @@ func (p *Store) FeedbackIntake(ctx context.Context, userID int64) (domain.Feedba
 func (p *Store) SetFeedbackIntake(ctx context.Context, userID int64, active bool, messageID int64) error {
 	_, err := p.db(ctx).Exec(ctx, `INSERT INTO feedback_intake(user_id,active,boundary_message_id) VALUES($1,$2,$3)
  ON CONFLICT(user_id) DO UPDATE SET
- active=CASE WHEN EXCLUDED.boundary_message_id>=feedback_intake.boundary_message_id THEN EXCLUDED.active ELSE feedback_intake.active END,
- boundary_message_id=GREATEST(feedback_intake.boundary_message_id,EXCLUDED.boundary_message_id),updated_at=now()`, userID, active, messageID)
+ active=CASE WHEN EXCLUDED.boundary_message_id>=CASE WHEN feedback_intake.updated_at>now()-interval '1 day' THEN feedback_intake.boundary_message_id ELSE 0 END THEN EXCLUDED.active ELSE feedback_intake.active END,
+ boundary_message_id=GREATEST(CASE WHEN feedback_intake.updated_at>now()-interval '1 day' THEN feedback_intake.boundary_message_id ELSE 0 END,EXCLUDED.boundary_message_id),updated_at=now()`, userID, active, messageID)
 	return err
 }
