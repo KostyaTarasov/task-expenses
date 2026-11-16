@@ -25,3 +25,19 @@ test('quickTemplates returns only repeated operations of the current user', () =
   assert.equal(templates.length, 1)
   assert.equal(templates[0].comment, 'Кофе')
 })
+
+test('quickTemplates merges transport synonyms, strips rate notes, and skips receipt shares', () => {
+  const entries = [
+    { id: 10, user_id: 1, amount: 31.68, category: 'транспорт', spent_at: '2026-11-06', comment: 'Проезд (1.00 GEL по курсу ЦБ 31.6760)', source: { amount: 1, currency: 'GEL', rate: 31.676, date: '2026-11-06' } },
+    { id: 9, user_id: 1, amount: 31.80, category: 'транспорт', spent_at: '2026-11-05', comment: 'Транспорт (1.00 GEL по курсу ЦБ 31.8000)', source: { amount: 1, currency: 'GEL', rate: 31.8, date: '2026-11-05' } },
+    { id: 8, user_id: 1, amount: 1200, category: 'кафе и рестораны', spent_at: '2026-11-04', comment: 'Доля по чеку (сервис, чаевые и скидки включены)' },
+    { id: 7, user_id: 1, amount: 1200, category: 'кафе и рестораны', spent_at: '2026-11-03', comment: 'Доля по чеку (сервис, чаевые и скидки включены)' },
+    { id: 6, user_id: 1, amount: 800, category: 'кафе и рестораны', spent_at: '2026-11-02', comment: 'По чеку: Хинкали 25.00' },
+    { id: 5, user_id: 1, amount: 800, category: 'кафе и рестораны', spent_at: '2026-11-01', comment: 'По чеку: Хинкали 25.00' },
+    { id: 4, user_id: 1, amount: 500, category: 'кафе и рестораны', spent_at: '2026-11-01', comment: '🧾 Чек №123456 от 2026-11-01: поровну по чеку' },
+    { id: 3, user_id: 1, amount: 500, category: 'кафе и рестораны', spent_at: '2026-11-01', comment: '🧾 Чек №123456 от 2026-11-01: поровну по чеку' },
+  ]
+  const templates = quickTemplates(entries, 1, ['транспорт', 'кафе и рестораны'])
+  assert.equal(templates.length, 1)
+  assert.equal(templates[0].comment, 'Проезд')
+})

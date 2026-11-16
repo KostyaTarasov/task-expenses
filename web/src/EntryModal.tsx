@@ -99,7 +99,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
           <div className="quick-templates" role="group" aria-label="Частые операции">
             {templates.map(item => (
               <button key={item.id} type="button" className="text" onClick={() => applyTemplate(item)}>
-                {item.comment} · {entryAmount(item)}{item.source && ` ${item.source.currency}`}
+                {item.comment || item.category} · {entryAmount(item)}{item.source && ` ${item.source.currency}`}
               </button>
             ))}
           </div>
