@@ -121,6 +121,15 @@ func (h *Handler) clearProfileDrafts(userID int64) {
 	}
 	h.balanceMu.Unlock()
 
+	h.investPhotoMu.Lock()
+	delete(h.investPhotoLatest, userID)
+	for token, pending := range h.investPhotos {
+		if pending.userID == userID {
+			delete(h.investPhotos, token)
+		}
+	}
+	h.investPhotoMu.Unlock()
+
 	if s := h.feedbackDrafts; s != nil {
 		s.mu.Lock()
 		s.remove(userID)

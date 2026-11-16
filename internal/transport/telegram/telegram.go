@@ -72,6 +72,10 @@ type Handler struct {
 
 	startingBalancesMu sync.Mutex
 	startingBalances   map[int64]*startingBalancesDraft
+
+	investPhotoMu     sync.Mutex
+	investPhotos      map[string]*pendingInvestPhoto
+	investPhotoLatest map[int64]string
 }
 
 func New(a *assistant.Agent, s *budget.Service, logger *slog.Logger) *Handler {
@@ -135,7 +139,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.subscriptionReminderCallback(ctx, b, q) || h.giftCallback(ctx, b, q) {
 			return
 		}
-		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) {
+		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) || h.handleInvestmentPhotoCallback(ctx, b, q) {
 			return
 		}
 		if h.handleUndoCallback(ctx, b, q) || h.handleExpenseCategoryCallback(ctx, b, q) {
@@ -242,6 +246,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if hasFile && file.duration > maxRecording {
+		h.clearInvestPhotoText(m.From.ID)
 		h.send(ctx, b, m.Chat.ID, textRecordingTooLong)
 		return
 	}
@@ -253,6 +258,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if hasFile {
+		h.clearInvestPhotoText(m.From.ID)
 		h.askAgent(ctx, b, m, &file, started)
 		return
 	}
@@ -275,12 +281,16 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if h.debts != nil && h.paymentInput(requestCtx, b, m) {
 		return
 	}
+	if h.handleInvestmentPhotoText(requestCtx, b, m) {
+		return
+	}
 	h.askAgent(ctx, b, m, nil, started)
 }
 
 func (h *Handler) clearPending(userID int64) {
 	h.startingBalancesInput(userID, 0)
 	h.takeDebtStep(userID)
+	h.clearInvestPhotoText(userID)
 	if h.agent != nil {
 		h.agent.ClearPending(userID)
 	}
@@ -352,7 +362,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		}
 		if photo, ok := assistant.TradeJournalFromPhoto(text); !file.voice && ok {
 			release()
-			read := investmentPhotoText(photo)
+			read := investmentPhotoText(photo, false)
 			usageOK = read != ""
 			if !usageOK {
 				read = textPhotoUnreadable

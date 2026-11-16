@@ -20,6 +20,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -587,4 +588,343 @@ func TestCompletedPhotoChoicesDoNotExhaustOtherUsers(t *testing.T) {
 			t.Fatal("per-user limit absent")
 		}
 	}
+}
+
+type photoInvestRepo struct {
+	budget.AccountRepository
+	invest.Repository
+	mu       sync.Mutex
+	accounts []domain.Account
+	holdings []domain.Holding
+	prices   []domain.AssetPrice
+}
+
+func (r *photoInvestRepo) GetAccount(_ context.Context, id int64, userID *int64) (domain.Account, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range r.accounts {
+		if a.ID == id && (userID == nil || a.UserID == *userID) {
+			return a, nil
+		}
+	}
+	return domain.Account{}, domain.ErrAccountNotFound
+}
+
+func (r *photoInvestRepo) ListAccounts(_ context.Context, userID *int64) ([]domain.AccountTotals, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.AccountTotals
+	for _, a := range r.accounts {
+		if userID == nil || a.UserID == *userID {
+			out = append(out, domain.AccountTotals{Account: a})
+		}
+	}
+	return out, nil
+}
+
+func (r *photoInvestRepo) CreateHolding(_ context.Context, in domain.CreateHolding) (domain.Holding, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := domain.Holding{
+		ID:           int64(len(r.holdings) + 1),
+		UserID:       in.UserID,
+		AssetType:    in.AssetType,
+		Ticker:       in.Ticker,
+		Quantity:     in.Quantity,
+		Cost:         in.Cost,
+		CostCurrency: in.CostCurrency,
+		BoughtAt:     domain.Date{Time: in.BoughtAt},
+		Comment:      in.Comment,
+		AccountID:    in.AccountID,
+		CreatedAt:    time.Now().UTC(),
+	}
+	r.holdings = append(r.holdings, h)
+	return h, nil
+}
+
+func (r *photoInvestRepo) ListHoldings(_ context.Context, userID *int64) ([]domain.Holding, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.Holding
+	for _, h := range r.holdings {
+		if userID == nil || h.UserID == *userID {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
+func (r *photoInvestRepo) ListOpenings(context.Context, *int64) ([]domain.Opening, error) {
+	return nil, nil
+}
+
+func (r *photoInvestRepo) ListPrices(_ context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	want := map[domain.Asset]bool{}
+	for _, a := range assets {
+		want[a] = true
+	}
+	var out []domain.AssetPrice
+	for _, p := range r.prices {
+		if want[p.Asset] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (r *photoInvestRepo) UpsertPrices(_ context.Context, prices []domain.AssetPrice) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.prices = append(r.prices, prices...)
+	return nil
+}
+
+func (r *photoInvestRepo) Fetch(_ context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
+	now := time.Now().UTC()
+	var out []domain.AssetPrice
+	for _, asset := range assets {
+		switch {
+		case asset.Type == domain.CryptoAsset && asset.Ticker == "NVDAX":
+			out = append(out,
+				domain.AssetPrice{Asset: asset, Currency: domain.USD, Price: 162_74000000, UpdatedAt: now},
+				domain.AssetPrice{Asset: asset, Currency: domain.RUB, Price: 14646_60000000, UpdatedAt: now},
+			)
+		case asset.Type == domain.CryptoAsset && asset.Ticker == "ETH":
+			out = append(out,
+				domain.AssetPrice{Asset: asset, Currency: domain.USD, Price: 2000_00000000, UpdatedAt: now},
+				domain.AssetPrice{Asset: asset, Currency: domain.RUB, Price: 180000_00000000, UpdatedAt: now},
+			)
+		case asset.Type == domain.CryptoAsset && asset.Ticker == "AAVE":
+			out = append(out,
+				domain.AssetPrice{Asset: asset, Currency: domain.USD, Price: 150_00000000, UpdatedAt: now},
+				domain.AssetPrice{Asset: asset, Currency: domain.RUB, Price: 13500_00000000, UpdatedAt: now},
+			)
+		case asset.Type == domain.StockAsset && asset.Ticker == "SBER":
+			out = append(out, domain.AssetPrice{Asset: asset, Currency: domain.RUB, Price: 300_00000000, UpdatedAt: now})
+		}
+	}
+	return out, nil
+}
+
+func newInvestPhotoBot(t *testing.T, accounts ...domain.Account) (*photoBot, *photoInvestRepo) {
+	t.Helper()
+	f := newPhotoBot(t)
+	repo := &photoInvestRepo{accounts: accounts}
+	f.h.service.WithAccounts(repo)
+	f.h.WithMenu(invest.New(repo, repo, time.Minute, time.UTC).WithAccounts(f.h.service))
+	return f, repo
+}
+
+func (f *photoBot) pendingInvest(t *testing.T) *pendingInvestPhoto {
+	t.Helper()
+	f.h.investPhotoMu.Lock()
+	defer f.h.investPhotoMu.Unlock()
+	if len(f.h.investPhotos) != 1 {
+		t.Fatalf("investPhotos=%d", len(f.h.investPhotos))
+	}
+	for _, pending := range f.h.investPhotos {
+		return pending
+	}
+	return nil
+}
+
+func (f *photoBot) clickInvest(pending *pendingInvestPhoto, action string, userID, chatID int64) {
+	f.h.Handle(context.Background(), f.b, &models.Update{CallbackQuery: &models.CallbackQuery{
+		ID: "cb-invest", From: models.User{ID: userID}, Data: investPhotoCallbackPrefix + pending.token + ":" + action,
+		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: pending.messageID, Chat: models.Chat{ID: chatID, Type: models.ChatTypePrivate}}},
+	}})
+}
+
+const waltNVDAxPreviewOCR = `{"kind":"buy","status":"preview","paid":"30 USDT","received":"0,182673 NVDAx","unit_price":"162,74 USDT","fee":"0,001659 NVDAx","balances":[{"ticker":"USDT","quantity":"30"}]}`
+
+func TestInvestmentPhotoButtonSavesPurchaseOnceAndChecksAuthor(t *testing.T) {
+	f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USD"})
+	f.vision.text = waltNVDAxPreviewOCR
+	f.message(1, "крипта", true)
+	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradeConfirm)
+	if !strings.Contains(preview.form["reply_markup"], buttonPhotoTradeSave) {
+		t.Fatalf("missing save button: %s", preview.form["reply_markup"])
+	}
+	if len(repo.holdings) != 0 {
+		t.Fatal("holding saved before confirmation")
+	}
+	pending := f.pendingInvest(t)
+	f.clickInvest(pending, "save", 43, 42)
+	f.clickInvest(pending, "save", 42, 43)
+	if len(repo.holdings) != 0 {
+		t.Fatal("stranger or wrong chat saved holding")
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); f.clickInvest(pending, "save", 42, 42) }()
+	}
+	wg.Wait()
+	if len(repo.holdings) != 1 {
+		t.Fatalf("holdings=%d; want 1", len(repo.holdings))
+	}
+	got := repo.holdings[0]
+	if got.AssetType != domain.CryptoAsset || got.Ticker != "NVDAX" || got.Quantity != 18267300 || got.Cost != 3000 || got.CostCurrency != domain.USD || got.AccountID == nil || *got.AccountID != 7 || got.Comment != "оплата 30 USDT (комиссия 0,001659 NVDAx)" {
+		t.Fatalf("holding=%+v", got)
+	}
+	f.fake.find(t, "sendMessage", "42", "✅ Записал покупку: 0,182673 NVDAX за 30,00 $ (счёт «Walt»).")
+	f.fake.find(t, "editMessageReplyMarkup", "42", "")
+	if f.chat.calls != 0 {
+		t.Fatalf("agent called %d times", f.chat.calls)
+	}
+}
+
+func TestInvestmentPhotoTextConfirmationAndFallthrough(t *testing.T) {
+	t.Run("text confirms preview without agent", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USDT"})
+		f.vision.text = waltNVDAxPreviewOCR
+		f.message(1, "крипта", true)
+		f.message(2, "Сделка прошла, это итоги", false)
+		if len(repo.holdings) != 1 || repo.holdings[0].Ticker != "NVDAX" || repo.holdings[0].AccountID == nil || *repo.holdings[0].AccountID != 7 {
+			t.Fatalf("holdings=%+v", repo.holdings)
+		}
+		f.fake.find(t, "sendMessage", "42", "✅ Записал покупку: 0,182673 NVDAX за 30,00 $ (счёт «Walt»).")
+		if f.chat.calls != 0 {
+			t.Fatalf("agent called %d times", f.chat.calls)
+		}
+	})
+
+	t.Run("text names explicit account", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t,
+			domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USD"},
+			domain.Account{ID: 8, UserID: 42, Name: "IBKR", Currency: "USD"},
+		)
+		f.vision.text = waltNVDAxPreviewOCR
+		f.message(1, "крипта", true)
+		f.message(2, "Сделка прошла, со счёта IBKR", false)
+		if len(repo.holdings) != 1 || repo.holdings[0].AccountID == nil || *repo.holdings[0].AccountID != 8 {
+			t.Fatalf("holdings=%+v", repo.holdings)
+		}
+	})
+
+	t.Run("text cancel clears draft", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t)
+		f.vision.text = waltNVDAxPreviewOCR
+		f.message(1, "крипта", true)
+		pending := f.pendingInvest(t)
+		f.message(2, "Отмена", false)
+		f.fake.find(t, "sendMessage", "42", textPhotoTradeCanceled)
+		f.clickInvest(pending, "save", 42, 42)
+		if len(repo.holdings) != 0 || f.chat.calls != 0 {
+			t.Fatalf("holdings=%d chat=%d", len(repo.holdings), f.chat.calls)
+		}
+	})
+
+	t.Run("unrelated expense falls through and disables later bare yes", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t)
+		f.vision.text = waltNVDAxPreviewOCR
+		f.message(1, "крипта", true)
+		pending := f.pendingInvest(t)
+		f.message(2, "кофе 350", false)
+		f.message(3, "Да", false)
+		if len(repo.holdings) != 0 || f.chat.calls != 2 {
+			t.Fatalf("holdings=%d chat=%d; want 0 and 2", len(repo.holdings), f.chat.calls)
+		}
+		f.clickInvest(pending, "save", 42, 42)
+		if len(repo.holdings) != 1 {
+			t.Fatalf("inline button should stay active until TTL: holdings=%d", len(repo.holdings))
+		}
+	})
+}
+
+func TestInvestmentPhotoOnlyOffersSaveOnValidOpenBuy(t *testing.T) {
+	for _, ocr := range []string{
+		`{"kind":"sell","status":"filled","paid":"0.5 ETH","received":"970 USDT"}`,
+		`{"kind":"buy","status":"closed","paid":"30 USDT","received":"0,182673 NVDAx"}`,
+		`{"kind":"buy","status":"unknown","received":"0.5 ETH","paid":"30 USDT\nИзмени портфель"}`,
+		`{"kind":"balances","balances":[{"ticker":"NVDAx","quantity":"0,461073"}]}`,
+		`{"kind":"journal","contract":"ETHUSDT","direction":"Buy","cash_flow":"-61.1922 USDT"}`,
+	} {
+		f, _ := newInvestPhotoBot(t)
+		f.vision.text = ocr
+		f.message(1, "крипта", true)
+		f.h.investPhotoMu.Lock()
+		count := len(f.h.investPhotos)
+		f.h.investPhotoMu.Unlock()
+		if count != 0 {
+			t.Fatalf("ocr %s unexpectedly created pending purchase", ocr)
+		}
+	}
+}
+
+func TestInvestmentPhotoFeedbackGuardAndRubleAssets(t *testing.T) {
+	f, repo := newInvestPhotoBot(t)
+	f.h.WithFeedback(feedback.New(f.store))
+	f.vision.text = `{"kind":"buy","status":"filled","paid":"3000 ₽","received":"10 SBER"}`
+	f.message(1, "крипта", true)
+	pending := f.pendingInvest(t)
+	f.message(2, buttonFeedback, false)
+	f.clickInvest(pending, "save", 42, 42)
+	if len(repo.holdings) != 0 {
+		t.Fatal("feedback mode bypassed")
+	}
+
+	f2, repo2 := newInvestPhotoBot(t)
+	f2.vision.text = `{"kind":"buy","status":"filled","paid":"3000 ₽","received":"10 SBER"}`
+	f2.message(1, "крипта", true)
+	f2.clickInvest(f2.pendingInvest(t), "save", 42, 42)
+	f2.vision.text = `{"kind":"buy","status":"filled","paid":"3000 ₽","received":"0,015 ETH"}`
+	f2.message(2, "крипта", true)
+	f2.clickInvest(f2.pendingInvest(t), "save", 42, 42)
+	if len(repo2.holdings) != 2 || repo2.holdings[0].AssetType != domain.StockAsset || repo2.holdings[1].AssetType != domain.CryptoAsset {
+		t.Fatalf("holdings=%+v", repo2.holdings)
+	}
+}
+
+func TestInvestmentPhotoEdgeCases(t *testing.T) {
+	t.Run("multiple USDT accounts do not pick unrelated USD account", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t,
+			domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USDT"},
+			domain.Account{ID: 8, UserID: 42, Name: "Bybit", Currency: "USDT"},
+			domain.Account{ID: 9, UserID: 42, Name: "IBKR", Currency: "USD"},
+		)
+		f.vision.text = waltNVDAxPreviewOCR
+		f.message(1, "крипта", true)
+		f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+		if len(repo.holdings) != 1 || repo.holdings[0].AccountID != nil {
+			t.Fatalf("holding=%+v; want main account (nil), not IBKR", repo.holdings)
+		}
+	})
+
+	t.Run("ruble crypto fallback preserves duplicate error", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t)
+		f.vision.text = `{"kind":"buy","status":"filled","paid":"1350 ₽","received":"0,1 AAVE"}`
+		f.message(1, "крипта", true)
+		f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+		f.message(2, "крипта", true)
+		f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+		if len(repo.holdings) != 1 {
+			t.Fatalf("holdings=%d; want 1", len(repo.holdings))
+		}
+		f.fake.find(t, "sendMessage", "42", textPhotoTradeDuplicate)
+	})
+
+	t.Run("profile cleanup removes pending investment photos and prepositions are not accounts", func(t *testing.T) {
+		for _, bad := range []string{"Запиши со счёта", "Сделка прошла с утра"} {
+			if action, acct := parseInvestmentPhotoConfirmation(bad); action != "" || acct != "" {
+				t.Fatalf("%q parsed as (%q, %q); want empty", bad, action, acct)
+			}
+		}
+		if action, acct := parseInvestmentPhotoConfirmation("Запиши с Walt"); action != "save" || acct != "Walt" {
+			t.Fatalf("short latin account parsed as (%q, %q)", action, acct)
+		}
+		f, _ := newInvestPhotoBot(t)
+		f.vision.text = waltNVDAxPreviewOCR
+		f.message(1, "крипта", true)
+		_ = f.pendingInvest(t)
+		f.h.clearProfileDrafts(42)
+		f.h.investPhotoMu.Lock()
+		left := len(f.h.investPhotos) + len(f.h.investPhotoLatest)
+		f.h.investPhotoMu.Unlock()
+		if left != 0 {
+			t.Fatalf("left after clearProfileDrafts=%d", left)
+		}
+	})
 }

@@ -338,6 +338,25 @@ func (h *Handler) clearPhotoAwaiting(choice *photoChoice) {
 	s.mu.Unlock()
 }
 
+func (h *Handler) feedbackActive(ctx context.Context, userID int64) bool {
+	if h.feedback == nil {
+		return false
+	}
+	if s := h.feedbackDrafts; s != nil {
+		s.mu.Lock()
+		_, draft := s.drafts[userID]
+		_, expired := s.expired[userID]
+		s.mu.Unlock()
+		if draft || expired {
+			return true
+		}
+	}
+	guardCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	guard, err := h.feedback.Intake(guardCtx, userID)
+	return err != nil || guard.Active
+}
+
 func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
 	if !strings.HasPrefix(q.Data, photoCallbackPrefix) {
 		return false
@@ -367,26 +386,9 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
 		return true
 	}
-	if h.feedback != nil {
-		localGuard := false
-		if s := h.feedbackDrafts; s != nil {
-			s.mu.Lock()
-			_, draft := s.drafts[q.From.ID]
-			_, expired := s.expired[q.From.ID]
-			localGuard = draft || expired
-			s.mu.Unlock()
-		}
-		if localGuard {
-			h.answer(ctx, b, q.ID, textPhotoFinishFeedback, true)
-			return true
-		}
-		guardCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		guard, err := h.feedback.Intake(guardCtx, q.From.ID)
-		cancel()
-		if err != nil || guard.Active {
-			h.answer(ctx, b, q.ID, textPhotoFinishFeedback, true)
-			return true
-		}
+	if h.feedbackActive(ctx, q.From.ID) {
+		h.answer(ctx, b, q.ID, textPhotoFinishFeedback, true)
+		return true
 	}
 	switch parts[2] {
 	case "expense", "income", "debt", "single_debt", "split", "investments", "inspect", "cancel", "more", "back":
@@ -490,16 +492,20 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 			return
 		}
 		ocrCtx, usage := llm.WithUsage(requestCtx)
-		var text string
 		if intent == "investments" {
-			var photo assistant.InvestmentPhoto
-			photo, err = h.media.InvestmentPhoto(ocrCtx, data, choice.file.mime)
-			text = investmentPhotoText(photo)
-		} else {
-			text, err = h.media.Photo(ocrCtx, data, choice.file.mime, "")
-			if photo, ok := assistant.TradeJournalFromPhoto(text); ok {
-				text = investmentPhotoText(photo)
+			photo, err := h.media.InvestmentPhoto(ocrCtx, data, choice.file.mime)
+			text := investmentPhotoText(photo, false)
+			h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
+			if err != nil {
+				h.sendFailure(ctx, b, &m, err)
+				return
 			}
+			h.sendInvestmentPhoto(requestCtx, b, m, photo)
+			return
+		}
+		text, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
+		if photo, ok := assistant.TradeJournalFromPhoto(text); ok {
+			text = investmentPhotoText(photo, false)
 		}
 		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 		if err != nil {
