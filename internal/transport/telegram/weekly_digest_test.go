@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 )
 
 func TestDigestSubscriptionsAndAdvanceWarningsFormatting(t *testing.T) {
+	now := time.Date(2026, 11, 15, 14, 0, 0, 0, time.UTC)
 	from := domain.Date{Time: time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)}
 	to := domain.Date{Time: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}
 	text := formatWeeklyDigest(domain.WeeklyDigest{
@@ -25,12 +27,16 @@ func TestDigestSubscriptionsAndAdvanceWarningsFormatting(t *testing.T) {
 		SubscriptionsCount: 2,
 		ActionText:         "Скоро платёж по кредиту «Ипотека» — 35000.00 ₽ (18.11, через 3 дн.).",
 		Enabled:            true,
-	}, true, false)
+		Zone:               "Asia/Tbilisi",
+	}, true, true, now)
 	if !strings.Contains(text, "Подписки в этом месяце: <b>699 ₽</b> (2 записи).") {
 		t.Fatalf("expected monthly subscriptions in digest text, got:\n%s", text)
 	}
 	if !strings.Contains(text, "через 3 дн.") {
 		t.Fatalf("expected 3-day credit warning in digest text, got:\n%s", text)
+	}
+	if !strings.Contains(text, "Тбилиси, UTC+4") || strings.Contains(text, "Asia/Tbilisi") {
+		t.Fatalf("expected human timezone label in digest text, got:\n%s", text)
 	}
 
 	days := 14
@@ -61,9 +67,9 @@ func TestDigestSubscriptionsAndAdvanceWarningsFormatting(t *testing.T) {
 func TestWeeklyDigestNotificationAndToggleInTelegram(t *testing.T) {
 	f := newFeedbackBot(t)
 	ctx := context.Background()
-	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
-
 	notifier := NewNotifier(f.client, f.handler.logger)
+	f.handler.service.WithWeeklyDigest(f.store, notifier, nil, nil)
+
 	if err := notifier.NotifyWeeklyDigest(ctx, domain.WeeklyDigest{UserID: 7, ExpenseCount: 0, Spent: 0, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,23 +94,55 @@ func TestWeeklyDigestNotificationAndToggleInTelegram(t *testing.T) {
 	if err != nil || enabled {
 		t.Fatalf("notifications enabled before choosing a timezone: enabled=%v err=%v", enabled, err)
 	}
-	f.fake.find(t, "sendMessage", "7", textNotificationZonePrompt)
-	f.handler.Handle(ctx, f.client, &models.Update{Message: &models.Message{
-		ID: 2, Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate}, From: &models.User{ID: 7}, Text: "Asia/Tbilisi",
-		ReplyToMessage: &models.Message{From: &models.User{ID: f.client.ID()}, Text: textNotificationZonePrompt},
-	}})
-	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
-	if err != nil || !enabled {
-		t.Fatalf("expected digest enabled after click, got enabled=%v err=%v", enabled, err)
-	}
-	confirmation := f.fake.find(t, "sendMessage", "7", "Автоматические уведомления включены")
-	if !strings.Contains(confirmation.form["reply_markup"], notificationOffCallback) {
-		t.Fatalf("expected confirmation to have the off button: %+v", confirmation.form)
+	picker := f.fake.find(t, "editMessageText", "7", "Выбери свой часовой пояс")
+	if strings.Contains(picker.form["text"], "Asia/Tbilisi") || !strings.Contains(picker.form["reply_markup"], "Тбилиси, Ереван") {
+		t.Fatalf("unexpected preset picker: %+v", picker.form)
 	}
 
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notificationOffCallback)
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, digestZoneMoreCallback)
+	hoursPicker := f.fake.find(t, "editMessageText", "7", "Сколько у тебя сейчас времени")
+	var hoursMarkup models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(hoursPicker.form["reply_markup"]), &hoursMarkup); err != nil {
+		t.Fatal(err)
+	}
+	if len(hoursMarkup.InlineKeyboard) != 7 || len(hoursMarkup.InlineKeyboard[0]) != 4 || !strings.HasPrefix(hoursMarkup.InlineKeyboard[0][0].Text, "00:") {
+		t.Fatalf("unexpected 24-hour grid: %+v", hoursMarkup.InlineKeyboard)
+	}
+
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, digestZoneSelectPrefix+"Asia/Tbilisi")
+	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
+	if err != nil || !enabled {
+		t.Fatalf("expected digest enabled after button click, got enabled=%v err=%v", enabled, err)
+	}
+	enabledCard := f.fake.find(t, "editMessageText", "7", "Тбилиси, UTC+4")
+	if strings.Contains(enabledCard.form["text"], "Asia/Tbilisi") || !strings.Contains(enabledCard.form["reply_markup"], digestZoneCallback) {
+		t.Fatalf("unexpected enabled digest card: %+v", enabledCard.form)
+	}
+
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, digestOffCallback)
 	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || enabled {
 		t.Fatalf("expected digest disabled after click, got enabled=%v err=%v", enabled, err)
+	}
+
+	f.fake.calls = nil
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, digestOnCallback)
+	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
+	if err != nil || !enabled {
+		t.Fatalf("expected instant enable when zone is already remembered, got enabled=%v err=%v", enabled, err)
+	}
+	f.fake.find(t, "editMessageText", "7", "Тбилиси, UTC+4")
+
+	if err := notifier.NotifyEntryReminder(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	reminder := f.fake.find(t, "sendMessage", "7", textEntryReminder)
+	if !strings.Contains(reminder.form["reply_markup"], notificationOffCallback) {
+		t.Fatalf("expected reminder to have the off button: %+v", reminder.form)
+	}
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notificationOffCallback)
+	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
+	if err != nil || enabled {
+		t.Fatalf("expected digest disabled after reminder off click, got enabled=%v err=%v", enabled, err)
 	}
 }

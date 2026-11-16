@@ -186,9 +186,6 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if h.handleMonthlyHighlights(ctx, b, m) {
 		return
 	}
-	if h.notificationZoneReply(ctx, b, m) {
-		return
-	}
 	h.recordProductStart(ctx, m)
 	if h.giftMessage(ctx, b, m) {
 		return
