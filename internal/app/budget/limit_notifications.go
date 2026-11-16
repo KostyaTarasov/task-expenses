@@ -92,34 +92,22 @@ func (s *Service) CategoryLimitStatuses(ctx context.Context, userID int64) (doma
 }
 
 func (s *Service) categorySpent(ctx context.Context, userID int64, from, to time.Time, currency, category string) (map[string]domain.Money, error) {
-	filter := domain.SummaryFilter{UserID: &userID, From: &from, To: &to}
-	var rows []domain.OperationTotal
-	if currency == "RUB" {
-		var err error
-		if rows, err = s.repo.OperationTotals(ctx, filter, false); err != nil {
-			return nil, err
-		}
-	} else {
-		details, err := s.repo.OperationDetails(ctx, domain.OperationFilter{SummaryFilter: filter, Category: category}, false)
-		if err != nil {
-			return nil, err
-		}
-		values, err := s.convertOperations(ctx, details, currency)
-		if err != nil {
-			return nil, err
-		}
-		for i, row := range details {
-			row.Amount = values[i].Amount
-			rows = append(rows, row.OperationTotal)
-		}
+	details, err := s.repo.OperationDetails(ctx, domain.OperationFilter{SummaryFilter: domain.SummaryFilter{UserID: &userID, From: &from, To: &to}, Category: category}, false)
+	if err != nil {
+		return nil, err
+	}
+	return s.spentByCategory(ctx, details, currency)
+}
+
+func (s *Service) spentByCategory(ctx context.Context, rows []domain.OperationDetail, currency string) (map[string]domain.Money, error) {
+	values, err := s.convertOperations(ctx, rows, currency)
+	if err != nil {
+		return nil, err
 	}
 	spent := map[string]domain.Money{}
-	for _, row := range rows {
-		if category != "" && row.Category != category {
-			continue
-		}
+	for i, row := range rows {
 		amount := spent[row.Category]
-		if err := addDisplayMoney(&amount, row.Amount); err != nil {
+		if err := addDisplayMoney(&amount, values[i].Amount); err != nil {
 			return nil, err
 		}
 		spent[row.Category] = amount

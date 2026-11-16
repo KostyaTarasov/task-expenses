@@ -187,49 +187,21 @@ func (s *Service) OperationsReportInCurrency(ctx context.Context, f domain.Summa
 	slices.SortFunc(report.Places, func(a, b domain.PlaceAmount) int {
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Place, b.Place))
 	})
-	if report.Limits, err = s.reportLimits(ctx, limits, rows, values, currency); err != nil {
+	if report.Limits, err = s.reportLimits(ctx, limits, rows); err != nil {
 		return domain.OperationsReport{}, err
 	}
 	return report, nil
 }
 
-func (s *Service) reportLimits(ctx context.Context, limits []domain.CategoryLimit, rows []domain.OperationDetail, values []domain.OperationDisplay, display string) ([]domain.ReportLimit, error) {
+func (s *Service) reportLimits(ctx context.Context, limits []domain.CategoryLimit, rows []domain.OperationDetail) ([]domain.ReportLimit, error) {
 	spent := map[string]map[string]domain.Money{}
 	total := func(code string) (map[string]domain.Money, error) {
 		if totals, ok := spent[code]; ok {
 			return totals, nil
 		}
-		amounts := make([]domain.Money, len(rows))
-		switch code {
-		case "RUB":
-			for i, row := range rows {
-				amounts[i] = row.Amount
-			}
-		case display:
-			for i, value := range values {
-				amounts[i] = value.Amount
-			}
-		default:
-			converted, err := s.convertOperations(ctx, rows, code)
-			if err != nil {
-				return nil, err
-			}
-			for i, value := range converted {
-				amounts[i] = value.Amount
-			}
-		}
-		totals := map[string]domain.Money{}
-		for i, row := range rows {
-			if amounts[i] > 0 {
-				sum := totals[row.Category]
-				if err := addDisplayMoney(&sum, amounts[i]); err != nil {
-					return nil, err
-				}
-				totals[row.Category] = sum
-			}
-		}
+		totals, err := s.spentByCategory(ctx, rows, code)
 		spent[code] = totals
-		return totals, nil
+		return totals, err
 	}
 	result := make([]domain.ReportLimit, 0, len(limits))
 	index := map[[2]string]int{}
