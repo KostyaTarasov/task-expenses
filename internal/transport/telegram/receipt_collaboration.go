@@ -281,12 +281,13 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 		}
 		for _, participant := range view.Participants {
 			status := textReceiptCardWaiting
-			if participant.Status == domain.ReceiptParticipantSubmitted {
+			switch participant.Status {
+			case domain.ReceiptParticipantSubmitted:
 				status = textReceiptCardAnswered
 				if view.Mode == domain.ReceiptModeEqual {
 					status = textReceiptEqualOwnerConfirmed
 				}
-			} else if participant.Status == domain.ReceiptParticipantDeclined {
+			case domain.ReceiptParticipantDeclined:
 				status = textReceiptEqualOwnerDeclinedStatus
 			}
 			name := html.EscapeString(participant.Name)
@@ -302,7 +303,8 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			}
 			text += "\n• " + name + " — " + status
 		}
-		if view.State == domain.ReceiptStateSetup {
+		switch view.State {
+		case domain.ReceiptStateSetup:
 			text += textReceiptCardSetup
 			if view.Mode == domain.ReceiptModeEqual && len(view.Participants) > 1 {
 				text += textReceiptEqualSetupHint
@@ -314,7 +316,7 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			if view.Mode != domain.ReceiptModeEqual {
 				rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonReceiptSend, CallbackData: collectionCallback(view, "send")}})
 			}
-		} else if view.State == domain.ReceiptStateCollecting {
+		case domain.ReceiptStateCollecting:
 			if view.Mode == domain.ReceiptModeEqual {
 				answered := 0
 				for _, participant := range view.Participants {
@@ -334,11 +336,11 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			if waiting > 0 {
 				rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardRemind, CallbackData: collectionCallback(view, "resends")}})
 			}
-		} else if view.State == domain.ReceiptStateExpired {
+		case domain.ReceiptStateExpired:
 			text += textReceiptCardExpired
 			editor.Text = buttonReceiptExpiryReminder
 			rows = append(rows, []models.InlineKeyboardButton{editor})
-		} else {
+		default:
 			text += textReceiptCardAutomatic
 			editor.Text = buttonReceiptCardOpen
 			rows = append(rows, []models.InlineKeyboardButton{editor})
@@ -796,9 +798,9 @@ func (h *Handler) sendAllSharedReceiptDebts(ctx context.Context, b *bot.Bot, own
 	}
 	release := h.inviteLock(owner)
 	defer release()
-	draft, people, err := h.committedReceipt(ctx, owner, receiptID)
-	if err != nil {
-		h.sendWithMenu(ctx, b, owner, err.Error())
+	draft, people, problem := h.committedReceipt(ctx, owner, receiptID)
+	if problem != "" {
+		h.sendWithMenu(ctx, b, owner, problem)
 		return
 	}
 	var sent, skipped []string
@@ -822,51 +824,51 @@ func (h *Handler) sendAllSharedReceiptDebts(ctx context.Context, b *bot.Bot, own
 		}
 		h.reportInvite(ctx, b, owner, token, updated, delivered)
 	}
-	text := "Новых долгов для отправки нет."
+	text := textReceiptNoNewDebts
 	if len(sent) > 0 {
-		text = "✅ Отправлено на подтверждение:\n• " + strings.Join(sent, "\n• ")
+		text = fmt.Sprintf(textReceiptDebtsSent, strings.Join(sent, "\n• "))
 	}
 	if len(skipped) > 0 {
-		text += "\nУже были отправлены раньше: " + strings.Join(skipped, ", ") + "."
+		text += fmt.Sprintf(textReceiptDebtsAlreadySent, strings.Join(skipped, ", "))
 	}
 	h.sendWithMenu(ctx, b, owner, text)
 }
 
-func (h *Handler) committedReceipt(ctx context.Context, owner int64, receiptID string) (domain.ReceiptDraft, []domain.ReceiptRecipient, error) {
+func (h *Handler) committedReceipt(ctx context.Context, owner int64, receiptID string) (domain.ReceiptDraft, []domain.ReceiptRecipient, string) {
 	draft, err := h.receipts.Get(ctx, receiptID, owner)
 	if err != nil || draft.Status != domain.ReceiptStatusCommitted || draft.Collaboration == nil {
-		return domain.ReceiptDraft{}, nil, errors.New("Сохранённый совместный чек недоступен.")
+		return domain.ReceiptDraft{}, nil, textReceiptCommittedUnavailable
 	}
 	people, err := h.receipts.Recipients(ctx, receiptID, owner)
 	if err != nil {
-		return domain.ReceiptDraft{}, nil, errors.New(h.userError(err, owner))
+		return domain.ReceiptDraft{}, nil, h.userError(err, owner)
 	}
-	return draft, people, nil
+	return draft, people, ""
 }
 
 func (h *Handler) unsentReceiptDebt(ctx context.Context, owner int64, draft domain.ReceiptDraft, person domain.ReceiptRecipient) (domain.Debt, string) {
 	debt, matched := sharedReceiptDebt(draft, person)
 	if !matched {
-		return domain.Debt{}, "Для этого участника нет отдельного долга из чека."
+		return domain.Debt{}, textReceiptDebtMissing
 	}
 	current, err := h.debts.Get(ctx, debt.ID, owner)
 	if err != nil {
 		return domain.Debt{}, h.userError(err, owner)
 	}
 	if current.Status == domain.DebtConfirmed || current.Status == domain.DebtDeclined {
-		return domain.Debt{}, "Получатель уже ответил на этот долг. Посмотри его состояние в разделе «Долги»."
+		return domain.Debt{}, textReceiptDebtAnswered
 	}
 	if current.Status == domain.DebtPending {
 		if current.InviteeID == nil || *current.InviteeID != person.UserID {
-			return domain.Debt{}, "Получатель долга изменился. Посмотри запись в разделе «Долги»."
+			return domain.Debt{}, textReceiptDebtRecipientChanged
 		}
 		return current, ""
 	}
 	if current.Status != domain.DebtPersonal {
-		return domain.Debt{}, "Этот долг уже обработан."
+		return domain.Debt{}, textReceiptDebtProcessed
 	}
 	if current.CreatedBy != owner || current.Direction != domain.OwedToMe || current.Counterparty != debt.Counterparty || current.Amount != debt.Amount || current.Currency != debt.Currency || current.Remaining != debt.Amount {
-		return domain.Debt{}, "Долг изменился после разделения чека. Проверь запись и получателя в разделе «Долги»."
+		return domain.Debt{}, textReceiptDebtChanged
 	}
 	return current, ""
 }
@@ -878,9 +880,9 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 	}
 	release := h.inviteLock(owner)
 	defer release()
-	draft, people, err := h.committedReceipt(ctx, owner, receiptID)
-	if err != nil {
-		h.sendWithMenu(ctx, b, owner, err.Error())
+	draft, people, problem := h.committedReceipt(ctx, owner, receiptID)
+	if problem != "" {
+		h.sendWithMenu(ctx, b, owner, problem)
 		return
 	}
 	var person domain.ReceiptRecipient
@@ -892,7 +894,7 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 		}
 	}
 	if !found {
-		h.sendWithMenu(ctx, b, owner, "Для этого участника нет отдельного долга из чека.")
+		h.sendWithMenu(ctx, b, owner, textReceiptDebtMissing)
 		return
 	}
 	current, problem := h.unsentReceiptDebt(ctx, owner, draft, person)
@@ -906,7 +908,7 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 			h.sendWithMenu(ctx, b, owner, h.userError(err, owner))
 			return
 		}
-		h.sendWithMenu(ctx, b, owner, "Долг уже отправлен и ждёт подтверждения. При необходимости передай получателю ссылку.")
+		h.sendWithMenu(ctx, b, owner, textReceiptDebtAlreadyInvited)
 		h.reportInvite(ctx, b, owner, token, waiting, false)
 		return
 	}

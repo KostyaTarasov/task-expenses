@@ -287,9 +287,9 @@ func fetchUpdates(ctx context.Context, client *http.Client, endpoint, token stri
 	req.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("Telegram временно недоступен")
+		return nil, errors.New("связь с Telegram временно недоступна")
 	}
-	defer response.Body.Close()
+	defer closeTelegramResponse(ctx, response.Body, "getUpdates")
 	data, err := io.ReadAll(io.LimitReader(response.Body, 4*1024*1024+1))
 	if err != nil {
 		return nil, fmt.Errorf("не удалось прочитать ответ Telegram")
@@ -312,7 +312,7 @@ func fetchUpdates(ctx context.Context, client *http.Client, endpoint, token stri
 		return nil, &pollRetry{after: time.Duration(max(1, min(result.Parameters.RetryAfter, 3600))) * time.Second}
 	}
 	if response.StatusCode != http.StatusOK || !result.OK {
-		return nil, fmt.Errorf("Telegram вернул ошибку %d", response.StatusCode)
+		return nil, fmt.Errorf("код ошибки Telegram: %d", response.StatusCode)
 	}
 	updates := make([]*rawTelegramUpdate, 0, len(result.Result))
 	for _, item := range result.Result {

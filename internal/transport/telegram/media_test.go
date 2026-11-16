@@ -179,7 +179,9 @@ func TestDownloadErrorHidesBotToken(t *testing.T) {
 		}
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
-			conn.Close()
+			if err := conn.Close(); err != nil {
+				t.Errorf("close test connection: %v", err)
+			}
 		}
 	}))
 	defer server.Close()

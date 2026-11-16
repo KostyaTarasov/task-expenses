@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"reflect"
@@ -749,9 +748,7 @@ func callBotMultipart(ctx context.Context, b *bot.Bot, method string, fields map
 		return withoutURL(err)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if closeErr := resp.Body.Close(); closeErr != nil {
-		slog.WarnContext(ctx, "could not close Telegram widget response", "method", method)
-	}
+	closeTelegramResponse(ctx, resp.Body, method)
 	if err != nil {
 		return err
 	}

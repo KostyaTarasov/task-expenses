@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -117,7 +118,7 @@ func download(ctx context.Context, b *bot.Bot, fileID string, limit int64) ([]by
 	if err != nil {
 		return nil, fmt.Errorf("не удалось скачать файл из Telegram: %w", withoutURL(err))
 	}
-	defer res.Body.Close()
+	defer closeTelegramResponse(ctx, res.Body, "download")
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("не удалось скачать файл из Telegram: HTTP-статус %d", res.StatusCode)
 	}
@@ -129,6 +130,12 @@ func download(ctx context.Context, b *bot.Bot, fileID string, limit int64) ([]by
 		return nil, fmt.Errorf("файл из Telegram больше %d байт", limit)
 	}
 	return data, nil
+}
+
+func closeTelegramResponse(ctx context.Context, body io.Closer, method string) {
+	if err := body.Close(); err != nil {
+		slog.WarnContext(ctx, "could not close Telegram response", "method", method)
+	}
 }
 
 func withoutURL(err error) error {
