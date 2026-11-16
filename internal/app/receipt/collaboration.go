@@ -1005,7 +1005,7 @@ func (s *Service) findMemberExpense(ctx context.Context, d domain.ReceiptDraft, 
 		}
 		return expense, err == nil, err
 	}
-	marker := "🧾 Чек №" + d.ID[len(d.ID)-6:]
+	marker := domain.ReceiptMarker + d.ID[len(d.ID)-6:]
 	date := d.Input.Date.Time
 	list, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID, From: &date, To: &date, Query: marker, Limit: 20})
 	if err != nil {
@@ -1338,7 +1338,7 @@ func sharedMember(d domain.ReceiptDraft, slot int) *domain.ReceiptMember {
 }
 
 func shareDebt(d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, account *int64) domain.ReceiptShareDebt {
-	marker := "🧾 Чек №" + d.ID[len(d.ID)-6:]
+	marker := domain.ReceiptMarker + d.ID[len(d.ID)-6:]
 	what := strings.TrimSpace(share.Comment)
 	if d.Collaboration.Mode == domain.ReceiptModeAmounts || what == "" {
 		what = "своя сумма"

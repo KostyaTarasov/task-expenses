@@ -33,7 +33,7 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 		for i, amount := range in.Shares {
 			sum += amount
 			result.Shares[i].Amount = amount
-			result.Shares[i].Comment = "Доля по чеку (сервис, чаевые и скидки включены)"
+			result.Shares[i].Comment = domain.ReceiptShareComment
 		}
 		if sum != payable {
 			return domain.ReceiptPreview{}, invalid(fmt.Sprintf("сумма долей %s не совпадает с итогом к оплате %s", sum, payable))
@@ -161,7 +161,7 @@ func shareComment(parts []string, reduction domain.Money) string {
 	if len(runes) > 420 {
 		text = string(runes[:417]) + "…"
 	}
-	return "По чеку: " + text
+	return domain.ReceiptItemsCommentPrefix + text
 }
 
 func apportion(amount domain.Money, weights []domain.Money) []domain.Money {

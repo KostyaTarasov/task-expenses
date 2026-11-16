@@ -259,9 +259,9 @@ func quickConcept(clean string, category domain.Category) (string, domain.Catego
 }
 
 func isGeneratedQuickComment(clean string) bool {
-	lower := strings.ToLower(strings.Join(strings.Fields(clean), " "))
-	for _, prefix := range []string{"доля по чеку", "по чеку:", "🧾 чек №", "чек №", "платёж по кредиту:", "платеж по кредиту:"} {
-		if strings.HasPrefix(lower, prefix) {
+	lower := strings.ToLower(clean)
+	for _, prefix := range []string{domain.ReceiptSharePrefix, domain.ReceiptItemsCommentPrefix, domain.ReceiptMarker} {
+		if strings.HasPrefix(lower, strings.ToLower(prefix)) {
 			return true
 		}
 	}

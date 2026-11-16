@@ -33,6 +33,13 @@ func (i ReceiptItem) Label() string {
 }
 
 const (
+	ReceiptSharePrefix        = "Доля по чеку"
+	ReceiptShareComment       = ReceiptSharePrefix + " (сервис, чаевые и скидки включены)"
+	ReceiptItemsCommentPrefix = "По чеку: "
+	ReceiptMarker             = "🧾 Чек №"
+)
+
+const (
 	ChargeProportional = "proportional"
 	ChargeEqual        = "equal"
 	ChargePayer        = "payer"
