@@ -132,7 +132,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
                     <small className="capital-list-detail">
                     ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} {account.currency === 'USDT' ? 'по курсу USD (1 USDT ≈ 1 USD)' : 'по курсу ЦБ'}
                     {account.balance !== 0 && account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
-                      <> · переоценка <Delta value={account.value_rub - account.booked_rub} /></>
+                      <> · <span className="reval">переоценка <Delta value={account.value_rub - account.booked_rub} /></span></>
                     )}
                     </small>
                   ) : <span aria-hidden="true">&nbsp;</span>}

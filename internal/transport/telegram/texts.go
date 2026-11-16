@@ -690,7 +690,7 @@ const (
 	buttonHelpDebts         = "🤝 Долги и чеки"
 	buttonHelpAccounts      = "💳 Счета и кредиты"
 	buttonHelpInvest        = "📈 Инвестиции"
-	buttonHelpPrivacy       = "🔒 Данные и приватность"
+	buttonHelpPrivacy       = "🔒 Приватность"
 	buttonHelpDigest        = "📅 Итог недели"
 	buttonHelpWidgets       = "🧩 Живые карточки"
 	buttonHelpPrivacyPolicy = "📄 Политика конфиденциальности"
