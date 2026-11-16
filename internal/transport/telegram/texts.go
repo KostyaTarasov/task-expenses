@@ -796,7 +796,7 @@ const (
 	textPhotoTradeConfirm           = "Если сделка прошла с этими суммами, нажми «Записать». Если суммы изменились — напиши фактические."
 	textPhotoTradePickAccount       = "Если сделка прошла с этими суммами, выбери счёт списания. Если суммы изменились — напиши фактические."
 	textPhotoTradePickAccountFilled = "Выбери счёт списания, чтобы добавить покупку в портфель."
-	textPhotoTradePickAccountText   = "Выбери счёт кнопкой под покупкой или напиши «Запиши со счёта» и название."
+	textPhotoTradePickAccountText   = "Подходящих счетов несколько. Напиши «Запиши со счёта» и название."
 	textPhotoTradeConfirmFilled     = "Нажми «Записать», чтобы добавить покупку в портфель."
 	textPhotoTradeSaved             = "✅ Записал покупку: %s %s за %s (счёт «%s»)."
 	textPhotoTradeSavedNoAccount    = "✅ Записал покупку: %s %s за %s."

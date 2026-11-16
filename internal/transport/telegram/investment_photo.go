@@ -308,14 +308,15 @@ func (h *Handler) sendInvestmentPhoto(ctx context.Context, b *bot.Bot, m models.
 		return
 	}
 	token := base64.RawURLEncoding.EncodeToString(random[:])
-	save := []models.InlineKeyboardButton{{Text: buttonPhotoTradeSave, CallbackData: investPhotoCallbackPrefix + token + ":save"}}
+	rows := [][]models.InlineKeyboardButton{{{Text: buttonPhotoTradeSave, CallbackData: investPhotoCallbackPrefix + token + ":save"}}}
 	if len(choices) > 0 {
-		save = save[:0]
+		rows = rows[:0]
 		for _, account := range choices {
-			save = append(save, models.InlineKeyboardButton{Text: "✅ " + account.Name, CallbackData: fmt.Sprintf("%s%s:save:%d", investPhotoCallbackPrefix, token, account.ID)})
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "✅ " + account.Name, CallbackData: fmt.Sprintf("%s%s:save:%d", investPhotoCallbackPrefix, token, account.ID)}})
 		}
 	}
-	keyboard := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{save, {{Text: buttonPhotoCancel, CallbackData: investPhotoCallbackPrefix + token + ":cancel"}}}}
+	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonPhotoCancel, CallbackData: investPhotoCallbackPrefix + token + ":cancel"}})
+	keyboard := models.InlineKeyboardMarkup{InlineKeyboard: rows}
 	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: body, ReplyMarkup: keyboard})
 	if err != nil {
 		h.logger.Warn("не удалось отправить подтверждение покупки по фото", "error", withoutURL(err))
