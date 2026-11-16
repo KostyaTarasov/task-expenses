@@ -68,7 +68,7 @@ func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus b
 	if digest.Enabled {
 		statusLine = textDigestStatusOn
 		if digest.Zone != "" {
-			statusLine += "\n" + fmt.Sprintf(textDigestZoneStatus, domain.TimeZoneLabel(digest.Zone, now))
+			statusLine += "\n" + fmt.Sprintf(textDigestZoneStatus, zoneLabel(digest.Zone, now))
 		}
 	}
 	if !hasExpenses {
@@ -236,7 +236,7 @@ func (h *Handler) enableNotificationsWithZone(ctx context.Context, b *bot.Bot, q
 		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
 		return
 	}
-	h.answer(ctx, b, q.ID, fmt.Sprintf(textDigestTurnedOn, domain.TimeZoneLabel(zone, h.service.Now())), false)
+	h.answer(ctx, b, q.ID, fmt.Sprintf(textDigestTurnedOn, zoneLabel(zone, h.service.Now())), false)
 	h.editWeeklyDigestMessage(ctx, b, q.From.ID, messageID)
 }
 
@@ -308,4 +308,33 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 	}
 	h.editWeeklyDigestMessage(requestCtx, b, q.From.ID, message.ID)
 	return true
+}
+
+func formatUTCOffset(t time.Time) string {
+	_, sec := t.Zone()
+	if sec == 0 {
+		return "UTC"
+	}
+	sign := "+"
+	if sec < 0 {
+		sign = "-"
+		sec = -sec
+	}
+	minutes := sec / 60
+	if minutes%60 == 0 {
+		return fmt.Sprintf("UTC%s%d", sign, minutes/60)
+	}
+	return fmt.Sprintf("UTC%s%d:%02d", sign, minutes/60, minutes%60)
+}
+
+func zoneLabel(zone string, now time.Time) string {
+	canonical, loc, err := domain.ParseTimeZone(zone)
+	if err != nil {
+		return "UTC"
+	}
+	offset := formatUTCOffset(now.In(loc))
+	if city, ok := zoneCityLabels[canonical]; ok {
+		return city + ", " + offset
+	}
+	return offset
 }

@@ -76,7 +76,7 @@ func (h *Handler) subscriptionReminderCommand(ctx context.Context, b *bot.Bot, m
 			}
 			return true
 		}
-		text := fmt.Sprintf(textSubscriptionSaved, reminder.Name, reminder.DueOn.Format(domain.DateLayout), domain.TimeZoneLabel(reminder.Zone, h.service.Now()))
+		text := fmt.Sprintf(textSubscriptionSaved, reminder.Name, reminder.DueOn.Format(domain.DateLayout), zoneLabel(reminder.Zone, h.service.Now()))
 		if reminder.Sent {
 			text += "\n" + textSubscriptionAlreadySent
 		}
@@ -103,7 +103,7 @@ func (h *Handler) sendSubscriptionReminders(ctx context.Context, b *bot.Bot, use
 		lines := make([]string, 0, len(page))
 		buttons := make([][]models.InlineKeyboardButton, 0, len(page))
 		for _, item := range page {
-			lines = append(lines, fmt.Sprintf(textSubscriptionRow, item.Name, item.DueOn.Format(domain.DateLayout), domain.TimeZoneLabel(item.Zone, now)))
+			lines = append(lines, fmt.Sprintf(textSubscriptionRow, item.Name, item.DueOn.Format(domain.DateLayout), zoneLabel(item.Zone, now)))
 			buttons = append(buttons, []models.InlineKeyboardButton{{
 				Text: fmt.Sprintf(buttonSubscriptionDelete, item.Name), CallbackData: fmt.Sprintf("%s%d:%d", subscriptionDeletePrefix, item.ID, item.Version),
 			}})

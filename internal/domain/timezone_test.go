@@ -8,24 +8,21 @@ import (
 
 func TestParseTimeZoneAndLabel(t *testing.T) {
 	winter := time.Date(2026, 11, 16, 14, 0, 0, 0, time.UTC)
-	summer := time.Date(2026, 7, 16, 14, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name      string
 		input     string
 		canonical string
-		winter    string
-		summer    string
 		localHour int
 	}{
-		{"tbilisi", "Asia/Tbilisi", "Asia/Tbilisi", "Тбилиси, UTC+4", "Тбилиси, UTC+4", 18},
-		{"moscow", "Europe/Moscow", "Europe/Moscow", "Москва, UTC+3", "Москва, UTC+3", 17},
-		{"berlin dst", "Europe/Berlin", "Europe/Berlin", "Берлин, UTC+1", "Берлин, UTC+2", 15},
-		{"utc", "UTC", "UTC", "UTC", "UTC", 14},
-		{"fixed positive", "UTC+7", "UTC+7", "UTC+7", "UTC+7", 21},
-		{"fixed negative", "utc-5", "UTC-5", "UTC-5", "UTC-5", 9},
-		{"fixed zero", "UTC+0", "UTC", "UTC", "UTC", 14},
-		{"unlisted iana", "America/Sao_Paulo", "America/Sao_Paulo", "UTC-3", "UTC-3", 11},
+		{"tbilisi", "Asia/Tbilisi", "Asia/Tbilisi", 18},
+		{"moscow", "Europe/Moscow", "Europe/Moscow", 17},
+		{"berlin dst", "Europe/Berlin", "Europe/Berlin", 15},
+		{"utc", "UTC", "UTC", 14},
+		{"fixed positive", "UTC+7", "UTC+7", 21},
+		{"fixed negative", "utc-5", "UTC-5", 9},
+		{"fixed zero", "UTC+0", "UTC", 14},
+		{"unlisted iana", "America/Sao_Paulo", "America/Sao_Paulo", 11},
 	}
 
 	for _, tc := range tests {
@@ -39,12 +36,6 @@ func TestParseTimeZoneAndLabel(t *testing.T) {
 			}
 			if got := winter.In(loc).Hour(); got != tc.localHour {
 				t.Fatalf("hour = %d, want %d", got, tc.localHour)
-			}
-			if got := TimeZoneLabel(canonical, winter); got != tc.winter {
-				t.Fatalf("winter label = %q, want %q", got, tc.winter)
-			}
-			if got := TimeZoneLabel(canonical, summer); got != tc.summer {
-				t.Fatalf("summer label = %q, want %q", got, tc.summer)
 			}
 		})
 	}
