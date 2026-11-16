@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
@@ -8,6 +9,33 @@ import (
 
 func investmentPhotoText(photo assistant.InvestmentPhoto) string {
 	switch photo.Kind {
+	case "journal":
+		lines := []string{textPhotoTradeJournal}
+		direction := ""
+		switch photo.Direction {
+		case "buy":
+			direction = "Buy"
+		case "sell":
+			direction = "Sell"
+		}
+		for _, field := range [][2]string{
+			{textPhotoTradeContract, photo.Contract},
+			{textPhotoTradeDirection, direction},
+			{textPhotoTradeCashFlow, photo.CashFlow},
+			{textPhotoTradePosition, photo.Position},
+			{textPhotoTradeExecution, photo.UnitPrice},
+		} {
+			if field[1] != "" {
+				lines = append(lines, field[0]+" — "+field[1])
+			}
+		}
+		asset := textPhotoCoins
+		if _, currency, ok := strings.Cut(photo.UnitPrice, " "); ok {
+			if base, found := strings.CutSuffix(photo.Contract, currency); found && base != "" {
+				asset = base
+			}
+		}
+		return strings.Join(append(lines, "", fmt.Sprintf(textPhotoTradeJournalCheck, asset)), "\n")
 	case "balances":
 		lines := []string{textPhotoBalances}
 		for _, item := range photo.Balances {

@@ -190,6 +190,8 @@ func explicitPhotoIntent(caption string) string {
 
 var splitCaption = regexp.MustCompile(`поровну|пополам|кажд(?:ый|ому)\s+сво[её]|на\s+(?:двоих|троих|четверых|пятерых|шестерых|семерых|восьмерых|девятерых|десятерых)|на\s+\d+\s*(?:-?(?:х|ых|ерых)(?:$|[^а-яё])|человек|чел(?:$|[^а-яё])|персон|людей)`)
 
+var photoReference = regexp.MustCompile(`(?:^|[^\pL])(?:из|с|со|по)\s+(?:(?:этого|этой|первого|первой|второго|второй|третьего|третьей|последнего|последней|этих|предыдущих|предыдущего)\s+)?(?:фото|скрин|снимк)`)
+
 var photoDebtAmount = regexp.MustCompile(`[0-9]`)
 var photoPersonBefore = regexp.MustCompile(`(?i)([\pL][\pL-]{1,40})\s+(?:мне\s+)?долж(?:ен|на|ны)`)
 var photoPersonAfter = regexp.MustCompile(`(?i)(?:мне\s+долж(?:ен|на|ны)|я\s+долж(?:ен|на)|дал|одолжил|занял|взял)\s+(?:у\s+)?([\pL][\pL-]{1,40})`)
@@ -221,7 +223,19 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 		h.createReceiptDraft(ctx, b, m, nil, 0)
 		return true
 	}
-	if len(m.Photo) > 0 || m.Document != nil && (m.Document.MimeType == "image/png" || m.Document.MimeType == "image/jpeg") {
+	intent := ""
+	if photoReference.MatchString(strings.ToLower(m.Text)) {
+		reply := m.ReplyToMessage
+		if reply == nil || reply.From == nil || reply.From.ID != m.From.ID || reply.Chat.ID != m.Chat.ID || !isPhotoMessage(reply) {
+			h.clearPending(m.From.ID)
+			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoReplyToImage)
+			return true
+		}
+		copy := *m
+		copy.Photo, copy.Document = reply.Photo, reply.Document
+		m, intent = &copy, "inspect"
+	}
+	if isPhotoMessage(m) {
 		h.clearPending(m.From.ID)
 		if m.Document != nil && m.Document.FileSize > maxPhotoBytes {
 			h.sendWithMenu(ctx, b, m.Chat.ID, "Изображение должно быть не больше 2 МБ. Пришли его меньшим файлом или как фото.")
@@ -235,7 +249,10 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 		if !fresh {
 			return true
 		}
-		if intent := explicitPhotoIntent(m.Caption); intent != "" {
+		if intent == "" {
+			intent = explicitPhotoIntent(m.Caption)
+		}
+		if intent != "" {
 			h.usePhotoChoice(ctx, b, choice, intent, m.Caption, started)
 			return true
 		}
@@ -290,6 +307,10 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	h.recordPhotoIntent(ctx, choice.token, "debt")
 	h.runPhotoIntent(ctx, b, choice, "debt", m.Text, started)
 	return true
+}
+
+func isPhotoMessage(m *models.Message) bool {
+	return len(m.Photo) > 0 || m.Document != nil && (m.Document.MimeType == "image/png" || m.Document.MimeType == "image/jpeg")
 }
 
 func (h *Handler) clearPhotoAwaiting(choice *photoChoice) {
@@ -476,6 +497,9 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 			text = investmentPhotoText(photo)
 		} else {
 			text, err = h.media.Photo(ocrCtx, data, choice.file.mime, "")
+			if photo, ok := assistant.TradeJournalFromPhoto(text); ok {
+				text = investmentPhotoText(photo)
+			}
 		}
 		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 		if err != nil {

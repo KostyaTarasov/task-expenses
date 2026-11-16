@@ -14,6 +14,10 @@ type InvestmentPhoto struct {
 	Received  string `json:"received"`
 	UnitPrice string `json:"unit_price"`
 	Fee       string `json:"fee"`
+	Contract  string `json:"contract"`
+	Direction string `json:"direction"`
+	CashFlow  string `json:"cash_flow"`
+	Position  string `json:"position"`
 	Balances  []struct {
 		Ticker   string `json:"ticker"`
 		Quantity string `json:"quantity"`
@@ -29,6 +33,9 @@ var (
 	photoQuantityPattern      = regexp.MustCompile(`^` + photoDecimal + `$`)
 	photoTickerPattern        = regexp.MustCompile(`^` + photoTicker + `$`)
 	photoAmountPattern        = regexp.MustCompile(`^` + photoDecimal + ` (` + photoTicker + `|[₽$€₾£¥])$`)
+	photoCashFlowPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + ` ` + photoTicker + `$`)
+	photoPositionPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + `$`)
+	photoJournalKind          = regexp.MustCompile(`"kind"\s*:\s*"journal"`)
 )
 
 func (m *Media) InvestmentPhoto(ctx context.Context, image []byte, mime string) (InvestmentPhoto, error) {
@@ -39,17 +46,39 @@ func (m *Media) InvestmentPhoto(ctx context.Context, image []byte, mime string) 
 	if len(answer.ToolCalls) != 0 {
 		return InvestmentPhoto{}, nil
 	}
-	text := strings.TrimSpace(thinking.ReplaceAllString(answer.Content, ""))
+	return parseInvestmentPhoto(strings.TrimSpace(thinking.ReplaceAllString(answer.Content, ""))), nil
+}
+
+func TradeJournalFromPhoto(text string) (InvestmentPhoto, bool) {
+	_, body, found := strings.Cut(text, photoMarker)
+	if !found || !strings.HasPrefix(body, "{") && !strings.HasPrefix(body, "```json\n") {
+		return InvestmentPhoto{}, false
+	}
+	photo := parseInvestmentPhoto(body)
+	if photo.Kind != "journal" {
+		return InvestmentPhoto{}, photo.Kind == "" && photoJournalKind.MatchString(body)
+	}
+	return photo, true
+}
+
+func parseInvestmentPhoto(text string) InvestmentPhoto {
 	if strings.HasPrefix(text, "```json\n") && strings.HasSuffix(text, "\n```") {
 		text = strings.TrimSuffix(strings.TrimPrefix(text, "```json\n"), "\n```")
 	}
 	var photo InvestmentPhoto
 	if len(text) > 8<<10 || uniqueJSONKeys(text) != nil || json.Unmarshal([]byte(text), &photo) != nil {
-		return InvestmentPhoto{}, nil
+		return InvestmentPhoto{}
+	}
+	photo.UnitPrice = investmentPhotoField(photo.UnitPrice, photoAmountPattern)
+	if photo.Kind == "journal" {
+		photo.Contract = investmentPhotoField(photo.Contract, photoTickerPattern)
+		photo.Direction = strings.ToLower(strings.TrimSpace(photo.Direction))
+		photo.CashFlow = investmentPhotoField(photo.CashFlow, photoCashFlowPattern)
+		photo.Position = investmentPhotoField(photo.Position, photoPositionPattern)
+		return photo
 	}
 	photo.Paid = investmentPhotoField(photo.Paid, photoAmountPattern)
 	photo.Received = investmentPhotoField(photo.Received, photoAmountPattern)
-	photo.UnitPrice = investmentPhotoField(photo.UnitPrice, photoAmountPattern)
 	photo.Fee = investmentPhotoField(photo.Fee, photoAmountPattern)
 	photo.Balances = photo.Balances[:min(len(photo.Balances), 20)]
 	for i := range photo.Balances {
@@ -58,7 +87,7 @@ func (m *Media) InvestmentPhoto(ctx context.Context, image []byte, mime string) 
 		item.Quantity = investmentPhotoField(item.Quantity, photoQuantityPattern)
 		item.Value = investmentPhotoField(item.Value, photoAmountPattern)
 	}
-	return photo, nil
+	return photo
 }
 
 func investmentPhotoField(value string, pattern *regexp.Regexp) string {

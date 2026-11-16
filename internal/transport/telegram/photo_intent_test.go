@@ -217,6 +217,50 @@ func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) 
 
 func ptrUser(id int64) *int64 { return &id }
 
+func TestTradeJournalNeverBecomesAnOperation(t *testing.T) {
+	for _, tc := range []struct {
+		name, caption, direction, cashFlow string
+	}{
+		{"investment menu", "", "Buy", "-61.1922 USDT"},
+		{"generic inspection", "что на фото", "Buy", "-25.2846 USDT"},
+		{"expense intent", "запиши расход", "Buy", "-25.2846 USDT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPhotoBot(t)
+			f.vision.text = fmt.Sprintf(`{"kind":"journal","contract":"ETHUSDT","direction":%q,"cash_flow":%q,"position":"0.000","unit_price":"1819.03 USDT","received":"25.2846 ETH","paid":"45994.57 USD"}`, tc.direction, tc.cashFlow)
+			f.message(10, tc.caption, true)
+			if tc.caption == "" {
+				f.click(f.choice(t), "investments", 42, 42)
+			}
+			got := f.fake.find(t, "sendMessage", "42", textPhotoTradeJournal).form["text"]
+			for _, line := range []string{textPhotoNotSaved, "Контракт — ETHUSDT", "Направление по контракту — " + tc.direction, "Движение средств — " + tc.cashFlow, "Позиция — 0.000", "Цена исполнения — 1819.03 USDT", "сколько ETH зачислили"} {
+				if !strings.Contains(got, line) {
+					t.Errorf("missing %q in %q", line, got)
+				}
+			}
+			if strings.Contains(got, "25.2846 ETH") || strings.Contains(got, "45994.57 USD") || f.vision.calls != 1 || f.chat.calls != 0 {
+				t.Fatalf("journal treated as a new operation: %q, calls=%d/%d", got, f.vision.calls, f.chat.calls)
+			}
+		})
+	}
+}
+
+func TestPhotoReferenceReadsOnlyTheRepliedPhoto(t *testing.T) {
+	f := newPhotoBot(t)
+	for id, ref := range []string{"Возьми из скринов выше", "А теперь из второго скрина"} {
+		f.message(id+1, ref, false)
+	}
+	f.fake.find(t, "sendMessage", "42", textPhotoReplyToImage)
+	reply := &models.Message{ID: 10, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Photo: []models.PhotoSize{{FileID: "second-photo", Width: 1280}}}
+	m := &models.Message{ID: 3, Text: "Возьми из этого фото", From: reply.From, Chat: reply.Chat, ReplyToMessage: reply}
+	f.vision.text = `{"kind":"journal","contract":"ETHUSDT","cash_flow":"-25.2846 USDT"}`
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: m})
+	f.fake.find(t, "sendMessage", "42", "Движение средств — -25.2846 USDT")
+	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
+		t.Fatalf("photo reference: download=%d vision=%d agent=%d", f.files.Load(), f.vision.calls, f.chat.calls)
+	}
+}
+
 func TestPhotoCancelAndExpiredChoiceCannotRunOCR(t *testing.T) {
 	for _, action := range []string{"cancel", "expired"} {
 		t.Run(action, func(t *testing.T) {

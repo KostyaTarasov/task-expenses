@@ -771,6 +771,18 @@ const (
 )
 
 const (
+	textPhotoTradeJournal      = "Журнал транзакций биржи"
+	textPhotoTradeContract     = "Контракт"
+	textPhotoTradeDirection    = "Направление по контракту"
+	textPhotoTradeCashFlow     = "Движение средств"
+	textPhotoTradePosition     = "Позиция"
+	textPhotoTradeExecution    = "Цена исполнения"
+	textPhotoTradeJournalCheck = "Журнал не подтверждает зачисление монет. Если это покупка, напиши, сколько %s зачислили, сколько за них заплатил и когда, или пришли историю исполнений."
+	textPhotoCoins             = "монет"
+	textPhotoReplyToImage      = "Ответь на нужное фото в Telegram или отправь его ещё раз. По «первому» или «второму» я могу выбрать не тот снимок. Ничего не записано."
+)
+
+const (
 	buttonStartingBalances         = "Настроить остатки голосом"
 	buttonStartingBalancesSave     = "Подтвердить"
 	buttonStartingBalancesCancel   = "Отмена"

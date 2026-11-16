@@ -353,6 +353,16 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			}
 			return
 		}
+		if photo, ok := assistant.TradeJournalFromPhoto(text); !file.voice && ok {
+			release()
+			read := investmentPhotoText(photo)
+			usageOK = read != ""
+			if !usageOK {
+				read = textPhotoUnreadable
+			}
+			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoNotSaved+"\n"+read)
+			return
+		}
 	}
 	if draft != nil {
 		agentStarted := time.Now()
