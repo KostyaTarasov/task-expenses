@@ -137,16 +137,14 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
 		t.Fatal("photo was read before choosing intent")
 	}
-	photoMenu := f.fake.find(t, "sendMessage", "42", buttonPhotoMore)
+	photoMenu := f.fake.find(t, "sendMessage", "42", buttonPhotoInspect)
 	if strings.Contains(photoMenu.form["reply_markup"], `"style"`) {
 		t.Fatalf("варианты действий с фото должны быть равноправны: %s", photoMenu.form["reply_markup"])
 	}
-	choice := f.choice(t)
-	f.click(choice, "more", 42, 42)
-	f.fake.find(t, "editMessageReplyMarkup", "42", buttonPhotoInspect)
-	if f.files.Load() != 0 || f.vision.calls != 0 {
-		t.Fatal("opening the submenu read the photo")
+	if !strings.Contains(photoMenu.form["reply_markup"], buttonPhotoInvestments) {
+		t.Fatalf("все действия с фото должны быть на первом экране: %s", photoMenu.form["reply_markup"])
 	}
+	choice := f.choice(t)
 	f.click(choice, "inspect", 43, 42)
 	f.click(choice, "inspect", 42, 43)
 	if f.files.Load() != 0 {
@@ -201,8 +199,6 @@ func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) 
 			f.vision.text = tc.ocr
 			f.message(1, "", true)
 			choice := f.choice(t)
-			f.click(choice, "more", 42, 42)
-			f.fake.find(t, "editMessageReplyMarkup", "42", buttonPhotoInvestments)
 			f.click(choice, "investments", 42, 42)
 			f.click(choice, "investments", 42, 42)
 			if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {

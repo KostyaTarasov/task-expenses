@@ -129,20 +129,14 @@ func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) 
 	return choice, true, nil
 }
 
-func photoIntentKeyboard(token, page string) models.InlineKeyboardMarkup {
+func photoIntentKeyboard(token string) models.InlineKeyboardMarkup {
 	button := func(title, intent string) models.InlineKeyboardButton {
 		return models.InlineKeyboardButton{Text: title, CallbackData: photoCallbackPrefix + token + ":" + intent}
 	}
-	if page == "more" {
-		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-			{button(buttonPhotoIncome, "income"), button(buttonPhotoInvestments, "investments")},
-			{button(buttonPhotoInspect, "inspect"), button(buttonPhotoCancel, "cancel")},
-			{button(buttonPhotoBack, "back")},
-		}}
-	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-		{button(buttonPhotoExpense, "expense"), button(buttonPhotoSplit, "split")},
-		{button(buttonPhotoDebt, "debt"), button(buttonPhotoMore, "more")},
+		{button(buttonPhotoExpense, "expense"), button(buttonPhotoIncome, "income"), button(buttonPhotoInvestments, "investments")},
+		{button(buttonPhotoDebt, "debt"), button(buttonPhotoSplit, "split")},
+		{button(buttonPhotoInspect, "inspect"), button(buttonPhotoCancel, "cancel")},
 	}}
 }
 
@@ -256,7 +250,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 			h.usePhotoChoice(ctx, b, choice, intent, m.Caption, started)
 			return true
 		}
-		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentKeyboard(choice.token, "")})
+		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentKeyboard(choice.token)})
 		if err != nil {
 			h.logger.Warn("не удалось предложить действие для фото", "error", err)
 			return true
@@ -391,20 +385,12 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 		return true
 	}
 	switch parts[2] {
-	case "expense", "income", "debt", "single_debt", "split", "investments", "inspect", "cancel", "more", "back":
+	case "expense", "income", "debt", "single_debt", "split", "investments", "inspect", "cancel":
 	default:
 		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
 		return true
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	if parts[2] == "more" || parts[2] == "back" {
-		if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{
-			ChatID: choice.message.Chat.ID, MessageID: q.Message.Message.ID, ReplyMarkup: photoIntentKeyboard(choice.token, parts[2]),
-		}); err != nil {
-			h.logger.Warn("не удалось изменить меню действий с фото", "error", err)
-		}
-		return true
-	}
 	if parts[2] == "debt" {
 		keyboard := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
 			{{Text: buttonPhotoSingleDebt, CallbackData: photoCallbackPrefix + choice.token + ":single_debt"}},
