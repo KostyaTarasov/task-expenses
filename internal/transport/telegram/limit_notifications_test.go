@@ -68,17 +68,22 @@ func TestCategoryLimitNoticeUsesLimitCurrency(t *testing.T) {
 
 func TestDashboardShowsLimitCurrency(t *testing.T) {
 	dash := domain.DailyDashboard{Limits: []domain.DashboardLimit{
-		{Category: domain.Food, Spent: 120000, Limit: 140000, Currency: "GEL", Percent: 85},
-		{Category: domain.Transport, Spent: 100000, Limit: 500000, Currency: "RUB", Percent: 20},
+		{Category: domain.Food, Spent: 120000, SpentRUB: 3960000, Limit: 140000, Currency: "GEL", Percent: 85},
+		{Category: domain.Cafes, Spent: 0, SpentRUB: 0, Limit: 30000, Currency: "USD", Percent: 0},
+		{Category: domain.Transport, Spent: 100000, SpentRUB: 100000, Limit: 500000, Currency: "RUB", Percent: 20},
 	}}
 	text := formatDashboardText(dash)
-	for _, want := range []string{"1 200 ₾ / 1 400 ₾ (85%)", "1 000 ₽ / 5 000 ₽ (20%)"} {
+	for _, want := range []string{
+		"1 200 ₾ (≈ 39 600 ₽) / 1 400 ₾ (85%)",
+		"0 $ / 300 $ (0%)",
+		"1 000 ₽ / 5 000 ₽ (20%)",
+	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q, want %q", text, want)
 		}
 	}
 	data, err := dashboardChatData(dash, "")
-	if err != nil || !strings.Contains(data, "1 200 ₾ / 1 400 ₾ (85%)") {
+	if err != nil || !strings.Contains(data, "1 200 ₾ (≈ 39 600 ₽) / 1 400 ₾ (85%)") || !strings.Contains(data, "0 $ / 300 $ (0%)") {
 		t.Fatalf("data = %s, %v", data, err)
 	}
 }

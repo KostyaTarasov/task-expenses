@@ -47,6 +47,7 @@ type WidgetSettings struct {
 type DashboardLimit struct {
 	Category Category
 	Spent    Money
+	SpentRUB Money
 	Limit    Money
 	Currency string
 	Percent  int

@@ -72,7 +72,7 @@ func (s *Service) CategoryLimitStatuses(ctx context.Context, userID int64) (doma
 		item := &result.Items[i]
 		for _, code := range []string{"RUB", item.Currency} {
 			if spent[code] == nil {
-				if spent[code], err = s.categorySpent(ctx, userID, from, to, code); err != nil {
+				if spent[code], err = s.categorySpent(ctx, userID, from, to, code, ""); err != nil {
 					return result, err
 				}
 			}
@@ -91,7 +91,7 @@ func (s *Service) CategoryLimitStatuses(ctx context.Context, userID int64) (doma
 	return result, nil
 }
 
-func (s *Service) categorySpent(ctx context.Context, userID int64, from, to time.Time, currency string) (map[string]domain.Money, error) {
+func (s *Service) categorySpent(ctx context.Context, userID int64, from, to time.Time, currency, category string) (map[string]domain.Money, error) {
 	filter := domain.SummaryFilter{UserID: &userID, From: &from, To: &to}
 	var rows []domain.OperationTotal
 	if currency == "RUB" {
@@ -100,7 +100,7 @@ func (s *Service) categorySpent(ctx context.Context, userID int64, from, to time
 			return nil, err
 		}
 	} else {
-		details, err := s.repo.OperationDetails(ctx, domain.OperationFilter{SummaryFilter: filter}, false)
+		details, err := s.repo.OperationDetails(ctx, domain.OperationFilter{SummaryFilter: filter, Category: category}, false)
 		if err != nil {
 			return nil, err
 		}
@@ -115,6 +115,9 @@ func (s *Service) categorySpent(ctx context.Context, userID int64, from, to time
 	}
 	spent := map[string]domain.Money{}
 	for _, row := range rows {
+		if category != "" && row.Category != category {
+			continue
+		}
 		amount := spent[row.Category]
 		if err := addDisplayMoney(&amount, row.Amount); err != nil {
 			return nil, err
@@ -191,7 +194,7 @@ func (s *Service) sendLimitNotification(ctx context.Context, event domain.Catego
 	}
 	spent := spentRUB
 	if currency != "RUB" {
-		totals, err := s.categorySpent(ctx, event.UserID, from, to, currency)
+		totals, err := s.categorySpent(ctx, event.UserID, from, to, currency, string(event.Category))
 		if err != nil {
 			return 0, err
 		}

@@ -172,6 +172,13 @@ func (s *Service) OperationsReportInCurrency(ctx context.Context, f domain.Summa
 		}
 	}
 	report.Categories = categoryTotals(categories)
+	for _, limit := range limits {
+		code := normalizeCurrency(limit.Currency)
+		if ValidCurrency(code) && !currencies[code] {
+			currencies[code] = true
+			report.Currencies = append(report.Currencies, code)
+		}
+	}
 	slices.Sort(report.Currencies[1:])
 	report.Places = make([]domain.PlaceAmount, 0, len(places))
 	for key, amount := range places {
@@ -214,7 +221,11 @@ func (s *Service) reportLimits(ctx context.Context, limits []domain.CategoryLimi
 		totals := map[string]domain.Money{}
 		for i, row := range rows {
 			if amounts[i] > 0 {
-				totals[row.Category] += amounts[i]
+				sum := totals[row.Category]
+				if err := addDisplayMoney(&sum, amounts[i]); err != nil {
+					return nil, err
+				}
+				totals[row.Category] = sum
 			}
 		}
 		spent[code] = totals

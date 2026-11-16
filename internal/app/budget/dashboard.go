@@ -53,6 +53,7 @@ func (s *Service) DailyDashboard(ctx context.Context, userID int64) (domain.Dail
 		limits = append(limits, domain.DashboardLimit{
 			Category: item.Category,
 			Spent:    item.Spent,
+			SpentRUB: item.SpentRUB,
 			Limit:    item.Limit,
 			Currency: item.Currency,
 			Percent:  pct,

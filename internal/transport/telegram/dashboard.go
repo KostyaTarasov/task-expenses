@@ -122,6 +122,14 @@ func dashboardCaption(dash domain.DailyDashboard) string {
 	return caption
 }
 
+func formatDashboardLimitProgress(lim domain.DashboardLimit, withRUB bool) string {
+	spent := shortMoney(lim.Spent, lim.Currency)
+	if withRUB && lim.Currency != "" && lim.Currency != "RUB" && lim.SpentRUB > 0 {
+		spent += fmt.Sprintf(textLimitSpentRUB, shortRubles(lim.SpentRUB))
+	}
+	return fmt.Sprintf("%s / %s (%d%%)", spent, shortMoney(lim.Limit, lim.Currency), lim.Percent)
+}
+
 func formatDashboardText(dash domain.DailyDashboard) string {
 	lines := []string{"📌 <b>" + html.EscapeString(dashboardCaption(dash)) + "</b>"}
 	if len(dash.Limits) > 0 {
@@ -134,12 +142,10 @@ func formatDashboardText(dash domain.DailyDashboard) string {
 			} else if lim.Percent >= 80 {
 				badge = "⚠️"
 			}
-			lines = append(lines, fmt.Sprintf("%s <b>%s:</b> %s / %s (%d%%)",
+			lines = append(lines, fmt.Sprintf("%s <b>%s:</b> %s",
 				badge,
 				html.EscapeString(capitalizeFirst(string(lim.Category))),
-				html.EscapeString(shortMoney(lim.Spent, lim.Currency)),
-				html.EscapeString(shortMoney(lim.Limit, lim.Currency)),
-				lim.Percent,
+				html.EscapeString(formatDashboardLimitProgress(lim, true)),
 			))
 		}
 	}
@@ -165,13 +171,19 @@ func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error)
 		Toast: truncateRunes(toast, 36),
 	}
 	limitCount := min(3, len(dash.Limits))
-	for _, lim := range dash.Limits[:limitCount] {
-		payload.Limits = append(payload.Limits, [3]any{
-			truncateRunes(capitalizeFirst(string(lim.Category)), 28),
-			lim.Percent,
-			fmt.Sprintf("%s / %s (%d%%)", shortMoney(lim.Spent, lim.Currency), shortMoney(lim.Limit, lim.Currency), lim.Percent),
-		})
+	buildLimits := func(count int, withRUB bool) [][3]any {
+		out := make([][3]any, 0, count)
+		for _, lim := range dash.Limits[:count] {
+			out = append(out, [3]any{
+				truncateRunes(capitalizeFirst(string(lim.Category)), 28),
+				lim.Percent,
+				formatDashboardLimitProgress(lim, withRUB),
+			})
+		}
+		return out
 	}
+	withRUB := true
+	payload.Limits = buildLimits(limitCount, withRUB)
 	for _, q := range dash.QuickExpenses {
 		payload.Quick = append(payload.Quick, [2]string{truncateRunes(q.Label, 28), budget.QuickExpenseKey(q)})
 	}
@@ -182,6 +194,11 @@ func dashboardChatData(dash domain.DailyDashboard, toast string) (string, error)
 		}
 		if len(raw) <= maxWidgetChatData {
 			return string(raw), nil
+		}
+		if withRUB && len(payload.Limits) > 0 {
+			withRUB = false
+			payload.Limits = buildLimits(len(payload.Limits), false)
+			continue
 		}
 		if len(payload.Limits) > 0 {
 			payload.Limits = payload.Limits[:len(payload.Limits)-1]

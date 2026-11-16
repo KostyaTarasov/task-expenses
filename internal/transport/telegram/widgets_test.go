@@ -370,13 +370,41 @@ func TestDashboardPinsTextWithoutWidgetSupport(t *testing.T) {
 	}
 }
 
+type testWidgetRates map[string]domain.Price
+
+func (r testWidgetRates) Rate(_ context.Context, currency string, _ time.Time) (domain.Price, error) {
+	if rate, ok := r[currency]; ok {
+		return rate, nil
+	}
+	return 0, domain.ErrValidation
+}
+
+type testWidgetInputCurrencies map[int64]domain.InputCurrency
+
+func (s testWidgetInputCurrencies) InputCurrency(_ context.Context, userID int64, _ bool) (domain.InputCurrency, error) {
+	return s[userID], nil
+}
+
+func (s testWidgetInputCurrencies) SetInputCurrency(_ context.Context, userID int64, setting domain.InputCurrency) error {
+	s[userID] = setting
+	return nil
+}
+
 func TestDashboardWidgetEditsOnlyPersonalLimits(t *testing.T) {
 	f := newFeedbackBot(t)
 	ctx := t.Context()
+	f.handler.service.WithInputCurrency(testWidgetInputCurrencies{}).WithRates(testWidgetRates{"GEL": 33_0000, "USD": 82_0000})
+	if _, err := f.handler.service.SetInputCurrency(ctx, 7, "GEL", false); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.handler.service.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: 8, Category: domain.Food, Amount: 9_00}); err != nil {
 		t.Fatal(err)
 	}
 	key := expenseWidgetCategoryKey(domain.Food)
+	maxQuery := dashboardLimitsPrefix + "set:" + key + ":999999999999.99:GEL"
+	if len(maxQuery) > 64 {
+		t.Fatalf("запрос виджета %d байт превышает лимит 64 байта: %s", len(maxQuery), maxQuery)
+	}
 	query := func(chatID int64, command string) string {
 		t.Helper()
 		f.fake.reset()
@@ -390,31 +418,32 @@ func TestDashboardWidgetEditsOnlyPersonalLimits(t *testing.T) {
 		}
 		return answers[0].form["data"]
 	}
-	checkAmount := func(amount string) {
+	checkLimit := func(amount, currency string) {
 		t.Helper()
 		raw := query(7, "page:0")
 		var page dashboardLimitsPage
 		if err := json.Unmarshal([]byte(raw), &page); err != nil || len(raw) > maxWidgetChatData || len(page.Categories) != dashboardLimitsPageSize ||
-			page.Categories[0] != [3]string{key, "Продукты", amount} {
+			page.DefaultCurrency != "GEL" || page.Categories[0] != [4]string{key, "Продукты", amount, currency} {
 			t.Fatalf("неверная страница личных лимитов: %s (%v)", raw, err)
 		}
 	}
-	checkAmount("")
-	for _, step := range []struct{ command, result, amount string }{
-		{"set:" + key + ":1000", textDashboardLimitSaved, "1000.00"},
-		{"set:" + key + ":1250.50", textDashboardLimitSaved, "1250.50"},
-		{"set:" + key + ":0", textDashboardLimitInvalid, "1250.50"},
-		{"remove:" + key, textDashboardLimitRemoved, ""},
+	checkLimit("", "")
+	for _, step := range []struct{ command, result, amount, currency string }{
+		{"set:" + key + ":1000", textDashboardLimitSaved, "1000.00", "GEL"},
+		{"set:" + key + ":1250.50:USD", textDashboardLimitSaved, "1250.50", "USD"},
+		{"set:" + key + ":1500:ZZZ", textDashboardLimitRateFailed, "1250.50", "USD"},
+		{"set:" + key + ":0:USD", textDashboardLimitInvalid, "1250.50", "USD"},
+		{"remove:" + key, textDashboardLimitRemoved, "", ""},
 	} {
 		if result := query(7, step.command); !strings.Contains(result, step.result) {
 			t.Fatalf("%s: %s", step.command, result)
 		}
-		checkAmount(step.amount)
+		checkLimit(step.amount, step.currency)
 	}
 	if result := query(8, "set:"+key+":10"); !strings.Contains(result, textInvalidButton) {
 		t.Fatalf("чужой чат не должен менять лимит: %s", result)
 	}
-	checkAmount("")
+	checkLimit("", "")
 	statuses, err := f.handler.service.CategoryLimitStatuses(ctx, 8)
 	if err != nil || len(statuses.Items) != 1 || statuses.Items[0].Limit != 9_00 {
 		t.Fatalf("чужой лимит изменился: %+v (%v)", statuses, err)

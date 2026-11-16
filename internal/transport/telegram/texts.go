@@ -500,6 +500,7 @@ const (
 	textDashboardCaptionSpent       = "По записанным тратам: сегодня %s · месяц %s"
 	buttonDashboardLimits           = "Лимиты"
 	textDashboardLimitInvalid       = "Укажи сумму больше нуля"
+	textDashboardLimitRateFailed    = "Не удалось проверить курс этой валюты"
 	textDashboardLimitSaved         = "Лимит сохранён"
 	textDashboardLimitRemoved       = "Лимит удалён"
 	textDashboardStreak             = "\n🔥 Записи %s подряд"

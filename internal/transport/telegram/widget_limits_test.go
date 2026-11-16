@@ -82,9 +82,9 @@ func TestWidgetChatDataLongestCyrillicCategoriesAndComment(t *testing.T) {
 		MonthSpent: 87654321_99,
 		TodaySpent: 9876543_21,
 		Limits: []domain.DashboardLimit{
-			{Category: sorted[0], Spent: 4567890_50, Limit: 5000000_00, Percent: 91},
-			{Category: sorted[1], Spent: 3456789_25, Limit: 3000000_00, Percent: 115},
-			{Category: sorted[2], Spent: 2345678_10, Limit: 2500000_00, Percent: 93},
+			{Category: sorted[0], Spent: 4567890_50, SpentRUB: 150740386_50, Limit: 5000000_00, Currency: "GEL", Percent: 91},
+			{Category: sorted[1], Spent: 3456789_25, SpentRUB: 114074045_25, Limit: 3000000_00, Currency: "GEL", Percent: 115},
+			{Category: sorted[2], Spent: 2345678_10, SpentRUB: 2345678_10, Limit: 2500000_00, Currency: "RUB", Percent: 93},
 		},
 		QuickExpenses: []domain.QuickExpense{
 			{Label: longComment + " 12 345,67 ₽", Category: sorted[0], Amount: 12345_67},

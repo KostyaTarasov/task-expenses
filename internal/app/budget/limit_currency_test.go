@@ -3,6 +3,7 @@ package budget
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -64,6 +65,10 @@ func TestLimitInOwnCurrency(t *testing.T) {
 			if err != nil || len(report.Limits) != 1 || report.Limits[0].Currency != tc.currency || report.Limits[0].Spent != tc.spent || report.Limits[0].SpentRUB != tc.spentRUB {
 				t.Fatalf("report limits = %+v, %v", report.Limits, err)
 			}
+			dash, err := s.DailyDashboard(ctx, 7)
+			if err != nil || len(dash.Limits) != 1 || dash.Limits[0].Currency != tc.currency || dash.Limits[0].Spent != tc.spent || dash.Limits[0].SpentRUB != tc.spentRUB {
+				t.Fatalf("dashboard limits = %+v, %v", dash.Limits, err)
+			}
 			store.event = &domain.CategoryLimitEvent{UserID: 7, Category: tc.limit.Category, Month: domain.Date{Time: from}, Revision: 1}
 			if err := s.RunLimitNotifications(ctx); err != nil {
 				t.Fatal(err)
@@ -100,5 +105,14 @@ func TestLimitKeepsCurrencyWhenEdited(t *testing.T) {
 		if err := s.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: 7, Category: domain.Food, Amount: 2000, Currency: currency}); !errors.Is(err, domain.ErrValidation) {
 			t.Fatalf("%s: %v", currency, err)
 		}
+	}
+	if err := s.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: 7, Category: domain.Cafes, Amount: 300, Currency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	from := s.limitMonth()
+	to := from.AddDate(0, 1, -1)
+	report, err := s.OperationsReport(ctx, domain.SummaryFilter{UserID: &user, From: &from, To: &to}, false, "")
+	if err != nil || !slices.Contains(report.Currencies, "USD") {
+		t.Fatalf("report currencies = %+v, %v", report.Currencies, err)
 	}
 }
