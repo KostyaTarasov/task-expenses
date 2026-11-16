@@ -50,11 +50,11 @@ func TestMentionsDebts(t *testing.T) {
 func TestDebtToolsRecordAndRepayForCurrentUser(t *testing.T) {
 	debts := debt.New(memory.New(), time.UTC)
 	fake := &scriptedLLM{messages: []llm.Message{
-		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Вася","amount":5000,"due_at":"2026-11-15"}`}}}},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_debt", Arguments: `{"direction":"owed_to_me","counterparty":"Вася","amount":5000,"lent_at":"2026-11-01","due_at":"2026-11-15"}`}}}},
 		{Role: "assistant", Content: "Записал долг Васи."},
 	}}
 	a := New(fake, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithDebts(debts)
-	_, createdIDs, err := a.HandleWithEffects(context.Background(), 7, "дал Васе в долг 5000 до 15 ноября")
+	_, createdIDs, err := a.HandleWithEffects(context.Background(), 7, "1 ноября дал Васе в долг 5000 до 15 ноября")
 	if err != nil {
 		t.Fatal(err)
 	}
