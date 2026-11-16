@@ -1,4 +1,4 @@
-.PHONY: test vet fmt build up down eval types
+.PHONY: test vet fmt lint build up down eval types
 
 test:
 	go test ./...
@@ -8,6 +8,9 @@ vet:
 
 fmt:
 	gofmt -w $$(find cmd internal -name '*.go')
+
+lint:
+	golangci-lint run ./...
 
 build:
 	go build ./cmd/api ./cmd/bot
