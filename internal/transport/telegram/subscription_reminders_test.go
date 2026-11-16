@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,15 +51,36 @@ func (*subscriptionFixture) ClaimSubscriptionReminder(context.Context, int64, in
 
 func TestSubscriptionCommandAndDeleteStayScopedAndSkipTheModel(t *testing.T) {
 	f := newFeedbackBot(t)
+	ctx := context.Background()
 	store := &subscriptionFixture{}
+	f.handler.service.WithWeeklyDigest(f.store, nil, nil, nil)
 	f.handler.WithSubscriptions(subscription.New(store))
+
 	f.message(1, 7, "/subscription", false)
-	f.fake.find(t, "sendMessage", "7", textSubscriptionHelp)
+	help := f.fake.find(t, "sendMessage", "7", textSubscriptionHelp)
+	if strings.Contains(help.form["text"], "Europe/Moscow") {
+		t.Fatalf("help text still asks for IANA zone: %s", help.form["text"])
+	}
+
 	first := time.Now().UTC().AddDate(0, 0, 3).Format(domain.DateLayout)
 	next := time.Now().UTC().AddDate(0, 0, 4).Format(domain.DateLayout)
-	f.message(2, 7, "/subscription "+first+" Asia/Tbilisi Видео Плюс", false)
-	f.message(3, 7, "/subscription", false)
-	card := f.fake.find(t, "sendMessage", "7", "«Видео Плюс» · "+first+" (Asia/Tbilisi)")
+
+	f.message(2, 7, "/subscription "+first+" Turkey VPN", false)
+	if store.saved.Name != "Turkey VPN" || store.saved.Zone != "UTC" {
+		t.Fatalf("expected default zone and full name, got %+v", store.saved)
+	}
+
+	if err := f.handler.service.RememberNotificationZone(ctx, 7, "Asia/Tbilisi"); err != nil {
+		t.Fatal(err)
+	}
+	f.message(3, 7, "/subscription "+first+" Видео Плюс", false)
+	if store.saved.Name != "Видео Плюс" || store.saved.Zone != "Asia/Tbilisi" {
+		t.Fatalf("expected remembered zone Asia/Tbilisi, got %+v", store.saved)
+	}
+	f.fake.find(t, "sendMessage", "7", "Сохранил «Видео Плюс» на "+first+" (Тбилиси, UTC+4).")
+
+	f.message(4, 7, "/subscription", false)
+	card := f.fake.find(t, "sendMessage", "7", "«Видео Плюс» · "+first+" (Тбилиси, UTC+4)")
 	var markup models.InlineKeyboardMarkup
 	if err := json.Unmarshal([]byte(card.form["reply_markup"]), &markup); err != nil {
 		t.Fatal(err)
@@ -71,12 +93,16 @@ func TestSubscriptionCommandAndDeleteStayScopedAndSkipTheModel(t *testing.T) {
 	if store.saved.UserID != 7 {
 		t.Fatalf("another user changed reminder: %+v", store.saved)
 	}
-	f.message(4, 7, "/subscription "+next+" Asia/Tbilisi Видео Плюс", false)
+
+	f.message(5, 7, "/subscription "+next+" Europe/Moscow Видео Плюс", false)
+	if store.saved.Zone != "Europe/Moscow" || store.saved.Name != "Видео Плюс" {
+		t.Fatalf("explicit zone override failed: %+v", store.saved)
+	}
 	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, data)
-	if store.saved.Version != 2 || store.saved.DueOn.String() != next {
+	if store.saved.Version != 3 || store.saved.DueOn.String() != next {
 		t.Fatalf("stale button changed reminder: %+v", store.saved)
 	}
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, subscriptionDeletePrefix+"1:2")
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, subscriptionDeletePrefix+"1:3")
 	if store.saved.ID != 0 || len(f.chat.asks) != 0 {
 		t.Fatalf("delete failed or command reached model: %+v, %v", store.saved, f.chat.asks)
 	}

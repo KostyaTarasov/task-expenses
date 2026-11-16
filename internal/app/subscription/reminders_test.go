@@ -73,6 +73,7 @@ func TestSaveSchedulesOnPreviousCalendarDay(t *testing.T) {
 		wantTime string
 	}{
 		{"new month", "2026-11-01", "Asia/Tbilisi", "2026-10-31T06:00:00Z"},
+		{"fixed utc offset", "2026-11-01", "UTC+7", "2026-10-31T03:00:00Z"},
 		{"day before daylight-saving transition", "2026-11-02", "America/New_York", "2026-11-01T15:00:00Z"},
 		{"day after daylight-saving transition", "2026-11-01", "America/New_York", "2026-10-31T14:00:00Z"},
 		{"unknown zone", "2026-11-01", "Moon/Base", ""},

@@ -39,10 +39,7 @@ func (s *Service) Save(ctx context.Context, userID int64, name, date, zone strin
 	if userID <= 0 || name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
 		return domain.SubscriptionReminder{}, domain.ErrValidation
 	}
-	if zone == "" || zone == "Local" || len(zone) > 50 {
-		return domain.SubscriptionReminder{}, domain.ErrValidation
-	}
-	location, err := time.LoadLocation(zone)
+	canonicalZone, location, err := domain.ParseTimeZone(zone)
 	if err != nil {
 		return domain.SubscriptionReminder{}, domain.ErrValidation
 	}
@@ -60,7 +57,7 @@ func (s *Service) Save(ctx context.Context, userID int64, name, date, zone strin
 		return domain.SubscriptionReminder{}, domain.ErrValidation
 	}
 	reminder, err := s.repo.SaveSubscriptionReminder(ctx, strings.ToLower(name), domain.SubscriptionReminder{
-		UserID: userID, Name: name, DueOn: domain.Date{Time: due}, Zone: zone, NotifyAt: when, NotifyUntil: dueLocal,
+		UserID: userID, Name: name, DueOn: domain.Date{Time: due}, Zone: canonicalZone, NotifyAt: when, NotifyUntil: dueLocal,
 	})
 	if err != nil {
 		return domain.SubscriptionReminder{}, fmt.Errorf("сохранить напоминание о подписке: %w", err)

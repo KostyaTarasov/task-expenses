@@ -41,7 +41,7 @@ func (h *Handler) subscriptionReminderCommand(ctx context.Context, b *bot.Bot, m
 	switch {
 	case len(args) == 1:
 		h.sendSubscriptionReminders(requestCtx, b, m.From.ID)
-	case len(args) < 4:
+	case len(args) < 3:
 		h.send(requestCtx, b, m.Chat.ID, textSubscriptionHelp)
 	default:
 		if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
@@ -49,7 +49,24 @@ func (h *Handler) subscriptionReminderCommand(ctx context.Context, b *bot.Bot, m
 			h.send(requestCtx, b, m.Chat.ID, textSubscriptionFailed)
 			return true
 		}
-		reminder, err := h.subscriptions.Save(requestCtx, m.From.ID, strings.Join(args[3:], " "), args[1], args[2])
+		name := strings.Join(args[2:], " ")
+		zone := ""
+		if len(args) >= 4 && looksLikeExplicitZone(args[2]) {
+			if canonical, _, err := domain.ParseTimeZone(args[2]); err == nil {
+				zone = canonical
+				name = strings.Join(args[3:], " ")
+			}
+		}
+		if zone == "" {
+			var err error
+			zone, err = h.service.EffectiveNotificationZone(requestCtx, m.From.ID)
+			if err != nil {
+				h.logger.Warn("не удалось определить часовой пояс для подписок", "user_id", m.From.ID, "error", err)
+				h.send(requestCtx, b, m.Chat.ID, textSubscriptionFailed)
+				return true
+			}
+		}
+		reminder, err := h.subscriptions.Save(requestCtx, m.From.ID, name, args[1], zone)
 		if err != nil {
 			if errors.Is(err, domain.ErrValidation) {
 				h.send(requestCtx, b, m.Chat.ID, textSubscriptionInvalid+"\n\n"+textSubscriptionHelp)
@@ -59,13 +76,18 @@ func (h *Handler) subscriptionReminderCommand(ctx context.Context, b *bot.Bot, m
 			}
 			return true
 		}
-		text := fmt.Sprintf(textSubscriptionSaved, reminder.Name, reminder.DueOn.Format(domain.DateLayout), reminder.Zone)
+		text := fmt.Sprintf(textSubscriptionSaved, reminder.Name, reminder.DueOn.Format(domain.DateLayout), domain.TimeZoneLabel(reminder.Zone, h.service.Now()))
 		if reminder.Sent {
 			text += "\n" + textSubscriptionAlreadySent
 		}
 		h.send(requestCtx, b, m.Chat.ID, text)
 	}
 	return true
+}
+
+func looksLikeExplicitZone(token string) bool {
+	upper := strings.ToUpper(token)
+	return strings.Contains(token, "/") || upper == "UTC" || strings.HasPrefix(upper, "UTC+") || strings.HasPrefix(upper, "UTC-")
 }
 
 func (h *Handler) sendSubscriptionReminders(ctx context.Context, b *bot.Bot, userID int64) {
@@ -76,11 +98,12 @@ func (h *Handler) sendSubscriptionReminders(ctx context.Context, b *bot.Bot, use
 		return
 	}
 	h.send(ctx, b, userID, textSubscriptionHelp)
+	now := h.service.Now()
 	for page := range slices.Chunk(items, 10) {
 		lines := make([]string, 0, len(page))
 		buttons := make([][]models.InlineKeyboardButton, 0, len(page))
 		for _, item := range page {
-			lines = append(lines, fmt.Sprintf(textSubscriptionRow, item.Name, item.DueOn.Format(domain.DateLayout), item.Zone))
+			lines = append(lines, fmt.Sprintf(textSubscriptionRow, item.Name, item.DueOn.Format(domain.DateLayout), domain.TimeZoneLabel(item.Zone, now)))
 			buttons = append(buttons, []models.InlineKeyboardButton{{
 				Text: fmt.Sprintf(buttonSubscriptionDelete, item.Name), CallbackData: fmt.Sprintf("%s%d:%d", subscriptionDeletePrefix, item.ID, item.Version),
 			}})
