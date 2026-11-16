@@ -25,7 +25,7 @@ const (
 	maxPhotoChoices     = 256
 	photoCallbackPrefix = "photo:"
 	photoChoiceExpired  = "Выбор для этого фото истёк или бот перезапустился. Пришли фото ещё раз; ничего не записано."
-	textPhotoChoose     = "Что сделать с фото? До выбора ничего не распознаётся и не записывается.\n«Долг» — один человек должен всю сумму или её часть.\n«Разделить чек» — счёт на нескольких: по блюдам, поровну, с чаевыми."
+	textPhotoChoose     = "Что сделать с фото? До выбора ничего не распознаётся и не записывается.\n«Разделить чек» — на двоих или компанию: поровну, по блюдам, с чаевыми."
 	photoDebtDetails    = "Кто кому и сколько должен? Напиши, например: «Самвел должен мне 5 лари» или «Я должен Володе 10 лари» — имя, направление и сумму цифрами. Фото сохранено на 10 минут; до уточнения ничего не записывается. Можно выйти любой кнопкой меню или написать «Отмена»."
 )
 
@@ -134,8 +134,8 @@ func photoIntentKeyboard(token string) models.InlineKeyboardMarkup {
 		return models.InlineKeyboardButton{Text: title, CallbackData: photoCallbackPrefix + token + ":" + intent}
 	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
+		{button(buttonPhotoSplit, "split")},
 		{button(buttonPhotoExpense, "expense"), button(buttonPhotoIncome, "income"), button(buttonPhotoInvestments, "investments")},
-		{button(buttonPhotoDebt, "debt"), button(buttonPhotoSplit, "split")},
 		{button(buttonPhotoInspect, "inspect")},
 	}}
 }
@@ -385,7 +385,7 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 		return true
 	}
 	switch parts[2] {
-	case "expense", "income", "debt", "split", "investments", "inspect":
+	case "expense", "income", "split", "investments", "inspect":
 	default:
 		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
 		return true

@@ -312,9 +312,7 @@ func TestPhotoCaptionIntentIsConservative(t *testing.T) {
 
 func TestPhotoDebtWaitsForPersonDirectionAndAmount(t *testing.T) {
 	f := newPhotoBot(t)
-	f.message(1, "", true)
-	choice := f.choice(t)
-	f.click(choice, "debt", 42, 42)
+	f.message(1, "это в долг", true)
 	if f.files.Load() != 0 || f.chat.calls != 0 {
 		t.Fatal("debt read without details")
 	}

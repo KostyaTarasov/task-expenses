@@ -326,7 +326,7 @@ const (
 	textDebtsUnconfirmed           = " · ⏳ возврат %s ждёт подтверждения"
 	textDebtsHint                  = "──────────────\n<b>Как добавить и вернуть</b>\n" + textDebtsHintBody
 	textDebtsHintFolded            = "<blockquote expandable>💡 <b>Как добавить и вернуть</b>\n" + textDebtsHintBody + "</blockquote>"
-	textDebtsHintBody              = "<b>Добавить:</b> «мне должен Иван 5 рублей».\n<b>Со сроком:</b> «дал Васе в долг 5000 долларов до 15 ноября».\n<b>Возврат долга:</b> «Вася вернул 2000 долларов».\nМожно прислать <b>фото чека</b> и выбрать «Долг» или «Разделить чек».\nИли нажми <b>«➕ Новый долг»</b>, <b>«📥 Мне вернули»</b> или <b>«📤 Я вернул»</b> внизу 👇"
+	textDebtsHintBody              = "<b>Добавить:</b> «мне должен Иван 5 рублей».\n<b>Со сроком:</b> «дал Васе в долг 5000 долларов до 15 ноября».\n<b>Возврат долга:</b> «Вася вернул 2000 долларов».\nМожно прислать <b>фото чека</b> и выбрать «Разделить чек».\nИли нажми <b>«➕ Новый долг»</b>, <b>«📥 Мне вернули»</b> или <b>«📤 Я вернул»</b> внизу 👇"
 	textPersonOwed                 = " · тебе должны"
 	textPersonOwe                  = " · твой долг"
 	textPersonLineOwed             = "тебе "
@@ -767,7 +767,6 @@ const (
 const (
 	buttonPhotoExpense      = "💸 Расход"
 	buttonPhotoIncome       = "💰 Доход"
-	buttonPhotoDebt         = "🤝 Долг"
 	buttonPhotoSplit        = "🧾 Разделить чек"
 	buttonPhotoCancel       = "✖️ Отмена"
 	buttonPhotoInspect      = "🔍 Просто разобрать"
