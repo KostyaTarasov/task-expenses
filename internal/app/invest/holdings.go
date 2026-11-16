@@ -121,6 +121,36 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 	return s.repo.CreateHolding(ctx, in)
 }
 
+var (
+	errUnknownTicker   = fmt.Errorf("%w", domain.ErrValidation)
+	knownCryptoTickers = map[string]bool{"BTC": true, "ETH": true, "TON": true, "USDT": true, "USDC": true, "SOL": true, "BNB": true, "XRP": true, "DOGE": true, "TRX": true, "ADA": true, "LTC": true, "AVAX": true, "SUI": true, "APT": true, "PEPE": true, "SHIB": true, "BCH": true, "XLM": true}
+)
+
+func (s *Service) CreateHoldingOfGuessedType(ctx context.Context, in domain.CreateHolding) (domain.Holding, error) {
+	in.AssetType = guessAssetType(in.Ticker, in.CostCurrency)
+	holding, err := s.CreateHolding(ctx, in)
+	if !errors.Is(err, errUnknownTicker) || in.CostCurrency != domain.RUB {
+		return holding, err
+	}
+	in.AssetType = domain.CryptoAsset
+	if in.AssetType == guessAssetType(in.Ticker, in.CostCurrency) {
+		in.AssetType = domain.StockAsset
+	}
+	alt, altErr := s.CreateHolding(ctx, in)
+	if errors.Is(altErr, errUnknownTicker) {
+		return holding, err
+	}
+	return alt, altErr
+}
+
+func guessAssetType(ticker string, currency domain.Currency) domain.AssetType {
+	ticker = strings.TrimSpace(ticker)
+	if currency != domain.RUB || knownCryptoTickers[strings.ToUpper(ticker)] || len(ticker) > 1 && strings.HasSuffix(ticker, "x") {
+		return domain.CryptoAsset
+	}
+	return domain.StockAsset
+}
+
 // purchaseAccount — счёт, с которого заплачено. Покупки до начала учёта деньги со счетов не списывают,
 // поэтому для них счёт выбирается только явно.
 func (s *Service) purchaseAccount(ctx context.Context, in domain.CreateHolding) (*int64, error) {
@@ -401,7 +431,7 @@ func (s *Service) currentPrice(ctx context.Context, asset domain.Asset, currency
 	if asset.Type == domain.StockAsset {
 		where = "на Мосбирже (режим TQBR)"
 	}
-	return 0, fmt.Errorf("%w: тикер %s не найден %s", domain.ErrValidation, asset.Ticker, where)
+	return 0, fmt.Errorf("%w: тикер %s не найден %s", errUnknownTicker, asset.Ticker, where)
 }
 
 // refreshPrices обновляет разом все устаревшие котировки всех пользователей. Мьютекс не даёт

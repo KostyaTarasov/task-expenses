@@ -30,7 +30,6 @@ var (
 	investPhotoTickerPattern  = regexp.MustCompile(`^[A-Z0-9]{1,15}$`)
 	investPhotoExplicitAcct   = regexp.MustCompile(`(?i)^(.*?)(?:[\s,;—-]+)(?:со?\s+сч[её]та|на\s+сч[её]т|с\s+кошелька|из\s+кошелька|с\s+карты)\s+([«"']?[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}[»"']?)\s*[.!]*$`)
 	investPhotoShortAcct      = regexp.MustCompile(`(?i)^(да[\s,]+запиши|запиши(?:\s+покупку)?|записать|сохрани|сделка\s+прошла|подтверждаю)\s+(?:с|со|из)\s+([«"'][\p{L}\p{N}][\p{L}\p{N} _-]{0,38}[»"']|[A-Za-z][A-Za-z0-9_-]{1,30})\s*[.!]*$`)
-	investPhotoCryptoTickers  = map[string]bool{"btc": true, "eth": true, "ton": true, "usdt": true, "usdc": true, "sol": true, "bnb": true, "xrp": true, "doge": true, "trx": true, "ada": true, "ltc": true, "avax": true, "sui": true, "apt": true, "pepe": true, "shib": true, "bch": true, "xlm": true}
 	investPhotoConfirmTrigger = map[string]bool{
 		"да": true, "ага": true, "угу": true,
 		"запиши": true, "записать": true, "записывай": true, "сохрани": true, "сохранить": true,
@@ -57,7 +56,6 @@ var (
 
 type investmentPhotoPurchase struct {
 	rawTicker    string
-	ticker       string
 	quantity     domain.Quantity
 	cost         domain.Money
 	costCurrency domain.Currency
@@ -214,23 +212,12 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 	}
 	return investmentPhotoPurchase{
 		rawTicker:    rawTicker,
-		ticker:       ticker,
 		quantity:     domain.Quantity(recvDec),
 		cost:         cost,
 		costCurrency: costCurrency,
 		paidUnit:     upperPaid,
 		comment:      comment,
 	}, true
-}
-
-func primaryPhotoAssetType(p investmentPhotoPurchase) domain.AssetType {
-	if p.costCurrency != domain.RUB {
-		return domain.CryptoAsset
-	}
-	if investPhotoCryptoTickers[strings.ToLower(p.ticker)] || len(p.rawTicker) > 1 && strings.HasSuffix(p.rawTicker, "x") {
-		return domain.CryptoAsset
-	}
-	return domain.StockAsset
 }
 
 func parseInvestmentPhotoConfirmation(text string) (string, string) {
@@ -532,30 +519,15 @@ func (h *Handler) completeInvestmentPhotoPurchase(ctx context.Context, b *bot.Bo
 			accountID = &main
 		}
 	}
-	in := domain.CreateHolding{
+	holding, err := h.investments.CreateHoldingOfGuessedType(ctx, domain.CreateHolding{
 		UserID:       pending.userID,
-		AssetType:    primaryPhotoAssetType(pending.purchase),
-		Ticker:       pending.purchase.ticker,
+		Ticker:       pending.purchase.rawTicker,
 		Quantity:     pending.purchase.quantity,
 		Cost:         pending.purchase.cost,
 		CostCurrency: pending.purchase.costCurrency,
 		Comment:      pending.purchase.comment,
 		AccountID:    accountID,
-	}
-	holding, err := h.investments.CreateHolding(ctx, in)
-	if err != nil && in.CostCurrency == domain.RUB && errors.Is(err, domain.ErrValidation) && strings.Contains(err.Error(), "не найден") {
-		if in.AssetType == domain.StockAsset {
-			in.AssetType = domain.CryptoAsset
-		} else {
-			in.AssetType = domain.StockAsset
-		}
-		alt, altErr := h.investments.CreateHolding(ctx, in)
-		if altErr == nil {
-			holding, err = alt, nil
-		} else if !errors.Is(altErr, domain.ErrValidation) || !strings.Contains(altErr.Error(), "не найден") {
-			err = altErr
-		}
-	}
+	})
 	if err != nil {
 		if errors.Is(err, domain.ErrDuplicate) {
 			h.finishInvestPhoto(ctx, b, pending)

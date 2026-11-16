@@ -770,3 +770,34 @@ func (r *memoryInvestments) DeleteDepositEvent(_ context.Context, id int64, user
 	}
 	return domain.DepositEvent{}, domain.ErrDepositNotFound
 }
+
+func TestCreateHoldingOfGuessedType(t *testing.T) {
+	tests := []struct {
+		name     string
+		ticker   string
+		currency domain.Currency
+		want     domain.AssetType
+		wantErr  string
+	}{
+		{"usd buys crypto", "ETH", domain.USD, domain.CryptoAsset, ""},
+		{"rub known crypto", "eth", domain.RUB, domain.CryptoAsset, ""},
+		{"rub xstock", "SBERx", domain.RUB, domain.CryptoAsset, "не найден на CoinGecko"},
+		{"rub stock", "SBER", domain.RUB, domain.StockAsset, ""},
+		{"unknown keeps first error", "NOPE", domain.RUB, "", "не найден на Мосбирже"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, quotes, _ := newTestInvestments()
+			h, err := s.CreateHoldingOfGuessedType(context.Background(), domain.CreateHolding{UserID: 1, Ticker: tc.ticker, Quantity: 100000000, Cost: 1000, CostCurrency: tc.currency})
+			if tc.wantErr != "" {
+				if !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || h.AssetType != tc.want {
+				t.Fatalf("holding = %+v, err = %v, want %s; calls = %v", h, err, tc.want, quotes.calls)
+			}
+		})
+	}
+}
