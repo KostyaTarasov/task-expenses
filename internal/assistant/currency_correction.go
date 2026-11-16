@@ -36,9 +36,10 @@ func currencyFollowup(text string) (string, bool) {
 		if word == "валюта" || word == "валюте" || word == "валюту" {
 			seen = true
 		}
-		if word == "не" {
+		switch word {
+		case "не":
 			negative = true
-		} else if word == "а" {
+		case "а":
 			negative = false
 		}
 		if code := mentionedCurrency(word); code != "" {

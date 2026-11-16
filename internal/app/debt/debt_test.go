@@ -629,15 +629,17 @@ func TestRepositoryRefusesAmountBelowRepaid(t *testing.T) {
 	}
 }
 
-// racingRepo подтверждает приглашение второй стороной прямо перед записью — так, будто она нажала
-// «Подтвердить», пока сервис проверял правила для неподтверждённого долга.
 type racingRepo struct {
 	*memory.Repository
+	t       *testing.T
 	invitee int64
 }
 
 func (r racingRepo) accept(ctx context.Context, id int64) {
-	_, _ = r.Repository.AcceptDebtInvite(ctx, id, r.invitee, false)
+	r.t.Helper()
+	if _, err := r.AcceptDebtInvite(ctx, id, r.invitee, false); err != nil {
+		r.t.Fatalf("accepting debt invite before mutation: %v", err)
+	}
 }
 
 func (r racingRepo) UpdateDebt(ctx context.Context, id, userID int64, in domain.UpdateDebt) (domain.Debt, error) {
@@ -681,7 +683,7 @@ func TestDebtIsNotChangedWhenOtherSideConfirmsMeanwhile(t *testing.T) {
 		if _, _, _, err := s.InviteUser(ctx, d.ID, 1, 2); err != nil {
 			t.Fatal(err)
 		}
-		s.repo = racingRepo{Repository: repo, invitee: 2}
+		s.repo = racingRepo{Repository: repo, t: t, invitee: 2}
 		if err := change(s, d.ID); !errors.Is(err, domain.ErrDebtChanged) {
 			t.Fatalf("%s: err = %v", name, err)
 		}

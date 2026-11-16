@@ -198,14 +198,12 @@ func TestPortfolioRefreshesAllUsersInOneBatch(t *testing.T) {
 	s, repo, quotes, now := newTestInvestments()
 	var logs strings.Builder
 	s.WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
-	for _, h := range []domain.Holding{
+	repo.holdings = append(repo.holdings, []domain.Holding{
 		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 100000, CostCurrency: domain.USD},
 		{ID: 2, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 50000000, Cost: 80000, CostCurrency: domain.USD},
 		{ID: 3, UserID: 2, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 100000000, Cost: 150000, CostCurrency: domain.USD},
 		{ID: 4, UserID: 2, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 1000000000, Cost: 250000, CostCurrency: domain.RUB},
-	} {
-		repo.holdings = append(repo.holdings, h)
-	}
+	}...)
 	user := int64(1)
 	portfolio, err := s.Portfolio(context.Background(), &user)
 	if err != nil {

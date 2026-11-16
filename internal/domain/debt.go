@@ -349,14 +349,16 @@ func (r DebtSettlementRequest) ViewedBy(userID int64) DebtSettlementRequest {
 	r.Incoming = userID == r.CounterpartyID
 	if r.Incoming {
 		r.Counterparty, r.NetRUB = r.CreatorName, -r.NetRUB
-		if r.AdditionalDirection == OwedToMe {
+		switch r.AdditionalDirection {
+		case OwedToMe:
 			r.AdditionalDirection = IOwe
-		} else if r.AdditionalDirection == IOwe {
+		case IOwe:
 			r.AdditionalDirection = OwedToMe
 		}
-		if r.ResidualDirection == OwedToMe {
+		switch r.ResidualDirection {
+		case OwedToMe:
 			r.ResidualDirection = IOwe
-		} else if r.ResidualDirection == IOwe {
+		case IOwe:
 			r.ResidualDirection = OwedToMe
 		}
 	} else {
@@ -599,8 +601,8 @@ func SplitShares(total Money, people int) (share, own Money, err error) {
 
 func SameDebtInviteState(current, expected Debt) bool {
 	sameID := func(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
-	sameDue := current.DueAt == nil && expected.DueAt == nil || current.DueAt != nil && expected.DueAt != nil && current.DueAt.Time.Equal(expected.DueAt.Time)
-	return current.ID == expected.ID && current.CreatedBy == expected.CreatedBy && current.Status == expected.Status && current.UpdatedAt.Equal(expected.UpdatedAt) && current.Amount == expected.Amount && current.Currency == expected.Currency && current.Counterparty == expected.Counterparty && current.Comment == expected.Comment && current.LentAt.Time.Equal(expected.LentAt.Time) && sameDue && sameID(current.InviteeID, expected.InviteeID) && sameID(current.CreditorID, expected.CreditorID) && sameID(current.DebtorID, expected.DebtorID) && sameID(current.CreditorAccountID, expected.CreditorAccountID) && sameID(current.DebtorAccountID, expected.DebtorAccountID) && slices.EqualFunc(current.Payments, expected.Payments, func(a, b DebtPayment) bool {
-		return a.ID == b.ID && a.Amount == b.Amount && a.Confirmed == b.Confirmed && a.Comment == b.Comment && a.PaidAt.Time.Equal(b.PaidAt.Time)
+	sameDue := current.DueAt == nil && expected.DueAt == nil || current.DueAt != nil && expected.DueAt != nil && current.DueAt.Equal(expected.DueAt.Time)
+	return current.ID == expected.ID && current.CreatedBy == expected.CreatedBy && current.Status == expected.Status && current.UpdatedAt.Equal(expected.UpdatedAt) && current.Amount == expected.Amount && current.Currency == expected.Currency && current.Counterparty == expected.Counterparty && current.Comment == expected.Comment && current.LentAt.Equal(expected.LentAt.Time) && sameDue && sameID(current.InviteeID, expected.InviteeID) && sameID(current.CreditorID, expected.CreditorID) && sameID(current.DebtorID, expected.DebtorID) && sameID(current.CreditorAccountID, expected.CreditorAccountID) && sameID(current.DebtorAccountID, expected.DebtorAccountID) && slices.EqualFunc(current.Payments, expected.Payments, func(a, b DebtPayment) bool {
+		return a.ID == b.ID && a.Amount == b.Amount && a.Confirmed == b.Confirmed && a.Comment == b.Comment && a.PaidAt.Equal(b.PaidAt.Time)
 	})
 }
