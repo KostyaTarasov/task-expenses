@@ -181,7 +181,7 @@ func TestCreateHoldingDerivesQuantityFromCurrentPrice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.Ticker != "ETH" || h.Quantity != 29000000 {
+	if h.Ticker != "ETH" || h.Quantity != 29000000 || h.Cost != 58000 || h.Comment != "количество оценено по рыночному курсу" {
 		t.Fatalf("holding = %+v", h)
 	}
 	_, err = s.CreateHolding(context.Background(), domain.CreateHolding{UserID: 1, AssetType: domain.CryptoAsset, Ticker: "NOPE", Cost: 100})

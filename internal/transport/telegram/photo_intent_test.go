@@ -233,7 +233,7 @@ func TestTradeJournalNeverBecomesAnOperation(t *testing.T) {
 				f.click(f.choice(t), "investments", 42, 42)
 			}
 			got := f.fake.find(t, "sendMessage", "42", textPhotoTradeJournal).form["text"]
-			for _, line := range []string{textPhotoNotSaved, "Контракт — ETHUSDT", "Направление по контракту — " + tc.direction, "Движение средств — " + tc.cashFlow, "Позиция — 0.000", "Цена исполнения — 1819.03 USDT", "сколько ETH зачислили"} {
+			for _, line := range []string{textPhotoNotSaved, "Контракт — ETHUSDT", "Направление по контракту — " + tc.direction, "Движение средств — " + tc.cashFlow, "Позиция — 0.000", "Цена исполнения — 1819.03 USDT", "сколько ETH зачислили", "знаешь фактическую сумму", "по текущему курсу"} {
 				if !strings.Contains(got, line) {
 					t.Errorf("missing %q in %q", line, got)
 				}

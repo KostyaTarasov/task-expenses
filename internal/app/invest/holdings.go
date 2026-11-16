@@ -97,6 +97,7 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 		if in.Quantity <= 0 {
 			return domain.Holding{}, fmt.Errorf("%w: не удалось вычислить количество, укажи его явно", domain.ErrValidation)
 		}
+		in.Comment = budget.WithNote(in.Comment, "количество оценено по рыночному курсу")
 	}
 	if fee := in.FeeRate.Of(in.Cost); fee > 0 {
 		in.Cost += fee
