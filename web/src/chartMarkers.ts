@@ -8,11 +8,58 @@ export type TradeMarker =
 
 export type TradeMarkerSummary = {
   kind: 'buy' | 'sell'
-  title: string
+  ariaLabel: string
+  tickerLabel?: string
+  qtyLabel?: string
+  priceLabel?: string
   dateLabel: string
   primary: string
-  detail?: string
   result?: { text: string; tone: 'profit' | 'loss' }
+}
+
+export type MarkerPopoverPlacement = {
+  bars: boolean
+  leftPct: number
+  pointTopPct: number
+  above: boolean
+  groupIndex: number
+  groupSize: number
+}
+
+export function markerPopoverStyle({
+  bars,
+  leftPct,
+  pointTopPct,
+  above,
+  groupIndex,
+  groupSize,
+}: MarkerPopoverPlacement): {
+  left?: string
+  right?: string
+  top?: string
+  bottom?: string
+  maxWidth: string
+} {
+  const horizontal = leftPct > 50
+    ? {
+        right: `calc(${(100 - leftPct).toFixed(2)}% + 12px)`,
+        maxWidth: `min(220px, calc(${leftPct.toFixed(2)}% - 14px))`,
+      }
+    : {
+        left: `calc(${leftPct.toFixed(2)}% + 12px)`,
+        maxWidth: `min(220px, calc(${(100 - leftPct).toFixed(2)}% - 14px))`,
+      }
+
+  if (bars) {
+    return { ...horizontal, bottom: `${4 + (groupSize - 1 - groupIndex) * 20}px` }
+  }
+  if (above) {
+    return { ...horizontal, bottom: `calc(${(100 - pointTopPct).toFixed(2)}% + ${10 + (groupSize - 1 - groupIndex) * 20}px)` }
+  }
+  if (pointTopPct > 60) {
+    return { ...horizontal, bottom: `calc(${(100 - pointTopPct).toFixed(2)}% - ${28 + groupIndex * 20}px)` }
+  }
+  return { ...horizontal, top: `calc(${pointTopPct.toFixed(2)}% + ${10 + groupIndex * 20}px)` }
 }
 
 const findMarkerIndex = (date: string, dates: string[], exact: Map<string, number>, bucketStartDate?: string): number => {
@@ -72,58 +119,46 @@ const sumByCurrency = <T>(items: T[], getCurrency: (item: T) => string, getValue
 const signedMoney = (value: number, currency: string) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatMoney(Math.abs(value), currency)}`
 
 export function summarizeTradeMarker(marker: TradeMarker, total: boolean): TradeMarkerSummary {
-  const items = marker.kind === 'buy' ? marker.lots : marker.sales
+  const isBuy = marker.kind === 'buy'
+  const items = isBuy ? marker.lots : marker.sales
   const tickers = [...new Set(items.map(item => item.ticker).filter(Boolean))]
   const singleTicker = tickers.length === 1
-  const baseTitle = marker.kind === 'buy' ? 'Покупка' : 'Продажа'
-  const title = total && singleTicker ? `${baseTitle} ${tickers[0]}` : baseTitle
-  const dateLabel = formatDateRange(marker.kind === 'buy' ? marker.lots.map(lot => lot.bought_at) : marker.sales.map(sale => sale.sold_at))
+  const tickerLabel = total && tickers.length ? (singleTicker ? tickers[0] : formatTickers(tickers)) : undefined
+  const dateLabel = formatDateRange(isBuy ? marker.lots.map(lot => lot.bought_at) : marker.sales.map(sale => sale.sold_at))
+  const byCurrency = isBuy
+    ? sumByCurrency(marker.lots, lot => lot.cost_currency, lot => lot.cost)
+    : sumByCurrency(marker.sales, sale => sale.currency, sale => sale.proceeds)
 
-  if (marker.kind === 'buy') {
-    const byCurrency = sumByCurrency(marker.lots, lot => lot.cost_currency, lot => lot.cost)
-    if (byCurrency.length === 1) {
-      const [currency, cost] = byCurrency[0]
-      const quantity = marker.lots.reduce((sum, lot) => sum + lot.quantity, 0)
-      const detail = total && !singleTicker
-        ? formatTickers(tickers)
-        : quantity > 0
-          ? `+${formatQty(quantity)} шт. · по ${formatPrice(cost / quantity, currency)}`
-          : undefined
-      return { kind: 'buy', title, dateLabel, primary: formatMoney(cost, currency), detail }
-    }
-    return {
-      kind: 'buy',
-      title,
-      dateLabel,
-      primary: byCurrency.map(([currency, cost]) => formatMoney(cost, currency)).join(' + '),
-      detail: total && !singleTicker ? formatTickers(tickers) : undefined,
-    }
+  const primary = byCurrency.length === 1
+    ? formatMoney(byCurrency[0][1], byCurrency[0][0])
+    : byCurrency.map(([currency, amount]) => formatMoney(amount, currency)).join(' + ')
+
+  const title = `${isBuy ? 'Покупка' : 'Продажа'}${total && singleTicker ? ` ${tickers[0]}` : ''}`
+  const ariaLabel = `${title} ${dateLabel}: ${primary}`
+
+  if (byCurrency.length !== 1) {
+    return { kind: marker.kind, ariaLabel, tickerLabel, dateLabel, primary }
   }
 
-  const byCurrency = sumByCurrency(marker.sales, sale => sale.currency, sale => sale.proceeds)
-  if (byCurrency.length === 1) {
-    const [currency, proceeds] = byCurrency[0]
-    const profit = marker.sales.reduce((sum, sale) => sum + sale.profit, 0)
-    const quantity = marker.sales.reduce((sum, sale) => sum + sale.quantity, 0)
-    const detail = total && !singleTicker
-      ? formatTickers(tickers)
-      : quantity > 0
-        ? `−${formatQty(quantity)} шт.`
-        : undefined
-    return {
-      kind: 'sell',
-      title,
-      dateLabel,
-      primary: formatMoney(proceeds, currency),
-      detail,
-      result: { text: signedMoney(profit, currency), tone: profit >= 0 ? 'profit' : 'loss' },
-    }
+  const [currency, amount] = byCurrency[0]
+  const quantity = items.reduce((sum, item) => sum + item.quantity, 0)
+  const canShowQty = (!total || singleTicker) && quantity > 0
+  const qtyLabel = canShowQty ? `${isBuy ? '+' : '−'}${formatQty(quantity)} шт.` : undefined
+  const priceLabel = canShowQty ? `по ${formatPrice(amount / quantity, currency)}` : undefined
+
+  if (isBuy) {
+    return { kind: 'buy', ariaLabel, tickerLabel, qtyLabel, priceLabel, dateLabel, primary }
   }
+
+  const profit = marker.sales.reduce((sum, sale) => sum + sale.profit, 0)
   return {
     kind: 'sell',
-    title,
+    ariaLabel,
+    tickerLabel,
+    qtyLabel,
+    priceLabel,
     dateLabel,
-    primary: byCurrency.map(([currency, proceeds]) => formatMoney(proceeds, currency)).join(' + '),
-    detail: total && !singleTicker ? formatTickers(tickers) : undefined,
+    primary,
+    result: { text: signedMoney(profit, currency), tone: profit >= 0 ? 'profit' : 'loss' },
   }
 }

@@ -42,25 +42,33 @@ export function PortfolioChart({
     setSelectedMarkerID(null)
   }, [shown])
 
-  const markerEntries = useMemo(() => {
-    const markers = mapTradeMarkers(shown.map(point => point.date), lots, sales, bucketStart?.date)
-    return markers.map(marker => {
+  const markers = useMemo(() => {
+    const items = mapTradeMarkers(shown.map(point => point.date), lots, sales, bucketStart?.date)
+    return items.map((marker): PlotMarker => {
       const summary = summarizeTradeMarker(marker, total)
       return {
-        marker,
-        summary,
-        plot: {
-          id: marker.id,
-          index: marker.index,
-          kind: marker.kind,
-          label: `${summary.title} ${summary.dateLabel}: ${summary.primary}`,
-          active: marker.id === selectedMarkerID,
-        },
+        id: marker.id,
+        index: marker.index,
+        kind: marker.kind,
+        label: summary.ariaLabel,
+        active: marker.id === selectedMarkerID,
+        popover: (
+          <>
+            <div className="chart-marker-popover-main">
+              {summary.tickerLabel && <span className="chart-marker-popover-ticker">{summary.tickerLabel}</span>}
+              {summary.qtyLabel && <strong className={summary.kind === 'buy' ? 'profit' : 'loss'}>{summary.qtyLabel}</strong>}
+              <strong>{summary.primary}</strong>
+            </div>
+            <div className="chart-marker-popover-sub">
+              {summary.priceLabel && <span>{summary.priceLabel}</span>}
+              {summary.result && <strong className={summary.result.tone}>{summary.result.text}</strong>}
+              <span>{summary.dateLabel}</span>
+            </div>
+          </>
+        ),
       }
     })
   }, [shown, lots, sales, bucketStart, total, selectedMarkerID])
-
-  const activeSummary = markerEntries.find(entry => entry.marker.id === selectedMarkerID)?.summary
 
   const handleActive = (index: number | null) => {
     setSelectedMarkerID(null)
@@ -131,7 +139,7 @@ export function PortfolioChart({
             onActive={handleActive}
             legend={total ? '▮ стоимость · - - вложено' : '— цена · - - средняя покупка'}
             dates={shown.map(p => p.date)}
-            markers={markerEntries.map(entry => entry.plot)}
+            markers={markers}
             onMarkerClick={handleMarkerClick}
             markerSelected={selectedMarkerID !== null}
             pointDescription={index => {
@@ -139,19 +147,6 @@ export function PortfolioChart({
               return `${chartDay(point.date).toLocaleDateString('ru-RU')}: ${totals[key] ?? `Цена ${ticker}`} ${show(metric(point))}`
             }}
           />
-          {activeSummary && (
-            <div className={`chart-trade-summary ${activeSummary.kind}`} role="status">
-              <div className="chart-trade-summary-head">
-                <span className="chart-trade-summary-badge">{activeSummary.title}</span>
-                <span className="hint">{activeSummary.dateLabel}</span>
-              </div>
-              <div className="chart-trade-summary-values">
-                <strong>{activeSummary.primary}</strong>
-                {activeSummary.detail && <span className="hint">{activeSummary.detail}</span>}
-                {activeSummary.result && <strong className={activeSummary.result.tone}>{activeSummary.result.text}</strong>}
-              </div>
-            </div>
-          )}
         </>
       )}
       <RangeSwitch range={range} onChange={setRange} />

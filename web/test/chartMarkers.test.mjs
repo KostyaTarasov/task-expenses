@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mapTradeMarkers, summarizeTradeMarker } from '../src/chartMarkers.ts'
+import { mapTradeMarkers, markerPopoverStyle, summarizeTradeMarker } from '../src/chartMarkers.ts'
 import { formatMoney, formatPrice } from '../src/format.ts'
 
 const lot = (fields) => ({
@@ -95,18 +95,22 @@ test('summarizeTradeMarker formats single-asset buy and sell summaries', () => {
 
   assert.deepEqual(summarizeTradeMarker(buyMarker, false), {
     kind: 'buy',
-    title: 'Покупка',
+    ariaLabel: `Покупка 10.05.2026: ${formatMoney(500, 'USD')}`,
+    tickerLabel: undefined,
+    qtyLabel: '+0,5 шт.',
+    priceLabel: `по ${formatPrice(1000, 'USD')}`,
     dateLabel: '10.05.2026',
     primary: formatMoney(500, 'USD'),
-    detail: `+0,5 шт. · по ${formatPrice(1000, 'USD')}`,
   })
 
   assert.deepEqual(summarizeTradeMarker(sellMarker, false), {
     kind: 'sell',
-    title: 'Продажа',
+    ariaLabel: `Продажа 12.05.2026: ${formatMoney(300, 'USD')}`,
+    tickerLabel: undefined,
+    qtyLabel: '−0,25 шт.',
+    priceLabel: `по ${formatPrice(1200, 'USD')}`,
     dateLabel: '12.05.2026',
     primary: formatMoney(300, 'USD'),
-    detail: '−0,25 шт.',
     result: { text: `−${formatMoney(40, 'USD')}`, tone: 'loss' },
   })
 })
@@ -126,18 +130,44 @@ test('summarizeTradeMarker lists tickers on whole-portfolio buckets and aggregat
 
   assert.deepEqual(summarizeTradeMarker(buyMarker, true), {
     kind: 'buy',
-    title: 'Покупка',
+    ariaLabel: `Покупка 03.05.2026–04.05.2026: ${formatMoney(800, 'USD')}`,
+    tickerLabel: 'BTC, ETH',
+    qtyLabel: undefined,
+    priceLabel: undefined,
     dateLabel: '03.05.2026–04.05.2026',
     primary: formatMoney(800, 'USD'),
-    detail: 'BTC, ETH',
   })
 
   assert.deepEqual(summarizeTradeMarker(sellMarker, true), {
     kind: 'sell',
-    title: 'Продажа BTC',
+    ariaLabel: `Продажа BTC 04.05.2026: ${formatMoney(620, 'USD')}`,
+    tickerLabel: 'BTC',
+    qtyLabel: '−0,5 шт.',
+    priceLabel: `по ${formatPrice(1240, 'USD')}`,
     dateLabel: '04.05.2026',
     primary: formatMoney(620, 'USD'),
-    detail: '−0,5 шт.',
     result: { text: `+${formatMoney(120, 'USD')}`, tone: 'profit' },
   })
+})
+
+test('markerPopoverStyle places popover adjacent to marker within chart bounds', () => {
+  assert.deepEqual(
+    markerPopoverStyle({ bars: false, leftPct: 20, pointTopPct: 30, above: false, groupIndex: 0, groupSize: 1 }),
+    { left: 'calc(20.00% + 12px)', maxWidth: 'min(220px, calc(80.00% - 14px))', top: 'calc(30.00% + 10px)' },
+  )
+
+  assert.deepEqual(
+    markerPopoverStyle({ bars: false, leftPct: 80, pointTopPct: 65, above: false, groupIndex: 0, groupSize: 1 }),
+    { right: 'calc(20.00% + 12px)', maxWidth: 'min(220px, calc(80.00% - 14px))', bottom: 'calc(35.00% - 28px)' },
+  )
+
+  assert.deepEqual(
+    markerPopoverStyle({ bars: false, leftPct: 75, pointTopPct: 85, above: true, groupIndex: 0, groupSize: 2 }),
+    { right: 'calc(25.00% + 12px)', maxWidth: 'min(220px, calc(75.00% - 14px))', bottom: 'calc(15.00% + 30px)' },
+  )
+
+  assert.deepEqual(
+    markerPopoverStyle({ bars: true, leftPct: 40, pointTopPct: 50, above: false, groupIndex: 0, groupSize: 2 }),
+    { left: 'calc(40.00% + 12px)', maxWidth: 'min(220px, calc(60.00% - 14px))', bottom: '24px' },
+  )
 })

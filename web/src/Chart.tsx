@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { chartDay } from './date'
 import { hapticSelection } from './telegram'
 import { chartKeyboardIndex } from './chartKeyboard'
+import { markerPopoverStyle } from './chartMarkers'
 
 export type Range = 7 | 30 | 365 | 0
 
@@ -48,7 +49,7 @@ export function RangeSwitch({ range, onChange }: { range: Range; onChange: (rang
 
 type Series = { values: number[]; className: string; bars?: boolean; area?: boolean; dot?: boolean }
 
-export type PlotMarker = { id: string; index: number; kind: 'buy' | 'sell'; label: string; active?: boolean }
+export type PlotMarker = { id: string; index: number; kind: 'buy' | 'sell'; label: string; active?: boolean; popover?: ReactNode }
 
 export function Plot({
   series,
@@ -134,6 +135,34 @@ export function Plot({
     else markersByIndex.set(marker.index, [marker])
   }
 
+  const markerGroups = [...markersByIndex.entries()].map(([index, group]) => {
+    const markerLeft = Math.min(97, Math.max(3, (x(index) / width) * 100))
+    const pointTop = dotted ? (y(dotted.values[index]) / height) * 100 : 50
+    const above = !bars && pointTop > (group.length > 1 ? 70 : 80)
+    const positionClass = bars ? 'is-bars' : above ? 'is-above' : 'is-below'
+    const style = bars ? { left: `${markerLeft}%` } : { left: `${markerLeft}%`, top: `${pointTop}%` }
+    return { index, group, markerLeft, pointTop, above, positionClass, style }
+  })
+
+  let activePopover: { marker: PlotMarker; style: ReturnType<typeof markerPopoverStyle> } | undefined
+  for (const item of markerGroups) {
+    const groupIndex = item.group.findIndex(marker => marker.active && marker.popover)
+    if (groupIndex >= 0) {
+      activePopover = {
+        marker: item.group[groupIndex],
+        style: markerPopoverStyle({
+          bars,
+          leftPct: item.markerLeft,
+          pointTopPct: item.pointTop,
+          above: item.above,
+          groupIndex,
+          groupSize: item.group.length,
+        }),
+      }
+      break
+    }
+  }
+
   const activeMarkers = markersByIndex.get(point) ?? []
   const dateBelow = !dotted || top < 20
   const activeMarkersAbove = !bars && !!dotted && activeMarkers.length > 0 && top > (activeMarkers.length > 1 ? 70 : 80)
@@ -192,37 +221,43 @@ export function Plot({
         {showDate && count > 0 && (
           <>
             {dotted && <span className="chart-dot" style={{ left: `${left}%`, top: `${top}%` }} />}
-            <span
-              className={`chart-dot-date${dateBelow ? ' below' : ''}`}
-              style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%`, ...(dateOffset ? { transform: dateOffset } : {}) }}
-            >
-              {chartDay(dates[point]).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
-            </span>
+            {!activePopover && (
+              <span
+                className={`chart-dot-date${dateBelow ? ' below' : ''}`}
+                style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%`, ...(dateOffset ? { transform: dateOffset } : {}) }}
+              >
+                {chartDay(dates[point]).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
+              </span>
+            )}
           </>
         )}
-        {[...markersByIndex.entries()].map(([index, group]) => {
-          const markerLeft = Math.min(97, Math.max(3, (x(index) / width) * 100))
-          const pointTop = dotted ? (y(dotted.values[index]) / height) * 100 : 50
-          const above = !bars && pointTop > (group.length > 1 ? 70 : 80)
-          const positionClass = bars ? 'is-bars' : above ? 'is-above' : 'is-below'
-          const style = bars ? { left: `${markerLeft}%` } : { left: `${markerLeft}%`, top: `${pointTop}%` }
-          return (
-            <div key={index} className={`chart-markers ${positionClass}`} style={style}>
-              {group.map(marker => (
-                <button
-                  key={marker.id}
-                  type="button"
-                  className={`chart-marker ${marker.kind}${marker.active ? ' active' : ''}`}
-                  aria-label={marker.label}
-                  aria-pressed={marker.active}
-                  onClick={() => onMarkerClick?.(marker)}
-                >
-                  {marker.kind === 'buy' ? 'B' : 'S'}
-                </button>
-              ))}
-            </div>
-          )
-        })}
+        {markerGroups.map(({ index, group, positionClass, style }) => (
+          <div key={index} className={`chart-markers ${positionClass}`} style={style}>
+            {group.map(marker => (
+              <button
+                key={marker.id}
+                type="button"
+                className={`chart-marker ${marker.kind}${marker.active ? ' active' : ''}`}
+                aria-label={marker.label}
+                aria-pressed={marker.active}
+                onClick={() => onMarkerClick?.(marker)}
+              >
+                {marker.kind === 'buy' ? 'B' : 'S'}
+              </button>
+            ))}
+          </div>
+        ))}
+        {activePopover && (
+          <div
+            className={`chart-marker-popover ${activePopover.marker.kind}`}
+            role="status"
+            style={activePopover.style}
+            onPointerDown={event => event.stopPropagation()}
+            onClick={() => onMarkerClick?.(activePopover.marker)}
+          >
+            {activePopover.marker.popover}
+          </div>
+        )}
       </div>
       <div className="chart-axis hint">
         <span>{count ? chartDay(dates[0]).toLocaleDateString('ru-RU') : ''}</span>
