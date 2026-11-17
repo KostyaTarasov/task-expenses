@@ -43,7 +43,7 @@ const (
 	buttonPaymentMany   = "💳 Мои реквизиты: %d"
 	buttonPaymentDelete = "🗑 %s · …%s"
 	buttonPaymentMore   = "➕ Добавить ещё"
-	buttonPaymentSet    = "💳 Указать реквизиты для возврата"
+	buttonPaymentSet    = "💳 Указать реквизиты"
 	paymentCallback     = "debts:pay"
 	paymentDelCallback  = "debts:pay:del:"
 
@@ -67,14 +67,17 @@ const (
 	textDebtRepaidINone    = "📤 Сейчас у тебя нет долгов."
 
 	textPaymentExamples = "«Т-Банк +7 900 123-45-67»\n«Яндекс Банк 2204 3200 0000 0000»\n«Bank of Georgia GE29BG0000000000000000»"
-	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\nКуда тебе возвращать долги. Напиши банк и номер телефона, карты или IBAN, несколько — каждые с новой строки:\n" +
-		textPaymentExamples + "\nДолжники увидят их в списке долгов рядом с твоим именем и скопируют номер одним нажатием."
+	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\n" +
+		"Укажи карту, телефон (СБП) или IBAN, куда тебе удобно получать переводы. Друзья увидят реквизиты прямо в списке долгов и скопируют номер в одно нажатие — без вопросов «куда скинуть?» каждый раз.\n\n" +
+		"Напиши банк и номер, несколько — каждые с новой строки:\n" +
+		textPaymentExamples
 	textPaymentList   = "💳 <b>Мои реквизиты</b>\n%s\n\n"
 	textPaymentMore   = "Чтобы добавить ещё, напиши банк и номер, несколько — каждые с новой строки:\n" + textPaymentExamples + "\n🗑 — удалить.\n"
 	textPaymentFull   = "Сохранено максимум. Чтобы добавить новые, удали лишние кнопкой 🗑.\n"
-	textPaymentSeen   = "Должники видят их в списке долгов рядом с твоим именем."
-	textPaymentSaved  = "✅ <b>Реквизиты сохранены</b>\n%s\n\nДолжники увидят их в списке долгов. Изменить или удалить — кнопкой «💳 Мои реквизиты» под списком долгов."
-	textPaymentPrompt = "💳 <b>Куда тебе вернуть деньги?</b>\nУкажи банк и номер телефона или карты, можно несколько: должник увидит их рядом с долгом и скопирует номер одним нажатием."
+	textPaymentSeen   = "Эти реквизиты видят те, кто должен тебе деньги, прямо в списке долгов — номер копируется в одно касание без лишней переписки."
+	textPaymentSaved  = "✅ <b>Реквизиты сохранены</b>\n%s\n\nТеперь те, кто должен тебе деньги, увидят их в списке долгов и скопируют номер в одно нажатие. Изменить или удалить — кнопкой «💳 Мои реквизиты» под списком."
+	textPaymentPrompt = "💳 <b>Куда тебе переводить долги?</b>\n" +
+		"Укажи банк и карту, телефон (СБП) или IBAN (можно несколько): друзья увидят реквизиты в списке долгов и скопируют номер одним нажатием, не спрашивая каждый раз «куда скинуть?»."
 	textPersonPayTo   = "💳 Вернуть: %s"
 	textPersonPayToOr = "💳 или: %s"
 )
@@ -267,7 +270,7 @@ func payToLines(details []domain.PaymentDetails) []string {
 	return lines
 }
 
-func (h *Handler) paymentRow(ctx context.Context, userID int64, list domain.DebtList) []models.InlineKeyboardButton {
+func (h *Handler) paymentRow(ctx context.Context, userID int64) []models.InlineKeyboardButton {
 	details, err := h.debts.PaymentDetails(ctx, userID)
 	if err != nil {
 		if !errors.Is(err, domain.ErrValidation) {
@@ -280,15 +283,9 @@ func (h *Handler) paymentRow(ctx context.Context, userID int64, list domain.Debt
 		return []models.InlineKeyboardButton{{Style: "primary", Text: fitName(details[0].Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentMine, bank) }), CallbackData: paymentCallback}}
 	case len(details) > 1:
 		return []models.InlineKeyboardButton{{Style: "primary", Text: fmt.Sprintf(buttonPaymentMany, len(details)), CallbackData: paymentCallback}}
+	default:
+		return []models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}}
 	}
-	for _, group := range [][]domain.Debt{list.Items, list.Outgoing, list.Unsent} {
-		for _, d := range group {
-			if d.Direction == domain.OwedToMe {
-				return []models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}}
-			}
-		}
-	}
-	return nil
 }
 
 func paymentScreen(details []domain.PaymentDetails) (string, [][]models.InlineKeyboardButton) {
@@ -347,19 +344,26 @@ func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Messag
 }
 
 func (h *Handler) askPaymentDetails(ctx context.Context, b *bot.Bot, chatID int64, d domain.Debt) {
-	if h.debts == nil || !d.Creditor(chatID) {
+	if !d.Creditor(chatID) {
 		return
 	}
-	ask, err := h.debts.ShouldAskPaymentDetails(ctx, chatID)
+	h.askPaymentDetailsForUser(ctx, b, chatID)
+}
+
+func (h *Handler) askPaymentDetailsForUser(ctx context.Context, b *bot.Bot, userID int64) {
+	if h.debts == nil {
+		return
+	}
+	ask, err := h.debts.ShouldAskPaymentDetails(ctx, userID)
 	if err != nil {
-		h.logger.Error("не удалось проверить реквизиты", "error", err, "user_id", chatID)
+		h.logger.Error("не удалось проверить реквизиты", "error", err, "user_id", userID)
 		return
 	}
 	if !ask {
 		return
 	}
 	markup := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}}}}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: textPaymentPrompt, ParseMode: models.ParseModeHTML, ReplyMarkup: markup}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: textPaymentPrompt, ParseMode: models.ParseModeHTML, ReplyMarkup: markup}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
 }

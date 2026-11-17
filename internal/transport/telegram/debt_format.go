@@ -466,7 +466,11 @@ func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
 			return paymentCard(d, *event.Payment), paymentButtons(event.Payment.ID)
 		}
 	case domain.DebtAccepted:
-		return fmt.Sprintf(textEventAccepted, name, sum), nil
+		var markup models.ReplyMarkup
+		if event.NeedsPaymentDetails {
+			markup = inlineRow([]models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}})
+		}
+		return fmt.Sprintf(textEventAccepted, name, sum), markup
 	case domain.DebtRejected:
 		return fmt.Sprintf(textEventRejected, name, sum), nil
 	case domain.DebtChanged:

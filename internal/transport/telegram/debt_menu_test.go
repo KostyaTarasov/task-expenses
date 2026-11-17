@@ -186,3 +186,32 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d.press(1, "debts:pay:drop")
 	d.fake.find(t, "sendMessage", "1", "Напиши банк")
 }
+
+func TestPaymentRowAlwaysVisibleAndAcceptedCardPromptsWhenEmpty(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+
+	_, rows, err := d.handler.debtsScreen(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != buttonPaymentSet || rows[0][0].CallbackData != paymentCallback || rows[0][0].Style != "primary" {
+		t.Fatalf("empty debts screen should show payment button: %+v", rows)
+	}
+
+	acceptedWithPrompt := domain.DebtEvent{
+		Kind:                domain.DebtAccepted,
+		Debt:                domain.Debt{Direction: domain.OwedToMe, Counterparty: "Вася", Remaining: 50000, Currency: "RUB"},
+		NeedsPaymentDetails: true,
+	}
+	_, markup := debtEvent(acceptedWithPrompt)
+	inline, ok := markup.(models.InlineKeyboardMarkup)
+	if !ok || len(inline.InlineKeyboard) != 1 || inline.InlineKeyboard[0][0].Text != buttonPaymentSet || inline.InlineKeyboard[0][0].CallbackData != paymentCallback {
+		t.Fatalf("accepted notification should offer setting payment details: %+v", markup)
+	}
+	acceptedWithDetails := acceptedWithPrompt
+	acceptedWithDetails.NeedsPaymentDetails = false
+	if _, noMarkup := debtEvent(acceptedWithDetails); noMarkup != nil {
+		t.Fatalf("accepted notification should have no markup when details exist: %+v", noMarkup)
+	}
+}

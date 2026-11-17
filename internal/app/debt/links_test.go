@@ -246,7 +246,7 @@ func TestInviteLinkMakesDebtVisibleToBoth(t *testing.T) {
 	if err != nil || accepted.Status != domain.DebtConfirmed {
 		t.Fatalf("accepted = %+v, err = %v", accepted, err)
 	}
-	if event := notifier.last(t, lender, domain.DebtAccepted); event.Debt.Counterparty != "Вася" || event.Debt.Direction != domain.OwedToMe {
+	if event := notifier.last(t, lender, domain.DebtAccepted); event.Debt.Counterparty != "Вася" || event.Debt.Direction != domain.OwedToMe || !event.NeedsPaymentDetails {
 		t.Fatalf("event = %+v", event)
 	}
 	mine, err := s.List(ctx, domain.DebtFilter{UserID: borrower})
@@ -262,6 +262,22 @@ func TestInviteLinkMakesDebtVisibleToBoth(t *testing.T) {
 	}
 	if _, _, err := s.CreateInvite(ctx, d.ID, lender); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("confirmed debt invited again: %v", err)
+	}
+	if _, err := s.AddPaymentDetails(ctx, lender, "Т-Банк +7 900 123-45-67"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 100000, AllowDuplicate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.InviteUser(ctx, second.ID, lender, borrower); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Accept(ctx, second.ID, borrower, false); err != nil {
+		t.Fatal(err)
+	}
+	if event := notifier.last(t, lender, domain.DebtAccepted); event.NeedsPaymentDetails {
+		t.Fatalf("expected NeedsPaymentDetails=false when creditor already has details: %+v", event)
 	}
 }
 

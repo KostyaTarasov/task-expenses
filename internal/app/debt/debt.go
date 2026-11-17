@@ -688,6 +688,11 @@ func (s *Service) notify(ctx context.Context, d domain.Debt, actorID int64, kind
 		return nil
 	}
 	event := domain.DebtEvent{Kind: kind, Debt: s.view(ctx, d, recipient), Payment: payment}
+	if kind == domain.DebtAccepted && event.Debt.Direction == domain.OwedToMe {
+		if details, err := s.PaymentDetails(ctx, recipient); err == nil && len(details) == 0 {
+			event.NeedsPaymentDetails = true
+		}
+	}
 	return domain.AfterCommit(ctx, func() error { return s.notifier.NotifyDebt(ctx, recipient, event) })
 }
 

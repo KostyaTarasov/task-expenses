@@ -545,6 +545,7 @@ func (h *Handler) receiptEqualAction(a receiptAction) {
 	}
 	h.answer(ctx, b, q.ID, textReceiptEqualSent, false)
 	h.sendReceiptInvitations(requestCtx, b, q.From.ID, saved)
+	h.askPaymentDetailsForUser(requestCtx, b, q.From.ID)
 }
 
 func (h *Handler) receiptEqualResponseAction(a receiptAction) {
@@ -832,6 +833,9 @@ func (h *Handler) sendAllSharedReceiptDebts(ctx context.Context, b *bot.Bot, own
 		text += fmt.Sprintf(textReceiptDebtsAlreadySent, strings.Join(skipped, ", "))
 	}
 	h.sendWithMenu(ctx, b, owner, text)
+	if len(sent) > 0 {
+		h.askPaymentDetailsForUser(ctx, b, owner)
+	}
 }
 
 func (h *Handler) committedReceipt(ctx context.Context, owner int64, receiptID string) (domain.ReceiptDraft, []domain.ReceiptRecipient, string) {

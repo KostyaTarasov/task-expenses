@@ -407,10 +407,11 @@ const (
 )
 
 type DebtEvent struct {
-	Kind       DebtEventKind
-	Debt       Debt
-	Payment    *DebtPayment
-	Settlement *DebtSettlementRequest
+	Kind                DebtEventKind
+	Debt                Debt
+	Payment             *DebtPayment
+	Settlement          *DebtSettlementRequest
+	NeedsPaymentDetails bool
 	// Parts — один возврат сразу по нескольким долгам: по событию на долг, человеку уходит одно сообщение.
 	Parts []DebtEvent
 }
