@@ -761,7 +761,7 @@ const (
 )
 
 const (
-	buttonCopyDebtAmount  = "Скопировать сумму · %s · %s"
+	buttonCopyDebtAmount  = "📋 Я должен · %s · %s"
 	buttonCopyDebtDetails = "Скопировать реквизиты · %s"
 )
 

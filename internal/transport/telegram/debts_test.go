@@ -1202,8 +1202,16 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	if strings.Count(text, "Итого") != 2 {
 		t.Fatalf("totals only for people with several positions: %s", text)
 	}
-	if rows := debtsKeyboard(list, me); len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].CopyText == nil {
+	rows := debtsKeyboard(list, me)
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].CopyText == nil {
 		t.Fatalf("ожидалась только кнопка копирования суммы: %+v", rows)
+	}
+	btn := rows[0][0]
+	if !strings.Contains(btn.Text, "📋 Я должен") || !strings.Contains(btn.Text, "Some_well_b") || !strings.Contains(btn.Text, "5,33 ₾") || strings.Contains(btn.Text, "Скопировать сумму") {
+		t.Fatalf("кнопка долга = %q", btn.Text)
+	}
+	if btn.CopyText.Text != "5,33" {
+		t.Fatalf("CopyText = %q, want %q", btn.CopyText.Text, "5,33")
 	}
 
 	card, _ := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &domain.DebtSettlementRequest{
