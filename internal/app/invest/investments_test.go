@@ -801,3 +801,97 @@ func TestCreateHoldingOfGuessedType(t *testing.T) {
 		})
 	}
 }
+
+func TestBudgetMovesOriginalCurrency(t *testing.T) {
+	october := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	from, to := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name             string
+		holdings         []domain.Holding
+		sales            []domain.HoldingSale
+		wantKind         domain.CapitalMoveKind
+		wantAmount       domain.Money
+		wantOrigAmount   domain.Money
+		wantOrigCurrency domain.Currency
+		wantTitle        string
+	}{
+		{
+			name: "usd crypto purchase keeps original dollar amount",
+			holdings: []domain.Holding{
+				{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "NVDAX", Quantity: 30000000, Cost: 3000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: october}},
+			},
+			wantKind:         domain.MoveCrypto,
+			wantAmount:       240000,
+			wantOrigAmount:   3000,
+			wantOrigCurrency: domain.USD,
+			wantTitle:        "NVDAX",
+		},
+		{
+			name: "rub stock purchase leaves original currency empty",
+			holdings: []domain.Holding{
+				{ID: 1, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 1000000000, Cost: 100000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: october}},
+			},
+			wantKind:   domain.MoveStocks,
+			wantAmount: 100000,
+			wantTitle:  "SBER",
+		},
+		{
+			name: "usd crypto sale keeps original dollar proceeds",
+			holdings: []domain.Holding{
+				{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "NVDAX", Quantity: 15000000, Cost: 1500, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: october.AddDate(0, -1, 0)}, PreStart: true},
+			},
+			sales: []domain.HoldingSale{
+				{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "NVDAX", Quantity: 15000000, Proceeds: 4000, Currency: domain.USD, SoldAt: domain.Date{Time: october}},
+			},
+			wantKind:         domain.MoveSold,
+			wantAmount:       320000,
+			wantOrigAmount:   4000,
+			wantOrigCurrency: domain.USD,
+			wantTitle:        "NVDAX",
+		},
+		{
+			name: "rub stock sale leaves original currency empty",
+			holdings: []domain.Holding{
+				{ID: 1, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 500000000, Cost: 100000, CostCurrency: domain.RUB, BoughtAt: domain.Date{Time: october.AddDate(0, -1, 0)}, PreStart: true},
+			},
+			sales: []domain.HoldingSale{
+				{ID: 1, UserID: 1, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 500000000, Proceeds: 120000, Currency: domain.RUB, SoldAt: domain.Date{Time: october}},
+			},
+			wantKind:   domain.MoveSold,
+			wantAmount: 120000,
+			wantTitle:  "SBER",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, repo, _, now := newTestInvestments()
+			nvdax := domain.Asset{Type: domain.CryptoAsset, Ticker: "NVDAX"}
+			repo.prices = map[domain.Asset]map[domain.Currency]domain.AssetPrice{
+				nvdax: {
+					domain.USD: {Asset: nvdax, Currency: domain.USD, Price: 10000000000, UpdatedAt: *now},
+					domain.RUB: {Asset: nvdax, Currency: domain.RUB, Price: 800000000000, UpdatedAt: *now},
+				},
+			}
+			repo.holdings = tc.holdings
+			repo.sales = tc.sales
+			user := int64(1)
+			got, err := s.Budget(context.Background(), &user, &from, &to, domain.Summary{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var found *domain.CapitalMove
+			for i := range got.Moves {
+				if got.Moves[i].Kind == tc.wantKind {
+					found = &got.Moves[i]
+					break
+				}
+			}
+			if found == nil {
+				t.Fatalf("moves = %+v; want kind %s", got.Moves, tc.wantKind)
+			}
+			if found.Amount != tc.wantAmount || found.OriginalAmount != tc.wantOrigAmount || found.OriginalCurrency != tc.wantOrigCurrency || found.Title != tc.wantTitle {
+				t.Fatalf("move = %+v; want amount=%d origAmount=%d origCurrency=%q title=%q", *found, tc.wantAmount, tc.wantOrigAmount, tc.wantOrigCurrency, tc.wantTitle)
+			}
+		})
+	}
+}

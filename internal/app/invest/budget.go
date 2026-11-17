@@ -45,7 +45,7 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 			if cost := s.lotCostRUB(ctx, position, lot); cost != nil {
 				budget.InvestedInAssets += *cost
 				*invested += *cost
-				budget.Moves = append(budget.Moves, domain.CapitalMove{Date: lot.BoughtAt.Time, Kind: kind, Amount: *cost, Title: position.Ticker})
+				budget.Moves = append(budget.Moves, capitalMove(lot.BoughtAt.Time, kind, *cost, position.Ticker, lot.Cost, lot.CostCurrency))
 			} else {
 				budget.Warning = "Для части валютных покупок нет курса, они не учтены во вложениях"
 			}
@@ -56,7 +56,7 @@ func (s *Service) Budget(ctx context.Context, userID *int64, from, to *time.Time
 			}
 			if proceeds := s.saleRUB(ctx, position, sale); proceeds != nil {
 				budget.AssetsSold += *proceeds
-				budget.Moves = append(budget.Moves, domain.CapitalMove{Date: sale.SoldAt.Time, Kind: domain.MoveSold, Amount: *proceeds, Title: position.Ticker})
+				budget.Moves = append(budget.Moves, capitalMove(sale.SoldAt.Time, domain.MoveSold, *proceeds, position.Ticker, sale.Proceeds, sale.Currency))
 				if result := s.amountRUB(ctx, position, sale.Profit, sale.Currency, sale.SoldAt); result != nil && *result != 0 {
 					budget.AssetsResult += *result
 					move := domain.CapitalMove{Date: sale.SoldAt.Time, Kind: domain.MoveProfit, Amount: *result, Title: position.Ticker}
@@ -132,4 +132,13 @@ func (s *Service) depositsCash(ctx context.Context, deposits []domain.Deposit, o
 		}
 	}
 	return total
+}
+
+func capitalMove(date time.Time, kind domain.CapitalMoveKind, amount domain.Money, title string, originalAmount domain.Money, originalCurrency domain.Currency) domain.CapitalMove {
+	move := domain.CapitalMove{Date: date, Kind: kind, Amount: amount, Title: title}
+	if originalCurrency != "" && originalCurrency != domain.RUB {
+		move.OriginalAmount = originalAmount
+		move.OriginalCurrency = originalCurrency
+	}
+	return move
 }

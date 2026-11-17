@@ -447,10 +447,12 @@ const (
 )
 
 type CapitalMove struct {
-	Date   time.Time
-	Kind   CapitalMoveKind
-	Amount Money
-	Title  string
+	Date             time.Time
+	Kind             CapitalMoveKind
+	Amount           Money
+	OriginalAmount   Money
+	OriginalCurrency Currency
+	Title            string
 }
 
 type NetWorth struct {

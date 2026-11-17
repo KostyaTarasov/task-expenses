@@ -121,7 +121,18 @@ func moveEntry(m domain.CapitalMove) recentEntry {
 	if m.Kind == domain.MoveStocks || m.Kind == domain.MoveCrypto || m.Kind == domain.MoveDeposit || m.Kind == domain.MoveLoss {
 		amount = -amount
 	}
-	return recentEntry{date: m.Date, amount: amount, what: strings.TrimSpace(textMoveLabels[m.Kind] + " " + strings.ReplaceAll(m.Title, " ", "\u00a0")), capital: true, plain: m.Kind != domain.MoveInterest && m.Kind != domain.MoveProfit && m.Kind != domain.MoveLoss}
+	original := ""
+	if m.OriginalCurrency != "" && m.OriginalCurrency != domain.RUB && m.OriginalAmount > 0 {
+		original = formatOriginalCurrency(m.OriginalAmount, string(m.OriginalCurrency))
+	}
+	return recentEntry{
+		date:     m.Date,
+		amount:   amount,
+		original: original,
+		what:     strings.TrimSpace(textMoveLabels[m.Kind] + " " + strings.ReplaceAll(m.Title, " ", "\u00a0")),
+		capital:  true,
+		plain:    m.Kind != domain.MoveInterest && m.Kind != domain.MoveProfit && m.Kind != domain.MoveLoss,
+	}
 }
 
 func entryParts(comment, category string) (string, string) {
@@ -129,14 +140,18 @@ func entryParts(comment, category string) (string, string) {
 	if text == "" {
 		text = category
 	}
+	return text, formatOriginalCurrency(amount, currency)
+}
+
+func formatOriginalCurrency(amount domain.Money, currency string) string {
 	if currency == "" {
-		return text, ""
+		return ""
 	}
 	displayCurrency := currencySigns[currency]
 	if displayCurrency == "" {
 		displayCurrency = " " + currency
 	}
-	return text, strings.TrimPrefix(recentMoney(amount), "+") + displayCurrency
+	return strings.TrimPrefix(recentMoney(amount), "+") + displayCurrency
 }
 
 func pickRecent(entries []recentEntry, today time.Time) []recentEntry {

@@ -780,3 +780,72 @@ func TestSaleResultsShowWithSign(t *testing.T) {
 		t.Fatalf("text = %q; sale results are not recorded incomes", text)
 	}
 }
+
+func TestCapitalMovesOriginalCurrencyInRecent(t *testing.T) {
+	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		entries  []recentEntry
+		wantRows []string
+		noDollar bool
+	}{
+		{
+			name: "usd crypto purchase shows dollar amount and aligns with rub entries",
+			entries: []recentEntry{
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveCrypto, Amount: 240000, OriginalAmount: 3000, OriginalCurrency: domain.USD, Title: "NVDAX"}),
+				{date: day, amount: -35000, what: "кофе"},
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 100000, Title: "SBER"}),
+			},
+			wantRows: []string{
+				"2400,00  30,00$  💎 покупка",
+				"                 NVDAX",
+				"-350,00          кофе",
+				"1000,00          📈 покупка",
+				"                 SBER",
+			},
+		},
+		{
+			name: "usd sale shows dollar amount in second column",
+			entries: []recentEntry{
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveSold, Amount: 320000, OriginalAmount: 4000, OriginalCurrency: domain.USD, Title: "NVDAX"}),
+				{date: day, amount: -35000, what: "кофе"},
+			},
+			wantRows: []string{
+				"3200,00  40,00$  💱 продажа",
+				"                 NVDAX",
+				"-350,00          кофе",
+			},
+		},
+		{
+			name: "rub move without original currency keeps second column empty",
+			entries: []recentEntry{
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 100000, OriginalAmount: 100000, OriginalCurrency: domain.RUB, Title: "SBER"}),
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveCrypto, Amount: 240000, Title: "BTC"}),
+			},
+			wantRows: []string{
+				"1000,00  📈 покупка SBER",
+				"2400,00  💎 покупка BTC",
+			},
+			noDollar: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			text := formatRecent(tc.entries, day, domain.Summary{}, 0, true)
+			table := html.UnescapeString(text[strings.Index(text, "<pre>")+len("<pre>") : strings.Index(text, "</pre>")])
+			for _, line := range strings.Split(table, "\n") {
+				if cells(line) > recentWidth {
+					t.Fatalf("line %q takes %d cells; want at most %d", line, cells(line), recentWidth)
+				}
+			}
+			for _, want := range tc.wantRows {
+				if !strings.Contains(table, want) {
+					t.Fatalf("table:\n%s\nwant row:\n%s", table, want)
+				}
+			}
+			if tc.noDollar && strings.Contains(table, "$") {
+				t.Fatalf("table:\n%s\nmust not contain $", table)
+			}
+		})
+	}
+}
