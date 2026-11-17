@@ -96,7 +96,7 @@ export function mapTradeMarkers(dates: string[], lots: Holding[], sales: Holding
   return markers
 }
 
-const formatQty = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 8 })
+const formatQty = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 2 })
 
 const formatTickers = (tickers: string[]) => (tickers.length <= 3 ? tickers.join(', ') : `${tickers.slice(0, 3).join(', ')} +${tickers.length - 3}`)
 

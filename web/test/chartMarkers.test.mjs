@@ -150,6 +150,17 @@ test('summarizeTradeMarker lists tickers on whole-portfolio buckets and aggregat
   })
 })
 
+test('summarizeTradeMarker rounds quantity to at most 2 fraction digits', () => {
+  const [buyMarker, sellMarker] = mapTradeMarkers(
+    ['2026-05-10', '2026-05-12'],
+    [lot({ quantity: 1.23656789, cost: 500, cost_currency: 'USD', bought_at: '2026-05-10' })],
+    [sale({ quantity: 0.03245678, proceeds: 100, profit: 10, currency: 'USD', sold_at: '2026-05-12' })],
+  )
+
+  assert.equal(summarizeTradeMarker(buyMarker, false).qtyLabel, '+1,24 шт.')
+  assert.equal(summarizeTradeMarker(sellMarker, false).qtyLabel, '−0,03 шт.')
+})
+
 test('markerPopoverStyle places popover adjacent to marker within chart bounds', () => {
   assert.deepEqual(
     markerPopoverStyle({ bars: false, leftPct: 20, pointTopPct: 30, above: false, groupIndex: 0, groupSize: 1 }),

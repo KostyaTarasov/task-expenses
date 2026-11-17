@@ -56,8 +56,8 @@ export function PortfolioChart({
           <>
             <div className="chart-marker-popover-main">
               {summary.tickerLabel && <span className="chart-marker-popover-ticker">{summary.tickerLabel}</span>}
-              {summary.qtyLabel && <strong className={summary.kind === 'buy' ? 'profit' : 'loss'}>{summary.qtyLabel}</strong>}
-              <strong>{summary.primary}</strong>
+              {summary.qtyLabel && <strong>{summary.qtyLabel}</strong>}
+              <strong className={summary.kind === 'buy' ? 'profit' : 'loss'}>{summary.primary}</strong>
             </div>
             <div className="chart-marker-popover-sub">
               {summary.priceLabel && <span>{summary.priceLabel}</span>}
