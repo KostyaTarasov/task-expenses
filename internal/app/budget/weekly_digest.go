@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -156,11 +157,20 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	if base.ExpenseCount == 0 || base.Spent <= 0 {
 		return base, false, nil
 	}
+	base.DailyAverage = base.Spent / 7
+	base.Categories = make([]domain.CategoryAmount, 0, len(byCategory))
 	for cat, amount := range byCategory {
-		if amount > base.TopAmount || (amount == base.TopAmount && cmp.Compare(string(cat), string(base.TopCategory)) < 0) {
-			base.TopCategory = cat
-			base.TopAmount = amount
+		base.Categories = append(base.Categories, domain.CategoryAmount{Category: string(cat), Amount: amount})
+	}
+	slices.SortFunc(base.Categories, func(a, b domain.CategoryAmount) int {
+		if c := cmp.Compare(b.Amount, a.Amount); c != 0 {
+			return c
 		}
+		return cmp.Compare(a.Category, b.Category)
+	})
+	if len(base.Categories) > 0 {
+		base.TopCategory = domain.Category(base.Categories[0].Category)
+		base.TopAmount = base.Categories[0].Amount
 	}
 	prevTo := from.AddDate(0, 0, -1)
 	prevFrom := prevTo.AddDate(0, 0, -6)

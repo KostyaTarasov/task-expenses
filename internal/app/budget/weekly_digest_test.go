@@ -224,8 +224,14 @@ func TestWeeklyDigestRequiresOptInAndSkipsUsersWithoutExpenses(t *testing.T) {
 	}
 
 	d10 := notifier.sent[0]
-	if d10.UserID != 10 || d10.Spent != 1650_00 || d10.ExpenseCount != 2 || d10.TopCategory != domain.Cafes || d10.TopAmount != 1200_00 || d10.PrevWeekSpent != 2100_00 {
+	if d10.UserID != 10 || d10.Spent != 1650_00 || d10.ExpenseCount != 2 || d10.DailyAverage != 1650_00/7 || d10.TopCategory != domain.Cafes || d10.TopAmount != 1200_00 || d10.PrevWeekSpent != 2100_00 {
 		t.Fatalf("unexpected digest for user 10: %+v", d10)
+	}
+	if !slices.Equal(d10.Categories, []domain.CategoryAmount{
+		{Category: string(domain.Cafes), Amount: 1200_00},
+		{Category: string(domain.Food), Amount: 450_00},
+	}) {
+		t.Fatalf("unexpected categories for user 10: %+v", d10.Categories)
 	}
 	if d10.ActionKind != "receipt" || !strings.Contains(d10.ActionText, "abcdef") {
 		t.Fatalf("expected open receipt action for user 10, got %+v", d10)

@@ -138,9 +138,11 @@ type WeeklyDigest struct {
 	To                 Date
 	Spent              Money
 	ExpenseCount       int
+	DailyAverage       Money
 	PrevWeekSpent      Money
 	TopCategory        Category
 	TopAmount          Money
+	Categories         []CategoryAmount
 	SubscriptionsSpent Money
 	SubscriptionsCount int
 	ActionKind         string
