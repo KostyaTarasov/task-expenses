@@ -117,7 +117,7 @@ func (h *Handler) helpButtons(page string, chatID int64) [][]models.InlineKeyboa
 	rows := [][]models.InlineKeyboardButton{
 		{topic("budget", buttonHelpBudget), topic("debts", buttonHelpDebts)},
 		{topic("accounts", buttonHelpAccounts), topic("invest", buttonHelpInvest)},
-		{topic("privacy", buttonHelpPrivacy), {Text: buttonHelpDigest, CallbackData: digestShowCallback}},
+		{topic("privacy", buttonHelpPrivacy), {Text: buttonHelpNotifications, CallbackData: notifShowCallback}},
 	}
 	if h.widgets != nil && h.auth.IsAdmin(chatID) {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonHelpWidgets, CallbackData: widgetShowCallback}})

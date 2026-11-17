@@ -146,3 +146,58 @@ func TestWeeklyDigestNotificationAndToggleInTelegram(t *testing.T) {
 		t.Fatalf("expected digest disabled after reminder off click, got enabled=%v err=%v", enabled, err)
 	}
 }
+
+func TestHelpNotificationsScreenListsEnabledAndDisabledTypes(t *testing.T) {
+	f := newFeedbackBot(t)
+	ctx := context.Background()
+	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
+
+	rows := f.handler.helpButtons("home", 7)
+	if len(rows) != 3 || len(rows[2]) != 2 || rows[2][1].Text != buttonHelpNotifications || rows[2][1].CallbackData != notifShowCallback {
+		t.Fatalf("unexpected help rows: %+v", rows)
+	}
+	for _, row := range rows {
+		for _, btn := range row {
+			if strings.Contains(btn.Text, "Итог недели") {
+				t.Fatalf("help still contains weekly digest button: %+v", rows)
+			}
+		}
+	}
+
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifShowCallback)
+	offCard := f.fake.find(t, "sendMessage", "7", "Уведомления")
+	if !strings.Contains(offCard.form["text"], "Сейчас выключены:") ||
+		!strings.Contains(offCard.form["text"], "напоминания записать траты") ||
+		!strings.Contains(offCard.form["text"], "Нажми <b>«🔔 Включить уведомления»</b>") ||
+		!strings.Contains(offCard.form["reply_markup"], notifOnCallback) {
+		t.Fatalf("unexpected disabled notifications card: %+v", offCard.form)
+	}
+
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifOnCallback)
+	picker := f.fake.find(t, "editMessageText", "7", "Выбери свой часовой пояс")
+	if !strings.Contains(picker.form["reply_markup"], notifPrefix+"tz:") {
+		t.Fatalf("unexpected notification picker markup: %+v", picker.form)
+	}
+
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifPrefix+"tz:Asia/Tbilisi")
+	enabled, err := f.handler.service.NotificationsEnabled(ctx, 7)
+	if err != nil || !enabled {
+		t.Fatalf("expected notifications enabled, got enabled=%v err=%v", enabled, err)
+	}
+	onCard := f.fake.find(t, "editMessageText", "7", "Сейчас тебе приходят:")
+	if !strings.Contains(onCard.form["text"], "Тбилиси, UTC+4") ||
+		!strings.Contains(onCard.form["reply_markup"], notifOffCallback) ||
+		!strings.Contains(onCard.form["reply_markup"], notifZoneCallback) {
+		t.Fatalf("unexpected enabled notifications card: %+v", onCard.form)
+	}
+
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifOffCallback)
+	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
+	if err != nil || enabled {
+		t.Fatalf("expected notifications disabled, got enabled=%v err=%v", enabled, err)
+	}
+	backOffCard := f.fake.find(t, "editMessageText", "7", "Сейчас выключены:")
+	if !strings.Contains(backOffCard.form["reply_markup"], notifOnCallback) {
+		t.Fatalf("unexpected re-disabled card: %+v", backOffCard.form)
+	}
+}

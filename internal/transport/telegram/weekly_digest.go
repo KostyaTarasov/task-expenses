@@ -15,14 +15,18 @@ import (
 )
 
 const (
-	digestShowCallback      = "digest:show"
-	digestOnCallback        = "digest:on"
-	digestOffCallback       = "digest:off"
-	digestZoneCallback      = "digest:zone"
-	digestZoneMoreCallback  = "digest:tz-more"
-	digestBackCallback      = "digest:back"
-	digestZoneSelectPrefix  = "digest:tz:"
-	notificationOffCallback = "digest:off-notification"
+	digestPrefix            = "digest:"
+	notifPrefix             = "notif:"
+	digestOnCallback        = digestPrefix + "on"
+	digestOffCallback       = digestPrefix + "off"
+	digestZoneCallback      = digestPrefix + "zone"
+	digestZoneMoreCallback  = digestPrefix + "tz-more"
+	digestZoneSelectPrefix  = digestPrefix + "tz:"
+	notifShowCallback       = notifPrefix + "show"
+	notifOnCallback         = notifPrefix + "on"
+	notifOffCallback        = notifPrefix + "off"
+	notifZoneCallback       = notifPrefix + "zone"
+	notificationOffCallback = digestPrefix + "off-notification"
 )
 
 var notificationPresetZones = []struct {
@@ -97,18 +101,34 @@ func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus b
 	return strings.Join(lines, "\n")
 }
 
+func formatNotificationsScreen(enabled bool, zone string, now time.Time) string {
+	if !enabled {
+		return strings.Join([]string{textNotificationsTitle, "", textNotificationsOff, textNotificationsDisabledList}, "\n")
+	}
+	lines := []string{textNotificationsTitle, "", textNotificationsOn}
+	if zone != "" {
+		lines = append(lines, fmt.Sprintf(textDigestZoneStatus, zoneLabel(zone, now)))
+	}
+	lines = append(lines, textNotificationsEnabledList)
+	return strings.Join(lines, "\n")
+}
+
 func weeklyDigestMarkup(enabled, withZoneChoice bool) models.InlineKeyboardMarkup {
+	return notificationMarkup(digestPrefix, enabled, withZoneChoice)
+}
+
+func notificationMarkup(prefix string, enabled, withZoneChoice bool) models.InlineKeyboardMarkup {
 	if !enabled {
 		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{
-			Text: buttonDigestOn, CallbackData: digestOnCallback,
+			Text: buttonDigestOn, CallbackData: prefix + "on",
 		}}}}
 	}
 	rows := [][]models.InlineKeyboardButton{{{
-		Text: buttonDigestOff, CallbackData: digestOffCallback,
+		Text: buttonDigestOff, CallbackData: prefix + "off",
 	}}}
 	if withZoneChoice {
 		rows = append(rows, []models.InlineKeyboardButton{{
-			Text: buttonDigestZone, CallbackData: digestZoneCallback,
+			Text: buttonDigestZone, CallbackData: prefix + "zone",
 		}})
 	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
@@ -120,7 +140,7 @@ func notificationOffMarkup() models.InlineKeyboardMarkup {
 	}}}}
 }
 
-func notificationZonePresetMarkup(now time.Time) models.InlineKeyboardMarkup {
+func notificationZonePresetMarkup(prefix string, now time.Time) models.InlineKeyboardMarkup {
 	rows := make([][]models.InlineKeyboardButton, 0, len(notificationPresetZones)+1)
 	for _, preset := range notificationPresetZones {
 		loc, err := domain.LoadTimeZone(preset.zone)
@@ -129,17 +149,17 @@ func notificationZonePresetMarkup(now time.Time) models.InlineKeyboardMarkup {
 		}
 		rows = append(rows, []models.InlineKeyboardButton{{
 			Text:         fmt.Sprintf(buttonNotificationZonePreset, now.In(loc).Format("15:04"), preset.cities),
-			CallbackData: digestZoneSelectPrefix + preset.zone,
+			CallbackData: prefix + "tz:" + preset.zone,
 		}})
 	}
 	rows = append(rows, []models.InlineKeyboardButton{
-		{Text: buttonNotificationZoneMore, CallbackData: digestZoneMoreCallback},
-		{Text: buttonNotificationZoneBack, CallbackData: digestBackCallback},
+		{Text: buttonNotificationZoneMore, CallbackData: prefix + "tz-more"},
+		{Text: buttonNotificationZoneBack, CallbackData: prefix + "back"},
 	})
 	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
-func notificationZoneHoursMarkup(now time.Time) models.InlineKeyboardMarkup {
+func notificationZoneHoursMarkup(prefix string, now time.Time) models.InlineKeyboardMarkup {
 	type hourChoice struct {
 		hour  int
 		label string
@@ -162,54 +182,69 @@ func notificationZoneHoursMarkup(now time.Time) models.InlineKeyboardMarkup {
 		for _, item := range row {
 			buttons = append(buttons, models.InlineKeyboardButton{
 				Text:         item.label,
-				CallbackData: digestZoneSelectPrefix + item.zone,
+				CallbackData: prefix + "tz:" + item.zone,
 			})
 		}
 		rows = append(rows, buttons)
 	}
 	rows = append(rows, []models.InlineKeyboardButton{{
-		Text: buttonNotificationZoneBack, CallbackData: digestZoneCallback,
+		Text: buttonNotificationZoneBack, CallbackData: prefix + "zone",
 	}})
 	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
+func (h *Handler) notificationScreen(ctx context.Context, userID int64, prefix string) (string, models.InlineKeyboardMarkup, error) {
+	digest, ok, err := h.service.WeeklyDigest(ctx, userID)
+	if err != nil {
+		return "", models.InlineKeyboardMarkup{}, err
+	}
+	text := formatWeeklyDigest(digest, ok, true, h.service.Now())
+	if prefix == notifPrefix {
+		text = formatNotificationsScreen(digest.Enabled, digest.Zone, h.service.Now())
+	}
+	return text, notificationMarkup(prefix, digest.Enabled, true), nil
+}
+
 func (h *Handler) sendWeeklyDigest(ctx context.Context, b *bot.Bot, chatID, userID int64) {
+	h.sendNotificationView(ctx, b, chatID, userID, digestPrefix)
+}
+
+func (h *Handler) sendNotificationView(ctx context.Context, b *bot.Bot, chatID, userID int64, prefix string) {
 	if h.service == nil {
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
 	}
-	digest, ok, err := h.service.WeeklyDigest(ctx, userID)
+	text, markup, err := h.notificationScreen(ctx, userID, prefix)
 	if err != nil {
-		h.logger.Error("не удалось подготовить итог недели", "error", err, "user_id", userID)
+		h.logger.Error("не удалось подготовить экран уведомлений", "error", err, "user_id", userID)
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
 	}
-	text := formatWeeklyDigest(digest, ok, true, h.service.Now())
 	params := &bot.SendMessageParams{
 		ChatID:      chatID,
 		Text:        text,
 		ParseMode:   models.ParseModeHTML,
-		ReplyMarkup: weeklyDigestMarkup(digest.Enabled, true),
+		ReplyMarkup: markup,
 	}
 	if _, err := b.SendMessage(ctx, params); err != nil {
-		h.logger.Error("не удалось отправить итог недели", "error", err, "user_id", userID)
+		h.logger.Error("не удалось отправить экран уведомлений", "error", err, "user_id", userID)
 	}
 }
 
-func (h *Handler) editWeeklyDigestMessage(ctx context.Context, b *bot.Bot, userID int64, messageID int) {
-	digest, ok, err := h.service.WeeklyDigest(ctx, userID)
+func (h *Handler) editNotificationView(ctx context.Context, b *bot.Bot, userID int64, messageID int, prefix string) {
+	text, markup, err := h.notificationScreen(ctx, userID, prefix)
 	if err != nil {
 		return
 	}
 	params := &bot.EditMessageTextParams{
 		ChatID:      userID,
 		MessageID:   messageID,
-		Text:        formatWeeklyDigest(digest, ok, true, h.service.Now()),
+		Text:        text,
 		ParseMode:   models.ParseModeHTML,
-		ReplyMarkup: weeklyDigestMarkup(digest.Enabled, true),
+		ReplyMarkup: markup,
 	}
 	if _, err := b.EditMessageText(ctx, params); err != nil {
-		h.logger.Warn("не удалось обновить карточку итога недели", "user_id", userID, "error", err)
+		h.logger.Warn("не удалось обновить экран уведомлений", "user_id", userID, "error", err)
 	}
 }
 
@@ -225,7 +260,7 @@ func (h *Handler) editDigestPicker(ctx context.Context, b *bot.Bot, userID int64
 	}
 }
 
-func (h *Handler) enableNotificationsWithZone(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, messageID int, zone string) {
+func (h *Handler) enableNotificationsWithZone(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, messageID int, prefix, zone string) {
 	if err := h.service.UpsertUser(ctx, q.From.ID, fullName(q.From.FirstName, q.From.LastName)); err != nil {
 		h.logger.Warn("не удалось сохранить пользователя для уведомлений", "user_id", q.From.ID, "error", err)
 		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
@@ -237,11 +272,22 @@ func (h *Handler) enableNotificationsWithZone(ctx context.Context, b *bot.Bot, q
 		return
 	}
 	h.answer(ctx, b, q.ID, fmt.Sprintf(textDigestTurnedOn, zoneLabel(zone, h.service.Now())), false)
-	h.editWeeklyDigestMessage(ctx, b, q.From.ID, messageID)
+	h.editNotificationView(ctx, b, q.From.ID, messageID, prefix)
+}
+
+func notificationCallbackPrefix(data string) (string, bool) {
+	if strings.HasPrefix(data, digestPrefix) {
+		return digestPrefix, true
+	}
+	if strings.HasPrefix(data, notifPrefix) {
+		return notifPrefix, true
+	}
+	return "", false
 }
 
 func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
-	if !strings.HasPrefix(q.Data, "digest:") {
+	prefix, ok := notificationCallbackPrefix(q.Data)
+	if !ok {
 		return false
 	}
 	message := q.Message.Message
@@ -251,17 +297,18 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if q.Data == digestShowCallback {
+	action := strings.TrimPrefix(q.Data, prefix)
+	if action == "show" {
 		h.answer(ctx, b, q.ID, "", false)
-		h.sendWeeklyDigest(requestCtx, b, q.From.ID, q.From.ID)
+		h.sendNotificationView(requestCtx, b, q.From.ID, q.From.ID, prefix)
 		return true
 	}
-	if zone, ok := strings.CutPrefix(q.Data, digestZoneSelectPrefix); ok {
-		h.enableNotificationsWithZone(requestCtx, b, q, message.ID, zone)
+	if zone, ok := strings.CutPrefix(action, "tz:"); ok {
+		h.enableNotificationsWithZone(requestCtx, b, q, message.ID, prefix, zone)
 		return true
 	}
-	switch q.Data {
-	case digestOnCallback:
+	switch action {
+	case "on":
 		zone, err := h.service.NotificationZone(requestCtx, q.From.ID)
 		if err != nil {
 			h.logger.Warn("не удалось прочитать часовой пояс уведомлений", "user_id", q.From.ID, "error", err)
@@ -269,25 +316,25 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 			return true
 		}
 		if zone != "" {
-			h.enableNotificationsWithZone(requestCtx, b, q, message.ID, zone)
+			h.enableNotificationsWithZone(requestCtx, b, q, message.ID, prefix, zone)
 			return true
 		}
 		h.answer(requestCtx, b, q.ID, "", false)
-		h.editDigestPicker(requestCtx, b, q.From.ID, message.ID, textNotificationZonePick, notificationZonePresetMarkup(h.service.Now()))
+		h.editDigestPicker(requestCtx, b, q.From.ID, message.ID, textNotificationZonePick, notificationZonePresetMarkup(prefix, h.service.Now()))
 		return true
-	case digestZoneCallback:
+	case "zone":
 		h.answer(requestCtx, b, q.ID, "", false)
-		h.editDigestPicker(requestCtx, b, q.From.ID, message.ID, textNotificationZonePick, notificationZonePresetMarkup(h.service.Now()))
+		h.editDigestPicker(requestCtx, b, q.From.ID, message.ID, textNotificationZonePick, notificationZonePresetMarkup(prefix, h.service.Now()))
 		return true
-	case digestZoneMoreCallback:
+	case "tz-more":
 		h.answer(requestCtx, b, q.ID, "", false)
-		h.editDigestPicker(requestCtx, b, q.From.ID, message.ID, textNotificationZoneHours, notificationZoneHoursMarkup(h.service.Now()))
+		h.editDigestPicker(requestCtx, b, q.From.ID, message.ID, textNotificationZoneHours, notificationZoneHoursMarkup(prefix, h.service.Now()))
 		return true
-	case digestBackCallback:
+	case "back":
 		h.answer(requestCtx, b, q.ID, "", false)
-		h.editWeeklyDigestMessage(requestCtx, b, q.From.ID, message.ID)
+		h.editNotificationView(requestCtx, b, q.From.ID, message.ID, prefix)
 		return true
-	case digestOffCallback, notificationOffCallback:
+	case "off", "off-notification":
 	default:
 		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
 		return true
@@ -306,7 +353,7 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 		}
 		return true
 	}
-	h.editWeeklyDigestMessage(requestCtx, b, q.From.ID, message.ID)
+	h.editNotificationView(requestCtx, b, q.From.ID, message.ID, prefix)
 	return true
 }
 
