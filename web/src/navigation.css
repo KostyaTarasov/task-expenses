@@ -84,28 +84,75 @@ html {
   background: var(--app-background);
 }
 
-.workspace-main-action,
-.workspace-toolbar .workspace-secondary-action,
-.workspace-extra summary {
-  min-height: 44px;
-}
-
 .workspace-main-action {
+  min-height: 44px;
   border-radius: 12px;
   font-weight: 600;
 }
 
-.workspace-extra summary {
-  width: fit-content;
-  padding: 12px 6px;
-  color: var(--app-accent);
-  cursor: pointer;
+.workspace-toolbar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 
-.workspace-extra > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.workspace-icon-button,
+.workspace-excel-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  place-items: center;
+  transition: transform 110ms ease, background-color 110ms ease;
+}
+
+.workspace-icon-button {
+  color: var(--app-accent);
+}
+
+.workspace-excel-button {
+  margin-left: auto;
+  border-radius: 8px;
+}
+
+@media (hover: hover) {
+  .workspace-icon-button:hover:not(:disabled),
+  .workspace-excel-button:hover:not(:disabled) {
+    background: var(--app-background);
+  }
+}
+
+.workspace-icon-button:active:not(:disabled),
+.workspace-excel-button:active:not(:disabled) {
+  transform: scale(.88);
+  background: var(--app-background);
+}
+
+.workspace-excel-button.is-exporting {
+  background: var(--app-background);
+}
+
+.workspace-excel-button:disabled {
+  opacity: .7;
+}
+
+.workspace-icon-button svg {
+  width: 23px;
+  height: 23px;
+  flex: none;
+}
+
+.workspace-excel-button svg {
+  width: 26px;
+  height: 26px;
+  flex: none;
 }
 
 .workspace-month {
@@ -364,7 +411,8 @@ html {
 }
 
 .bottom-nav button:focus-visible,
-.workspace-extra summary:focus-visible,
+.workspace-icon-button:focus-visible,
+.workspace-excel-button:focus-visible,
 .app-shell button:focus-visible,
 .app-shell select:focus-visible {
   outline: 3px solid var(--dock-accent);
@@ -847,7 +895,9 @@ input[type="date"]::-webkit-date-and-time-value {
   .bottom-nav button,
   .bottom-nav button svg,
   .workspace-section-nav button,
-  .workspace-chevron {
+  .workspace-chevron,
+  .workspace-icon-button,
+  .workspace-excel-button {
     transition: none;
   }
 
@@ -858,6 +908,17 @@ input[type="date"]::-webkit-date-and-time-value {
   .bottom-nav[data-dragging="true"] button.active svg {
     transform: none;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-excel-button.is-exporting svg {
+    animation: workspace-excel-pulse 700ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes workspace-excel-pulse {
+  from { transform: scale(.92); opacity: .72; }
+  to { transform: scale(1.05); opacity: 1; }
 }
 
 .capital-total {
