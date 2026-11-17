@@ -181,6 +181,9 @@ export function Investments({ users, today, localToday, userID, revision, active
       </WorkspaceSection>
       {(['stock', 'crypto'] as const).map(type => {
         const { positions, closed, value } = portfolioSection(portfolio, type)
+        const allPositions = [...positions, ...closed]
+        const allLots = allPositions.flatMap(position => position.lots)
+        const allSales = allPositions.flatMap(position => position.sales)
         const title = type === 'crypto' ? 'Крипта' : 'Акции'
         const amount = !summariesVisible || !isSummarySettled('portfolio')
           ? <SummaryPlaceholder />
@@ -208,6 +211,8 @@ export function Investments({ users, today, localToday, userID, revision, active
                     userID={userID}
                     assetType={type}
                     ticker={null}
+                    lots={allLots}
+                    sales={allSales}
                   />
                 )}
                 <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ Покупка</button></p>
@@ -243,6 +248,8 @@ export function Investments({ users, today, localToday, userID, revision, active
                             userID={userID}
                             assetType={type}
                             ticker={position.ticker}
+                            lots={position.lots}
+                            sales={position.sales}
                             onEdit={() => { setPositionStatus(undefined); setEditingPosition(position) }}
                           />
                         )}

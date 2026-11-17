@@ -1,15 +1,31 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRequestGuard } from './useRequestGuard'
 import { api } from './api'
-import { Badge, periodTitles, Plot, RangeSwitch, useRange } from './Chart'
+import { Badge, periodTitles, Plot, RangeSwitch, useRange, type PlotMarker } from './Chart'
+import { mapTradeMarkers, summarizeTradeMarker } from './chartMarkers'
 import { chartDay } from './date'
 import { formatMoney, formatPrice } from './format'
 import { portfolioBreakdown } from './portfolioBreakdown'
-import type { AssetType, PortfolioHistory, PortfolioPoint } from './types'
+import { hapticSelection } from './telegram'
+import type { AssetType, Holding, HoldingSale, PortfolioHistory, PortfolioPoint } from './types'
 
 const totals: Record<string, string> = { 'crypto:': 'Всего в крипте', 'stock:': 'Всего в акциях' }
 
-export function PortfolioChart({ userID, assetType, ticker, onEdit }: { userID: string; assetType: AssetType; ticker: string | null; onEdit?: () => void }) {
+export function PortfolioChart({
+  userID,
+  assetType,
+  ticker,
+  lots = [],
+  sales = [],
+  onEdit,
+}: {
+  userID: string
+  assetType: AssetType
+  ticker: string | null
+  lots?: Holding[]
+  sales?: HoldingSale[]
+  onEdit?: () => void
+}) {
   const total = ticker === null
   const key = `${assetType}:${ticker ?? ''}`
   const [usd, setUSD] = useState(true)
@@ -19,7 +35,47 @@ export function PortfolioChart({ userID, assetType, ticker, onEdit }: { userID: 
   const [result, setResult] = useState<{ key: string; history?: PortfolioHistory; error?: string }>()
   const history = result?.key === requestKey ? result.history : undefined
   const error = result?.key === requestKey ? result.error : undefined
-  const { range, setRange, shown, active, setActive, selected } = useRange(history?.points, total)
+  const { range, setRange, shown, bucketStart, active, setActive, selected } = useRange(history?.points, total)
+  const [selectedMarkerID, setSelectedMarkerID] = useState<string | null>(null)
+
+  useEffect(() => {
+    setSelectedMarkerID(null)
+  }, [shown])
+
+  const markerEntries = useMemo(() => {
+    const markers = mapTradeMarkers(shown.map(point => point.date), lots, sales, bucketStart?.date)
+    return markers.map(marker => {
+      const summary = summarizeTradeMarker(marker, total)
+      return {
+        marker,
+        summary,
+        plot: {
+          id: marker.id,
+          index: marker.index,
+          kind: marker.kind,
+          label: `${summary.title} ${summary.dateLabel}: ${summary.primary}`,
+          active: marker.id === selectedMarkerID,
+        },
+      }
+    })
+  }, [shown, lots, sales, bucketStart, total, selectedMarkerID])
+
+  const activeSummary = markerEntries.find(entry => entry.marker.id === selectedMarkerID)?.summary
+
+  const handleActive = (index: number | null) => {
+    setSelectedMarkerID(null)
+    setActive(index)
+  }
+
+  const handleMarkerClick = (plotMarker: PlotMarker) => {
+    hapticSelection()
+    if (selectedMarkerID === plotMarker.id) {
+      setSelectedMarkerID(null)
+      return
+    }
+    setSelectedMarkerID(plotMarker.id)
+    setActive(plotMarker.index)
+  }
 
   useEffect(() => {
     const current = beginRequest()
@@ -72,14 +128,30 @@ export function PortfolioChart({ userID, assetType, ticker, onEdit }: { userID: 
               { values: shown.map(p => (total ? p.invested : p.value ? (p.invested * (p.price ?? 0)) / p.value : 0)), className: 'chart-dashed' },
             ]}
             active={active}
-            onActive={setActive}
+            onActive={handleActive}
             legend={total ? '▮ стоимость · - - вложено' : '— цена · - - средняя покупка'}
             dates={shown.map(p => p.date)}
+            markers={markerEntries.map(entry => entry.plot)}
+            onMarkerClick={handleMarkerClick}
+            markerSelected={selectedMarkerID !== null}
             pointDescription={index => {
               const point = shown[index]
               return `${chartDay(point.date).toLocaleDateString('ru-RU')}: ${totals[key] ?? `Цена ${ticker}`} ${show(metric(point))}`
             }}
           />
+          {activeSummary && (
+            <div className={`chart-trade-summary ${activeSummary.kind}`} role="status">
+              <div className="chart-trade-summary-head">
+                <span className="chart-trade-summary-badge">{activeSummary.title}</span>
+                <span className="hint">{activeSummary.dateLabel}</span>
+              </div>
+              <div className="chart-trade-summary-values">
+                <strong>{activeSummary.primary}</strong>
+                {activeSummary.detail && <span className="hint">{activeSummary.detail}</span>}
+                {activeSummary.result && <strong className={activeSummary.result.tone}>{activeSummary.result.text}</strong>}
+              </div>
+            </div>
+          )}
         </>
       )}
       <RangeSwitch range={range} onChange={setRange} />

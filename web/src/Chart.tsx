@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { chartDay } from './date'
 import { hapticSelection } from './telegram'
 import { chartKeyboardIndex } from './chartKeyboard'
@@ -25,17 +25,17 @@ export function Badge({ part, whole }: { part: number; whole: number }) {
 export function useRange<T>(points: T[] | undefined, bars: boolean) {
   const [range, setRange] = useState<Range>(30)
   const [active, setActive] = useState<number | null>(null)
-  const shown = useMemo(() => {
+  const { shown, bucketStart } = useMemo(() => {
     const all = points ?? []
     const period = range ? all.slice(-range) : all
-    if (!bars || period.length <= maxBars) return period
+    if (!bars || period.length <= maxBars) return { shown: period, bucketStart: undefined }
     const size = Math.ceil(period.length / maxBars)
     const buckets: T[] = []
     for (let end = period.length; end > 0; end -= size) buckets.unshift(period[end - 1])
-    return buckets
+    return { shown: buckets, bucketStart: period[0] }
   }, [points, range, bars])
   useEffect(() => setActive(null), [shown])
-  return { range, setRange, shown, active, setActive, selected: shown[active ?? shown.length - 1] }
+  return { range, setRange, shown, bucketStart, active, setActive, selected: shown[active ?? shown.length - 1] }
 }
 
 export function RangeSwitch({ range, onChange }: { range: Range; onChange: (range: Range) => void }) {
@@ -48,7 +48,55 @@ export function RangeSwitch({ range, onChange }: { range: Range; onChange: (rang
 
 type Series = { values: number[]; className: string; bars?: boolean; area?: boolean; dot?: boolean }
 
-export function Plot({ series, active, onActive, legend, dates, pointDescription }: { series: Series[]; active: number | null; onActive: (index: number | null) => void; legend: string; dates: string[]; pointDescription: (index: number) => string }) {
+export type PlotMarker = { id: string; index: number; kind: 'buy' | 'sell'; label: string; active?: boolean }
+
+export function Plot({
+  series,
+  active,
+  onActive,
+  legend,
+  dates,
+  pointDescription,
+  markers,
+  onMarkerClick,
+  markerSelected,
+}: {
+  series: Series[]
+  active: number | null
+  onActive: (index: number | null) => void
+  legend: string
+  dates: string[]
+  pointDescription: (index: number) => string
+  markers?: PlotMarker[]
+  onMarkerClick?: (marker: PlotMarker) => void
+  markerSelected?: boolean
+}) {
+  const plotRef = useRef<SVGSVGElement>(null)
+  const touchingRef = useRef(false)
+
+  useEffect(() => {
+    const svg = plotRef.current
+    if (!svg) return
+    const onTouchStart = () => { touchingRef.current = true }
+    const onTouchMove = (event: globalThis.TouchEvent) => { if (touchingRef.current) event.preventDefault() }
+    const onTouchEnd = () => { touchingRef.current = false }
+    svg.addEventListener('touchstart', onTouchStart, { passive: true })
+    svg.addEventListener('touchmove', onTouchMove, { passive: false })
+    svg.addEventListener('touchend', onTouchEnd)
+    svg.addEventListener('touchcancel', onTouchEnd)
+    window.addEventListener('touchend', onTouchEnd)
+    window.addEventListener('touchcancel', onTouchEnd)
+    return () => {
+      touchingRef.current = false
+      svg.removeEventListener('touchstart', onTouchStart)
+      svg.removeEventListener('touchmove', onTouchMove)
+      svg.removeEventListener('touchend', onTouchEnd)
+      svg.removeEventListener('touchcancel', onTouchEnd)
+      window.removeEventListener('touchend', onTouchEnd)
+      window.removeEventListener('touchcancel', onTouchEnd)
+    }
+  }, [])
+
   const count = dates.length
   const bars = series.some(item => item.bars)
   const all = series.flatMap(item => item.values)
@@ -77,10 +125,30 @@ export function Plot({ series, active, onActive, legend, dates, pointDescription
   const left = (x(point) / width) * 100
   const top = dotted ? (y(dotted.values[point]) / height) * 100 : 0
   const showDate = !!dotted || bars
+
+  const markersByIndex = new Map<number, PlotMarker[]>()
+  for (const marker of markers ?? []) {
+    if (marker.index < 0 || marker.index >= count) continue
+    const group = markersByIndex.get(marker.index)
+    if (group) group.push(marker)
+    else markersByIndex.set(marker.index, [marker])
+  }
+
+  const activeMarkers = markersByIndex.get(point) ?? []
+  const dateBelow = !dotted || top < 20
+  const activeMarkersAbove = !bars && !!dotted && activeMarkers.length > 0 && top > (activeMarkers.length > 1 ? 70 : 80)
+  const activeMarkersBelow = !bars && !!dotted && activeMarkers.length > 0 && !activeMarkersAbove
+  const dateOffset = dateBelow && activeMarkersBelow
+    ? `translate(-50%, ${12 + activeMarkers.length * 20}px)`
+    : !dateBelow && activeMarkersAbove
+      ? `translate(-50%, calc(-100% - ${12 + activeMarkers.length * 20}px))`
+      : undefined
+
   return (
     <>
       <div className="chart-frame">
         <svg
+          ref={plotRef}
           className="chart-plot"
           viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
@@ -98,8 +166,14 @@ export function Plot({ series, active, onActive, legend, dates, pointDescription
             moveByKeyboard(event.key)
           }}
           onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event) }}
-          onPointerMove={pick}
-          onPointerLeave={event => { if (event.pointerType === 'mouse') onActive(null) }}
+          onPointerMove={event => {
+            if (markerSelected && event.pointerType === 'mouse' && event.buttons === 0) return
+            pick(event)
+          }}
+          onPointerLeave={event => {
+            if (markerSelected) return
+            if (event.pointerType === 'mouse') onActive(null)
+          }}
         >
           {low < 0 && high > 0 && <line className="chart-zero" x1="0" y1={y(0).toFixed(1)} x2={width} y2={y(0).toFixed(1)} vectorEffect="non-scaling-stroke" />}
           {series.filter(item => item.area).map(item => <path key={`${item.className}-area`} className="chart-area" d={`${line(item.values)}L${x(count - 1)},${height}L${x(0)},${height}Z`} />)}
@@ -118,11 +192,37 @@ export function Plot({ series, active, onActive, legend, dates, pointDescription
         {showDate && count > 0 && (
           <>
             {dotted && <span className="chart-dot" style={{ left: `${left}%`, top: `${top}%` }} />}
-            <span className={`chart-dot-date${!dotted || top < 20 ? ' below' : ''}`} style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%` }}>
+            <span
+              className={`chart-dot-date${dateBelow ? ' below' : ''}`}
+              style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%`, ...(dateOffset ? { transform: dateOffset } : {}) }}
+            >
               {chartDay(dates[point]).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
             </span>
           </>
         )}
+        {[...markersByIndex.entries()].map(([index, group]) => {
+          const markerLeft = Math.min(97, Math.max(3, (x(index) / width) * 100))
+          const pointTop = dotted ? (y(dotted.values[index]) / height) * 100 : 50
+          const above = !bars && pointTop > (group.length > 1 ? 70 : 80)
+          const positionClass = bars ? 'is-bars' : above ? 'is-above' : 'is-below'
+          const style = bars ? { left: `${markerLeft}%` } : { left: `${markerLeft}%`, top: `${pointTop}%` }
+          return (
+            <div key={index} className={`chart-markers ${positionClass}`} style={style}>
+              {group.map(marker => (
+                <button
+                  key={marker.id}
+                  type="button"
+                  className={`chart-marker ${marker.kind}${marker.active ? ' active' : ''}`}
+                  aria-label={marker.label}
+                  aria-pressed={marker.active}
+                  onClick={() => onMarkerClick?.(marker)}
+                >
+                  {marker.kind === 'buy' ? 'B' : 'S'}
+                </button>
+              ))}
+            </div>
+          )
+        })}
       </div>
       <div className="chart-axis hint">
         <span>{count ? chartDay(dates[0]).toLocaleDateString('ru-RU') : ''}</span>
