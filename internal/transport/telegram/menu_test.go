@@ -608,13 +608,18 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
-	text, err := handler.budgetScreen(context.Background(), 42)
+	text, rows, err := handler.budgetScreen(context.Background(), 42, budgetViewState{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "<b>За " + months[expenses.Today().Month()-1] + ": −350,00 ₽</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: 350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>"
+	today := expenses.Today()
+	from := today.AddDate(0, 0, -6)
+	want := "<b>За " + months[today.Month()-1] + ": −350,00 ₽</b>\n💰 Получено: 0,00 ₽\n💸 Потрачено: 350,00 ₽\n\n<b>Последние записи:</b>\n<pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre>\n\n📅 <b>Итог недели (" + from.Format("02.01") + "–" + today.Format("02.01") + "):</b> 350 ₽ (1 запись)"
 	if text != want {
-		t.Fatalf("text = %q; want the month budget and the entries", text)
+		t.Fatalf("text = %q;\nwant = %q", text, want)
+	}
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].CallbackData != budgetViewCallback(false, true) {
+		t.Fatalf("rows = %+v; want only digest expand button for 1 entry", rows)
 	}
 }
 
@@ -650,15 +655,92 @@ func TestBudgetShowsCapitalMovesAmongEntries(t *testing.T) {
 		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
 	}})
 	sent := calls["sendMessage"]
-	if !strings.Contains(sent, "-350,00  кофе") || !strings.Contains(sent, "100 000,00  🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) {
-		t.Fatalf("budget message = %q; want the deposit among the entries and no buttons", sent)
+	if !strings.Contains(sent, "-350,00  кофе") || !strings.Contains(sent, "100 000,00  🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) || !strings.Contains(sent, budgetViewCallback(false, true)) {
+		t.Fatalf("budget message = %q; want the deposit, compact weekly summary, and digest expand button", sent)
 	}
 	handler.Handle(context.Background(), client, &models.Update{CallbackQuery: &models.CallbackQuery{
 		ID: "1", From: models.User{ID: 42}, Data: cbBudgetShow,
 		Message: models.MaybeInaccessibleMessage{Type: models.MaybeInaccessibleMessageTypeMessage, Message: &models.Message{ID: 7, Chat: models.Chat{ID: 42}}},
 	}})
-	if edited := calls["editMessageText"]; !strings.Contains(edited, "кофе") || strings.Contains(edited, "reply_markup\":{") {
-		t.Fatalf("edited message = %q; an old button must redraw the budget without buttons", edited)
+	if edited := calls["editMessageText"]; !strings.Contains(edited, "кофе") || !strings.Contains(edited, budgetViewCallback(false, true)) {
+		t.Fatalf("edited message = %q; an old button must redraw the budget cleanly", edited)
+	}
+}
+
+func TestBudgetRecentAndWeeklyDigestExpandCollapse(t *testing.T) {
+	calls := map[string]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err == nil {
+			method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+			calls[method] = r.FormValue("text") + "|" + r.FormValue("reply_markup")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer server.Close()
+	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	expenses := budget.New(memory.New(), time.UTC)
+	ctx := context.Background()
+	today := expenses.Today()
+	for i := range 18 {
+		date := today
+		if i >= 5 {
+			date = today.AddDate(0, 0, -1)
+		}
+		if _, err := expenses.Create(ctx, domain.CreateExpense{
+			UserID: 42, Amount: domain.Money(10000 + i*100), Category: domain.Food, SpentAt: date, Comment: "трата",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := New(nil, expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).WithMenu(invest.New(depositsOnlyRepo{}, nil, time.Hour, time.UTC))
+	handler.Handle(ctx, client, &models.Update{Message: &models.Message{
+		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
+	}})
+
+	sent := calls["sendMessage"]
+	if strings.Count(sent, "трата") != budgetRecentShort || !strings.Contains(sent, "…</pre>") ||
+		!strings.Contains(sent, "15 записей") || !strings.Contains(sent, budgetViewCallback(true, false)) ||
+		!strings.Contains(sent, budgetViewCallback(false, true)) {
+		t.Fatalf("collapsed budget message unexpected: %s", sent)
+	}
+
+	click := func(data string) string {
+		handler.Handle(ctx, client, &models.Update{CallbackQuery: &models.CallbackQuery{
+			ID: "cb", From: models.User{ID: 42}, Data: data,
+			Message: models.MaybeInaccessibleMessage{Type: models.MaybeInaccessibleMessageTypeMessage, Message: &models.Message{ID: 7, Chat: models.Chat{ID: 42}}},
+		}})
+		return calls["editMessageText"]
+	}
+
+	expandedRecent := click(budgetViewCallback(true, false))
+	if strings.Count(expandedRecent, "трата") != budgetRecentFull ||
+		!strings.Contains(expandedRecent, buttonBudgetRecentHide) ||
+		!strings.Contains(expandedRecent, budgetViewCallback(false, false)) ||
+		!strings.Contains(expandedRecent, budgetViewCallback(true, true)) {
+		t.Fatalf("expanded recent budget message unexpected: %s", expandedRecent)
+	}
+
+	expandedBoth := click(budgetViewCallback(true, true))
+	if strings.Count(expandedBoth, "  трата") != budgetRecentFull ||
+		!strings.Contains(expandedBoth, "По записанным тратам:") ||
+		!strings.Contains(expandedBoth, "Заметная категория:") ||
+		strings.Contains(expandedBoth, "Автоматические уведомления") ||
+		!strings.Contains(expandedBoth, buttonBudgetDigestHide) ||
+		!strings.Contains(expandedBoth, budgetViewCallback(false, true)) ||
+		!strings.Contains(expandedBoth, budgetViewCallback(true, false)) {
+		t.Fatalf("expanded both budget message unexpected: %s", expandedBoth)
+	}
+
+	collapsedAll := click(budgetViewCallback(false, false))
+	if strings.Count(collapsedAll, "трата") != budgetRecentShort ||
+		strings.Contains(collapsedAll, "Заметная категория:") ||
+		!strings.Contains(collapsedAll, budgetViewCallback(true, false)) ||
+		!strings.Contains(collapsedAll, budgetViewCallback(false, true)) {
+		t.Fatalf("collapsed back budget message unexpected: %s", collapsedAll)
 	}
 }
 

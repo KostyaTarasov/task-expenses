@@ -14,11 +14,13 @@ import (
 )
 
 const (
-	recentLimit    = 10
-	recentMax      = 50
-	recentWidth    = 31
-	recentMinLabel = 12
-	recentMaxLines = 3
+	recentLimit       = 10
+	budgetRecentShort = 3
+	budgetRecentFull  = 15
+	recentMax         = 50
+	recentWidth       = 31
+	recentMinLabel    = 12
+	recentMaxLines    = 3
 )
 
 var textMoveLabels = map[domain.CapitalMoveKind]string{
@@ -44,18 +46,23 @@ type recentEntry struct {
 }
 
 func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (string, error) {
+	text, _, err := h.recentScreen(ctx, userID, recentLimit, true, table)
+	return text, err
+}
+
+func (h *Handler) recentScreen(ctx context.Context, userID int64, limit int, keepWholeToday, table bool) (string, int, error) {
 	today := h.service.Today()
 	summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &today, To: &today})
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	expenses, err := h.service.List(ctx, domain.ExpenseFilter{UserID: &userID, Order: "by_date", Limit: recentMax})
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	incomes, err := h.service.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID, Order: "by_date", Limit: recentMax})
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	var entries []recentEntry
 	for _, e := range expenses.Items {
@@ -74,23 +81,29 @@ func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (str
 	}
 	moves, err := h.capitalMoves(ctx, userID)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	for _, m := range moves {
 		entries = append(entries, moveEntry(m))
 	}
-	entries = pickRecent(entries, today)
+	sortRecentEntries(entries)
+	totalEntries := len(entries)
+	if keepWholeToday {
+		entries = pickRecent(entries, today)
+	} else {
+		entries = entries[:min(len(entries), limit, recentMax)]
+	}
 	more := 0
 	if len(entries) > 0 {
 		last := entries[len(entries)-1].date
 		day := budget.DateOnly(last, today.Location())
 		dayExpenses, err := h.service.List(ctx, domain.ExpenseFilter{UserID: &userID, From: &day, To: &day, Limit: 1})
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 		dayIncomes, err := h.service.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID, From: &day, To: &day, Limit: 1})
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 		total := dayExpenses.TotalCount + dayIncomes.TotalCount
 		for _, m := range moves {
@@ -104,8 +117,11 @@ func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (str
 			}
 		}
 		more = max(0, total)
+		if !keepWholeToday && totalEntries > len(entries) {
+			more = max(more, totalEntries-len(entries))
+		}
 	}
-	return formatRecent(entries, today, summary, more, table), nil
+	return formatRecent(entries, today, summary, more, table), totalEntries, nil
 }
 
 func (h *Handler) capitalMoves(ctx context.Context, userID int64) ([]domain.CapitalMove, error) {
@@ -154,7 +170,7 @@ func formatOriginalCurrency(amount domain.Money, currency string) string {
 	return strings.TrimPrefix(recentMoney(amount), "+") + displayCurrency
 }
 
-func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
+func sortRecentEntries(entries []recentEntry) {
 	sort.SliceStable(entries, func(i, j int) bool {
 		if a, b := dayKey(entries[i].date), dayKey(entries[j].date); a != b {
 			return a > b
@@ -164,6 +180,10 @@ func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
 		}
 		return entries[i].id > entries[j].id
 	})
+}
+
+func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
+	sortRecentEntries(entries)
 	count := recentLimit
 	for i, entry := range entries {
 		if dayKey(entry.date) >= dayKey(today) {

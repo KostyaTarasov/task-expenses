@@ -134,8 +134,8 @@ func screenParts(text string) []string {
 }
 
 func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) {
-	if q.Data == cbBudgetShow || q.Data == cbBudgetHide {
-		h.toggleBudget(ctx, b, q)
+	if state, ok := parseBudgetCallback(q.Data); ok {
+		h.toggleBudget(ctx, b, q, state)
 		return
 	}
 	if q.Data == cbDebtsDivider {

@@ -240,9 +240,15 @@ const (
 	buttonEditInPanel = "✏️ Исправить"
 	PanelButton       = "Веб-панель"
 
-	textBudgetTitle  = "За %s:"
-	textBudgetEarned = "💰 Получено: "
-	textBudgetSpent  = "💸 Потрачено: "
+	textBudgetTitle         = "За %s:"
+	textBudgetEarned        = "💰 Получено: "
+	textBudgetSpent         = "💸 Потрачено: "
+	textBudgetDigestSummary = "📅 <b>Итог недели (%s–%s):</b> %s (%s)"
+	textBudgetDigestNone    = "📅 <b>Итог недели (%s–%s):</b> трат не было"
+	buttonBudgetRecentShow  = "📋 Показать %s ▾"
+	buttonBudgetRecentHide  = "📋 Свернуть записи ▴"
+	buttonBudgetDigestShow  = "📅 Итог недели ▾"
+	buttonBudgetDigestHide  = "📅 Свернуть итог недели ▴"
 
 	textWorthTitle    = "💰 Всего денег: "
 	textWorthCash     = "Деньги на руках: "
