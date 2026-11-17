@@ -96,7 +96,7 @@ func (h *Handler) budgetScreen(ctx context.Context, userID int64, state budgetVi
 	}
 	if hasDigest {
 		if state.expandDigest {
-			text += "\n\n" + formatWeeklyDigest(digest, true, false, h.service.Now())
+			text += "\n\n" + formatWeeklyDigest(digest, true, false)
 			rows = append(rows, []models.InlineKeyboardButton{{
 				Text:         buttonBudgetDigestHide,
 				CallbackData: budgetViewCallback(state.expandRecent, false),
