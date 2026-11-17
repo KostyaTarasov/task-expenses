@@ -59,11 +59,17 @@ func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus b
 	}
 	lines := []string{
 		fmt.Sprintf(textDigestTitle, digest.From.Format("02.01"), digest.To.Format("02.01")),
-		"",
 		fmt.Sprintf(textDigestSpent, rubles(digest.Spent), plural(digest.ExpenseCount, textExpenseForms)),
 	}
-	if digest.TopCategory.Valid() && digest.TopAmount.Valid() {
+	if len(digest.Categories) > 0 {
+		for _, item := range digest.Categories {
+			lines = append(lines, fmt.Sprintf(textDigestCategoryLine, html.EscapeString(item.Category), rubles(item.Amount)))
+		}
+	} else if digest.TopCategory.Valid() && digest.TopAmount.Valid() {
 		lines = append(lines, fmt.Sprintf(textDigestTopCategory, html.EscapeString(string(digest.TopCategory)), rubles(digest.TopAmount)))
+	}
+	if digest.DailyAverage.Valid() {
+		lines = append(lines, fmt.Sprintf(textDigestDailyAverage, rubles(digest.DailyAverage)))
 	}
 	if digest.PrevWeekSpent.Valid() {
 		lines = append(lines, fmt.Sprintf(textDigestPrevWeek, rubles(digest.PrevWeekSpent)))

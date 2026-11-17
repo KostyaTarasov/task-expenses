@@ -15,8 +15,7 @@ import (
 
 const (
 	recentLimit       = 10
-	budgetRecentShort = 3
-	budgetRecentFull  = 15
+	budgetRecentLimit = 15
 	recentMax         = 50
 	recentWidth       = 31
 	recentMinLabel    = 12
