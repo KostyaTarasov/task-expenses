@@ -618,7 +618,7 @@ func TestBudgetButtonShowsMonthAndRecentEntries(t *testing.T) {
 		"💰 Получено: 0,00 ₽\n" +
 		"💸 Потрачено: 350,00 ₽\n\n" +
 		"<b>Последние записи:</b>\n" +
-		"<blockquote expandable><pre>Сегодня\n-350,00  кофе &lt;латте&gt;</pre></blockquote>\n\n" +
+		"<blockquote expandable><b>Сегодня</b>\n−350,00 ₽ · кофе &lt;латте&gt;</blockquote>\n\n" +
 		"<blockquote expandable>📅 <b>Итог недели · " + from.Format("02.01") + "–" + today.Format("02.01") + "</b>\n" +
 		"По записанным тратам: <b>350 ₽</b> (1 запись).\n" +
 		"• продукты — 350 ₽\n" +
@@ -660,7 +660,7 @@ func TestBudgetShowsCapitalMovesAmongEntries(t *testing.T) {
 		From: &models.User{ID: 42, FirstName: "Тест"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBudget,
 	}})
 	sent := calls["sendMessage"]
-	if !strings.Contains(sent, "-350,00  кофе") || !strings.Contains(sent, "100 000,00  🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) || strings.Contains(sent, "inline_keyboard") {
+	if !strings.Contains(sent, "−350,00 ₽ · кофе") || !strings.Contains(sent, "100 000,00 ₽ · 🏦 во вклад Альфа") || strings.Contains(sent, "Вложено") || strings.Contains(sent, cbBudgetShow) || strings.Contains(sent, "inline_keyboard") {
 		t.Fatalf("budget message = %q; want the deposit among the entries and no inline buttons", sent)
 	}
 	handler.Handle(context.Background(), client, &models.Update{CallbackQuery: &models.CallbackQuery{
@@ -714,8 +714,9 @@ func TestBudgetHistoryUsesNativeExpandableBlocksWithoutButtons(t *testing.T) {
 
 	sent := calls["sendMessage"]
 	if strings.Count(sent, "<blockquote expandable>") != 2 ||
-		strings.Count(sent, "  трата") != budgetRecentLimit ||
-		!strings.Contains(sent, "…</pre></blockquote>") ||
+		strings.Contains(sent, "<pre>") ||
+		strings.Count(sent, " ₽ · трата") != budgetRecentLimit ||
+		!strings.Contains(sent, "…</blockquote>") ||
 		!strings.Contains(sent, "• "+string(domain.Transport)+" — ") ||
 		!strings.Contains(sent, "• "+string(domain.Cafes)+" — ") ||
 		!strings.Contains(sent, "• "+string(domain.Food)+" — ") ||

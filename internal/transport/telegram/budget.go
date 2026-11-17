@@ -34,16 +34,16 @@ func (h *Handler) budgetScreen(ctx context.Context, userID int64) (string, error
 	if err != nil {
 		return "", err
 	}
-	recent, totalEntries, err := h.recentScreen(ctx, userID, budgetRecentLimit, false, true)
+	recent, totalEntries, err := h.recentQuote(ctx, userID, budgetRecentLimit)
 	if err != nil {
 		return "", err
 	}
 	title, lines, _ := strings.Cut(html.EscapeString(formatBudget(from, budget)), "\n")
 	text := "<b>" + title + "</b>\n" + lines
-	if _, entries, ok := strings.Cut(recent, "\n<pre>"); ok {
-		text += "\n\n" + textRecentEntries + "\n<blockquote expandable><pre>" + entries + "</blockquote>"
+	if recent != "" {
+		text += "\n\n" + textRecentEntries + "\n<blockquote expandable>" + recent + "</blockquote>"
 	} else {
-		text += "\n\n" + recent
+		text += "\n\n" + textRecentEmpty
 	}
 	digest, hasDigest, err := h.service.WeeklyDigest(ctx, userID)
 	if err != nil {

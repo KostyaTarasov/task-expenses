@@ -45,23 +45,34 @@ type recentEntry struct {
 }
 
 func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (string, error) {
-	text, _, err := h.recentScreen(ctx, userID, recentLimit, true, table)
-	return text, err
+	entries, summary, today, more, _, err := h.loadRecent(ctx, userID, recentLimit, true)
+	if err != nil {
+		return "", err
+	}
+	return formatRecent(entries, today, summary, more, table), nil
 }
 
-func (h *Handler) recentScreen(ctx context.Context, userID int64, limit int, keepWholeToday, table bool) (string, int, error) {
+func (h *Handler) recentQuote(ctx context.Context, userID int64, limit int) (string, int, error) {
+	entries, _, today, more, totalEntries, err := h.loadRecent(ctx, userID, limit, false)
+	if err != nil {
+		return "", 0, err
+	}
+	return formatRecentQuote(entries, today, more), totalEntries, nil
+}
+
+func (h *Handler) loadRecent(ctx context.Context, userID int64, limit int, keepWholeToday bool) ([]recentEntry, domain.Summary, time.Time, int, int, error) {
 	today := h.service.Today()
 	summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &today, To: &today})
 	if err != nil {
-		return "", 0, err
+		return nil, domain.Summary{}, time.Time{}, 0, 0, err
 	}
 	expenses, err := h.service.List(ctx, domain.ExpenseFilter{UserID: &userID, Order: "by_date", Limit: recentMax})
 	if err != nil {
-		return "", 0, err
+		return nil, domain.Summary{}, time.Time{}, 0, 0, err
 	}
 	incomes, err := h.service.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID, Order: "by_date", Limit: recentMax})
 	if err != nil {
-		return "", 0, err
+		return nil, domain.Summary{}, time.Time{}, 0, 0, err
 	}
 	var entries []recentEntry
 	for _, e := range expenses.Items {
@@ -80,7 +91,7 @@ func (h *Handler) recentScreen(ctx context.Context, userID int64, limit int, kee
 	}
 	moves, err := h.capitalMoves(ctx, userID)
 	if err != nil {
-		return "", 0, err
+		return nil, domain.Summary{}, time.Time{}, 0, 0, err
 	}
 	for _, m := range moves {
 		entries = append(entries, moveEntry(m))
@@ -98,11 +109,11 @@ func (h *Handler) recentScreen(ctx context.Context, userID int64, limit int, kee
 		day := budget.DateOnly(last, today.Location())
 		dayExpenses, err := h.service.List(ctx, domain.ExpenseFilter{UserID: &userID, From: &day, To: &day, Limit: 1})
 		if err != nil {
-			return "", 0, err
+			return nil, domain.Summary{}, time.Time{}, 0, 0, err
 		}
 		dayIncomes, err := h.service.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID, From: &day, To: &day, Limit: 1})
 		if err != nil {
-			return "", 0, err
+			return nil, domain.Summary{}, time.Time{}, 0, 0, err
 		}
 		total := dayExpenses.TotalCount + dayIncomes.TotalCount
 		for _, m := range moves {
@@ -120,7 +131,7 @@ func (h *Handler) recentScreen(ctx context.Context, userID int64, limit int, kee
 			more = max(more, totalEntries-len(entries))
 		}
 	}
-	return formatRecent(entries, today, summary, more, table), totalEntries, nil
+	return entries, summary, today, more, totalEntries, nil
 }
 
 func (h *Handler) capitalMoves(ctx context.Context, userID int64) ([]domain.CapitalMove, error) {
@@ -270,6 +281,41 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 		table = append(table, "…")
 	}
 	lines = append(lines, "<pre>"+html.EscapeString(strings.Join(table, "\n"))+"</pre>")
+	return strings.Join(lines, "\n")
+}
+
+func formatRecentQuote(entries []recentEntry, today time.Time, more int) string {
+	if len(entries) == 0 {
+		return ""
+	}
+	var lines []string
+	for i, entry := range entries {
+		if i == 0 || dayKey(entry.date) != dayKey(entries[i-1].date) {
+			if i > 0 {
+				lines = append(lines, "")
+			}
+			title, _ := dayName(entry.date, today)
+			lines = append(lines, "<b>"+html.EscapeString(title)+"</b>")
+		}
+		amount := recentMoney(entry.amount)
+		if entry.plain {
+			amount = amount[1:]
+		} else {
+			amount = strings.Replace(amount, "-", "−", 1)
+		}
+		amount += " ₽"
+		if entry.original != "" {
+			amount += " (" + html.EscapeString(entry.original) + ")"
+		}
+		mark := ""
+		if entry.amount > 0 && !entry.capital {
+			mark = textRecentIncomeMark
+		}
+		lines = append(lines, amount+" · "+html.EscapeString(strings.ReplaceAll(entry.what, "\u00a0", " "))+mark)
+	}
+	if more > 0 {
+		lines = append(lines, "…")
+	}
 	return strings.Join(lines, "\n")
 }
 
