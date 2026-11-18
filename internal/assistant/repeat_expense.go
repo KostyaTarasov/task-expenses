@@ -11,7 +11,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-var repeatedExpense = regexp.MustCompile(`(?i)^([\p{L}]+(?:[ -][\p{L}]+){0,4}) +([0-9]+(?:[ \x{00a0}\x{202f}][0-9]{3})*(?:[.,][0-9]{1,2})?)(?: *([кk]|₽|\$|€|₾|руб(?:ль|ля|лей)?\.?|rub|usd|eur|gel|лари|доллар(?:а|ов)?|евро))?$`)
+var repeatedExpense = regexp.MustCompile(`(?i)^([\p{L}]+(?:[ -][\p{L}]+){0,4}) +([0-9]+(?:[ \x{00a0}\x{202f}][0-9]{3})*(?:[.,][0-9]{1,2})?)(?: *([кk]|₽|\$|€|₾|руб(?:ль|ля|лей)?\.?|rub|usdt|usd|eur|gel|лари|доллар(?:а|ов)?|евро|юсдт|тезер))?$`)
 var expenseContextWords = regexp.MustCompile(`(?i)(?:^| )(?:не|вчера|позавчера|сегодня|завтра|вместо|отмени|поправь|исправь|удали|сколько|по|на|за|перевод|переведи|долг|должен|вернул|зарплата|премия|доход)(?: |$)`)
 
 func (a *Agent) repeatExpense(ctx context.Context, userID int64, text string, history []llm.Message, now time.Time) (string, bool) {

@@ -251,7 +251,7 @@ var currencyWords = []struct {
 	symbols  []string
 }{
 	{"RUB", []string{"руб", "р", "rub", "rur"}, []string{"₽"}},
-	{"USD", []string{"доллар", "бакс", "usd"}, []string{"$"}},
+	{"USD", []string{"доллар", "бакс", "usd", "usdt", "юсдт", "тезер"}, []string{"$"}},
 	{"EUR", []string{"евро", "eur"}, []string{"€"}},
 	{"GEL", []string{"лари", "ларях", "ларих", "gel"}, []string{"₾"}},
 	{"KZT", []string{"тенге", "kzt"}, []string{"₸"}},

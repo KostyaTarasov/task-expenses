@@ -128,6 +128,9 @@ func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, acco
 		return stated, nil
 	}
 	given = strings.ToUpper(strings.TrimSpace(given))
+	if given == "USDT" {
+		given = "USD"
+	}
 	text := userText(ctx)
 	if currencyMentioned(text, currencyTokens(text), given) {
 		return given, nil
@@ -202,13 +205,13 @@ func (a *Agent) operationPlacement(ctx context.Context, userID int64, given, acc
 		return currency, id, nil
 	}
 	if currency != "" && currency != "RUB" && currencyChoiceFrom(ctx) != nil {
-		candidates, err := a.expenses.CurrencyAccounts(ctx, userID, currency)
+		candidates, err := a.expenses.DefaultAccountCandidates(ctx, userID, currency)
 		if err != nil {
 			return "", nil, err
 		}
 		var valid []domain.Account
 		for _, candidate := range candidates {
-			if budget.ValidCurrency(candidate.Currency) {
+			if budget.ValidCurrency(candidate.Currency) || candidate.Currency == "USDT" {
 				valid = append(valid, candidate)
 			}
 		}

@@ -245,7 +245,7 @@ func TestCurrencyChoiceOneTimeVsDefaultAndCommand(t *testing.T) {
 
 	env.sendMessage(userID, "кофе 5")
 	sent := callsOf(env.fake, "sendMessage")
-	if len(sent) != 1 || !strings.Contains(sent[0].form["reply_markup"], textCurrencyAlwaysPrefix+"GEL") {
+	if len(sent) != 1 || strings.Contains(sent[0].form["reply_markup"], "Всегда") || !strings.Contains(sent[0].form["text"], "Капитал → Счета") {
 		t.Fatalf("prompt = %+v", sent)
 	}
 	var oneTimeCB string
@@ -293,5 +293,29 @@ func TestCurrencyChoiceOneTimeVsDefaultAndCommand(t *testing.T) {
 	sent = callsOf(env.fake, "sendMessage")
 	if !strings.Contains(sent[len(sent)-1].form["text"], "«BOG» (GEL)") {
 		t.Fatalf("confirmation = %+v", sent[len(sent)-1])
+	}
+}
+
+func TestCurrencyCommandAllowsUSDAndUSDTAccounts(t *testing.T) {
+	env := newCurrencyTestEnv(t, domain.InputCurrency{Code: ""})
+	userID := int64(7)
+	env.accounts.accounts = append(env.accounts.accounts,
+		domain.AccountTotals{Account: domain.Account{ID: 3, UserID: userID, Name: "IBKR", Currency: "USD"}},
+		domain.AccountTotals{Account: domain.Account{ID: 4, UserID: userID, Name: "Bybit", Currency: "USDT"}},
+	)
+
+	env.sendMessage(userID, "/currency USD")
+	sent := callsOf(env.fake, "sendMessage")
+	if len(sent) != 1 || !strings.Contains(sent[0].form["reply_markup"], "IBKR (USD)") || !strings.Contains(sent[0].form["reply_markup"], "Bybit (USDT)") {
+		t.Fatalf("/currency USD cards = %+v", sent)
+	}
+	msgID := len(env.fake.calls)
+	for _, cb := range extractInlineCallbacks(t, sent[0].form["reply_markup"]) {
+		if strings.HasSuffix(cb, ":4") {
+			env.click(userID, msgID, cb)
+		}
+	}
+	if env.settings[userID].Code != "USD" || env.settings[userID].AccountID == nil || *env.settings[userID].AccountID != 4 {
+		t.Fatalf("setting = %+v; want USD + account 4", env.settings[userID])
 	}
 }

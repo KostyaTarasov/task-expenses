@@ -288,6 +288,14 @@ func (s *Service) FindAccount(ctx context.Context, userID int64, name string) (d
 	return domain.Account{}, fmt.Errorf("%w: не понял, какой это счёт: «%s». Счета: %s", domain.ErrValidation, strings.TrimSpace(name), strings.Join(names, ", "))
 }
 
+func effectiveInputCurrency(code string) string {
+	code = normalizeCurrency(code)
+	if code == "USDT" {
+		return "USD"
+	}
+	return code
+}
+
 func (s *Service) ForeignCurrencies(ctx context.Context, userID int64) ([]string, error) {
 	if s.accounts == nil {
 		return nil, nil
@@ -299,29 +307,43 @@ func (s *Service) ForeignCurrencies(ctx context.Context, userID int64) ([]string
 	var currencies []string
 	seen := map[string]bool{"RUB": true}
 	for _, t := range totals {
-		if !t.Archived && ValidCurrency(t.Currency) && !seen[t.Currency] {
-			seen[t.Currency] = true
-			currencies = append(currencies, t.Currency)
+		code := effectiveInputCurrency(t.Currency)
+		if !t.Archived && ValidCurrency(code) && !seen[code] {
+			seen[code] = true
+			currencies = append(currencies, code)
 		}
 	}
 	return currencies, nil
 }
 
 func (s *Service) DefaultAccountCandidates(ctx context.Context, userID int64, currency string) ([]domain.Account, error) {
-	currency = normalizeCurrency(currency)
-	if currency != "RUB" {
-		return s.CurrencyAccounts(ctx, userID, currency)
-	}
-	accounts := []domain.Account{domain.MainAccount(userID)}
-	if s.accounts == nil {
+	currency = effectiveInputCurrency(currency)
+	if currency == "RUB" {
+		accounts := []domain.Account{domain.MainAccount(userID)}
+		if s.accounts == nil {
+			return accounts, nil
+		}
+		totals, err := s.accounts.ListAccounts(ctx, &userID)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range totals {
+			if !item.Archived && item.Currency == "RUB" && item.UserID == userID {
+				accounts = append(accounts, item.Account)
+			}
+		}
 		return accounts, nil
+	}
+	if s.accounts == nil {
+		return nil, nil
 	}
 	totals, err := s.accounts.ListAccounts(ctx, &userID)
 	if err != nil {
 		return nil, err
 	}
+	var accounts []domain.Account
 	for _, item := range totals {
-		if !item.Archived && item.Currency == "RUB" && item.UserID == userID {
+		if !item.Archived && equivalentTransferCurrency(item.Currency, currency) {
 			accounts = append(accounts, item.Account)
 		}
 	}

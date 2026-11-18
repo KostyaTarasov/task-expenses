@@ -48,7 +48,10 @@ func (a *API) inputCurrency(w http.ResponseWriter, r *http.Request) {
 				a.error(w, err)
 				return
 			}
-			if !strings.EqualFold(strings.TrimSpace(*input.Currency), account.Currency) {
+			cur := strings.ToUpper(strings.TrimSpace(*input.Currency))
+			accCur := strings.ToUpper(strings.TrimSpace(account.Currency))
+			match := cur == accCur || cur == "USD" && accCur == "USDT" || cur == "USDT" && accCur == "USD"
+			if !match {
 				a.error(w, fmt.Errorf("%w: валюта не совпадает со счётом", domain.ErrValidation))
 				return
 			}

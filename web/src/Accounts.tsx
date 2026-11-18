@@ -8,7 +8,7 @@ import { OpeningBalances } from './OpeningBalances'
 import { SavingsGoal } from './SavingsGoal'
 import { appendTransferPage, type TransferPage } from './transferPages'
 import { confirmAction } from './telegram'
-import { isDefaultAccount, isEligibleDefaultAccount } from './defaultAccount'
+import { accountCurrencyMatches, isDefaultAccount, isEligibleDefaultAccount } from './defaultAccount'
 import { accountLabel, currencyCodes, formatMoney } from './format'
 import type { AccountBalance, AccountList, InputCurrencyResponse, Transfer, User } from './types'
 
@@ -19,7 +19,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   const [accounts, setAccounts] = useState<AccountList>()
   const [inputCurrency, setInputCurrency] = useState<InputCurrencyResponse>()
   const [inputCurrencyError, setInputCurrencyError] = useState('')
-  const [defaultSavingID, setDefaultSavingID] = useState<number | null>(null)
   const [transferState, setTransferState] = useState<TransferPage>()
   const [transferError, setTransferError] = useState('')
   const [moreLoading, setMoreLoading] = useState(false)
@@ -110,24 +109,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
     api.updateAccount(account.id, { archived: value }).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
-  const chooseDefaultAccount = async (account: AccountBalance) => {
-    if (!userID || defaultSavingID !== null) return
-    const current = beginRequest()
-    setDefaultSavingID(account.id)
-    setError('')
-    try {
-      await api.setDefaultAccount(userID, account.id)
-      const fresh = await api.inputCurrency(userID)
-      if (!current()) return
-      setInputCurrency(fresh)
-      setNotice(`Счёт «${account.name}» выбран по умолчанию.`)
-    } catch (cause) {
-      if (current()) setError((cause as Error).message)
-    } finally {
-      if (current()) setDefaultSavingID(null)
-    }
-  }
-
   const remove = async (account: AccountBalance) => {
     if (!await confirmAction(`Удалить счёт «${account.name}»? Удалить можно только счёт без операций.`)) return false
     try {
@@ -160,7 +141,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
           <section className="cards account-cards">
             {active.map(account => {
               const isDefault = isDefaultAccount(account, inputCurrency, userID, active)
-              const canBeDefault = isEligibleDefaultAccount(account, userID) && !isDefault
               return (
                 <div className="card account" key={`${account.user_id}-${account.id}`}>
                   <span className="account-name capital-list-name" title={account.name}>
@@ -189,15 +169,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
                     >
                       Изменить
                     </button>
-                    {canBeDefault && (
-                      <button
-                        className="text"
-                        disabled={defaultSavingID !== null}
-                        onClick={() => void chooseDefaultAccount(account)}
-                      >
-                        {defaultSavingID === account.id ? 'Сохранение…' : 'По умолчанию'}
-                      </button>
-                    )}
                     {account.id !== 0 && (account.archived
                       ? <button className="text" onClick={() => archive(account, false)}>Вернуть</button>
                       : null)}
@@ -373,9 +344,9 @@ function InputCurrencySelect({ userID, accounts, setting, loadError, onRetry, on
   }
 
   const active = accounts.filter(account => !account.archived && account.user_id === Number(userID))
-  const matching = active.filter(account => account.currency === currency)
+  const matching = currency ? active.filter(account => accountCurrencyMatches(account.currency, currency)) : []
   const wallet = active.find(account => account.id === setting?.account_id)
-  const options = new Set([...currencyCodes, ...active.filter(account => account.currency !== 'USDT').map(account => account.currency)])
+  const options = new Set([...currencyCodes, ...active.map(account => (account.currency === 'USDT' ? 'USD' : account.currency))])
   if (currency) options.add(currency)
   const displayError = error || loadError
   return (
@@ -392,7 +363,7 @@ function InputCurrencySelect({ userID, accounts, setting, loadError, onRetry, on
         <p className="hint">{wallet || matching.length === 1
           ? `Расходы и доходы в ${currency} без указания счёта попадут на «${(wallet ?? matching[0]).name}».`
           : matching.length > 1
-            ? `Найдено несколько счетов в ${currency}. Нажми «По умолчанию» на нужной карточке выше, чтобы бот не спрашивал счёт.`
+            ? `Найдено несколько счетов в ${currency}. Чтобы выбрать карту по умолчанию, нажми «Изменить» на нужной карточке выше.`
             : `Расходы и доходы в ${currency} без указания счёта попадут на «Основной» в рублях по курсу на дату операции. Исходная сумма сохранится в ${currency}.`}</p>
       )}
       {currency && currency !== 'RUB' && !wallet && matching.length === 0 &&

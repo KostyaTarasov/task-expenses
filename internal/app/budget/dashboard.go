@@ -528,7 +528,7 @@ func (s *Service) quickSpend(ctx context.Context, userID int64, key string, allo
 	}
 	chosen := items[index]
 	var accountID *int64
-	if setting, err := s.InputCurrency(ctx, userID); err == nil && setting.Code == normalizeCurrency(chosen.Currency) && setting.AccountID != nil {
+	if setting, err := s.InputCurrency(ctx, userID); err == nil && setting.Code == effectiveInputCurrency(chosen.Currency) && setting.AccountID != nil {
 		accountID = setting.AccountID
 	}
 	created, err := s.Create(ctx, domain.CreateExpense{

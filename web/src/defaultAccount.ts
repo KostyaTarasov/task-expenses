@@ -2,9 +2,13 @@ import type { AccountBalance, InputCurrencyResponse } from './types'
 
 type AccountLike = Pick<AccountBalance, 'id' | 'user_id' | 'currency' | 'archived'>
 
+export function accountCurrencyMatches(accountCurrency: string, targetCurrency: string): boolean {
+  return accountCurrency === targetCurrency || (targetCurrency === 'USD' && accountCurrency === 'USDT')
+}
+
 export function isEligibleDefaultAccount(account: AccountLike, userID: string): boolean {
   const owner = Number(userID)
-  return Boolean(userID) && Number.isFinite(owner) && account.user_id === owner && !account.archived && account.currency !== 'USDT'
+  return Boolean(userID) && Number.isFinite(owner) && account.user_id === owner && !account.archived
 }
 
 export function isDefaultAccount(
@@ -21,7 +25,9 @@ export function isDefaultAccount(
     return account.id === 0
   }
   if (setting.currency) {
-    const matching = allAccounts.filter(item => isEligibleDefaultAccount(item, userID) && item.currency === setting.currency)
+    const matching = allAccounts.filter(
+      item => isEligibleDefaultAccount(item, userID) && accountCurrencyMatches(item.currency, setting.currency),
+    )
     return matching.length === 1 && matching[0].id === account.id
   }
   return false

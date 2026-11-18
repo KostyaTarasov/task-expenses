@@ -32,11 +32,24 @@ test('isDefaultAccount marks explicit card, Основной for RUB, and nothin
 
   const singleUsd = [{ id: 15, user_id: 1, currency: 'USD', archived: false }]
   assert.equal(isDefaultAccount(singleUsd[0], { currency: 'USD', account_id: null, pending: false }, '1', singleUsd), true)
+
+  const usdtExplicit = { currency: 'USD', account_id: 13, pending: false }
+  assert.equal(isDefaultAccount(accounts[4], usdtExplicit, '1', accounts), true)
+
+  const singleUsdt = [{ id: 13, user_id: 1, currency: 'USDT', archived: false }]
+  assert.equal(isDefaultAccount(singleUsdt[0], { currency: 'USD', account_id: null, pending: false }, '1', singleUsdt), true)
+
+  const mixedUsdUsdt = [
+    { id: 13, user_id: 1, currency: 'USDT', archived: false },
+    { id: 15, user_id: 1, currency: 'USD', archived: false },
+  ]
+  assert.equal(isDefaultAccount(mixedUsdUsdt[0], { currency: 'USD', account_id: null, pending: false }, '1', mixedUsdUsdt), false)
+  assert.equal(isDefaultAccount(mixedUsdUsdt[1], { currency: 'USD', account_id: null, pending: false }, '1', mixedUsdUsdt), false)
 })
 
-test('isEligibleDefaultAccount excludes USDT, archived, and foreign user accounts', () => {
+test('isEligibleDefaultAccount allows USDT and excludes archived and foreign user accounts', () => {
   assert.equal(isEligibleDefaultAccount(accounts[0], '1'), true)
-  assert.equal(isEligibleDefaultAccount(accounts[4], '1'), false)
+  assert.equal(isEligibleDefaultAccount(accounts[4], '1'), true)
   assert.equal(isEligibleDefaultAccount(accounts[5], '1'), false)
   assert.equal(isEligibleDefaultAccount(accounts[6], '1'), false)
 })

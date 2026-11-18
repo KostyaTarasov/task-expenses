@@ -87,6 +87,7 @@ func TestInputCurrencyDefaultAccount(t *testing.T) {
 		accounts: map[int64]domain.Account{
 			1: {ID: 1, UserID: 1, Name: "TBC", Currency: "GEL"},
 			2: {ID: 2, UserID: 2, Name: "BOG", Currency: "GEL"},
+			3: {ID: 3, UserID: 1, Name: "Bybit", Currency: "USDT"},
 		},
 	}
 	expenses := budget.New(nil, time.UTC).WithRates(ratesStub{}).WithAccounts(accounts).WithInputCurrency(settings)
@@ -106,6 +107,8 @@ func TestInputCurrencyDefaultAccount(t *testing.T) {
 		{name: "foreign", method: http.MethodPut, body: `{"account_id":2}`, status: http.StatusNotFound},
 		{name: "set-card", method: http.MethodPut, body: `{"account_id":1}`, status: http.StatusNoContent},
 		{name: "read-card", method: http.MethodGet, status: http.StatusOK, wantCode: "GEL", wantAccID: ptrInt64(1)},
+		{name: "set-usdt-with-usd", method: http.MethodPut, body: `{"account_id":3,"currency":"USD"}`, status: http.StatusNoContent},
+		{name: "read-usdt-as-usd", method: http.MethodGet, status: http.StatusOK, wantCode: "USD", wantAccID: ptrInt64(3)},
 		{name: "reset-main", method: http.MethodPut, body: `{"account_id":0}`, status: http.StatusNoContent},
 		{name: "read-main", method: http.MethodGet, status: http.StatusOK, wantCode: "RUB", wantAccID: nil},
 	} {

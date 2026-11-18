@@ -40,7 +40,11 @@ func (s *Service) SetInputCurrency(ctx context.Context, userID int64, code strin
 	if s.inputCurrency == nil {
 		return setting, fmt.Errorf("%w: выбор валюты ввода недоступен", domain.ErrValidation)
 	}
-	code = strings.ToUpper(strings.TrimSpace(code))
+	requested := strings.ToUpper(strings.TrimSpace(code))
+	code = requested
+	if code == "USDT" {
+		code = "USD"
+	}
 	if code != "" && !ValidCurrency(code) {
 		return setting, fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например GEL", domain.ErrValidation)
 	}
@@ -60,10 +64,10 @@ func (s *Service) SetInputCurrency(ctx context.Context, userID int64, code strin
 		}
 		setting.Code = code
 		if code != "" && s.accounts != nil {
-			if current.Code == code && current.AccountID != nil {
+			if requested != "USDT" && current.Code == code && current.AccountID != nil {
 				setting.AccountID = current.AccountID
 			} else if code != "RUB" {
-				if setting.AccountID, err = s.inputAccount(tx, userID, code); err != nil {
+				if setting.AccountID, err = s.inputAccount(tx, userID, requested); err != nil {
 					return err
 				}
 			}
@@ -107,11 +111,12 @@ func (s *Service) SetDefaultAccount(ctx context.Context, userID, accountID int64
 	if account.Archived {
 		return setting, fmt.Errorf("%w: архивный счёт нельзя сделать счётом по умолчанию", domain.ErrValidation)
 	}
-	if !ValidCurrency(account.Currency) {
+	code := effectiveInputCurrency(account.Currency)
+	if !ValidCurrency(code) {
 		return setting, fmt.Errorf("%w: счёт в валюте %s нельзя сделать счётом по умолчанию", domain.ErrValidation, account.Currency)
 	}
-	if account.Currency != "RUB" {
-		if _, err := s.rate(ctx, account.Currency, s.today()); err != nil {
+	if code != "RUB" {
+		if _, err := s.rate(ctx, code, s.today()); err != nil {
 			return setting, err
 		}
 	}
@@ -124,7 +129,7 @@ func (s *Service) SetDefaultAccount(ctx context.Context, userID, accountID int64
 			return fmt.Errorf("%w: архивный счёт нельзя сделать счётом по умолчанию", domain.ErrValidation)
 		}
 		id := txAccount.ID
-		setting = domain.InputCurrency{Code: txAccount.Currency, AccountID: &id}
+		setting = domain.InputCurrency{Code: effectiveInputCurrency(txAccount.Currency), AccountID: &id}
 		if err := s.inputCurrency.SetInputCurrency(tx, userID, setting); err != nil {
 			return fmt.Errorf("сохранить счёт по умолчанию: %w", err)
 		}
@@ -133,14 +138,17 @@ func (s *Service) SetDefaultAccount(ctx context.Context, userID, accountID int64
 	return setting, err
 }
 
-func (s *Service) inputAccount(ctx context.Context, userID int64, code string) (*int64, error) {
+func (s *Service) inputAccount(ctx context.Context, userID int64, requested string) (*int64, error) {
 	accounts, err := s.accounts.ListAccounts(ctx, &userID)
 	if err != nil {
 		return nil, fmt.Errorf("найти счёт для валюты ввода: %w", err)
 	}
 	var matches []domain.Account
 	for _, item := range accounts {
-		if !item.Archived && item.Currency == code {
+		if item.Archived {
+			continue
+		}
+		if requested == "USDT" && item.Currency == "USDT" || requested != "USDT" && equivalentTransferCurrency(item.Currency, requested) {
 			matches = append(matches, item.Account)
 		}
 	}
@@ -150,7 +158,7 @@ func (s *Service) inputAccount(ctx context.Context, userID int64, code string) (
 	if len(matches) > 1 {
 		return nil, nil
 	}
-	name := "Кошелёк " + code
+	name := "Кошелёк " + requested
 	for suffix := 2; ; suffix++ {
 		taken := false
 		for _, item := range accounts {
@@ -159,9 +167,9 @@ func (s *Service) inputAccount(ctx context.Context, userID int64, code string) (
 		if !taken {
 			break
 		}
-		name = fmt.Sprintf("Кошелёк %s %d", code, suffix)
+		name = fmt.Sprintf("Кошелёк %s %d", requested, suffix)
 	}
-	account, err := s.CreateAccount(ctx, domain.CreateAccount{UserID: userID, Name: name, Currency: code})
+	account, err := s.CreateAccount(ctx, domain.CreateAccount{UserID: userID, Name: name, Currency: requested})
 	if err != nil {
 		return nil, fmt.Errorf("создать кошелёк для валюты ввода: %w", err)
 	}

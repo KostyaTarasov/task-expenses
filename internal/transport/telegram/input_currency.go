@@ -48,7 +48,7 @@ func (h *Handler) inputCurrencyCommand(ctx context.Context, b *bot.Bot, m *model
 	if err == nil && setting.AccountID == nil {
 		var valid []domain.Account
 		for _, account := range candidates {
-			if budget.ValidCurrency(account.Currency) {
+			if budget.ValidCurrency(account.Currency) || account.Currency == "USDT" {
 				valid = append(valid, account)
 			}
 		}

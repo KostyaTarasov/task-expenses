@@ -167,12 +167,11 @@ const (
 	textDefaultAccountSaved      = "По умолчанию для новых записей выбран счёт «%s» (%s). Поменять его можно в разделе «Капитал → Счета» или командой /currency."
 	textInputCurrencyFailed      = "Не удалось изменить валюту ввода. Попробуй ещё раз."
 	textCurrencyChoiceFirst      = "В какой валюте сумма? Запомню её по умолчанию для новых записей.\n\nПоменять валюту или счёт по умолчанию можно в разделе «Капитал → Счета» или командой /currency."
-	textCurrencyChoicePrompt     = "В какой валюте сумма? Нажми «📌 Всегда …», чтобы запомнить её по умолчанию.\n\nПоменять валюту или счёт по умолчанию можно в разделе «Капитал → Счета» или командой /currency."
+	textCurrencyChoicePrompt     = "В какой валюте сумма?\n\nВалюту и счёт по умолчанию можно закрепить в разделе «Капитал → Счета» или командой /currency."
 	textCurrencyAccountPrompt    = "На какой счёт в %s записать сумму?%s\n\nПоменять счёт по умолчанию можно в разделе «Капитал → Счета» или командой /currency."
 	textCurrencyAccountRemember  = " Выбранный счёт станет счётом по умолчанию."
 	textCurrencyChoiceInvalid    = "Некорректная кнопка выбора валюты."
 	textCurrencyChoiceExpired    = "Этот выбор валюты уже неактуален. Повтори сообщение или используй /currency."
-	textCurrencyAlwaysPrefix     = "📌 Всегда "
 )
 
 var legacyButtons = map[string]menuAction{

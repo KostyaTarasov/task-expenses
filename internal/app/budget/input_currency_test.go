@@ -122,6 +122,16 @@ func TestSetDefaultAccount(t *testing.T) {
 		t.Fatalf("SetInputCurrency(RUB) lost default RUB card: %+v, %v", got, err)
 	}
 
+	got, err = s.SetDefaultAccount(ctx, 7, 4)
+	if err != nil || got.Code != "USD" || got.AccountID == nil || *got.AccountID != 4 {
+		t.Fatalf("SetDefaultAccount(4/USDT) = %+v, %v", got, err)
+	}
+
+	got, err = s.SetInputCurrency(ctx, 7, "usdt", false)
+	if err != nil || got.Code != "USD" || got.AccountID == nil || *got.AccountID != 4 {
+		t.Fatalf("SetInputCurrency(usdt) = %+v, %v", got, err)
+	}
+
 	got, err = s.SetDefaultAccount(ctx, 7, 0)
 	if err != nil || got.Code != "RUB" || got.AccountID != nil {
 		t.Fatalf("SetDefaultAccount(0) = %+v, %v", got, err)
@@ -134,7 +144,6 @@ func TestSetDefaultAccount(t *testing.T) {
 	}{
 		{name: "negative", accountID: -1, wantErr: domain.ErrValidation},
 		{name: "archived", accountID: 3, wantErr: domain.ErrValidation},
-		{name: "usdt", accountID: 4, wantErr: domain.ErrValidation},
 		{name: "foreign", accountID: 5, wantErr: domain.ErrAccountNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -154,7 +163,8 @@ func TestForeignCurrenciesAndDefaultAccountCandidates(t *testing.T) {
 			{ID: 1, UserID: 7, Name: "Тинькофф", Currency: "RUB"},
 			{ID: 2, UserID: 7, Name: "TBC", Currency: "GEL"},
 			{ID: 3, UserID: 7, Name: "Биржа", Currency: "USDT"},
-			{ID: 4, UserID: 7, Name: "Архив", Currency: "USD", Archived: true},
+			{ID: 4, UserID: 7, Name: "Архив", Currency: "EUR", Archived: true},
+			{ID: 5, UserID: 7, Name: "IBKR", Currency: "USD"},
 		},
 	}
 	s := New(ops, time.UTC).WithAccounts(accounts)
@@ -163,8 +173,8 @@ func TestForeignCurrenciesAndDefaultAccountCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(foreign) != 1 || foreign[0] != "GEL" {
-		t.Fatalf("ForeignCurrencies = %v; want [GEL]", foreign)
+	if len(foreign) != 2 || foreign[0] != "GEL" || foreign[1] != "USD" {
+		t.Fatalf("ForeignCurrencies = %v; want [GEL USD]", foreign)
 	}
 
 	rubCandidates, err := s.DefaultAccountCandidates(ctx, 7, "RUB")
@@ -173,6 +183,14 @@ func TestForeignCurrenciesAndDefaultAccountCandidates(t *testing.T) {
 	}
 	if len(rubCandidates) != 2 || rubCandidates[0].ID != 0 || rubCandidates[1].ID != 1 {
 		t.Fatalf("DefaultAccountCandidates(RUB) = %+v", rubCandidates)
+	}
+
+	usdCandidates, err := s.DefaultAccountCandidates(ctx, 7, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(usdCandidates) != 2 || usdCandidates[0].ID != 3 || usdCandidates[1].ID != 5 {
+		t.Fatalf("DefaultAccountCandidates(USD) = %+v", usdCandidates)
 	}
 
 	gelCandidates, err := s.DefaultAccountCandidates(ctx, 7, "GEL")
