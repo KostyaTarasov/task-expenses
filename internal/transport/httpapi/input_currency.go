@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -33,14 +34,34 @@ func (a *API) inputCurrency(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Currency *string `json:"currency"`
+		Currency  *string `json:"currency"`
+		AccountID *int64  `json:"account_id"`
 	}
 	if err := decode(w, r, &input); err != nil {
 		a.error(w, err)
 		return
 	}
+	if input.AccountID != nil {
+		if input.Currency != nil {
+			account, err := a.service.Account(r.Context(), id, input.AccountID)
+			if err != nil {
+				a.error(w, err)
+				return
+			}
+			if !strings.EqualFold(strings.TrimSpace(*input.Currency), account.Currency) {
+				a.error(w, fmt.Errorf("%w: валюта не совпадает со счётом", domain.ErrValidation))
+				return
+			}
+		}
+		if _, err := a.service.SetDefaultAccount(r.Context(), id, *input.AccountID); err != nil {
+			a.error(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if input.Currency == nil {
-		a.error(w, fmt.Errorf("%w: укажи валюту ввода", domain.ErrValidation))
+		a.error(w, fmt.Errorf("%w: укажи валюту ввода или счёт по умолчанию", domain.ErrValidation))
 		return
 	}
 	if _, err := a.service.SetInputCurrency(r.Context(), id, *input.Currency, false); err != nil {

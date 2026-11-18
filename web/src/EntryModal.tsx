@@ -3,6 +3,7 @@ import { entryAmount, entryDate, entryFields, quickTemplates, rememberedCategory
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { api } from './api'
+import { initialEntryAccountID } from './defaultAccount'
 import { accountLabel } from './format'
 import type { KindConfig } from './Entries'
 import type { AccountBalance, Entry, User } from './types'
@@ -37,11 +38,21 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
     let active = true
     setAccountOwner('')
     setAccountError('')
-    if (form.user_id) api.accounts(form.user_id).then(response => {
-      if (active) { setAccounts(response.items); setAccountOwner(form.user_id) }
-    }).catch(() => { if (active) setAccountError('Не удалось загрузить счета. Закрой форму и попробуй ещё раз.') })
+    if (form.user_id) {
+      Promise.all([
+        api.accounts(form.user_id),
+        entry ? Promise.resolve(undefined) : api.inputCurrency(form.user_id).catch(() => undefined),
+      ]).then(([response, setting]) => {
+        if (!active) return
+        setAccounts(response.items)
+        if (!entry) {
+          setForm(previous => ({ ...previous, account_id: initialEntryAccountID(response.items, setting) }))
+        }
+        setAccountOwner(form.user_id)
+      }).catch(() => { if (active) setAccountError('Не удалось загрузить счета. Закрой форму и попробуй ещё раз.') })
+    }
     return () => { active = false }
-  }, [form.user_id])
+  }, [entry, form.user_id])
 
   const options = accounts.filter(account => !account.archived || account.id === (entry?.account_id ?? 0))
   const amountAccountID = entry ? (entry.account_id ?? 0) : form.account_id

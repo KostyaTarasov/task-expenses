@@ -285,6 +285,10 @@ export const api = {
     method: 'PUT',
     body: JSON.stringify({ currency }),
   }),
+  setDefaultAccount: (userID: string, accountID: number) => request<void>(`/users/${userID}/input-currency`, {
+    method: 'PUT',
+    body: JSON.stringify({ account_id: accountID }),
+  }),
   createAccount: (data: AccountPayload) => request<Account>('/accounts', {
     method: 'POST',
     body: JSON.stringify(data),

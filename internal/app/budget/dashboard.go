@@ -527,8 +527,13 @@ func (s *Service) quickSpend(ctx context.Context, userID int64, key string, allo
 		return domain.Expense{}, domain.QuickExpense{}, fmt.Errorf("быстрая трата больше недоступна: %w", domain.ErrNotFound)
 	}
 	chosen := items[index]
+	var accountID *int64
+	if setting, err := s.InputCurrency(ctx, userID); err == nil && setting.Code == normalizeCurrency(chosen.Currency) && setting.AccountID != nil {
+		accountID = setting.AccountID
+	}
 	created, err := s.Create(ctx, domain.CreateExpense{
 		UserID:         userID,
+		AccountID:      accountID,
 		Amount:         chosen.Amount,
 		Currency:       chosen.Currency,
 		Category:       chosen.Category,

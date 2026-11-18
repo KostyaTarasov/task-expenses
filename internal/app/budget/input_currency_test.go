@@ -67,3 +67,119 @@ func TestInputCurrencySettings(t *testing.T) {
 		})
 	}
 }
+
+func TestSetInputCurrencyDoesNotCreateThirdWalletWhenMultipleExist(t *testing.T) {
+	ctx := context.Background()
+	ops := memory.New()
+	accounts := &fakeAccounts{
+		ops: ops,
+		accounts: []domain.Account{
+			{ID: 1, UserID: 7, Name: "TBC", Currency: "GEL"},
+			{ID: 2, UserID: 7, Name: "BOG", Currency: "GEL"},
+		},
+	}
+	s := New(ops, time.UTC).WithRates(fakeRates{today: time.Now()}).WithAccounts(accounts).WithInputCurrency(fakeInputCurrencies{})
+
+	got, err := s.SetInputCurrency(ctx, 7, "GEL", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Code != "GEL" || got.AccountID != nil {
+		t.Fatalf("got = %+v; want Code=GEL AccountID=nil", got)
+	}
+	if len(accounts.accounts) != 2 {
+		t.Fatalf("accounts count = %d; want 2", len(accounts.accounts))
+	}
+}
+
+func TestSetDefaultAccount(t *testing.T) {
+	ctx := context.Background()
+	ops := memory.New()
+	accounts := &fakeAccounts{
+		ops: ops,
+		accounts: []domain.Account{
+			{ID: 1, UserID: 7, Name: "TBC", Currency: "GEL"},
+			{ID: 2, UserID: 7, Name: "Тинькофф", Currency: "RUB"},
+			{ID: 3, UserID: 7, Name: "Старый", Currency: "GEL", Archived: true},
+			{ID: 4, UserID: 7, Name: "Биржа", Currency: "USDT"},
+			{ID: 5, UserID: 9, Name: "Чужая", Currency: "GEL"},
+		},
+	}
+	s := New(ops, time.UTC).WithRates(fakeRates{today: time.Now()}).WithAccounts(accounts).WithInputCurrency(fakeInputCurrencies{})
+
+	got, err := s.SetDefaultAccount(ctx, 7, 1)
+	if err != nil || got.Code != "GEL" || got.AccountID == nil || *got.AccountID != 1 {
+		t.Fatalf("SetDefaultAccount(1) = %+v, %v", got, err)
+	}
+
+	got, err = s.SetDefaultAccount(ctx, 7, 2)
+	if err != nil || got.Code != "RUB" || got.AccountID == nil || *got.AccountID != 2 {
+		t.Fatalf("SetDefaultAccount(2) = %+v, %v", got, err)
+	}
+
+	got, err = s.SetInputCurrency(ctx, 7, "RUB", false)
+	if err != nil || got.Code != "RUB" || got.AccountID == nil || *got.AccountID != 2 {
+		t.Fatalf("SetInputCurrency(RUB) lost default RUB card: %+v, %v", got, err)
+	}
+
+	got, err = s.SetDefaultAccount(ctx, 7, 0)
+	if err != nil || got.Code != "RUB" || got.AccountID != nil {
+		t.Fatalf("SetDefaultAccount(0) = %+v, %v", got, err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		accountID int64
+		wantErr   error
+	}{
+		{name: "negative", accountID: -1, wantErr: domain.ErrValidation},
+		{name: "archived", accountID: 3, wantErr: domain.ErrValidation},
+		{name: "usdt", accountID: 4, wantErr: domain.ErrValidation},
+		{name: "foreign", accountID: 5, wantErr: domain.ErrAccountNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := s.SetDefaultAccount(ctx, 7, tc.accountID); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("SetDefaultAccount(%d) err = %v; want %v", tc.accountID, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestForeignCurrenciesAndDefaultAccountCandidates(t *testing.T) {
+	ctx := context.Background()
+	ops := memory.New()
+	accounts := &fakeAccounts{
+		ops: ops,
+		accounts: []domain.Account{
+			{ID: 1, UserID: 7, Name: "Тинькофф", Currency: "RUB"},
+			{ID: 2, UserID: 7, Name: "TBC", Currency: "GEL"},
+			{ID: 3, UserID: 7, Name: "Биржа", Currency: "USDT"},
+			{ID: 4, UserID: 7, Name: "Архив", Currency: "USD", Archived: true},
+		},
+	}
+	s := New(ops, time.UTC).WithAccounts(accounts)
+
+	foreign, err := s.ForeignCurrencies(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(foreign) != 1 || foreign[0] != "GEL" {
+		t.Fatalf("ForeignCurrencies = %v; want [GEL]", foreign)
+	}
+
+	rubCandidates, err := s.DefaultAccountCandidates(ctx, 7, "RUB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rubCandidates) != 2 || rubCandidates[0].ID != 0 || rubCandidates[1].ID != 1 {
+		t.Fatalf("DefaultAccountCandidates(RUB) = %+v", rubCandidates)
+	}
+
+	gelCandidates, err := s.DefaultAccountCandidates(ctx, 7, "GEL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gelCandidates) != 1 || gelCandidates[0].ID != 2 {
+		t.Fatalf("DefaultAccountCandidates(GEL) = %+v", gelCandidates)
+	}
+}

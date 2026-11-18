@@ -8,14 +8,18 @@ import { OpeningBalances } from './OpeningBalances'
 import { SavingsGoal } from './SavingsGoal'
 import { appendTransferPage, type TransferPage } from './transferPages'
 import { confirmAction } from './telegram'
+import { isDefaultAccount, isEligibleDefaultAccount } from './defaultAccount'
 import { accountLabel, currencyCodes, formatMoney } from './format'
-import type { AccountBalance, AccountList, Transfer, User } from './types'
+import type { AccountBalance, AccountList, InputCurrencyResponse, Transfer, User } from './types'
 
 type Props = { users: User[]; today: string; userID: string; revision: number; screenActive: boolean; onRefresh: () => void; onLoaded: (accounts: AccountList | undefined) => void; onSummarySettled: () => void }
 
 
 export function Accounts({ users, today, userID, revision, screenActive, onRefresh, onLoaded, onSummarySettled }: Props) {
   const [accounts, setAccounts] = useState<AccountList>()
+  const [inputCurrency, setInputCurrency] = useState<InputCurrencyResponse>()
+  const [inputCurrencyError, setInputCurrencyError] = useState('')
+  const [defaultSavingID, setDefaultSavingID] = useState<number | null>(null)
   const [transferState, setTransferState] = useState<TransferPage>()
   const [transferError, setTransferError] = useState('')
   const [moreLoading, setMoreLoading] = useState(false)
@@ -35,6 +39,7 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
     if (!current()) return
     setLoading(true)
     setError('')
+    setInputCurrencyError('')
     setTransferError('')
     setMoreLoading(false)
     setMoreError('')
@@ -50,18 +55,33 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
         onLoaded(undefined)
       })
       .finally(() => { if (current()) onSummarySettled() })
+    const currencyRequest = userID
+      ? api.inputCurrency(userID)
+          .then(result => { if (current()) setInputCurrency(result) })
+          .catch((cause: Error) => { if (current()) setInputCurrencyError(cause.message) })
+      : Promise.resolve()
     const transfersRequest = api.transfers(userID)
       .then(transferResponse => {
         if (!current()) return
         setTransferState({ key: loadKey, items: transferResponse.items, total: transferResponse.total_count, nextOffset: transferResponse.items.length })
       })
       .catch((cause: Error) => { if (current()) setTransferError(cause.message) })
-    Promise.allSettled([accountsRequest, transfersRequest]).then(() => { if (current()) setLoading(false) })
+    Promise.allSettled([accountsRequest, currencyRequest, transfersRequest]).then(() => { if (current()) setLoading(false) })
   }
 
   useEffect(() => {
+    setInputCurrency(undefined)
     if (screenActive) load()
   }, [screenActive, userID, revision, onSummarySettled])
+
+  const reloadInputCurrency = () => {
+    if (!userID) return
+    const current = beginRequest()
+    setInputCurrencyError('')
+    api.inputCurrency(userID)
+      .then(result => { if (current()) setInputCurrency(result) })
+      .catch((cause: Error) => { if (current()) setInputCurrencyError(cause.message) })
+  }
 
   const loadMore = () => {
     if (!transferState || transferState.key !== loadKey || moreLoading) return
@@ -88,6 +108,24 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
 
   const archive = (account: AccountBalance, value: boolean) => {
     api.updateAccount(account.id, { archived: value }).then(onRefresh).catch((cause: Error) => setError(cause.message))
+  }
+
+  const chooseDefaultAccount = async (account: AccountBalance) => {
+    if (!userID || defaultSavingID !== null) return
+    const current = beginRequest()
+    setDefaultSavingID(account.id)
+    setError('')
+    try {
+      await api.setDefaultAccount(userID, account.id)
+      const fresh = await api.inputCurrency(userID)
+      if (!current()) return
+      setInputCurrency(fresh)
+      setNotice(`Счёт «${account.name}» выбран по умолчанию.`)
+    } catch (cause) {
+      if (current()) setError((cause as Error).message)
+    } finally {
+      if (current()) setDefaultSavingID(null)
+    }
   }
 
   const remove = async (account: AccountBalance) => {
@@ -120,42 +158,66 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
       {loading && !accounts ? <p>Загрузка…</p> : (
         <>
           <section className="cards account-cards">
-            {active.map(account => (
-              <div className="card account" key={`${account.user_id}-${account.id}`}>
-                <span className="account-name capital-list-name" title={account.name}>
-                  {account.name}
-                  {account.archived && <> <span className="tag">в архиве</span></>}
-                </span>
-                <strong className={`account-balance capital-list-value${account.balance < 0 ? ' loss' : ''}`}>{formatMoney(account.balance, account.currency)}</strong>
-                <div className="account-secondary">
-                  {account.currency !== 'RUB' ? (
-                    <small className="capital-list-detail">
-                    ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} {account.currency === 'USDT' ? 'по курсу USD (1 USDT ≈ 1 USD)' : 'по курсу ЦБ'}
-                    {account.balance !== 0 && account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
-                      <> · <span className="reval">переоценка <Delta value={account.value_rub - account.booked_rub} /></span></>
+            {active.map(account => {
+              const isDefault = isDefaultAccount(account, inputCurrency, userID, active)
+              const canBeDefault = isEligibleDefaultAccount(account, userID) && !isDefault
+              return (
+                <div className="card account" key={`${account.user_id}-${account.id}`}>
+                  <span className="account-name capital-list-name" title={account.name}>
+                    {account.name}
+                    {isDefault && <> <span className="account-default-mark">(по умолчанию)</span></>}
+                    {account.archived && <> <span className="tag">в архиве</span></>}
+                  </span>
+                  <strong className={`account-balance capital-list-value${account.balance < 0 ? ' loss' : ''}`}>{formatMoney(account.balance, account.currency)}</strong>
+                  <div className="account-secondary">
+                    {account.currency !== 'RUB' ? (
+                      <small className="capital-list-detail">
+                      ≈ {account.value_rub === null ? '— (нет курса)' : formatMoney(account.value_rub)} {account.currency === 'USDT' ? 'по курсу USD (1 USDT ≈ 1 USD)' : 'по курсу ЦБ'}
+                      {account.balance !== 0 && account.value_rub !== null && Math.abs(account.value_rub - account.booked_rub) >= 1 && (
+                        <> · <span className="reval">переоценка <Delta value={account.value_rub - account.booked_rub} /></span></>
+                      )}
+                      </small>
+                    ) : <span aria-hidden="true">&nbsp;</span>}
+                  </div>
+                  <div className="card-actions account-actions">
+                    <button
+                      className="text"
+                      onClick={() => {
+                        setEditing(account)
+                        setModal('edit')
+                      }}
+                    >
+                      Изменить
+                    </button>
+                    {canBeDefault && (
+                      <button
+                        className="text"
+                        disabled={defaultSavingID !== null}
+                        onClick={() => void chooseDefaultAccount(account)}
+                      >
+                        {defaultSavingID === account.id ? 'Сохранение…' : 'По умолчанию'}
+                      </button>
                     )}
-                    </small>
-                  ) : <span aria-hidden="true">&nbsp;</span>}
+                    {account.id !== 0 && (account.archived
+                      ? <button className="text" onClick={() => archive(account, false)}>Вернуть</button>
+                      : null)}
+                  </div>
                 </div>
-                <div className="card-actions account-actions">
-                  <button
-                    className="text"
-                    onClick={() => {
-                      setEditing(account)
-                      setModal('edit')
-                    }}
-                  >
-                    Изменить
-                  </button>
-                  {account.id !== 0 && (account.archived
-                    ? <button className="text" onClick={() => archive(account, false)}>Вернуть</button>
-                    : null)}
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </section>
           {userID && accounts && <SavingsGoal accounts={active.filter(account => account.user_id === Number(userID) && account.id > 0 && !account.archived)} onSaved={load} />}
-          {userID && accounts && <InputCurrencySelect key={userID} userID={userID} accounts={active} onSaved={load} />}
+          {userID && accounts && (
+            <InputCurrencySelect
+              userID={userID}
+              accounts={active}
+              setting={inputCurrency}
+              loadError={inputCurrencyError}
+              onRetry={reloadInputCurrency}
+              onUpdated={setInputCurrency}
+              onSaved={load}
+            />
+          )}
           {active.length <= users.length && (
             <p className="hint">
               Траты и доходы в валюте счёта бот отнесёт к нему автоматически. Перевод можно описать сообщением:
@@ -237,6 +299,8 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
       {modal === 'edit' && editing && (
         <EditAccountModal
           account={editing}
+          isDefault={isDefaultAccount(editing, inputCurrency, userID, active)}
+          eligibleForDefault={isEligibleDefaultAccount(editing, userID)}
           onClose={() => setModal(null)}
           onSaved={message => {
             setModal(null)
@@ -266,23 +330,27 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   )
 }
 
-function InputCurrencySelect({ userID, accounts, onSaved }: { userID: string; accounts: AccountBalance[]; onSaved: () => void }) {
-  const [setting, setSetting] = useState<Awaited<ReturnType<typeof api.inputCurrency>>>()
+type InputCurrencySelectProps = {
+  userID: string
+  accounts: AccountBalance[]
+  setting: InputCurrencyResponse | undefined
+  loadError: string
+  onRetry: () => void
+  onUpdated: (setting: InputCurrencyResponse) => void
+  onSaved: () => void
+}
+
+function InputCurrencySelect({ userID, accounts, setting, loadError, onRetry, onUpdated, onSaved }: InputCurrencySelectProps) {
   const currency = setting?.currency
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const beginRequest = useRequestGuard(userID)
 
-  const load = () => {
-    const current = beginRequest()
+  useEffect(() => {
     setError('')
-    api.inputCurrency(userID)
-      .then(result => { if (current()) setSetting(result) })
-      .catch((cause: Error) => { if (current()) setError(cause.message) })
-  }
-
-  useEffect(load, [beginRequest])
+    setSaved(false)
+  }, [userID])
 
   const change = async (code: string) => {
     if (saving) return
@@ -294,7 +362,7 @@ function InputCurrencySelect({ userID, accounts, onSaved }: { userID: string; ac
       await api.setInputCurrency(userID, code)
       const result = await api.inputCurrency(userID)
       if (!current()) return
-      setSetting(result)
+      onUpdated(result)
       setSaved(true)
       onSaved()
     } catch (cause) {
@@ -304,11 +372,12 @@ function InputCurrencySelect({ userID, accounts, onSaved }: { userID: string; ac
     }
   }
 
-  const active = accounts.filter(account => !account.archived)
+  const active = accounts.filter(account => !account.archived && account.user_id === Number(userID))
   const matching = active.filter(account => account.currency === currency)
   const wallet = active.find(account => account.id === setting?.account_id)
   const options = new Set([...currencyCodes, ...active.filter(account => account.currency !== 'USDT').map(account => account.currency)])
   if (currency) options.add(currency)
+  const displayError = error || loadError
   return (
     <div className="capital-secondary">
       <label className="input-currency">
@@ -322,13 +391,15 @@ function InputCurrencySelect({ userID, accounts, onSaved }: { userID: string; ac
       {currency && currency !== 'RUB' && (
         <p className="hint">{wallet || matching.length === 1
           ? `Расходы и доходы в ${currency} без указания счёта попадут на «${(wallet ?? matching[0]).name}».`
-          : `Расходы и доходы в ${currency} без указания счёта попадут на «Основной» в рублях по курсу на дату операции. Исходная сумма сохранится в ${currency}.`}</p>
+          : matching.length > 1
+            ? `Найдено несколько счетов в ${currency}. Нажми «По умолчанию» на нужной карточке выше, чтобы бот не спрашивал счёт.`
+            : `Расходы и доходы в ${currency} без указания счёта попадут на «Основной» в рублях по курсу на дату операции. Исходная сумма сохранится в ${currency}.`}</p>
       )}
-      {currency && currency !== 'RUB' && !wallet && matching.length !== 1 &&
+      {currency && currency !== 'RUB' && !wallet && matching.length === 0 &&
         <button type="button" className="text" disabled={saving} onClick={() => void change(currency)}>Подготовить кошелёк в {currency}</button>}
       {saving && <p role="status">Сохранение…</p>}
       {saved && <p className="notice-ok" role="status">Валюта сохранена</p>}
-      {error && <p className="error" role="alert">{error} {currency === undefined && <button type="button" className="text" onClick={load}>Повторить</button>}</p>}
+      {displayError && <p className="error" role="alert">{displayError} {currency === undefined && <button type="button" className="text" onClick={onRetry}>Повторить</button>}</p>}
     </div>
   )
 }
@@ -566,13 +637,15 @@ export function AccountSelect({ accounts, userID, value, onChange }: AccountSele
 
 type EditAccountModalProps = {
   account: AccountBalance
+  isDefault: boolean
+  eligibleForDefault: boolean
   onClose: () => void
   onSaved: (message: string) => void
   onRemove: () => Promise<boolean>
   onError: (message: string) => void
 }
 
-function EditAccountModal({ account, onClose, onSaved, onRemove, onError }: EditAccountModalProps) {
+function EditAccountModal({ account, isDefault, eligibleForDefault, onClose, onSaved, onRemove, onError }: EditAccountModalProps) {
   const dialog = useModalFocus(true, onClose)
   const sending = useRef(false)
   const [saving, setSaving] = useState(false)
@@ -580,6 +653,7 @@ function EditAccountModal({ account, onClose, onSaved, onRemove, onError }: Edit
   const [name, setName] = useState(account.name)
   const [balance, setBalance] = useState(account.balance.toFixed(2))
   const [fixOpening, setFixOpening] = useState(false)
+  const [makeDefault, setMakeDefault] = useState(isDefault)
   const parsed = Number(balance.replace(/\s/g, '').replace(',', '.'))
   const difference = balance.trim() && Number.isFinite(parsed) ? Math.round((parsed - account.balance) * 100) / 100 : 0
 
@@ -617,6 +691,10 @@ function EditAccountModal({ account, onClose, onSaved, onRemove, onError }: Edit
         else if (result.expense) messages.push(`Разница ${formatMoney(-result.difference, result.currency)} записана расходом «корректировка остатка».`)
         else if (result.income) messages.push(`Разница ${formatMoney(result.difference, result.currency)} записана доходом «корректировка остатка».`)
       }
+      if (eligibleForDefault && makeDefault && !isDefault) {
+        await api.setDefaultAccount(String(account.user_id), account.id)
+        messages.push(`Счёт «${main ? account.name : (name.trim() || account.name)}» выбран по умолчанию.`)
+      }
       onSaved(messages.join(' '))
     } catch (cause) {
       onError((cause as Error).message)
@@ -640,6 +718,17 @@ function EditAccountModal({ account, onClose, onSaved, onRemove, onError }: Edit
           Сейчас на счёте, {account.currency}
           <input required inputMode="decimal" value={balance} onChange={event => setBalance(event.target.value)} />
         </label>
+        {eligibleForDefault && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={makeDefault}
+              disabled={isDefault}
+              onChange={event => setMakeDefault(event.target.checked)}
+            />
+            {isDefault ? 'Выбран по умолчанию для записей в боте' : 'Использовать по умолчанию для записей в боте'}
+          </label>
+        )}
         {difference !== 0 && (
           <>
             <p className={difference < 0 ? 'loss' : 'profit'}>
