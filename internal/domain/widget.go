@@ -42,6 +42,8 @@ type WidgetSettings struct {
 	UnseenFallback     bool
 	DashboardMessageID int
 	DashboardIsWidget  bool
+	APIBlockedUntil    time.Time
+	APIBlockReason     string
 }
 
 type DashboardLimit struct {

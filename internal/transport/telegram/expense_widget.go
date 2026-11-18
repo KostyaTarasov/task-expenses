@@ -163,22 +163,6 @@ func marshalExpenseWidgetPayload(payload expenseWidgetPayload) (string, error) {
 	return string(raw), nil
 }
 
-func withExpenseCategoryButtons(markup models.InlineKeyboardMarkup, p expenseWidgetPayload) models.InlineKeyboardMarkup {
-	var buttons []models.InlineKeyboardButton
-	for _, category := range p.Categories {
-		if category.Key != p.CatKey {
-			buttons = append(buttons, models.InlineKeyboardButton{
-				Text:         "→ " + capitalizeFirst(category.Name),
-				CallbackData: fmt.Sprintf("%s%d:%s", expenseWidgetCatPrefix, p.ID, category.Key),
-			})
-		}
-	}
-	for row := range slices.Chunk(buttons, 2) {
-		markup.InlineKeyboard = append(markup.InlineKeyboard, row)
-	}
-	return markup
-}
-
 func (h *Handler) trySendExpenseWidgetReply(ctx context.Context, b *bot.Bot, chatID int64, text string, payload expenseWidgetPayload, markup models.InlineKeyboardMarkup) (int, bool) {
 	if h.widgets == nil || b == nil {
 		return 0, false
@@ -308,7 +292,6 @@ func (h *Handler) handleExpenseCategoryCallback(ctx context.Context, b *bot.Bot,
 
 func (h *Handler) refreshExpenseReply(ctx context.Context, b *bot.Bot, userID int64, messageID int, payload expenseWidgetPayload, isWidget bool) {
 	markup, _ := h.undoReplyKeyboard([]int64{payload.ID}, nil)
-	markup = withExpenseCategoryButtons(markup, payload)
 	text := fmt.Sprintf(textExpenseWidgetUpdated, payload.What, payload.Amount, payload.Category)
 	if isWidget {
 		data, err := marshalExpenseWidgetPayload(payload)

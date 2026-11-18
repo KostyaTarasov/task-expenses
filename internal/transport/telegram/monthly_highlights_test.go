@@ -20,7 +20,8 @@ func TestMonthlyHighlightsUsesPrivateWidgetAndFullTextFallback(t *testing.T) {
 		off, rejected, widget  bool
 	}{
 		{name: "supported", version: "10.4", widget: true},
-		{name: "old client", version: "10.3"},
+		{name: "supported 9.6", version: "9.6", widget: true},
+		{name: "old client", version: "9.5"},
 		{name: "unknown client"},
 		{name: "disabled", version: "10.4", off: true},
 		{name: "text command", version: "10.4", command: "/month text"},

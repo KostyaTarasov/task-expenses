@@ -43,7 +43,6 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 	if chatID > 0 && h.service != nil && len(expenses) == 1 && len(incomes) == 0 {
 		if expense, err := h.service.Get(ctx, expenses[0], &chatID); err == nil {
 			payload := expenseReplyPayload(expense)
-			markup = withExpenseCategoryButtons(markup, payload)
 			if msgID, ok := h.trySendExpenseWidgetReply(ctx, b, chatID, text, payload, markup); ok {
 				h.rememberUndo(chatID, []int{msgID}, expenses, incomes)
 				return []int{msgID}

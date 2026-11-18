@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"html"
 	"strings"
 	"time"
 
@@ -12,7 +13,10 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
-const widgetShowCallback = "wg:show"
+const (
+	widgetShowCallback  = "wg:show"
+	widgetRetryCallback = "wg:retry"
+)
 
 func (h *Handler) WithWidgets(service *widget.Service) *Handler {
 	h.widgets = service
@@ -37,39 +41,45 @@ func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *model
 	}
 	message := q.Message.Message
 	if h.widgets == nil || !h.auth.IsAdmin(q.From.ID) || message == nil || message.Chat.Type != models.ChatTypePrivate || message.Chat.ID != q.From.ID {
-		h.answer(ctx, b, q.ID, "Доступно только администратору в личном чате.", true)
+		h.answer(ctx, b, q.ID, textWidgetAdminOnly, true)
 		return true
 	}
 	settings, err := h.widgets.Settings(ctx, q.From.ID)
 	if err != nil {
 		h.logger.Warn("не удалось загрузить режим карточек", "user_id", q.From.ID, "error", err)
-		h.answer(ctx, b, q.ID, "Не удалось загрузить режим карточек, попробуй ещё раз.", true)
+		h.answer(ctx, b, q.ID, textWidgetLoadFailed, true)
 		return true
 	}
 	if q.Data == widgetShowCallback {
 		h.answer(ctx, b, q.ID, "", false)
-		params := &bot.SendMessageParams{ChatID: q.From.ID, Text: widgetSettingsText(settings), ParseMode: models.ParseModeHTML, ReplyMarkup: widgetModeButtons(settings.Mode)}
+		params := &bot.SendMessageParams{ChatID: q.From.ID, Text: widgetSettingsText(settings), ParseMode: models.ParseModeHTML, ReplyMarkup: widgetModeButtons(settings)}
 		if _, err := b.SendMessage(ctx, params); err != nil {
 			h.logger.Error("не удалось показать режим карточек", "user_id", q.From.ID, "error", err)
 		}
 		return true
 	}
-	if domain.WidgetMode(action) == settings.Mode {
-		h.answer(ctx, b, q.ID, "Этот режим уже выбран.", false)
-		return true
-	}
-	if err := h.widgets.SetMode(ctx, q.From.ID, domain.WidgetMode(action)); err != nil {
-		h.logger.Warn("не удалось сменить режим карточек", "user_id", q.From.ID, "mode", action, "error", err)
-		h.answer(ctx, b, q.ID, "Не удалось сменить режим карточек, попробуй ещё раз.", true)
-		return true
+	answerText := ""
+	if q.Data == widgetRetryCallback {
+		h.widgets.ClearAPIPause()
+		answerText = textWidgetRetryCleared
+	} else {
+		if domain.WidgetMode(action) == settings.Mode {
+			h.answer(ctx, b, q.ID, textWidgetModeSame, false)
+			return true
+		}
+		if err := h.widgets.SetMode(ctx, q.From.ID, domain.WidgetMode(action)); err != nil {
+			h.logger.Warn("не удалось сменить режим карточек", "user_id", q.From.ID, "mode", action, "error", err)
+			h.answer(ctx, b, q.ID, textWidgetSaveFailed, true)
+			return true
+		}
 	}
 	if settings, err = h.widgets.Settings(ctx, q.From.ID); err != nil {
 		h.logger.Warn("не удалось загрузить режим карточек", "user_id", q.From.ID, "error", err)
-		h.answer(ctx, b, q.ID, "Режим сохранён, открой его заново.", false)
+		h.answer(ctx, b, q.ID, textWidgetSavedReopen, false)
 		return true
 	}
-	h.answer(ctx, b, q.ID, "", false)
-	params := &bot.EditMessageTextParams{ChatID: q.From.ID, MessageID: message.ID, Text: widgetSettingsText(settings), ParseMode: models.ParseModeHTML, ReplyMarkup: widgetModeButtons(settings.Mode)}
+	h.answer(ctx, b, q.ID, answerText, false)
+	params := &bot.EditMessageTextParams{ChatID: q.From.ID, MessageID: message.ID, Text: widgetSettingsText(settings), ParseMode: models.ParseModeHTML, ReplyMarkup: widgetModeButtons(settings)}
 	if _, err := b.EditMessageText(ctx, params); err != nil {
 		h.logger.Warn("не удалось обновить режим карточек", "user_id", q.From.ID, "error", err)
 	}
@@ -78,36 +88,50 @@ func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *model
 
 func widgetSettingsText(settings domain.WidgetSettings) string {
 	mode := map[domain.WidgetMode]string{
-		domain.WidgetModeAuto: "авто — по версии Telegram из панели",
-		domain.WidgetModeOn:   "всегда карточки",
-		domain.WidgetModeOff:  "всегда текст",
+		domain.WidgetModeAuto: textWidgetModeAuto,
+		domain.WidgetModeOn:   textWidgetModeOn,
+		domain.WidgetModeOff:  textWidgetModeOff,
 	}[settings.Mode]
-	current := "текст"
+	current := textWidgetCurrentText
 	if settings.Enabled {
-		current = "карточки"
+		current = textWidgetCurrentCards
 	}
-	client := "панель в Telegram ещё не открывали"
+	client := textWidgetClientNever
 	if !settings.SeenAt.IsZero() {
 		client = fmt.Sprintf("%s · %s · %s", settings.TelegramVersion, settings.TelegramPlatform, settings.SeenAt.Format("02.01.2006 15:04"))
 	}
-	text := fmt.Sprintf("🧩 <b>Живые карточки</b> · видит только администратор\n\nРежим: <b>%s</b>\nСейчас для тебя: <b>%s</b>\nTelegram из панели: %s\nВ режиме «авто» карточки — с версии %s", mode, current, client, widget.MinTelegramVersion)
+	text := fmt.Sprintf(textWidgetSettingsHeader, mode, current, client, widget.MinTelegramVersion)
 	if settings.SwitchedOff {
-		text += "\n\n⛔ На сервере включён WIDGETS_DISABLED: все получают текст."
+		text += textWidgetSwitchedOff
+	}
+	if !settings.APIBlockedUntil.IsZero() {
+		reason := truncateRunes(settings.APIBlockReason, 64)
+		if reason == "" {
+			reason = "INPUT_MEDIA_WIDGET_NOT_ALLOWED"
+		}
+		text += fmt.Sprintf(textWidgetAPIBlocked, html.EscapeString(reason), settings.APIBlockedUntil.Format("02.01 15:04"))
+	}
+	if settings.Mode == domain.WidgetModeAuto && settings.UnseenFallback {
+		text += textWidgetUnseenFallback
 	}
 	return text
 }
 
-func widgetModeButtons(current domain.WidgetMode) models.InlineKeyboardMarkup {
+func widgetModeButtons(settings domain.WidgetSettings) models.InlineKeyboardMarkup {
 	row := make([]models.InlineKeyboardButton, 0, 3)
 	for _, option := range []struct {
 		mode  domain.WidgetMode
 		label string
-	}{{domain.WidgetModeAuto, "Авто"}, {domain.WidgetModeOn, "Вкл"}, {domain.WidgetModeOff, "Выкл"}} {
+	}{{domain.WidgetModeAuto, buttonWidgetModeAuto}, {domain.WidgetModeOn, buttonWidgetModeOn}, {domain.WidgetModeOff, buttonWidgetModeOff}} {
 		label := option.label
-		if option.mode == current {
+		if option.mode == settings.Mode {
 			label = "✓ " + label
 		}
 		row = append(row, models.InlineKeyboardButton{Text: label, CallbackData: "wg:" + string(option.mode)})
 	}
-	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{row}}
+	rows := [][]models.InlineKeyboardButton{row}
+	if !settings.APIBlockedUntil.IsZero() {
+		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonWidgetRetry, CallbackData: widgetRetryCallback}})
+	}
+	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }

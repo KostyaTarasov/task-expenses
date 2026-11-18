@@ -8,7 +8,12 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-var householdItem = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:туалетн[\p{L}]*\s+бумаг[\p{L}]*|бумажн[\p{L}]*\s+полотен[\p{L}]*|губк[\p{L}]*\s+для\s+посуд[\p{L}]*|стиральн[\p{L}]*\s+порош[\p{L}]*|бытов[\p{L}]*\s+хими[\p{L}]*|средств[\p{L}]*\s+для\s+мытья\s+посуд[\p{L}]*|(?:чистящ|моющ)[\p{L}]*\s+средств[\p{L}]*)(?:$|[^\p{L}])`)
+var (
+	householdItem  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:туалетн[\p{L}]*\s+бумаг[\p{L}]*|бумажн[\p{L}]*\s+полотен[\p{L}]*|губк[\p{L}]*\s+для\s+посуд[\p{L}]*|стиральн[\p{L}]*\s+порош[\p{L}]*|бытов[\p{L}]*\s+хими[\p{L}]*|средств[\p{L}]*\s+для\s+мытья\s+посуд[\p{L}]*|(?:чистящ|моющ)[\p{L}]*\s+средств[\p{L}]*)(?:$|[^\p{L}])`)
+	utilityGasItem = regexp.MustCompile(`(?i)(?:^|[^\p{L}])газ(?:а|у|ом|е)?(?:$|[^\p{L}])`)
+	householdTerms = []string{"жкх", "коммунал", "водоснабж", "аренд", "квартплат", "квитанц"}
+	carGasTerms    = []string{"авто", "машин", "заправ", "азс", "агзс", "топлив", "пропан", "метан", "баллон", "бензин", "дизел", "парков", "ремонт"}
+)
 
 func explicitCategoryInText(ctx context.Context) bool {
 	own := strings.ToLower(ownWords(userText(ctx)))
@@ -23,20 +28,33 @@ func explicitCategoryInText(ctx context.Context) bool {
 	return false
 }
 
-func householdCategory(ctx context.Context, category domain.Category, comment string) domain.Category {
-	if (category != domain.Housing && category != domain.Shopping && category != domain.Other) || !householdItem.MatchString(comment) {
-		return category
-	}
-	own := strings.ToLower(ownWords(userText(ctx)))
-	if own == "" || !householdItem.MatchString(own) || explicitCategoryInText(ctx) {
-		return category
-	}
+func hasAnyCategoryTerm(own, comment string, terms []string) bool {
 	for _, text := range []string{own, strings.ToLower(comment)} {
-		for _, term := range []string{"жкх", "коммунал", "водоснабж", "аренд", "квартплат", "квитанц"} {
+		for _, term := range terms {
 			if strings.Contains(text, term) {
-				return category
+				return true
 			}
 		}
+	}
+	return false
+}
+
+func householdCategory(ctx context.Context, category domain.Category, comment string) domain.Category {
+	own := strings.ToLower(ownWords(userText(ctx)))
+	if own == "" || explicitCategoryInText(ctx) {
+		return category
+	}
+	if (category == domain.Car || category == domain.Other) &&
+		utilityGasItem.MatchString(own) &&
+		(utilityGasItem.MatchString(comment) || strings.TrimSpace(comment) == "") &&
+		!hasAnyCategoryTerm(own, comment, carGasTerms) {
+		return domain.Housing
+	}
+	if (category != domain.Housing && category != domain.Shopping && category != domain.Other) ||
+		!householdItem.MatchString(comment) ||
+		!householdItem.MatchString(own) ||
+		hasAnyCategoryTerm(own, comment, householdTerms) {
+		return category
 	}
 	return domain.Food
 }

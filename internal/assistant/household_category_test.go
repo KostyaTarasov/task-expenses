@@ -29,6 +29,14 @@ func TestHouseholdPurchasesDoNotBecomeUtilityBills(t *testing.T) {
 		{"водоснабжение 300", "Оплата счёта за воду", domain.Housing, domain.Housing},
 		{"аренда 30000", "Туалетная бумага", domain.Housing, domain.Housing},
 		{"чехол для телефона 500", "Чехол для телефона", domain.Shopping, domain.Shopping},
+		{"Потратил 67.42 лари за газ", "Газ", domain.Car, domain.Housing},
+		{"оплата за газ 1200", "Оплата за газ", domain.Other, domain.Housing},
+		{"за газ 500", "", domain.Car, domain.Housing},
+		{"заправил газ на азс 800", "Газ", domain.Car, domain.Car},
+		{"газ для машины 900", "Газ для машины", domain.Car, domain.Car},
+		{"потратил 500 за газ в автомобиль", "Газ", domain.Car, domain.Car},
+		{"купил газ в баллоне 300", "Газ в баллоне", domain.Other, domain.Other},
+		{"газировка 100", "Газировка", domain.Food, domain.Food},
 	} {
 		if got := householdCategory(withUserText(context.Background(), tc.text), tc.category, tc.comment); got != tc.want {
 			t.Fatalf("%q got=%s want=%s", tc.text, got, tc.want)
@@ -48,6 +56,28 @@ func TestWrongModelCategoryIsCorrectedWithoutAnotherModelCall(t *testing.T) {
 	}
 	if len(repo.entries) != 1 || repo.entries[1].Category != domain.Food || repo.entries[1].Amount != 10000 {
 		t.Fatalf("wrong saved expense: %+v", repo.entries)
+	}
+	if len(model.seen) != 1 {
+		t.Fatalf("extra model requests: %d", len(model.seen))
+	}
+}
+
+func TestUtilityGasExpenseIsCorrectedToHousingWithoutExtraModelCall(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	svc := budget.New(store, time.UTC).WithRates(followupRates{})
+	model := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":67.42,"currency":"GEL","category":"автомобиль","comment":"Газ"}`}}}},
+		{Role: "assistant", Content: "Записал."},
+	}}
+	agent := New(model, svc, time.UTC)
+	if _, err := agent.Handle(ctx, 7, "Потратил 67.42 лари за газ"); err != nil {
+		t.Fatal(err)
+	}
+	userID := int64(7)
+	list, err := svc.List(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || len(list.Items) != 1 || list.Items[0].Category != domain.Housing || list.Items[0].Source == nil || list.Items[0].Source.Amount != 6742 || list.Items[0].Source.Currency != "GEL" {
+		t.Fatalf("wrong saved expense: %+v err=%v", list.Items, err)
 	}
 	if len(model.seen) != 1 {
 		t.Fatalf("extra model requests: %d", len(model.seen))

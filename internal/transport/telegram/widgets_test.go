@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
 
@@ -346,7 +349,7 @@ func TestDashboardPinsTextWithoutWidgetSupport(t *testing.T) {
 	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
 		t.Fatal(err)
 	}
-	if err := widgets.RecordClient(ctx, 7, "10.3", "android"); err != nil {
+	if err := widgets.RecordClient(ctx, 7, "9.5", "android"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -522,5 +525,71 @@ func TestDashboardCaptionShowsStreak(t *testing.T) {
 		if tc.want == "" && strings.Contains(caption, "🔥") || tc.want != "" && !strings.Contains(caption, tc.want) {
 			t.Fatalf("streak %d: caption %q", tc.days, caption)
 		}
+	}
+}
+
+func TestWidgetNotAllowedPausesAndAdminRetryClears(t *testing.T) {
+	f := newFeedbackBot(t)
+	widgets := widget.New(f.store)
+	f.handler.WithPanel(auth.New(nil, map[int64]struct{}{7: {}}), "").WithWidgets(widgets)
+	ctx := t.Context()
+	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
+		t.Fatal(err)
+	}
+	if err := widgets.RecordClient(ctx, 7, "9.6", "ios"); err != nil {
+		t.Fatal(err)
+	}
+
+	rejectWidgets := true
+	widgetAttempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendWidget") {
+			widgetAttempts++
+			if rejectWidgets {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED"}`))
+				return
+			}
+		}
+		f.fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.client = client
+
+	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
+	if widgetAttempts != 1 {
+		t.Fatalf("widgetAttempts = %d, want 1", widgetAttempts)
+	}
+	if len(callsOf(f.fake, "sendMessage")) != 1 {
+		t.Fatalf("expected text fallback after INPUT_MEDIA_WIDGET_NOT_ALLOWED")
+	}
+
+	f.fake.reset()
+	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
+	if widgetAttempts != 1 {
+		t.Fatalf("expected paused sendWidget not to retry, got %d attempts", widgetAttempts)
+	}
+
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, widgetShowCallback)
+	sent := callsOf(f.fake, "sendMessage")
+	if len(sent) != 1 || !strings.Contains(sent[0].form["text"], "INPUT_MEDIA_WIDGET_NOT_ALLOWED") || !strings.Contains(sent[0].form["reply_markup"], widgetRetryCallback) {
+		t.Fatalf("unexpected admin status: %+v", sent)
+	}
+
+	rejectWidgets = false
+	f.fake.reset()
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, widgetRetryCallback)
+	edits := callsOf(f.fake, "editMessageText")
+	if len(edits) != 1 || strings.Contains(edits[0].form["text"], "INPUT_MEDIA_WIDGET_NOT_ALLOWED") || strings.Contains(edits[0].form["reply_markup"], widgetRetryCallback) {
+		t.Fatalf("pause not cleared in status message: %+v", edits)
+	}
+
+	f.handler.syncDashboard(ctx, f.client, 7, 7, true)
+	if widgetAttempts != 2 || len(callsOf(f.fake, "sendWidget")) != 1 {
+		t.Fatalf("expected sendWidget after admin retry: attempts=%d widgets=%d", widgetAttempts, len(callsOf(f.fake, "sendWidget")))
 	}
 }

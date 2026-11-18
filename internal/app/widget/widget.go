@@ -6,12 +6,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-const MinTelegramVersion = "10.4"
+const (
+	MinTelegramVersion = "9.6"
+	apiBlockCooldown   = 6 * time.Hour
+)
 
 var (
 	versionPattern  = regexp.MustCompile(`^\d{1,4}(\.\d{1,4}){0,3}$`)
@@ -30,9 +34,12 @@ type Repository interface {
 }
 
 type Service struct {
-	repo        Repository
-	switchedOff bool
-	now         func() time.Time
+	repo            Repository
+	switchedOff     bool
+	now             func() time.Time
+	mu              sync.Mutex
+	apiBlockedUntil time.Time
+	apiBlockReason  string
 }
 
 func New(repo Repository) *Service { return &Service{repo: repo, now: time.Now} }
@@ -40,6 +47,29 @@ func New(repo Repository) *Service { return &Service{repo: repo, now: time.Now} 
 func (s *Service) WithSwitchedOff(off bool) *Service {
 	s.switchedOff = off
 	return s
+}
+
+func (s *Service) PauseAPI(reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.apiBlockedUntil = s.now().Add(apiBlockCooldown)
+	s.apiBlockReason = strings.TrimSpace(reason)
+}
+
+func (s *Service) ClearAPIPause() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.apiBlockedUntil = time.Time{}
+	s.apiBlockReason = ""
+}
+
+func (s *Service) apiBlock() (time.Time, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.apiBlockedUntil.IsZero() || !s.now().Before(s.apiBlockedUntil) {
+		return time.Time{}, ""
+	}
+	return s.apiBlockedUntil, s.apiBlockReason
 }
 
 func (s *Service) RecordClient(ctx context.Context, userID int64, version, platform string) error {
@@ -54,8 +84,11 @@ func (s *Service) Settings(ctx context.Context, userID int64) (domain.WidgetSett
 	if err != nil {
 		return domain.WidgetSettings{}, err
 	}
+	blockedUntil, blockReason := s.apiBlock()
 	settings.SwitchedOff = s.switchedOff
-	settings.Enabled = !s.switchedOff && (settings.Mode == domain.WidgetModeOn ||
+	settings.APIBlockedUntil = blockedUntil
+	settings.APIBlockReason = blockReason
+	settings.Enabled = !s.switchedOff && blockedUntil.IsZero() && (settings.Mode == domain.WidgetModeOn ||
 		settings.Mode == domain.WidgetModeAuto && !settings.UnseenFallback && versionAtLeast(settings.TelegramVersion, MinTelegramVersion))
 	return settings, nil
 }
@@ -64,7 +97,13 @@ func (s *Service) SetMode(ctx context.Context, userID int64, mode domain.WidgetM
 	if userID <= 0 || mode != domain.WidgetModeAuto && mode != domain.WidgetModeOn && mode != domain.WidgetModeOff {
 		return fmt.Errorf("%w: неизвестный режим карточек", domain.ErrValidation)
 	}
-	return s.repo.SetWidgetMode(ctx, userID, mode)
+	if err := s.repo.SetWidgetMode(ctx, userID, mode); err != nil {
+		return err
+	}
+	if mode == domain.WidgetModeOn {
+		s.ClearAPIPause()
+	}
+	return nil
 }
 
 func (s *Service) RecordSent(ctx context.Context, userID int64, messageID int) error {

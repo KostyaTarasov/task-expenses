@@ -19,9 +19,10 @@ func TestSettingsEnableWidgetsByTelegramVersionAndMode(t *testing.T) {
 		want        bool
 	}{
 		"never opened":       {"", domain.WidgetModeAuto, false, false},
-		"old app":            {"10.1", domain.WidgetModeAuto, false, false},
-		"patch below":        {"10.3.9", domain.WidgetModeAuto, false, false},
-		"exact":              {"10.4", domain.WidgetModeAuto, false, true},
+		"old app":            {"9.1", domain.WidgetModeAuto, false, false},
+		"patch below":        {"9.5.9", domain.WidgetModeAuto, false, false},
+		"exact":              {"9.6", domain.WidgetModeAuto, false, true},
+		"higher":             {"10.4", domain.WidgetModeAuto, false, true},
 		"two digit minor":    {"10.10", domain.WidgetModeAuto, false, true},
 		"next major":         {"11", domain.WidgetModeAuto, false, true},
 		"admin on":           {"9.1", domain.WidgetModeOn, false, true},
@@ -175,5 +176,46 @@ func TestWidgetSeenOrdering(t *testing.T) {
 		if err != nil || settings.AwaitingWidgetSeen != step.wantWait {
 			t.Fatalf("message %d: got %+v (%v), want waiting=%v", step.messageID, settings, err, step.wantWait)
 		}
+	}
+}
+
+func TestPauseAPIBlocksAndRecovers(t *testing.T) {
+	ctx := context.Background()
+	service := New(memory.New())
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	if err := service.RecordClient(ctx, 7, "9.6", "ios"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetMode(ctx, 7, domain.WidgetModeOn); err != nil {
+		t.Fatal(err)
+	}
+	service.PauseAPI("Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED")
+
+	settings, err := service.Settings(ctx, 7)
+	if err != nil || settings.Enabled || settings.APIBlockedUntil.IsZero() || settings.APIBlockReason == "" {
+		t.Fatalf("after pause: %+v (%v)", settings, err)
+	}
+
+	if err := service.SetMode(ctx, 7, domain.WidgetModeOn); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = service.Settings(ctx, 7)
+	if err != nil || !settings.Enabled || !settings.APIBlockedUntil.IsZero() {
+		t.Fatalf("after switching to on: %+v (%v)", settings, err)
+	}
+
+	service.PauseAPI("Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED")
+	service.ClearAPIPause()
+	settings, err = service.Settings(ctx, 7)
+	if err != nil || !settings.Enabled || !settings.APIBlockedUntil.IsZero() {
+		t.Fatalf("after manual clear: %+v (%v)", settings, err)
+	}
+
+	service.PauseAPI("Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED")
+	now = now.Add(apiBlockCooldown)
+	settings, err = service.Settings(ctx, 7)
+	if err != nil || !settings.Enabled || !settings.APIBlockedUntil.IsZero() {
+		t.Fatalf("after cooldown: %+v (%v)", settings, err)
 	}
 }

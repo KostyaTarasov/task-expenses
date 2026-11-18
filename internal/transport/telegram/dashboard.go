@@ -706,6 +706,9 @@ func (h *Handler) sendWidget(ctx context.Context, b *bot.Bot, p sendWidgetParams
 	}
 	var msg models.Message
 	if err := callBotMultipart(ctx, b, "sendWidget", fields, &msg); err != nil {
+		if h.widgets != nil && isWidgetNotAllowedError(err) {
+			h.widgets.PauseAPI(err.Error())
+		}
 		return 0, err
 	}
 	return msg.ID, nil
@@ -795,6 +798,10 @@ func callBotMultipart(ctx context.Context, b *bot.Bot, method string, fields map
 		return json.Unmarshal(envelope.Result, dest)
 	}
 	return nil
+}
+
+func isWidgetNotAllowedError(err error) bool {
+	return err != nil && strings.Contains(strings.ToUpper(err.Error()), "INPUT_MEDIA_WIDGET_NOT_ALLOWED")
 }
 
 func isNotModifiedError(err error) bool {
