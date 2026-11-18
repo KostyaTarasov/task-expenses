@@ -13,6 +13,7 @@ const (
 	replyExpenseAmountCheck     = "Проверь сумму: она отличается от указанной."
 	replyChooseCurrency         = "В какой валюте сумма? Например, в лари, рублях или долларах."
 	replyChooseFirstCurrency    = "В какой валюте сумма? Запомню её для следующих записей. Например, лари, рубли или доллары."
+	replyChooseCurrencyAccount  = "На какой счёт записать сумму в %s?"
 )
 
 var internalNames = map[string]string{

@@ -161,9 +161,18 @@ const (
 )
 
 const (
-	textInputCurrencyHelp   = "Укажи код валюты для следующих сумм без валюты: /currency GEL для лари, /currency AMD для драмов, /currency RUB для рублей или /currency USD для долларов."
-	textInputCurrencySaved  = "Валюта ввода — %s. Она применяется к новым суммам без валюты. Старые операции остаются на своих счетах."
-	textInputCurrencyFailed = "Не удалось изменить валюту ввода. Попробуй ещё раз."
+	textInputCurrencyHelp        = "Укажи код валюты для следующих сумм без валюты или выбери её кнопкой ниже: /currency GEL для лари, /currency AMD для драмов, /currency RUB для рублей или /currency USD для долларов.\n\nПоменять валюту или счёт по умолчанию можно также в разделе «Капитал → Счета»."
+	textInputCurrencySaved       = "Валюта ввода — %s. Она применяется к новым суммам без валюты. Старые операции остаются на своих счетах."
+	textInputCurrencyPickAccount = "Валюта ввода — %s. Выбери карту или счёт по умолчанию в разделе «Капитал → Счета» или кнопкой ниже:"
+	textDefaultAccountSaved      = "По умолчанию для новых записей выбран счёт «%s» (%s). Поменять его можно в разделе «Капитал → Счета» или командой /currency."
+	textInputCurrencyFailed      = "Не удалось изменить валюту ввода. Попробуй ещё раз."
+	textCurrencyChoiceFirst      = "В какой валюте сумма? Запомню её по умолчанию для новых записей.\n\nПоменять валюту или счёт по умолчанию можно в разделе «Капитал → Счета» или командой /currency."
+	textCurrencyChoicePrompt     = "В какой валюте сумма? Нажми «📌 Всегда …», чтобы запомнить её по умолчанию.\n\nПоменять валюту или счёт по умолчанию можно в разделе «Капитал → Счета» или командой /currency."
+	textCurrencyAccountPrompt    = "На какой счёт в %s записать сумму?%s\n\nПоменять счёт по умолчанию можно в разделе «Капитал → Счета» или командой /currency."
+	textCurrencyAccountRemember  = " Выбранный счёт станет счётом по умолчанию."
+	textCurrencyChoiceInvalid    = "Некорректная кнопка выбора валюты."
+	textCurrencyChoiceExpired    = "Этот выбор валюты уже неактуален. Повтори сообщение или используй /currency."
+	textCurrencyAlwaysPrefix     = "📌 Всегда "
 )
 
 var legacyButtons = map[string]menuAction{
@@ -856,6 +865,27 @@ const (
 	textBalanceChoiceOperationResult = "корректировка в бюджете"
 	textBalanceChoiceOpeningResult   = "исправлен стартовый остаток без операции в бюджете"
 	textBalanceChoiceResult          = "«%s»: было %s, стало %s. Разница %s — %s."
+
+	textWidgetAdminOnly      = "Доступно только администратору в личном чате."
+	textWidgetLoadFailed     = "Не удалось загрузить режим карточек, попробуй ещё раз."
+	textWidgetModeSame       = "Этот режим уже выбран."
+	textWidgetSaveFailed     = "Не удалось сменить режим карточек, попробуй ещё раз."
+	textWidgetSavedReopen    = "Режим сохранён, открой его заново."
+	textWidgetRetryCleared   = "Пауза сброшена — следующая отправка проверит Telegram API."
+	textWidgetModeAuto       = "авто — по WebApp API из панели и отклику клиента"
+	textWidgetModeOn         = "всегда карточки"
+	textWidgetModeOff        = "всегда текст"
+	textWidgetCurrentText    = "текст"
+	textWidgetCurrentCards   = "карточки"
+	textWidgetClientNever    = "панель в Telegram ещё не открывали"
+	textWidgetSettingsHeader = "🧩 <b>Живые карточки</b> · видит только администратор\n\nРежим: <b>%s</b>\nСейчас для тебя: <b>%s</b>\nWebApp API из панели: %s\nВ режиме «авто» карточки — с WebApp API %s"
+	textWidgetSwitchedOff    = "\n\n⛔ На сервере включён WIDGETS_DISABLED: все получают текст."
+	textWidgetAPIBlocked     = "\n\n⛔ Telegram API временно запрещает боту виджеты (%s). Пауза до %s — пока работает текст."
+	textWidgetUnseenFallback = "\n\n⚠️ Клиент не подтвердил показ карточки — временно включён текст до повторного входа в панель."
+	buttonWidgetModeAuto     = "Авто"
+	buttonWidgetModeOn       = "Вкл"
+	buttonWidgetModeOff      = "Выкл"
+	buttonWidgetRetry        = "🔄 Проверить снова"
 )
 
 var zoneCityLabels = map[string]string{

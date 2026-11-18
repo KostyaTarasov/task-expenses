@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -91,12 +93,34 @@ func (a *Agent) accountID(ctx context.Context, userID int64, name string) (*int6
 }
 
 type errCurrencyQuestion struct {
+	currency   string
 	currencies []string
+	accounts   []domain.Account
 	remember   bool
 }
 
 func (e *errCurrencyQuestion) Error() string {
 	return "пользователь не указал валюту суммы"
+}
+
+func (a *Agent) currencyChoices(ctx context.Context, userID int64, includeDefaults bool) []string {
+	currencies := []string{"RUB"}
+	foreign, err := a.expenses.ForeignCurrencies(ctx, userID)
+	if err == nil {
+		for _, code := range foreign {
+			if budget.ValidCurrency(code) && !slices.Contains(currencies, code) {
+				currencies = append(currencies, code)
+			}
+		}
+	}
+	if includeDefaults {
+		for _, code := range []string{"GEL", "USD", "EUR"} {
+			if !slices.Contains(currencies, code) {
+				currencies = append(currencies, code)
+			}
+		}
+	}
+	return currencies
 }
 
 func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, account string) (string, error) {
@@ -109,7 +133,7 @@ func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, acco
 		return given, nil
 	}
 	if mixedCurrencies(ownWords(text)) {
-		return "", &errCurrencyQuestion{}
+		return "", &errCurrencyQuestion{currencies: a.currencyChoices(ctx, userID, true)}
 	}
 	if !strings.Contains(text, photoMarker) {
 		if strings.TrimSpace(account) != "" {
@@ -121,7 +145,7 @@ func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, acco
 			return setting.Code, err
 		}
 		if setting.Pending {
-			return "", &errCurrencyQuestion{remember: true}
+			return "", &errCurrencyQuestion{remember: true, currencies: a.currencyChoices(ctx, userID, true)}
 		}
 	}
 	if given != "" && given != "RUB" || strings.TrimSpace(account) != "" {
@@ -142,7 +166,9 @@ func currencyError(err error) string {
 	return encoded(map[string]any{
 		"error":             err.Error(),
 		"needs_currency":    true,
+		"currency":          question.currency,
 		"currencies":        question.currencies,
+		"accounts":          question.accounts,
 		"remember_currency": question.remember,
 	})
 }
@@ -156,6 +182,12 @@ func (a *Agent) operationPlacement(ctx context.Context, userID int64, given, acc
 	if err != nil || strings.Contains(userText(ctx), photoMarker) {
 		return currency, id, err
 	}
+	if id == nil {
+		if chosenID := currencyAccountFrom(ctx); chosenID != nil {
+			v := *chosenID
+			id = &v
+		}
+	}
 	setting, err := a.expenses.InputCurrency(ctx, userID)
 	if err != nil {
 		return "", nil, err
@@ -168,6 +200,25 @@ func (a *Agent) operationPlacement(ctx context.Context, userID int64, given, acc
 	}
 	if id != nil {
 		return currency, id, nil
+	}
+	if currency != "" && currency != "RUB" && currencyChoiceFrom(ctx) != nil {
+		candidates, err := a.expenses.CurrencyAccounts(ctx, userID, currency)
+		if err != nil {
+			return "", nil, err
+		}
+		var valid []domain.Account
+		for _, candidate := range candidates {
+			if budget.ValidCurrency(candidate.Currency) {
+				valid = append(valid, candidate)
+			}
+		}
+		if len(valid) > 1 && (setting.Code != currency || setting.AccountID == nil) {
+			return "", nil, &errCurrencyQuestion{
+				currency: currency,
+				accounts: valid,
+				remember: setting.Code == currency && setting.AccountID == nil,
+			}
+		}
 	}
 	if setting.Code == currency {
 		return currency, setting.AccountID, nil

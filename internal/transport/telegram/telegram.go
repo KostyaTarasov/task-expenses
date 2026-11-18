@@ -70,6 +70,9 @@ type Handler struct {
 	balanceMu      sync.Mutex
 	balanceChoices map[string]*pendingBalanceChoice
 
+	currencyMu      sync.Mutex
+	currencyChoices map[string]*pendingCurrencyChoice
+
 	startingBalancesMu sync.Mutex
 	startingBalances   map[int64]*startingBalancesDraft
 
@@ -139,7 +142,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.subscriptionReminderCallback(ctx, b, q) || h.giftCallback(ctx, b, q) {
 			return
 		}
-		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) || h.handleInvestmentPhotoCallback(ctx, b, q) {
+		if h.handleStartingBalancesCallback(ctx, b, q) || h.handleBalanceChoice(ctx, b, q) || h.handleCurrencyChoice(ctx, b, q) || h.handleInvestmentPhotoCallback(ctx, b, q) {
 			return
 		}
 		if h.handleUndoCallback(ctx, b, q) || h.handleExpenseCategoryCallback(ctx, b, q) {
@@ -388,6 +391,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	invite, terms := h.pendingDebtTerms(requestCtx, m.From.ID)
 	agentCtx, created := assistant.WithCreatedEntries(requestCtx)
 	agentCtx, balanceChoice := assistant.WithBalanceChoice(agentCtx)
+	agentCtx, currencyChoice := assistant.WithCurrencyChoice(agentCtx)
 	agentStarted := time.Now()
 	answer, createdDebts, err := h.agent.HandleWithEffects(agentCtx, m.From.ID, text)
 	thinking = time.Since(agentStarted)
@@ -409,6 +413,18 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
 		}
 		h.offerBalanceChoice(ctx, b, m.Chat.ID, m.From.ID, *balanceChoice)
+		return
+	}
+	if len(currencyChoice.Calls) > 0 {
+		expenses, incomes := created.IDs()
+		if len(expenses)+len(incomes)+len(createdDebts) > 0 || strings.HasPrefix(answer, "Готово.") {
+			h.sendEntryReply(ctx, b, m.Chat.ID, answer, expenses, incomes)
+			if len(expenses)+len(incomes) > 0 {
+				h.syncDashboard(requestCtx, b, m.Chat.ID, m.From.ID, true)
+			}
+			h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
+		}
+		h.offerCurrencyChoice(ctx, b, m.Chat.ID, m.From.ID, *currencyChoice)
 		return
 	}
 	reply := quote + answer

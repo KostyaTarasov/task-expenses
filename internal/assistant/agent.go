@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -226,13 +227,36 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		failed += len(failures)
 		steps = append(steps, strings.Join(names, ","))
 		a.logStep(userID, iteration+1, names, failures)
-		for _, result := range freshResults {
+		var questionCalls []llm.ToolCall
+		var firstQuestion currencyQuestionResult
+		for i, result := range freshResults {
 			question := currencyQuestionFrom(result.Content)
 			if !question.Ask {
 				continue
 			}
+			if len(questionCalls) == 0 {
+				firstQuestion = question
+			}
+			if i < len(freshCalls) {
+				questionCalls = append(questionCalls, freshCalls[i])
+			}
+		}
+		if len(questionCalls) > 0 {
+			if choice := currencyChoiceFrom(ctx); choice != nil {
+				*choice = CurrencyChoice{
+					UserID:     userID,
+					UserText:   text,
+					Calls:      questionCalls,
+					Currency:   firstQuestion.Currency,
+					Currencies: firstQuestion.Currencies,
+					Accounts:   firstQuestion.Accounts,
+					Remember:   firstQuestion.Remember,
+				}
+			}
 			reply := replyChooseCurrency
-			if question.Remember {
+			if firstQuestion.Currency != "" && len(firstQuestion.Accounts) > 1 {
+				reply = fmt.Sprintf(replyChooseCurrencyAccount, firstQuestion.Currency)
+			} else if firstQuestion.Remember {
 				reply = replyChooseFirstCurrency
 			}
 			if len(done) > 0 {

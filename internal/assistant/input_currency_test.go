@@ -240,3 +240,102 @@ func TestRepeatedExpenseUsesInputCurrencyOverHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestCurrencyChoiceWithPendingAndMultipleAccounts(t *testing.T) {
+	ctx := context.Background()
+	userID := int64(7)
+	wallets := &currencyWallets{
+		accounts: []domain.AccountTotals{
+			{Account: domain.Account{ID: 1, UserID: userID, Name: "TBC", Currency: "GEL"}},
+			{Account: domain.Account{ID: 2, UserID: userID, Name: "BOG", Currency: "GEL"}},
+		},
+	}
+	settings := inputCurrencies{userID: {Pending: true}}
+	expenses := budget.New(memory.New(), time.UTC).WithRates(followupRates{}).WithAccounts(wallets).WithInputCurrency(settings)
+	model := &scriptedLLM{messages: []llm.Message{securityResponse(securityCall("add_expense", `{"amount":5,"category":"продукты","comment":"кофе"}`))}}
+	a := New(model, expenses, time.UTC)
+
+	choiceCtx, choice := WithCurrencyChoice(ctx)
+	if _, _, err := a.HandleWithEffects(choiceCtx, userID, "кофе 5"); err != nil {
+		t.Fatal(err)
+	}
+	if !choice.Remember || len(choice.Calls) != 1 || len(choice.Currencies) < 2 {
+		t.Fatalf("choice = %+v", choice)
+	}
+
+	tbcID := int64(1)
+	reply, _, err := a.ApplyCurrencyChoice(ctx, userID, *choice, "GEL", true, &tbcID)
+	if err != nil || !strings.Contains(reply, "Записано: 5 ₾ · продукты · кофе.") {
+		t.Fatalf("ApplyCurrencyChoice reply = %q, err = %v", reply, err)
+	}
+	if len(wallets.accounts) != 2 {
+		t.Fatalf("unexpected wallet created: %+v", wallets.accounts)
+	}
+	if settings[userID].Code != "GEL" || settings[userID].AccountID == nil || *settings[userID].AccountID != 1 {
+		t.Fatalf("setting = %+v", settings[userID])
+	}
+	list, err := expenses.List(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || list.TotalCount != 1 || list.Items[0].AccountID == nil || *list.Items[0].AccountID != 1 {
+		t.Fatalf("expenses = %+v, err = %v", list, err)
+	}
+
+	reply, err = a.Handle(ctx, userID, "кофе 8")
+	if err != nil || !strings.Contains(reply, "Записано: 8 ₾ · продукты · кофе.") {
+		t.Fatalf("repeat reply = %q, err = %v", reply, err)
+	}
+	list, _ = expenses.List(ctx, domain.ExpenseFilter{UserID: &userID})
+	if list.TotalCount != 2 || list.Items[0].AccountID == nil || *list.Items[0].AccountID != 1 {
+		t.Fatalf("repeat expense = %+v", list.Items)
+	}
+}
+
+func TestCurrencyChoiceAmbiguousCardsPromptAndOneTimeChoice(t *testing.T) {
+	ctx := context.Background()
+	userID := int64(7)
+	wallets := &currencyWallets{
+		accounts: []domain.AccountTotals{
+			{Account: domain.Account{ID: 1, UserID: userID, Name: "TBC", Currency: "GEL"}},
+			{Account: domain.Account{ID: 2, UserID: userID, Name: "BOG", Currency: "GEL"}},
+		},
+	}
+	settings := inputCurrencies{userID: {Code: "GEL"}}
+	store := memory.New()
+	expenses := budget.New(store, time.UTC).WithRates(followupRates{}).WithAccounts(wallets).WithInputCurrency(settings)
+	_, _ = expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: 500, Currency: "GEL", Category: domain.Food, Comment: "Кофе"})
+	model := &scriptedLLM{messages: []llm.Message{securityResponse(securityCall("add_expense", `{"amount":5,"currency":"GEL","category":"продукты","comment":"кофе"}`))}}
+	a := New(model, expenses, time.UTC)
+
+	choiceCtx, choice := WithCurrencyChoice(ctx)
+	reply, _, err := a.HandleWithEffects(choiceCtx, userID, "кофе 5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reply, "На какой счёт") || choice.Currency != "GEL" || len(choice.Accounts) != 2 || !choice.Remember {
+		t.Fatalf("reply = %q, choice = %+v", reply, choice)
+	}
+
+	bogID := int64(2)
+	if _, _, err := a.ApplyCurrencyChoice(ctx, userID, *choice, "GEL", choice.Remember, &bogID); err != nil {
+		t.Fatal(err)
+	}
+	if settings[userID].AccountID == nil || *settings[userID].AccountID != 2 {
+		t.Fatalf("setting = %+v; want AccountID=2", settings[userID])
+	}
+
+	settings[userID] = domain.InputCurrency{Code: ""}
+	model2 := &scriptedLLM{messages: []llm.Message{securityResponse(securityCall("add_expense", `{"amount":4,"category":"продукты","comment":"чай"}`))}}
+	a2 := New(model2, expenses, time.UTC)
+	choiceCtx2, choice2 := WithCurrencyChoice(ctx)
+	if _, _, err := a2.HandleWithEffects(choiceCtx2, userID, "чай 4"); err != nil {
+		t.Fatal(err)
+	}
+	if choice2.Remember {
+		t.Fatalf("expected non-remember choice for Code=\"\": %+v", choice2)
+	}
+	if _, _, err := a2.ApplyCurrencyChoice(ctx, userID, *choice2, "RUB", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if settings[userID].Code != "" {
+		t.Fatalf("one-time choice mutated default currency: %+v", settings[userID])
+	}
+}

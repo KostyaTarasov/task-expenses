@@ -44,7 +44,7 @@ func (a *Agent) repeatExpense(ctx context.Context, userID int64, text string, hi
 		return "", false
 	}
 	ctx = withCurrency(ctx, stated)
-	if _, err := a.operationCurrency(ctx, userID, currency, ""); err != nil {
+	if _, _, err := a.operationPlacement(ctx, userID, currency, ""); err != nil {
 		return "", false
 	}
 	args := encoded(addArgs{Amount: json.RawMessage(amount.String()), Category: category, Currency: currency, Comment: comment})
