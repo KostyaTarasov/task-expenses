@@ -56,6 +56,9 @@ func TestTextExpenseReplyOmitsCategoryButtons(t *testing.T) {
 			if tc.version != "" {
 				widgets := widget.New(f.store)
 				f.handler.WithWidgets(widgets)
+				if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+					t.Fatal(err)
+				}
 				if err := widgets.RecordClient(ctx, 7, tc.version, "ios"); err != nil {
 					t.Fatal(err)
 				}
@@ -114,6 +117,9 @@ func TestExpenseWidgetCategorySwitchAndUndoSyncCaptionAndWidgetData(t *testing.T
 	widgets := widget.New(f.store)
 	f.handler.WithWidgets(widgets)
 	ctx := context.Background()
+	if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
 		t.Fatal(err)
@@ -288,6 +294,9 @@ func TestExpenseWidgetInlineUndoButtonUpdatesWidgetAndCaption(t *testing.T) {
 	widgets := widget.New(f.store)
 	f.handler.WithWidgets(widgets)
 	ctx := context.Background()
+	if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
 		t.Fatal(err)

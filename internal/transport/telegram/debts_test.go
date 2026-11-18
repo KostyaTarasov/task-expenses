@@ -1497,6 +1497,9 @@ func checkMatchingDebtChoice(t *testing.T, mode domain.WidgetMode) {
 	service := budget.New(d.store, time.UTC)
 	d.handler = New(assistant.New(client, service, time.UTC).WithDebts(d.debts), service, slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts).WithBotUsername("@family_bot")
 	settings := widget.New(d.store)
+	if err := settings.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 	if err := settings.SetMode(ctx, 1, mode); err != nil {
 		t.Fatal(err)
 	}

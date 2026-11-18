@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	widgetShowCallback  = "wg:show"
-	widgetRetryCallback = "wg:retry"
+	widgetShowCallback   = "wg:show"
+	widgetRetryCallback  = "wg:retry"
+	widgetGlobalCallback = "wg:all:"
 )
 
 func (h *Handler) WithWidgets(service *widget.Service) *Handler {
@@ -59,10 +60,22 @@ func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *model
 		return true
 	}
 	answerText := ""
-	if q.Data == widgetRetryCallback {
+	switch {
+	case q.Data == widgetRetryCallback:
 		h.widgets.ClearAPIPause()
 		answerText = textWidgetRetryCleared
-	} else {
+	case strings.HasPrefix(q.Data, widgetGlobalCallback):
+		target := domain.WidgetMode(strings.TrimPrefix(q.Data, widgetGlobalCallback))
+		if target == settings.GlobalMode {
+			h.answer(ctx, b, q.ID, textWidgetModeSame, false)
+			return true
+		}
+		if err := h.widgets.SetGlobalMode(ctx, target); err != nil {
+			h.logger.Warn("не удалось сменить общий режим карточек", "user_id", q.From.ID, "mode", target, "error", err)
+			h.answer(ctx, b, q.ID, textWidgetSaveFailed, true)
+			return true
+		}
+	default:
 		if domain.WidgetMode(action) == settings.Mode {
 			h.answer(ctx, b, q.ID, textWidgetModeSame, false)
 			return true
@@ -87,6 +100,11 @@ func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *model
 }
 
 func widgetSettingsText(settings domain.WidgetSettings) string {
+	globalMode := map[domain.WidgetMode]string{
+		domain.WidgetModeAuto: textWidgetGlobalAuto,
+		domain.WidgetModeOn:   textWidgetGlobalOn,
+		domain.WidgetModeOff:  textWidgetGlobalOff,
+	}[settings.GlobalMode]
 	mode := map[domain.WidgetMode]string{
 		domain.WidgetModeAuto: textWidgetModeAuto,
 		domain.WidgetModeOn:   textWidgetModeOn,
@@ -100,7 +118,7 @@ func widgetSettingsText(settings domain.WidgetSettings) string {
 	if !settings.SeenAt.IsZero() {
 		client = fmt.Sprintf("%s · %s · %s", settings.TelegramVersion, settings.TelegramPlatform, settings.SeenAt.Format("02.01.2006 15:04"))
 	}
-	text := fmt.Sprintf(textWidgetSettingsHeader, mode, current, client, widget.MinTelegramVersion)
+	text := fmt.Sprintf(textWidgetSettingsHeader, globalMode, mode, current, client, widget.MinTelegramVersion)
 	if settings.SwitchedOff {
 		text += textWidgetSwitchedOff
 	}
@@ -111,25 +129,30 @@ func widgetSettingsText(settings domain.WidgetSettings) string {
 		}
 		text += fmt.Sprintf(textWidgetAPIBlocked, html.EscapeString(reason), settings.APIBlockedUntil.Format("02.01 15:04"))
 	}
-	if settings.Mode == domain.WidgetModeAuto && settings.UnseenFallback {
+	if settings.GlobalMode == domain.WidgetModeAuto && settings.Mode == domain.WidgetModeAuto && settings.UnseenFallback {
 		text += textWidgetUnseenFallback
 	}
 	return text
 }
 
-func widgetModeButtons(settings domain.WidgetSettings) models.InlineKeyboardMarkup {
+func widgetModeRow(current domain.WidgetMode, prefix string, labels [3]string) []models.InlineKeyboardButton {
 	row := make([]models.InlineKeyboardButton, 0, 3)
-	for _, option := range []struct {
-		mode  domain.WidgetMode
-		label string
-	}{{domain.WidgetModeAuto, buttonWidgetModeAuto}, {domain.WidgetModeOn, buttonWidgetModeOn}, {domain.WidgetModeOff, buttonWidgetModeOff}} {
-		label := option.label
-		if option.mode == settings.Mode {
+	modes := [3]domain.WidgetMode{domain.WidgetModeAuto, domain.WidgetModeOn, domain.WidgetModeOff}
+	for i, mode := range modes {
+		label := labels[i]
+		if mode == current {
 			label = "✓ " + label
 		}
-		row = append(row, models.InlineKeyboardButton{Text: label, CallbackData: "wg:" + string(option.mode)})
+		row = append(row, models.InlineKeyboardButton{Text: label, CallbackData: prefix + string(mode)})
 	}
-	rows := [][]models.InlineKeyboardButton{row}
+	return row
+}
+
+func widgetModeButtons(settings domain.WidgetSettings) models.InlineKeyboardMarkup {
+	rows := [][]models.InlineKeyboardButton{
+		widgetModeRow(settings.Mode, "wg:", [3]string{buttonWidgetModeAuto, buttonWidgetModeOn, buttonWidgetModeOff}),
+		widgetModeRow(settings.GlobalMode, widgetGlobalCallback, [3]string{buttonWidgetGlobalAuto, buttonWidgetGlobalOn, buttonWidgetGlobalOff}),
+	}
 	if !settings.APIBlockedUntil.IsZero() {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonWidgetRetry, CallbackData: widgetRetryCallback}})
 	}

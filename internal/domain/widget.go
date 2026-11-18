@@ -27,6 +27,7 @@ const (
 )
 
 type WidgetSettings struct {
+	GlobalMode         WidgetMode
 	Mode               WidgetMode
 	TelegramVersion    string
 	TelegramPlatform   string

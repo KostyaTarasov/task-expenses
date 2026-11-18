@@ -18,6 +18,7 @@ type Repository struct {
 	feedbackImages      map[int64]memoryFeedbackImage
 	feedbackIntake      map[int64]domain.FeedbackIntake
 	widgets             map[int64]domain.WidgetSettings
+	globalWidgetMode    domain.WidgetMode
 	widgetEvents        map[domain.WidgetEvent]int
 	mu                  sync.Mutex
 	nextID              int64

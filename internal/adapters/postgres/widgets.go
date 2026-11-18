@@ -10,6 +10,24 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func (p *Store) GlobalWidgetMode(ctx context.Context) (domain.WidgetMode, error) {
+	var mode string
+	err := p.db(ctx).QueryRow(ctx, `SELECT global_mode FROM bot_widget_settings WHERE id=TRUE`).Scan(&mode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.WidgetModeOff, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return domain.WidgetMode(mode), nil
+}
+
+func (p *Store) SetGlobalWidgetMode(ctx context.Context, mode domain.WidgetMode) error {
+	_, err := p.db(ctx).Exec(ctx, `INSERT INTO bot_widget_settings (id, global_mode) VALUES (TRUE, $1)
+		ON CONFLICT (id) DO UPDATE SET global_mode=$1`, string(mode))
+	return err
+}
+
 func (p *Store) WidgetSettings(ctx context.Context, userID int64) (domain.WidgetSettings, error) {
 	var mode string
 	var seen *time.Time

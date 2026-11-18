@@ -8,6 +8,22 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+func (r *Repository) GlobalWidgetMode(_ context.Context) (domain.WidgetMode, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.globalWidgetMode == "" {
+		return domain.WidgetModeOff, nil
+	}
+	return r.globalWidgetMode, nil
+}
+
+func (r *Repository) SetGlobalWidgetMode(_ context.Context, mode domain.WidgetMode) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.globalWidgetMode = mode
+	return nil
+}
+
 func (r *Repository) WidgetSettings(_ context.Context, userID int64) (domain.WidgetSettings, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -32,27 +32,50 @@ func TestWidgetModeSwitchIsAdminOnly(t *testing.T) {
 	}
 
 	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, "wg:on")
-	if settings, err := widgets.Settings(ctx, 7); err != nil || settings.Mode != domain.WidgetModeAuto {
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, "wg:all:on")
+	if settings, err := widgets.Settings(ctx, 7); err != nil || settings.Mode != domain.WidgetModeAuto || settings.GlobalMode != domain.WidgetModeOff {
 		t.Fatalf("user changed mode: %+v %v", settings, err)
 	}
-	if calls := callsOf(f.fake, "answerCallbackQuery"); len(calls) != 1 || calls[0].form["show_alert"] != "true" {
+	if calls := callsOf(f.fake, "answerCallbackQuery"); len(calls) != 2 || calls[0].form["show_alert"] != "true" || calls[1].form["show_alert"] != "true" {
 		t.Fatalf("user was not refused: %+v", calls)
 	}
 
 	feedbackAdminClick(f, 42, 42, models.ChatTypePrivate, widgetShowCallback)
 	sent := callsOf(f.fake, "sendMessage")
-	if len(sent) != 1 || !strings.Contains(sent[0].form["text"], "Живые карточки") || !strings.Contains(sent[0].form["text"], "ещё не открывали") {
+	if len(sent) != 1 || !strings.Contains(sent[0].form["text"], "Живые карточки") || !strings.Contains(sent[0].form["text"], "ещё не открывали") || !strings.Contains(sent[0].form["reply_markup"], "✓ Всем выкл") {
 		t.Fatalf("status not shown: %+v", sent)
 	}
 
 	feedbackAdminClick(f, 42, 42, models.ChatTypePrivate, "wg:on")
 	settings, err := widgets.Settings(ctx, 42)
-	if err != nil || settings.Mode != domain.WidgetModeOn || !settings.Enabled {
-		t.Fatalf("admin mode not saved: %+v %v", settings, err)
+	if err != nil || settings.Mode != domain.WidgetModeOn || settings.GlobalMode != domain.WidgetModeOff || settings.Enabled {
+		t.Fatalf("admin mode not saved or bypassed global off: %+v %v", settings, err)
 	}
 	edits := callsOf(f.fake, "editMessageText")
-	if len(edits) != 1 || !strings.Contains(edits[0].form["text"], "всегда карточки") || !strings.Contains(edits[0].form["reply_markup"], "✓ Вкл") {
+	if len(edits) != 1 || !strings.Contains(edits[0].form["text"], "всегда карточки") || !strings.Contains(edits[0].form["reply_markup"], "✓ Вкл") || !strings.Contains(edits[0].form["reply_markup"], "✓ Всем выкл") {
 		t.Fatalf("status not updated: %+v", edits)
+	}
+
+	f.fake.reset()
+	feedbackAdminClick(f, 42, 42, models.ChatTypePrivate, "wg:all:auto")
+	settings, err = widgets.Settings(ctx, 42)
+	if err != nil || settings.GlobalMode != domain.WidgetModeAuto || !settings.Enabled {
+		t.Fatalf("global auto not saved: %+v %v", settings, err)
+	}
+	edits = callsOf(f.fake, "editMessageText")
+	if len(edits) != 1 || !strings.Contains(edits[0].form["reply_markup"], "✓ Всем авто") {
+		t.Fatalf("global auto markup not updated: %+v", edits)
+	}
+
+	f.fake.reset()
+	feedbackAdminClick(f, 42, 42, models.ChatTypePrivate, "wg:all:on")
+	settings7, err := widgets.Settings(ctx, 7)
+	if err != nil || settings7.GlobalMode != domain.WidgetModeOn || !settings7.Enabled {
+		t.Fatalf("global on did not enable user 7: %+v %v", settings7, err)
+	}
+	edits = callsOf(f.fake, "editMessageText")
+	if len(edits) != 1 || !strings.Contains(edits[0].form["reply_markup"], "✓ Всем вкл") {
+		t.Fatalf("global on markup not updated: %+v", edits)
 	}
 
 	feedbackAdminClick(f, 42, 100, models.ChatTypeGroup, "wg:off")
@@ -183,6 +206,9 @@ func TestDashboardSyncsInWidgetAndTextModeAndHandlesQuickSpend(t *testing.T) {
 	widgets := widget.New(f.store)
 	f.handler.WithWidgets(widgets)
 	ctx := context.Background()
+	if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
 		t.Fatal(err)
@@ -346,6 +372,9 @@ func TestDashboardPinsTextWithoutWidgetSupport(t *testing.T) {
 	ctx := t.Context()
 	widgets := widget.New(f.store)
 	f.handler.WithWidgets(widgets)
+	if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
 		t.Fatal(err)
 	}
@@ -458,6 +487,9 @@ func TestUnseenWidgetFallsBackToTextOnUserMessage(t *testing.T) {
 	widgets := widget.New(f.store)
 	f.handler.WithWidgets(widgets)
 	ctx := context.Background()
+	if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
 		t.Fatal(err)
@@ -533,6 +565,9 @@ func TestWidgetNotAllowedPausesAndAdminRetryClears(t *testing.T) {
 	widgets := widget.New(f.store)
 	f.handler.WithPanel(auth.New(nil, map[int64]struct{}{7: {}}), "").WithWidgets(widgets)
 	ctx := t.Context()
+	if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
 		t.Fatal(err)
 	}

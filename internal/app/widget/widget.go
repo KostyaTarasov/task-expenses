@@ -23,6 +23,8 @@ var (
 )
 
 type Repository interface {
+	GlobalWidgetMode(context.Context) (domain.WidgetMode, error)
+	SetGlobalWidgetMode(context.Context, domain.WidgetMode) error
 	WidgetSettings(context.Context, int64) (domain.WidgetSettings, error)
 	SaveTelegramClient(context.Context, int64, string, string, time.Time) error
 	SetWidgetMode(context.Context, int64, domain.WidgetMode) error
@@ -80,21 +82,48 @@ func (s *Service) RecordClient(ctx context.Context, userID int64, version, platf
 }
 
 func (s *Service) Settings(ctx context.Context, userID int64) (domain.WidgetSettings, error) {
+	globalMode, err := s.repo.GlobalWidgetMode(ctx)
+	if err != nil {
+		return domain.WidgetSettings{}, err
+	}
+	if globalMode == "" {
+		globalMode = domain.WidgetModeOff
+	}
 	settings, err := s.repo.WidgetSettings(ctx, userID)
 	if err != nil {
 		return domain.WidgetSettings{}, err
 	}
 	blockedUntil, blockReason := s.apiBlock()
+	settings.GlobalMode = globalMode
 	settings.SwitchedOff = s.switchedOff
 	settings.APIBlockedUntil = blockedUntil
 	settings.APIBlockReason = blockReason
-	settings.Enabled = !s.switchedOff && blockedUntil.IsZero() && (settings.Mode == domain.WidgetModeOn ||
-		settings.Mode == domain.WidgetModeAuto && !settings.UnseenFallback && versionAtLeast(settings.TelegramVersion, MinTelegramVersion))
+	userEnabled := settings.Mode == domain.WidgetModeOn ||
+		settings.Mode == domain.WidgetModeAuto && !settings.UnseenFallback && versionAtLeast(settings.TelegramVersion, MinTelegramVersion)
+	globalAllows := globalMode == domain.WidgetModeOn || globalMode == domain.WidgetModeAuto && userEnabled
+	settings.Enabled = !s.switchedOff && blockedUntil.IsZero() && globalAllows
 	return settings, nil
 }
 
+func validWidgetMode(mode domain.WidgetMode) bool {
+	return mode == domain.WidgetModeAuto || mode == domain.WidgetModeOn || mode == domain.WidgetModeOff
+}
+
+func (s *Service) SetGlobalMode(ctx context.Context, mode domain.WidgetMode) error {
+	if !validWidgetMode(mode) {
+		return fmt.Errorf("%w: неизвестный режим карточек", domain.ErrValidation)
+	}
+	if err := s.repo.SetGlobalWidgetMode(ctx, mode); err != nil {
+		return err
+	}
+	if mode != domain.WidgetModeOff {
+		s.ClearAPIPause()
+	}
+	return nil
+}
+
 func (s *Service) SetMode(ctx context.Context, userID int64, mode domain.WidgetMode) error {
-	if userID <= 0 || mode != domain.WidgetModeAuto && mode != domain.WidgetModeOn && mode != domain.WidgetModeOff {
+	if userID <= 0 || !validWidgetMode(mode) {
 		return fmt.Errorf("%w: неизвестный режим карточек", domain.ErrValidation)
 	}
 	if err := s.repo.SetWidgetMode(ctx, userID, mode); err != nil {

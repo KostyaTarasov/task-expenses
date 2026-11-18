@@ -17,10 +17,14 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
 func TestWebAppLoginRecordsTelegramVersionForWidgets(t *testing.T) {
 	widgets := widget.New(memory.New())
+	if err := widgets.SetGlobalMode(context.Background(), domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 	service := auth.New(&memoryTokens{}, nil).WithBotToken("123:secret")
 	handler := NewWithReceipts(budget.New(&scopedRepo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), service, "", nil, nil, nil, WithWidgets(widgets))
 	login := func(userID, version, platform string) int {

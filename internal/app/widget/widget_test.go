@@ -31,6 +31,9 @@ func TestSettingsEnableWidgetsByTelegramVersionAndMode(t *testing.T) {
 		"server switch wins": {"10.4", domain.WidgetModeOn, true, false},
 	} {
 		service := New(memory.New()).WithSwitchedOff(test.switchedOff)
+		if err := service.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 		if test.version != "" {
 			if err := service.RecordClient(ctx, 7, test.version, "ios"); err != nil {
 				t.Fatalf("%s: %v", name, err)
@@ -70,11 +73,17 @@ func TestRecordClientRejectsUntrustedInput(t *testing.T) {
 	if err := service.SetMode(context.Background(), 7, "always"); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("unknown mode accepted: %v", err)
 	}
+	if err := service.SetGlobalMode(context.Background(), "always"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown global mode accepted: %v", err)
+	}
 }
 
 func TestUnseenWidgetFallsBackToTextAndRecoversOnClientRefresh(t *testing.T) {
 	ctx := context.Background()
 	service := New(memory.New())
+	if err := service.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	service.now = func() time.Time { return now }
 	if err := service.RecordClient(ctx, 7, "10.4", "ios"); err != nil {
@@ -137,6 +146,9 @@ func TestUnseenWidgetKeepsExplicitModes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			service := New(memory.New())
+			if err := service.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+				t.Fatal(err)
+			}
 			if err := service.SetMode(ctx, 7, tc.mode); err != nil {
 				t.Fatal(err)
 			}
@@ -182,6 +194,9 @@ func TestWidgetSeenOrdering(t *testing.T) {
 func TestPauseAPIBlocksAndRecovers(t *testing.T) {
 	ctx := context.Background()
 	service := New(memory.New())
+	if err := service.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { return now }
 	if err := service.RecordClient(ctx, 7, "9.6", "ios"); err != nil {
@@ -217,5 +232,41 @@ func TestPauseAPIBlocksAndRecovers(t *testing.T) {
 	settings, err = service.Settings(ctx, 7)
 	if err != nil || !settings.Enabled || !settings.APIBlockedUntil.IsZero() {
 		t.Fatalf("after cooldown: %+v (%v)", settings, err)
+	}
+}
+
+func TestGlobalWidgetModeDefaultsToOffAndOverridesUsers(t *testing.T) {
+	ctx := context.Background()
+	service := New(memory.New())
+	if err := service.RecordClient(ctx, 7, "10.4", "ios"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetMode(ctx, 7, domain.WidgetModeOn); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := service.Settings(ctx, 7)
+	if err != nil || settings.GlobalMode != domain.WidgetModeOff || settings.Enabled {
+		t.Fatalf("default global off failed: %+v (%v)", settings, err)
+	}
+
+	if err := service.SetGlobalMode(ctx, domain.WidgetModeOn); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = service.Settings(ctx, 8)
+	if err != nil || settings.GlobalMode != domain.WidgetModeOn || !settings.Enabled {
+		t.Fatalf("global on failed for new user: %+v (%v)", settings, err)
+	}
+
+	service.PauseAPI("Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED")
+	if err := service.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = service.Settings(ctx, 7)
+	if err != nil || settings.GlobalMode != domain.WidgetModeAuto || !settings.Enabled || !settings.APIBlockedUntil.IsZero() {
+		t.Fatalf("global auto did not restore or clear pause: %+v (%v)", settings, err)
+	}
+	settings8, err := service.Settings(ctx, 8)
+	if err != nil || settings8.Enabled {
+		t.Fatalf("global auto enabled unknown client: %+v (%v)", settings8, err)
 	}
 }

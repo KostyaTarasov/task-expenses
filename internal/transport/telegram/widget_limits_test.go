@@ -148,6 +148,9 @@ func TestWidgetQueryErrorsReturnVisibleErrorPayload(t *testing.T) {
 	widgets := widget.New(f.store)
 	f.handler.WithWidgets(widgets)
 	ctx := context.Background()
+	if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.store.UpsertUser(ctx, 7, "Костя"); err != nil {
 		t.Fatal(err)

@@ -32,6 +32,9 @@ func TestMonthlyHighlightsUsesPrivateWidgetAndFullTextFallback(t *testing.T) {
 			ctx := t.Context()
 			widgets := widget.New(f.store)
 			f.handler.WithWidgets(widgets)
+			if err := widgets.SetGlobalMode(ctx, domain.WidgetModeAuto); err != nil {
+				t.Fatal(err)
+			}
 			if tc.version != "" {
 				if err := widgets.RecordClient(ctx, 7, tc.version, "android"); err != nil {
 					t.Fatal(err)

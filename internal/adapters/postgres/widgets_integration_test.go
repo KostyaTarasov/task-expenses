@@ -27,6 +27,18 @@ func TestWidgetSettings(t *testing.T) {
 	if err := p.UpsertUser(ctx, user, "widgets"); err != nil {
 		t.Fatal(err)
 	}
+	if globalMode, err := p.GlobalWidgetMode(ctx); err != nil || globalMode != domain.WidgetModeOff {
+		t.Fatalf("default global mode %q %v", globalMode, err)
+	}
+	if err := p.SetGlobalWidgetMode(ctx, domain.WidgetModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	if globalMode, err := p.GlobalWidgetMode(ctx); err != nil || globalMode != domain.WidgetModeAuto {
+		t.Fatalf("saved global mode %q %v", globalMode, err)
+	}
+	if err := p.SetGlobalWidgetMode(ctx, domain.WidgetModeOff); err != nil {
+		t.Fatal(err)
+	}
 	if settings, err := p.WidgetSettings(ctx, user); err != nil || settings.Mode != domain.WidgetModeAuto || !settings.SeenAt.IsZero() {
 		t.Fatalf("defaults %+v %v", settings, err)
 	}
