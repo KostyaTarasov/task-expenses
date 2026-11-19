@@ -12,6 +12,56 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+func TestMigrationSetsPendingCurrencyForExistingUsers(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	store, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	empty, set := time.Now().UnixNano(), time.Now().UnixNano()+1
+	for _, id := range []int64{empty, set} {
+		if err := store.UpsertUser(ctx, id, "currency"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.db(ctx).Exec(ctx, `UPDATE users SET input_currency='', input_currency_pending=FALSE WHERE telegram_id=$1`, empty); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db(ctx).Exec(ctx, `UPDATE users SET input_currency='GEL', input_currency_pending=FALSE WHERE telegram_id=$1`, set); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"up", "down"} {
+		migration, err := os.ReadFile("../../../migrations/076_existing_users_pending_currency." + name + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.db(ctx).Exec(ctx, string(migration)); err != nil {
+			t.Fatalf("migration %s: %v", name, err)
+		}
+		if name == "up" {
+			got, err := store.InputCurrency(ctx, empty, false)
+			if err != nil || !got.Pending {
+				t.Fatalf("empty currency after up = %+v, err = %v", got, err)
+			}
+			got, err = store.InputCurrency(ctx, set, false)
+			if err != nil || got.Pending || got.Code != "GEL" {
+				t.Fatalf("set currency after up = %+v, err = %v", got, err)
+			}
+		} else {
+			got, err := store.InputCurrency(ctx, empty, false)
+			if err != nil || got.Pending {
+				t.Fatalf("empty currency after down = %+v, err = %v", got, err)
+			}
+		}
+	}
+}
+
 func TestInputCurrencyCreatesAndReusesAnOwnedWallet(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
