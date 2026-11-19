@@ -91,8 +91,8 @@ func TestHelpInlineLinksOpenTopicsWithoutDatabaseOrModel(t *testing.T) {
 	f.handler.WithPanel(f.handler.auth, "https://tratkot.example.com")
 	f.message(4, 7, "/help_privacy", false)
 	privacy := f.fake.find(t, "sendMessage", "7", "Приватность, выгрузка и удаление")
-	if !strings.Contains(privacy.form["text"], "Groq") || !strings.Contains(privacy.form["text"], "OpenRouter") || !strings.Contains(privacy.form["reply_markup"], "https://tratkot.example.com/privacy") {
-		t.Fatalf("privacy page missing providers or policy link: %+v", privacy.form)
+	if strings.Contains(privacy.form["text"], "Groq") || strings.Contains(privacy.form["text"], "OpenRouter") || !strings.Contains(privacy.form["text"], "сторонними ИИ-сервисами") || !strings.Contains(privacy.form["reply_markup"], "https://tratkot.example.com/privacy") {
+		t.Fatalf("privacy page should not name providers and must link policy: %+v", privacy.form)
 	}
 	if len(f.chat.asks) != 0 {
 		t.Fatal("help link called model")
