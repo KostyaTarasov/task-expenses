@@ -404,6 +404,11 @@ func personTotal(owed, owe []domain.Debt) string {
 	var net domain.Money
 	if currency, native, ok := sameCurrencyNet(owed, owe); ok {
 		net, amount = native, html.EscapeString(debtAmount(absMoney(native), currency))
+		if foreign(currency) {
+			if rub, known := netRubles(owed, owe); known {
+				amount += " ≈ " + rubles(absMoney(rub))
+			}
+		}
 		settlements := map[int64]bool{}
 		for _, d := range append(append([]domain.Debt(nil), owed...), owe...) {
 			if d.Remaining > 0 && d.SettlementID != nil {
