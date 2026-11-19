@@ -179,29 +179,40 @@ func (p investmentPhotoPurchase) accountCurrency() string {
 }
 
 func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPhotoPurchase, bool) {
-	if photo.Kind != "buy" || photo.Status == "closed" || photo.Paid == "" || photo.Received == "" {
+	if photo.Kind != "buy" || photo.Status == "closed" || photo.Received == "" {
 		return investmentPhotoPurchase{}, false
 	}
-	paidRaw, paidUnit, ok := strings.Cut(photo.Paid, " ")
-	if !ok {
-		return investmentPhotoPurchase{}, false
-	}
-	upperPaid := strings.ToUpper(strings.TrimSpace(paidUnit))
+	var cost domain.Money
 	var costCurrency domain.Currency
-	switch upperPaid {
-	case "USD", "$", "USDT", "USDC":
+	var paidRaw string
+	upperPaid := "USD"
+	if photo.Paid != "" {
+		var paidUnit string
+		var ok bool
+		paidRaw, paidUnit, ok = strings.Cut(photo.Paid, " ")
+		if !ok {
+			return investmentPhotoPurchase{}, false
+		}
+		upperPaid = strings.ToUpper(strings.TrimSpace(paidUnit))
+		switch upperPaid {
+		case "USD", "$", "USDT", "USDC":
+			costCurrency = domain.USD
+		case "RUB", "RUR", "₽":
+			costCurrency = domain.RUB
+		default:
+			return investmentPhotoPurchase{}, false
+		}
+		paidDec, err := domain.ParseDecimal(paidRaw)
+		if err != nil || paidDec <= 0 {
+			return investmentPhotoPurchase{}, false
+		}
+		cost = domain.Value(domain.Quantity(paidDec), moneyDecimalUnit)
+		if !cost.Valid() {
+			return investmentPhotoPurchase{}, false
+		}
+	} else if photo.Status == "filled" {
 		costCurrency = domain.USD
-	case "RUB", "RUR", "₽":
-		costCurrency = domain.RUB
-	default:
-		return investmentPhotoPurchase{}, false
-	}
-	paidDec, err := domain.ParseDecimal(paidRaw)
-	if err != nil || paidDec <= 0 {
-		return investmentPhotoPurchase{}, false
-	}
-	cost := domain.Value(domain.Quantity(paidDec), moneyDecimalUnit)
-	if !cost.Valid() {
+	} else {
 		return investmentPhotoPurchase{}, false
 	}
 	recvRaw, recvTicker, ok := strings.Cut(photo.Received, " ")
@@ -218,7 +229,10 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 		return investmentPhotoPurchase{}, false
 	}
 	var comment string
-	if upperPaid == "USDT" || upperPaid == "USDC" {
+	if photo.Paid == "" {
+		comment = budget.WithNote(comment, "аллокация")
+	}
+	if photo.Paid != "" && (upperPaid == "USDT" || upperPaid == "USDC") {
 		comment = budget.WithNote(comment, "оплата "+strings.ReplaceAll(paidRaw, ".", ",")+" "+upperPaid)
 	}
 	if photo.Fee != "" {

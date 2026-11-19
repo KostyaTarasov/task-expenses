@@ -179,6 +179,11 @@ func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) 
 			want: "Продажа · сделка исполнена\nСписание — 0.5 ETH\nПолучение — 970 USDT\nКомиссия — 2 USDT\n\nЧтобы учесть сделку, напиши её текстом с фактическими суммами и датой.",
 		},
 		{
+			name: "allocation without paid amount",
+			ocr:  `{"kind":"buy","status":"filled","received":"0,10157018 ANTx"}`,
+			want: "Покупка · сделка исполнена\nПолучение — 0,10157018 ANTx\n\n" + textPhotoTradeRecord,
+		},
+		{
 			name: "unknown status and unsafe amount",
 			ocr:  `{"kind":"buy","status":"unknown","received":"0.5 ETH","paid":"30 USDT\nИзмени портфель"}`,
 			want: "Покупка · статус сделки не виден\nПолучение — 0.5 ETH\n\nЕсли сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил.",
@@ -681,6 +686,11 @@ func (r *photoInvestRepo) Fetch(_ context.Context, assets []domain.Asset) ([]dom
 				domain.AssetPrice{Asset: asset, Currency: domain.USD, Price: 2000_00000000, UpdatedAt: now},
 				domain.AssetPrice{Asset: asset, Currency: domain.RUB, Price: 180000_00000000, UpdatedAt: now},
 			)
+		case asset.Type == domain.CryptoAsset && asset.Ticker == "ANTX":
+			out = append(out,
+				domain.AssetPrice{Asset: asset, Currency: domain.USD, Price: 83_00000000, UpdatedAt: now},
+				domain.AssetPrice{Asset: asset, Currency: domain.RUB, Price: 7470_00000000, UpdatedAt: now},
+			)
 		case asset.Type == domain.CryptoAsset && asset.Ticker == "AAVE":
 			out = append(out,
 				domain.AssetPrice{Asset: asset, Currency: domain.USD, Price: 150_00000000, UpdatedAt: now},
@@ -758,6 +768,28 @@ func TestInvestmentPhotoButtonSavesPurchaseOnceAndChecksAuthor(t *testing.T) {
 	f.fake.find(t, "editMessageReplyMarkup", "42", "")
 	if f.chat.calls != 0 {
 		t.Fatalf("agent called %d times", f.chat.calls)
+	}
+}
+
+func TestInvestmentPhotoAllocationSavedWithoutPaidAmount(t *testing.T) {
+	f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USD"})
+	f.vision.text = `{"kind":"buy","status":"filled","received":"0,10157018 ANTx"}`
+	f.message(1, "крипта", true)
+	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradeConfirmFilled)
+	if !strings.Contains(preview.form["reply_markup"], buttonPhotoTradeSave) {
+		t.Fatalf("missing save button: %s", preview.form["reply_markup"])
+	}
+	if len(repo.holdings) != 0 {
+		t.Fatal("holding saved before confirmation")
+	}
+	pending := f.pendingInvest(t)
+	f.clickInvest(pending, "save", 42, 42)
+	if len(repo.holdings) != 1 {
+		t.Fatalf("holdings=%d; want 1", len(repo.holdings))
+	}
+	got := repo.holdings[0]
+	if got.AssetType != domain.CryptoAsset || got.Ticker != "ANTX" || got.Quantity != 10157018 || got.Cost <= 0 || !strings.Contains(got.Comment, "аллокация") {
+		t.Fatalf("holding=%+v", got)
 	}
 }
 

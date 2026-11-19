@@ -32,7 +32,7 @@ var investmentTickers = map[string]bool{
 	"btc": true, "eth": true, "ton": true, "usdt": true, "usdc": true, "sol": true, "bnb": true, "xrp": true, "doge": true, "trx": true, "ada": true,
 	"ltc": true, "avax": true, "sui": true, "apt": true, "pepe": true, "shib": true, "bch": true, "xlm": true,
 	"nvdax": true, "tslax": true, "aaplx": true, "msftx": true, "googlx": true, "amznx": true, "metax": true, "spyx": true, "qqqx": true,
-	"coinx": true, "mstrx": true, "nflxx": true, "avgox": true, "pltrx": true, "hoodx": true, "crclx": true, "gldx": true,
+	"coinx": true, "mstrx": true, "nflxx": true, "avgox": true, "pltrx": true, "hoodx": true, "crclx": true, "gldx": true, "antx": true,
 	"sber": true, "sberp": true, "lkoh": true, "gazp": true, "ydex": true, "vtbr": true, "rosn": true, "gmkn": true, "nvtk": true,
 	"mgnt": true, "tatn": true, "plzl": true, "mtss": true, "aflt": true, "moex": true,
 }
