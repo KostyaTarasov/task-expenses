@@ -28,13 +28,14 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 	}
 	if len(list.Items) > 0 {
 		lines = append(lines, "")
+		owedTotal, oweTotal := netTotals(list, userID)
 		for _, side := range []struct {
 			direction domain.DebtDirection
 			title     string
 			total     domain.Money
 		}{
-			{domain.OwedToMe, textDebtsOwedToMe, list.OwedToMe},
-			{domain.IOwe, textDebtsIOwe, list.IOwe},
+			{domain.OwedToMe, textDebtsOwedToMe, owedTotal},
+			{domain.IOwe, textDebtsIOwe, oweTotal},
 		} {
 			approx, present := "", false
 			for _, d := range list.Items {
@@ -170,6 +171,55 @@ func sameCurrencyNet(owed, owe []domain.Debt) (string, domain.Money, bool) {
 		}
 	}
 	return currency, net, currency != ""
+}
+
+func netRubles(owed, owe []domain.Debt) (domain.Money, bool) {
+	currency, native, same := sameCurrencyNet(owed, owe)
+	if same && !foreign(currency) {
+		return native, true
+	}
+	var net domain.Money
+	known := true
+	for _, d := range append(append([]domain.Debt(nil), owed...), owe...) {
+		amount := d.Remaining
+		if foreign(d.Currency) {
+			if d.RemainingRUB == nil {
+				known = false
+				continue
+			}
+			amount = *d.RemainingRUB
+		}
+		net += signed(d, amount)
+	}
+	return net, known
+}
+
+func netTotals(list domain.DebtList, userID int64) (owed, owe domain.Money) {
+	groups := map[string][]domain.Debt{}
+	for _, d := range list.Items {
+		key := personKey(d, userID)
+		groups[key] = append(groups[key], d)
+	}
+	for _, debts := range groups {
+		var credit, debit []domain.Debt
+		for _, d := range debts {
+			if d.Direction == domain.OwedToMe {
+				credit = append(credit, d)
+			} else {
+				debit = append(debit, d)
+			}
+		}
+		net, known := netRubles(credit, debit)
+		if !known {
+			continue
+		}
+		if net > 0 {
+			owed += net
+		} else {
+			owe -= net
+		}
+	}
+	return owed, owe
 }
 
 // debtAmounts перечисляет остатки долгов: «22,31 ₾ + 16,25 ₾».
@@ -322,20 +372,11 @@ func personTotal(owed, owe []domain.Debt) string {
 	if currency, native, ok := sameCurrencyNet(owed, owe); ok {
 		net, amount = native, html.EscapeString(debtAmount(absMoney(native), currency))
 	} else {
-		known := true
-		for _, d := range append(append([]domain.Debt(nil), owed...), owe...) {
-			switch {
-			case !foreign(d.Currency):
-				net += signed(d, d.Remaining)
-			case d.RemainingRUB != nil:
-				net += signed(d, *d.RemainingRUB)
-			default:
-				known = false
-			}
-		}
+		value, known := netRubles(owed, owe)
 		if !known {
 			return textPersonTotalUnknown
 		}
+		net = value
 		amount = "≈ " + rubles(absMoney(net))
 	}
 	switch {

@@ -111,6 +111,32 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 	}
 }
 
+func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
+	today := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
+	me, maxim := int64(1), int64(2)
+	rub := func(m domain.Money) *domain.Money { return &m }
+	owed := domain.Debt{ID: 1, CreatedBy: me, Status: domain.DebtConfirmed, CreditorID: &me, DebtorID: &maxim,
+		Direction: domain.OwedToMe, Counterparty: "Максим", Currency: "GEL", Amount: 3200, Remaining: 3200, RemainingRUB: rub(101485), Comment: "за падл"}
+	owe := domain.Debt{ID: 2, CreatedBy: maxim, Status: domain.DebtConfirmed, CreditorID: &maxim, DebtorID: &me,
+		Direction: domain.IOwe, Counterparty: "Максим", Currency: "GEL", Amount: 1200, Remaining: 1200, RemainingRUB: rub(38057), Comment: "чек"}
+	list := domain.DebtList{Items: []domain.Debt{owed, owe}, OwedToMe: 101485, IOwe: 38057}
+	text := formatDebts(list, me, today)
+	for _, want := range []string{
+		"<b>Мне должны: ≈ 634,28 ₽</b>",
+		"<b>Мои долги: ≈ 0 ₽</b>",
+		"👤 <b>Максим</b>\n• тебе 32 ₾ (1 014,85 ₽) · за падл",
+		"• с тебя 12 ₾ (380,57 ₽) · чек",
+		"<b>Итого: тебе должны 20 ₾</b>",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+	if strings.Contains(text, "1 014,85 ₽</b>") || strings.Contains(text, "380,57 ₽</b>") {
+		t.Fatalf("gross totals shown: %q", text)
+	}
+}
+
 func TestDebtsKeyboardOffersOnlyAllowedActions(t *testing.T) {
 	list := domain.DebtList{
 		Invites: []domain.Debt{{ID: 7, Direction: domain.IOwe, Counterparty: "Константин", Remaining: 500000}},
