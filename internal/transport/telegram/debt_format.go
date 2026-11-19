@@ -436,13 +436,17 @@ func personTotal(owed, owe []domain.Debt) string {
 		net = value
 		amount = "≈ " + rubles(absMoney(net))
 	}
+	total := textPersonTotalEven
 	switch {
 	case net > 0:
-		return fmt.Sprintf(textPersonTotalOwed, amount) + rubleText + detail
+		total = fmt.Sprintf(textPersonTotalOwed, amount) + rubleText
 	case net < 0:
-		return fmt.Sprintf(textPersonTotalOwe, amount) + rubleText + detail
+		total = fmt.Sprintf(textPersonTotalOwe, amount) + rubleText
 	}
-	return textPersonTotalEven
+	if detail != "" && net != 0 {
+		return detail + "\n" + total
+	}
+	return total
 }
 
 func signed(d domain.Debt, amount domain.Money) domain.Money {

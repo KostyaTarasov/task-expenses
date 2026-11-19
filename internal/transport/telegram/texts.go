@@ -349,7 +349,7 @@ const (
 	textPersonTotalOwe             = "<b>Итого: с тебя %s</b>"
 	textPersonTotalEven            = "<b>Итого: долги взаимно гасятся</b>"
 	textPersonTotalUnknown         = "Итог не посчитан: для части долгов нет курса."
-	textPersonTotalNet             = " (%s − %s)"
+	textPersonTotalNet             = "%s − %s"
 	textSettlementRequests         = "📨 <b>Предложения изменить долги:</b>"
 	textSettlementIncoming         = "• %s предлагает объединить твои долги в один — %s"
 	textSettlementOutgoing         = "• Твоё предложение для %s ожидает подтверждения."
