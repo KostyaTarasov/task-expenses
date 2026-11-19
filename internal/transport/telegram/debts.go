@@ -59,7 +59,7 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 	if err := h.debts.MergeConfirmedPairs(ctx, userID); err != nil {
 		h.logger.Warn("не удалось объединить подтверждённые долги", "user_id", userID, "error", errText(err))
 	}
-	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
+	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID, IncludeSettled: true})
 	if err != nil {
 		return "", nil, err
 	}

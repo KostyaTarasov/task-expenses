@@ -127,6 +127,9 @@ func moneyTotal(debts []domain.Debt) string {
 	sums := map[string]domain.Money{}
 	rub, rubKnown := domain.Money(0), true
 	for _, d := range debts {
+		if d.Remaining == 0 {
+			continue
+		}
 		currency := d.Currency
 		if currency == "" {
 			currency = "RUB"
@@ -311,7 +314,16 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 	var lines []string
 	for _, key := range order {
 		debts := groups[key]
-		name := personName(debts[0])
+		var visible []domain.Debt
+		for _, d := range debts {
+			if d.Remaining > 0 {
+				visible = append(visible, d)
+			}
+		}
+		if len(visible) == 0 {
+			continue
+		}
+		name := personName(visible[0])
 		var owed, owe []domain.Debt
 		for _, d := range debts {
 			if d.Direction == domain.OwedToMe {
@@ -330,7 +342,7 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 			header += textPersonOwed
 		}
 		lines = append(lines, "", header)
-		for _, d := range debts {
+		for _, d := range visible {
 			lines = append(lines, personLine(d, name, mixed, today))
 		}
 		if len(debts) > 1 || debts[0].FromSettlement() {
@@ -363,14 +375,55 @@ func personLine(d domain.Debt, name string, mixed bool, today time.Time) string 
 	return line + debtDetails(d, today)
 }
 
+func netDetailAmount(d domain.Debt, settlements map[int64]bool) domain.Money {
+	if d.Remaining > 0 {
+		if d.FromSettlement() {
+			return 0
+		}
+		return d.Remaining
+	}
+	var settled domain.Money
+	for _, payment := range d.Payments {
+		if !payment.Confirmed || !payment.FromSettlement() || payment.SettlementID == nil || !settlements[*payment.SettlementID] {
+			continue
+		}
+		settled += payment.Amount
+	}
+	return settled
+}
+
+func netDetailText(m domain.Money) string {
+	return html.EscapeString(strings.TrimSuffix(rubles(m), " ₽"))
+}
+
 func personTotal(owed, owe []domain.Debt) string {
 	if len(owed) == 0 || len(owe) == 0 {
 		return fmt.Sprintf(textPersonTotal, moneyTotal(append(owed, owe...)))
 	}
-	amount := ""
+	amount, detail := "", ""
 	var net domain.Money
 	if currency, native, ok := sameCurrencyNet(owed, owe); ok {
 		net, amount = native, html.EscapeString(debtAmount(absMoney(native), currency))
+		settlements := map[int64]bool{}
+		for _, d := range append(append([]domain.Debt(nil), owed...), owe...) {
+			if d.Remaining > 0 && d.SettlementID != nil {
+				settlements[*d.SettlementID] = true
+			}
+		}
+		var owedSum, oweSum domain.Money
+		for _, d := range owed {
+			owedSum += netDetailAmount(d, settlements)
+		}
+		for _, d := range owe {
+			oweSum += netDetailAmount(d, settlements)
+		}
+		if owedSum > 0 && oweSum > 0 {
+			larger, smaller := owedSum, oweSum
+			if net < 0 {
+				larger, smaller = oweSum, owedSum
+			}
+			detail = fmt.Sprintf(textPersonTotalNet, netDetailText(larger), netDetailText(smaller))
+		}
 	} else {
 		value, known := netRubles(owed, owe)
 		if !known {
@@ -381,9 +434,9 @@ func personTotal(owed, owe []domain.Debt) string {
 	}
 	switch {
 	case net > 0:
-		return fmt.Sprintf(textPersonTotalOwed, amount)
+		return fmt.Sprintf(textPersonTotalOwed, amount) + detail
 	case net < 0:
-		return fmt.Sprintf(textPersonTotalOwe, amount)
+		return fmt.Sprintf(textPersonTotalOwe, amount) + detail
 	}
 	return textPersonTotalEven
 }
