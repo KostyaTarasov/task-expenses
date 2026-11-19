@@ -252,13 +252,24 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	default:
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonSentMany, len(list.Outgoing)), CallbackData: sentListCallback}})
 	}
-	seenDetails := map[string]bool{}
+	seenDetails, seenAmounts := map[string]bool{}, map[string]bool{}
 	for _, d := range list.Items {
 		if d.Status != domain.DebtConfirmed || !d.Debtor(userID) || d.Remaining <= 0 {
 			continue
 		}
-		amount := debtAmount(d.Remaining, d.Currency)
-		copyAmount := strings.ReplaceAll(strings.TrimSuffix(d.Remaining.String(), ".00"), ".", ",")
+		key := personKey(d, userID) + "|" + d.Currency
+		remaining := d.Remaining
+		for _, other := range list.Items {
+			if other.Status == domain.DebtConfirmed && other.Creditor(userID) && other.Currency == d.Currency && personKey(other, userID)+"|"+other.Currency == key {
+				remaining -= other.Remaining
+			}
+		}
+		if remaining <= 0 || seenAmounts[key] {
+			continue
+		}
+		seenAmounts[key] = true
+		amount := debtAmount(remaining, d.Currency)
+		copyAmount := strings.ReplaceAll(strings.TrimSuffix(remaining.String(), ".00"), ".", ",")
 		rows = append(rows, []models.InlineKeyboardButton{copyDebtText(fitName(personName(d), func(name string) string {
 			return fmt.Sprintf(buttonCopyDebtAmount, name, amount)
 		}), copyAmount)})

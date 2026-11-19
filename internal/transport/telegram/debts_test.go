@@ -135,12 +135,19 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 	if strings.Contains(text, "1 014,85 ₽</b>") || strings.Contains(text, "380,57 ₽</b>") {
 		t.Fatalf("gross totals shown: %q", text)
 	}
+	if rows := debtsKeyboard(list, me); len(rows) != 0 {
+		t.Fatalf("rows for owed net = %+v", rows)
+	}
 	owed.Direction, owe.Direction = domain.IOwe, domain.OwedToMe
 	owed.CreditorID, owe.CreditorID = &maxim, &me
 	owed.DebtorID, owe.DebtorID = &me, &maxim
 	text = formatDebts(domain.DebtList{Items: []domain.Debt{owed, owe}, OwedToMe: 38057, IOwe: 101485}, me, today)
 	if !strings.Contains(text, "<b>Итого: с тебя 20 ₾</b> (32 ₾ − 12 ₾)") {
 		t.Fatalf("reverse net = %q", text)
+	}
+	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{owed, owe}}, me)
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].CopyText == nil || rows[0][0].Text != "📋 Я должен · Максим · 20 ₾" || rows[0][0].CopyText.Text != "20" {
+		t.Fatalf("net copy button = %+v", rows)
 	}
 }
 
@@ -1235,7 +1242,10 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	if strings.Count(text, "Итого") != 2 {
 		t.Fatalf("totals only for people with several positions: %s", text)
 	}
-	rows := debtsKeyboard(list, me)
+	if rows := debtsKeyboard(list, me); len(rows) != 0 {
+		t.Fatalf("кнопки копирования быть не должно: %+v", rows)
+	}
+	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{oweTo}}, me)
 	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].CopyText == nil {
 		t.Fatalf("ожидалась только кнопка копирования суммы: %+v", rows)
 	}
