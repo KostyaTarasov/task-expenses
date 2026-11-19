@@ -842,7 +842,7 @@ func TestSettlementKeepsEachSideNameWhenAnchorCreatedByOther(t *testing.T) {
 	}
 }
 
-func TestMergeConfirmedPairsKeepsOldDebtsWithSettlementHistory(t *testing.T) {
+func TestMergeConfirmedPairsHidesReturnedDebts(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
 	s := New(repo, time.UTC)
@@ -862,11 +862,11 @@ func TestMergeConfirmedPairsKeepsOldDebtsWithSettlementHistory(t *testing.T) {
 	if err != nil || len(open.Items) != 1 || open.Items[0].Remaining != 2000 || open.IOwe != 2000 || open.OwedToMe != 0 {
 		t.Fatalf("net debt = %+v, err = %v", open, err)
 	}
-	all, err := s.List(ctx, domain.DebtFilter{UserID: 1, IncludeSettled: true})
-	if err != nil || len(all.Items) != 3 {
-		t.Fatalf("history = %+v, err = %v", all.Items, err)
+	all, err := repo.ListDebts(ctx, domain.DebtFilter{UserID: 1, IncludeClosed: true})
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all debts = %+v, err = %v", all, err)
 	}
-	for _, d := range all.Items {
+	for _, d := range all {
 		if d.ID != owed.ID && d.ID != owe.ID {
 			continue
 		}

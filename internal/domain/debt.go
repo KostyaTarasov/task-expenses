@@ -261,9 +261,8 @@ type InviteEventFilter struct {
 }
 
 type DebtFilter struct {
-	UserID         int64
-	IncludeClosed  bool
-	IncludeSettled bool
+	UserID        int64
+	IncludeClosed bool
 }
 
 type DebtList struct {

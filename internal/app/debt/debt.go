@@ -218,27 +218,6 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 	if err != nil {
 		return domain.DebtList{}, err
 	}
-	if f.IncludeSettled && !f.IncludeClosed {
-		all, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: f.UserID, IncludeClosed: true})
-		if err != nil {
-			return domain.DebtList{}, err
-		}
-		active := make(map[int64]bool, len(debts))
-		for _, d := range debts {
-			active[d.ID] = true
-		}
-		for _, d := range all {
-			if !active[d.ID] && closedBySettlement(d) {
-				debts = append(debts, d)
-			}
-		}
-		sort.Slice(debts, func(i, j int) bool {
-			if !debts[i].LentAt.Equal(debts[j].LentAt.Time) {
-				return debts[i].LentAt.Before(debts[j].LentAt.Time)
-			}
-			return debts[i].ID < debts[j].ID
-		})
-	}
 	invites, err := s.repo.ListDebtInvites(ctx, f.UserID)
 	if err != nil {
 		return domain.DebtList{}, err
@@ -354,18 +333,6 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 		return domain.DebtList{}, err
 	}
 	return list, nil
-}
-
-func closedBySettlement(d domain.Debt) bool {
-	if d.Status != domain.DebtConfirmed {
-		return false
-	}
-	for _, payment := range d.Payments {
-		if payment.Confirmed && payment.FromSettlement() {
-			return true
-		}
-	}
-	return false
 }
 
 func sumDebtRubles(debts []domain.Debt) domain.Money {
