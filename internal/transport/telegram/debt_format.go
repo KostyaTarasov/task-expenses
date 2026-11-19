@@ -121,8 +121,8 @@ func personName(d domain.Debt) string {
 	return d.Counterparty
 }
 
-// moneyTotal складывает остатки по валютам: «54,38 ₾» или «11,10 ₾ + 2 000 ₽ (≈ 2 344,19 ₽)».
-func moneyTotal(debts []domain.Debt) string {
+// moneyTotal складывает остатки по валютам и возвращает сумму и рублёвую подпись отдельно.
+func moneyTotal(debts []domain.Debt) (string, string) {
 	var currencies []string
 	sums := map[string]domain.Money{}
 	rub, rubKnown := domain.Money(0), true
@@ -151,13 +151,15 @@ func moneyTotal(debts []domain.Debt) string {
 	for _, currency := range currencies {
 		parts = append(parts, debtAmount(sums[currency], currency))
 	}
-	text := html.EscapeString(strings.Join(parts, " + "))
-	if len(currencies) == 1 && foreign(currencies[0]) && rubKnown {
-		text += " (" + rubles(rub) + ")"
-	} else if len(currencies) > 1 && rubKnown {
-		text += " (≈ " + rubles(rub) + ")"
+	text, rubleText := html.EscapeString(strings.Join(parts, " + ")), ""
+	if (len(currencies) == 1 && foreign(currencies[0]) || len(currencies) > 1) && rubKnown {
+		rubleText = " ("
+		if len(currencies) > 1 {
+			rubleText += "≈ "
+		}
+		rubleText += rubles(rub) + ")"
 	}
-	return text
+	return text, rubleText
 }
 
 func sameCurrencyNet(owed, owe []domain.Debt) (string, domain.Money, bool) {
@@ -398,15 +400,16 @@ func netDetailText(m domain.Money) string {
 
 func personTotal(owed, owe []domain.Debt) string {
 	if len(owed) == 0 || len(owe) == 0 {
-		return fmt.Sprintf(textPersonTotal, moneyTotal(append(owed, owe...)))
+		native, rubleText := moneyTotal(append(owed, owe...))
+		return fmt.Sprintf(textPersonTotal, native) + rubleText
 	}
-	amount, detail := "", ""
+	amount, rubleText, detail := "", "", ""
 	var net domain.Money
 	if currency, native, ok := sameCurrencyNet(owed, owe); ok {
 		net, amount = native, html.EscapeString(debtAmount(absMoney(native), currency))
 		if foreign(currency) {
 			if rub, known := netRubles(owed, owe); known {
-				amount += " ≈ " + rubles(absMoney(rub))
+				rubleText = " ≈ " + rubles(absMoney(rub))
 			}
 		}
 		settlements := map[int64]bool{}
@@ -439,9 +442,9 @@ func personTotal(owed, owe []domain.Debt) string {
 	}
 	switch {
 	case net > 0:
-		return fmt.Sprintf(textPersonTotalOwed, amount) + detail
+		return fmt.Sprintf(textPersonTotalOwed, amount) + rubleText + detail
 	case net < 0:
-		return fmt.Sprintf(textPersonTotalOwe, amount) + detail
+		return fmt.Sprintf(textPersonTotalOwe, amount) + rubleText + detail
 	}
 	return textPersonTotalEven
 }
