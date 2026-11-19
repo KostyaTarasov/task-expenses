@@ -61,3 +61,14 @@ test('initialEntryAccountID pre-selects active default card or falls back to ÐžÑ
   assert.equal(initialEntryAccountID(accounts, { currency: 'RUB', account_id: 10, pending: false }), 10)
   assert.equal(initialEntryAccountID(accounts, { currency: 'RUB', account_id: null, pending: false }), 0)
 })
+
+test('initialEntryAccountID treats a USDT account as a USD default', () => {
+  const usd = { currency: 'USD', account_id: null, pending: false }
+  assert.equal(initialEntryAccountID([{ id: 13, currency: 'USDT', archived: false }], usd), 13)
+  assert.equal(initialEntryAccountID([{ id: 13, currency: 'USDT', archived: true }], usd), 0)
+  const mixed = [
+    { id: 13, currency: 'USDT', archived: false },
+    { id: 15, currency: 'USD', archived: false },
+  ]
+  assert.equal(initialEntryAccountID(mixed, usd), 0)
+})

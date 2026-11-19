@@ -42,8 +42,9 @@ export function initialEntryAccountID(
   if (setting.account_id !== null && setting.account_id !== undefined) {
     return active.some(option => option.id === setting.account_id) ? setting.account_id : 0
   }
-  if (setting.currency && setting.currency !== 'RUB') {
-    const matching = active.filter(option => option.currency === setting.currency)
+  const currency = setting.currency
+  if (currency && currency !== 'RUB') {
+    const matching = active.filter(option => accountCurrencyMatches(option.currency, currency))
     if (matching.length === 1) return matching[0].id
   }
   return 0
