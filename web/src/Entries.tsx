@@ -5,6 +5,7 @@ import { api } from './api'
 import { Plot } from './Chart'
 import { YearSummary } from './YearSummary'
 import { BudgetSection } from './BudgetSection'
+import { LimitsSection } from './LimitsSection'
 import { OperationCurrencySelect } from './OperationCurrencySelect'
 import { OperationActions } from './OperationActions'
 import { NavigationIcon } from './BottomNavigation'
@@ -20,7 +21,6 @@ import type { OperationSectionID } from './navigation'
 import { formatMoney } from './format'
 import { describeChipLimit } from './limits'
 import { LimitEditor } from './LimitEditor'
-import { LimitSettings } from './LimitSettings'
 import { Donut } from './Donut'
 import { EntryModal } from './EntryModal'
 import { buildSubscriptionsSummary, loadSubscriptionEntries } from './subscriptionsSummary'
@@ -99,7 +99,6 @@ type Props = { initialOperation?: RegExpMatchArray | null; initialLimits?: boole
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
 export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation, initialLimits, addingExpense, setAddingExpense }: Props) {
-  const [limitsOpen, setLimitsOpen] = useState(initialLimits ?? false)
   const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
   const userID = String(viewerID || '')
@@ -124,6 +123,10 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
     const valid = Array.from(new Set(values.filter(validDisplayCurrency))).sort()
     setCurrencyScopes(current => current[kind]?.scope === scope && current[kind]?.values.join(',') === valid.join(',') ? current : { ...current, [kind]: { scope, values: valid } })
   }, [])
+
+  useEffect(() => {
+    if (initialLimits) showSection('limits')
+  }, [initialLimits, showSection])
 
   useEffect(() => {
     setPeriod(current => periodAfterDateChange(current, previousToday.current, today))
@@ -183,11 +186,6 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
   }
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label="Разделы операций" />
-    <div className="workspace-toolbar">
-      <button id="add-expense" type="button" className="workspace-main-action" disabled={!users.length} onClick={() => setAddingExpense(true)}>+ Расход</button>
-      <button type="button" className="text" onClick={() => setLimitsOpen(true)}>Лимиты</button>
-    </div>
-    {active && limitsOpen && <LimitSettings userID={userID} currencies={accountCurrencies} onClose={() => setLimitsOpen(false)} onChanged={() => { refresh(); onChanged?.() }} />}
     <WorkspaceToolbar label="Период и валюта операций">
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
@@ -208,6 +206,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
     <div className="workspace-sections">
       {entrySections.map(item => <EntrySection key={item.id} kind={item.id} initialID={initialOperation?.[1] === (item.id === 'expenses' ? 'e' : 'i') ? initialOperation[2] : undefined} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={isOpen(item.id)} active={active} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} addingExpense={addingExpense} setAddingExpense={setAddingExpense} />)}
       <BudgetSection key="budget" today={today} userID={userID} period={period} currency={currency} revision={version} active={active} open={isOpen('budget')} onToggle={toggleSection} summariesVisible={summariesVisible} isSummarySettled={summarySettled('budget')} onSummarySettled={markSettled} />
+      <LimitsSection key="limits" userID={userID} currencies={accountCurrencies} open={isOpen('limits')} onToggle={toggleSection} onChanged={() => { refresh(); onChanged?.() }} />
     </div>
   </section>
 }
@@ -217,7 +216,7 @@ const entrySections = [
   { id: 'incomes', title: 'Доходы', icon: 'incomes' },
 ] as const
 
-const operationSections = [...entrySections, { id: 'budget', title: 'Итоги', icon: 'operations' }] as const
+const operationSections = [...entrySections, { id: 'budget', title: 'Итоги', icon: 'operations' }, { id: 'limits', title: 'Лимиты', icon: 'limits' }] as const
 const operationSummarySources = ['expenses', 'incomes', 'budget']
 
 type EntrySectionProps = {
@@ -478,6 +477,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
       <WorkspaceSection group="operations" id={kind} title={config.title} description={kind === 'expenses' ? 'Покупки, категории и лимиты' : 'Поступления, источники и история'} icon={<NavigationIcon name={kind} />} amount={!summariesVisible || !isSummarySettled(kind) ? <SummaryPlaceholder /> : report ? money(report.current.total) : '—'} open={open} onToggle={onToggle}>
         <section className="ops-filters">
           {kind === 'incomes' && <button className="text section-add" onClick={() => setEditing(null)} disabled={!users.length}>+ Доход</button>}
+          {kind === 'expenses' && <button id="add-expense" className="text section-add" onClick={() => setAddingExpense(true)} disabled={!users.length}>+ Расход</button>}
           {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(category)}</Chip>}
           <input className="ops-search" type="search" placeholder="Поиск" aria-label="Поиск по комментарию" value={search} onChange={event => setSearch(event.target.value)} />
         </section>

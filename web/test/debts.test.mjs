@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupByPerson, personNetText } from '../src/debtGroups.ts'
+import { groupByPerson, personNetText, summaryTotals } from '../src/debtGroups.ts'
 
 const debt = (id, fields) => ({
   user_id: 1, id, direction: 'owed_to_me', counterparty: 'Roman', currency: 'RUB', amount: 100, repaid: 0,
@@ -23,6 +23,23 @@ test('groupByPerson merges debts with one person and sorts overdue people first'
   assert.equal(roman.net, -10)
   assert.equal(roman.unknown, true)
   assert.equal(people[0].overdue, 1)
+})
+
+test('summary totals offset counterpart debts before summing', () => {
+  const people = groupByPerson([
+    debt(1, { counterparty: 'Максим', currency: 'GEL', remaining: 32, remaining_rub: 1014.85 }),
+    debt(2, { counterparty: 'Максим', direction: 'i_owe', currency: 'GEL', remaining: 12, remaining_rub: 380.57 }),
+    debt(3, { counterparty: 'Имран', currency: 'GEL', remaining: 8, remaining_rub: 258.85 }),
+  ], '2026-11-03')
+  assert.deepEqual(summaryTotals(people), { owed: 893.13, owe: 0 })
+})
+
+test('summary totals keep the direction of each netted pair', () => {
+  const people = groupByPerson([
+    debt(1, { counterparty: 'Вася', remaining_rub: 100 }),
+    debt(2, { counterparty: 'Петя', direction: 'i_owe', remaining_rub: 250 }),
+  ], '2026-11-03')
+  assert.deepEqual(summaryTotals(people), { owed: 100, owe: 250 })
 })
 
 test('a debt without an exchange rate is not shown as a zero balance', () => {

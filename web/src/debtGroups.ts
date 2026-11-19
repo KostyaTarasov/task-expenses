@@ -56,3 +56,13 @@ export function personNetText(person: Person, format: (value: number) => string)
   if (person.net === 0) return person.unknown ? 'нет курса' : '0 ₽'
   return format(Math.abs(person.net) / 100)
 }
+
+export function summaryTotals(people: Person[]) {
+  let owed = 0
+  let owe = 0
+  for (const person of people) {
+    if (person.net > 0) owed += person.net
+    else owe -= person.net
+  }
+  return { owed: owed / 100, owe: owe / 100 }
+}

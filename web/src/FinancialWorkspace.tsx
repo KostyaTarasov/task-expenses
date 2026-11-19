@@ -4,6 +4,7 @@ import { useRequestGuard } from './useRequestGuard'
 import { Accounts } from './Accounts'
 import { Investments } from './Investments'
 import { Debts } from './Debts'
+import { groupByPerson, summaryTotals } from './debtGroups'
 import { Credits } from './Credits'
 import { Receipts } from './Receipts'
 import { NavigationIcon } from './BottomNavigation'
@@ -26,10 +27,9 @@ const capitalSections = [
 ] as const
 const capitalSummarySources = ['netWorth', 'accounts', 'portfolio', 'deposits']
 
-export function Finances({ users, today, localToday, active, onFirstExpense }: Props & { active: boolean; onFirstExpense: () => void }) {
+export function Finances({ users, today, localToday, active }: Props & { active: boolean }) {
   const userID = String(users[0]?.telegram_id ?? '')
   const [revision, setRevision] = useState(0)
-  const [noOperations, setNoOperations] = useState(false)
   const { isOpen, toggleSection, showSection } = useWorkspaceSections<CapitalSectionID>('capital')
   const [accounts, setAccounts] = useState<AccountList>()
   const [worth, setWorth] = useState<NetWorth>()
@@ -43,19 +43,6 @@ export function Finances({ users, today, localToday, active, onFirstExpense }: P
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const depositOpened = useCallback(() => setRequestedDeposit(null), [])
   const beginRequest = useRequestGuard(userID)
-  useEffect(() => {
-    setNoOperations(false)
-    if (!active || !userID) return
-    const controller = new AbortController()
-    const filters = { user_id: userID, limit: '1' }
-    Promise.all([api.expenses(filters, controller.signal), api.incomes(filters, controller.signal)])
-      .then(([expenses, incomes]) => {
-        if (!controller.signal.aborted) setNoOperations(expenses.total_count === 0 && incomes.total_count === 0)
-      })
-      .catch(() => {})
-    return () => controller.abort()
-  }, [active, userID])
-
   useEffect(() => {
     if (!active) return
     const current = beginRequest()
@@ -82,7 +69,6 @@ export function Finances({ users, today, localToday, active, onFirstExpense }: P
           <span className="capital-total-detail">Счета, вклады и инвестиции с учётом долгов</span>
         </div>
       </WorkspaceToolbar>
-      {noOperations && <div className="workspace-toolbar"><button type="button" className="workspace-main-action" onClick={onFirstExpense}>Добавить первый расход</button></div>}
       {error && <p className="error">{error}</p>}
       {worth?.warning && <p className="error">{worth.warning}{worth.stale_prices && <> <button type="button" className="text" onClick={refresh} disabled={worthLoading}>Повторить</button></>}</p>}
       {nextEvent && <section className="capital-upcoming" aria-label="Ближайшее событие по вкладам">
@@ -115,11 +101,12 @@ export function Settlements({ users, today, localToday }: Props) {
   const activeCredits = credits?.filter(item => item.active) ?? []
   const nextPayment = activeCredits.map(item => item.next_due_at).filter(date => date >= localToday).sort()[0]
   const paymentHint = nextPayment && daysBetween(localToday, nextPayment) <= 7 ? <span className="due">Платёж {relativeDay(nextPayment, localToday)}</span> : undefined
+  const debtTotals = debts ? summaryTotals(groupByPerson(debts.items, localToday)) : undefined
   return (
     <section className="workspace section-workspace settlements-workspace" aria-labelledby="page-title">
       <WorkspaceShortcuts group="settlement" items={settlementSections} isOpen={isOpen} onSelect={showSection} label="Разделы долгов" />
       <div className="workspace-sections">
-        <WorkspaceSection group="settlement" id="debts" title="Долги" description="Мне должны и я должен" icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debts.owed_to_me_rub > 0 ? 'profit' : undefined}>Мне {formatMoney(debts.owed_to_me_rub)}</span><span className={debts.i_owe_rub ? 'loss' : undefined}>Я {formatMoney(debts.i_owe_rub)}</span></span> : '—'} open={isOpen('debts')} onToggle={toggleSection}>
+        <WorkspaceSection group="settlement" id="debts" title="Долги" description="Мне должны и я должен" icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debtTotals?.owed ? 'profit' : undefined}>Мне {formatMoney(debtTotals?.owed ?? 0)}</span><span className={debtTotals?.owe ? 'loss' : undefined}>Я {formatMoney(debtTotals?.owe ?? 0)}</span></span> : '—'} open={isOpen('debts')} onToggle={toggleSection}>
           <Debts key={`debts-${userID}`} today={localToday} userID={userID} active={isOpen('debts')} onLoaded={setDebts} onFailed={() => setDebts(null)} onPersonOpen={() => showSection('debts')} />
         </WorkspaceSection>
         <WorkspaceSection group="settlement" id="receipts" title="Совместные чеки" description="Твои совместные покупки и позиции" icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? `В работе: ${receipts.length}` : '—'} open={isOpen('receipts')} onToggle={toggleSection}>

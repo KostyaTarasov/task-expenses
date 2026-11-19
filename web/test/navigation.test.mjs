@@ -14,6 +14,29 @@ test('capital is the middle default tab opened on launch', () => {
   assert.equal(primaryTabs[1].id, defaultTab)
 })
 
+test('разделы операций заканчиваются «Итогами» и «Лимитами» в этом порядке', () => {
+  const entries = readFileSync(new URL('../src/Entries.tsx', import.meta.url), 'utf8')
+  const limitsIndex = entries.indexOf("id: 'limits'")
+  const budgetIndex = entries.indexOf("id: 'budget'")
+  assert.ok(budgetIndex >= 0 && limitsIndex >= 0 && limitsIndex > budgetIndex)
+  assert.match(entries, /title: 'Лимиты'/)
+})
+
+test('старые верхние кнопки «+ Расход» и «Лимиты» убраны из панели операций', () => {
+  const entries = readFileSync(new URL('../src/Entries.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(entries, /id="add-expense"[\s\S]*?className="workspace-main-action"/)
+  assert.doesNotMatch(entries, /setLimitsOpen/)
+  assert.match(entries, /if \(initialLimits\) showSection\('limits'\)/)
+})
+
+test('лимиты открываются внутри раздела, а не модальным окном', () => {
+  const settings = readFileSync(new URL('../src/LimitSettings.tsx', import.meta.url), 'utf8')
+  const section = readFileSync(new URL('../src/LimitsSection.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(settings, /className="overlay"/)
+  assert.doesNotMatch(settings, /role="dialog"/)
+  assert.match(section, /<WorkspaceSection/)
+})
+
 test('sticky section shortcuts stay on one line with content-aware widths', () => {
   const css = readFileSync(new URL('../src/navigation.css', import.meta.url), 'utf8')
   const navBlock = css.match(/\.workspace-section-nav\s*\{([^}]*)\}/)?.[1] ?? ''

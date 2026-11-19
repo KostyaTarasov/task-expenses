@@ -4,7 +4,7 @@ import { api } from './api'
 import { AccountSelect } from './Accounts'
 import { formatMoney } from './format'
 import { showBackButton } from './telegram'
-import { groupByPerson, overdue, personNetText, type Person } from './debtGroups'
+import { groupByPerson, overdue, personNetText, summaryTotals, type Person } from './debtGroups'
 import { chartDay, daysBetween, relativeDay, shownDate } from './date'
 import type { AccountBalance, Debt, DebtList, DebtStatus } from './types'
 
@@ -29,6 +29,7 @@ export function Debts({ today, userID, active = true, onLoaded, onFailed, onPers
   const [selected, setSelected] = useState('')
   const openPerson = (key: string) => { setSelected(key); if (onPersonOpen) onPersonOpen(); else window.scrollTo(0, 0) }
   const people = useMemo(() => groupByPerson(list?.items ?? [], today), [list, today])
+  const totals = summaryTotals(people)
   const person = people.find(item => item.key === selected)
 
   useEffect(() => setSelected(''), [userID])
@@ -81,11 +82,11 @@ export function Debts({ today, userID, active = true, onLoaded, onFailed, onPers
           {!person && <section className="cards">
             <div className="card">
               <span>Мне должны · оценка в ₽</span>
-              <strong>{formatMoney(list?.owed_to_me_rub ?? 0)}</strong>
+              <strong>{formatMoney(totals.owed)}</strong>
             </div>
             <div className="card">
               <span>Мои долги · оценка в ₽</span>
-              <strong className={list?.i_owe_rub ? 'loss' : ''}>{formatMoney(list?.i_owe_rub ?? 0)}</strong>
+              <strong className={totals.owe ? 'loss' : ''}>{formatMoney(totals.owe)}</strong>
             </div>
           </section>}
           {!!list?.settlement_requests?.length && (

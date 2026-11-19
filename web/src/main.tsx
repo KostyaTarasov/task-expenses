@@ -83,11 +83,6 @@ function App({ initData }: { initData: string }) {
     setVisitedTabs(current => current.has(id) ? current : new Set(current).add(id))
     setTab(id)
   }
-  const openFirstExpense = () => {
-    selectTab('operations')
-    setAddingExpense(true)
-  }
-
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'auto' }) }, [tab])
 
   const [viewer, setViewer] = useState<Viewer | null>(null)
@@ -198,7 +193,7 @@ function App({ initData }: { initData: string }) {
       {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
-        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} localToday={localToday} onFirstExpense={openFirstExpense} /></div>}
+        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} localToday={localToday} /></div>}
         {tab === 'settlements' && <Settlements users={users} today={today} localToday={localToday} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Suspense>}
