@@ -13,13 +13,12 @@ import (
 )
 
 const (
-	cbBudgetShow   = "budget_show"
-	cbBudgetHide   = "budget_hide"
-	cbBudgetPrefix = "budget:"
+	cbBudgetShow = "budget_show"
+	cbBudgetHide = "budget_hide"
 )
 
 func isBudgetCallback(data string) bool {
-	return data == cbBudgetShow || data == cbBudgetHide || strings.HasPrefix(data, cbBudgetPrefix)
+	return data == cbBudgetShow || data == cbBudgetHide
 }
 
 func (h *Handler) budgetScreen(ctx context.Context, userID int64) (string, error) {
