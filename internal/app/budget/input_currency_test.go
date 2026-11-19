@@ -3,6 +3,7 @@ package budget
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -175,6 +176,13 @@ func TestForeignCurrenciesAndDefaultAccountCandidates(t *testing.T) {
 	}
 	if len(foreign) != 2 || foreign[0] != "GEL" || foreign[1] != "USD" {
 		t.Fatalf("ForeignCurrencies = %v; want [GEL USD]", foreign)
+	}
+
+	if choices := s.CurrencyChoices(ctx, 7, false); !slices.Equal(choices, []string{"RUB", "GEL", "USD"}) {
+		t.Fatalf("CurrencyChoices = %v; want [RUB GEL USD]", choices)
+	}
+	if choices := s.CurrencyChoices(ctx, 7, true); !slices.Equal(choices, []string{"RUB", "GEL", "USD", "EUR"}) {
+		t.Fatalf("CurrencyChoices with defaults = %v; want [RUB GEL USD EUR]", choices)
 	}
 
 	rubCandidates, err := s.DefaultAccountCandidates(ctx, 7, "RUB")

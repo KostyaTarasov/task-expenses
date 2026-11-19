@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
@@ -103,26 +102,6 @@ func (e *errCurrencyQuestion) Error() string {
 	return "пользователь не указал валюту суммы"
 }
 
-func (a *Agent) currencyChoices(ctx context.Context, userID int64, includeDefaults bool) []string {
-	currencies := []string{"RUB"}
-	foreign, err := a.expenses.ForeignCurrencies(ctx, userID)
-	if err == nil {
-		for _, code := range foreign {
-			if budget.ValidCurrency(code) && !slices.Contains(currencies, code) {
-				currencies = append(currencies, code)
-			}
-		}
-	}
-	if includeDefaults {
-		for _, code := range []string{"GEL", "USD", "EUR"} {
-			if !slices.Contains(currencies, code) {
-				currencies = append(currencies, code)
-			}
-		}
-	}
-	return currencies
-}
-
 func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, account string) (string, error) {
 	if stated := statedCurrency(ctx); stated != "" {
 		return stated, nil
@@ -136,7 +115,7 @@ func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, acco
 		return given, nil
 	}
 	if mixedCurrencies(ownWords(text)) {
-		return "", &errCurrencyQuestion{currencies: a.currencyChoices(ctx, userID, true)}
+		return "", &errCurrencyQuestion{currencies: a.expenses.CurrencyChoices(ctx, userID, true)}
 	}
 	if !strings.Contains(text, photoMarker) {
 		if strings.TrimSpace(account) != "" {
@@ -148,7 +127,7 @@ func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, acco
 			return setting.Code, err
 		}
 		if setting.Pending {
-			return "", &errCurrencyQuestion{remember: true, currencies: a.currencyChoices(ctx, userID, true)}
+			return "", &errCurrencyQuestion{remember: true, currencies: a.expenses.CurrencyChoices(ctx, userID, true)}
 		}
 	}
 	if given != "" && given != "RUB" || strings.TrimSpace(account) != "" {

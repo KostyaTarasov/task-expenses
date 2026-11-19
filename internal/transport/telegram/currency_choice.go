@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -163,20 +162,7 @@ func (h *Handler) offerCurrencyMenu(ctx context.Context, b *bot.Bot, chatID, use
 		h.send(ctx, b, chatID, textInputCurrencyHelp)
 		return
 	}
-	currencies := []string{"RUB"}
-	foreign, err := h.service.ForeignCurrencies(ctx, userID)
-	if err == nil {
-		for _, code := range foreign {
-			if budget.ValidCurrency(code) && !slices.Contains(currencies, code) {
-				currencies = append(currencies, code)
-			}
-		}
-	}
-	for _, code := range []string{"GEL", "USD", "EUR"} {
-		if !slices.Contains(currencies, code) {
-			currencies = append(currencies, code)
-		}
-	}
+	currencies := h.service.CurrencyChoices(ctx, userID, true)
 	token, err := newChoiceToken()
 	if err != nil {
 		h.send(ctx, b, chatID, textInputCurrencyHelp)

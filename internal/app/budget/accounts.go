@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -314,6 +315,26 @@ func (s *Service) ForeignCurrencies(ctx context.Context, userID int64) ([]string
 		}
 	}
 	return currencies, nil
+}
+
+func (s *Service) CurrencyChoices(ctx context.Context, userID int64, includeDefaults bool) []string {
+	currencies := []string{"RUB"}
+	foreign, err := s.ForeignCurrencies(ctx, userID)
+	if err == nil {
+		for _, code := range foreign {
+			if ValidCurrency(code) && !slices.Contains(currencies, code) {
+				currencies = append(currencies, code)
+			}
+		}
+	}
+	if includeDefaults {
+		for _, code := range []string{"GEL", "USD", "EUR"} {
+			if !slices.Contains(currencies, code) {
+				currencies = append(currencies, code)
+			}
+		}
+	}
+	return currencies
 }
 
 func (s *Service) DefaultAccountCandidates(ctx context.Context, userID int64, currency string) ([]domain.Account, error) {
