@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
 )
@@ -63,6 +64,81 @@ func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testin
 	f.message(102, buttonReceipts, false)
 	if f.fake.sentTo("42") != before+1 || f.chat.calls != 0 {
 		t.Fatal("receipts button did not list receipts without the model")
+	}
+}
+
+func TestReceiptContactsPickerCancellationRestoresMenu(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.investments = &invest.Service{}
+	view := sharedReceipt(t, f)
+	sharedCallback(f, 42, collectionCallback(view, "contacts"))
+	picker := f.fake.find(t, "sendMessage", "42", "Выбери людей для чека")
+	if !strings.Contains(picker.form["reply_markup"], `"one_time_keyboard":true`) || f.h.peekDebtStep(42) != receiptContactsStep {
+		t.Fatalf("picker keyboard or state missing: %s", picker.form["reply_markup"])
+	}
+	f.fake.reset()
+	f.message(101, "просто текст", false)
+	menu := f.fake.find(t, "sendMessage", "42", textMenuRestored)
+	if !strings.Contains(menu.form["reply_markup"], buttonBudget) {
+		t.Fatalf("menu keyboard missing after cancelled picker: %s", menu.form["reply_markup"])
+	}
+	if f.chat.calls != 0 || f.h.peekDebtStep(42) != "" {
+		t.Fatal("cancelled picker reached LLM or left pending state")
+	}
+	f.fake.reset()
+	f.message(102, "ещё текст", false)
+	if f.chat.calls == 0 {
+		t.Fatal("message after restored menu was swallowed")
+	}
+}
+
+func TestReceiptContactsPickerSelectionStillAddsParticipants(t *testing.T) {
+	f := newPhotoBot(t)
+	view := sharedReceipt(t, f)
+	sharedCallback(f, 42, collectionCallback(view, "contacts"))
+	picker := f.fake.find(t, "sendMessage", "42", "Выбери людей для чека")
+	var keyboard models.ReplyKeyboardMarkup
+	if err := json.Unmarshal([]byte(picker.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	requestID := keyboard.Keyboard[0][0].RequestUsers.RequestID
+	f.fake.reset()
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{
+		ID: 101, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+		UsersShared: &models.UsersShared{RequestID: int(requestID), Users: []models.SharedUser{{UserID: 7, FirstName: "Самвел"}}},
+	}})
+	updated, err := f.h.receipts.Collaboration(context.Background(), view.ReceiptID, 42)
+	if err != nil || len(updated.Participants) != 2 || updated.Participants[1].Name != "Самвел" {
+		t.Fatalf("selection broken: participants=%+v err=%v", updated.Participants, err)
+	}
+	if f.h.peekDebtStep(42) != "" {
+		t.Fatal("selection left picker state")
+	}
+	f.fake.find(t, "sendMessage", "42", "Участники добавлены")
+}
+
+func TestReceiptContactsPickerCommandClearsWait(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.investments = &invest.Service{}
+	view := sharedReceipt(t, f)
+	sharedCallback(f, 42, collectionCallback(view, "contacts"))
+	f.fake.reset()
+	f.message(103, buttonReceipts, false)
+	f.fake.find(t, "sendMessage", "42", "Незавершённые чеки")
+	if f.h.peekDebtStep(42) != "" {
+		t.Fatal("command did not clear picker state")
+	}
+	f.fake.reset()
+	f.message(104, "после команды", false)
+	f.fake.mu.Lock()
+	defer f.fake.mu.Unlock()
+	for _, call := range f.fake.calls {
+		if strings.Contains(call.form["text"], textMenuRestored) {
+			t.Fatalf("menu restored twice after command: %+v", call)
+		}
+	}
+	if _, ok := f.h.pendingInvite(42); ok {
+		t.Fatal("picker consumed invite step")
 	}
 }
 

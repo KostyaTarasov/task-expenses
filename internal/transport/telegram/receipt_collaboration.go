@@ -20,6 +20,7 @@ const receiptCollaborationPrefix = "rc:"
 const receiptBoundPrefix = "r:"
 const receiptNewCallback = "receipt:new"
 const receiptListCallback = "receipt:list"
+const receiptContactsStep debtStep = "receipt_contacts"
 
 func (h *Handler) receiptListCommand(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	if text := strings.TrimSpace(m.Text); text != buttonReceipts && strings.SplitN(strings.ToLower(text), "@", 2)[0] != "/receipts" {
@@ -734,7 +735,9 @@ func (h *Handler) receiptContactsAction(a receiptAction) {
 	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: 9, RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, OneTimeKeyboard: true}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Выбери людей для чека №" + id[len(id)-6:] + ". Пока приглашения не отправляются. Вернуться к этому чеку можно по его карточке.", ReplyMarkup: keyboard}); err != nil {
 		h.logger.Warn("не удалось предложить контакты чека", "error", err)
+		return
 	}
+	h.setDebtStep(q.From.ID, receiptContactsStep)
 }
 
 func sharedReceiptDebt(draft domain.ReceiptDraft, person domain.ReceiptRecipient) (domain.Debt, bool) {

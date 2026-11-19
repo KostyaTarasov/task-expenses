@@ -186,6 +186,11 @@ func chooseKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	userID := m.From.ID
 	text := strings.TrimSpace(m.Text)
+	if h.peekDebtStep(userID) == receiptContactsStep && text != buttonBack && actionFor(text) == actionNone {
+		h.takeDebtStep(userID)
+		h.sendMenu(ctx, b, m.Chat.ID)
+		return true
+	}
 	release := h.inviteLock(userID)
 	defer release()
 	invite, ok := h.pendingInvite(userID)
@@ -260,6 +265,7 @@ func (h *Handler) reofferChangedInvite(ctx context.Context, b *bot.Bot, chatID, 
 	d, err := h.debts.Get(ctx, invite.debtID, userID)
 	if err != nil || d.Status != domain.DebtPersonal || debtTerms(d) == terms {
 		h.forgetInvite(userID)
+		h.sendWithMenu(ctx, b, chatID, textMenuRestored)
 		return
 	}
 	h.offerInvite(ctx, b, chatID, userID, invite.debtID, invite.batch)

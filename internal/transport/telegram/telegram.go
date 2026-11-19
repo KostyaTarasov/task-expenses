@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -52,6 +53,13 @@ type Handler struct {
 	profile           *profile.Service
 	subscriptions     *subscription.Service
 	gifts             *gift.Service
+
+	giftInvitesMu sync.Mutex
+	giftInvites   map[int64]pendingGiftInvite
+	giftInviteSeq atomic.Int32
+
+	giftPromptsMu sync.Mutex
+	giftPrompts   map[int64]pendingGiftPrompt
 
 	invitesMu    sync.Mutex
 	invites      map[int64]pendingInvite
@@ -223,9 +231,12 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if m.UsersShared != nil {
-		h.clearPending(m.From.ID)
 		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 		defer cancel()
+		if h.giftContactsShared(requestCtx, b, m) {
+			return
+		}
+		h.clearPending(m.From.ID)
 		if h.receiptContactsShared(requestCtx, b, m) {
 			return
 		}
@@ -294,6 +305,8 @@ func (h *Handler) clearPending(userID int64) {
 	h.startingBalancesInput(userID, 0)
 	h.takeDebtStep(userID)
 	h.clearInvestPhotoText(userID)
+	h.forgetGiftInvite(userID)
+	h.forgetGiftPrompt(userID)
 	if h.agent != nil {
 		h.agent.ClearPending(userID)
 	}
