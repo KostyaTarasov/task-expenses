@@ -137,7 +137,7 @@ func (a *Agent) operationCurrency(ctx context.Context, userID int64, given, acco
 	if err != nil || len(currencies) == 0 {
 		return given, err
 	}
-	return "", &errCurrencyQuestion{currencies: append([]string{"RUB"}, currencies...)}
+	return "", &errCurrencyQuestion{remember: true, currencies: append([]string{"RUB"}, currencies...)}
 }
 
 func currencyError(err error) string {
@@ -174,8 +174,8 @@ func (a *Agent) operationPlacement(ctx context.Context, userID int64, given, acc
 	if err != nil {
 		return "", nil, err
 	}
-	if setting.Pending && currency != "" && !mixedCurrencies(userText(ctx)) {
-		setting, err = a.expenses.SetInputCurrency(ctx, userID, currency, true)
+	if currency != "" && !mixedCurrencies(userText(ctx)) && (setting.Pending || setting.Code == "" && a.expenses.InputCurrencyEnabled()) {
+		setting, err = a.expenses.SetInputCurrency(ctx, userID, currency, setting.Pending)
 		if err != nil {
 			return "", nil, err
 		}

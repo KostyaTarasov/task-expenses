@@ -72,6 +72,28 @@ func (w *currencyWallets) GetAccount(ctx context.Context, id int64, userID *int6
 	return domain.Account{}, domain.ErrAccountNotFound
 }
 
+func TestExistingUserWithoutCurrencyRemembersFirstStatedCurrency(t *testing.T) {
+	ctx := context.Background()
+	userID := int64(7)
+	settings := inputCurrencies{userID: {Code: "", Pending: false}}
+	expenses := budget.New(memory.New(), time.UTC).WithRates(followupRates{}).WithInputCurrency(settings)
+	model := &scriptedLLM{messages: []llm.Message{securityResponse(securityCall("add_expense", `{"amount":5,"currency":"GEL","category":"продукты","comment":"кофе"}`))}}
+	a := New(model, expenses, time.UTC)
+	if reply, err := a.Handle(ctx, userID, "кофе 5 лари"); err != nil || !strings.Contains(reply, "5 ₾") {
+		t.Fatalf("reply=%q err=%v", reply, err)
+	}
+	if got := settings[userID]; got.Code != "GEL" || got.Pending {
+		t.Fatalf("first stated currency not remembered: %+v", got)
+	}
+	model.messages = []llm.Message{securityResponse(securityCall("add_expense", `{"amount":10,"currency":"USD","category":"продукты","comment":"чай"}`))}
+	if reply, err := a.Handle(ctx, userID, "чай 10 долларов"); err != nil || !strings.Contains(reply, "10 $") {
+		t.Fatalf("reply=%q err=%v", reply, err)
+	}
+	if got := settings[userID]; got.Code != "GEL" {
+		t.Fatalf("one-time currency overwrote the default: %+v", got)
+	}
+}
+
 func TestFirstCurrencyAndMove(t *testing.T) {
 	for _, first := range []string{"кофе 5", "кофе 5 в ларих"} {
 		t.Run(first, func(t *testing.T) {
@@ -329,13 +351,13 @@ func TestCurrencyChoiceAmbiguousCardsPromptAndOneTimeChoice(t *testing.T) {
 	if _, _, err := a2.HandleWithEffects(choiceCtx2, userID, "чай 4"); err != nil {
 		t.Fatal(err)
 	}
-	if choice2.Remember {
-		t.Fatalf("expected non-remember choice for Code=\"\": %+v", choice2)
+	if !choice2.Remember {
+		t.Fatalf("expected remembered choice for Code=\"\": %+v", choice2)
 	}
-	if _, _, err := a2.ApplyCurrencyChoice(ctx, userID, *choice2, "RUB", false, nil); err != nil {
+	if _, _, err := a2.ApplyCurrencyChoice(ctx, userID, *choice2, "RUB", choice2.Remember, nil); err != nil {
 		t.Fatal(err)
 	}
-	if settings[userID].Code != "" {
-		t.Fatalf("one-time choice mutated default currency: %+v", settings[userID])
+	if settings[userID].Code != "RUB" {
+		t.Fatalf("first choice should become default currency: %+v", settings[userID])
 	}
 }

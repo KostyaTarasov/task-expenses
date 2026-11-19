@@ -239,7 +239,7 @@ func TestCurrencyAndAccountInlineButtonsFlow(t *testing.T) {
 	}
 }
 
-func TestCurrencyChoiceOneTimeVsDefaultAndCommand(t *testing.T) {
+func TestCurrencyChoiceSetsDefaultAndCommand(t *testing.T) {
 	env := newCurrencyTestEnv(t, domain.InputCurrency{Code: ""})
 	userID := int64(7)
 
@@ -248,18 +248,18 @@ func TestCurrencyChoiceOneTimeVsDefaultAndCommand(t *testing.T) {
 	if len(sent) != 1 || strings.Contains(sent[0].form["reply_markup"], "Всегда") || !strings.Contains(sent[0].form["text"], "Капитал → Счета") {
 		t.Fatalf("prompt = %+v", sent)
 	}
-	var oneTimeCB string
+	var defaultCB string
 	for _, cb := range extractInlineCallbacks(t, sent[0].form["reply_markup"]) {
-		if strings.Contains(cb, ":GEL:0") {
-			oneTimeCB = cb
+		if strings.Contains(cb, ":GEL:1") {
+			defaultCB = cb
 		}
 	}
-	if oneTimeCB == "" {
-		t.Fatalf("missing one-time GEL button in %s", sent[0].form["reply_markup"])
+	if defaultCB == "" {
+		t.Fatalf("missing default GEL button in %s", sent[0].form["reply_markup"])
 	}
 
 	msgID := len(env.fake.calls)
-	env.click(userID, msgID, oneTimeCB)
+	env.click(userID, msgID, defaultCB)
 	edits := callsOf(env.fake, "editMessageText")
 	if len(edits) != 1 {
 		t.Fatalf("expected card picker edit, got %+v", edits)
@@ -271,28 +271,15 @@ func TestCurrencyChoiceOneTimeVsDefaultAndCommand(t *testing.T) {
 		}
 	}
 	env.click(userID, msgID, bogCB)
-	if env.settings[userID].Code != "" || env.settings[userID].AccountID != nil {
-		t.Fatalf("one-time choice mutated default: %+v", env.settings[userID])
+	if env.settings[userID].Code != "GEL" || env.settings[userID].AccountID == nil || *env.settings[userID].AccountID != 2 {
+		t.Fatalf("first choice did not set default: %+v", env.settings[userID])
 	}
 
 	env.fake.reset()
 	env.sendMessage(userID, "/currency GEL")
 	sent = callsOf(env.fake, "sendMessage")
-	if len(sent) != 1 || !strings.Contains(sent[0].form["reply_markup"], "BOG (GEL)") {
-		t.Fatalf("/currency GEL did not offer card picker: %+v", sent)
-	}
-	cmdMsgID := len(env.fake.calls)
-	for _, cb := range extractInlineCallbacks(t, sent[0].form["reply_markup"]) {
-		if strings.HasSuffix(cb, ":2") {
-			env.click(userID, cmdMsgID, cb)
-		}
-	}
-	if env.settings[userID].Code != "GEL" || env.settings[userID].AccountID == nil || *env.settings[userID].AccountID != 2 {
-		t.Fatalf("/currency card setting = %+v", env.settings[userID])
-	}
-	sent = callsOf(env.fake, "sendMessage")
-	if !strings.Contains(sent[len(sent)-1].form["text"], "«BOG» (GEL)") {
-		t.Fatalf("confirmation = %+v", sent[len(sent)-1])
+	if len(sent) != 1 || !strings.Contains(sent[0].form["text"], "Валюта ввода — GEL") {
+		t.Fatalf("/currency GEL = %+v", sent)
 	}
 }
 

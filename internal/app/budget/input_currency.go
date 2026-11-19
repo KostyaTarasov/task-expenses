@@ -18,6 +18,8 @@ func (s *Service) WithInputCurrency(store InputCurrencyStore) *Service {
 	return s
 }
 
+func (s *Service) InputCurrencyEnabled() bool { return s.inputCurrency != nil }
+
 func (s *Service) InputCurrency(ctx context.Context, userID int64) (domain.InputCurrency, error) {
 	if userID <= 0 {
 		return domain.InputCurrency{}, fmt.Errorf("%w: некорректный ID пользователя", domain.ErrValidation)
