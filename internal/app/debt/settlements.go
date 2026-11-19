@@ -28,6 +28,31 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 	return request, nil
 }
 
+func (s *Service) MergeConfirmedPairs(ctx context.Context, userID int64) error {
+	if userID <= 0 {
+		return nil
+	}
+	debts, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: userID})
+	if err != nil {
+		return err
+	}
+	seen := map[int64]bool{}
+	for _, raw := range debts {
+		otherID := raw.Other(userID)
+		if raw.Status != domain.DebtConfirmed || otherID <= 0 || seen[otherID] {
+			continue
+		}
+		if s.view(ctx, raw, userID).Remaining <= 0 {
+			continue
+		}
+		seen[otherID] = true
+		if err := s.autoSettle(ctx, raw.ID, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Service) autoSettleWith(ctx context.Context, userID, otherID int64) error {
 	if userID <= 0 || otherID <= 0 {
 		return nil

@@ -841,3 +841,50 @@ func TestSettlementKeepsEachSideNameWhenAnchorCreatedByOther(t *testing.T) {
 		t.Fatalf("creator sees residual as %+v, err = %v", mine.Items, err)
 	}
 }
+
+func TestMergeConfirmedPairsKeepsOldDebtsWithSettlementHistory(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo, time.UTC)
+	owe, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Максим", Amount: 3200, Currency: "RUB", Comment: "за падл"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owed, err := s.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Максим", Amount: 1200, Currency: "RUB", Comment: "чек"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	share(t, s, 2, owe, owed)
+	if err := s.MergeConfirmedPairs(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	open, err := s.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil || len(open.Items) != 1 || open.Items[0].Remaining != 2000 || open.IOwe != 2000 || open.OwedToMe != 0 {
+		t.Fatalf("net debt = %+v, err = %v", open, err)
+	}
+	all, err := s.List(ctx, domain.DebtFilter{UserID: 1, IncludeSettled: true})
+	if err != nil || len(all.Items) != 3 {
+		t.Fatalf("history = %+v, err = %v", all.Items, err)
+	}
+	for _, d := range all.Items {
+		if d.ID != owed.ID && d.ID != owe.ID {
+			continue
+		}
+		if d.Remaining != 0 {
+			t.Fatalf("old debt %d still open: %+v", d.ID, d)
+		}
+		settled := false
+		for _, payment := range d.Payments {
+			if payment.Confirmed && payment.FromSettlement() {
+				settled = true
+			}
+		}
+		if !settled {
+			t.Fatalf("old debt %d has no settlement payment: %+v", d.ID, d.Payments)
+		}
+		want := map[int64]string{owed.ID: "чек", owe.ID: "за падл"}[d.ID]
+		if d.Comment != want {
+			t.Fatalf("old debt %d comment = %q, want %q", d.ID, d.Comment, want)
+		}
+	}
+}

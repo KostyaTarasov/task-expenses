@@ -1679,3 +1679,48 @@ func TestDebtsScreenTopButtonsOrderStyleAndDivider(t *testing.T) {
 	d.press(1, cbDebtsDivider)
 	d.fake.find(t, "answerCallbackQuery", "", "")
 }
+
+func TestDebtsScreenMergesConfirmedPairAndKeepsHistory(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	if err := d.store.UpsertUser(ctx, 2, "Максим"); err != nil {
+		t.Fatal(err)
+	}
+	owed, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Максим", Amount: 1200, Currency: "RUB", Comment: "чек"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owe, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Максим", Amount: 3200, Currency: "RUB", Comment: "за падл"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, debt := range []domain.Debt{owed, owe} {
+		invitee := int64(2)
+		if _, err := d.store.SetDebtInvite(ctx, debt.ID, 1, domain.DebtInvite{InviteeID: &invitee}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.store.AcceptDebtInvite(ctx, debt.ID, invitee, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text, rows, err := d.handler.debtsScreen(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"за падл", "чек", "20 ₽", "32 ₽ − 12 ₽"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+	found := false
+	for _, row := range rows {
+		for _, button := range row {
+			if button.Text == "📋 Я должен · Максим · 20 ₽" && button.CopyText != nil && button.CopyText.Text == "20" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("net copy button missing: %+v", rows)
+	}
+}

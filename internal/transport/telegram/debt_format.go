@@ -363,6 +363,22 @@ func personLine(d domain.Debt, name string, mixed bool, today time.Time) string 
 	return line + debtDetails(d, today)
 }
 
+func netDetailAmount(d domain.Debt) domain.Money {
+	if d.Remaining > 0 {
+		if d.FromSettlement() {
+			return 0
+		}
+		return d.Remaining
+	}
+	var settled domain.Money
+	for _, payment := range d.Payments {
+		if payment.Confirmed && payment.FromSettlement() {
+			settled += payment.Amount
+		}
+	}
+	return settled
+}
+
 func personTotal(owed, owe []domain.Debt) string {
 	if len(owed) == 0 || len(owe) == 0 {
 		return fmt.Sprintf(textPersonTotal, moneyTotal(append(owed, owe...)))
@@ -373,10 +389,10 @@ func personTotal(owed, owe []domain.Debt) string {
 		net, amount = native, html.EscapeString(debtAmount(absMoney(native), currency))
 		var owedSum, oweSum domain.Money
 		for _, d := range owed {
-			owedSum += d.Remaining
+			owedSum += netDetailAmount(d)
 		}
 		for _, d := range owe {
-			oweSum += d.Remaining
+			oweSum += netDetailAmount(d)
 		}
 		larger, smaller := owedSum, oweSum
 		if net < 0 {
