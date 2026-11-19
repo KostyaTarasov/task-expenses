@@ -799,6 +799,22 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
 }
 
+func TestLongDebtsScreenKeepsFoldedHintWhole(t *testing.T) {
+	text := strings.Repeat(strings.Repeat("x", 80)+"\n", 48) + textDebtsHintFolded
+	parts := screenParts(text)
+	if strings.Join(parts, "\n") != text {
+		t.Fatalf("lost text while splitting: %d parts", len(parts))
+	}
+	for _, part := range parts {
+		if strings.Count(part, "<blockquote") != strings.Count(part, "</blockquote>") {
+			t.Fatalf("unclosed blockquote in part: %q", part)
+		}
+		if utf8.RuneCountInString(part) > maxScreenRunes {
+			t.Fatalf("part too long: %d", utf8.RuneCountInString(part))
+		}
+	}
+}
+
 func TestLongDebtsScreenIsSplit(t *testing.T) {
 	var lines []string
 	for i := range 300 {

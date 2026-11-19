@@ -121,14 +121,32 @@ func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int6
 }
 
 func screenParts(text string) []string {
+	lines := strings.Split(text, "\n")
+	lengths := make([]int, len(lines))
+	for i, line := range lines {
+		lengths[i] = utf8.RuneCountInString(line) + 1
+	}
 	var parts []string
 	var current []string
 	size := 0
-	for _, line := range strings.Split(text, "\n") {
-		length := utf8.RuneCountInString(line) + 1
+	for i, line := range lines {
+		length := lengths[i]
 		if size+length > maxScreenRunes && len(current) > 0 {
 			parts = append(parts, strings.Join(current, "\n"))
 			current, size = nil, 0
+		}
+		if strings.Contains(line, "<blockquote") && !strings.Contains(line, "</blockquote>") {
+			quote := length
+			for j := i + 1; j < len(lines); j++ {
+				quote += lengths[j]
+				if strings.Contains(lines[j], "</blockquote>") {
+					break
+				}
+			}
+			if len(current) > 0 && size+quote > maxScreenRunes {
+				parts = append(parts, strings.Join(current, "\n"))
+				current, size = nil, 0
+			}
 		}
 		current = append(current, line)
 		size += length
