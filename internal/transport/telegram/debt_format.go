@@ -367,10 +367,22 @@ func personTotal(owed, owe []domain.Debt) string {
 	if len(owed) == 0 || len(owe) == 0 {
 		return fmt.Sprintf(textPersonTotal, moneyTotal(append(owed, owe...)))
 	}
-	amount := ""
+	amount, detail := "", ""
 	var net domain.Money
 	if currency, native, ok := sameCurrencyNet(owed, owe); ok {
 		net, amount = native, html.EscapeString(debtAmount(absMoney(native), currency))
+		var owedSum, oweSum domain.Money
+		for _, d := range owed {
+			owedSum += d.Remaining
+		}
+		for _, d := range owe {
+			oweSum += d.Remaining
+		}
+		larger, smaller := owedSum, oweSum
+		if net < 0 {
+			larger, smaller = oweSum, owedSum
+		}
+		detail = fmt.Sprintf(textPersonTotalNet, html.EscapeString(debtAmount(larger, currency)), html.EscapeString(debtAmount(smaller, currency)))
 	} else {
 		value, known := netRubles(owed, owe)
 		if !known {
@@ -381,9 +393,9 @@ func personTotal(owed, owe []domain.Debt) string {
 	}
 	switch {
 	case net > 0:
-		return fmt.Sprintf(textPersonTotalOwed, amount)
+		return fmt.Sprintf(textPersonTotalOwed, amount) + detail
 	case net < 0:
-		return fmt.Sprintf(textPersonTotalOwe, amount)
+		return fmt.Sprintf(textPersonTotalOwe, amount) + detail
 	}
 	return textPersonTotalEven
 }
