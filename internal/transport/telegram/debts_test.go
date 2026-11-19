@@ -126,7 +126,7 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 		"<b>Мои долги: ≈ 0 ₽</b>",
 		"👤 <b>Максим</b>\n• тебе 32 ₾ (1 014,85 ₽) · за падл",
 		"• с тебя 12 ₾ (380,57 ₽) · чек",
-		"<b>Итого: тебе должны 20 ₾</b> ≈ 634,28 ₽ (32 − 12)",
+		"<b>Итого: тебе должны 20 ₾</b> ≈ 634,28 ₽ (32 ₾ − 12 ₾)",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
@@ -142,7 +142,7 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 	owed.CreditorID, owe.CreditorID = &maxim, &me
 	owed.DebtorID, owe.DebtorID = &me, &maxim
 	text = formatDebts(domain.DebtList{Items: []domain.Debt{owed, owe}, OwedToMe: 38057, IOwe: 101485}, me, today)
-	if !strings.Contains(text, "<b>Итого: с тебя 20 ₾</b> ≈ 634,28 ₽ (32 − 12)") {
+	if !strings.Contains(text, "<b>Итого: с тебя 20 ₾</b> ≈ 634,28 ₽ (32 ₾ − 12 ₾)") {
 		t.Fatalf("reverse net = %q", text)
 	}
 	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{owed, owe}}, me)
@@ -161,7 +161,7 @@ func TestPersonTotalIgnoresOldSettlementsInBreakdown(t *testing.T) {
 	owed := []domain.Debt{closed(domain.OwedToMe, 17382, old), closed(domain.OwedToMe, 1200, current)}
 	owe := []domain.Debt{closed(domain.IOwe, 3200, current), residual}
 	got := personTotal(owed, owe)
-	if want := "<b>Итого: с тебя 20 ₾</b> (32 − 12)"; got != want {
+	if want := "<b>Итого: с тебя 20 ₾</b> (32 ₾ − 12 ₾)"; got != want {
 		t.Fatalf("total = %q; want %q", got, want)
 	}
 }
@@ -1263,7 +1263,7 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 		"👤 <b>Saribekyan</b> · тебе должны\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: 28,76 ₾</b> (891,56 ₽)",
 		"👤 <b>Some_well_boy</b>\n• Самвел — тебе 22,31 ₾",
 		"• Самвел — с тебя 5,33 ₾",
-		"<b>Итого: тебе должны 33,23 ₾</b> ≈ 1 030,13 ₽ (38,56 − 5,33)",
+		"<b>Итого: тебе должны 33,23 ₾</b> ≈ 1 030,13 ₽ (38,56 ₾ − 5,33 ₾)",
 		"👤 <b>Имран</b> · тебе должны\n• 8,35 ₾ (258,85 ₽)\n\n",
 	} {
 		if !strings.Contains(text, want) {
@@ -1738,7 +1738,7 @@ func TestDebtsScreenMergesConfirmedPairWithoutReturnedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"🧮 объединено: 32 ₽ за падл − 12 ₽ чек", "<b>Итого: с тебя 20 ₽</b> (32 − 12)"} {
+	for _, want := range []string{"🧮 объединено: 32 ₽ за падл − 12 ₽ чек", "<b>Итого: с тебя 20 ₽</b> (32 ₽ − 12 ₽)"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}

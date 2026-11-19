@@ -394,10 +394,6 @@ func netDetailAmount(d domain.Debt, settlements map[int64]bool) domain.Money {
 	return settled
 }
 
-func netDetailText(m domain.Money) string {
-	return html.EscapeString(strings.TrimSuffix(rubles(m), " ₽"))
-}
-
 func personTotal(owed, owe []domain.Debt) string {
 	if len(owed) == 0 || len(owe) == 0 {
 		native, rubleText := moneyTotal(append(owed, owe...))
@@ -430,7 +426,7 @@ func personTotal(owed, owe []domain.Debt) string {
 			if net < 0 {
 				larger, smaller = oweSum, owedSum
 			}
-			detail = fmt.Sprintf(textPersonTotalNet, netDetailText(larger), netDetailText(smaller))
+			detail = fmt.Sprintf(textPersonTotalNet, html.EscapeString(debtAmount(larger, currency)), html.EscapeString(debtAmount(smaller, currency)))
 		}
 	} else {
 		value, known := netRubles(owed, owe)
