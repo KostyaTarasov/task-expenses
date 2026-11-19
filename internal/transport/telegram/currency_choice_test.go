@@ -230,7 +230,7 @@ func TestCurrencyAndAccountInlineButtonsFlow(t *testing.T) {
 		t.Fatalf("setting = %+v", env.settings[userID])
 	}
 	sent = callsOf(env.fake, "sendMessage")
-	if len(sent) < 2 || !strings.Contains(sent[len(sent)-1].form["text"], "Записано: 5 ₾ · продукты · кофе.") {
+	if len(sent) < 2 || !strings.Contains(sent[len(sent)-1].form["text"], "<b>−5 ₾ кофе</b>\n( Продукты )") {
 		t.Fatalf("final reply = %+v", sent)
 	}
 	list, err := env.expenses.List(context.Background(), domain.ExpenseFilter{UserID: &userID})

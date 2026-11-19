@@ -265,7 +265,7 @@ func TestCurrencyChoiceWithPendingAndMultipleAccounts(t *testing.T) {
 
 	tbcID := int64(1)
 	reply, _, err := a.ApplyCurrencyChoice(ctx, userID, *choice, "GEL", true, &tbcID)
-	if err != nil || !strings.Contains(reply, "Записано: 5 ₾ · продукты · кофе.") {
+	if err != nil || !strings.Contains(reply, "<b>−5 ₾ кофе</b>\n( Продукты )") {
 		t.Fatalf("ApplyCurrencyChoice reply = %q, err = %v", reply, err)
 	}
 	if len(wallets.accounts) != 2 {
@@ -280,7 +280,7 @@ func TestCurrencyChoiceWithPendingAndMultipleAccounts(t *testing.T) {
 	}
 
 	reply, err = a.Handle(ctx, userID, "кофе 8")
-	if err != nil || !strings.Contains(reply, "Записано: 8 ₾ · продукты · кофе.") {
+	if err != nil || !strings.Contains(reply, "<b>−8 ₾ кофе</b>\n( Продукты )") {
 		t.Fatalf("repeat reply = %q, err = %v", reply, err)
 	}
 	list, _ = expenses.List(ctx, domain.ExpenseFilter{UserID: &userID})

@@ -55,6 +55,9 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 	for len(text) > 0 {
 		part, rest := nextMessageChunk(text)
 		params := &bot.SendMessageParams{ChatID: chatID, Text: part}
+		if strings.Contains(part, "<b>") {
+			params.ParseMode = models.ParseModeHTML
+		}
 		if rest == "" {
 			params.ReplyMarkup = markup
 		}
@@ -333,7 +336,7 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 		if strings.TrimSpace(message.Text) != "" {
 			text = message.Text + "\n\n" + text
 		}
-		if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text}); err != nil {
+		if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: undoParseMode(text)}); err != nil {
 			h.logger.Warn("не удалось обновить сообщение об отмене", "error", err)
 		}
 		return true
@@ -359,8 +362,15 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 		h.syncDashboard(ctx, b, message.Chat.ID, q.From.ID, false)
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text}); err != nil {
+	if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: undoParseMode(text)}); err != nil {
 		h.logger.Warn("не удалось обновить сообщение об отмене", "error", err)
 	}
 	return true
+}
+
+func undoParseMode(text string) models.ParseMode {
+	if strings.Contains(text, "<b>") {
+		return models.ParseModeHTML
+	}
+	return ""
 }

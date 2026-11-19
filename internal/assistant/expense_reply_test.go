@@ -29,7 +29,8 @@ func TestDecimalExpenseConfirmationUsesSavedAmountAndOmitsToday(t *testing.T) {
 				t.Fatal(parseErr)
 			}
 			booked := domain.ConvertAt(want, 3_000_000_000)
-			if err != nil || reply != "Записано: "+domain.MoneyText(want, "GEL")+" ("+domain.MoneyText(booked, "RUB")+" по курсу ЦБ на «Основном») · продукты." {
+			wantReply := "<b>−" + domain.MoneyText(want, "GEL") + " (" + domain.MoneyText(booked, "RUB") + " по курсу ЦБ на «Основном») на продукты</b>\n( Продукты )"
+			if err != nil || reply != wantReply {
 				t.Fatalf("reply=%q err=%v", reply, err)
 			}
 			user := int64(7)
@@ -42,6 +43,38 @@ func TestDecimalExpenseConfirmationUsesSavedAmountAndOmitsToday(t *testing.T) {
 			}
 			if target, id, _ := correctionTarget(a.histories[7].messages); target != "update_expense" || id != list.Items[0].ID {
 				t.Fatal("confirmation lost the currency correction target")
+			}
+		})
+	}
+}
+
+func TestEntryReplyKeepsUserPhrase(t *testing.T) {
+	for _, tc := range []struct {
+		text, tool, toolName, want, category, phrase string
+	}{
+		{"11.7 лари за такси", `{"amount":11.7,"currency":"GEL","category":"транспорт"}`, "add_expense", "<b>−11,70 ₾ (351 ₽ по курсу ЦБ на «Основном») за такси</b>\n( Транспорт )", "транспорт", "за такси"},
+		{"получил 100 лари за работу", `{"amount":100,"currency":"GEL","category":"подработка"}`, "add_income", "<b>+100 ₾ (3 000 ₽ по курсу ЦБ на «Основном») за работу</b>\n( Подработка )", "подработка", "за работу"},
+		{"0.75 вода", `{"amount":0.75,"currency":"GEL","category":"продукты"}`, "add_expense", "<b>−0,75 ₾ (22,50 ₽ по курсу ЦБ на «Основном») вода</b>\n( Продукты )", "продукты", "вода"},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			store := memory.New()
+			model := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: tc.toolName, Arguments: tc.tool}}}}}}
+			a := New(model, budget.New(store, time.UTC).WithRates(followupRates{}), time.UTC)
+			reply, err := a.Handle(context.Background(), 7, tc.text)
+			if err != nil || reply != tc.want {
+				t.Fatalf("reply=%q err=%v", reply, err)
+			}
+			user := int64(7)
+			if tc.toolName == "add_expense" {
+				list, err := a.expenses.List(context.Background(), domain.ExpenseFilter{UserID: &user})
+				if err != nil || len(list.Items) != 1 || !strings.HasPrefix(list.Items[0].Comment, tc.phrase) || string(list.Items[0].Category) != tc.category {
+					t.Fatalf("expense=%+v err=%v", list.Items, err)
+				}
+			} else {
+				list, err := a.expenses.ListIncomes(context.Background(), domain.IncomeFilter{UserID: &user})
+				if err != nil || len(list.Items) != 1 || !strings.HasPrefix(list.Items[0].Comment, tc.phrase) {
+					t.Fatalf("income=%+v err=%v", list.Items, err)
+				}
 			}
 		})
 	}

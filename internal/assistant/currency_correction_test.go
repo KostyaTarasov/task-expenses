@@ -89,9 +89,9 @@ func TestSeparateCurrencyMessageUpdatesSameExpenseIncomeAndDebtWithoutModelCall(
 					t.Fatalf("debts=%+v %v", list, err)
 				}
 			}
-			wantCalls := 2
-			if kind == "expense" {
-				wantCalls = 1
+			wantCalls := 1
+			if kind == "debt" {
+				wantCalls = 2
 			}
 			if len(model.seen) != wantCalls {
 				t.Fatalf("corrections called the model: %d", len(model.seen))

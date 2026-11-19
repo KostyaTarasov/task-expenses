@@ -1449,7 +1449,7 @@ func TestThumbsDownUndoesOnlyEntriesFromThatReply(t *testing.T) {
 	runner := assistant.New(client, expenses, time.UTC).WithDebts(d.debts)
 	d.handler = New(runner, expenses, logger).WithDebts(d.debts).WithBotUsername("@family_bot")
 	d.message(1, "хлеб 12", nil)
-	reply := d.fake.find(t, "sendMessage", "1", "Записано: 120 ₽ · продукты · хлеб. Проверь сумму")
+	reply := d.fake.find(t, "sendMessage", "1", "<b>−120 ₽ хлеб</b>\n( Продукты ) Проверь сумму: она отличается от указанной.")
 	d.fake.mu.Lock()
 	replyID := 0
 	for i, call := range d.fake.calls {

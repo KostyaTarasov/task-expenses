@@ -107,7 +107,7 @@ func TestToolCycleCreatesExpense(t *testing.T) {
 	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":350,"category":"продукты","comment":"кофе"}`}}}}, {Role: "assistant", Content: "Записал кофе."}}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
 	got, err := a.Handle(context.Background(), 7, "кофе 350")
-	if err != nil || got != "Записано: 350 ₽ · продукты · кофе." || len(repo.entries) != 1 || len(fake.seen) != 1 {
+	if err != nil || got != "<b>−350 ₽ кофе</b>\n( Продукты )" || len(repo.entries) != 1 || len(fake.seen) != 1 {
 		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
 	}
 }
@@ -470,7 +470,7 @@ func TestHandleReportsSavedRecordsWhenModelFailsAfterwards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v; want a summary instead of an error", err)
 	}
-	if !strings.Contains(got, "Записано: 350 ₽ · продукты · 2026-01-02") || len(repo.entries) != 1 {
+	if !strings.Contains(got, "<b>−350 ₽ кофе</b>\n( Продукты )\n2026-01-02") || len(repo.entries) != 1 {
 		t.Fatalf("answer = %q, entries = %v", got, repo.entries)
 	}
 }
@@ -658,7 +658,7 @@ func TestFalseWriteClaimIsRetried(t *testing.T) {
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
 	got, err := a.Handle(context.Background(), 7, "кофе 350")
-	if err != nil || got != "Записано: 350 ₽ · продукты · кофе." || len(repo.entries) != 1 || len(fake.seen) != 2 {
+	if err != nil || got != "<b>−350 ₽ кофе</b>\n( Продукты )" || len(repo.entries) != 1 || len(fake.seen) != 2 {
 		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
 	}
 	retry := fake.seen[1]

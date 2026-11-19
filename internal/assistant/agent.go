@@ -179,14 +179,21 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		chatStarted := time.Now()
 		var response llm.Message
 		var err error
+		resumed := false
 		if iteration == 0 && resume != nil {
 			response = llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{*resume}}
+			resumed = true
 		} else {
 			response, err = a.chatOnce(ctx, messages, topic)
 		}
 		llmTime += time.Since(chatStarted)
 		if err != nil {
 			return a.chatFailed(userID, messages, done, createdDebts, now, err)
+		}
+		if !resumed {
+			for i := range response.ToolCalls {
+				response.ToolCalls[i].Function.Arguments = withPhraseArgument(response.ToolCalls[i], text)
+			}
 		}
 		if len(response.ToolCalls) == 0 {
 			reply, nudge := a.answerWithoutTools(userID, security, messages, response, done, failed, nudged, now)
