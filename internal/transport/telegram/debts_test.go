@@ -126,7 +126,7 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 		"<b>Мои долги: ≈ 0 ₽</b>",
 		"👤 <b>Максим</b>\n• тебе 32 ₾ (1 014,85 ₽) · за падл",
 		"• с тебя 12 ₾ (380,57 ₽) · чек",
-		"32 ₾ − 12 ₾\n<b>Итого: тебе должны 20 ₾</b> ≈ 634,28 ₽",
+		"[32 ₾ − 12 ₾]\n<b>Итого: тебе должны 20 ₾</b> ≈ 634,28 ₽",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
@@ -142,7 +142,7 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 	owed.CreditorID, owe.CreditorID = &maxim, &me
 	owed.DebtorID, owe.DebtorID = &me, &maxim
 	text = formatDebts(domain.DebtList{Items: []domain.Debt{owed, owe}, OwedToMe: 38057, IOwe: 101485}, me, today)
-	if !strings.Contains(text, "32 ₾ − 12 ₾\n<b>Итого: с тебя 20 ₾</b> ≈ 634,28 ₽") {
+	if !strings.Contains(text, "[32 ₾ − 12 ₾]\n<b>Итого: с тебя 20 ₾</b> ≈ 634,28 ₽") {
 		t.Fatalf("reverse net = %q", text)
 	}
 	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{owed, owe}}, me)
@@ -161,7 +161,7 @@ func TestPersonTotalIgnoresOldSettlementsInBreakdown(t *testing.T) {
 	owed := []domain.Debt{closed(domain.OwedToMe, 17382, old), closed(domain.OwedToMe, 1200, current)}
 	owe := []domain.Debt{closed(domain.IOwe, 3200, current), residual}
 	got := personTotal(owed, owe)
-	if want := "32 ₾ − 12 ₾\n<b>Итого: с тебя 20 ₾</b>"; got != want {
+	if want := "[32 ₾ − 12 ₾]\n<b>Итого: с тебя 20 ₾</b>"; got != want {
 		t.Fatalf("total = %q; want %q", got, want)
 	}
 }

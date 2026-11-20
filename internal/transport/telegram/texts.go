@@ -349,7 +349,7 @@ const (
 	textPersonTotalOwe             = "<b>Итого: с тебя %s</b>"
 	textPersonTotalEven            = "<b>Итого: долги взаимно гасятся</b>"
 	textPersonTotalUnknown         = "Итог не посчитан: для части долгов нет курса."
-	textPersonTotalNet             = "%s − %s"
+	textPersonTotalNet             = "[%s − %s]"
 	textSettlementRequests         = "📨 <b>Предложения изменить долги:</b>"
 	textSettlementIncoming         = "• %s предлагает объединить твои долги в один — %s"
 	textSettlementOutgoing         = "• Твоё предложение для %s ожидает подтверждения."
@@ -779,7 +779,7 @@ const (
 	buttonPhotoSplit        = "🧾 Разделить чек"
 	buttonPhotoCancel       = "✖️ Отмена"
 	buttonPhotoInspect      = "🔍 Просто разобрать"
-	buttonPhotoInvestments  = "📈 Инвестиции"
+	buttonPhotoInvestments  = "📈 Крипта и Акции"
 	textPhotoAuthorOnly     = "Это действие доступно только автору фото в его личном чате."
 	textPhotoFinishFeedback = "Сначала заверши режим предложений кнопкой меню."
 )

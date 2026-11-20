@@ -135,7 +135,8 @@ func photoIntentKeyboard(token string) models.InlineKeyboardMarkup {
 	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
 		{button(buttonPhotoSplit, "split")},
-		{button(buttonPhotoExpense, "expense"), button(buttonPhotoIncome, "income"), button(buttonPhotoInvestments, "investments")},
+		{button(buttonPhotoExpense, "expense"), button(buttonPhotoIncome, "income")},
+		{button(buttonPhotoInvestments, "investments")},
 		{button(buttonPhotoInspect, "inspect")},
 	}}
 }

@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -141,8 +142,28 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if strings.Contains(photoMenu.form["reply_markup"], `"style"`) {
 		t.Fatalf("варианты действий с фото должны быть равноправны: %s", photoMenu.form["reply_markup"])
 	}
-	if !strings.Contains(photoMenu.form["reply_markup"], buttonPhotoInvestments) {
-		t.Fatalf("все действия с фото должны быть на первом экране: %s", photoMenu.form["reply_markup"])
+	var keyboard models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(photoMenu.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatalf("не удалось разобрать клавиатуру фото: %v", err)
+	}
+	wantRows := [][]string{
+		{buttonPhotoSplit},
+		{buttonPhotoExpense, buttonPhotoIncome},
+		{buttonPhotoInvestments},
+		{buttonPhotoInspect},
+	}
+	if len(keyboard.InlineKeyboard) != len(wantRows) {
+		t.Fatalf("строки клавиатуры фото = %d, want %d", len(keyboard.InlineKeyboard), len(wantRows))
+	}
+	for row, want := range wantRows {
+		if len(keyboard.InlineKeyboard[row]) != len(want) {
+			t.Fatalf("кнопок в строке %d = %d, want %d", row, len(keyboard.InlineKeyboard[row]), len(want))
+		}
+		for column, label := range want {
+			if keyboard.InlineKeyboard[row][column].Text != label {
+				t.Fatalf("кнопка [%d][%d] = %q, want %q", row, column, keyboard.InlineKeyboard[row][column].Text, label)
+			}
+		}
 	}
 	choice := f.choice(t)
 	f.click(choice, "inspect", 43, 42)
