@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -530,14 +531,41 @@ func SettlementComment(parts []SettlementPart) string {
 	return text
 }
 
+var settlementAmount = regexp.MustCompile(`^−?[0-9][0-9 ]*(,[0-9]{2})? [^ ]+$`)
+
 func SettlementCommentLines(comment string) string {
 	const prefix = "🧮 объединено:"
 	if !strings.HasPrefix(comment, prefix) {
 		return comment
 	}
-	body := []rune(strings.TrimSpace(strings.TrimPrefix(comment, prefix)))
+	lines := settlementTerms([]rune(strings.TrimSpace(strings.TrimPrefix(comment, prefix))), true)
+	if len(lines) == 0 {
+		return comment
+	}
+	return prefix + "\n" + strings.Join(lines, "\n")
+}
+
+func settlementTerms(body []rune, positive bool) []string {
 	lines := []string{}
-	start, depth := 0, 0
+	start, depth, sign := 0, 0, positive
+	emit := func(end int, s bool) {
+		term := strings.TrimSpace(string(body[start:end]))
+		if strings.HasPrefix(term, "− ") {
+			s = !s
+		}
+		term = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(term, "− "), "+ "))
+		if inner, ok := settlementInner(term); ok {
+			if nested := settlementTerms([]rune(inner), s); len(nested) > 0 {
+				lines = append(lines, nested...)
+				return
+			}
+		}
+		mark := "− "
+		if s {
+			mark = "+ "
+		}
+		lines = append(lines, mark+term)
+	}
 	for i, char := range body {
 		switch char {
 		case '(':
@@ -545,21 +573,27 @@ func SettlementCommentLines(comment string) string {
 		case ')':
 			depth--
 		case '+', '−':
-			if depth > 0 || i == start || body[i-1] != ' ' || i+1 >= len(body) || body[i+1] != ' ' {
-				continue
+			if depth == 0 && i > start && body[i-1] == ' ' && i+1 < len(body) && body[i+1] == ' ' {
+				emit(i-1, sign)
+				sign = positive == (char == '+')
+				start = i + 2
 			}
-			lines = append(lines, string(body[start:i-1]))
-			start = i
 		}
 	}
-	if len(lines) == 0 {
-		return comment
+	emit(len(body), sign)
+	return lines
+}
+
+func settlementInner(term string) (string, bool) {
+	open := strings.Index(term, " (")
+	if open < 0 || !strings.HasSuffix(term, ")") || !settlementAmount.MatchString(term[:open]) {
+		return "", false
 	}
-	if first := lines[0]; !strings.HasPrefix(first, "+") && !strings.HasPrefix(first, "−") {
-		lines[0] = "+ " + first
+	inner := strings.TrimSpace(term[open+2 : len(term)-1])
+	if inner == "" || strings.HasPrefix(inner, "🧮") || (!strings.Contains(inner, " + ") && !strings.Contains(inner, " − ")) {
+		return "", false
 	}
-	lines = append(lines, string(body[start:]))
-	return prefix + "\n" + strings.Join(lines, "\n")
+	return inner, true
 }
 
 // IncreaseNote — что дописать к комментарию долга при добавке: «+ 9 ₾ долг за ресторан».
