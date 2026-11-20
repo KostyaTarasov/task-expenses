@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -127,13 +126,21 @@ func TestSendingSeparateDebtToKnownPartner(t *testing.T) {
 				t.Fatalf("after response = %+v, err = %v", after, err)
 			}
 			if tc.accept && opposite && tc.currency == "GEL" {
-				if len(after.Items) != 1 || after.Items[0].Currency != "GEL" || after.Items[0].Remaining != absDebtMoney(net) ||
-					after.Items[0].Direction == domain.OwedToMe != (net > 0) || !strings.Contains(after.Items[0].Comment, "за такси") {
-					t.Fatalf("opposite debts were not merged automatically: %+v", after.Items)
+				if len(after.Items) != len(old)+1 {
+					t.Fatalf("opposite debts must stay separate: %+v", after.Items)
+				}
+				var got domain.Debt
+				for _, d := range after.Items {
+					if d.Comment == "за такси" {
+						got = d
+					}
+				}
+				if got.ID == 0 || got.Amount != 500 || got.Direction != domain.OwedToMe || got.Remaining != 500 {
+					t.Fatalf("new debt = %+v, items = %+v", got, after.Items)
 				}
 				for _, sent := range notifier.sent {
 					if sent.event.Settlement != nil {
-						t.Fatalf("merge must be silent: %+v", notifier.sent)
+						t.Fatalf("automatic settlement must not run: %+v", notifier.sent)
 					}
 				}
 				return
@@ -205,11 +212,11 @@ func TestCreateSeparateDebtDoesNotNeedOldCurrencyRate(t *testing.T) {
 	}
 }
 
-func TestNewDebtMergesWithOppositeDebtsRightAfterConfirmation(t *testing.T) {
+func TestNewDebtDoesNotMergeWithOppositeDebtsAfterConfirmation(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()
 	s := New(repo, time.UTC)
-	owed, _ := createSettlementDebts(t, ctx, s, repo)
+	createSettlementDebts(t, ctx, s, repo)
 	created, err := s.Create(ctx, domain.CreateDebt{
 		UserID: lender, Direction: domain.OwedToMe, Counterparty: "Гиорги",
 		Amount: 500, Comment: "за кофе",
@@ -220,19 +227,24 @@ func TestNewDebtMergesWithOppositeDebtsRightAfterConfirmation(t *testing.T) {
 	if _, _, _, err := s.SendToPartner(ctx, created.ID, lender, borrower); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RequestSettlement(ctx, owed.ID, lender); !errors.Is(err, domain.ErrValidation) {
-		t.Fatalf("unconfirmed new debt allowed merging: %v", err)
-	}
 	if _, err := s.Accept(ctx, created.ID, borrower, false); err != nil {
 		t.Fatal(err)
 	}
 	after, err := s.List(ctx, domain.DebtFilter{UserID: lender})
-	if err != nil || len(after.Items) != 1 || after.Items[0].Remaining != 5500 || after.Items[0].Direction != domain.OwedToMe ||
-		len(after.SettlementRequests) != 0 || !strings.Contains(after.Items[0].Comment, "за кофе") {
-		t.Fatalf("automatic settlement = %+v, err = %v", after, err)
+	if err != nil || len(after.Items) != 3 || after.OwedToMe != 10500 || after.IOwe != 5000 || len(after.SettlementRequests) != 0 {
+		t.Fatalf("after confirmation = %+v, err = %v", after, err)
+	}
+	var coffee domain.Debt
+	for _, d := range after.Items {
+		if d.Comment == "за кофе" {
+			coffee = d
+		}
+	}
+	if coffee.ID == 0 || coffee.Remaining != 500 || coffee.Direction != domain.OwedToMe {
+		t.Fatalf("coffee debt = %+v, items = %+v", coffee, after.Items)
 	}
 	other, err := s.List(ctx, domain.DebtFilter{UserID: borrower})
-	if err != nil || len(other.Items) != 1 || other.Items[0].Remaining != 5500 || other.Items[0].Direction != domain.IOwe {
-		t.Fatalf("other side = %+v, err = %v", other.Items, err)
+	if err != nil || len(other.Items) != 3 || other.OwedToMe != 5000 || other.IOwe != 10500 {
+		t.Fatalf("other side = %+v, err = %v", other, err)
 	}
 }

@@ -243,26 +243,14 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 	if err != nil {
 		return domain.DebtList{}, err
 	}
-	requests, err := s.repo.ListDebtSettlements(ctx, f.UserID)
-	if err != nil {
-		return domain.DebtList{}, err
-	}
 	list := domain.DebtList{
 		Items:              make([]domain.Debt, 0, len(debts)),
 		Invites:            make([]domain.Debt, 0, len(invites)),
 		Outgoing:           make([]domain.Debt, 0),
 		Unsent:             make([]domain.Debt, 0),
 		Settlements:        make([]domain.DebtSettlement, 0),
-		SettlementRequests: make([]domain.DebtSettlementRequest, 0, len(requests)),
+		SettlementRequests: make([]domain.DebtSettlementRequest, 0),
 	}
-	type settlementAmounts struct {
-		settlement domain.DebtSettlement
-		owed       []domain.Debt
-		owe        []domain.Debt
-		blocked    bool
-		missing    bool
-	}
-	settlements := make(map[string]*settlementAmounts)
 	now := s.now()
 	for _, d := range debts {
 		d = s.view(ctx, d, f.UserID)
@@ -275,33 +263,6 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 			continue
 		}
 		list.Items = append(list.Items, d)
-		if !f.IncludeClosed && d.Remaining > 0 && !d.HasDeletedParty() {
-			name := d.Account
-			if name == "" {
-				name = d.Counterparty
-			}
-			otherID := d.Other(f.UserID)
-			key := "name:" + strings.ToLower(strings.Join(strings.Fields(name), " "))
-			if otherID != 0 {
-				key = fmt.Sprintf("user:%d", otherID)
-			}
-			amounts := settlements[key]
-			if amounts == nil {
-				amounts = &settlementAmounts{
-					settlement: domain.DebtSettlement{Counterparty: name, OtherUserID: otherID},
-				}
-				settlements[key] = amounts
-			}
-			if d.Unconfirmed > 0 {
-				amounts.blocked = true
-			} else if d.RemainingRUB == nil {
-				amounts.missing = true
-			} else if d.Direction == domain.OwedToMe {
-				amounts.owed = append(amounts.owed, d)
-			} else {
-				amounts.owe = append(amounts.owe, d)
-			}
-		}
 		if d.RemainingRUB == nil {
 			list.Warning = "Для части долгов нет курса, они не учтены в итоге в рублях"
 			continue
@@ -312,43 +273,8 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 			list.IOwe += *d.RemainingRUB
 		}
 	}
-	// Взаимозачёт с человеком ждёт, пока он не ответит на отправленный ему долг.
-	for _, d := range list.Outgoing {
-		if d.Status != domain.DebtPending || d.InviteeID == nil {
-			continue
-		}
-		if amounts := settlements[fmt.Sprintf("user:%d", *d.InviteeID)]; amounts != nil {
-			amounts.blocked = true
-		}
-	}
-	for _, amounts := range settlements {
-		if amounts.blocked || amounts.missing {
-			continue
-		}
-		amounts.settlement.OwedToMeRUB = sumDebtRubles(amounts.owed)
-		amounts.settlement.IOweRUB = sumDebtRubles(amounts.owe)
-		if amounts.settlement.OwedToMeRUB == 0 || amounts.settlement.IOweRUB == 0 {
-			continue
-		}
-		amounts.settlement.NetRUB = amounts.settlement.OwedToMeRUB - amounts.settlement.IOweRUB
-		if amounts.settlement.OtherUserID != 0 {
-			amounts.settlement.CanPropose = true
-			if len(amounts.owed) > 0 {
-				amounts.settlement.AnchorDebtID = amounts.owed[0].ID
-			} else {
-				amounts.settlement.AnchorDebtID = amounts.owe[0].ID
-			}
-		}
-		list.Settlements = append(list.Settlements, amounts.settlement)
-	}
-	sort.Slice(list.Settlements, func(i, j int) bool {
-		return strings.ToLower(list.Settlements[i].Counterparty) < strings.ToLower(list.Settlements[j].Counterparty)
-	})
 	for _, d := range invites {
 		list.Invites = append(list.Invites, s.view(ctx, d, f.UserID))
-	}
-	for _, request := range requests {
-		list.SettlementRequests = append(list.SettlementRequests, request.ViewedBy(f.UserID))
 	}
 	if err := s.withPayTo(ctx, f.UserID, list.Items); err != nil {
 		return domain.DebtList{}, err

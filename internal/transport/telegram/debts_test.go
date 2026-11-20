@@ -188,60 +188,6 @@ func TestDebtsKeyboardOffersOnlyAllowedActions(t *testing.T) {
 	}
 }
 
-func TestDebtsKeyboardIncludesSettlementActions(t *testing.T) {
-	list := domain.DebtList{
-		Settlements: []domain.DebtSettlement{{CanPropose: true, AnchorDebtID: 17}},
-		SettlementRequests: []domain.DebtSettlementRequest{{
-			ID: 21, Incoming: true,
-		}},
-	}
-	var got []string
-	for _, row := range debtsKeyboard(list, 1) {
-		for _, button := range row {
-			got = append(got, button.CallbackData)
-		}
-	}
-	want := []string{
-		"settle_accept:21:list", "settle_reject:21:list",
-	}
-	if strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Fatalf("settlement buttons = %v; want %v", got, want)
-	}
-}
-
-func TestIncreaseRequestNotificationHasApprovalButtons(t *testing.T) {
-	request := domain.DebtSettlementRequest{
-		ID: 17, Kind: "increase", Counterparty: "Константин", Incoming: true,
-		AdditionalAmount: 300000, Currency: "RUB",
-	}
-	text, markup := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &request})
-	if !strings.Contains(text, "Константин предлагает добавить 3 000 ₽ к существующему долгу") {
-		t.Fatalf("increase proposal text = %q", text)
-	}
-	keyboard, ok := markup.(models.InlineKeyboardMarkup)
-	if !ok || len(keyboard.InlineKeyboard) != 1 || len(keyboard.InlineKeyboard[0]) != 2 {
-		t.Fatalf("proposal keyboard = %#v", markup)
-	}
-	if keyboard.InlineKeyboard[0][0].CallbackData != "settle_accept:17" || keyboard.InlineKeyboard[0][1].CallbackData != "settle_reject:17" {
-		t.Fatalf("proposal buttons = %+v", keyboard.InlineKeyboard[0])
-	}
-}
-
-func TestBalanceRequestNotificationShowsConvertedResidual(t *testing.T) {
-	request := domain.DebtSettlementRequest{
-		ID: 18, Kind: "balance", Counterparty: "Константин", Incoming: true,
-		ResidualAmount: 300, ResidualCurrency: "GEL", ResidualDirection: domain.OwedToMe,
-	}
-	text, markup := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &request})
-	if !strings.Contains(text, "останется один долг: тебе должны 3 ₾") {
-		t.Fatalf("balance proposal text = %q", text)
-	}
-	keyboard, ok := markup.(models.InlineKeyboardMarkup)
-	if !ok || len(keyboard.InlineKeyboard) != 1 || len(keyboard.InlineKeyboard[0]) != 2 {
-		t.Fatalf("proposal keyboard = %#v", markup)
-	}
-}
-
 func TestParseCallbackAndInviteToken(t *testing.T) {
 	if action, id, list := parseCallback("debt_accept:12:list"); action != cbDebtAccept || id != 12 || !list {
 		t.Fatalf("parsed = %q %d %v", action, id, list)
@@ -1713,7 +1659,7 @@ func TestDebtsScreenTopButtonsOrderStyleAndDivider(t *testing.T) {
 	d.fake.find(t, "answerCallbackQuery", "", "")
 }
 
-func TestDebtsScreenMergesConfirmedPairWithoutReturnedLines(t *testing.T) {
+func TestDebtsScreenKeepsConfirmedPairSeparateWithNetTotal(t *testing.T) {
 	d := newDebtBot(t)
 	ctx := context.Background()
 	if err := d.store.UpsertUser(ctx, 2, "Максим"); err != nil {
@@ -1740,13 +1686,17 @@ func TestDebtsScreenMergesConfirmedPairWithoutReturnedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"+ 32 ₽ за падл\n− 12 ₽ чек", "[32 ₽ − 12 ₽]\n<b>Итого: с меня 20 ₽</b>"} {
+	for _, want := range []string{
+		"• мне должны 12 ₽ · чек",
+		"• с меня 32 ₽ · за падл",
+		"[32 ₽ − 12 ₽]\n<b>Итого: с меня 20 ₽</b>",
+	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
 	}
-	if strings.Contains(text, "0 ₽ из") || strings.Count(text, "•") != 1 {
-		t.Fatalf("returned debt shown as a line: %q", text)
+	if strings.Contains(text, "0 ₽ из") || strings.Count(text, "•") != 2 {
+		t.Fatalf("unexpected debt lines: %q", text)
 	}
 	found := false
 	for _, row := range rows {

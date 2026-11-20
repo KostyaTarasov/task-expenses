@@ -2,7 +2,6 @@ package debt
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 
@@ -28,68 +27,9 @@ func (s *Service) RequestSettlement(ctx context.Context, anchorID, userID int64)
 	return request, nil
 }
 
-func (s *Service) MergeConfirmedPairs(ctx context.Context, userID int64) error {
-	if userID <= 0 {
-		return nil
-	}
-	debts, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: userID})
-	if err != nil {
-		return err
-	}
-	seen := map[int64]bool{}
-	for _, raw := range debts {
-		otherID := raw.Other(userID)
-		if raw.Status != domain.DebtConfirmed || otherID <= 0 || seen[otherID] {
-			continue
-		}
-		if s.view(ctx, raw, userID).Remaining <= 0 {
-			continue
-		}
-		seen[otherID] = true
-		if err := s.autoSettle(ctx, raw.ID, userID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+func (s *Service) MergeConfirmedPairs(context.Context, int64) error { return nil }
 
-func (s *Service) autoSettleWith(ctx context.Context, userID, otherID int64) error {
-	if userID <= 0 || otherID <= 0 {
-		return nil
-	}
-	debts, err := s.repo.ListDebts(ctx, domain.DebtFilter{UserID: userID})
-	if err != nil {
-		return err
-	}
-	for _, raw := range debts {
-		d := s.view(ctx, raw, userID)
-		if d.Status == domain.DebtConfirmed && d.Remaining > 0 && d.Other(userID) == otherID {
-			return s.autoSettle(ctx, d.ID, userID)
-		}
-	}
-	return nil
-}
-
-func (s *Service) autoSettle(ctx context.Context, anchorID, userID int64) error {
-	draft, _, sameCurrency, err := s.prepareSettlement(ctx, anchorID, userID)
-	if errors.Is(err, domain.ErrValidation) || err == nil && !sameCurrency {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	request, err := s.repo.CreateDebtSettlement(ctx, draft)
-	if errors.Is(err, domain.ErrSettlementPending) || errors.Is(err, domain.ErrSettlementStale) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := s.repo.RespondDebtSettlement(ctx, request.ID, request.CounterpartyID, true); err != nil && !errors.Is(err, domain.ErrSettlementStale) {
-		return err
-	}
-	return nil
-}
+func (s *Service) autoSettleWith(context.Context, int64, int64) error { return nil }
 
 func (s *Service) prepareSettlement(ctx context.Context, anchorID, userID int64) (domain.DebtSettlementRequest, []domain.Debt, bool, error) {
 	if anchorID <= 0 || userID <= 0 {
