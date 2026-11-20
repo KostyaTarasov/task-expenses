@@ -130,6 +130,7 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 var coinGeckoIDs = map[string][]string{
 	"GRAM": {"the-open-network", "toncoin", "gram"},
 	"TON":  {"the-open-network", "toncoin", "gram"},
+	"ANTX": {"anthropic-xstock"},
 }
 
 // fetchCrypto спрашивает цены по тикерам, а тикеры, которых в ответе нет, ищет поиском CoinGecko и спрашивает
@@ -172,20 +173,21 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 	if err := errors.Join(err, foundErr); err != nil {
 		return prices, err
 	}
-	// Всё, что не нашлось ни по тикеру, ни по известным id, ищем поиском.
-	priced := map[string]bool{}
-	for _, price := range prices {
-		priced[price.Ticker] = true
+	// Тикеры, у которых не сработал известный id, ищем поиском даже когда по символу пришла цена:
+	// символ может принадлежать другой монете (например ANTX). Найденная по id цена заменяет цену по символу.
+	knownPriced := map[string]bool{}
+	for _, price := range found {
+		knownPriced[price.Ticker] = true
 	}
 	lookups = lookups[:0]
 	stageStarted = time.Now()
 	for _, ticker := range tickers {
-		if priced[ticker] || len(lookups) == maxCoinSearches || c.searched(ticker) {
+		if knownPriced[ticker] || len(lookups) == maxCoinSearches || c.searched(ticker) {
 			continue
 		}
 		id, err := c.searchCoin(ctx, ticker)
 		if err != nil {
-			// Остальные цены уже есть; без поиска этот тикер просто останется без цены до следующего раза.
+			// Остальные цены уже есть; без поиска этот тикер останется с ценой по символу до следующего раза.
 			c.logger.Warn("поиск монеты в CoinGecko не ответил", "ticker", ticker, "error", err)
 			break
 		}
@@ -197,7 +199,25 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 	stageStarted = time.Now()
 	found, err = c.fetchByIDs(ctx, lookups)
 	foundDuration = time.Since(stageStarted)
-	return append(prices, found...), err
+	return replacePrices(prices, found), err
+}
+
+// replacePrices заменяет цены по символу ценами, найденными поиском по id монеты.
+func replacePrices(prices, found []domain.AssetPrice) []domain.AssetPrice {
+	if len(found) == 0 {
+		return prices
+	}
+	byAsset := map[domain.Asset]bool{}
+	for _, price := range found {
+		byAsset[price.Asset] = true
+	}
+	result := make([]domain.AssetPrice, 0, len(prices)+len(found))
+	for _, price := range prices {
+		if !byAsset[price.Asset] {
+			result = append(result, price)
+		}
+	}
+	return append(result, found...)
 }
 
 // coinLookup — тикер и id монеты CoinGecko, которые могут за ним стоять, в порядке предпочтения.
