@@ -521,14 +521,22 @@ func SettlementComment(parts []SettlementPart) string {
 			item = short
 		}
 		if len([]rune(text+prefix+item)) > MaxDebtComment-20 {
-			return text + fmt.Sprintf(" … и ещё %d", len(parts)-i)
+			return flatSettlementComment(text + fmt.Sprintf(" … и ещё %d", len(parts)-i))
 		}
 		text += prefix + item
 	}
 	if len(parts) == 0 {
 		return SettlementResidualComment
 	}
-	return text
+	return flatSettlementComment(text)
+}
+
+func flatSettlementComment(text string) string {
+	flat := SettlementCommentLines(text)
+	if flat == "" {
+		return text
+	}
+	return "🧮 объединено: " + strings.TrimPrefix(strings.ReplaceAll(flat, "\n", " "), "+ ")
 }
 
 var settlementAmount = regexp.MustCompile(`^−?[0-9][0-9 ]*(,[0-9]{2})? [^ ]+$`)

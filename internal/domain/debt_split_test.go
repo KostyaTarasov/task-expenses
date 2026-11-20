@@ -96,12 +96,12 @@ func TestSettlementCommentKeepsCompositionOfMergedDebt(t *testing.T) {
 		{Amount: 937, Currency: "GEL", Comment: "такси", Plus: true},
 		{Amount: 1600, Currency: "GEL", Comment: "завтрак"},
 	})
-	want := "🧮 объединено: 66,56 ₾ (22,31 ₾ + 16,25 ₾ за чизкейк − 5,33 ₾ за такси до квиза; + 9 ₾ долг за ресторан; + 19,33 ₾ за хинкали; + 5 ₾) + 9,37 ₾ такси − 16 ₾ завтрак"
+	want := "🧮 объединено: 22,31 ₾ + 16,25 ₾ за чизкейк − 5,33 ₾ за такси до квиза; + 9 ₾ долг за ресторан; + 19,33 ₾ за хинкали; + 5 ₾ + 9,37 ₾ такси − 16 ₾ завтрак"
 	if second != want {
 		t.Fatalf("got %q; want %q", second, want)
 	}
 	third := SettlementComment([]SettlementPart{{Amount: 7082, Currency: "GEL", Comment: second, Plus: true}, {Amount: 400, Currency: "GEL", Comment: "по 4 лари"}})
-	if !strings.Contains(third, "за хинкали") || !strings.Contains(third, "такси − 16 ₾ завтрак) − 4 ₾ по 4 лари") {
+	if !strings.Contains(third, "за хинкали") || !strings.Contains(third, "такси − 16 ₾ завтрак − 4 ₾ по 4 лари") {
 		t.Fatalf("third merge lost composition: %q", third)
 	}
 	long := SettlementComment([]SettlementPart{{Amount: 100, Currency: "GEL", Comment: "🧮 объединено: " + strings.Repeat("x", MaxDebtComment), Plus: true}, {Amount: 50, Currency: "GEL", Comment: "чай"}})
@@ -110,6 +110,22 @@ func TestSettlementCommentKeepsCompositionOfMergedDebt(t *testing.T) {
 	}
 	if got := SettlementComment([]SettlementPart{{Amount: 100, Currency: "GEL", Comment: SettlementResidualComment, Plus: true}}); got != "🧮 объединено: 1 ₾ (объединённый)" {
 		t.Fatalf("residual without composition = %q", got)
+	}
+	negative := SettlementComment([]SettlementPart{
+		{Amount: 2231, Currency: "GEL", Plus: true},
+		{Amount: 533, Currency: "GEL", Comment: "🧮 объединено: 4 ₾ такси + 1,33 ₾ чай"},
+	})
+	if want := "🧮 объединено: 22,31 ₾ − 4 ₾ такси − 1,33 ₾ чай"; negative != want {
+		t.Fatalf("negative composition = %q; want %q", negative, want)
+	}
+	truncated := make([]SettlementPart, 80)
+	truncated[0] = SettlementPart{Amount: 6948, Currency: "GEL", Comment: "🧮 объединено: 66 ₾ + 6 ₾ − 2,52 ₾", Plus: true}
+	for i := 1; i < len(truncated); i++ {
+		truncated[i] = SettlementPart{Amount: 100, Currency: "GEL", Comment: "очень длинный комментарий к долгу", Plus: true}
+	}
+	cut := SettlementComment(truncated)
+	if !strings.Contains(cut, "… и ещё") || strings.Contains(cut, "(") {
+		t.Fatalf("truncated composition = %q", cut)
 	}
 }
 
