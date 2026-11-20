@@ -139,12 +139,20 @@ func investmentPhotoText(photo assistant.InvestmentPhoto, confirmable, pickAccou
 		if photo.Paid == "" && photo.Received == "" && photo.UnitPrice == "" && photo.Fee == "" {
 			return ""
 		}
-		next := textPhotoTradeCheck
+		side := textPhotoBuy
+		if photo.Kind == "sell" {
+			side = textPhotoSell
+		}
+		status, next := textPhotoTradeUnknown, textPhotoTradeCheck
 		switch photo.Status {
+		case "preview":
+			status = textPhotoTradePreview
+		case "pending":
+			status = textPhotoTradePending
 		case "filled":
-			next = textPhotoTradeRecord
+			status, next = textPhotoTradeFilled, textPhotoTradeRecord
 		case "closed":
-			next = ""
+			status, next = textPhotoTradeClosed, ""
 		}
 		if confirmable {
 			switch {
@@ -164,7 +172,10 @@ func investmentPhotoText(photo assistant.InvestmentPhoto, confirmable, pickAccou
 				next = textPhotoTradeConfirm
 			}
 		}
-		var lines []string
+		lines := []string{}
+		if !confirmable || !pickAccount {
+			lines = append(lines, side+" · "+status)
+		}
 		fields := [][2]string{
 			{textPhotoTradeDate, photo.Date},
 			{textPhotoTradeUnitPrice, photo.UnitPrice},
@@ -463,6 +474,9 @@ func (h *Handler) sendInvestmentPhoto(ctx context.Context, b *bot.Bot, m models.
 		confirmable = false
 	}
 	body := strings.TrimSpace(text)
+	if !confirmable || len(choices) == 0 {
+		body = textPhotoNotSaved + "\n" + body
+	}
 	if !confirmable {
 		h.sendWithMenu(ctx, b, m.Chat.ID, body)
 		return

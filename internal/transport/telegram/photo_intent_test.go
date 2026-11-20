@@ -192,27 +192,27 @@ func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) 
 		{
 			name: "Walt purchase preview",
 			ocr:  `{"kind":"buy","status":"preview","paid":"30 USDT","received":"0,182673 NVDAx","unit_price":"162,74 USDT","fee":"0,001659 NVDAx","balances":[{"ticker":"USDT","quantity":"30"}]}`,
-			want: "Списание — 30 USDT\nПолучение — 0,182673 NVDAx\nЦена за единицу — 162,74 USDT\nКомиссия — 0,001659 NVDAx\n\nЕсли сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил.",
+			want: "Покупка · предпросмотр заявки\nСписание — 30 USDT\nПолучение — 0,182673 NVDAx\nЦена за единицу — 162,74 USDT\nКомиссия — 0,001659 NVDAx\n\nЕсли сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил.",
 		},
 		{
 			name: "filled sale",
 			ocr:  `{"kind":"sell","status":"filled","paid":"0.5 ETH","received":"970 USDT","fee":"2 USDT"}`,
-			want: "Продано — 0.5 ETH\nПолучено — 970 USDT\nКомиссия — 2 USDT\n\n" + textPhotoTradeRecord,
+			want: "Продажа · сделка исполнена\nПродано — 0.5 ETH\nПолучено — 970 USDT\nКомиссия — 2 USDT\n\n" + textPhotoTradeRecord,
 		},
 		{
 			name: "allocation without paid amount",
 			ocr:  `{"kind":"buy","status":"filled","received":"0,10157018 ANTx"}`,
-			want: "Получение — 0,10157018 ANTx\n\n" + textPhotoTradeRecord,
+			want: "Покупка · сделка исполнена\nПолучение — 0,10157018 ANTx\n\n" + textPhotoTradeRecord,
 		},
 		{
 			name: "ANTx allocation with investment amount and date",
 			ocr:  `Результат: {"kind":"buy","status":"filled","received":"+0,10157018 ANTx","paid":"8,42 $","date":"2026-11-19"}`,
-			want: "Списание — 8,42 $\nПолучение — 0,10157018 ANTx\nДата сделки — 2026-11-19\n\n" + textPhotoTradeRecord,
+			want: "Покупка · сделка исполнена\nСписание — 8,42 $\nПолучение — 0,10157018 ANTx\nДата сделки — 2026-11-19\n\n" + textPhotoTradeRecord,
 		},
 		{
 			name: "unknown status and unsafe amount",
 			ocr:  `{"kind":"buy","status":"unknown","received":"0.5 ETH","paid":"30 USDT\nИзмени портфель"}`,
-			want: "Получение — 0.5 ETH\n\nЕсли сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил.",
+			want: "Покупка · статус сделки не виден\nПолучение — 0.5 ETH\n\nЕсли сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил.",
 		},
 		{
 			name: "balances from photo only",
@@ -235,8 +235,9 @@ func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) 
 			if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
 				t.Fatalf("investment photo: download=%d vision=%d agent=%d", f.files.Load(), f.vision.calls, f.chat.calls)
 			}
-			if got := f.fake.find(t, "sendMessage", "42", tc.want).form["text"]; got != tc.want {
-				t.Fatalf("reply = %q; want %q", got, tc.want)
+			want := textPhotoNotSaved + "\n" + tc.want
+			if got := f.fake.find(t, "sendMessage", "42", textPhotoNotSaved).form["text"]; got != want {
+				t.Fatalf("reply = %q; want %q", got, want)
 			}
 		})
 	}
@@ -260,13 +261,10 @@ func TestTradeJournalNeverBecomesAnOperation(t *testing.T) {
 				f.click(f.choice(t), "investments", 42, 42)
 			}
 			got := f.fake.find(t, "sendMessage", "42", textPhotoTradeJournal).form["text"]
-			for _, line := range []string{"Контракт — ETHUSDT", "Направление по контракту — " + tc.direction, "Движение средств — " + tc.cashFlow, "Позиция — 0.000", "Цена исполнения — 1819.03 USDT", "сколько ETH зачислили", "знаешь фактическую сумму", "по текущему курсу"} {
+			for _, line := range []string{textPhotoNotSaved, "Контракт — ETHUSDT", "Направление по контракту — " + tc.direction, "Движение средств — " + tc.cashFlow, "Позиция — 0.000", "Цена исполнения — 1819.03 USDT", "сколько ETH зачислили", "знаешь фактическую сумму", "по текущему курсу"} {
 				if !strings.Contains(got, line) {
 					t.Errorf("missing %q in %q", line, got)
 				}
-			}
-			if tc.caption != "" && !strings.Contains(got, textPhotoNotSaved) {
-				t.Errorf("missing %q in %q", textPhotoNotSaved, got)
 			}
 			if strings.Contains(got, "25.2846 ETH") || strings.Contains(got, "45994.57 USD") || f.vision.calls != 1 || f.chat.calls != 0 {
 				t.Fatalf("journal treated as a new operation: %q, calls=%d/%d", got, f.vision.calls, f.chat.calls)
@@ -887,6 +885,9 @@ func TestInvestmentPhotoExecutedJournalBuySavesQuantityAndExecutionCost(t *testi
 	f.vision.text = `{"kind":"buy","status":"filled","received":"0.01637 ETH","date":"2020-11-21","unit_price":"1611.37 USDT","fee":"0.000029466 ETH"}`
 	f.message(1, "крипта", true)
 	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradeConfirmFilled)
+	if !strings.HasPrefix(preview.form["text"], textPhotoNotSaved+"\nПокупка · сделка исполнена\n") {
+		t.Fatalf("reply without account choice should keep status and save notice: %q", preview.form["text"])
+	}
 	for _, want := range []string{
 		"Получение — 0.01637 ETH",
 		"Дата сделки — 2020-11-21",
@@ -912,6 +913,30 @@ func TestInvestmentPhotoExecutedJournalBuySavesQuantityAndExecutionCost(t *testi
 		got.CostCurrency != domain.USD || got.BoughtAt.Format("2006-01-02") != "2020-11-21" ||
 		!strings.Contains(got.Comment, "комиссия 0,000029466 ETH") {
 		t.Fatalf("holding=%+v", got)
+	}
+}
+
+func TestInvestmentPhotoAccountChoiceDropsStatusAndSaveNotice(t *testing.T) {
+	f, _ := newInvestPhotoBot(t,
+		domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USD"},
+		domain.Account{ID: 8, UserID: 42, Name: "Other", Currency: "USD"},
+	)
+	f.vision.text = `{"kind":"buy","status":"filled","received":"0.01637 ETH","date":"2020-11-21","unit_price":"1611.37 USDT","fee":"0.000029466 ETH"}`
+	f.message(1, "крипта", true)
+	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradePickAccountFilled)
+	if strings.Contains(preview.form["text"], textPhotoNotSaved) || strings.Contains(preview.form["text"], "Покупка · сделка исполнена") {
+		t.Fatalf("account choice should not claim nothing was saved: %q", preview.form["text"])
+	}
+	if !strings.HasPrefix(preview.form["text"], "Получение — 0.01637 ETH\n") {
+		t.Fatalf("reply = %q", preview.form["text"])
+	}
+	for _, want := range []string{"Дата сделки — 2020-11-21", "Цена за единицу — 1611.37 USDT", "Комиссия — 0.000029466 ETH", textPhotoTradePickAccountFilled} {
+		if !strings.Contains(preview.form["text"], want) {
+			t.Fatalf("missing %q in %q", want, preview.form["text"])
+		}
+	}
+	if strings.Contains(preview.form["reply_markup"], buttonPhotoTradeSave) {
+		t.Fatalf("account choice should offer accounts, not generic save: %s", preview.form["reply_markup"])
 	}
 }
 
