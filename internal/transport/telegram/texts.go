@@ -175,6 +175,8 @@ const (
 	textCurrencyAccountRemember  = " Выбранный счёт станет счётом по умолчанию."
 	textCurrencyChoiceInvalid    = "Некорректная кнопка выбора валюты."
 	textCurrencyChoiceExpired    = "Этот выбор валюты уже неактуален. Повтори сообщение или используй /currency."
+	buttonCurrencyOther          = "Другая"
+	buttonCurrencyBack           = "Назад"
 )
 
 var legacyButtons = map[string]menuAction{

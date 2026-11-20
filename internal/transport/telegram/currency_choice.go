@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ const currencyChoiceTTL = 10 * time.Minute
 
 type pendingCurrencyChoice struct {
 	choice         assistant.CurrencyChoice
+	currencies     []string
 	defaultOnly    bool
 	userID         int64
 	chatID         int64
@@ -32,22 +34,19 @@ type pendingCurrencyChoice struct {
 	accounts       []domain.Account
 }
 
-var currencyButtonNames = map[string]string{
-	"RUB": "Рубли",
-	"GEL": "Лари",
-	"USD": "Доллары",
-	"EUR": "Евро",
-	"AMD": "Драмы",
-	"TRY": "Лиры",
-	"KZT": "Тенге",
-	"AED": "Дирхамы",
-	"GBP": "Фунты",
-	"BYN": "Бел. рубли",
+var currencyFlags = map[string]string{
+	"RUB": "🇷🇺", "USD": "🇺🇸", "USDT": "🇺🇸", "EUR": "🇪🇺", "GEL": "🇬🇪",
+	"AMD": "🇦🇲", "TRY": "🇹🇷", "KZT": "🇰🇿", "AED": "🇦🇪", "GBP": "🇬🇧",
+	"BYN": "🇧🇾", "CNY": "🇨🇳", "THB": "🇹🇭", "CHF": "🇨🇭",
 }
 
+var currencyOrder = []string{"RUB", "USD", "EUR", "GEL", "AMD", "TRY", "KZT", "AED", "GBP", "BYN", "CNY", "THB", "CHF"}
+
+var quickCurrencyCodes = []string{"RUB", "USD", "GEL"}
+
 func currencyButtonLabel(code string) string {
-	if name, ok := currencyButtonNames[code]; ok {
-		return name + " (" + code + ")"
+	if flag, ok := currencyFlags[code]; ok {
+		return flag + " " + code
 	}
 	return code
 }
@@ -78,25 +77,44 @@ func (h *Handler) saveCurrencyChoice(userID, chatID int64, messageID int, pendin
 	h.currencyMu.Unlock()
 }
 
-func currencyChoiceKeyboard(token string, currencies []string, makeDefault bool) models.InlineKeyboardMarkup {
-	flag := "0"
+func currencyChoiceFlag(makeDefault bool) string {
 	if makeDefault {
-		flag = "1"
+		return "1"
+	}
+	return "0"
+}
+
+func currencyChoiceButton(token, code, flag string) models.InlineKeyboardButton {
+	return models.InlineKeyboardButton{Text: currencyButtonLabel(code), CallbackData: "cur:" + token + ":" + code + ":" + flag}
+}
+
+func currencyChoiceKeyboard(token string, makeDefault bool) models.InlineKeyboardMarkup {
+	flag := currencyChoiceFlag(makeDefault)
+	row := make([]models.InlineKeyboardButton, 0, len(quickCurrencyCodes)+1)
+	for _, code := range quickCurrencyCodes {
+		row = append(row, currencyChoiceButton(token, code, flag))
+	}
+	row = append(row, models.InlineKeyboardButton{Text: buttonCurrencyOther, CallbackData: "curmore:" + token + ":" + flag})
+	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{row}}
+}
+
+func allCurrenciesKeyboard(token string, currencies []string, makeDefault bool) models.InlineKeyboardMarkup {
+	flag := currencyChoiceFlag(makeDefault)
+	codes := append([]string(nil), currencyOrder...)
+	for _, code := range currencies {
+		if !slices.Contains(codes, code) {
+			codes = append(codes, code)
+		}
 	}
 	var rows [][]models.InlineKeyboardButton
-	for i := 0; i < len(currencies); i += 2 {
-		row := []models.InlineKeyboardButton{{
-			Text:         currencyButtonLabel(currencies[i]),
-			CallbackData: "cur:" + token + ":" + currencies[i] + ":" + flag,
-		}}
-		if i+1 < len(currencies) {
-			row = append(row, models.InlineKeyboardButton{
-				Text:         currencyButtonLabel(currencies[i+1]),
-				CallbackData: "cur:" + token + ":" + currencies[i+1] + ":" + flag,
-			})
+	for i := 0; i < len(codes); i += 3 {
+		row := make([]models.InlineKeyboardButton, 0, 3)
+		for _, code := range codes[i:min(i+3, len(codes))] {
+			row = append(row, currencyChoiceButton(token, code, flag))
 		}
 		rows = append(rows, row)
 	}
+	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonCurrencyBack, CallbackData: "curback:" + token + ":" + flag}})
 	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
@@ -142,11 +160,12 @@ func (h *Handler) offerCurrencyChoice(ctx context.Context, b *bot.Bot, chatID, u
 		if len(currencies) == 0 {
 			currencies = []string{"RUB", "GEL", "USD", "EUR"}
 		}
+		pending.currencies = currencies
 		text = textCurrencyChoicePrompt
 		if choice.Remember {
 			text = textCurrencyChoiceFirst
 		}
-		keyboard = currencyChoiceKeyboard(token, currencies, choice.Remember)
+		keyboard = currencyChoiceKeyboard(token, choice.Remember)
 	}
 	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: keyboard})
 	if err != nil {
@@ -168,14 +187,14 @@ func (h *Handler) offerCurrencyMenu(ctx context.Context, b *bot.Bot, chatID, use
 		h.send(ctx, b, chatID, textInputCurrencyHelp)
 		return
 	}
-	keyboard := currencyChoiceKeyboard(token, currencies, true)
+	keyboard := currencyChoiceKeyboard(token, true)
 	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: textInputCurrencyHelp, ReplyMarkup: keyboard})
 	if err != nil {
 		h.logger.Error("не удалось отправить выбор валюты по команде", "error", err)
 		h.send(ctx, b, chatID, textInputCurrencyHelp)
 		return
 	}
-	h.saveCurrencyChoice(userID, chatID, sent.ID, &pendingCurrencyChoice{defaultOnly: true, makeDefault: true}, token)
+	h.saveCurrencyChoice(userID, chatID, sent.ID, &pendingCurrencyChoice{currencies: currencies, defaultOnly: true, makeDefault: true}, token)
 }
 
 func (h *Handler) offerDefaultAccountChoice(ctx context.Context, b *bot.Bot, chatID, userID int64, code string, accounts []domain.Account) {
@@ -201,6 +220,9 @@ func (h *Handler) offerDefaultAccountChoice(ctx context.Context, b *bot.Bot, cha
 }
 
 func (h *Handler) handleCurrencyChoice(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	if strings.HasPrefix(q.Data, "curmore:") || strings.HasPrefix(q.Data, "curback:") {
+		return h.handleCurrencyListCallback(ctx, b, q)
+	}
 	if strings.HasPrefix(q.Data, "cur:") {
 		return h.handleCurrencyCodeCallback(ctx, b, q)
 	}
@@ -224,6 +246,36 @@ func (h *Handler) claimCurrencyChoice(ctx context.Context, b *bot.Bot, q *models
 	pending.processing = true
 	h.currencyMu.Unlock()
 	return pending, true
+}
+
+func (h *Handler) handleCurrencyListCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	parts := strings.Split(q.Data, ":")
+	if len(parts) != 3 || (parts[2] != "0" && parts[2] != "1") {
+		h.answer(ctx, b, q.ID, textCurrencyChoiceInvalid, true)
+		return true
+	}
+	pending, ok := h.claimCurrencyChoice(ctx, b, q, parts[1], func(p *pendingCurrencyChoice) bool {
+		return p.chosenCurrency == ""
+	})
+	if !ok {
+		return true
+	}
+	h.answer(ctx, b, q.ID, "", false)
+	var keyboard models.InlineKeyboardMarkup
+	if parts[0] == "curmore" {
+		keyboard = allCurrenciesKeyboard(parts[1], pending.currencies, parts[2] == "1")
+	} else {
+		keyboard = currencyChoiceKeyboard(parts[1], parts[2] == "1")
+	}
+	if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{
+		ChatID:      pending.chatID,
+		MessageID:   pending.messageID,
+		ReplyMarkup: keyboard,
+	}); err != nil {
+		h.logger.Warn("не удалось обновить список валют", "error", err)
+	}
+	h.resetCurrencyChoiceProcessing(pending, parts[1], false)
+	return true
 }
 
 func (h *Handler) handleCurrencyCodeCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {

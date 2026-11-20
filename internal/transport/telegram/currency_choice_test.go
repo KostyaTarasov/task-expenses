@@ -239,6 +239,60 @@ func TestCurrencyAndAccountInlineButtonsFlow(t *testing.T) {
 	}
 }
 
+func TestCurrencyButtonsWithFlagsAndOtherList(t *testing.T) {
+	env := newCurrencyTestEnv(t, domain.InputCurrency{Pending: true})
+	userID := int64(7)
+	env.sendMessage(userID, "кофе 5")
+	sent := callsOf(env.fake, "sendMessage")
+	if len(sent) != 1 {
+		t.Fatalf("prompt = %+v", sent)
+	}
+	markup := sent[0].form["reply_markup"]
+	for _, label := range []string{"🇷🇺 RUB", "🇺🇸 USD", "🇬🇪 GEL", buttonCurrencyOther} {
+		if !strings.Contains(markup, label) {
+			t.Fatalf("missing %q in %s", label, markup)
+		}
+	}
+	callbacks := extractInlineCallbacks(t, markup)
+	if len(callbacks) != 4 {
+		t.Fatalf("main callbacks = %v", callbacks)
+	}
+	var moreCB string
+	for _, cb := range callbacks {
+		if strings.HasPrefix(cb, "curmore:") {
+			moreCB = cb
+		}
+	}
+	msgID := len(env.fake.calls)
+	env.click(99, msgID, moreCB)
+	if edits := callsOf(env.fake, "editMessageReplyMarkup"); len(edits) != 0 {
+		t.Fatalf("foreign user changed the list: %+v", edits)
+	}
+	env.click(userID, msgID, moreCB)
+	edits := callsOf(env.fake, "editMessageReplyMarkup")
+	if len(edits) != 1 || !strings.Contains(edits[0].form["reply_markup"], "🇦🇲 AMD") || !strings.Contains(edits[0].form["reply_markup"], buttonCurrencyBack) {
+		t.Fatalf("full list = %+v", edits)
+	}
+	var amdCB, backCB string
+	for _, cb := range extractInlineCallbacks(t, edits[0].form["reply_markup"]) {
+		if strings.Contains(cb, ":AMD:") {
+			amdCB = cb
+		}
+		if strings.HasPrefix(cb, "curback:") {
+			backCB = cb
+		}
+	}
+	env.click(userID, msgID, backCB)
+	edits = callsOf(env.fake, "editMessageReplyMarkup")
+	if len(edits) != 2 || !strings.Contains(edits[1].form["reply_markup"], "🇷🇺 RUB") {
+		t.Fatalf("back = %+v", edits)
+	}
+	env.click(userID, msgID, amdCB)
+	if env.settings[userID].Code != "AMD" {
+		t.Fatalf("currency from full list not saved: %+v", env.settings[userID])
+	}
+}
+
 func TestCurrencyChoiceSetsDefaultAndCommand(t *testing.T) {
 	env := newCurrencyTestEnv(t, domain.InputCurrency{Code: ""})
 	userID := int64(7)
