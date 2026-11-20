@@ -90,6 +90,6 @@ test('первый лимит сразу открывает форму и уби
   assert.match(editor, /if \(autoOpen\) start\(\)/)
   assert.doesNotMatch(editor, /autoFocus/)
   assert.match(editor, /scrollIntoView\(\{ block: 'start' \}\)/)
-  assert.match(editor, /focus\(\{ preventScroll: true \}\)/)
+  assert.doesNotMatch(editor, /focus\(\{ preventScroll: true \}\)/)
   assert.match(css, /\.app-shell:has\(\.ops-limit-form\) \.bottom-nav\s*\{\s*display: none/)
 })
