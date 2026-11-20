@@ -88,5 +88,8 @@ test('первый лимит сразу открывает форму и уби
   assert.match(settings, /autoOpen=\{data\.statuses\.items\.length === 0\}/)
   assert.match(editor, /useState\(autoOpen\)/)
   assert.match(editor, /if \(autoOpen\) start\(\)/)
+  assert.doesNotMatch(editor, /autoFocus/)
+  assert.match(editor, /scrollIntoView\(\{ block: 'start' \}\)/)
+  assert.match(editor, /focus\(\{ preventScroll: true \}\)/)
   assert.match(css, /\.app-shell:has\(\.ops-limit-form\) \.bottom-nav\s*\{\s*display: none/)
 })
