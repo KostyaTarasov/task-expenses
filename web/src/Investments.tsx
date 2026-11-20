@@ -187,7 +187,7 @@ export function Investments({ users, today, localToday, userID, revision, active
         const title = type === 'crypto' ? 'Крипта' : 'Акции'
         const amount = !summariesVisible || !isSummarySettled('portfolio')
           ? <SummaryPlaceholder />
-          : !portfolio || loadErrors.portfolio || value === undefined ? '—'
+          : !portfolio || loadErrors.portfolio || portfolio.warning || value === undefined ? '—'
             : positions.length || closed.length ? formatMoney(value) : <small className="hint">Пока нет</small>
         const chartTicker = chartSelection[type]
         return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={isOpen(type)} onToggle={onSectionToggle}>
