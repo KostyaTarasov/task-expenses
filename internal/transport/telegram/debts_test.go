@@ -733,7 +733,7 @@ func TestStrangerWhoTookTheLinkIsVisibleToCreator(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", "Долг подтверждён второй стороной: Вася (в Telegram: Петя) — 5 000 ₽")
 	d.fake.reset()
 	d.message(1, "/debts", nil)
-	d.fake.find(t, "sendMessage", "1", "👤 <b>Петя</b>\n• Вася — 5 000 ₽ · за билеты\n<b>Итого: мне должны 5 000 ₽</b>")
+	d.fake.find(t, "sendMessage", "1", "👤 <b>Петя</b>\n• 5 000 ₽ · за билеты\n<b>Итого: мне должны 5 000 ₽</b>")
 }
 
 func TestNoCommentWarningWithoutComments(t *testing.T) {
@@ -1260,9 +1260,9 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	list.Items[6].Account = ""
 	text := formatDebts(list, me, today)
 	for _, want := range []string{
-		"👤 <b>Saribekyan</b>\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: мне должны 28,76 ₾</b> (891,56 ₽)",
-		"👤 <b>Some_well_boy</b>\n• Самвел — мне должны 22,31 ₾",
-		"• Самвел — с меня 5,33 ₾",
+		"👤 <b>Saribekyan</b>\n• 6,45 ₾ (199,95 ₽)\n• 11,10 ₾ (344,10 ₽)\n• 11,21 ₾ (347,51 ₽)\n<b>Итого: мне должны 28,76 ₾</b> (891,56 ₽)",
+		"👤 <b>Some_well_boy</b>\n• мне должны 22,31 ₾",
+		"• с меня 5,33 ₾",
 		"[38,56 ₾ − 5,33 ₾]\n<b>Итого: мне должны 33,23 ₾</b> ≈ 1 030,13 ₽",
 		"👤 <b>Имран</b>\n• 8,35 ₾ (258,85 ₽)\n<b>Итого: мне должны 8,35 ₾</b> (258,85 ₽)\n\n",
 	} {

@@ -335,7 +335,7 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 		mixed := len(owed) > 0 && len(owe) > 0
 		lines = append(lines, "", "👤 <b>"+html.EscapeString(name)+"</b>")
 		for _, d := range visible {
-			lines = append(lines, personLine(d, name, mixed, today))
+			lines = append(lines, personLine(d, mixed, today))
 		}
 		lines = append(lines, personTotal(owed, owe))
 		for _, d := range owe {
@@ -348,11 +348,8 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 	return lines
 }
 
-func personLine(d domain.Debt, name string, mixed bool, today time.Time) string {
+func personLine(d domain.Debt, mixed bool, today time.Time) string {
 	line := "• "
-	if label := strings.TrimSpace(d.Counterparty); label != "" && normalizeTitle(label) != normalizeTitle(name) {
-		line += html.EscapeString(label) + " — "
-	}
 	if mixed {
 		if d.Direction == domain.OwedToMe {
 			line += textPersonLineOwed
