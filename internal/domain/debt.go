@@ -539,10 +539,7 @@ func SettlementCommentLines(comment string) string {
 		return comment
 	}
 	lines := settlementTerms([]rune(strings.TrimSpace(strings.TrimPrefix(comment, prefix))), true)
-	if len(lines) == 0 {
-		return comment
-	}
-	return prefix + "\n" + strings.Join(lines, "\n")
+	return strings.Join(lines, "\n")
 }
 
 func settlementTerms(body []rune, positive bool) []string {

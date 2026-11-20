@@ -460,8 +460,8 @@ func debtDetails(d domain.Debt, today time.Time) string {
 	if d.Unconfirmed > 0 {
 		line += fmt.Sprintf(textDebtsUnconfirmed, debtAmount(d.Unconfirmed, d.Currency))
 	}
-	if d.Comment != "" {
-		line += " · " + html.EscapeString(domain.SettlementCommentLines(d.Comment))
+	if comment := domain.SettlementCommentLines(d.Comment); comment != "" {
+		line += " · " + html.EscapeString(comment)
 	}
 	return line
 }
