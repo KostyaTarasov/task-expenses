@@ -843,7 +843,6 @@ input[type="date"]::-webkit-date-and-time-value {
 }
 
 .ops-limit-form {
-  scroll-margin-top: calc(52px + var(--top-inset));
   overflow-anchor: none;
 }
 
