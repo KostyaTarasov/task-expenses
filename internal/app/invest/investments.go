@@ -124,6 +124,10 @@ func (s *Service) WithDebts(debts Debts) *Service {
 
 func (s *Service) today() time.Time { return budget.DateOnly(s.now().In(s.location), s.location) }
 
+func (s *Service) ParseDate(value string) (time.Time, error) {
+	return budget.ParseDate(value, s.location)
+}
+
 func (s *Service) rubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, bool) {
 	if currency == "" || currency == "RUB" {
 		return amount, true

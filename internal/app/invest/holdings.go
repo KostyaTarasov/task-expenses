@@ -68,12 +68,25 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 	if in.BoughtAt.After(s.today()) {
 		return domain.Holding{}, fmt.Errorf("%w: дата покупки не может быть в будущем", domain.ErrValidation)
 	}
-	price, err := s.currentPrice(ctx, domain.Asset{Type: in.AssetType, Ticker: in.Ticker}, in.CostCurrency)
-	if err != nil {
-		return domain.Holding{}, err
+	var price domain.Price
+	priceLoaded := false
+	loadPrice := func() error {
+		if priceLoaded {
+			return nil
+		}
+		var err error
+		price, err = s.currentPrice(ctx, domain.Asset{Type: in.AssetType, Ticker: in.Ticker}, in.CostCurrency)
+		if err != nil {
+			return err
+		}
+		priceLoaded = true
+		return nil
 	}
 	if in.CurrentValue > 0 {
 		if in.Quantity == 0 {
+			if err := loadPrice(); err != nil {
+				return domain.Holding{}, err
+			}
 			in.Quantity = domain.QuantityFor(in.CurrentValue, price)
 		}
 		if in.Cost == 0 {
@@ -84,6 +97,9 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 		}
 	}
 	if in.Cost == 0 {
+		if err := loadPrice(); err != nil {
+			return domain.Holding{}, err
+		}
 		in.Cost = domain.Value(in.Quantity, price) - in.Profit
 		if !in.Cost.Valid() {
 			return domain.Holding{}, fmt.Errorf("%w: не удалось оценить стоимость, укажи сумму покупки", domain.ErrValidation)
@@ -92,6 +108,9 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 	if in.Quantity == 0 {
 		if !in.BoughtAt.Equal(s.today()) {
 			return domain.Holding{}, fmt.Errorf("%w: для прошлой покупки укажи количество", domain.ErrValidation)
+		}
+		if err := loadPrice(); err != nil {
+			return domain.Holding{}, err
 		}
 		in.Quantity = domain.QuantityFor(in.Cost, price)
 		if in.Quantity <= 0 {
@@ -103,6 +122,7 @@ func (s *Service) CreateHolding(ctx context.Context, in domain.CreateHolding) (d
 		in.Cost += fee
 		in.Comment = budget.WithNote(in.Comment, fmt.Sprintf("в т.ч. комиссия %s: %s %s", in.FeeRate, fee, in.CostCurrency))
 	}
+	var err error
 	if in.AccountID, err = s.purchaseAccount(ctx, in); err != nil {
 		return domain.Holding{}, err
 	}
@@ -128,19 +148,29 @@ var (
 
 func (s *Service) CreateHoldingOfGuessedType(ctx context.Context, in domain.CreateHolding) (domain.Holding, error) {
 	in.AssetType = guessAssetType(in.Ticker, in.CostCurrency)
-	holding, err := s.CreateHolding(ctx, in)
-	if !errors.Is(err, errUnknownTicker) || in.CostCurrency != domain.RUB {
-		return holding, err
+	if in.CostCurrency == domain.RUB {
+		_, err := s.currentPrice(ctx, domain.Asset{Type: in.AssetType, Ticker: strings.ToUpper(strings.TrimSpace(in.Ticker))}, in.CostCurrency)
+		if err == nil {
+			return s.CreateHolding(ctx, in)
+		}
+		if !errors.Is(err, errUnknownTicker) {
+			return domain.Holding{}, err
+		}
+		firstErr := err
+		in.AssetType = domain.CryptoAsset
+		if in.AssetType == guessAssetType(in.Ticker, in.CostCurrency) {
+			in.AssetType = domain.StockAsset
+		}
+		_, altErr := s.currentPrice(ctx, domain.Asset{Type: in.AssetType, Ticker: strings.ToUpper(strings.TrimSpace(in.Ticker))}, in.CostCurrency)
+		if errors.Is(altErr, errUnknownTicker) {
+			return domain.Holding{}, firstErr
+		}
+		if altErr != nil {
+			return domain.Holding{}, altErr
+		}
+		return s.CreateHolding(ctx, in)
 	}
-	in.AssetType = domain.CryptoAsset
-	if in.AssetType == guessAssetType(in.Ticker, in.CostCurrency) {
-		in.AssetType = domain.StockAsset
-	}
-	alt, altErr := s.CreateHolding(ctx, in)
-	if errors.Is(altErr, errUnknownTicker) {
-		return holding, err
-	}
-	return alt, altErr
+	return s.CreateHolding(ctx, in)
 }
 
 func guessAssetType(ticker string, currency domain.Currency) domain.AssetType {

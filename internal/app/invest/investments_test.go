@@ -347,6 +347,22 @@ func TestCreateHoldingWithoutCostUsesMarketValue(t *testing.T) {
 	}
 }
 
+func TestCreateHoldingWithKnownCostDoesNotRequireMarketQuote(t *testing.T) {
+	s, _, _, _ := newTestInvestments()
+	s.quotes = nil
+	boughtAt := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
+	h, err := s.CreateHolding(context.Background(), domain.CreateHolding{
+		UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ANTX", Quantity: 10157018,
+		Cost: 842, CostCurrency: domain.USD, BoughtAt: boughtAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Cost != 842 || h.Quantity != 10157018 || !h.BoughtAt.Equal(boughtAt) {
+		t.Fatalf("holding = %+v", h)
+	}
+}
+
 func TestUpdateHoldingCurrencyRejectsUSDForStocks(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	repo.holdings = []domain.Holding{

@@ -629,10 +629,14 @@ func (s *Service) Today() time.Time                                 { return s.t
 func (s *Service) today() time.Time                                 { return DateOnly(s.now().In(s.location), s.location) }
 
 func (s *Service) ParseDate(value string) (time.Time, error) {
+	return ParseDate(value, s.location)
+}
+
+func ParseDate(value string, location *time.Location) (time.Time, error) {
 	if len(value) != len("2006-01-02") {
 		return time.Time{}, fmt.Errorf("%w: дата должна быть в формате YYYY-MM-DD", domain.ErrValidation)
 	}
-	date, err := time.ParseInLocation("2006-01-02", value, s.location)
+	date, err := time.ParseInLocation("2006-01-02", value, location)
 	if err != nil || !ValidDate(date) {
 		return time.Time{}, fmt.Errorf("%w: дата должна быть в формате YYYY-MM-DD", domain.ErrValidation)
 	}

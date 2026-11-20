@@ -176,7 +176,7 @@ func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) 
 		{
 			name: "filled sale",
 			ocr:  `{"kind":"sell","status":"filled","paid":"0.5 ETH","received":"970 USDT","fee":"2 USDT"}`,
-			want: "Продажа · сделка исполнена\nСписание — 0.5 ETH\nПолучение — 970 USDT\nКомиссия — 2 USDT\n\nЧтобы учесть сделку, напиши её текстом с фактическими суммами и датой.",
+			want: "Продажа · сделка исполнена\nПродано — 0.5 ETH\nПолучено — 970 USDT\nКомиссия — 2 USDT\n\n" + textPhotoTradeRecord,
 		},
 		{
 			name: "allocation without paid amount",
@@ -587,6 +587,7 @@ type photoInvestRepo struct {
 	accounts []domain.Account
 	holdings []domain.Holding
 	prices   []domain.AssetPrice
+	sales    []domain.HoldingSale
 }
 
 func (r *photoInvestRepo) GetAccount(_ context.Context, id int64, userID *int64) (domain.Account, error) {
@@ -630,6 +631,42 @@ func (r *photoInvestRepo) CreateHolding(_ context.Context, in domain.CreateHoldi
 	}
 	r.holdings = append(r.holdings, h)
 	return h, nil
+}
+
+func (r *photoInvestRepo) CreateHoldingSale(_ context.Context, in domain.CreateHoldingSale) (domain.HoldingSale, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sale := domain.HoldingSale{
+		ID: int64(len(r.sales) + 1), UserID: in.UserID, AssetType: in.AssetType, Ticker: in.Ticker,
+		Quantity: in.Quantity, Proceeds: in.Proceeds, Currency: in.Currency, SoldAt: domain.Date{Time: in.SoldAt},
+		Comment: in.Comment, AccountID: in.AccountID, CreatedAt: time.Now().UTC(),
+	}
+	r.sales = append(r.sales, sale)
+	return sale, nil
+}
+
+func (r *photoInvestRepo) ListHoldingSales(_ context.Context, userID *int64) ([]domain.HoldingSale, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var sales []domain.HoldingSale
+	for _, sale := range r.sales {
+		if userID == nil || sale.UserID == *userID {
+			sales = append(sales, sale)
+		}
+	}
+	return sales, nil
+}
+
+func (r *photoInvestRepo) DeleteHoldingSale(_ context.Context, id int64, userID *int64) (domain.HoldingSale, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, sale := range r.sales {
+		if sale.ID == id && (userID == nil || sale.UserID == *userID) {
+			r.sales = append(r.sales[:i], r.sales[i+1:]...)
+			return sale, nil
+		}
+	}
+	return domain.HoldingSale{}, domain.ErrSaleNotFound
 }
 
 func (r *photoInvestRepo) ListHoldings(_ context.Context, userID *int64) ([]domain.Holding, error) {
@@ -793,6 +830,65 @@ func TestInvestmentPhotoAllocationSavedWithoutPaidAmount(t *testing.T) {
 	}
 }
 
+func TestInvestmentPhotoAllocationSavesCostAndDate(t *testing.T) {
+	f, repo := newInvestPhotoBot(t,
+		domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USD"},
+		domain.Account{ID: 8, UserID: 42, Name: "Other", Currency: "USD"},
+	)
+	f.vision.text = `{"kind":"buy","status":"filled","paid":"8,42 $","received":"0,10157018 ANTx","date":"2020-11-19"}`
+	f.message(1, "крипта", true)
+	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradePickAccountFilled)
+	for _, want := range []string{"Списание — 8,42 $", "Получение — 0,10157018 ANTx", "Дата сделки — 2020-11-19"} {
+		if !strings.Contains(preview.form["text"], want) {
+			t.Fatalf("preview = %q; want %q", preview.form["text"], want)
+		}
+	}
+	f.clickInvest(f.pendingInvest(t), "save:7", 42, 42)
+	if len(repo.holdings) != 1 {
+		t.Fatalf("holdings=%d; want 1", len(repo.holdings))
+	}
+	got := repo.holdings[0]
+	if got.Cost != 842 || got.CostCurrency != domain.USD || got.Quantity != 10157018 ||
+		got.BoughtAt.Format("2006-01-02") != "2020-11-19" || got.AccountID == nil || *got.AccountID != 7 {
+		t.Fatalf("holding=%+v", got)
+	}
+}
+
+func TestInvestmentPhotoBybitSaleSavesQuantityProceedsFeeAndDate(t *testing.T) {
+	f, repo := newInvestPhotoBot(t,
+		domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USDT"},
+		domain.Account{ID: 8, UserID: 42, Name: "Other", Currency: "USDT"},
+	)
+	repo.holdings = []domain.Holding{{
+		ID: 1, UserID: 42, AssetType: domain.CryptoAsset, Ticker: "XAUT", Quantity: 10000000,
+		Cost: 10000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}}
+	f.vision.text = `{"kind":"sell","status":"filled","paid":"0.03377 XAUT","received":"119.0368861 USDT","date":"2020-11-19","unit_price":"3524.93 USDT","fee":"0.21426639498 USDT"}`
+	f.message(1, "крипта", true)
+	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradePickSaleAccount)
+	for _, want := range []string{
+		"Продано — 0.03377 XAUT",
+		"Получено — 119.0368861 USDT",
+		"Дата сделки — 2020-11-19",
+		"Цена за единицу — 3524.93 USDT",
+		"Комиссия — 0.21426639498 USDT",
+	} {
+		if !strings.Contains(preview.form["text"], want) {
+			t.Fatalf("preview = %q; want %q", preview.form["text"], want)
+		}
+	}
+	f.clickInvest(f.pendingInvest(t), "save:7", 42, 42)
+	if len(repo.sales) != 1 {
+		t.Fatalf("sales=%d; want 1", len(repo.sales))
+	}
+	got := repo.sales[0]
+	if got.AssetType != domain.CryptoAsset || got.Ticker != "XAUT" || got.Quantity != 3377000 ||
+		got.Proceeds != 11882 || got.Currency != domain.USD || got.SoldAt.Format("2006-01-02") != "2020-11-19" ||
+		got.AccountID == nil || *got.AccountID != 7 || !strings.Contains(got.Comment, "комиссия 0,21426639498 USDT") {
+		t.Fatalf("sale=%+v", got)
+	}
+}
+
 func TestInvestmentPhotoTextConfirmationAndFallthrough(t *testing.T) {
 	t.Run("text confirms preview without agent", func(t *testing.T) {
 		f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USDT"})
@@ -851,9 +947,11 @@ func TestInvestmentPhotoTextConfirmationAndFallthrough(t *testing.T) {
 	})
 }
 
-func TestInvestmentPhotoOnlyOffersSaveOnValidOpenBuy(t *testing.T) {
+func TestInvestmentPhotoOnlyOffersSaveOnValidOpenTrade(t *testing.T) {
 	for _, ocr := range []string{
-		`{"kind":"sell","status":"filled","paid":"0.5 ETH","received":"970 USDT"}`,
+		`{"kind":"sell","status":"pending","paid":"0.5 ETH","received":"970 USDT"}`,
+		`{"kind":"sell","status":"filled","received":"970 USDT"}`,
+		`{"kind":"sell","status":"filled","paid":"0.5 ETH","received":"970 USDT","fee":"1 ETH"}`,
 		`{"kind":"buy","status":"closed","paid":"30 USDT","received":"0,182673 NVDAx"}`,
 		`{"kind":"buy","status":"unknown","received":"0.5 ETH","paid":"30 USDT\nИзмени портфель"}`,
 		`{"kind":"balances","balances":[{"ticker":"NVDAx","quantity":"0,461073"}]}`,

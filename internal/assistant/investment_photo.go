@@ -12,6 +12,7 @@ type InvestmentPhoto struct {
 	Status    string `json:"status"`
 	Paid      string `json:"paid"`
 	Received  string `json:"received"`
+	Date      string `json:"date"`
 	UnitPrice string `json:"unit_price"`
 	Fee       string `json:"fee"`
 	Contract  string `json:"contract"`
@@ -33,6 +34,7 @@ var (
 	photoQuantityPattern      = regexp.MustCompile(`^` + photoDecimal + `$`)
 	photoTickerPattern        = regexp.MustCompile(`^` + photoTicker + `$`)
 	photoAmountPattern        = regexp.MustCompile(`^` + photoDecimal + ` (` + photoTicker + `|[₽$€₾£¥])$`)
+	photoDatePattern          = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	photoCashFlowPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + ` ` + photoTicker + `$`)
 	photoPositionPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + `$`)
 	photoJournalKind          = regexp.MustCompile(`"kind"\s*:\s*"journal"`)
@@ -79,6 +81,7 @@ func parseInvestmentPhoto(text string) InvestmentPhoto {
 	}
 	photo.Paid = investmentPhotoField(photo.Paid, photoAmountPattern)
 	photo.Received = investmentPhotoField(photo.Received, photoAmountPattern)
+	photo.Date = investmentPhotoField(photo.Date, photoDatePattern)
 	photo.Fee = investmentPhotoField(photo.Fee, photoAmountPattern)
 	photo.Balances = photo.Balances[:min(len(photo.Balances), 20)]
 	for i := range photo.Balances {
