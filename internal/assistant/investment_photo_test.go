@@ -19,6 +19,8 @@ func TestInvestmentPhotoPromptExplainsRussianAllocationScreen(t *testing.T) {
 		"«19 ноября 2026 г. в 21:09» → «2026-11-19»",
 		"«Стоимость на сегодня» (например, «9,67 $»)",
 		`{"kind":"buy","status":"filled","received":"0,10157018 ANTx","paid":"8,42 $","date":"2026-11-19"}`,
+		`{"kind":"buy","status":"filled","received":"0.01637 ETH","date":"2026-11-21","unit_price":"1611.37 USDT","fee":"0.000029466 ETH"}`,
+		"не вычисляй и не выдумывай paid",
 	} {
 		if !strings.Contains(readInvestmentPhotoPrompt, field) {
 			t.Fatalf("investment photo prompt lacks %q", field)

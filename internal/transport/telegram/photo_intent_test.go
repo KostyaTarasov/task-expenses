@@ -880,6 +880,39 @@ func TestInvestmentPhotoAllocationSavesCostAndDate(t *testing.T) {
 	}
 }
 
+func TestInvestmentPhotoExecutedJournalBuySavesQuantityAndExecutionCost(t *testing.T) {
+	f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USD"})
+	f.vision.text = `{"kind":"buy","status":"filled","received":"0.01637 ETH","date":"2020-11-21","unit_price":"1611.37 USDT","fee":"0.000029466 ETH"}`
+	f.message(1, "крипта", true)
+	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradeConfirmFilled)
+	for _, want := range []string{
+		"Получение — 0.01637 ETH",
+		"Дата сделки — 2020-11-21",
+		"Цена за единицу — 1611.37 USDT",
+		"Комиссия — 0.000029466 ETH",
+	} {
+		if !strings.Contains(preview.form["text"], want) {
+			t.Fatalf("preview = %q; want %q", preview.form["text"], want)
+		}
+	}
+	if !strings.Contains(preview.form["reply_markup"], buttonPhotoTradeSave) {
+		t.Fatalf("missing save button: %s", preview.form["reply_markup"])
+	}
+	if len(repo.holdings) != 0 {
+		t.Fatal("holding saved before confirmation")
+	}
+	f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+	if len(repo.holdings) != 1 {
+		t.Fatalf("holdings=%d; want 1", len(repo.holdings))
+	}
+	got := repo.holdings[0]
+	if got.Ticker != "ETH" || got.Quantity != 1637000 || got.Cost != 2638 ||
+		got.CostCurrency != domain.USD || got.BoughtAt.Format("2006-01-02") != "2020-11-21" ||
+		!strings.Contains(got.Comment, "комиссия 0,000029466 ETH") {
+		t.Fatalf("holding=%+v", got)
+	}
+}
+
 func TestInvestmentPhotoBybitSaleSavesQuantityProceedsFeeAndDate(t *testing.T) {
 	f, repo := newInvestPhotoBot(t,
 		domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USDT"},

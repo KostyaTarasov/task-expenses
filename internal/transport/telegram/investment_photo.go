@@ -210,8 +210,10 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 	var cost domain.Money
 	var costCurrency domain.Currency
 	var paidRaw string
+	var priceDec int64
 	upperPaid := "USD"
-	if photo.Paid != "" {
+	switch {
+	case photo.Paid != "":
 		var paidUnit string
 		var ok bool
 		paidRaw, paidUnit, ok = strings.Cut(photo.Paid, " ")
@@ -235,9 +237,28 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 		if !cost.Valid() {
 			return investmentPhotoPurchase{}, false
 		}
-	} else if photo.Status == "filled" {
+	case photo.Status == "filled" && photo.UnitPrice != "":
+		priceRaw, priceUnit, ok := strings.Cut(photo.UnitPrice, " ")
+		if !ok {
+			return investmentPhotoPurchase{}, false
+		}
+		upperPaid = strings.ToUpper(strings.TrimSpace(priceUnit))
+		switch upperPaid {
+		case "USD", "$", "USDT", "USDC":
+			costCurrency = domain.USD
+		case "RUB", "RUR", "₽":
+			costCurrency = domain.RUB
+		default:
+			return investmentPhotoPurchase{}, false
+		}
+		var err error
+		priceDec, err = domain.ParseDecimal(priceRaw)
+		if err != nil || priceDec <= 0 {
+			return investmentPhotoPurchase{}, false
+		}
+	case photo.Status == "filled":
 		costCurrency = domain.USD
-	} else {
+	default:
 		return investmentPhotoPurchase{}, false
 	}
 	recvRaw, recvTicker, ok := strings.Cut(photo.Received, " ")
@@ -253,8 +274,14 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 	if err != nil || recvDec <= 0 {
 		return investmentPhotoPurchase{}, false
 	}
+	if priceDec > 0 {
+		cost = domain.Value(domain.Quantity(recvDec), domain.Price(priceDec))
+		if cost <= 0 || !cost.Valid() {
+			return investmentPhotoPurchase{}, false
+		}
+	}
 	var comment string
-	if photo.Paid == "" {
+	if photo.Paid == "" && priceDec == 0 {
 		comment = budget.WithNote(comment, "аллокация")
 	}
 	if photo.Paid != "" && (upperPaid == "USDT" || upperPaid == "USDC") {
