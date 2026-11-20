@@ -28,8 +28,7 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
     setCurrencyState(next)
   }
   const liftAboveKeyboard = (event: FocusEvent<HTMLInputElement>) => {
-    const field = event.currentTarget
-    if (field.getBoundingClientRect().bottom > window.innerHeight * 0.6) field.scrollIntoView({ block: 'center' })
+    event.currentTarget.scrollIntoView({ block: 'start' })
   }
   const save = (amount: string) => {
     setSaving(true)
