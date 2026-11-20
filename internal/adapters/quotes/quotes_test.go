@@ -229,8 +229,8 @@ func TestFetchFindsUnknownCoinsBySearchOnce(t *testing.T) {
 			t.Fatalf("prices = %v", got)
 		}
 	}
-	if searches.Load() != 3 {
-		t.Fatalf("searches = %d; want one per ticker without a known id, remembered afterwards", searches.Load())
+	if searches.Load() != 2 {
+		t.Fatalf("searches = %d; want one per ticker without a price, remembered afterwards", searches.Load())
 	}
 	for _, part := range []string{`msg="монета найдена поиском CoinGecko" ticker=NEWCOIN coin_id=newcoin market_cap_rank=150`, `msg="монета не найдена поиском CoinGecko" ticker=NOPE`, `msg="этапы CoinGecko" symbols_ms=`, `search_ms=`, `msg="загрузка котировок" crypto_ms=`} {
 		if !strings.Contains(logs.String(), part) {
@@ -240,19 +240,45 @@ func TestFetchFindsUnknownCoinsBySearchOnce(t *testing.T) {
 }
 
 func TestFetchKeepsPricesWhenSearchFails(t *testing.T) {
+	var searches atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/search" {
+			searches.Add(1)
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
 	}))
 	defer server.Close()
-	prices, err := New(server.URL, server.URL, time.Second).Fetch(context.Background(), []domain.Asset{
-		{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "NEWCOIN"},
-	})
-	if err != nil || len(prices) != 2 {
-		t.Fatalf("prices = %v, err = %v", prices, err)
+	client := New(server.URL, server.URL, time.Second)
+	assets := []domain.Asset{{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "NEWCOIN"}}
+	for range 2 {
+		prices, err := client.Fetch(context.Background(), assets)
+		if err != nil || len(prices) != 2 {
+			t.Fatalf("prices = %v, err = %v", prices, err)
+		}
+	}
+	if searches.Load() != 1 {
+		t.Fatalf("searches = %d; want the failed search remembered for a few minutes", searches.Load())
+	}
+}
+
+func TestResolveKeepsSymbolPricesWhenFoundIDFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search" {
+			_, _ = w.Write([]byte(`{"coins":[{"id":"newcoin","symbol":"newcoin"}]}`))
+			return
+		}
+		if r.URL.Query().Get("ids") != "" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`{"newcoin":{"usd":1,"rub":80}}`))
+	}))
+	defer server.Close()
+	prices, err := New(server.URL, server.URL, time.Second).Resolve(context.Background(), domain.Asset{Type: domain.CryptoAsset, Ticker: "NEWCOIN"})
+	if err != nil || len(prices) != 2 || prices[0].Price != 100000000 {
+		t.Fatalf("prices = %v, err = %v; want symbol prices without a warning", prices, err)
 	}
 }
 
@@ -295,9 +321,8 @@ func TestFetchPrefersSearchedCoinWhenSymbolCollides(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	prices, err := New(server.URL, server.URL, time.Second).Fetch(context.Background(), []domain.Asset{
-		{Type: domain.CryptoAsset, Ticker: "NEWTOK"},
-	})
+	client := New(server.URL, server.URL, time.Second)
+	prices, err := client.Resolve(context.Background(), domain.Asset{Type: domain.CryptoAsset, Ticker: "NEWTOK"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,5 +332,9 @@ func TestFetchPrefersSearchedCoinWhenSymbolCollides(t *testing.T) {
 	}
 	if len(got) != 2 || got["NEWTOK/USD"] != 5000000000 || got["NEWTOK/RUB"] != 400000000000 {
 		t.Fatalf("prices = %v; want the coin found by search, not by symbol", got)
+	}
+	prices, err = client.Fetch(context.Background(), []domain.Asset{{Type: domain.CryptoAsset, Ticker: "NEWTOK"}})
+	if err != nil || len(prices) != 2 || prices[0].Price != 5000000000 {
+		t.Fatalf("prices after resolve = %v, err = %v; want the cached coin id", prices, err)
 	}
 }

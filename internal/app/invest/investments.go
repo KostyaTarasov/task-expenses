@@ -34,6 +34,10 @@ type Quotes interface {
 	Fetch(context.Context, []domain.Asset) ([]domain.AssetPrice, error)
 }
 
+type quoteResolver interface {
+	Resolve(context.Context, domain.Asset) ([]domain.AssetPrice, error)
+}
+
 // Service хранит крипту, акции и вклады. Котировки общие для всех пользователей: при чтении
 // портфеля устаревшие цены всех активов обновляются одним запросом на провайдера, не чаще priceTTL.
 type Service struct {

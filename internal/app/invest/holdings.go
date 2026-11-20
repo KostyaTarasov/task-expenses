@@ -440,7 +440,13 @@ func (s *Service) currentPrice(ctx context.Context, asset domain.Asset, currency
 	if err != nil || fresh {
 		return stale, err
 	}
-	fetched, fetchErr := s.quotes.Fetch(ctx, []domain.Asset{asset})
+	var fetched []domain.AssetPrice
+	var fetchErr error
+	if resolver, ok := s.quotes.(quoteResolver); ok {
+		fetched, fetchErr = resolver.Resolve(ctx, asset)
+	} else {
+		fetched, fetchErr = s.quotes.Fetch(ctx, []domain.Asset{asset})
+	}
 	if len(fetched) > 0 {
 		if err := s.repo.UpsertPrices(ctx, fetched); err != nil {
 			return 0, err

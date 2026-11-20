@@ -53,8 +53,9 @@ type foundCoin struct {
 // coinSearchTTL — сколько помнить результат поиска монеты; maxCoinSearches — сколько тикеров искать за раз:
 // бесплатный CoinGecko ограничивает частоту запросов.
 const (
-	coinSearchTTL   = 24 * time.Hour
-	maxCoinSearches = 5
+	coinSearchTTL      = 24 * time.Hour
+	coinSearchRetryTTL = 5 * time.Minute
+	maxCoinSearches    = 5
 )
 
 func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
@@ -100,7 +101,7 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 		start := time.Now()
 		defer func() { cryptoDuration = time.Since(start) }()
 		for _, batch := range chunks(crypto) {
-			found, err := c.fetchCrypto(ctx, batch)
+			found, err := c.fetchCrypto(ctx, batch, false)
 			cryptoPrices = append(cryptoPrices, found...)
 			if err != nil {
 				cryptoErrs = append(cryptoErrs, fmt.Errorf("CoinGecko: %w", err))
@@ -124,6 +125,13 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 	return append(cryptoPrices, stockPrices...), errors.Join(append(cryptoErrs, stockErrs...)...)
 }
 
+func (c *Client) Resolve(ctx context.Context, asset domain.Asset) ([]domain.AssetPrice, error) {
+	if asset.Type != domain.CryptoAsset {
+		return c.fetchStocks(ctx, []string{asset.Ticker})
+	}
+	return c.fetchCrypto(ctx, []string{asset.Ticker}, true)
+}
+
 // coinGeckoIDs — монеты, у которых по тикеру CoinGecko отдаёт не ту монету или ничего, и возможные id в порядке
 // проверки: берётся первый, по которому пришла цена. GRAM — новое имя Toncoin, а по тикеру TON нашлась бы другая
 // монета; в API у Toncoin id the-open-network, а toncoin и gram — на случай переименования.
@@ -133,9 +141,7 @@ var coinGeckoIDs = map[string][]string{
 	"ANTX": {"anthropic-xstock"},
 }
 
-// fetchCrypto спрашивает цены по тикерам, а тикеры, которых в ответе нет, ищет поиском CoinGecko и спрашивает
-// по найденному id: так находятся переименованные и малоизвестные монеты, которых нет в списке выше.
-func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.AssetPrice, error) {
+func (c *Client) fetchCrypto(ctx context.Context, tickers []string, thorough bool) ([]domain.AssetPrice, error) {
 	started := time.Now()
 	var symbolsDuration, knownDuration, searchDuration, foundDuration time.Duration
 	if len(tickers) > 0 {
@@ -170,24 +176,32 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 	symbolsDuration = time.Since(stageStarted)
 	wg.Wait()
 	prices = append(prices, found...)
-	if err := errors.Join(err, foundErr); err != nil {
-		return prices, err
+	joinedErr := errors.Join(err, foundErr)
+	if len(prices) == 0 && joinedErr != nil {
+		return prices, joinedErr
 	}
-	// Тикеры, у которых не сработал известный id, ищем поиском даже когда по символу пришла цена:
-	// символ может принадлежать другой монете (например ANTX). Найденная по id цена заменяет цену по символу.
+	if joinedErr != nil {
+		c.logger.Warn("часть цен CoinGecko не загружена", "error", joinedErr)
+	}
 	knownPriced := map[string]bool{}
 	for _, price := range found {
 		knownPriced[price.Ticker] = true
 	}
+	priced := map[string]bool{}
+	for _, price := range prices {
+		priced[price.Ticker] = true
+	}
 	lookups = lookups[:0]
 	stageStarted = time.Now()
 	for _, ticker := range tickers {
+		if !thorough && priced[ticker] {
+			continue
+		}
 		if knownPriced[ticker] || len(lookups) == maxCoinSearches || c.searched(ticker) {
 			continue
 		}
 		id, err := c.searchCoin(ctx, ticker)
 		if err != nil {
-			// Остальные цены уже есть; без поиска этот тикер останется с ценой по символу до следующего раза.
 			c.logger.Warn("поиск монеты в CoinGecko не ответил", "ticker", ticker, "error", err)
 			break
 		}
@@ -199,7 +213,10 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string) ([]domain.As
 	stageStarted = time.Now()
 	found, err = c.fetchByIDs(ctx, lookups)
 	foundDuration = time.Since(stageStarted)
-	return replacePrices(prices, found), err
+	if err != nil {
+		c.logger.Warn("цены по найденным id CoinGecko не загружены", "error", err)
+	}
+	return replacePrices(prices, found), nil
 }
 
 // replacePrices заменяет цены по символу ценами, найденными поиском по id монеты.
@@ -284,8 +301,6 @@ func (c *Client) searched(ticker string) bool {
 	return ok && coin.id == "" && time.Now().Before(coin.until)
 }
 
-// searchCoin ищет монету по тикеру: подходит только точное совпадение тикера (или, если его нет, названия),
-// из подходящих — самая крупная по капитализации, а без рейтинга у всех — первая в выдаче.
 func (c *Client) searchCoin(ctx context.Context, ticker string) (string, error) {
 	var body struct {
 		Coins []struct {
@@ -296,6 +311,9 @@ func (c *Client) searchCoin(ctx context.Context, ticker string) (string, error) 
 		} `json:"coins"`
 	}
 	if err := c.get(ctx, c.coinGeckoURL+"/search?"+url.Values{"query": {ticker}}.Encode(), &body); err != nil {
+		c.coinsMu.Lock()
+		c.coins[ticker] = foundCoin{id: "", until: time.Now().Add(coinSearchRetryTTL)}
+		c.coinsMu.Unlock()
 		return "", err
 	}
 	best, bestRank := "", 0

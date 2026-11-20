@@ -61,7 +61,7 @@ func main() {
 	expenses.WithSavingsGoals(repo).WithWeeklyDigest(repo, nil, nil, nil)
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
-	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithDebts(debts).WithAccounts(expenses).WithPriceHistory(repo, quoteClient)
+	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithLogger(logger).WithRates(rates).WithDebts(debts).WithAccounts(expenses).WithPriceHistory(repo, quoteClient)
 	expenses.WithInvestmentResults(investments)
 	handler := http.NewServeMux()
 	options := []httpapi.Option{httpapi.WithWidgets(widget.New(repo))}
