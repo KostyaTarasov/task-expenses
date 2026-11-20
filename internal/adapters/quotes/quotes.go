@@ -46,17 +46,19 @@ type Client struct {
 }
 
 type foundCoin struct {
-	id    string
-	until time.Time
+	id       string
+	until    time.Time
+	failures int
 }
 
-// coinSearchTTL — сколько помнить результат поиска монеты; maxCoinSearches — сколько тикеров искать за раз:
-// бесплатный CoinGecko ограничивает частоту запросов.
 const (
-	coinSearchTTL      = 24 * time.Hour
-	coinSearchRetryTTL = 5 * time.Minute
-	maxCoinSearches    = 5
+	coinSearchTTL   = 24 * time.Hour
+	maxCoinSearches = 5
 )
+
+func searchBackoff(failures int) time.Duration {
+	return time.Second << min(max(failures-1, 0), 5)
+}
 
 func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 	return &Client{
@@ -311,9 +313,13 @@ func (c *Client) searchCoin(ctx context.Context, ticker string) (string, error) 
 		} `json:"coins"`
 	}
 	if err := c.get(ctx, c.coinGeckoURL+"/search?"+url.Values{"query": {ticker}}.Encode(), &body); err != nil {
-		c.coinsMu.Lock()
-		c.coins[ticker] = foundCoin{id: "", until: time.Now().Add(coinSearchRetryTTL)}
-		c.coinsMu.Unlock()
+		if ctx.Err() == nil {
+			c.coinsMu.Lock()
+			previous := c.coins[ticker]
+			attempt := min(previous.failures+1, 6)
+			c.coins[ticker] = foundCoin{until: time.Now().Add(searchBackoff(attempt)), failures: attempt}
+			c.coinsMu.Unlock()
+		}
 		return "", err
 	}
 	best, bestRank := "", 0

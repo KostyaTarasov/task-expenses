@@ -239,6 +239,15 @@ func TestFetchFindsUnknownCoinsBySearchOnce(t *testing.T) {
 	}
 }
 
+func TestSearchBackoffDoublesAndCaps(t *testing.T) {
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second, 32 * time.Second}
+	for failures, expected := range want {
+		if got := searchBackoff(failures + 1); got != expected {
+			t.Fatalf("searchBackoff(%d) = %v; want %v", failures+1, got, expected)
+		}
+	}
+}
+
 func TestFetchKeepsPricesWhenSearchFails(t *testing.T) {
 	var searches atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
