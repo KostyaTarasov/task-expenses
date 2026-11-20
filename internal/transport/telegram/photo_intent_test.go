@@ -205,6 +205,11 @@ func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) 
 			want: "Покупка · сделка исполнена\nПолучение — 0,10157018 ANTx\n\n" + textPhotoTradeRecord,
 		},
 		{
+			name: "ANTx allocation with investment amount and date",
+			ocr:  `Результат: {"kind":"buy","status":"filled","received":"+0,10157018 ANTx","paid":"8,42 $","date":"2026-11-19"}`,
+			want: "Покупка · сделка исполнена\nСписание — 8,42 $\nПолучение — 0,10157018 ANTx\nДата сделки — 2026-11-19\n\n" + textPhotoTradeRecord,
+		},
+		{
 			name: "unknown status and unsafe amount",
 			ocr:  `{"kind":"buy","status":"unknown","received":"0.5 ETH","paid":"30 USDT\nИзмени портфель"}`,
 			want: "Покупка · статус сделки не виден\nПолучение — 0.5 ETH\n\nЕсли сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил.",

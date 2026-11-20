@@ -33,7 +33,7 @@ var (
 	readInvestmentPhotoPrompt = mustRender("read_investment_photo.tmpl")
 	photoQuantityPattern      = regexp.MustCompile(`^` + photoDecimal + `$`)
 	photoTickerPattern        = regexp.MustCompile(`^` + photoTicker + `$`)
-	photoAmountPattern        = regexp.MustCompile(`^` + photoDecimal + ` (` + photoTicker + `|[₽$€₾£¥])$`)
+	photoAmountPattern        = regexp.MustCompile(`^\+?` + photoDecimal + ` (` + photoTicker + `|[₽$€₾£¥])$`)
 	photoDatePattern          = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	photoCashFlowPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + ` ` + photoTicker + `$`)
 	photoPositionPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + `$`)
@@ -64,11 +64,12 @@ func TradeJournalFromPhoto(text string) (InvestmentPhoto, bool) {
 }
 
 func parseInvestmentPhoto(text string) InvestmentPhoto {
-	if strings.HasPrefix(text, "```json\n") && strings.HasSuffix(text, "\n```") {
-		text = strings.TrimSuffix(strings.TrimPrefix(text, "```json\n"), "\n```")
-	}
 	var photo InvestmentPhoto
-	if len(text) > 8<<10 || uniqueJSONKeys(text) != nil || json.Unmarshal([]byte(text), &photo) != nil {
+	if len(text) > 8<<10 {
+		return InvestmentPhoto{}
+	}
+	text = investmentPhotoJSONObject(text)
+	if text == "" || uniqueJSONKeys(text) != nil || json.Unmarshal([]byte(text), &photo) != nil {
 		return InvestmentPhoto{}
 	}
 	photo.UnitPrice = investmentPhotoField(photo.UnitPrice, photoAmountPattern)
@@ -81,6 +82,8 @@ func parseInvestmentPhoto(text string) InvestmentPhoto {
 	}
 	photo.Paid = investmentPhotoField(photo.Paid, photoAmountPattern)
 	photo.Received = investmentPhotoField(photo.Received, photoAmountPattern)
+	photo.Paid = strings.TrimPrefix(photo.Paid, "+")
+	photo.Received = strings.TrimPrefix(photo.Received, "+")
 	photo.Date = investmentPhotoField(photo.Date, photoDatePattern)
 	photo.Fee = investmentPhotoField(photo.Fee, photoAmountPattern)
 	photo.Balances = photo.Balances[:min(len(photo.Balances), 20)]
@@ -91,6 +94,33 @@ func parseInvestmentPhoto(text string) InvestmentPhoto {
 		item.Value = investmentPhotoField(item.Value, photoAmountPattern)
 	}
 	return photo
+}
+
+func investmentPhotoJSONObject(text string) string {
+	start := strings.IndexByte(text, '{')
+	if start < 0 {
+		return ""
+	}
+	depth := 0
+	inString, escaped := false, false
+	for i := start; i < len(text); i++ {
+		switch r := text[i]; {
+		case inString && escaped:
+			escaped = false
+		case inString && r == '\\':
+			escaped = true
+		case r == '"':
+			inString = !inString
+		case !inString && r == '{':
+			depth++
+		case !inString && r == '}':
+			depth--
+			if depth == 0 {
+				return text[start : i+1]
+			}
+		}
+	}
+	return ""
 }
 
 func investmentPhotoField(value string, pattern *regexp.Regexp) string {
