@@ -850,6 +850,10 @@ input[type="date"]::-webkit-date-and-time-value {
   scroll-margin-top: calc(60px + var(--top-inset));
 }
 
+html:has(.ops-limit-form input:focus) {
+  overflow: hidden;
+}
+
 .ops-limit-form:has(input:placeholder-shown) button[type="submit"] {
   opacity: .45;
   pointer-events: none;

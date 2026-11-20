@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent } from 'react'
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { api } from './api'
 import { formatLimitMoney, formatRubles } from './format'
 import { applyLoadedInputCurrency, initialLimitCurrencyState, limitCurrencyOptions, submittedLimitCurrency, type LimitCurrencyState } from './limits'
@@ -27,7 +27,7 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
     currencyRef.current = next
     setCurrencyState(next)
   }
-  const liftAboveKeyboard = (event: FocusEvent<HTMLInputElement>) => {
+  const liftAboveKeyboard = (event: SyntheticEvent<HTMLInputElement>) => {
     event.currentTarget.scrollIntoView({ block: 'start' })
   }
   const save = (amount: string) => {
@@ -58,7 +58,7 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
     const code = currencyState.code
     return (
       <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); const amount = inputRef.current?.value.trim() ?? ''; if (amount) save(amount) }}>
-        <input ref={inputRef} defaultValue={limit ? String(limit) : ''} inputMode="decimal" placeholder="Лимит на месяц" aria-label={`Лимит на месяц в ${code}`} onFocus={liftAboveKeyboard} />
+        <input ref={inputRef} defaultValue={limit ? String(limit) : ''} inputMode="decimal" placeholder="Лимит на месяц" aria-label={`Лимит на месяц в ${code}`} onFocus={liftAboveKeyboard} onInput={liftAboveKeyboard} />
         <select aria-label="Валюта лимита" value={code} onChange={event => updateCurrency({ code: event.target.value, resolved: true, touched: true })}>
           {limitCurrencyOptions(code, currencies).map(item => <option key={item} value={item}>{item}</option>)}
         </select>
