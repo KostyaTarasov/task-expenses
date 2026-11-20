@@ -59,9 +59,9 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 	}, 1, today)
 	for _, want := range []string{
 		"<b>Мне должны: 6 500,50 ₽</b>\n<b>Мои долги: 3 000 ₽</b>",
-		"👤 <b>Вася &lt;Петров&gt;</b> · тебе должны\n• 5 000 ₽ из 8 000 ₽, до 15.11",
-		"👤 <b>Петя</b> · тебе должны\n• 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты",
-		"👤 <b>Мама</b> · твой долг\n• 3 000 ₽, до 10.01.27",
+		"👤 <b>Вася &lt;Петров&gt;</b>\n• 5 000 ₽ из 8 000 ₽, до 15.11\n<b>Итого: мне должны 5 000 ₽</b>",
+		"👤 <b>Петя</b>\n• 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты\n<b>Итого: мне должны 1 500,50 ₽</b>",
+		"👤 <b>Мама</b>\n• 3 000 ₽, до 10.01.27\n<b>Итого: с меня 3 000 ₽</b>",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
@@ -70,8 +70,8 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 	if !strings.HasSuffix(text, "\n\n"+textDebtsHintFolded) || strings.Contains(text, textDebtsHint) {
 		t.Fatalf("hint must be folded at the end when there are debts: %q", text)
 	}
-	if strings.Contains(text, "Итого") {
-		t.Fatalf("total for a single position: %q", text)
+	if strings.Count(text, "Итого") != 3 {
+		t.Fatalf("each person must have a total: %q", text)
 	}
 	if got := formatDebts(domain.DebtList{Items: []domain.Debt{{Direction: domain.IOwe, Counterparty: "Мама", Remaining: 100}}, IOwe: 100}, 1, today); strings.Contains(got, textDebtsOwedToMe) {
 		t.Fatalf("empty direction shown: %q", got)
@@ -99,7 +99,7 @@ func TestFormatDebtsShowsCurrencyStatusAndInvites(t *testing.T) {
 	for _, want := range []string{
 		"<b>Ждут твоего подтверждения</b>\n• Константин: с тебя 5 000 ₽",
 		"<b>Мне должны: ≈ 10 350 ₽</b>",
-		"👤 <b>Гиорги</b> · тебе должны\n• 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения",
+		"👤 <b>Гиорги</b>\n• 300 ₾ из 500 ₾ (10 350 ₽) · ⏳ возврат 100 ₾ ждёт подтверждения\n<b>Итого: мне должны 300 ₾</b> (10 350 ₽)",
 		"⚠️ нет курса",
 	} {
 		if !strings.Contains(text, want) {
@@ -124,9 +124,9 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 	for _, want := range []string{
 		"<b>Мне должны: ≈ 634,28 ₽</b>",
 		"<b>Мои долги: ≈ 0 ₽</b>",
-		"👤 <b>Максим</b>\n• тебе 32 ₾ (1 014,85 ₽) · за падл",
-		"• с тебя 12 ₾ (380,57 ₽) · чек",
-		"[32 ₾ − 12 ₾]\n<b>Итого: тебе должны 20 ₾</b> ≈ 634,28 ₽",
+		"👤 <b>Максим</b>\n• мне должны 32 ₾ (1 014,85 ₽) · за падл",
+		"• с меня 12 ₾ (380,57 ₽) · чек",
+		"[32 ₾ − 12 ₾]\n<b>Итого: мне должны 20 ₾</b> ≈ 634,28 ₽",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
@@ -142,7 +142,7 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 	owed.CreditorID, owe.CreditorID = &maxim, &me
 	owed.DebtorID, owe.DebtorID = &me, &maxim
 	text = formatDebts(domain.DebtList{Items: []domain.Debt{owed, owe}, OwedToMe: 38057, IOwe: 101485}, me, today)
-	if !strings.Contains(text, "[32 ₾ − 12 ₾]\n<b>Итого: с тебя 20 ₾</b> ≈ 634,28 ₽") {
+	if !strings.Contains(text, "[32 ₾ − 12 ₾]\n<b>Итого: с меня 20 ₾</b> ≈ 634,28 ₽") {
 		t.Fatalf("reverse net = %q", text)
 	}
 	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{owed, owe}}, me)
@@ -161,7 +161,7 @@ func TestPersonTotalIgnoresOldSettlementsInBreakdown(t *testing.T) {
 	owed := []domain.Debt{closed(domain.OwedToMe, 17382, old), closed(domain.OwedToMe, 1200, current)}
 	owe := []domain.Debt{closed(domain.IOwe, 3200, current), residual}
 	got := personTotal(owed, owe)
-	if want := "[32 ₾ − 12 ₾]\n<b>Итого: с тебя 20 ₾</b>"; got != want {
+	if want := "[32 ₾ − 12 ₾]\n<b>Итого: с меня 20 ₾</b>"; got != want {
 		t.Fatalf("total = %q; want %q", got, want)
 	}
 }
@@ -295,7 +295,7 @@ func TestDebtsButtonReadsOwnOpenDebts(t *testing.T) {
 	}
 	handler := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(debts)
 	text, err := handler.menuText(ctx, 1, actionDebts)
-	if err != nil || !strings.Contains(text, "👤 <b>Вася</b> · тебе должны\n• 5 000 ₽") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, "Черновик") || strings.Contains(text, textDebtsIOwe) {
+	if err != nil || !strings.Contains(text, "👤 <b>Вася</b>\n• 5 000 ₽\n<b>Итого: мне должны 5 000 ₽</b>") || strings.Contains(text, "Чужой") || strings.Contains(text, "Вернул") || strings.Contains(text, "Черновик") || strings.Contains(text, textDebtsIOwe) {
 		t.Fatalf("text = %q err = %v", text, err)
 	}
 	without := New(nil, budget.New(store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -733,7 +733,7 @@ func TestStrangerWhoTookTheLinkIsVisibleToCreator(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", "Долг подтверждён второй стороной: Вася (в Telegram: Петя) — 5 000 ₽")
 	d.fake.reset()
 	d.message(1, "/debts", nil)
-	d.fake.find(t, "sendMessage", "1", "👤 <b>Петя</b> · тебе должны\n• Вася — 5 000 ₽")
+	d.fake.find(t, "sendMessage", "1", "👤 <b>Петя</b>\n• Вася — 5 000 ₽ · за билеты\n<b>Итого: мне должны 5 000 ₽</b>")
 }
 
 func TestNoCommentWarningWithoutComments(t *testing.T) {
@@ -1260,18 +1260,18 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	list.Items[6].Account = ""
 	text := formatDebts(list, me, today)
 	for _, want := range []string{
-		"👤 <b>Saribekyan</b> · тебе должны\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: 28,76 ₾</b> (891,56 ₽)",
-		"👤 <b>Some_well_boy</b>\n• Самвел — тебе 22,31 ₾",
-		"• Самвел — с тебя 5,33 ₾",
-		"[38,56 ₾ − 5,33 ₾]\n<b>Итого: тебе должны 33,23 ₾</b> ≈ 1 030,13 ₽",
-		"👤 <b>Имран</b> · тебе должны\n• 8,35 ₾ (258,85 ₽)\n\n",
+		"👤 <b>Saribekyan</b>\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: мне должны 28,76 ₾</b> (891,56 ₽)",
+		"👤 <b>Some_well_boy</b>\n• Самвел — мне должны 22,31 ₾",
+		"• Самвел — с меня 5,33 ₾",
+		"[38,56 ₾ − 5,33 ₾]\n<b>Итого: мне должны 33,23 ₾</b> ≈ 1 030,13 ₽",
+		"👤 <b>Имран</b>\n• 8,35 ₾ (258,85 ₽)\n<b>Итого: мне должны 8,35 ₾</b> (258,85 ₽)\n\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %s\nwant %q", text, want)
 		}
 	}
-	if strings.Count(text, "Итого") != 2 {
-		t.Fatalf("totals only for people with several positions: %s", text)
+	if strings.Count(text, "Итого") != 3 {
+		t.Fatalf("each person must have a total: %s", text)
 	}
 	if rows := debtsKeyboard(list, me); len(rows) != 0 {
 		t.Fatalf("кнопки копирования быть не должно: %+v", rows)
@@ -1526,7 +1526,9 @@ func TestMergedDebtAloneShowsTotal(t *testing.T) {
 	single := domain.Debt{ID: 2, CreatedBy: me, CreditorID: &me, DebtorID: &imran, Status: domain.DebtConfirmed, Direction: domain.OwedToMe,
 		Counterparty: "Имран", Currency: "GEL", Amount: 252, Remaining: 252}
 	text := formatDebts(domain.DebtList{Items: []domain.Debt{merged, single}}, me, time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC))
-	if !strings.Contains(text, "такси до биржи\n<b>Итого: 69,65 ₾</b>") || strings.Count(text, "Итого") != 1 {
+	if !strings.Contains(text, "такси до биржи\n<b>Итого: с меня 69,65 ₾</b>") ||
+		!strings.Contains(text, "👤 <b>Имран</b>\n• 2,52 ₾\n<b>Итого: мне должны 2,52 ₾</b>") ||
+		strings.Count(text, "Итого") != 2 {
 		t.Fatalf("text = %s", text)
 	}
 }
@@ -1738,7 +1740,7 @@ func TestDebtsScreenMergesConfirmedPairWithoutReturnedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"🧮 объединено: 32 ₽ за падл − 12 ₽ чек", "[32 ₽ − 12 ₽]\n<b>Итого: с тебя 20 ₽</b>"} {
+	for _, want := range []string{"🧮 объединено: 32 ₽ за падл − 12 ₽ чек", "[32 ₽ − 12 ₽]\n<b>Итого: с меня 20 ₽</b>"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}

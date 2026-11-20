@@ -301,8 +301,6 @@ func who(d domain.Debt, format string) string {
 	return name
 }
 
-// personGroups — долги по людям: заголовок с именем, все позиции, итог при нескольких позициях. Если долги
-// в обе стороны, у каждой позиции написано, кто кому должен, а итог — разница.
 func personGroups(list domain.DebtList, userID int64, today time.Time) []string {
 	var order []string
 	groups := map[string][]domain.Debt{}
@@ -335,21 +333,11 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 			}
 		}
 		mixed := len(owed) > 0 && len(owe) > 0
-		header := "👤 <b>" + html.EscapeString(name) + "</b>"
-		switch {
-		case mixed:
-		case len(owe) > 0:
-			header += textPersonOwe
-		default:
-			header += textPersonOwed
-		}
-		lines = append(lines, "", header)
+		lines = append(lines, "", "👤 <b>"+html.EscapeString(name)+"</b>")
 		for _, d := range visible {
 			lines = append(lines, personLine(d, name, mixed, today))
 		}
-		if len(debts) > 1 || debts[0].FromSettlement() {
-			lines = append(lines, personTotal(owed, owe))
-		}
+		lines = append(lines, personTotal(owed, owe))
 		for _, d := range owe {
 			if len(d.PayTo) > 0 {
 				lines = append(lines, payToLines(d.PayTo)...)
@@ -360,8 +348,6 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 	return lines
 }
 
-// personLine — позиция в группе человека: его имя уже в заголовке, поэтому своё название долга
-// показывается, только если оно другое («Володя» у долга Saribekyan).
 func personLine(d domain.Debt, name string, mixed bool, today time.Time) string {
 	line := "• "
 	if label := strings.TrimSpace(d.Counterparty); label != "" && normalizeTitle(label) != normalizeTitle(name) {
@@ -397,7 +383,10 @@ func netDetailAmount(d domain.Debt, settlements map[int64]bool) domain.Money {
 func personTotal(owed, owe []domain.Debt) string {
 	if len(owed) == 0 || len(owe) == 0 {
 		native, rubleText := moneyTotal(append(owed, owe...))
-		return fmt.Sprintf(textPersonTotal, native) + rubleText
+		if len(owed) > 0 {
+			return fmt.Sprintf(textPersonTotalOwed, native) + rubleText
+		}
+		return fmt.Sprintf(textPersonTotalOwe, native) + rubleText
 	}
 	amount, rubleText, detail := "", "", ""
 	var net domain.Money
