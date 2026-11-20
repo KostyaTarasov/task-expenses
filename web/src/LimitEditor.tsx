@@ -18,11 +18,11 @@ type Props = {
 
 export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency, currencies, userID, canEdit, autoOpen = false, onSave }: Props) {
   const [editing, setEditing] = useState(autoOpen)
-  const [value, setValue] = useState('')
   const [currencyState, setCurrencyState] = useState<LimitCurrencyState>(() => initialLimitCurrencyState(limit, currency, defaultCurrency, Boolean(userID)))
   const currencyRef = useRef(currencyState)
   const requestID = useRef(0)
   const formRef = useRef<HTMLFormElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const [saving, setSaving] = useState(false)
   const updateCurrency = (next: LimitCurrencyState) => {
     currencyRef.current = next
@@ -35,7 +35,7 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
   const start = () => {
     const initial = initialLimitCurrencyState(limit, currency, defaultCurrency, Boolean(userID))
     const currentRequest = ++requestID.current
-    setValue(limit ? String(limit) : '')
+    if (inputRef.current) inputRef.current.value = limit ? String(limit) : ''
     updateCurrency(initial)
     setEditing(true)
     if (!initial.resolved && userID) {
@@ -58,12 +58,12 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
   if (editing) {
     const code = currencyState.code
     return (
-      <form ref={formRef} className="ops-limit-form" onSubmit={event => { event.preventDefault(); if (value.trim()) save(value.trim()) }}>
-        <input inputMode="decimal" placeholder="Лимит на месяц" aria-label={`Лимит на месяц в ${code}`} value={value} onChange={event => setValue(event.target.value)} />
+      <form ref={formRef} className="ops-limit-form" onSubmit={event => { event.preventDefault(); const amount = inputRef.current?.value.trim() ?? ''; if (amount) save(amount) }}>
+        <input ref={inputRef} defaultValue={limit ? String(limit) : ''} inputMode="decimal" placeholder="Лимит на месяц" aria-label={`Лимит на месяц в ${code}`} />
         <select aria-label="Валюта лимита" value={code} onChange={event => updateCurrency({ code: event.target.value, resolved: true, touched: true })}>
           {limitCurrencyOptions(code, currencies).map(item => <option key={item} value={item}>{item}</option>)}
         </select>
-        <button type="submit" disabled={saving || !value.trim()}>Сохранить</button>
+        <button type="submit" disabled={saving}>Сохранить</button>
         {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>Убрать</button>}
         <button type="button" className="text" onClick={() => setEditing(false)}>Отмена</button>
       </form>

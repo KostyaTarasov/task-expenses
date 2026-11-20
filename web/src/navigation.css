@@ -842,6 +842,16 @@ input[type="date"]::-webkit-date-and-time-value {
   display: none;
 }
 
+.ops-limit-form {
+  scroll-margin-top: calc(52px + var(--top-inset));
+  overflow-anchor: none;
+}
+
+.ops-limit-form:has(input:placeholder-shown) button[type="submit"] {
+  opacity: .45;
+  pointer-events: none;
+}
+
 .app-shell button.text {
   color: var(--app-accent);
 }
