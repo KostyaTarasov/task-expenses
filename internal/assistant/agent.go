@@ -158,6 +158,9 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	if currency != "" {
 		ctx = withCurrency(ctx, currency)
 	}
+	if code := answeredCurrency(old.messages, text); code != "" {
+		a.rememberInputCurrency(ctx, userID, code)
+	}
 	if !security.next.intent && len(security.allowed) == 0 && !pendingTopicQuestion(old.messages) {
 		if reply, handled := a.repeatExpense(ctx, userID, text, old.messages, now); handled {
 			return reply, nil, nil

@@ -62,12 +62,40 @@ func currencyQuestionFrom(result string) currencyQuestionResult {
 	return question
 }
 
-func pendingCurrencyCall(history []llm.Message, text string) (*llm.ToolCall, string) {
+func currencyQuestionAsked(last string) bool {
+	if strings.HasSuffix(last, replyChooseFirstCurrency) || strings.HasSuffix(last, replyChooseCurrency) {
+		return true
+	}
+	lower := strings.ToLower(last)
+	return strings.Contains(lower, "валют") && strings.Contains(last, "?") &&
+		!strings.Contains(lower, "завести") && !strings.Contains(lower, "зачисления")
+}
+
+func followupCurrencyCode(text string) string {
 	code, _ := currencyFollowup(text)
 	if code == "" {
 		code = strings.ToUpper(strings.TrimSpace(text))
 	}
 	if !budget.ValidCurrency(code) {
+		return ""
+	}
+	return code
+}
+
+func answeredCurrency(history []llm.Message, text string) string {
+	code := followupCurrencyCode(text)
+	if code == "" || len(history) == 0 || history[len(history)-1].Role != "assistant" {
+		return ""
+	}
+	if !currencyQuestionAsked(history[len(history)-1].Content) {
+		return ""
+	}
+	return code
+}
+
+func pendingCurrencyCall(history []llm.Message, text string) (*llm.ToolCall, string) {
+	code := followupCurrencyCode(text)
+	if code == "" {
 		return nil, ""
 	}
 	if len(history) == 0 || history[len(history)-1].Role != "assistant" {
@@ -97,6 +125,19 @@ func pendingCurrencyCall(history []llm.Message, text string) (*llm.ToolCall, str
 		return nil, code
 	}
 	return resume, code
+}
+
+func (a *Agent) rememberInputCurrency(ctx context.Context, userID int64, code string) {
+	if !a.expenses.InputCurrencyEnabled() || code == "" {
+		return
+	}
+	setting, err := a.expenses.InputCurrency(ctx, userID)
+	if err != nil || setting.Code != "" {
+		return
+	}
+	if _, err := a.expenses.SetInputCurrency(ctx, userID, code, setting.Pending); err != nil {
+		a.logger.Warn("не удалось запомнить валюту ввода", "error", err, "user_id", userID)
+	}
 }
 
 func (a *Agent) ApplyCurrencyChoice(ctx context.Context, userID int64, choice CurrencyChoice, code string, remember bool, accountID *int64) (string, []int64, error) {

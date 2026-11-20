@@ -94,6 +94,31 @@ func TestExistingUserWithoutCurrencyRemembersFirstStatedCurrency(t *testing.T) {
 	}
 }
 
+func TestCurrencyAnswerRemembersDefaultWithoutDeferredCall(t *testing.T) {
+	ctx := context.Background()
+	userID := int64(7)
+	settings := inputCurrencies{userID: {Pending: true}}
+	expenses := budget.New(memory.New(), time.UTC).WithRates(followupRates{}).WithInputCurrency(settings)
+	model := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", Content: "В какой валюте — рубли, лари или другая?"},
+		{Role: "assistant", Content: "Хорошо."},
+		securityResponse(securityCall("add_expense", `{"amount":6,"category":"продукты","comment":"кофе"}`)),
+	}}
+	a := New(model, expenses, time.UTC)
+	if reply, err := a.Handle(ctx, userID, "кофе 5"); err != nil || !strings.Contains(reply, "валют") {
+		t.Fatalf("reply=%q err=%v", reply, err)
+	}
+	if reply, err := a.Handle(ctx, userID, "лари"); err != nil || !strings.Contains(reply, "Хорошо") {
+		t.Fatalf("answer reply=%q err=%v", reply, err)
+	}
+	if got := settings[userID]; got.Code != "GEL" {
+		t.Fatalf("answer to currency question not remembered: %+v", got)
+	}
+	if reply, err := a.Handle(ctx, userID, "кофе 6"); err != nil || !strings.Contains(reply, "6 ₾") {
+		t.Fatalf("next reply=%q err=%v", reply, err)
+	}
+}
+
 func TestFirstCurrencyAndMove(t *testing.T) {
 	for _, first := range []string{"кофе 5", "кофе 5 в ларих"} {
 		t.Run(first, func(t *testing.T) {
