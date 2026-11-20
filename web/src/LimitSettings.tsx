@@ -45,7 +45,7 @@ export function LimitSettings({ userID, currencies, onChanged }: { userID: strin
     {!data && !loadError && <p role="status">Загрузка…</p>}
     {saveError && <p className="error" role="alert">{saveError}</p>}
     {data && <>
-      <label>Категория
+      <label>{data.statuses.items.length ? 'Категория' : 'Задай первый лимит на категорию'}
         <select value={category} onChange={event => { setCategory(event.target.value); setSaveError('') }}>
           <option value="">Выбери категорию</option>
           {data.categories.map(item => <option key={item} value={item}>{capitalize(item)}</option>)}
