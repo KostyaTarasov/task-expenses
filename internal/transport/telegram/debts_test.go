@@ -1740,7 +1740,7 @@ func TestDebtsScreenMergesConfirmedPairWithoutReturnedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"🧮 объединено: 32 ₽ за падл − 12 ₽ чек", "[32 ₽ − 12 ₽]\n<b>Итого: с меня 20 ₽</b>"} {
+	for _, want := range []string{"🧮 объединено:\n+ 32 ₽ за падл\n− 12 ₽ чек", "[32 ₽ − 12 ₽]\n<b>Итого: с меня 20 ₽</b>"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}

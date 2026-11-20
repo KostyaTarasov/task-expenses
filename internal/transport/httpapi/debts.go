@@ -78,5 +78,8 @@ func (a *API) listDebts(w http.ResponseWriter, r *http.Request) {
 			result.Warning = list.Warning
 		}
 	}
+	for i := range result.Items {
+		result.Items[i].Comment = domain.SettlementCommentLines(result.Items[i].Comment)
+	}
 	writeJSON(w, http.StatusOK, result)
 }

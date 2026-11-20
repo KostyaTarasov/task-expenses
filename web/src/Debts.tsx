@@ -145,7 +145,7 @@ export function Debts({ today, userID, active = true, onLoaded, onFailed, onPers
                           {debt.counterparty !== person.name && <> <span className="tag">{debt.counterparty}</span></>}
                           <small className="sub"><span className="nowrap">{debt.lent_at}</span>{debt.due_at && <> · <span className={overdue(debt, today) ? 'loss' : undefined}>до {chartDay(debt.due_at).toLocaleDateString('ru-RU')}{debt.remaining > 0 && ` · ${relativeDay(debt.due_at, today)}`}</span></>}</small>
                           {debt.status !== 'confirmed' && <small className="sub">{statusLabels[debt.status]}</small>}
-                          {debt.comment && <small className="sub">{debt.comment}</small>}
+                          {debt.comment && <small className="sub comment">{debt.comment}</small>}
                           <small className="sub">
                             счёт: <AccountSelect accounts={accounts} userID={debt.user_id} value={debt.money_account_id ?? 0} onChange={id => move(debt, id)} />
                           </small>

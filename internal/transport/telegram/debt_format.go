@@ -445,7 +445,6 @@ func signed(d domain.Debt, amount domain.Money) domain.Money {
 	return amount
 }
 
-// debtDetails — сумма, срок, ожидающий возврат и комментарий долга.
 func debtDetails(d domain.Debt, today time.Time) string {
 	line := html.EscapeString(debtSum(d))
 	if d.DueAt != nil {
@@ -462,7 +461,7 @@ func debtDetails(d domain.Debt, today time.Time) string {
 		line += fmt.Sprintf(textDebtsUnconfirmed, debtAmount(d.Unconfirmed, d.Currency))
 	}
 	if d.Comment != "" {
-		line += " · " + html.EscapeString(d.Comment)
+		line += " · " + html.EscapeString(domain.SettlementCommentLines(d.Comment))
 	}
 	return line
 }

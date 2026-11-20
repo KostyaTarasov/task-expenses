@@ -112,3 +112,36 @@ func TestSettlementCommentKeepsCompositionOfMergedDebt(t *testing.T) {
 		t.Fatalf("residual without composition = %q", got)
 	}
 }
+
+func TestSettlementCommentLines(t *testing.T) {
+	for _, c := range []struct {
+		name, comment, want string
+	}{
+		{
+			"вложенные разбивки остаются в строке",
+			"🧮 объединено: 15,08 ₾ (37,91 ₾ (66 ₾ + 6 ₾ − 2,52 ₾ такси) + 9,17 ₾ такси − 32 ₾ 🧾 Чек) + 7,73 ₾ такси − 7,40 ₾ пицца",
+			"🧮 объединено:\n+ 15,08 ₾ (37,91 ₾ (66 ₾ + 6 ₾ − 2,52 ₾ такси) + 9,17 ₾ такси − 32 ₾ 🧾 Чек)\n+ 7,73 ₾ такси\n− 7,40 ₾ пицца",
+		},
+		{
+			"отрицательное первое значение",
+			"🧮 объединено: − 5 ₾ такси + 22 ₾ ужин",
+			"🧮 объединено:\n− 5 ₾ такси\n+ 22 ₾ ужин",
+		},
+		{
+			"одно значение",
+			"🧮 объединено: 1 ₾ (объединённый)",
+			"🧮 объединено: 1 ₾ (объединённый)",
+		},
+		{
+			"обычный комментарий",
+			"за такси + за кофе",
+			"за такси + за кофе",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := SettlementCommentLines(c.comment); got != c.want {
+				t.Fatalf("got %q; want %q", got, c.want)
+			}
+		})
+	}
+}

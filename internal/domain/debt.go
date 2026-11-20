@@ -530,6 +530,38 @@ func SettlementComment(parts []SettlementPart) string {
 	return text
 }
 
+func SettlementCommentLines(comment string) string {
+	const prefix = "🧮 объединено:"
+	if !strings.HasPrefix(comment, prefix) {
+		return comment
+	}
+	body := []rune(strings.TrimSpace(strings.TrimPrefix(comment, prefix)))
+	lines := []string{}
+	start, depth := 0, 0
+	for i, char := range body {
+		switch char {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case '+', '−':
+			if depth > 0 || i == start || body[i-1] != ' ' || i+1 >= len(body) || body[i+1] != ' ' {
+				continue
+			}
+			lines = append(lines, string(body[start:i-1]))
+			start = i
+		}
+	}
+	if len(lines) == 0 {
+		return comment
+	}
+	if first := lines[0]; !strings.HasPrefix(first, "+") && !strings.HasPrefix(first, "−") {
+		lines[0] = "+ " + first
+	}
+	lines = append(lines, string(body[start:]))
+	return prefix + "\n" + strings.Join(lines, "\n")
+}
+
 // IncreaseNote — что дописать к комментарию долга при добавке: «+ 9 ₾ долг за ресторан».
 func IncreaseNote(amount Money, currency, comment string) string {
 	note := "+ " + MoneyText(amount, currency)
