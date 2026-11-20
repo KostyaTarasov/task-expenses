@@ -343,7 +343,14 @@ func TestFetchPrefersSearchedCoinWhenSymbolCollides(t *testing.T) {
 		t.Fatalf("prices = %v; want the coin found by search, not by symbol", got)
 	}
 	prices, err = client.Fetch(context.Background(), []domain.Asset{{Type: domain.CryptoAsset, Ticker: "NEWTOK"}})
-	if err != nil || len(prices) != 2 || prices[0].Price != 5000000000 {
-		t.Fatalf("prices after resolve = %v, err = %v; want the cached coin id", prices, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = map[string]domain.Price{}
+	for _, price := range prices {
+		got[price.Ticker+"/"+string(price.Currency)] = price.Price
+	}
+	if len(got) != 2 || got["NEWTOK/USD"] != 5000000000 || got["NEWTOK/RUB"] != 400000000000 {
+		t.Fatalf("prices after resolve = %v; want the cached coin id", got)
 	}
 }
