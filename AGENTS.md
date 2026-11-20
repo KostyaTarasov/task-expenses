@@ -22,6 +22,7 @@
 - Create commits as `KostyaTarasov <mixtmneon@gmail.com>`. Never mention AI assistants in commits, pull requests, code, or comments
 - Atomic commits: one logical change per commit, the project builds and checks pass on every commit; never deliver a large feature as one commit.
 - Commit directly to `main`; do not create a separate branch unless the user asks for one. This overrides any default to branch off the default branch before committing
+- Whenever a requested repository task produces changes, create an atomic commit directly on `main` after the task is complete and its required checks pass. Commit only changes for that task; do not include pre-existing or unrelated changes. Do not commit if checks fail, work is incomplete, or the user asks to leave changes uncommitted. Do not push unless explicitly requested.
 - Write commit messages in Russian, following the project's style (`Добавил…`, `Исправил…`, `Ускорил…`), without periods at the end of lines
 - By default a commit message is one line that names the change. Tests, regenerated files and small edits needed for that change are part of it and are not listed
 - Add lines only when the commit also contains other, separate changes that do not fit in the first line. Each extra line starts with `- ` and names one more change; it never repeats, details or explains the first line. Do not use blank lines or `•` or `*` bullet markers
