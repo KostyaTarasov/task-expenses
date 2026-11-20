@@ -1263,7 +1263,7 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 		"👤 <b>Saribekyan</b> · тебе должны\n• 6,45 ₾ (199,95 ₽)\n• Сарибекян — 11,10 ₾ (344,10 ₽)\n• Володя — 11,21 ₾ (347,51 ₽)\n<b>Итого: 28,76 ₾</b> (891,56 ₽)",
 		"👤 <b>Some_well_boy</b>\n• Самвел — тебе 22,31 ₾",
 		"• Самвел — с тебя 5,33 ₾",
-		"38,56 ₾ − 5,33 ₾\n<b>Итого: тебе должны 33,23 ₾</b> ≈ 1 030,13 ₽",
+		"[38,56 ₾ − 5,33 ₾]\n<b>Итого: тебе должны 33,23 ₾</b> ≈ 1 030,13 ₽",
 		"👤 <b>Имран</b> · тебе должны\n• 8,35 ₾ (258,85 ₽)\n\n",
 	} {
 		if !strings.Contains(text, want) {
@@ -1738,7 +1738,7 @@ func TestDebtsScreenMergesConfirmedPairWithoutReturnedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"🧮 объединено: 32 ₽ за падл − 12 ₽ чек", "32 ₽ − 12 ₽\n<b>Итого: с тебя 20 ₽</b>"} {
+	for _, want := range []string{"🧮 объединено: 32 ₽ за падл − 12 ₽ чек", "[32 ₽ − 12 ₽]\n<b>Итого: с тебя 20 ₽</b>"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
 		}
