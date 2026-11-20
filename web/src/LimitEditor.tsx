@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { formatLimitMoney, formatRubles } from './format'
 import { applyLoadedInputCurrency, initialLimitCurrencyState, limitCurrencyOptions, submittedLimitCurrency, type LimitCurrencyState } from './limits'
@@ -12,11 +12,12 @@ type Props = {
   currencies?: string[]
   userID: string
   canEdit: boolean
+  autoOpen?: boolean
   onSave: (amount: string, currency: string) => Promise<void>
 }
 
-export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency, currencies, userID, canEdit, onSave }: Props) {
-  const [editing, setEditing] = useState(false)
+export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency, currencies, userID, canEdit, autoOpen = false, onSave }: Props) {
+  const [editing, setEditing] = useState(autoOpen)
   const [value, setValue] = useState('')
   const [currencyState, setCurrencyState] = useState<LimitCurrencyState>(() => initialLimitCurrencyState(limit, currency, defaultCurrency, Boolean(userID)))
   const currencyRef = useRef(currencyState)
@@ -29,20 +30,6 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
   const save = (amount: string) => {
     setSaving(true)
     onSave(amount, submittedLimitCurrency(amount, currencyRef.current)).then(() => setEditing(false), () => undefined).finally(() => setSaving(false))
-  }
-  if (editing) {
-    const code = currencyState.code
-    return (
-      <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); if (value.trim()) save(value.trim()) }}>
-        <input inputMode="decimal" autoFocus placeholder="Лимит на месяц" aria-label={`Лимит на месяц в ${code}`} value={value} onChange={event => setValue(event.target.value)} />
-        <select aria-label="Валюта лимита" value={code} onChange={event => updateCurrency({ code: event.target.value, resolved: true, touched: true })}>
-          {limitCurrencyOptions(code, currencies).map(item => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <button type="submit" disabled={saving || !value.trim()}>Сохранить</button>
-        {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>Убрать</button>}
-        <button type="button" className="text" onClick={() => setEditing(false)}>Отмена</button>
-      </form>
-    )
   }
   const start = () => {
     const initial = initialLimitCurrencyState(limit, currency, defaultCurrency, Boolean(userID))
@@ -60,6 +47,23 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
         },
       )
     }
+  }
+  useEffect(() => {
+    if (autoOpen) start()
+  }, [])
+  if (editing) {
+    const code = currencyState.code
+    return (
+      <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); if (value.trim()) save(value.trim()) }}>
+        <input inputMode="decimal" autoFocus placeholder="Лимит на месяц" aria-label={`Лимит на месяц в ${code}`} value={value} onChange={event => setValue(event.target.value)} />
+        <select aria-label="Валюта лимита" value={code} onChange={event => updateCurrency({ code: event.target.value, resolved: true, touched: true })}>
+          {limitCurrencyOptions(code, currencies).map(item => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <button type="submit" disabled={saving || !value.trim()}>Сохранить</button>
+        {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>Убрать</button>}
+        <button type="button" className="text" onClick={() => setEditing(false)}>Отмена</button>
+      </form>
+    )
   }
   if (!limit) {
     return canEdit

@@ -79,3 +79,14 @@ test('limit form keeps compact currency select inside modals', () => {
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
   assert.match(css, /\.ops-limit-form\s+select\s*\{[^}]*width:\s*auto\b/)
 })
+
+test('первый лимит сразу открывает форму и убирает нижнюю панель', () => {
+  const editor = readFileSync(new URL('../src/LimitEditor.tsx', import.meta.url), 'utf8')
+  const settings = readFileSync(new URL('../src/LimitSettings.tsx', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/navigation.css', import.meta.url), 'utf8')
+  assert.match(settings, /Задай первый лимит на категорию трат/)
+  assert.match(settings, /autoOpen=\{data\.statuses\.items\.length === 0\}/)
+  assert.match(editor, /useState\(autoOpen\)/)
+  assert.match(editor, /if \(autoOpen\) start\(\)/)
+  assert.match(css, /\.app-shell:has\(\.ops-limit-form\) \.bottom-nav\s*\{\s*display: none/)
+})

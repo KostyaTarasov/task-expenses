@@ -45,13 +45,13 @@ export function LimitSettings({ userID, currencies, onChanged }: { userID: strin
     {!data && !loadError && <p role="status">Загрузка…</p>}
     {saveError && <p className="error" role="alert">{saveError}</p>}
     {data && <>
-      <label>{data.statuses.items.length ? 'Категория' : 'Задай первый лимит на категорию'}
+      <label>{data.statuses.items.length ? 'Категория' : 'Задай первый лимит на категорию трат'}
         <select value={category} onChange={event => { setCategory(event.target.value); setSaveError('') }}>
           <option value="">Выбери категорию</option>
           {data.categories.map(item => <option key={item} value={item}>{capitalize(item)}</option>)}
         </select>
       </label>
-      {category && <LimitEditor key={category} spent={selected?.spent ?? 0} spentRub={selected?.spent_rub ?? 0} limit={selected?.limit ?? 0} currency={selected?.currency ?? ''} defaultCurrency={data.defaultCurrency} currencies={currencies} userID={userID} canEdit onSave={save} />}
+      {category && <LimitEditor key={category} spent={selected?.spent ?? 0} spentRub={selected?.spent_rub ?? 0} limit={selected?.limit ?? 0} currency={selected?.currency ?? ''} defaultCurrency={data.defaultCurrency} currencies={currencies} userID={userID} canEdit autoOpen={data.statuses.items.length === 0} onSave={save} />}
     </>}
   </div>
 }

@@ -838,6 +838,10 @@ input[type="date"]::-webkit-date-and-time-value {
   visibility: hidden;
 }
 
+.app-shell:has(.ops-limit-form) .bottom-nav {
+  display: none;
+}
+
 .app-shell button.text {
   color: var(--app-accent);
 }
