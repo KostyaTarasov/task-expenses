@@ -173,7 +173,7 @@ func investmentPhotoText(photo assistant.InvestmentPhoto, confirmable, pickAccou
 			}
 		}
 		lines := []string{}
-		if !confirmable || !pickAccount {
+		if !confirmable {
 			lines = append(lines, side+" · "+status)
 		}
 		fields := [][2]string{
@@ -474,7 +474,7 @@ func (h *Handler) sendInvestmentPhoto(ctx context.Context, b *bot.Bot, m models.
 		confirmable = false
 	}
 	body := strings.TrimSpace(text)
-	if !confirmable || len(choices) == 0 {
+	if !confirmable {
 		body = textPhotoNotSaved + "\n" + body
 	}
 	if !confirmable {

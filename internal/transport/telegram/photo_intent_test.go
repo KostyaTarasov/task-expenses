@@ -885,8 +885,11 @@ func TestInvestmentPhotoExecutedJournalBuySavesQuantityAndExecutionCost(t *testi
 	f.vision.text = `{"kind":"buy","status":"filled","received":"0.01637 ETH","date":"2020-11-21","unit_price":"1611.37 USDT","fee":"0.000029466 ETH"}`
 	f.message(1, "крипта", true)
 	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradeConfirmFilled)
-	if !strings.HasPrefix(preview.form["text"], textPhotoNotSaved+"\nПокупка · сделка исполнена\n") {
-		t.Fatalf("reply without account choice should keep status and save notice: %q", preview.form["text"])
+	if strings.Contains(preview.form["text"], textPhotoNotSaved) || strings.Contains(preview.form["text"], "Покупка · сделка исполнена") {
+		t.Fatalf("pending save should not claim nothing was saved: %q", preview.form["text"])
+	}
+	if !strings.HasPrefix(preview.form["text"], "Получение — 0.01637 ETH\n") {
+		t.Fatalf("reply = %q", preview.form["text"])
 	}
 	for _, want := range []string{
 		"Получение — 0.01637 ETH",
