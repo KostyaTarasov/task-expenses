@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -321,6 +322,7 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 		}
 		refreshDuration = time.Since(stageStarted)
 	}
+	s.warmCostRates(ctx, holdings, sales)
 	assets := []domain.Asset{}
 	seen := map[domain.Asset]bool{}
 	for _, key := range append(lotKeys(holdings), saleKeys(sales)...) {
@@ -527,6 +529,49 @@ func (s *Service) lotCostRUB(ctx context.Context, position domain.Position, lot 
 
 func (s *Service) saleRUB(ctx context.Context, position domain.Position, sale domain.HoldingSale) *domain.Money {
 	return s.amountRUB(ctx, position, sale.Proceeds, sale.Currency, sale.SoldAt)
+}
+
+// warmCostRates параллельно подгружает курсы ЦБ для всех дат покупок и продаж, чтобы последующий
+// расчёт стоимости в рублях не ждал их по одной.
+func (s *Service) warmCostRates(ctx context.Context, holdings []domain.Holding, sales []domain.HoldingSale) {
+	if s.rates == nil {
+		return
+	}
+	type rateKey struct {
+		currency string
+		date     time.Time
+	}
+	seen := map[rateKey]bool{}
+	var keys []rateKey
+	add := func(currency domain.Currency, date time.Time) {
+		if currency == domain.RUB {
+			return
+		}
+		key := rateKey{string(currency), date}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		keys = append(keys, key)
+	}
+	for _, holding := range holdings {
+		add(holding.CostCurrency, holding.BoughtAt.Time)
+	}
+	for _, sale := range sales {
+		add(sale.Currency, sale.SoldAt.Time)
+	}
+	if len(keys) == 0 {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, key := range keys {
+		wg.Add(1)
+		go func(currency string, date time.Time) {
+			defer wg.Done()
+			_, _ = s.rates.Rate(ctx, currency, date)
+		}(key.currency, key.date)
+	}
+	wg.Wait()
 }
 
 func (s *Service) positionCostRUB(ctx context.Context, position domain.Position) *domain.Money {

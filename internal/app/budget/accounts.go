@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -231,13 +232,33 @@ func (s *Service) AccountBalances(ctx context.Context, userID *int64) (domain.Ac
 		return list, err
 	}
 	today := s.today()
-	for _, t := range totals {
+	items := make([]domain.AccountBalance, len(totals))
+	type rateResult struct {
+		value domain.Money
+		err   error
+	}
+	rates := make([]rateResult, len(totals))
+	var wg sync.WaitGroup
+	for i, t := range totals {
 		item := domain.AccountBalance{Account: t.Account, Balance: t.Balance(), BookedRUB: t.BookedRUB()}
-		value, err := domain.Money(0), error(nil)
-		if item.Balance != 0 {
-			value, err = s.rubles(ctx, item.Balance, t.Currency, today)
+		items[i] = item
+		if item.Balance == 0 {
+			rates[i] = rateResult{}
+			continue
 		}
-		if err == nil {
+		wg.Add(1)
+		go func(index int, currency string, balance domain.Money) {
+			defer wg.Done()
+			value, err := s.rubles(ctx, balance, currency, today)
+			rates[index] = rateResult{value: value, err: err}
+		}(i, t.Currency, item.Balance)
+	}
+	wg.Wait()
+	for i := range totals {
+		item := items[i]
+		result := rates[i]
+		if result.err == nil {
+			value := result.value
 			item.ValueRUB = &value
 			list.TotalRUB += value
 		} else {
