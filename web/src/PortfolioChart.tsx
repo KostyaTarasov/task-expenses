@@ -50,6 +50,7 @@ export function PortfolioChart({
         id: marker.id,
         index: marker.index,
         kind: marker.kind,
+        count: marker.kind === 'buy' ? marker.lots.length : marker.sales.length,
         label: summary.ariaLabel,
         active: marker.id === selectedMarkerID,
         popover: (

@@ -49,7 +49,7 @@ export function RangeSwitch({ range, onChange }: { range: Range; onChange: (rang
 
 type Series = { values: number[]; className: string; bars?: boolean; area?: boolean; dot?: boolean }
 
-export type PlotMarker = { id: string; index: number; kind: 'buy' | 'sell'; label: string; active?: boolean; popover?: ReactNode }
+export type PlotMarker = { id: string; index: number; kind: 'buy' | 'sell'; label: string; active?: boolean; popover?: ReactNode; count?: number }
 
 export function Plot({
   series,
@@ -242,7 +242,7 @@ export function Plot({
                 aria-pressed={marker.active}
                 onClick={() => onMarkerClick?.(marker)}
               >
-                {marker.kind === 'buy' ? 'B' : 'S'}
+                {marker.kind === 'buy' ? 'B' : 'S'}{marker.count && marker.count > 1 ? `×${marker.count}` : ''}
               </button>
             ))}
           </div>

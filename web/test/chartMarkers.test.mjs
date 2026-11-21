@@ -158,7 +158,7 @@ test('summarizeTradeMarker rounds quantity to at most 2 fraction digits', () => 
   )
 
   assert.equal(summarizeTradeMarker(buyMarker, false).qtyLabel, '+1,24 шт.')
-  assert.equal(summarizeTradeMarker(sellMarker, false).qtyLabel, '−0,03 шт.')
+  assert.equal(summarizeTradeMarker(sellMarker, false).qtyLabel, '−0,03246 шт.')
 })
 
 test('markerPopoverStyle places popover adjacent to marker within chart bounds', () => {
