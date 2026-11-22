@@ -22,6 +22,17 @@ const receiptNewCallback = "receipt:new"
 const receiptListCallback = "receipt:list"
 const receiptContactsStep debtStep = "receipt_contacts"
 
+const receiptPickTTL = 30 * time.Minute
+
+type pendingReceiptPick struct {
+	view      domain.ReceiptCollaborationView
+	partners  []domain.DebtPartner
+	labels    []string
+	requestID int32
+	listing   bool
+	until     time.Time
+}
+
 func (h *Handler) receiptListCommand(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	if text := strings.TrimSpace(m.Text); text != buttonReceipts && strings.SplitN(strings.ToLower(text), "@", 2)[0] != "/receipts" {
 		return false
@@ -938,7 +949,7 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 }
 
 func (h *Handler) receiptRecentPartners(ctx context.Context, b *bot.Bot, userID int64, view domain.ReceiptCollaborationView) {
-	if h.debts == nil {
+	if h.debts == nil || h.receipts == nil {
 		h.sendWithMenu(ctx, b, userID, textReceiptRecentUnavailable)
 		return
 	}
@@ -947,28 +958,136 @@ func (h *Handler) receiptRecentPartners(ctx context.Context, b *bot.Bot, userID 
 		h.sendWithMenu(ctx, b, userID, textReceiptRecentLoadFailed)
 		return
 	}
-	text := fmt.Sprintf(textReceiptRecentPrompt, view.ReceiptID[len(view.ReceiptID)-6:])
-	if len(partners) == 0 {
-		text = textReceiptRecentEmpty
+	requestID, err := h.receipts.ContactRequest(ctx, view.ReceiptID, userID)
+	if err != nil {
+		h.sendWithMenu(ctx, b, userID, h.userError(err, userID))
+		return
 	}
-	var rows [][]models.InlineKeyboardButton
-	for _, partner := range partners {
-		row := []models.InlineKeyboardButton{{Text: partnerTitle(partner), CallbackData: collectionCallback(view, "add:"+strconv.FormatInt(partner.UserID, 10))}}
-		chat, err := b.GetChat(ctx, &bot.GetChatParams{ChatID: partner.UserID})
-		if err == nil && chat != nil {
-			switch {
-			case chat.Username != "":
-				row = append(row, models.InlineKeyboardButton{Text: buttonReceiptRecentProfile, URL: "https://t.me/" + chat.Username})
-			case !chat.HasPrivateForwards:
-				row = append(row, models.InlineKeyboardButton{Text: buttonReceiptRecentProfile, URL: "tg://user?id=" + strconv.FormatInt(partner.UserID, 10)})
+	pick := pendingReceiptPick{view: view, partners: partners, labels: partnerTitles(partners), requestID: requestID, listing: true}
+	h.rememberReceiptPick(userID, pick)
+	h.sendReceiptPick(ctx, b, userID, pick)
+}
+
+func (h *Handler) rememberReceiptPick(userID int64, pick pendingReceiptPick) {
+	h.receiptPicksMu.Lock()
+	defer h.receiptPicksMu.Unlock()
+	pick.until = time.Now().Add(receiptPickTTL)
+	if h.receiptPicks == nil {
+		h.receiptPicks = map[int64]pendingReceiptPick{}
+	}
+	h.receiptPicks[userID] = pick
+}
+
+func (h *Handler) pendingReceiptPick(userID int64) (pendingReceiptPick, bool) {
+	h.receiptPicksMu.Lock()
+	defer h.receiptPicksMu.Unlock()
+	pick, ok := h.receiptPicks[userID]
+	return pick, ok
+}
+
+func (h *Handler) forgetReceiptPick(userID int64) {
+	h.receiptPicksMu.Lock()
+	defer h.receiptPicksMu.Unlock()
+	delete(h.receiptPicks, userID)
+}
+
+func (h *Handler) sendReceiptPick(ctx context.Context, b *bot.Bot, chatID int64, pick pendingReceiptPick) {
+	text, keyboard := receiptPickContent(ctx, b, pick)
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: keyboard}); err != nil {
+		h.logger.Warn("не удалось показать выбор участников чека", "error", err)
+	}
+}
+
+func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick) (string, models.ReplyKeyboardMarkup) {
+	contact := models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: pick.requestID, MaxQuantity: 9, RequestName: true}}
+	if !pick.listing {
+		text := fmt.Sprintf(textReceiptRecentChoose, pick.view.ReceiptID[len(pick.view.ReceiptID)-6:])
+		return text, models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonRecentPartners}, contact}, {{Text: buttonBack}}}, ResizeKeyboard: true}
+	}
+	text := textReceiptRecentEmpty
+	if len(pick.partners) > 0 {
+		text = fmt.Sprintf(textReceiptRecentPrompt, pick.view.ReceiptID[len(pick.view.ReceiptID)-6:])
+		for i, label := range pick.labels {
+			line := html.EscapeString(label)
+			if profile := partnerProfileURL(ctx, b, pick.partners[i].UserID); profile != "" {
+				line = fmt.Sprintf(`<a href="%s">%s</a>`, profile, line)
 			}
+			text += "\n" + line
 		}
-		rows = append(rows, row)
+		text += textReceiptRecentHint
 	}
-	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardContacts, CallbackData: collectionCallback(view, "contacts")}})
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
-		h.logger.Warn("не удалось показать недавних для чека", "error", err)
+	rows := make([][]models.KeyboardButton, 0, len(pick.labels)+2)
+	for _, label := range pick.labels {
+		rows = append(rows, []models.KeyboardButton{{Text: label}})
 	}
+	rows = append(rows, []models.KeyboardButton{contact}, []models.KeyboardButton{{Text: buttonBack}})
+	return text, models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
+}
+
+func partnerProfileURL(ctx context.Context, b *bot.Bot, userID int64) string {
+	chat, err := b.GetChat(ctx, &bot.GetChatParams{ChatID: userID})
+	if err != nil || chat == nil {
+		return ""
+	}
+	if chat.Username != "" {
+		return "https://t.me/" + chat.Username
+	}
+	if !chat.HasPrivateForwards {
+		return "tg://user?id=" + strconv.FormatInt(userID, 10)
+	}
+	return ""
+}
+
+func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {
+	userID := m.From.ID
+	pick, ok := h.pendingReceiptPick(userID)
+	if !ok {
+		return false
+	}
+	if !time.Now().Before(pick.until) {
+		h.forgetReceiptPick(userID)
+		h.sendWithMenu(ctx, b, m.Chat.ID, textReceiptPickExpired)
+		return true
+	}
+	text := strings.TrimSpace(m.Text)
+	switch {
+	case text == buttonRecentPartners && !pick.listing:
+		pick.listing = true
+		h.rememberReceiptPick(userID, pick)
+		h.sendReceiptPick(ctx, b, m.Chat.ID, pick)
+		return true
+	case text == buttonBack && pick.listing:
+		pick.listing = false
+		h.rememberReceiptPick(userID, pick)
+		h.sendReceiptPick(ctx, b, m.Chat.ID, pick)
+		return true
+	case text == buttonBack:
+		h.forgetReceiptPick(userID)
+		h.sendMenu(ctx, b, m.Chat.ID)
+		h.sendReceiptCollaboration(ctx, b, m.Chat.ID, userID, pick.view)
+		return true
+	case pick.listing:
+		for i, label := range pick.labels {
+			if text != label {
+				continue
+			}
+			h.forgetReceiptPick(userID)
+			partner := pick.partners[i]
+			name := partner.Name
+			if name == "" {
+				name = partner.Label
+			}
+			view, err := h.receipts.AddCollaborationParticipant(ctx, pick.view.ReceiptID, userID, pick.view.Revision, partner.UserID, name)
+			if err != nil {
+				h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, userID))
+				return true
+			}
+			h.sendWithMenu(ctx, b, m.Chat.ID, "Участник добавлен; приглашение пока не отправлено.")
+			h.sendReceiptCollaboration(ctx, b, m.Chat.ID, userID, view)
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) receiptContactsShared(ctx context.Context, b *bot.Bot, m *models.Message) bool {

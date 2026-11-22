@@ -66,6 +66,9 @@ type Handler struct {
 	inviteLocks  map[int64]*inviteMutex
 	invitesSwept time.Time
 
+	receiptPicksMu sync.Mutex
+	receiptPicks   map[int64]pendingReceiptPick
+
 	debtStepsMu sync.Mutex
 	debtSteps   map[int64]pendingDebtStep
 
@@ -280,6 +283,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.send(requestCtx, b, m.Chat.ID, textStartingBalancesCanceled)
 		return
 	}
+	if h.receipts != nil && h.receiptPickStep(requestCtx, b, m) {
+		return
+	}
 	if h.debts != nil && h.inviteStep(requestCtx, b, m) {
 		return
 	}
@@ -305,6 +311,7 @@ func (h *Handler) clearPending(userID int64) {
 	h.startingBalancesInput(userID, 0)
 	h.takeDebtStep(userID)
 	h.clearInvestPhotoText(userID)
+	h.forgetReceiptPick(userID)
 	h.forgetGiftInvite(userID)
 	h.forgetGiftPrompt(userID)
 	if h.agent != nil {

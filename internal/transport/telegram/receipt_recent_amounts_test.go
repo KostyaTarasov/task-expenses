@@ -26,8 +26,8 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 
 	sharedCallback(f, 42, collectionCallback(view, "recent"))
 	empty := f.fake.find(t, "sendMessage", "42", textReceiptRecentEmpty)
-	if !strings.Contains(empty.form["reply_markup"], buttonReceiptCardContacts) {
-		t.Fatalf("contacts button missing: %s", empty.form["reply_markup"])
+	if !strings.Contains(empty.form["reply_markup"], buttonPickContact) || !strings.Contains(empty.form["reply_markup"], `"request_users"`) || !strings.Contains(empty.form["reply_markup"], buttonBack) {
+		t.Fatalf("кнопки выбора потеряны при пустом списке: %s", empty.form["reply_markup"])
 	}
 	if strings.Contains(empty.form["reply_markup"], "Вася") {
 		t.Fatalf("unexpected partner in empty list: %s", empty.form["reply_markup"])
@@ -52,19 +52,36 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 	sharedCallback(f, 42, collectionCallback(view, "recent"))
 	list := f.fake.find(t, "sendMessage", "42", "Кого добавить в чек")
 	markup := list.form["reply_markup"]
-	if strings.Count(markup, `"text":"Вася"`) != 3 || strings.Contains(markup, "Вася · 2") {
-		t.Fatalf("недавние партнеры с одинаковыми именами показаны с номерами: %s", markup)
+	if !strings.Contains(markup, `"keyboard"`) || strings.Contains(markup, `"inline_keyboard"`) {
+		t.Fatalf("список не показан нижней панелью: %s", markup)
 	}
-	if !strings.Contains(markup, buttonReceiptCardContacts) {
-		t.Fatalf("кнопка контактов потеряна: %s", markup)
+	for _, want := range []string{`"text":"Вася"`, `"text":"Вася · 2"`, `"text":"Вася · 3"`, buttonPickContact, buttonBack} {
+		if !strings.Contains(markup, want) {
+			t.Fatalf("в нижней панели нет %s: %s", want, markup)
+		}
 	}
-	if !strings.Contains(markup, `"url":"tg://user?id=7"`) {
-		t.Fatalf("профиль без приватности не показан: %s", markup)
+	if !strings.Contains(list.form["text"], `href="tg://user?id=7"`) {
+		t.Fatalf("профиль без приватности не показан: %s", list.form["text"])
 	}
-	if !strings.Contains(markup, `"url":"https://t.me/vasya_public"`) {
-		t.Fatalf("профиль по публичному имени не показан: %s", markup)
+	if !strings.Contains(list.form["text"], `href="https://t.me/vasya_public"`) {
+		t.Fatalf("профиль по публичному имени не показан: %s", list.form["text"])
 	}
-	if strings.Contains(markup, "tg://user?id=8") || strings.Contains(markup, "tg://user?id=9") {
-		t.Fatalf("ссылка по id показана там, где Telegram её запрещает: %s", markup)
+	if strings.Contains(list.form["text"], "tg://user?id=8") || strings.Contains(list.form["text"], "tg://user?id=9") {
+		t.Fatalf("ссылка по id показана там, где Telegram её запрещает: %s", list.form["text"])
+	}
+
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 100, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBack}})
+	choose := f.fake.find(t, "sendMessage", "42", "«Недавние» покажет")
+	if !strings.Contains(choose.form["reply_markup"], buttonRecentPartners) || !strings.Contains(choose.form["reply_markup"], buttonPickContact) {
+		t.Fatalf("назад не вернул к выбору: %s", choose.form["reply_markup"])
+	}
+
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 101, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonRecentPartners}})
+	f.fake.find(t, "sendMessage", "42", "Кого добавить в чек")
+
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 102, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: "Вася · 2"}})
+	f.fake.find(t, "sendMessage", "42", "Участник добавлен")
+	if _, ok := f.h.pendingReceiptPick(42); ok {
+		t.Fatal("состояние выбора не очищено после добавления")
 	}
 }
