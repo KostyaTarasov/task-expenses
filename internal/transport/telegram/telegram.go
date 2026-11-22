@@ -174,7 +174,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleDashboardCallback(ctx, b, q) {
 			return
 		}
-		h.clearPending(q.From.ID)
+		h.clearPendingForCallback(q.From.ID)
 		if h.handlePhotoCallback(ctx, b, q) {
 			return
 		}
@@ -308,10 +308,20 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 }
 
 func (h *Handler) clearPending(userID int64) {
+	h.clearPendingState(userID, true)
+}
+
+func (h *Handler) clearPendingForCallback(userID int64) {
+	h.clearPendingState(userID, false)
+}
+
+func (h *Handler) clearPendingState(userID int64, withReceiptPick bool) {
 	h.startingBalancesInput(userID, 0)
 	h.takeDebtStep(userID)
 	h.clearInvestPhotoText(userID)
-	h.forgetReceiptPick(userID)
+	if withReceiptPick {
+		h.forgetReceiptPick(userID)
+	}
 	h.forgetGiftInvite(userID)
 	h.forgetGiftPrompt(userID)
 	if h.agent != nil {

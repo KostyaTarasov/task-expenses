@@ -654,7 +654,7 @@ func (h *Handler) receiptAddAction(a receiptAction) {
 		h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
 		return
 	}
-	h.answer(ctx, b, q.ID, "Участник добавлен; приглашение пока не отправлено.", false)
+	h.answer(ctx, b, q.ID, textReceiptParticipantAdded, false)
 	h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 }
 
@@ -746,14 +746,14 @@ func (h *Handler) receiptResendsAction(a receiptAction) {
 }
 
 func (h *Handler) receiptContactsAction(a receiptAction) {
-	ctx, requestCtx, b, q, id := a.ctx, a.request, a.b, a.q, a.id
+	ctx, requestCtx, b, q, id, view := a.ctx, a.request, a.b, a.q, a.id, a.view
 	requestID, requestErr := h.receipts.ContactRequest(requestCtx, id, q.From.ID)
 	if requestErr != nil {
 		h.answer(ctx, b, q.ID, h.userError(requestErr, q.From.ID), true)
 		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: 9, RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, OneTimeKeyboard: true}
+	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, OneTimeKeyboard: true}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Выбери людей для чека №" + id[len(id)-6:] + ". Пока приглашения не отправляются. Вернуться к этому чеку можно по его карточке.", ReplyMarkup: keyboard}); err != nil {
 		h.logger.Warn("не удалось предложить контакты чека", "error", err)
 		return
@@ -998,8 +998,25 @@ func (h *Handler) sendReceiptPick(ctx context.Context, b *bot.Bot, chatID int64,
 	}
 }
 
+func (h *Handler) sendPickExit(ctx context.Context, b *bot.Bot, chatID int64, text string) {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: menuKeyboard()}); err != nil {
+		h.logger.Warn("не удалось вернуть меню после выбора участников чека", "error", err)
+	}
+}
+
+func receiptContactLimit(view domain.ReceiptCollaborationView) int {
+	left := 10 - len(view.Participants)
+	if left > 9 {
+		return 9
+	}
+	if left < 1 {
+		return 1
+	}
+	return left
+}
+
 func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick) (string, models.ReplyKeyboardMarkup) {
-	contact := models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: pick.requestID, MaxQuantity: 9, RequestName: true}}
+	contact := models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: pick.requestID, MaxQuantity: receiptContactLimit(pick.view), RequestName: true}}
 	if !pick.listing {
 		text := fmt.Sprintf(textReceiptRecentChoose, pick.view.ReceiptID[len(pick.view.ReceiptID)-6:])
 		return text, models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonRecentPartners}, contact}, {{Text: buttonBack}}}, ResizeKeyboard: true}
@@ -1040,16 +1057,20 @@ func partnerProfileURL(ctx context.Context, b *bot.Bot, userID int64) string {
 
 func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	userID := m.From.ID
+	text := strings.TrimSpace(m.Text)
 	pick, ok := h.pendingReceiptPick(userID)
 	if !ok {
+		if text == buttonPickContact {
+			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptPickExpired)
+			return true
+		}
 		return false
 	}
 	if !time.Now().Before(pick.until) {
 		h.forgetReceiptPick(userID)
-		h.sendWithMenu(ctx, b, m.Chat.ID, textReceiptPickExpired)
+		h.sendPickExit(ctx, b, m.Chat.ID, textReceiptPickExpired)
 		return true
 	}
-	text := strings.TrimSpace(m.Text)
 	switch {
 	case text == buttonRecentPartners && !pick.listing:
 		pick.listing = true
@@ -1063,7 +1084,7 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 		return true
 	case text == buttonBack:
 		h.forgetReceiptPick(userID)
-		h.sendMenu(ctx, b, m.Chat.ID)
+		h.sendPickExit(ctx, b, m.Chat.ID, textMenuRestored)
 		h.sendReceiptCollaboration(ctx, b, m.Chat.ID, userID, pick.view)
 		return true
 	case pick.listing:
@@ -1071,18 +1092,18 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 			if text != label {
 				continue
 			}
-			h.forgetReceiptPick(userID)
 			partner := pick.partners[i]
 			name := partner.Name
 			if name == "" {
 				name = partner.Label
 			}
 			view, err := h.receipts.AddCollaborationParticipant(ctx, pick.view.ReceiptID, userID, pick.view.Revision, partner.UserID, name)
+			h.forgetReceiptPick(userID)
 			if err != nil {
-				h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, userID))
+				h.sendPickExit(ctx, b, m.Chat.ID, h.userError(err, userID))
 				return true
 			}
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Участник добавлен; приглашение пока не отправлено.")
+			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptParticipantAdded)
 			h.sendReceiptCollaboration(ctx, b, m.Chat.ID, userID, view)
 			return true
 		}
@@ -1101,6 +1122,10 @@ func (h *Handler) receiptContactsShared(ctx context.Context, b *bot.Bot, m *mode
 	view, err := h.receipts.ResolveContactRequest(ctx, m.From.ID, int32(m.UsersShared.RequestID))
 	if err != nil {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Выбор контактов устарел или чек уже отправлен. Открой нужный чек по его карточке.")
+		return true
+	}
+	if len(m.UsersShared.Users) > 10-len(view.Participants) {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textReceiptContactsFull)
 		return true
 	}
 	for _, person := range m.UsersShared.Users {

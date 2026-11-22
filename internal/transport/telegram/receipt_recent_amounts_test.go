@@ -80,8 +80,70 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 	f.fake.find(t, "sendMessage", "42", "Кого добавить в чек")
 
 	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 102, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: "Вася · 2"}})
-	f.fake.find(t, "sendMessage", "42", "Участник добавлен")
+	f.fake.find(t, "sendMessage", "42", textReceiptParticipantAdded)
 	if _, ok := f.h.pendingReceiptPick(42); ok {
 		t.Fatal("состояние выбора не очищено после добавления")
+	}
+
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "recent"))
+	f.fake.find(t, "sendMessage", "42", "Кого добавить в чек")
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	if _, ok := f.h.pendingReceiptPick(42); !ok {
+		t.Fatal("callback на карточке сбросил выбор участников")
+	}
+
+	f.h.forgetReceiptPick(42)
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 103, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPickContact}})
+	stale := f.fake.find(t, "sendMessage", "42", textReceiptPickExpired)
+	if !strings.Contains(stale.form["reply_markup"], buttonBudget) {
+		t.Fatalf("после устаревшей клавиатуры нет меню: %s", stale.form["reply_markup"])
+	}
+
+	sharedCallback(f, 42, collectionCallback(view, "recent"))
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 104, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBack}})
+	pick, ok := f.h.pendingReceiptPick(42)
+	if !ok || pick.listing {
+		t.Fatalf("«Назад» не вернул к шагу выбора: %+v %v", pick, ok)
+	}
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 105, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBack}})
+	if _, ok := f.h.pendingReceiptPick(42); ok {
+		t.Fatal("«Назад» с первого шага не закрыл выбор")
+	}
+	f.fake.find(t, "sendMessage", "42", textMenuRestored)
+
+	sharedCallback(f, 42, collectionCallback(view, "recent"))
+	pick, ok = f.h.pendingReceiptPick(42)
+	if !ok || len(pick.partners) < 2 {
+		t.Fatalf("нет второго недавнего участника: %+v %v", pick, ok)
+	}
+	wantID := pick.partners[1].UserID
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 106, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: pick.labels[1]}})
+	recipients, err := f.h.receipts.Recipients(ctx, draft.ID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, person := range recipients {
+		if person.UserID == wantID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("второй тёзка не добавлен: id=%d, получатели=%+v", wantID, recipients)
+	}
+
+	requestID, err := f.h.receipts.ContactRequest(ctx, draft.ID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 107, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, UsersShared: &models.UsersShared{RequestID: int(requestID), Users: []models.SharedUser{{UserID: 55, FirstName: "Новый"}}}}})
+	f.fake.find(t, "sendMessage", "42", "Участники добавлены")
+
+	if got := receiptContactLimit(domain.ReceiptCollaborationView{Participants: make([]domain.ReceiptParticipantView, 9)}); got != 1 {
+		t.Fatalf("свободно одно место, а лимит=%d", got)
+	}
+	if got := receiptContactLimit(domain.ReceiptCollaborationView{Participants: make([]domain.ReceiptParticipantView, 1)}); got != 9 {
+		t.Fatalf("свободно девять мест, а лимит=%d", got)
 	}
 }
