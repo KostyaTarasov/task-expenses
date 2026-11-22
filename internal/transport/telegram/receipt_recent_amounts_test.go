@@ -147,3 +147,72 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 		t.Fatalf("свободно девять мест, а лимит=%d", got)
 	}
 }
+
+func TestReceiptCardPanelFromList(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Currency: "RUB", Total: 2000, Items: []domain.ReceiptItem{{ID: "a", Name: "Суп", Amount: 2000}}, Participants: []string{"Я"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, draft.ID, 42, draft.Revision, domain.ReceiptModeAmounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.receipts.AddCollaborationParticipant(ctx, draft.ID, 42, view.Revision, 77, "Петя"); err != nil {
+		t.Fatal(err)
+	}
+
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	panel := f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptCardEdit, buttonReceiptSend, buttonBack, `"request_users"`} {
+		if !strings.Contains(panel.form["reply_markup"], want) {
+			t.Fatalf("в панели чека нет %s: %s", want, panel.form["reply_markup"])
+		}
+	}
+	pick, ok := f.h.pendingReceiptPick(42)
+	if !ok || !pick.card || pick.listing {
+		t.Fatalf("панель чека не запомнена: %+v %v", pick, ok)
+	}
+
+	f.fake.reset()
+	f.h.Handle(ctx, f.b, textUpdate(42, buttonReceiptCardRecent))
+	f.fake.find(t, "sendMessage", "42", textReceiptRecentEmpty)
+	pick, ok = f.h.pendingReceiptPick(42)
+	if !ok || !pick.card || !pick.listing {
+		t.Fatalf("недавние из панели чека потеряли состояние: %+v %v", pick, ok)
+	}
+
+	f.fake.reset()
+	f.h.Handle(ctx, f.b, textUpdate(42, buttonBack))
+	back := f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	if !strings.Contains(back.form["reply_markup"], buttonReceiptSend) {
+		t.Fatalf("«Назад» не вернул панель чека: %s", back.form["reply_markup"])
+	}
+
+	f.fake.reset()
+	f.h.Handle(ctx, f.b, textUpdate(42, buttonBack))
+	f.fake.find(t, "sendMessage", "42", textMenuRestored)
+	if _, ok := f.h.pendingReceiptPick(42); ok {
+		t.Fatal("«Назад» из панели чека не закрыл состояние")
+	}
+
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	f.h.Handle(ctx, f.b, textUpdate(42, buttonReceiptSend))
+	f.fake.find(t, "sendMessage", "42", "отправлено новых приглашений")
+	if _, ok := f.h.pendingReceiptPick(42); ok {
+		t.Fatal("после отправки состояние панели чека не закрыто")
+	}
+
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	if got := f.fake.sentTo("42"); got != 1 {
+		t.Fatalf("панель чека показана для чека не в настройке: %d сообщений", got)
+	}
+}
+
+func textUpdate(userID int64, text string) *models.Update {
+	return &models.Update{Message: &models.Message{ID: 200, From: &models.User{ID: userID}, Chat: models.Chat{ID: userID, Type: models.ChatTypePrivate}, Text: text}}
+}

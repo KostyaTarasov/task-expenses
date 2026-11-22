@@ -609,6 +609,8 @@ const (
 	textReceiptRecentChoose             = "Кого добавить в чек №%s? «Недавние» покажет людей, с которыми уже были долги. Приглашения пока не отправляются."
 	textReceiptRecentHint               = "\n\nНажми имя внизу, чтобы добавить участника. «Назад» — к выбору."
 	textReceiptPickExpired              = "Выбор участников чека устарел. Открой карточку чека ещё раз."
+	textReceiptCardPanel                = "Чек №%s открыт. Выбери действие внизу."
+	textReceiptCardPanelExpired         = "Кнопки чека устарели. Открой нужный чек из списка ещё раз."
 	textReceiptParticipantAdded         = "Участник добавлен; приглашение пока не отправлено."
 	textReceiptContactsFull             = "В чеке уже максимальное число участников. Новых добавить нельзя."
 	buttonReceiptCardEdit               = "✏️ Позиции и суммы"

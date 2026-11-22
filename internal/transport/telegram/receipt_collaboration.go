@@ -30,6 +30,7 @@ type pendingReceiptPick struct {
 	labels    []string
 	requestID int32
 	listing   bool
+	card      bool
 	until     time.Time
 }
 
@@ -439,6 +440,7 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.answer(ctx, b, q.ID, "", false)
 		if view.Owner {
 			h.updateReceiptOwnerCard(requestCtx, b, view.ReceiptID, q.From.ID, true)
+			h.showReceiptCardPanel(requestCtx, b, q.From.ID, view)
 		} else {
 			h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 		}
@@ -457,7 +459,7 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.sendAllSharedReceiptDebts(requestCtx, b, q.From.ID, id)
 	case "recent":
 		h.answer(ctx, b, q.ID, "", false)
-		h.receiptRecentPartners(requestCtx, b, q.From.ID, view)
+		h.receiptRecentPartners(requestCtx, b, q.From.ID, view, false)
 	case "contacts":
 		h.receiptContactsAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "add":
@@ -948,10 +950,19 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 	h.reportInvite(ctx, b, owner, token, updated, delivered)
 }
 
-func (h *Handler) receiptRecentPartners(ctx context.Context, b *bot.Bot, userID int64, view domain.ReceiptCollaborationView) {
+func (h *Handler) receiptRecentPartners(ctx context.Context, b *bot.Bot, userID int64, view domain.ReceiptCollaborationView, card bool) {
 	if h.debts == nil || h.receipts == nil {
 		h.sendWithMenu(ctx, b, userID, textReceiptRecentUnavailable)
 		return
+	}
+	if card {
+		fresh, err := h.receipts.Collaboration(ctx, view.ReceiptID, userID)
+		if err != nil || !fresh.Owner || fresh.State != domain.ReceiptStateSetup {
+			h.forgetReceiptPick(userID)
+			h.sendPickExit(ctx, b, userID, textReceiptCardPanelExpired)
+			return
+		}
+		view = fresh
 	}
 	partners, err := h.debts.RecentPartners(ctx, userID)
 	if err != nil {
@@ -963,7 +974,7 @@ func (h *Handler) receiptRecentPartners(ctx context.Context, b *bot.Bot, userID 
 		h.sendWithMenu(ctx, b, userID, h.userError(err, userID))
 		return
 	}
-	pick := pendingReceiptPick{view: view, partners: partners, labels: partnerTitles(partners), requestID: requestID, listing: true}
+	pick := pendingReceiptPick{view: view, partners: partners, labels: partnerTitles(partners), requestID: requestID, listing: true, card: card}
 	h.rememberReceiptPick(userID, pick)
 	h.sendReceiptPick(ctx, b, userID, pick)
 }
@@ -1002,6 +1013,54 @@ func (h *Handler) sendPickExit(ctx context.Context, b *bot.Bot, chatID int64, te
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: menuKeyboard()}); err != nil {
 		h.logger.Warn("не удалось вернуть меню после выбора участников чека", "error", err)
 	}
+}
+
+func (h *Handler) showReceiptCardPanel(ctx context.Context, b *bot.Bot, userID int64, view domain.ReceiptCollaborationView) {
+	if !view.Owner || view.State != domain.ReceiptStateSetup {
+		return
+	}
+	requestID, err := h.receipts.ContactRequest(ctx, view.ReceiptID, userID)
+	if err != nil {
+		return
+	}
+	pick := pendingReceiptPick{view: view, requestID: requestID, card: true}
+	h.rememberReceiptPick(userID, pick)
+	keyboard := h.receiptCardPanelKeyboard(view, requestID)
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: fmt.Sprintf(textReceiptCardPanel, view.ReceiptID[len(view.ReceiptID)-6:]), ReplyMarkup: keyboard}); err != nil {
+		h.logger.Warn("не удалось показать действия чека", "error", err)
+		h.forgetReceiptPick(userID)
+	}
+}
+
+func (h *Handler) sendReceiptCardPanel(ctx context.Context, b *bot.Bot, chatID int64, pick pendingReceiptPick) {
+	keyboard := h.receiptCardPanelKeyboard(pick.view, pick.requestID)
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: fmt.Sprintf(textReceiptCardPanel, pick.view.ReceiptID[len(pick.view.ReceiptID)-6:]), ReplyMarkup: keyboard}); err != nil {
+		h.logger.Warn("не удалось показать действия чека", "error", err)
+	}
+}
+
+func (h *Handler) receiptCardPanelKeyboard(view domain.ReceiptCollaborationView, requestID int32) models.ReplyKeyboardMarkup {
+	contact := models.KeyboardButton{Text: buttonReceiptCardContacts, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true}}
+	rows := [][]models.KeyboardButton{{{Text: buttonReceiptCardRecent}, contact}}
+	if editor, err := h.receiptEditorButton(view.ReceiptID); err == nil {
+		rows = append(rows, []models.KeyboardButton{{Text: buttonReceiptCardEdit, WebApp: editor.WebApp}})
+	}
+	rows = append(rows, []models.KeyboardButton{{Text: buttonReceiptSend}, {Text: buttonBack}})
+	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
+}
+
+func (h *Handler) receiptPanelSend(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView) {
+	fresh, err := h.receipts.Collaboration(ctx, view.ReceiptID, userID)
+	if err != nil || !fresh.Owner || fresh.State != domain.ReceiptStateSetup {
+		h.sendPickExit(ctx, b, chatID, textReceiptCardPanelExpired)
+		return
+	}
+	updated, sent, err := h.sendPendingReceiptInvitations(ctx, b, view.ReceiptID, userID, fresh.Revision)
+	if err != nil {
+		h.sendPickExit(ctx, b, chatID, h.userError(err, userID))
+		return
+	}
+	h.showReceiptInvitationSummary(ctx, b, updated, sent)
 }
 
 func receiptContactLimit(view domain.ReceiptCollaborationView) int {
@@ -1064,6 +1123,10 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptPickExpired)
 			return true
 		}
+		if text == buttonReceiptCardRecent || text == buttonReceiptCardContacts || text == buttonReceiptSend {
+			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptCardPanelExpired)
+			return true
+		}
 		return false
 	}
 	if !time.Now().Before(pick.until) {
@@ -1072,6 +1135,22 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 		return true
 	}
 	switch {
+	case pick.card && text == buttonReceiptCardRecent && !pick.listing:
+		h.receiptRecentPartners(ctx, b, userID, pick.view, true)
+		return true
+	case pick.card && text == buttonBack && pick.listing:
+		pick.listing = false
+		h.rememberReceiptPick(userID, pick)
+		h.sendReceiptCardPanel(ctx, b, m.Chat.ID, pick)
+		return true
+	case pick.card && text == buttonReceiptSend:
+		h.forgetReceiptPick(userID)
+		h.receiptPanelSend(ctx, b, m.Chat.ID, userID, pick.view)
+		return true
+	case pick.card && text == buttonBack:
+		h.forgetReceiptPick(userID)
+		h.sendPickExit(ctx, b, m.Chat.ID, textMenuRestored)
+		return true
 	case text == buttonRecentPartners && !pick.listing:
 		pick.listing = true
 		h.rememberReceiptPick(userID, pick)
