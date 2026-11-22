@@ -58,7 +58,7 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 		}},
 	}, 1, today)
 	for _, want := range []string{
-		"<b>Мне должны: 6 500,50 ₽</b>\n<b>Мои долги: 3 000 ₽</b>",
+		"<b>Мне должны: 6 500,50 ₽</b>\n<b>Я должен другим: 3 000 ₽</b>",
 		"👤 <b>Вася &lt;Петров&gt;</b>\n• 5 000 ₽ из 8 000 ₽, до 15.11\n<b>Итого: мне должны 5 000 ₽</b>",
 		"👤 <b>Петя</b>\n• 1 500,50 ₽, до 01.10 ⚠️ срок прошёл · за билеты\n<b>Итого: мне должны 1 500,50 ₽</b>",
 		"👤 <b>Мама</b>\n• 3 000 ₽, до 10.01.27\n<b>Итого: с меня 3 000 ₽</b>",
@@ -123,7 +123,7 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 	text := formatDebts(list, me, today)
 	for _, want := range []string{
 		"<b>Мне должны: ≈ 634,28 ₽</b>",
-		"<b>Мои долги: ≈ 0 ₽</b>",
+		"<b>Я должен другим: ≈ 0 ₽</b>",
 		"👤 <b>Максим</b>\n• мне должны 32 ₾ (1 014,85 ₽) · за падл",
 		"• с меня 12 ₾ (380,57 ₽) · чек",
 		"[32 ₾ − 12 ₾]\n<b>Итого: мне должны 20 ₾</b> ≈ 634,28 ₽",
@@ -647,7 +647,7 @@ func TestOpenBotTreatsInvitedPeopleAsRegularUsers(t *testing.T) {
 
 	d.fake.reset()
 	d.message(2, "/debts", nil)
-	screen := d.fake.find(t, "sendMessage", "2", "<b>Мои долги: 5 000 ₽</b>")
+	screen := d.fake.find(t, "sendMessage", "2", "<b>Я должен другим: 5 000 ₽</b>")
 	if strings.Contains(screen.form["text"], "Петя") {
 		t.Fatalf("newcomer sees someone else's debt: %q", screen.form["text"])
 	}
@@ -667,7 +667,7 @@ func TestOpenBotTreatsInvitedPeopleAsRegularUsers(t *testing.T) {
 	d.press(3, callback(cbDebtAccept, own.ID, false))
 	d.fake.reset()
 	d.message(3, "/debts", nil)
-	d.fake.find(t, "sendMessage", "3", "<b>Мои долги: 1 000 ₽</b>")
+	d.fake.find(t, "sendMessage", "3", "<b>Я должен другим: 1 000 ₽</b>")
 }
 
 func TestStrangerWhoTookTheLinkIsVisibleToCreator(t *testing.T) {

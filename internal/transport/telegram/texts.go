@@ -326,7 +326,7 @@ const (
 	textDebtsTitle                 = "🤝 <b>Долги</b>"
 	textDebtsEmpty                 = "🤝 Долгов пока нет.\n\n" + textDebtsHint
 	textDebtsOwedToMe              = "Мне должны: "
-	textDebtsIOwe                  = "Мои долги: "
+	textDebtsIOwe                  = "Я должен другим: "
 	textDebtsInvites               = "Ждут твоего подтверждения"
 	textDebtsUnsent                = "📝 <b>Ниже — долги, которые ещё никому не отправлены.</b> Их видишь только ты, в суммы они не входят. Нажми, чтобы выбрать получателя."
 	buttonDebtSendUnsent           = "📤 Отправить: %s — %s"
