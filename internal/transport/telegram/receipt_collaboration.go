@@ -56,9 +56,9 @@ func (h *Handler) sendReceiptList(ctx context.Context, b *bot.Bot, chatID, userI
 		h.sendWithMenu(ctx, b, chatID, "Не удалось загрузить совместные чеки. Попробуй /receipts позже.")
 		return
 	}
-	text := "🧾 Чеки\n\nНовый чек: пришли фото чека — бот прочитает позиции и предложит, как разделить. Без фото — кнопка «✍️ Новый чек вручную»."
+	text := textReceiptListEmpty
 	if len(views) > 0 {
-		text += "\n\nНезавершённые чеки — открой нужный, чтобы выбрать своё или посмотреть ответы:"
+		text = textReceiptListOpen
 	}
 	rows := make([][]models.InlineKeyboardButton, 0, len(views)+1)
 	for _, view := range views {

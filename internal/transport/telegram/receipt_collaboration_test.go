@@ -124,7 +124,7 @@ func TestReceiptContactsPickerCommandClearsWait(t *testing.T) {
 	sharedCallback(f, 42, collectionCallback(view, "contacts"))
 	f.fake.reset()
 	f.message(103, buttonReceipts, false)
-	f.fake.find(t, "sendMessage", "42", "Незавершённые чеки")
+	f.fake.find(t, "sendMessage", "42", textReceiptListOpen)
 	if f.h.peekDebtStep(42) != "" {
 		t.Fatal("command did not clear picker state")
 	}
@@ -189,7 +189,7 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 func TestReceiptsButtonExplainsNewReceiptAndStartsManualEditor(t *testing.T) {
 	f := newPhotoBot(t)
 	f.message(1, buttonReceipts, false)
-	f.fake.find(t, "sendMessage", "42", "пришли фото чека")
+	f.fake.find(t, "sendMessage", "42", textReceiptListEmpty)
 	f.fake.find(t, "sendMessage", "42", receiptNewCallback)
 	sharedCallback(f, 42, receiptNewCallback)
 	f.fake.find(t, "sendMessage", "42", "Распределю сам")
@@ -472,10 +472,10 @@ func TestDebtsScreenLeadsToReceiptsAndOldButtonsStillWork(t *testing.T) {
 	}
 	f.fake.reset()
 	sharedCallback(f, 42, receiptListCallback)
-	f.fake.find(t, "sendMessage", "42", "Незавершённые чеки")
+	f.fake.find(t, "sendMessage", "42", textReceiptListOpen)
 	f.fake.reset()
 	f.message(42, buttonReceipts, false)
-	f.fake.find(t, "sendMessage", "42", "Незавершённые чеки")
+	f.fake.find(t, "sendMessage", "42", textReceiptListOpen)
 }
 
 func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {

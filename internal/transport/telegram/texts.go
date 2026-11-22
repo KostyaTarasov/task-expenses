@@ -148,6 +148,8 @@ const (
 	buttonOpenReceipts        = "🧾 Открыть чеки"
 	buttonOpenReceiptsWithNum = "🧾 Открыть чеки · незавершённых: %d"
 	buttonDebtsDivider        = "— По долгам —"
+	textReceiptListEmpty      = "🧾 Чеки\nНовый чек — пришли фото или нажми кнопку ниже."
+	textReceiptListOpen       = "🧾 Чеки\nОткрой чек, чтобы выбрать своё или посмотреть ответы. Новый — по фото или кнопке ниже."
 )
 
 const (
