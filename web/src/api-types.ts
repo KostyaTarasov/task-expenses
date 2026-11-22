@@ -163,6 +163,7 @@ export type ReceiptParticipantView = {
   version: number
   expense_id?: number
   share_update_blocked?: boolean
+  notified?: boolean
 }
 export type ReceiptCollaborationView = {
   payer_name: string

@@ -66,6 +66,7 @@ type ReceiptParticipantView struct {
 	Version            int64    `json:"version"`
 	ExpenseID          int64    `json:"expense_id,omitempty"`
 	ShareUpdateBlocked bool     `json:"share_update_blocked,omitempty"`
+	Notified           bool     `json:"notified,omitempty"`
 }
 
 type ReceiptSharePreview struct {

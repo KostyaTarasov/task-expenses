@@ -725,7 +725,7 @@ func (s *Service) collaborationView(d domain.ReceiptDraft, viewer int64) (domain
 		if view.Owner && i > 0 && !m.Notified && !m.Submitted && (view.State == domain.ReceiptStateSetup || view.State == domain.ReceiptStateCollecting) {
 			view.PendingInvites++
 		}
-		p := domain.ReceiptParticipantView{Slot: i, Name: m.Name, Status: domain.ReceiptParticipantPending, ItemIDs: append([]string{}, m.ItemIDs...), Version: m.Version}
+		p := domain.ReceiptParticipantView{Slot: i, Name: m.Name, Status: domain.ReceiptParticipantPending, ItemIDs: append([]string{}, m.ItemIDs...), Version: m.Version, Notified: m.Notified}
 		p.ShareUpdateBlocked = (viewer == d.UserID || viewer == m.UserID) && m.ShareUpdateBlocked
 		if i == 0 && viewer != d.UserID {
 			p.Name = name
