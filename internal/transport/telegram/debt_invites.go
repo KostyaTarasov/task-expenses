@@ -246,6 +246,21 @@ func partnerTitle(partner domain.DebtPartner) string {
 	return label + " (" + name + ")"
 }
 
+func partnerTitles(partners []domain.DebtPartner) []string {
+	titles := make([]string, len(partners))
+	used := make(map[string]bool, len(partners))
+	for i, partner := range partners {
+		base := partnerTitle(partner)
+		title := base
+		for suffix := 2; used[title]; suffix++ {
+			title = fmt.Sprintf(textPartnerTitleDup, base, suffix)
+		}
+		used[title] = true
+		titles[i] = title
+	}
+	return titles
+}
+
 func normalizeTitle(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(value), " "))
 }

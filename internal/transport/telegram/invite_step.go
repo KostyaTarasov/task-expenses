@@ -57,16 +57,10 @@ func (q inviteBatch) excludes(userID int64) bool {
 }
 
 func newPendingInvite(debtID int64, recentPrompt, prompt string, partners []domain.DebtPartner) pendingInvite {
-	labels := make([]string, len(partners))
-	used := make(map[string]bool, len(partners))
-	for i, partner := range partners {
-		base := fmt.Sprintf(buttonQuickSend, partnerTitle(partner))
-		label := base
-		for suffix := 2; used[label]; suffix++ {
-			label = fmt.Sprintf("%s · %d", base, suffix)
-		}
-		used[label] = true
-		labels[i] = label
+	titles := partnerTitles(partners)
+	labels := make([]string, len(titles))
+	for i, title := range titles {
+		labels[i] = fmt.Sprintf(buttonQuickSend, title)
 	}
 	return pendingInvite{debtID: debtID, recentPrompt: recentPrompt, prompt: prompt, partners: partners, labels: labels}
 }

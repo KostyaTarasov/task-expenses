@@ -33,22 +33,24 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 		t.Fatalf("unexpected partner in empty list: %s", empty.form["reply_markup"])
 	}
 
-	first, err := f.h.debts.Create(ctx, domain.CreateDebt{UserID: 42, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
-	if err != nil {
-		t.Fatal(err)
+	for i, userID := range []int64{7, 8} {
+		debt, err := f.h.debts.Create(ctx, domain.CreateDebt{UserID: 42, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: domain.Money(500000 + int64(i))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, _, err := f.h.debts.CreateInvite(ctx, debt.ID, 42)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: i*2 + 1, From: &models.User{ID: userID}, Chat: models.Chat{ID: userID, Type: models.ChatTypePrivate}, Text: "/start debt_" + token}})
+		f.h.Handle(ctx, f.b, &models.Update{CallbackQuery: &models.CallbackQuery{ID: "cb", From: models.User{ID: userID}, Data: callback(cbDebtAccept, debt.ID, false), Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: i*2 + 2, Chat: models.Chat{ID: userID, Type: models.ChatTypePrivate}}}}})
 	}
-	token, _, err := f.h.debts.CreateInvite(ctx, first.ID, 42)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 1, From: &models.User{ID: 7}, Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate}, Text: "/start debt_" + token}})
-	f.h.Handle(ctx, f.b, &models.Update{CallbackQuery: &models.CallbackQuery{ID: "cb", From: models.User{ID: 7}, Data: callback(cbDebtAccept, first.ID, false), Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: 2, Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate}}}}})
 
 	f.fake.reset()
 	sharedCallback(f, 42, collectionCallback(view, "recent"))
 	list := f.fake.find(t, "sendMessage", "42", "Кого добавить в чек")
-	if !strings.Contains(list.form["reply_markup"], "Вася") {
-		t.Fatalf("недавний партнер не показан: %s", list.form["reply_markup"])
+	if !strings.Contains(list.form["reply_markup"], `"text":"Вася"`) || !strings.Contains(list.form["reply_markup"], `"text":"Вася · 2"`) {
+		t.Fatalf("недавние партнеры с одинаковыми именами не различены: %s", list.form["reply_markup"])
 	}
 	if !strings.Contains(list.form["reply_markup"], buttonReceiptCardContacts) {
 		t.Fatalf("кнопка контактов потеряна: %s", list.form["reply_markup"])
