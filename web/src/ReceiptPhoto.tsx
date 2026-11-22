@@ -24,8 +24,7 @@ export function ReceiptPhoto({ id }: { id: string }) {
   }, [id, attempt])
   if (error) return <p className="error" role="alert">Не удалось загрузить фото чека: {error} <button type="button" className="text" onClick={() => setAttempt(value => value + 1)}>Повторить</button></p>
   if (!url) return null
-  return <details className="receipt-photo">
-    <summary>📷 Фото чека</summary>
+  return <div className="receipt-photo">
     <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Фото чека" loading="lazy" /></a>
-  </details>
+  </div>
 }

@@ -192,7 +192,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     {view.state === 'setup' && view.owner && <section className="receipt-review">
       <h3>Подготовка приглашений</h3>
       <p>{input.needs_review ? 'Сначала проверь распознанные позиции, валюту и сборы.' : 'Чек проверен. Людей можно добавить в карточке чека в боте кнопками «Недавние» или «Из контактов».'}</p>
-      <div className="receipt-actions"><button className={input.needs_review ? undefined : 'text'} disabled={busy} onClick={() => setEditing(true)}>✏️ Изменить позиции и суммы</button>
+      <div className="receipt-actions"><button className="login-button" disabled={busy} onClick={() => setEditing(true)}>✏️ Изменить позиции и суммы</button>
         {!input.needs_review && <button type="button" className="login-button" onClick={() => openReceiptInBot(view.receipt_id)}>Выбрать участников в Telegram</button>}</div>
       <p className="hint">До отправки приглашений участники не получают сообщений. После отправки цены и состав участников фиксируются.</p>
     </section>}
