@@ -254,35 +254,64 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	}
 	seenDetails, seenAmounts := map[string]bool{}, map[string]bool{}
 	for _, d := range list.Items {
-		if d.Status != domain.DebtConfirmed || !d.Debtor(userID) || d.Remaining <= 0 {
+		if d.Status != domain.DebtConfirmed || !d.Debtor(userID) {
 			continue
 		}
 		key := personKey(d, userID) + "|" + d.Currency
-		remaining := d.Remaining
-		for _, other := range list.Items {
-			if other.Status == domain.DebtConfirmed && other.Creditor(userID) && other.Currency == d.Currency && personKey(other, userID)+"|"+other.Currency == key {
-				remaining -= other.Remaining
-			}
-		}
-		if remaining <= 0 || seenAmounts[key] {
+		if seenAmounts[key] {
 			continue
 		}
-		seenAmounts[key] = true
-		amount := debtAmount(remaining, d.Currency)
-		copyAmount := strings.ReplaceAll(strings.TrimSuffix(remaining.String(), ".00"), ".", ",")
-		rows = append(rows, []models.InlineKeyboardButton{copyDebtText(fitName(personName(d), func(name string) string {
-			return fmt.Sprintf(buttonCopyDebtAmount, name, amount)
-		}), copyAmount)})
-		for _, details := range d.PayTo {
-			key := personKey(d, userID) + "|" + details.Bank + "|" + details.Number
-			if seenDetails[key] || details.Number == "" || utf8.RuneCountInString(details.Number) > 256 {
+		var owed, owe []domain.Debt
+		for _, other := range list.Items {
+			if other.Status != domain.DebtConfirmed || other.Currency != d.Currency || personKey(other, userID) != personKey(d, userID) {
 				continue
 			}
-			seenDetails[key] = true
-			label := fitName(personName(d)+" · "+details.Bank, func(name string) string {
-				return fmt.Sprintf(buttonCopyDebtDetails, name)
-			})
-			rows = append(rows, []models.InlineKeyboardButton{copyDebtText(label, details.Number)})
+			switch other.Direction {
+			case domain.OwedToMe:
+				owed = append(owed, other)
+			case domain.IOwe:
+				owe = append(owe, other)
+			}
+		}
+		settlements := map[int64]bool{}
+		for _, debt := range append(append([]domain.Debt(nil), owed...), owe...) {
+			if debt.Remaining > 0 && debt.SettlementID != nil {
+				settlements[*debt.SettlementID] = true
+			}
+		}
+		var owedSum, oweSum domain.Money
+		for _, debt := range owed {
+			owedSum += netDetailAmount(debt, settlements)
+		}
+		for _, debt := range owe {
+			oweSum += netDetailAmount(debt, settlements)
+		}
+		remaining := oweSum - owedSum
+		seenAmounts[key] = true
+		if remaining <= 0 {
+			continue
+		}
+		name := personName(d)
+		if len(owe) > 0 {
+			name = personName(owe[0])
+		}
+		amount := debtAmount(remaining, d.Currency)
+		copyAmount := strings.ReplaceAll(strings.TrimSuffix(remaining.String(), ".00"), ".", ",")
+		rows = append(rows, []models.InlineKeyboardButton{copyDebtText(fitName(name, func(n string) string {
+			return fmt.Sprintf(buttonCopyDebtAmount, n, amount)
+		}), copyAmount)})
+		for _, debt := range owe {
+			for _, details := range debt.PayTo {
+				key := personKey(debt, userID) + "|" + details.Bank + "|" + details.Number
+				if seenDetails[key] || details.Number == "" || utf8.RuneCountInString(details.Number) > 256 {
+					continue
+				}
+				seenDetails[key] = true
+				label := fitName(personName(debt)+" · "+details.Bank, func(n string) string {
+					return fmt.Sprintf(buttonCopyDebtDetails, n)
+				})
+				rows = append(rows, []models.InlineKeyboardButton{copyDebtText(label, details.Number)})
+			}
 		}
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
