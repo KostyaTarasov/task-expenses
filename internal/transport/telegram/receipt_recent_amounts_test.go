@@ -53,4 +53,7 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 	if !strings.Contains(list.form["reply_markup"], buttonReceiptCardContacts) {
 		t.Fatalf("кнопка контактов потеряна: %s", list.form["reply_markup"])
 	}
+	if strings.Contains(list.form["reply_markup"], "tg://user?id=") {
+		t.Fatalf("ссылка на профиль по id ломает отправку списка: %s", list.form["reply_markup"])
+	}
 }

@@ -603,7 +603,6 @@ const (
 	textReceiptRecentLoadFailed         = "Не удалось загрузить недавних участников."
 	textReceiptRecentEmpty              = "Недавних участников нет. Выбери человека из контактов."
 	textReceiptRecentPrompt             = "Кого добавить в чек №%s? Приглашения отправятся после проверки и отдельного нажатия."
-	buttonReceiptRecentProfile          = "Профиль"
 	buttonReceiptCardEdit               = "✏️ Позиции и суммы"
 	textReceiptCardOwnerDebts           = "\n\nДолг каждого записывается сразу после его ответа. Ответы остальных и подтверждение плательщика для этого не нужны."
 	buttonReceiptCardAnswers            = "Открыть ответы и доли"

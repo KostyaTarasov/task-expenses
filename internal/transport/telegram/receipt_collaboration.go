@@ -943,7 +943,7 @@ func (h *Handler) receiptRecentPartners(ctx context.Context, b *bot.Bot, userID 
 	}
 	var rows [][]models.InlineKeyboardButton
 	for _, partner := range partners {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: partnerTitle(partner), CallbackData: collectionCallback(view, "add:"+strconv.FormatInt(partner.UserID, 10))}, {Text: buttonReceiptRecentProfile, URL: "tg://user?id=" + strconv.FormatInt(partner.UserID, 10)}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: partnerTitle(partner), CallbackData: collectionCallback(view, "add:"+strconv.FormatInt(partner.UserID, 10))}})
 	}
 	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardContacts, CallbackData: collectionCallback(view, "contacts")}})
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
