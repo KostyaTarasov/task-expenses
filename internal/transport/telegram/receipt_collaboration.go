@@ -166,7 +166,7 @@ func (h *Handler) receiptCollaborationResult(ctx context.Context, b *bot.Bot, m 
 	}
 	if view.Owner && view.State != domain.ReceiptStateSetup && view.State != domain.ReceiptStateCollecting {
 		if draft, getErr := h.receipts.Get(ctx, id, m.From.ID); getErr == nil && draft.Status == domain.ReceiptStatusCommitted {
-			h.updateReceiptOwnerCard(ctx, b, draft.ID, m.From.ID)
+			h.updateReceiptOwnerCard(ctx, b, draft.ID, m.From.ID, true)
 			return true
 		}
 	}
@@ -176,7 +176,7 @@ func (h *Handler) receiptCollaborationResult(ctx context.Context, b *bot.Bot, m 
 
 func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView) {
 	if view.Owner && chatID == userID {
-		h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, userID)
+		h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, userID, false)
 		return
 	}
 	if _, err := h.renderReceiptCard(ctx, b, chatID, userID, view, 0); err != nil {
@@ -184,7 +184,7 @@ func (h *Handler) sendReceiptCollaboration(ctx context.Context, b *bot.Bot, chat
 	}
 }
 
-func (h *Handler) updateReceiptOwnerCard(ctx context.Context, b *bot.Bot, id string, owner int64) {
+func (h *Handler) updateReceiptOwnerCard(ctx context.Context, b *bot.Bot, id string, owner int64, fresh bool) {
 	cardCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := h.receipts.UpdateOwnerMessage(cardCtx, id, owner, func(ctx context.Context, messageID int) (int, error) {
@@ -205,6 +205,9 @@ func (h *Handler) updateReceiptOwnerCard(ctx context.Context, b *bot.Bot, id str
 		if !view.Owner {
 			return messageID, domain.ErrReceiptNotFound
 		}
+		if fresh {
+			messageID = 0
+		}
 		return h.renderReceiptCard(ctx, b, owner, owner, view, messageID)
 	}); err != nil {
 		h.logger.Warn("не удалось обновить карточку плательщика", "error", withoutURL(err))
@@ -212,7 +215,7 @@ func (h *Handler) updateReceiptOwnerCard(ctx context.Context, b *bot.Bot, id str
 }
 
 func (h *Handler) ReceiptOwnerUpdater(b *bot.Bot) func(context.Context, int64, string) {
-	return func(ctx context.Context, owner int64, id string) { h.updateReceiptOwnerCard(ctx, b, id, owner) }
+	return func(ctx context.Context, owner int64, id string) { h.updateReceiptOwnerCard(ctx, b, id, owner, false) }
 }
 
 func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView, messageID int) (int, error) {
@@ -418,9 +421,16 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		return true
 	}
 	switch action {
-	case "mode", "open":
+	case "mode":
 		h.answer(ctx, b, q.ID, "", false)
 		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+	case "open":
+		h.answer(ctx, b, q.ID, "", false)
+		if view.Owner {
+			h.updateReceiptOwnerCard(requestCtx, b, view.ReceiptID, q.From.ID, true)
+		} else {
+			h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+		}
 	case "debt":
 		h.receiptDebtAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "eq", "eqok":
@@ -579,7 +589,7 @@ func (h *Handler) receiptEqualResponseAction(a receiptAction) {
 		h.logger.Warn("не удалось уведомить плательщика об ответе на долю чека", "error", err)
 		ownerNotificationFailed = true
 	}
-	h.updateReceiptOwnerCard(requestCtx, b, id, updated.OwnerID)
+	h.updateReceiptOwnerCard(requestCtx, b, id, updated.OwnerID, false)
 	if accepted {
 		text := fmt.Sprintf(textReceiptEqualAccepted, domain.MoneyText(amount, updated.Input.Currency), number)
 		if ownerNotificationFailed {
