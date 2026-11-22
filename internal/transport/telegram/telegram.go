@@ -116,6 +116,24 @@ func (h *Handler) panelApp() string {
 	return h.panel + "/app"
 }
 
+func (h *Handler) setMainMenuButton(ctx context.Context, b *bot.Bot, chatID int64) {
+	h.setMenuButton(ctx, b, chatID, PanelButton, h.panelApp())
+}
+
+func (h *Handler) setReceiptMenuButton(ctx context.Context, b *bot.Bot, chatID int64, receiptID string) {
+	h.setMenuButton(ctx, b, chatID, buttonReceiptCardEdit, h.receiptApp(receiptID))
+}
+
+func (h *Handler) setMenuButton(ctx context.Context, b *bot.Bot, chatID int64, text, app string) {
+	if app == "" {
+		return
+	}
+	button := models.MenuButtonWebApp{Type: models.MenuButtonTypeWebApp, Text: text, WebApp: models.WebAppInfo{URL: app}}
+	if _, err := b.SetChatMenuButton(ctx, &bot.SetChatMenuButtonParams{ChatID: chatID, MenuButton: button}); err != nil {
+		h.logger.Warn("не удалось поставить кнопку меню в чате", "error", err, "chat_id", chatID)
+	}
+}
+
 func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, app string) {
 	if app == "" {
 		h.send(ctx, b, chatID, textPanelNotConfigured)

@@ -326,11 +326,13 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 				text += textReceiptEqualSetupHint
 				rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptEqualPreview, CallbackData: collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36))}})
 			}
-			rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardRecent, CallbackData: collectionCallback(view, "recent")}, {Text: buttonReceiptCardContacts, CallbackData: collectionCallback(view, "contacts")}})
-			editor.Text = buttonReceiptCardEdit
-			rows = append(rows, []models.InlineKeyboardButton{editor})
-			if view.Mode != domain.ReceiptModeEqual {
-				rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonReceiptSend, CallbackData: collectionCallback(view, "send")}})
+			if !h.receiptPanelActive(userID, view.ReceiptID) {
+				rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardRecent, CallbackData: collectionCallback(view, "recent")}, {Text: buttonReceiptCardContacts, CallbackData: collectionCallback(view, "contacts")}})
+				editor.Text = buttonReceiptCardEdit
+				rows = append(rows, []models.InlineKeyboardButton{editor})
+				if view.Mode != domain.ReceiptModeEqual {
+					rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonReceiptSend, CallbackData: collectionCallback(view, "send")}})
+				}
 			}
 		case domain.ReceiptStateCollecting:
 			if view.Mode == domain.ReceiptModeEqual {
@@ -439,8 +441,11 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 	case "open":
 		h.answer(ctx, b, q.ID, "", false)
 		if view.Owner {
+			pick, ok := h.prepareReceiptCardPanel(requestCtx, b, q.From.ID, view)
 			h.updateReceiptOwnerCard(requestCtx, b, view.ReceiptID, q.From.ID, true)
-			h.showReceiptCardPanel(requestCtx, b, q.From.ID, view)
+			if ok {
+				h.sendReceiptCardPanel(requestCtx, b, q.From.ID, pick)
+			}
 		} else {
 			h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 		}
@@ -1002,6 +1007,11 @@ func (h *Handler) forgetReceiptPick(userID int64) {
 	delete(h.receiptPicks, userID)
 }
 
+func (h *Handler) receiptPanelActive(userID int64, id string) bool {
+	pick, ok := h.pendingReceiptPick(userID)
+	return ok && pick.card && pick.view.ReceiptID == id
+}
+
 func (h *Handler) sendReceiptPick(ctx context.Context, b *bot.Bot, chatID int64, pick pendingReceiptPick) {
 	text, keyboard := receiptPickContent(ctx, b, pick)
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: keyboard}); err != nil {
@@ -1010,26 +1020,24 @@ func (h *Handler) sendReceiptPick(ctx context.Context, b *bot.Bot, chatID int64,
 }
 
 func (h *Handler) sendPickExit(ctx context.Context, b *bot.Bot, chatID int64, text string) {
+	h.setMainMenuButton(ctx, b, chatID)
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: menuKeyboard()}); err != nil {
 		h.logger.Warn("не удалось вернуть меню после выбора участников чека", "error", err)
 	}
 }
 
-func (h *Handler) showReceiptCardPanel(ctx context.Context, b *bot.Bot, userID int64, view domain.ReceiptCollaborationView) {
+func (h *Handler) prepareReceiptCardPanel(ctx context.Context, b *bot.Bot, userID int64, view domain.ReceiptCollaborationView) (pendingReceiptPick, bool) {
 	if !view.Owner || view.State != domain.ReceiptStateSetup {
-		return
+		return pendingReceiptPick{}, false
 	}
 	requestID, err := h.receipts.ContactRequest(ctx, view.ReceiptID, userID)
 	if err != nil {
-		return
+		return pendingReceiptPick{}, false
 	}
 	pick := pendingReceiptPick{view: view, requestID: requestID, card: true}
 	h.rememberReceiptPick(userID, pick)
-	keyboard := h.receiptCardPanelKeyboard(view, requestID)
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: fmt.Sprintf(textReceiptCardPanel, view.ReceiptID[len(view.ReceiptID)-6:]), ReplyMarkup: keyboard}); err != nil {
-		h.logger.Warn("не удалось показать действия чека", "error", err)
-		h.forgetReceiptPick(userID)
-	}
+	h.setReceiptMenuButton(ctx, b, userID, view.ReceiptID)
+	return pick, true
 }
 
 func (h *Handler) sendReceiptCardPanel(ctx context.Context, b *bot.Bot, chatID int64, pick pendingReceiptPick) {
@@ -1041,12 +1049,13 @@ func (h *Handler) sendReceiptCardPanel(ctx context.Context, b *bot.Bot, chatID i
 
 func (h *Handler) receiptCardPanelKeyboard(view domain.ReceiptCollaborationView, requestID int32) models.ReplyKeyboardMarkup {
 	contact := models.KeyboardButton{Text: buttonReceiptCardContacts, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true}}
-	rows := [][]models.KeyboardButton{{{Text: buttonReceiptCardRecent}, contact}}
-	if editor, err := h.receiptEditorButton(view.ReceiptID); err == nil {
-		rows = append(rows, []models.KeyboardButton{{Text: buttonReceiptCardEdit, WebApp: editor.WebApp}})
+	return models.ReplyKeyboardMarkup{
+		Keyboard: [][]models.KeyboardButton{
+			{{Text: buttonReceiptCardRecent}, contact},
+			{{Text: buttonReceiptSend}, {Text: buttonBack}},
+		},
+		ResizeKeyboard: true,
 	}
-	rows = append(rows, []models.KeyboardButton{{Text: buttonReceiptSend}, {Text: buttonBack}})
-	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
 }
 
 func (h *Handler) receiptPanelSend(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView) {
@@ -1060,6 +1069,7 @@ func (h *Handler) receiptPanelSend(ctx context.Context, b *bot.Bot, chatID, user
 		h.sendPickExit(ctx, b, chatID, h.userError(err, userID))
 		return
 	}
+	h.setMainMenuButton(ctx, b, userID)
 	h.showReceiptInvitationSummary(ctx, b, updated, sent)
 }
 
@@ -1194,6 +1204,7 @@ func (h *Handler) receiptContactsShared(ctx context.Context, b *bot.Bot, m *mode
 	if m.UsersShared == nil || m.UsersShared.RequestID >= 0 {
 		return false
 	}
+	h.setMainMenuButton(ctx, b, m.Chat.ID)
 	if h.receipts == nil {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Этот выбор участников чека больше недоступен.")
 		return true

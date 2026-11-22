@@ -166,10 +166,20 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	f.fake.reset()
 	sharedCallback(f, 42, collectionCallback(view, "open"))
 	panel := f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
-	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptCardEdit, buttonReceiptSend, buttonBack, `"request_users"`} {
+	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack, `"request_users"`} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в панели чека нет %s: %s", want, panel.form["reply_markup"])
 		}
+	}
+	if strings.Contains(panel.form["reply_markup"], buttonReceiptCardEdit) {
+		t.Fatalf("reply-кнопка редактора не должна открывать Mini App без initData: %s", panel.form["reply_markup"])
+	}
+	if !hasMenuButtonCall(f, "https://panel.example/app?receipt="+view.ReceiptID) || !hasMenuButtonCall(f, buttonReceiptCardEdit) {
+		t.Fatal("кнопка меню не ведёт в редактор чека")
+	}
+	card := f.fake.find(t, "sendMessage", "42", textReceiptCardSetup)
+	if strings.Contains(card.form["reply_markup"], collectionCallback(view, "recent")) || strings.Contains(card.form["reply_markup"], buttonReceiptCardEdit) {
+		t.Fatalf("дубли действий остались в сообщении карточки: %s", card.form["reply_markup"])
 	}
 	pick, ok := f.h.pendingReceiptPick(42)
 	if !ok || !pick.card || pick.listing {
@@ -194,6 +204,9 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	f.fake.reset()
 	f.h.Handle(ctx, f.b, textUpdate(42, buttonBack))
 	f.fake.find(t, "sendMessage", "42", textMenuRestored)
+	if !hasMenuButtonCall(f, PanelButton) {
+		t.Fatal("кнопка меню не вернулась на веб-панель")
+	}
 	if _, ok := f.h.pendingReceiptPick(42); ok {
 		t.Fatal("«Назад» из панели чека не закрыл состояние")
 	}
@@ -202,6 +215,9 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	sharedCallback(f, 42, collectionCallback(view, "open"))
 	f.h.Handle(ctx, f.b, textUpdate(42, buttonReceiptSend))
 	f.fake.find(t, "sendMessage", "42", "отправлено новых приглашений")
+	if !hasMenuButtonCall(f, PanelButton) {
+		t.Fatal("кнопка меню не вернулась на веб-панель")
+	}
 	if _, ok := f.h.pendingReceiptPick(42); ok {
 		t.Fatal("после отправки состояние панели чека не закрыто")
 	}
@@ -211,6 +227,17 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	if got := f.fake.sentTo("42"); got != 1 {
 		t.Fatalf("панель чека показана для чека не в настройке: %d сообщений", got)
 	}
+}
+
+func hasMenuButtonCall(f *photoBot, text string) bool {
+	f.fake.mu.Lock()
+	defer f.fake.mu.Unlock()
+	for _, call := range f.fake.calls {
+		if call.method == "setChatMenuButton" && strings.Contains(call.form["menu_button"], text) {
+			return true
+		}
+	}
+	return false
 }
 
 func textUpdate(userID int64, text string) *models.Update {
