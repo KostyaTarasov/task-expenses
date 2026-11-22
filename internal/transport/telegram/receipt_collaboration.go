@@ -609,7 +609,7 @@ func (h *Handler) receiptAddAction(a receiptAction) {
 	}
 	partners, listErr := h.debts.RecentPartners(requestCtx, q.From.ID)
 	if listErr != nil {
-		h.answer(ctx, b, q.ID, "Не удалось загрузить недавних участников.", true)
+		h.answer(ctx, b, q.ID, textReceiptRecentLoadFailed, true)
 		return
 	}
 	found := false
@@ -929,20 +929,24 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 
 func (h *Handler) receiptRecentPartners(ctx context.Context, b *bot.Bot, userID int64, view domain.ReceiptCollaborationView) {
 	if h.debts == nil {
-		h.sendWithMenu(ctx, b, userID, "Выбери участников из контактов.")
+		h.sendWithMenu(ctx, b, userID, textReceiptRecentUnavailable)
 		return
 	}
 	partners, err := h.debts.RecentPartners(ctx, userID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, userID, "Не удалось загрузить недавних участников.")
+		h.sendWithMenu(ctx, b, userID, textReceiptRecentLoadFailed)
 		return
+	}
+	text := fmt.Sprintf(textReceiptRecentPrompt, view.ReceiptID[len(view.ReceiptID)-6:])
+	if len(partners) == 0 {
+		text = textReceiptRecentEmpty
 	}
 	var rows [][]models.InlineKeyboardButton
 	for _, partner := range partners {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: partnerTitle(partner), CallbackData: collectionCallback(view, "add:"+strconv.FormatInt(partner.UserID, 10))}, {Text: "Профиль", URL: "tg://user?id=" + strconv.FormatInt(partner.UserID, 10)}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: partnerTitle(partner), CallbackData: collectionCallback(view, "add:"+strconv.FormatInt(partner.UserID, 10))}, {Text: buttonReceiptRecentProfile, URL: "tg://user?id=" + strconv.FormatInt(partner.UserID, 10)}})
 	}
-	rows = append(rows, []models.InlineKeyboardButton{{Text: "Из контактов", CallbackData: collectionCallback(view, "contacts")}})
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: "Кого добавить в чек №" + view.ReceiptID[len(view.ReceiptID)-6:] + "? Приглашения отправятся после проверки и отдельного нажатия.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardContacts, CallbackData: collectionCallback(view, "contacts")}})
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось показать недавних для чека", "error", err)
 	}
 }
