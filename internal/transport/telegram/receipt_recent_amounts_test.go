@@ -33,7 +33,9 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 		t.Fatalf("unexpected partner in empty list: %s", empty.form["reply_markup"])
 	}
 
-	for i, userID := range []int64{7, 8} {
+	f.fake.privateForwards = map[string]bool{"9": true}
+	f.fake.usernames = map[string]string{"8": "vasya_public"}
+	for i, userID := range []int64{7, 8, 9} {
 		debt, err := f.h.debts.Create(ctx, domain.CreateDebt{UserID: 42, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: domain.Money(500000 + int64(i))})
 		if err != nil {
 			t.Fatal(err)
@@ -49,13 +51,20 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 	f.fake.reset()
 	sharedCallback(f, 42, collectionCallback(view, "recent"))
 	list := f.fake.find(t, "sendMessage", "42", "Кого добавить в чек")
-	if !strings.Contains(list.form["reply_markup"], `"text":"Вася"`) || !strings.Contains(list.form["reply_markup"], `"text":"Вася · 2"`) {
-		t.Fatalf("недавние партнеры с одинаковыми именами не различены: %s", list.form["reply_markup"])
+	markup := list.form["reply_markup"]
+	if strings.Count(markup, `"text":"Вася"`) != 3 || strings.Contains(markup, "Вася · 2") {
+		t.Fatalf("недавние партнеры с одинаковыми именами показаны с номерами: %s", markup)
 	}
-	if !strings.Contains(list.form["reply_markup"], buttonReceiptCardContacts) {
-		t.Fatalf("кнопка контактов потеряна: %s", list.form["reply_markup"])
+	if !strings.Contains(markup, buttonReceiptCardContacts) {
+		t.Fatalf("кнопка контактов потеряна: %s", markup)
 	}
-	if strings.Contains(list.form["reply_markup"], "tg://user?id=") {
-		t.Fatalf("ссылка на профиль по id ломает отправку списка: %s", list.form["reply_markup"])
+	if !strings.Contains(markup, `"url":"tg://user?id=7"`) {
+		t.Fatalf("профиль без приватности не показан: %s", markup)
+	}
+	if !strings.Contains(markup, `"url":"https://t.me/vasya_public"`) {
+		t.Fatalf("профиль по публичному имени не показан: %s", markup)
+	}
+	if strings.Contains(markup, "tg://user?id=8") || strings.Contains(markup, "tg://user?id=9") {
+		t.Fatalf("ссылка по id показана там, где Telegram её запрещает: %s", markup)
 	}
 }

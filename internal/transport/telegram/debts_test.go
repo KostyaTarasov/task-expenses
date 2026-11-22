@@ -256,10 +256,12 @@ type telegramCall struct {
 }
 
 type fakeTelegram struct {
-	mu        sync.Mutex
-	calls     []telegramCall
-	forbidden map[string]bool
-	broken    map[string]bool
+	mu              sync.Mutex
+	calls           []telegramCall
+	forbidden       map[string]bool
+	broken          map[string]bool
+	privateForwards map[string]bool
+	usernames       map[string]string
 }
 
 func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -292,6 +294,14 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 	case method == "sendMessage" || method == "sendWidget":
 		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, messageID)
+	case method == "getChat":
+		id := form["chat_id"]
+		result := fmt.Sprintf(`{"id":%s,"type":"private","has_private_forwards":%t`, id, f.privateForwards[id])
+		if name := f.usernames[id]; name != "" {
+			result += fmt.Sprintf(`,"username":%q`, name)
+		}
+		result += "}"
+		_, _ = fmt.Fprintf(w, `{"ok":true,"result":%s}`, result)
 	default:
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
 	}
