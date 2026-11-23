@@ -144,16 +144,12 @@ func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Me
 }
 
 func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userID int64, draft domain.ReceiptDraft, text string) {
-	manual := models.KeyboardButton{Text: buttonReceiptManual}
-	if app := h.receiptApp(draft.ID); app != "" {
-		manual.WebApp = &models.WebAppInfo{URL: app}
-	}
 	keyboard := models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonReceiptModeEqual}},
 			{{Text: buttonReceiptModeAmounts}},
 			{{Text: buttonReceiptModeItems}},
-			{manual},
+			{{Text: buttonReceiptManual}},
 			{{Text: buttonBack}},
 		},
 		ResizeKeyboard: true,
@@ -161,6 +157,19 @@ func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userI
 	}
 	h.setReceiptModeStep(userID, draft.ID, draft.Revision)
 	h.sendDebtKeyboard(ctx, b, userID, text, keyboard)
+}
+
+func (h *Handler) sendReceiptManualEditor(ctx context.Context, b *bot.Bot, chatID int64, id string) {
+	editor, err := h.receiptEditorButton(id)
+	if err != nil {
+		h.sendWithMenu(ctx, b, chatID, textReceiptDraftEditorFailed)
+		return
+	}
+	editor.Text = buttonReceiptCardEdit
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: textReceiptManualEditor, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{editor}}}}); err != nil {
+		h.logger.Warn("не удалось показать редактор чека", "error", err)
+	}
+	h.sendWithMenu(ctx, b, chatID, textMenuRestored)
 }
 
 func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.Message) bool {
@@ -176,6 +185,13 @@ func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.M
 		mode = domain.ReceiptModeAmounts
 	case buttonReceiptModeItems:
 		mode = domain.ReceiptModeItems
+	case buttonReceiptManual:
+		pending := h.takeDebtPending(m.From.ID)
+		if pending.receiptID == "" {
+			return false
+		}
+		h.sendReceiptManualEditor(ctx, b, m.Chat.ID, pending.receiptID)
+		return true
 	case buttonBack:
 		pending := h.takeDebtPending(m.From.ID)
 		if pending.step == "" {

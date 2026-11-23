@@ -408,13 +408,8 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 			t.Fatalf("mode keyboard row %d = %+v", i, keyboard.Keyboard[i])
 		}
 	}
-	if keyboard.Keyboard[3][0].WebApp == nil {
-		t.Fatal("manual mode is not a WebApp button")
-	}
-	start := strings.Index(markup, "?receipt=") + len("?receipt=")
-	id := markup[start : start+32]
-	if mime, data, err := f.h.receipts.Image(context.Background(), id, 42); err != nil || mime != "image/jpeg" || len(data) == 0 {
-		t.Fatalf("receipt photo was not saved: %q %d %v", mime, len(data), err)
+	if keyboard.Keyboard[3][0].WebApp != nil {
+		t.Fatal("manual mode must not open Mini App from the reply keyboard")
 	}
 	if rows, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true}); err != nil || len(rows) != 0 {
 		t.Fatalf("OCR wrote debts: %+v %v", rows, err)
@@ -434,6 +429,9 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 	}
 	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
 	f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	if mime, data, err := f.h.receipts.Image(context.Background(), views[0].ReceiptID, 42); err != nil || mime != "image/jpeg" || len(data) == 0 {
+		t.Fatalf("receipt photo was not saved: %q %d %v", mime, len(data), err)
+	}
 }
 
 func TestEqualPhotoCaptionSelectsModeWithoutPublishing(t *testing.T) {
