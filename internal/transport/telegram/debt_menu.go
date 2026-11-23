@@ -21,7 +21,6 @@ const (
 	debtStepNew          debtStep = "new"
 	debtStepOwed         debtStep = "owed"
 	debtStepOwe          debtStep = "owe"
-	debtStepSplit        debtStep = "split"
 	debtStepRepaidMe     debtStep = "repaid_me"
 	debtStepRepaidI      debtStep = "repaid_i"
 	debtStepPayment      debtStep = "payment"
@@ -53,16 +52,13 @@ const (
 	textNewDebtMenu = "➕ <b>Новый долг</b> — выбери внизу 👇\n\n" +
 		"📥 <b>Мне должны</b> — ты даёшь деньги или платишь за другого.\n" +
 		"📤 <b>Я должен</b> — тебе дали деньги или заплатили за тебя.\n" +
-		"➗ <b>Поровну</b> — ты платишь за общий счёт: твоя доля запишется расходом, остальным — долги.\n" +
+		"➗ <b>Поровну</b> — общий счёт на всех: откроется редактор чека, твоя доля запишется расходом, остальным — долги.\n" +
 		"🧾 <b>По позициям чека</b> — каждый платит за своё: откроется редактор чека.\n\n" +
 		"Можно сразу прислать фото чека."
 	textDebtOwedPrompt = "📥 <b>Мне должны</b>\nНапиши, кто и сколько, можно со сроком и за что:\n" +
 		"«Иван 5000»\n«Вася 3000 до 15 ноября за билеты»\n«Петя 50 долларов»"
 	textDebtOwePrompt = "📤 <b>Я должен</b>\nНапиши, кому и сколько, можно со сроком и за что:\n" +
 		"«Ивану 5000»\n«Маше 2000 до пятницы за такси»"
-	textDebtSplitPrompt = "➗ <b>Поровну</b>\nНапиши сумму и с кем делишь:\n" +
-		"«ужин 6000 на троих с Иваном и Петей»\n«такси 1200 пополам с Машей»\n" +
-		"Твоя доля запишется расходом, долги остальных предложу им отправить."
 	textDebtRepaidMePrompt = "📥 <b>Мне вернули</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернули часть — напиши: «Иван вернул 2000»."
 	textDebtRepaidIPrompt  = "📤 <b>Я вернул</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернул часть — напиши: «вернул Ивану 2000»."
 	textDebtRepaidMeNone   = "📥 Сейчас тебе никто не должен."
@@ -87,7 +83,6 @@ const (
 var debtStepPrefixes = map[debtStep]string{
 	debtStepOwed:     "Мне должны, я дал в долг: ",
 	debtStepOwe:      "Я должен, взял в долг: ",
-	debtStepSplit:    "Разделить поровну: ",
 	debtStepRepaidMe: "Мне вернули долг: ",
 	debtStepRepaidI:  "Я вернул долг: ",
 }
@@ -199,7 +194,7 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 	chatID, userID := m.Chat.ID, m.From.ID
 	if action == actionBack {
 		switch step {
-		case debtStepOwed, debtStepOwe, debtStepSplit:
+		case debtStepOwed, debtStepOwe:
 			h.setDebtStep(userID, debtStepNew)
 			h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
 		case debtStepNew, debtStepRepaidMe, debtStepRepaidI:
@@ -233,7 +228,7 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 	case actionDebtOwe:
 		h.askDebt(ctx, b, chatID, userID, debtStepOwe, textDebtOwePrompt)
 	case actionDebtSplit:
-		h.askDebt(ctx, b, chatID, userID, debtStepSplit, textDebtSplitPrompt)
+		h.startEqualReceipt(ctx, b, m)
 	}
 	return true
 }

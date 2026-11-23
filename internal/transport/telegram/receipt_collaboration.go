@@ -209,12 +209,40 @@ func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.M
 		h.send(requestCtx, b, m.Chat.ID, h.userError(err, m.From.ID))
 		return true
 	}
-	pick, ok := h.prepareReceiptCardPanel(requestCtx, b, m.From.ID, view)
-	h.sendReceiptCollaboration(requestCtx, b, m.Chat.ID, m.From.ID, view)
-	if ok {
-		h.sendReceiptCardPanel(requestCtx, b, m.Chat.ID, pick)
-	}
+	h.showReceiptCollaboration(requestCtx, b, m.Chat.ID, m.From.ID, view)
 	return true
+}
+
+func (h *Handler) showReceiptCollaboration(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView) {
+	pick, ok := h.prepareReceiptCardPanel(ctx, b, userID, view)
+	h.sendReceiptCollaboration(ctx, b, chatID, userID, view)
+	if ok {
+		h.sendReceiptCardPanel(ctx, b, chatID, pick)
+	}
+}
+
+func (h *Handler) startEqualReceipt(ctx context.Context, b *bot.Bot, m *models.Message) {
+	if h.receipts == nil || h.auth == nil || h.panelApp() == "" {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textReceiptDraftUnavailable)
+		return
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textUnavailable)
+		return
+	}
+	draft, err := h.receipts.Create(requestCtx, m.From.ID, h.emptyReceiptInput())
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		return
+	}
+	view, err := h.receipts.StartCollaboration(requestCtx, draft.ID, m.From.ID, draft.Revision, domain.ReceiptModeEqual)
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		return
+	}
+	h.showReceiptCollaboration(requestCtx, b, m.Chat.ID, m.From.ID, view)
 }
 
 func (h *Handler) sendReceiptDraftMessage(ctx context.Context, b *bot.Bot, chatID int64, promptID int, text string, rows [][]models.InlineKeyboardButton) {

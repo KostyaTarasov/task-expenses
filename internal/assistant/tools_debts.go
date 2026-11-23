@@ -38,12 +38,12 @@ var splitBillTool = tool{
 		"shared":            {Type: "number", Description: "Только если поровну делится не весь чек: часть, которую делят все people («ещё 8 лари на троих» — 8)"},
 		"extra":             {Type: "array", Items: &jsonSchema{Type: "number"}, Description: "Только если у остальных участников есть свои суммы сверх равной доли («Володя и Самвел должны по 9» — [9, 9]): по числу на каждого, без пользователя"},
 		"currency":          {Type: "string", Description: "Код явно указанной валюты счёта: RUB, GEL для лари, USD, EUR… Если валюту не назвали, пропусти поле"},
-		"category":          {Type: "string", Enum: expenseCategories, Description: "Категория доли пользователя"},
+		"category":          {Type: "string", Enum: expenseCategories, Description: "Категория доли пользователя, только если названа; иначе подставь «прочее и непредвиденное»"},
 		"comment":           {Type: "string", Description: "За что счёт: «такси»"},
 		"spent_at":          {Type: "string", Description: "YYYY-MM-DD"},
 		"account":           accountParameter,
 		"confirm_duplicate": {Type: "boolean", Description: "true только после подтверждения пользователя, что нужна ещё одна такая же запись"},
-	}, "total", "people", "category")),
+	}, "total", "people")),
 	run: (*Agent).splitBill,
 }
 
@@ -218,6 +218,9 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 	var in splitBillArgs
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return toolError(err)
+	}
+	if !in.Category.Valid() {
+		in.Category = domain.Other
 	}
 	total, err := domain.ParseMoneyJSON(in.Total)
 	if err != nil {

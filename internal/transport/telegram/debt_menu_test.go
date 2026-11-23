@@ -53,13 +53,13 @@ func TestDebtMenuNavigatesAndTellsAgentKind(t *testing.T) {
 	}
 
 	d.message(1, buttonDebtNew, nil)
-	d.message(1, buttonDebtSplit, nil)
-	d.message(1, "ужин 6000 на троих", nil)
-	if !strings.HasSuffix(client.last, debtStepPrefixes[debtStepSplit]+"ужин 6000 на троих") {
+	d.message(1, buttonDebtOwed, nil)
+	d.message(1, "Иван 6000", nil)
+	if !strings.HasSuffix(client.last, debtStepPrefixes[debtStepOwed]+"Иван 6000") {
 		t.Fatalf("agent got %q", client.last)
 	}
 	d.message(1, "кофе 300", nil)
-	if strings.Contains(client.last, debtStepPrefixes[debtStepSplit]+"кофе") {
+	if strings.Contains(client.last, debtStepPrefixes[debtStepOwed]+"кофе") {
 		t.Fatalf("prefix stuck: %q", client.last)
 	}
 }

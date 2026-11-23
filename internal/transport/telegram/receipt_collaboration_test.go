@@ -152,6 +152,27 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 	}
 }
 
+func TestDebtSplitModeButtonOpensEqualReceiptEditor(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, buttonDebtNew, false)
+	f.message(2, buttonDebtSplit, false)
+	views, err := f.h.receipts.ListCollaborations(context.Background(), 42)
+	if err != nil || len(views) != 1 || views[0].Mode != domain.ReceiptModeEqual {
+		t.Fatalf("collaborations = %+v err %v", views, err)
+	}
+	if f.chat.calls != 0 || f.h.peekDebtStep(42) != "" {
+		t.Fatalf("split button used the agent or left a step: %d, %q", f.chat.calls, f.h.peekDebtStep(42))
+	}
+	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
+	f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	if !hasMenuButtonCall(f, buttonReceiptCardEdit) {
+		t.Fatal("редактор чека не открыт кнопкой меню")
+	}
+	if _, ok := f.h.pendingReceiptPick(42); !ok {
+		t.Fatal("панель чека не запомнена")
+	}
+}
+
 func TestReceiptContactsPickerCancellationRestoresMenu(t *testing.T) {
 	f := newPhotoBot(t)
 	f.h.investments = &invest.Service{}

@@ -576,6 +576,10 @@ func (h *Handler) photoSlot(ctx context.Context, b *bot.Bot, m *models.Message) 
 	return h.queue.enter(ctx, m.From.ID, func() { h.send(ctx, b, m.Chat.ID, textAIQueued) })
 }
 
+func (h *Handler) emptyReceiptInput() domain.ReceiptInput {
+	return domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true}
+}
+
 func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, promptID int, replyModes bool) {
 	if h.receipts == nil || h.auth == nil || h.panelApp() == "" {
 		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textReceiptDraftUnavailable, nil)
@@ -587,7 +591,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textUnavailable, nil)
 		return
 	}
-	input := domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true}
+	input := h.emptyReceiptInput()
 	fallback := file != nil
 	var photo []byte
 	if file != nil && h.media.Sees() {
@@ -632,7 +636,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 	draft, err := h.receipts.Create(saveCtx, m.From.ID, input)
 	if err != nil && errors.Is(err, domain.ErrValidation) {
 		fallback = true
-		draft, err = h.receipts.Create(saveCtx, m.From.ID, domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: h.service.Today()}, Participants: []string{"Я"}, NeedsReview: true})
+		draft, err = h.receipts.Create(saveCtx, m.From.ID, h.emptyReceiptInput())
 	}
 	if err != nil {
 		h.sendReceiptDraftMessage(saveCtx, b, m.Chat.ID, promptID, textReceiptDraftFailed, nil)

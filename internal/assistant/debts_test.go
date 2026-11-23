@@ -374,6 +374,21 @@ func TestSplitBillRecordsOwnShareAndDebts(t *testing.T) {
 	}
 }
 
+func TestSplitBillUsesDefaultCategoryWhenNotNamed(t *testing.T) {
+	store := memory.New()
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithDebts(debt.New(store, time.UTC))
+	ctx := context.Background()
+	result := a.splitBill(ctx, 7, `{"total":281,"people":3}`)
+	if strings.Contains(result, `"error"`) {
+		t.Fatalf("result = %s", result)
+	}
+	userID := int64(7)
+	spent, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
+	if err != nil || spent.TotalCount != 1 || spent.Items[0].Category != domain.Other {
+		t.Fatalf("expenses = %+v, err = %v", spent.Items, err)
+	}
+}
+
 func TestSplitBillRollsBackWhenAShareFails(t *testing.T) {
 	store := memory.New()
 	debts := debt.New(store, time.UTC)
