@@ -14,12 +14,14 @@ import (
 
 const (
 	MinTelegramVersion = "9.6"
+	MinRichVersion     = "10.3"
 	apiBlockCooldown   = 6 * time.Hour
 )
 
 var (
 	versionPattern  = regexp.MustCompile(`^\d{1,4}(\.\d{1,4}){0,3}$`)
 	platformPattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+	richPlatforms   = map[string]bool{"ios": true, "android": true, "android_x": true, "tdesktop": true}
 )
 
 type Repository interface {
@@ -103,6 +105,14 @@ func (s *Service) Settings(ctx context.Context, userID int64) (domain.WidgetSett
 	globalAllows := globalMode == domain.WidgetModeOn || globalMode == domain.WidgetModeAuto && userEnabled
 	settings.Enabled = !s.switchedOff && blockedUntil.IsZero() && globalAllows
 	return settings, nil
+}
+
+func (s *Service) SupportsRichMessages(ctx context.Context, userID int64) bool {
+	settings, err := s.repo.WidgetSettings(ctx, userID)
+	if err != nil || !richPlatforms[settings.TelegramPlatform] {
+		return false
+	}
+	return versionAtLeast(settings.TelegramVersion, MinRichVersion)
 }
 
 func validWidgetMode(mode domain.WidgetMode) bool {

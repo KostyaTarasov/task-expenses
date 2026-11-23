@@ -52,6 +52,37 @@ func TestSettingsEnableWidgetsByTelegramVersionAndMode(t *testing.T) {
 	}
 }
 
+func TestSupportsRichMessagesByVersionAndPlatform(t *testing.T) {
+	ctx := context.Background()
+	for name, test := range map[string]struct {
+		version  string
+		platform string
+		want     bool
+	}{
+		"never opened":   {"", "", false},
+		"below_ui":       {"9.5", "ios", false},
+		"below_buttons":  {"10.2", "ios", false},
+		"exact_buttons":  {"10.3", "ios", true},
+		"higher":         {"10.5", "android", true},
+		"android_x":      {"10.4", "android_x", true},
+		"desktop":        {"10.4", "tdesktop", true},
+		"web":            {"10.4", "web", false},
+		"weba":           {"10.4", "weba", false},
+		"macos":          {"10.4", "macos", false},
+		"unknown_client": {"10.4", "unigram", false},
+	} {
+		service := New(memory.New())
+		if test.version != "" {
+			if err := service.RecordClient(ctx, 7, test.version, test.platform); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if got := service.SupportsRichMessages(ctx, 7); got != test.want {
+			t.Fatalf("%s: got %v, want %v", name, got, test.want)
+		}
+	}
+}
+
 func TestRecordClientRejectsUntrustedInput(t *testing.T) {
 	service := New(memory.New())
 	for name, input := range map[string][3]string{

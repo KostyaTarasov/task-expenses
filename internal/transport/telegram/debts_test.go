@@ -262,6 +262,7 @@ type fakeTelegram struct {
 	broken          map[string]bool
 	privateForwards map[string]bool
 	usernames       map[string]string
+	richUnsupported bool
 }
 
 func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +279,7 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	blocked := method == "sendMessage" && f.forbidden[form["chat_id"]]
 	invalid := strings.Contains(form["reply_markup"], `"inline_keyboard":null`)
 	down := method == "sendMessage" && f.broken[form["chat_id"]]
+	richDown := method == "sendRichMessage" && f.richUnsupported
 	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
@@ -290,9 +292,12 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case down:
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":500,"description":"Internal Server Error"}`))
+	case richDown:
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: this message is currently not supported on Telegram Web"}`))
 	case method == "answerCallbackQuery" || method == "answerInlineQuery" || method == "answerWidgetQuery" || method == "editMessageWidgetData" || method == "pinChatMessage" || method == "unpinChatMessage" || method == "setMessageReaction" || method == "sendChatAction":
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
-	case method == "sendMessage" || method == "sendWidget":
+	case method == "sendMessage" || method == "sendWidget" || method == "sendRichMessage":
 		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, messageID)
 	case method == "getChat":
 		id := form["chat_id"]
@@ -318,7 +323,7 @@ func (f *fakeTelegram) find(t *testing.T, method, chatID, contains string) teleg
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, call := range f.calls {
-		if call.method == method && (chatID == "" || call.form["chat_id"] == chatID) && strings.Contains(call.form["text"]+call.form["reply_markup"], contains) {
+		if call.method == method && (chatID == "" || call.form["chat_id"] == chatID) && strings.Contains(call.form["text"]+call.form["reply_markup"]+call.form["rich_message"], contains) {
 			return call
 		}
 	}
@@ -815,6 +820,120 @@ func TestUnsentDebtRemoveButtonInListDeletesThatDebt(t *testing.T) {
 	}
 }
 
+func TestDebtsScreenRichButtonsByClientVersion(t *testing.T) {
+	for name, test := range map[string]struct {
+		version  string
+		platform string
+		rich     bool
+	}{
+		"modern ios":     {"10.4", "ios", true},
+		"modern android": {"10.3", "android", true},
+		"old ios":        {"9.5", "ios", false},
+		"web client":     {"10.4", "web", false},
+		"unknown":        {"", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDebtBot(t)
+			ctx := context.Background()
+			created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			widgets := widget.New(d.store)
+			d.handler.WithWidgets(widgets)
+			if test.version != "" {
+				if err := widgets.RecordClient(ctx, 1, test.version, test.platform); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d.fake.reset()
+			d.message(1, "/debts", nil)
+			richCalls := 0
+			classic := ""
+			for _, call := range d.fake.calls {
+				if call.method == "sendRichMessage" {
+					richCalls++
+				}
+				if call.method == "sendMessage" && strings.Contains(call.form["text"], "Вася") {
+					classic = call.form["text"] + call.form["reply_markup"]
+				}
+			}
+			if !test.rich {
+				if richCalls != 0 || !strings.Contains(classic, callback(cbDebtLink, created.ID, true)) {
+					t.Fatalf("classic screen: rich=%d classic=%q", richCalls, classic)
+				}
+				return
+			}
+			if richCalls != 1 || classic != "" {
+				t.Fatalf("rich screen: rich=%d classic=%q", richCalls, classic)
+			}
+			screen := d.fake.find(t, "sendRichMessage", "1", callback(cbDebtLink, created.ID, true))
+			var rich struct {
+				HTML string `json:"html"`
+			}
+			if err := json.Unmarshal([]byte(screen.form["rich_message"]), &rich); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{`<tg-button-row align="right">`, `style="link"`, `data="` + callback(cbDebtUnsentRemove, created.ID, true) + `"`, "📤 Вася"} {
+				if !strings.Contains(rich.HTML, want) {
+					t.Fatalf("rich html = %q; want %q", rich.HTML, want)
+				}
+			}
+		})
+	}
+}
+
+func TestDebtsScreenFallsBackToClassicWhenRichUnsupported(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	widgets := widget.New(d.store)
+	d.handler.WithWidgets(widgets)
+	if err := widgets.RecordClient(ctx, 1, "10.4", "ios"); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.richUnsupported = true
+	d.fake.reset()
+	d.message(1, "/debts", nil)
+	d.fake.find(t, "sendRichMessage", "1", callback(cbDebtLink, created.ID, true))
+	classic := d.fake.find(t, "sendMessage", "1", callback(cbDebtLink, created.ID, true))
+	if !strings.Contains(classic.form["reply_markup"], callback(cbDebtUnsentRemove, created.ID, true)) {
+		t.Fatalf("нет классической кнопки после фолбэка: %s", classic.form["reply_markup"])
+	}
+}
+
+func TestRefreshDebtsUsesRichEditForModernClient(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := d.debts.InviteUser(ctx, created.ID, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	widgets := widget.New(d.store)
+	d.handler.WithWidgets(widgets)
+	if err := widgets.RecordClient(ctx, 1, "10.4", "ios"); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.press(1, callback(cbDebtCancel, created.ID, true))
+	edit := d.fake.find(t, "editMessageText", "1", "tg-button-row")
+	var rich struct {
+		HTML string `json:"html"`
+	}
+	if err := json.Unmarshal([]byte(edit.form["rich_message"]), &rich); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rich.HTML, "style=\"link\"") {
+		t.Fatalf("rich edit = %q", rich.HTML)
+	}
+}
+
 func TestLongDebtsScreenKeepsFoldedHintWhole(t *testing.T) {
 	text := strings.Repeat(strings.Repeat("x", 80)+"\n", 48) + textDebtsHintFolded
 	parts := screenParts(text)
@@ -973,10 +1092,10 @@ func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
 		Outgoing: []domain.Debt{{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"}},
 		Unsent:   []domain.Debt{{ID: 3, CreatedBy: 1, Status: domain.DebtPersonal, Counterparty: "Вася", Remaining: 500, Currency: "RUB"}},
 	}, 1)
-	if len(rows) != 2 || len(rows[0]) != 2 || rows[0][0].CallbackData != callback(cbDebtLink, 3, true) || rows[0][1].Text != buttonDebtCancelSmall || rows[0][1].CallbackData != callback(cbDebtUnsentRemove, 3, true) {
+	if len(rows) != 2 || len(rows[0]) != 2 || rows[0][0].CallbackData != callback(cbDebtLink, 3, true) || !strings.HasPrefix(rows[0][0].Text, "📤 Вася · ") || rows[0][1].Text != buttonDebtCancelSmall || rows[0][1].CallbackData != callback(cbDebtUnsentRemove, 3, true) {
 		t.Fatalf("cancel unsent = %+v", rows[0])
 	}
-	if len(rows[1]) != 2 || rows[1][0].Text != "⏳ Ждёт ответа: Самвел · 11,10 ₾" || rows[1][0].CallbackData != callback(cbDebtSent, 1, true) {
+	if len(rows[1]) != 2 || rows[1][0].Text != "⏳ Самвел · 11,10 ₾" || rows[1][0].CallbackData != callback(cbDebtSent, 1, true) {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if rows[1][1].Text != buttonDebtCancelSmall || rows[1][1].CallbackData != callback(cbDebtCancel, 1, true) {

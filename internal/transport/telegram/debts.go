@@ -113,9 +113,28 @@ func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int6
 		h.sendDebtKeyboard(ctx, b, chatID, last, debtsMenuKeyboard())
 		return
 	}
+	if h.richDebts(ctx, userID) {
+		_, err := b.SendRichMessage(ctx, &bot.SendRichMessageParams{ChatID: chatID, RichMessage: models.InputRichMessage{HTML: richDebtsHTML(last, rows)}})
+		if err == nil {
+			return
+		}
+		if !richUnsupported(err) {
+			h.logger.Error("не удалось отправить rich-сообщение в Telegram", "error", err)
+			return
+		}
+		h.logger.Warn("rich-сообщение не поддержано, отправляю обычное", "error", err)
+	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: last, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
+}
+
+func (h *Handler) richDebts(ctx context.Context, userID int64) bool {
+	return h.widgets != nil && h.widgets.SupportsRichMessages(ctx, userID)
+}
+
+func richUnsupported(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "not supported")
 }
 
 func screenParts(text string) []string {
@@ -332,6 +351,17 @@ func (h *Handler) refreshDebts(ctx context.Context, b *bot.Bot, message *models.
 		h.dropButtons(ctx, b, message)
 		h.sendDebts(ctx, b, message.Chat.ID, userID)
 		return
+	}
+	if h.richDebts(ctx, userID) {
+		_, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, RichMessage: &models.InputRichMessage{HTML: richDebtsHTML(text, rows)}})
+		if err == nil {
+			return
+		}
+		if !richUnsupported(err) {
+			h.logger.Warn("не удалось обновить rich-сообщение долгов", "error", err)
+			return
+		}
+		h.logger.Warn("rich-сообщение не поддержано, обновляю обычным", "error", err)
 	}
 	params := &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: models.ParseModeHTML}
 	if len(rows) > 0 {
