@@ -96,7 +96,7 @@ func newPhotoBot(t *testing.T) *photoBot {
 	}
 	expenses := budget.New(f.store, time.UTC)
 	f.h = New(assistant.New(f.chat, expenses, time.UTC).WithDebts(debt.New(f.store, time.UTC)), expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).
-		WithDebts(debt.New(f.store, time.UTC)).WithBotUsername("family_bot").WithMedia(assistant.NewMedia(nil, f.vision)).WithPanel(auth.New(nil, nil), "https://panel.example").WithReceipts(receipt.New(f.store).WithAccounts(expenses))
+		WithDebts(debt.New(f.store, time.UTC)).WithBotUsername("family_bot").WithMedia(assistant.NewMedia(nil, f.vision)).WithPanel(auth.New(nil, nil).WithBotToken("123:test"), "https://panel.example").WithReceipts(receipt.New(f.store).WithAccounts(expenses))
 	return f
 }
 
