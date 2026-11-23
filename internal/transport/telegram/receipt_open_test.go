@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,4 +29,61 @@ func TestReceiptOpenFromListSendsFreshCard(t *testing.T) {
 	sharedCallback(f, 42, collectionCallback(view, "open"))
 
 	f.fake.find(t, "sendMessage", "42", "Чек №")
+}
+
+func TestReceiptReturnFromMiniAppRestoresActions(t *testing.T) {
+	f := newPhotoBot(t)
+	view := sharedReceipt(t, f)
+	f.h.WithReceipts(receipt.New(&ownerCardStore{Repository: f.store}).WithAccounts(f.h.service))
+	f.message(1, "/start receipt_"+view.ReceiptID, false)
+
+	card := f.fake.find(t, "editMessageText", "42", textReceiptCardSetup)
+	if card.form["reply_markup"] != `{"inline_keyboard":[]}` {
+		t.Fatalf("в карточке остались кнопки: %s", card.form["reply_markup"])
+	}
+	panel := f.fake.find(t, "sendMessage", "42", "затем добавь участников")
+	for _, want := range []string{`"is_persistent":true`, buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack} {
+		if !strings.Contains(panel.form["reply_markup"], want) {
+			t.Fatalf("в нижней панели нет %s: %s", want, panel.form["reply_markup"])
+		}
+	}
+	if !hasMenuButtonCall(f, "https://panel.example/app?receipt="+view.ReceiptID) || !hasMenuButtonCall(f, buttonReceiptCardEdit) || hasMenuButtonCall(f, PanelButton) {
+		t.Fatal("боковая кнопка не осталась на редакторе открытого чека")
+	}
+
+	f.fake.reset()
+	f.message(2, buttonBack, false)
+	f.fake.find(t, "sendMessage", "42", textMenuRestored)
+	if !hasMenuButtonCall(f, PanelButton) || hasMenuButtonCall(f, buttonReceiptCardEdit) {
+		t.Fatal("выход из чека не вернул веб-панель")
+	}
+}
+
+func TestReceiptSaveFromMiniAppDoesNotBringBackInlineActions(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	view := sharedReceipt(t, f)
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	f.fake.reset()
+
+	service := receipt.New(&ownerCardStore{Repository: f.store}).WithAccounts(f.h.service)
+	apiHandler := New(nil, f.h.service, f.h.logger).WithPanel(f.h.auth, f.h.panel).WithReceipts(service)
+	service.WithOwnerUpdated(apiHandler.ReceiptOwnerUpdater(f.b))
+	draft, err := service.Get(ctx, view.ReceiptID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.Input.Place = "Кафе"
+	if _, err := service.Update(ctx, draft.ID, 42, draft.Revision, draft.Input); err != nil {
+		t.Fatal(err)
+	}
+	service.NotifyOwnerUpdated(ctx, 42, draft.ID)
+
+	card := f.fake.find(t, "editMessageText", "42", "Кафе")
+	if card.form["reply_markup"] != `{"inline_keyboard":[]}` {
+		t.Fatalf("после сохранения в карточке появились кнопки: %s", card.form["reply_markup"])
+	}
+	if f.fake.sentTo("42") != 0 || hasMenuButtonCall(f, PanelButton) || hasMenuButtonCall(f, buttonReceiptCardEdit) {
+		t.Fatal("сохранение перезаписало клавиатуру или боковую кнопку")
+	}
 }

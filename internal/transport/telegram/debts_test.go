@@ -295,7 +295,7 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case richDown:
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: this message is currently not supported on Telegram Web"}`))
-	case method == "answerCallbackQuery" || method == "answerInlineQuery" || method == "answerWidgetQuery" || method == "editMessageWidgetData" || method == "pinChatMessage" || method == "unpinChatMessage" || method == "setMessageReaction" || method == "sendChatAction":
+	case method == "answerCallbackQuery" || method == "answerInlineQuery" || method == "answerWidgetQuery" || method == "editMessageWidgetData" || method == "pinChatMessage" || method == "unpinChatMessage" || method == "setMessageReaction" || method == "sendChatAction" || method == "setChatMenuButton":
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 	case method == "sendMessage" || method == "sendWidget" || method == "sendRichMessage":
 		_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, messageID)

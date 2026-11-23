@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
@@ -140,8 +141,34 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.fake.reset()
 	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 107, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, UsersShared: &models.UsersShared{RequestID: int(requestID), Users: []models.SharedUser{{UserID: 55, FirstName: "Новый"}}}}})
-	f.fake.find(t, "sendMessage", "42", "Участники добавлены")
+	added := f.fake.find(t, "sendMessage", "42", textReceiptParticipantsAdded)
+	if !strings.Contains(added.form["reply_markup"], buttonReceiptCardRecent) || hasMenuButtonCall(f, PanelButton) {
+		t.Fatal("выбор из контактов закрыл действия чека")
+	}
+
+	f.fake.reset()
+	f.h.Handle(ctx, f.b, textUpdate(42, buttonReceiptCardRecent))
+	pick, ok = f.h.pendingReceiptPick(42)
+	if !ok || !pick.card || !pick.listing {
+		t.Fatal("после контактов не открылся список недавних")
+	}
+	label := ""
+	for i, partner := range pick.partners {
+		if partner.UserID != wantID {
+			label = pick.labels[i]
+			break
+		}
+	}
+	if label == "" {
+		t.Fatal("в списке нет ещё одного участника")
+	}
+	f.h.Handle(ctx, f.b, textUpdate(42, label))
+	added = f.fake.find(t, "sendMessage", "42", textReceiptParticipantAdded)
+	if !strings.Contains(added.form["reply_markup"], buttonReceiptCardContacts) || hasMenuButtonCall(f, PanelButton) {
+		t.Fatal("выбор из недавних закрыл действия чека")
+	}
 
 	if got := receiptContactLimit(domain.ReceiptCollaborationView{Participants: make([]domain.ReceiptParticipantView, 9)}); got != 1 {
 		t.Fatalf("свободно одно место, а лимит=%d", got)
@@ -194,6 +221,10 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	if !ok || !pick.card || pick.listing {
 		t.Fatalf("панель чека не запомнена: %+v %v", pick, ok)
 	}
+	f.h.receiptPicksMu.Lock()
+	pick.until = time.Now().Add(-time.Minute)
+	f.h.receiptPicks[42] = pick
+	f.h.receiptPicksMu.Unlock()
 
 	f.fake.reset()
 	f.h.Handle(ctx, f.b, textUpdate(42, buttonReceiptCardRecent))

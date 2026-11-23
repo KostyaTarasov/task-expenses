@@ -95,20 +95,21 @@ func TestEditedReceiptRefreshesOldSendButtonWithoutSending(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft.Input.Total, draft.Input.Items[0].Amount = 4200, 2200
-	saved, err := f.h.receipts.Update(ctx, draft.ID, 42, draft.Revision, draft.Input)
-	if err != nil {
+	if _, err := f.h.receipts.Update(ctx, draft.ID, 42, draft.Revision, draft.Input); err != nil {
 		t.Fatal(err)
 	}
-	view.Revision = saved.Revision
-	current := collectionCallback(view, "send")
 	sharedCallback(f, 42, stale)
-	card := f.fake.find(t, "sendMessage", "42", current)
-	if !strings.Contains(card.form["text"], "42 ₽") || strings.Contains(card.form["reply_markup"], stale+`"`) || f.fake.sentTo("7") != 0 {
+	card := f.fake.find(t, "sendMessage", "42", "42 ₽")
+	if card.form["reply_markup"] != `{"inline_keyboard":[]}` || f.fake.sentTo("7") != 0 {
 		t.Fatalf("старое действие не показало актуальную карточку: %+v", card.form)
 	}
-	sharedCallback(f, 42, current)
+	panel := f.fake.find(t, "sendMessage", "42", "затем добавь участников")
+	if !strings.Contains(panel.form["reply_markup"], buttonReceiptSend) {
+		t.Fatalf("актуальное действие не появилось в панели: %s", panel.form["reply_markup"])
+	}
+	f.message(1, buttonReceiptSend, false)
 	f.fake.find(t, "sendMessage", "7", "42 ₽")
-	sharedCallback(f, 42, current)
+	sharedCallback(f, 42, stale)
 	if f.fake.sentTo("7") != 1 {
 		t.Fatalf("приглашений: %d", f.fake.sentTo("7"))
 	}
