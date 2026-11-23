@@ -639,6 +639,10 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		draft, err = h.receipts.Create(saveCtx, m.From.ID, h.emptyReceiptInput())
 	}
 	if err != nil {
+		if errors.Is(err, domain.ErrReceiptLimit) {
+			h.sendReceiptDraftMessage(saveCtx, b, m.Chat.ID, promptID, err.Error(), nil)
+			return
+		}
 		h.sendReceiptDraftMessage(saveCtx, b, m.Chat.ID, promptID, textReceiptDraftFailed, nil)
 		return
 	}

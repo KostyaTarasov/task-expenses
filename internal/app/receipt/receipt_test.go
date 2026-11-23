@@ -322,6 +322,21 @@ func TestReceiptZeroOwnShareStillRequiresValidForeignCurrencyRate(t *testing.T) 
 	}
 }
 
+func TestEmptyDraftsDoNotConsumeCreationQuota(t *testing.T) {
+	ctx := context.Background()
+	s := New(memory.New())
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	for i := 0; i < 20; i++ {
+		if _, err := s.Create(ctx, 1, domain.ReceiptInput{}); err != nil {
+			t.Fatalf("empty draft %d: %v", i, err)
+		}
+	}
+	now = now.Add(2 * time.Hour)
+	if _, err := s.Create(ctx, 1, itemInput()); err != nil {
+		t.Fatalf("non-empty draft after 20 empty ones: %v", err)
+	}
+}
 func TestReceiptDraftCreationQuotaIsAtomic(t *testing.T) {
 	ctx := context.Background()
 	s := New(memory.New())

@@ -39,7 +39,7 @@ func (r *Repository) CreateReceipt(_ context.Context, d domain.ReceiptDraft, lim
 		if old.UserID != d.UserID {
 			continue
 		}
-		if old.Status == domain.ReceiptStatusDraft && d.CreatedAt.Before(old.ExpiresAt) {
+		if old.Status == domain.ReceiptStatusDraft && d.CreatedAt.Before(old.ExpiresAt) && (old.Input.Total != 0 || len(old.Input.Items) > 0 || len(old.Input.Shares) > 0) {
 			active++
 		}
 		if !old.CreatedAt.Before(d.CreatedAt.Add(-time.Hour)) {

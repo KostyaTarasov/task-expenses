@@ -27,6 +27,42 @@ func (receiptRates) Rate(_ context.Context, currency string, _ time.Time) (domai
 	return 0, errors.New("unknown currency")
 }
 
+func TestPostgresReceiptQuotaIgnoresEmptyDrafts(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	user := time.Now().UnixNano()
+	if err = p.UpsertUser(ctx, user, "Чек"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		for _, query := range []string{`DELETE FROM receipt_drafts WHERE user_id=$1`, `DELETE FROM users WHERE telegram_id=$1`} {
+			if _, err := p.pool.Exec(ctx, query, user); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	s := receipt.New(p)
+	for i := 0; i < 20; i++ {
+		if _, err = s.Create(ctx, user, domain.ReceiptInput{}); err != nil {
+			t.Fatalf("empty draft %d: %v", i, err)
+		}
+	}
+	if _, err = p.pool.Exec(ctx, `UPDATE receipt_drafts SET created_at=created_at-interval '2 hours' WHERE user_id=$1`, user); err != nil {
+		t.Fatal(err)
+	}
+	in := domain.ReceiptInput{Currency: "RUB", Total: 3000, Participants: []string{"Я"}, Items: []domain.ReceiptItem{{ID: "a", Name: "Чай", Amount: 3000}}}
+	if _, err = s.Create(ctx, user, in); err != nil {
+		t.Fatalf("non-empty draft after 20 empty ones: %v", err)
+	}
+}
 func TestPostgresReceiptCommitIsAtomicIdempotentAndPreservesMoney(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {

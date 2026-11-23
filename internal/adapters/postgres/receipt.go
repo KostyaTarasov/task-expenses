@@ -55,7 +55,7 @@ func (p *Store) CreateReceipt(ctx context.Context, d domain.ReceiptDraft, limit 
 		return d, err
 	}
 	var active, recent int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE status='draft' AND expires_at>$2),count(*) FILTER(WHERE created_at>=$3) FROM receipt_drafts WHERE user_id=$1`, d.UserID, d.CreatedAt, d.CreatedAt.Add(-time.Hour)).Scan(&active, &recent); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE status='draft' AND expires_at>$2 AND (COALESCE(input->>'total','0') !~ '^0(\.0+)?$' OR (jsonb_typeof(input->'items')='array' AND jsonb_array_length(input->'items')>0) OR (jsonb_typeof(input->'shares')='array' AND jsonb_array_length(input->'shares')>0))),count(*) FILTER(WHERE created_at>=$3) FROM receipt_drafts WHERE user_id=$1`, d.UserID, d.CreatedAt, d.CreatedAt.Add(-time.Hour)).Scan(&active, &recent); err != nil {
 		return d, err
 	}
 	if active >= limit || recent >= limit {
