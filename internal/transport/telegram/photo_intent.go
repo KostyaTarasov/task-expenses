@@ -129,16 +129,34 @@ func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) 
 	return choice, true, nil
 }
 
-func photoIntentKeyboard(token string) models.InlineKeyboardMarkup {
-	button := func(title, intent string) models.InlineKeyboardButton {
-		return models.InlineKeyboardButton{Text: title, CallbackData: photoCallbackPrefix + token + ":" + intent}
+func photoIntentReplyKeyboard() models.ReplyKeyboardMarkup {
+	return models.ReplyKeyboardMarkup{
+		Keyboard: [][]models.KeyboardButton{
+			{{Text: buttonPhotoSplit}},
+			{{Text: buttonPhotoExpense}},
+			{{Text: buttonPhotoIncome}},
+			{{Text: buttonPhotoInvestments}},
+			{{Text: buttonPhotoInspect}},
+		},
+		ResizeKeyboard:  true,
+		OneTimeKeyboard: true,
 	}
-	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-		{button(buttonPhotoSplit, "split")},
-		{button(buttonPhotoExpense, "expense"), button(buttonPhotoIncome, "income")},
-		{button(buttonPhotoInvestments, "investments")},
-		{button(buttonPhotoInspect, "inspect")},
-	}}
+}
+
+func photoIntentFromText(text string) string {
+	switch strings.TrimSpace(text) {
+	case buttonPhotoSplit:
+		return "split"
+	case buttonPhotoExpense:
+		return "expense"
+	case buttonPhotoIncome:
+		return "income"
+	case buttonPhotoInvestments:
+		return "investments"
+	case buttonPhotoInspect:
+		return "inspect"
+	}
+	return ""
 }
 
 func explicitPhotoIntent(caption string) string {
@@ -231,7 +249,6 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 		m, intent = &copy, "inspect"
 	}
 	if isPhotoMessage(m) {
-		h.clearPending(m.From.ID)
 		if m.Document != nil && m.Document.FileSize > maxPhotoBytes {
 			h.sendWithMenu(ctx, b, m.Chat.ID, "Изображение должно быть не больше 2 МБ. Пришли его меньшим файлом или как фото.")
 			return true
@@ -244,6 +261,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 		if !fresh {
 			return true
 		}
+		h.clearPending(m.From.ID)
 		if intent == "" {
 			intent = explicitPhotoIntent(m.Caption)
 		}
@@ -251,14 +269,11 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 			h.usePhotoChoice(ctx, b, choice, intent, m.Caption, started)
 			return true
 		}
-		prompt, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentKeyboard(choice.token)})
-		if err != nil {
+		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentReplyKeyboard()}); err != nil {
 			h.logger.Warn("не удалось предложить действие для фото", "error", err)
 			return true
 		}
-		choice.mu.Lock()
-		choice.promptID = prompt.ID
-		choice.mu.Unlock()
+		h.setPhotoIntentStep(m.From.ID, choice.token)
 		return true
 	}
 	s := h.photoChoices
@@ -306,6 +321,13 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 
 func isPhotoMessage(m *models.Message) bool {
 	return len(m.Photo) > 0 || m.Document != nil && (m.Document.MimeType == "image/png" || m.Document.MimeType == "image/jpeg")
+}
+
+func (h *Handler) discardPhotoChoice(choice *photoChoice) {
+	choice.mu.Lock()
+	choice.finished = true
+	choice.mu.Unlock()
+	h.clearPhotoAwaiting(choice)
 }
 
 func (h *Handler) clearPhotoAwaiting(choice *photoChoice) {
@@ -393,6 +415,60 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 	}
 	h.answer(ctx, b, q.ID, "", false)
 	h.usePhotoChoice(ctx, b, choice, parts[2], choice.message.Caption, time.Now())
+	return true
+}
+
+func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Message) bool {
+	if h.photoChoices == nil || m.Chat.Type != models.ChatTypePrivate {
+		return false
+	}
+	intent := photoIntentFromText(m.Text)
+	if intent == "" {
+		if h.peekDebtStep(m.From.ID) == debtStepPhotoIntent && actionFor(m.Text) != actionNone {
+			pending := h.takeDebtPending(m.From.ID)
+			h.photoChoices.mu.Lock()
+			choice := h.photoChoices.choices[pending.photoToken]
+			h.photoChoices.mu.Unlock()
+			if choice != nil {
+				h.discardPhotoChoice(choice)
+			}
+		}
+		return false
+	}
+	if h.peekDebtStep(m.From.ID) != debtStepPhotoIntent {
+		return true
+	}
+	pending := h.peekDebtPending(m.From.ID)
+	if pending.step == "" || pending.photoToken == "" {
+		return true
+	}
+	h.photoChoices.mu.Lock()
+	choice := h.photoChoices.choices[pending.photoToken]
+	h.photoChoices.mu.Unlock()
+	if choice == nil {
+		h.takeDebtPending(m.From.ID)
+		h.sendWithMenu(ctx, b, m.Chat.ID, photoChoiceExpired)
+		return true
+	}
+	choice.mu.Lock()
+	author := m.From.ID == choice.message.From.ID && m.Chat.ID == choice.message.Chat.ID
+	fresh := !choice.finished && time.Now().Before(choice.until)
+	choice.mu.Unlock()
+	if !author {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoAuthorOnly)
+		return true
+	}
+	if !fresh {
+		h.takeDebtPending(m.From.ID)
+		h.sendWithMenu(ctx, b, m.Chat.ID, photoChoiceExpired)
+		return true
+	}
+	if h.feedbackActive(ctx, m.From.ID) {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoFinishFeedback)
+		return true
+	}
+	h.takeDebtPending(m.From.ID)
+	h.usePhotoChoice(ctx, b, choice, intent, choice.message.Caption, time.Now())
 	return true
 }
 

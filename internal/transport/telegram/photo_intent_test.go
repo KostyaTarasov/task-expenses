@@ -124,11 +124,13 @@ func (f *photoBot) choice(t *testing.T) *photoChoice {
 	return nil
 }
 
-func (f *photoBot) click(choice *photoChoice, intent string, userID, chatID int64) {
-	f.h.Handle(context.Background(), f.b, &models.Update{CallbackQuery: &models.CallbackQuery{
-		ID: "cb", From: models.User{ID: userID}, Data: photoCallbackPrefix + choice.token + ":" + intent,
-		Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: choice.promptID, Chat: models.Chat{ID: chatID, Type: models.ChatTypePrivate}}},
-	}})
+func (f *photoBot) click(_ *photoChoice, intent string, userID, chatID int64) {
+	labels := map[string]string{
+		"split": buttonPhotoSplit, "expense": buttonPhotoExpense, "income": buttonPhotoIncome,
+		"investments": buttonPhotoInvestments, "inspect": buttonPhotoInspect,
+	}
+	m := &models.Message{ID: int(1000 + f.sentMessages.Add(1)), From: &models.User{ID: userID}, Chat: models.Chat{ID: chatID, Type: models.ChatTypePrivate}, Text: labels[intent]}
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: m})
 }
 
 func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
@@ -142,27 +144,20 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if strings.Contains(photoMenu.form["reply_markup"], `"style"`) {
 		t.Fatalf("варианты действий с фото должны быть равноправны: %s", photoMenu.form["reply_markup"])
 	}
-	var keyboard models.InlineKeyboardMarkup
+	if strings.Contains(photoMenu.form["reply_markup"], "inline_keyboard") {
+		t.Fatalf("действия с фото должны быть в нижней клавиатуре: %s", photoMenu.form["reply_markup"])
+	}
+	var keyboard models.ReplyKeyboardMarkup
 	if err := json.Unmarshal([]byte(photoMenu.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatalf("не удалось разобрать клавиатуру фото: %v", err)
 	}
-	wantRows := [][]string{
-		{buttonPhotoSplit},
-		{buttonPhotoExpense, buttonPhotoIncome},
-		{buttonPhotoInvestments},
-		{buttonPhotoInspect},
-	}
-	if len(keyboard.InlineKeyboard) != len(wantRows) {
-		t.Fatalf("строки клавиатуры фото = %d, want %d", len(keyboard.InlineKeyboard), len(wantRows))
+	wantRows := [][]string{{buttonPhotoSplit}, {buttonPhotoExpense}, {buttonPhotoIncome}, {buttonPhotoInvestments}, {buttonPhotoInspect}}
+	if len(keyboard.Keyboard) != len(wantRows) || !keyboard.OneTimeKeyboard || !keyboard.ResizeKeyboard {
+		t.Fatalf("клавиатура фото = %+v", keyboard)
 	}
 	for row, want := range wantRows {
-		if len(keyboard.InlineKeyboard[row]) != len(want) {
-			t.Fatalf("кнопок в строке %d = %d, want %d", row, len(keyboard.InlineKeyboard[row]), len(want))
-		}
-		for column, label := range want {
-			if keyboard.InlineKeyboard[row][column].Text != label {
-				t.Fatalf("кнопка [%d][%d] = %q, want %q", row, column, keyboard.InlineKeyboard[row][column].Text, label)
-			}
+		if len(keyboard.Keyboard[row]) != 1 || keyboard.Keyboard[row][0].Text != want[0] {
+			t.Fatalf("кнопка строки %d = %+v, want %q", row, keyboard.Keyboard[row], want[0])
 		}
 	}
 	choice := f.choice(t)
@@ -391,9 +386,9 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
 		t.Fatalf("receipt calls=%d/%d/%d", f.files.Load(), f.vision.calls, f.chat.calls)
 	}
-	progress := f.fake.find(t, "editMessageText", "42", "Читаю чек")
-	if progress.form["message_id"] != fmt.Sprint(choice.promptID) || progress.form["reply_markup"] != `{"inline_keyboard":[]}` {
-		t.Fatalf("чтение должно убрать кнопки и обновить то же сообщение: %+v", progress)
+	reaction := f.fake.find(t, "setMessageReaction", "42", "")
+	if reaction.form["message_id"] != fmt.Sprint(choice.message.ID) {
+		t.Fatalf("отклик должен относиться к исходному фото: %+v", reaction.form)
 	}
 	call := f.fake.find(t, "sendMessage", "42", textReceiptModePrompt)
 	markup := call.form["reply_markup"]

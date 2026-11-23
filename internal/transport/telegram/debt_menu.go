@@ -26,6 +26,7 @@ const (
 	debtStepRepaidI      debtStep = "repaid_i"
 	debtStepPayment      debtStep = "payment"
 	debtStepReceiptModes debtStep = "receipt_modes"
+	debtStepPhotoIntent  debtStep = "photo_intent"
 
 	debtStepTTL     = 15 * time.Minute
 	maxRepayButtons = 8
@@ -92,10 +93,11 @@ var debtStepPrefixes = map[debtStep]string{
 }
 
 type pendingDebtStep struct {
-	step      debtStep
-	until     time.Time
-	receiptID string
-	revision  int64
+	step       debtStep
+	until      time.Time
+	receiptID  string
+	photoToken string
+	revision   int64
 }
 
 func debtsMenuKeyboard() models.ReplyKeyboardMarkup {
@@ -138,6 +140,10 @@ func (h *Handler) setReceiptModeStep(userID int64, id string, revision int64) {
 	h.storeDebtStep(userID, pendingDebtStep{step: debtStepReceiptModes, receiptID: id, revision: revision})
 }
 
+func (h *Handler) setPhotoIntentStep(userID int64, token string) {
+	h.storeDebtStep(userID, pendingDebtStep{step: debtStepPhotoIntent, photoToken: token})
+}
+
 func (h *Handler) storeDebtStep(userID int64, pending pendingDebtStep) {
 	h.debtStepsMu.Lock()
 	defer h.debtStepsMu.Unlock()
@@ -162,6 +168,16 @@ func (h *Handler) peekDebtStep(userID int64) debtStep {
 		return ""
 	}
 	return pending.step
+}
+
+func (h *Handler) peekDebtPending(userID int64) pendingDebtStep {
+	h.debtStepsMu.Lock()
+	defer h.debtStepsMu.Unlock()
+	pending, ok := h.debtSteps[userID]
+	if !ok || time.Now().After(pending.until) {
+		return pendingDebtStep{}
+	}
+	return pending
 }
 
 func (h *Handler) takeDebtPending(userID int64) pendingDebtStep {
