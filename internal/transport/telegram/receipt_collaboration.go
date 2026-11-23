@@ -198,7 +198,11 @@ func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.M
 		h.send(requestCtx, b, m.Chat.ID, h.userError(err, m.From.ID))
 		return true
 	}
+	pick, ok := h.prepareReceiptCardPanel(requestCtx, b, m.From.ID, view)
 	h.sendReceiptCollaboration(requestCtx, b, m.Chat.ID, m.From.ID, view)
+	if ok {
+		h.sendReceiptCardPanel(requestCtx, b, m.Chat.ID, pick)
+	}
 	return true
 }
 

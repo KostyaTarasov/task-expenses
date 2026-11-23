@@ -127,7 +127,29 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 	if f.h.peekDebtStep(42) != "" || f.chat.calls != 0 {
 		t.Fatalf("mode button left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
 	}
-	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
+	card := f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
+	panel := f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack} {
+		if !strings.Contains(panel.form["reply_markup"], want) {
+			t.Fatalf("в панели после выбора режима нет %s: %s", want, panel.form["reply_markup"])
+		}
+	}
+	view, err := f.h.receipts.Collaboration(context.Background(), views[0].ReceiptID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(card.form["reply_markup"], collectionCallback(view, "recent")) || strings.Contains(card.form["reply_markup"], buttonReceiptCardEdit) {
+		t.Fatalf("действия продублированы в карточке: %s", card.form["reply_markup"])
+	}
+	if pick, ok := f.h.pendingReceiptPick(42); !ok || !pick.card || pick.view.ReceiptID != view.ReceiptID {
+		t.Fatalf("панель чека не запомнена: %+v %v", pick, ok)
+	}
+	f.fake.reset()
+	f.message(3, buttonBack, false)
+	f.fake.find(t, "sendMessage", "42", textMenuRestored)
+	if _, ok := f.h.pendingReceiptPick(42); ok {
+		t.Fatal("«Назад» из панели не закрыл состояние")
+	}
 }
 
 func TestReceiptContactsPickerCancellationRestoresMenu(t *testing.T) {

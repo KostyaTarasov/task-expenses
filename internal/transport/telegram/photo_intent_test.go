@@ -433,6 +433,7 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 		t.Fatalf("mode button left step %q", f.h.peekDebtStep(42))
 	}
 	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
+	f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
 }
 
 func TestEqualPhotoCaptionSelectsModeWithoutPublishing(t *testing.T) {
