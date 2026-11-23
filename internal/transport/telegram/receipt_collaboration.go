@@ -1052,7 +1052,7 @@ func (h *Handler) receiptCardPanelKeyboard(view domain.ReceiptCollaborationView,
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonReceiptCardRecent}, contact},
-			{{Text: buttonReceiptSend}, {Text: buttonBack}},
+			{{Text: buttonBack}, {Text: buttonReceiptSend}},
 		},
 		ResizeKeyboard: true,
 	}

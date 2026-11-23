@@ -171,6 +171,9 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 			t.Fatalf("в панели чека нет %s: %s", want, panel.form["reply_markup"])
 		}
 	}
+	if strings.Index(panel.form["reply_markup"], buttonBack) > strings.Index(panel.form["reply_markup"], buttonReceiptSend) {
+		t.Fatalf("«Назад» должен быть слева от «Отправить участникам»: %s", panel.form["reply_markup"])
+	}
 	if strings.Contains(panel.form["reply_markup"], buttonReceiptCardEdit) {
 		t.Fatalf("reply-кнопка редактора не должна открывать Mini App без initData: %s", panel.form["reply_markup"])
 	}
