@@ -72,7 +72,7 @@ func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 	ctx := context.Background()
 	for _, in := range []domain.CreateDebt{
 		{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000},
-		{UserID: 1, Direction: domain.IOwe, Counterparty: "Петя", Amount: 100000},
+		{UserID: 2, Direction: domain.IOwe, Counterparty: "Петя", Amount: 100000},
 		{UserID: 2, Direction: domain.OwedToMe, Counterparty: "Чужой", Amount: 990000},
 	} {
 		created, err := d.debts.Create(ctx, in)
@@ -87,7 +87,7 @@ func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	label := fmt.Sprintf(buttonRepayAll, "Вася", debtAmount(500000, "RUB"))
+	label := fmt.Sprintf(buttonRepayNet, "Вася", debtAmount(500000, "RUB"))
 
 	d.message(1, buttonDebtRepaidMe, nil)
 	call := d.fake.find(t, "sendMessage", "1", label)
@@ -102,6 +102,69 @@ func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 	d.fake.reset()
 	d.message(2, buttonDebtRepaidI, nil)
 	d.fake.find(t, "sendMessage", "2", textDebtRepaidINone)
+}
+
+func TestRepaymentButtonsShowNetOnly(t *testing.T) {
+	d := newDebtBot(t)
+	client := &recordingLLM{}
+	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC).WithDebts(d.debts)
+	d.handler = New(runner, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
+	ctx := context.Background()
+	partner := int64(3)
+	for _, in := range []domain.CreateDebt{
+		{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Максим", Amount: 1200},
+		{UserID: 1, Direction: domain.IOwe, Counterparty: "Максим", Amount: 3200},
+	} {
+		created, err := d.debts.Create(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.store.SetDebtInvite(ctx, created.ID, in.UserID, domain.DebtInvite{InviteeID: &partner}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.store.AcceptDebtInvite(ctx, created.ID, partner, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	d.message(1, buttonDebtRepaidI, nil)
+	label := fmt.Sprintf(buttonRepayNet, "Максим", debtAmount(2000, "RUB"))
+	d.fake.find(t, "sendMessage", "1", label)
+	for _, call := range d.fake.calls {
+		if strings.Contains(call.form["reply_markup"], "12 ₽") || strings.Contains(call.form["reply_markup"], "всё") {
+			t.Fatalf("кнопки возврата = %s", call.form["reply_markup"])
+		}
+	}
+	d.message(1, label, nil)
+	if !strings.HasSuffix(client.last, debtStepPrefixes[debtStepRepaidI]+label) {
+		t.Fatalf("агент получил %q", client.last)
+	}
+
+	d.fake.reset()
+	d.message(1, buttonDebtRepaidMe, nil)
+	d.fake.find(t, "sendMessage", "1", textDebtRepaidMeNone)
+}
+
+func TestRepaymentButtonSkipsPendingReturn(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	partner := int64(3)
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.IOwe, Counterparty: "Максим", Amount: 3200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.SetDebtInvite(ctx, created.ID, 1, domain.DebtInvite{InviteeID: &partner}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.AcceptDebtInvite(ctx, created.ID, partner, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.debts.Repay(ctx, domain.CreateDebtPayment{UserID: 1, DebtID: created.ID, Amount: 2500}); err != nil {
+		t.Fatal(err)
+	}
+
+	d.message(1, buttonDebtRepaidI, nil)
+	d.fake.find(t, "sendMessage", "1", textDebtRepaidINone)
 }
 
 func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
@@ -138,11 +201,14 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
-	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code>")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code>"))
-	for _, value := range []string{"5000", "+79001234567", "GE29BG00000000000000"} {
-		if !strings.Contains(card.form["reply_markup"], `"copy_text":{"text":"`+value+`"}`) {
-			t.Fatalf("нет кнопки копирования %q: %s", value, card.form["reply_markup"])
+	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code> 📋")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code> 📋"))
+	for _, value := range []string{"+79001234567", "GE29BG00000000000000"} {
+		if strings.Contains(card.form["reply_markup"], value) {
+			t.Fatalf("реквизиты продублированы в кнопках: %s", card.form["reply_markup"])
 		}
+	}
+	if !strings.Contains(card.form["reply_markup"], `"copy_text":{"text":"5000"}`) {
+		t.Fatalf("нет кнопки копирования суммы: %s", card.form["reply_markup"])
 	}
 
 	d.fake.reset()

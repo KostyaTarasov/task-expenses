@@ -38,7 +38,7 @@ const (
 	buttonDebtOwe       = "📤 Я должен"
 	buttonDebtSplit     = "➗ Поровну"
 	buttonDebtItems     = "🧾 По позициям чека"
-	buttonRepayAll      = "%s — всё, %s"
+	buttonRepayNet      = "%s · %s"
 	buttonPaymentMine   = "💳 Мои реквизиты: %s"
 	buttonPaymentMany   = "💳 Мои реквизиты: %d"
 	buttonPaymentDelete = "🗑 %s · …%s"
@@ -61,23 +61,23 @@ const (
 	textDebtSplitPrompt = "➗ <b>Поровну</b>\nНапиши сумму и с кем делишь:\n" +
 		"«ужин 6000 на троих с Иваном и Петей»\n«такси 1200 пополам с Машей»\n" +
 		"Твоя доля запишется расходом, долги остальных предложу им отправить."
-	textDebtRepaidMePrompt = "📥 <b>Мне вернули</b>\nЕсли вернули всё — выбери долг внизу 👇\nЕсли часть — напиши: «Иван вернул 2000»."
-	textDebtRepaidIPrompt  = "📤 <b>Я вернул</b>\nЕсли всю сумму — выбери долг внизу 👇\nЕсли часть — напиши: «вернул Ивану 2000»."
+	textDebtRepaidMePrompt = "📥 <b>Мне вернули</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернули часть — напиши: «Иван вернул 2000»."
+	textDebtRepaidIPrompt  = "📤 <b>Я вернул</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернул часть — напиши: «вернул Ивану 2000»."
 	textDebtRepaidMeNone   = "📥 Сейчас тебе никто не должен."
 	textDebtRepaidINone    = "📤 Сейчас у тебя нет долгов."
 
 	textPaymentExamples = "«Т-Банк +7 900 123-45-67»\n«Яндекс Банк 2204 3200 0000 0000»\n«Bank of Georgia GE29BG0000000000000000»"
 	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\n" +
-		"Укажи карту, телефон (СБП) или IBAN, куда тебе удобно получать переводы. Друзья увидят реквизиты прямо в списке долгов и скопируют номер в одно нажатие — без вопросов «куда скинуть?» каждый раз.\n\n" +
+		"Укажи карту, телефон (СБП) или IBAN, куда тебе удобно получать переводы. Друзья увидят реквизиты прямо в списке долгов и скопируют номер долгим нажатием — без вопросов «куда скинуть?» каждый раз.\n\n" +
 		"Напиши банк и номер, несколько — каждые с новой строки:\n" +
 		textPaymentExamples
 	textPaymentList   = "💳 <b>Мои реквизиты</b>\n%s\n\n"
 	textPaymentMore   = "Чтобы добавить ещё, напиши банк и номер, несколько — каждые с новой строки:\n" + textPaymentExamples + "\n🗑 — удалить.\n"
 	textPaymentFull   = "Сохранено максимум. Чтобы добавить новые, удали лишние кнопкой 🗑.\n"
-	textPaymentSeen   = "Эти реквизиты видят те, кто должен тебе деньги, прямо в списке долгов — номер копируется в одно касание без лишней переписки."
-	textPaymentSaved  = "✅ <b>Реквизиты сохранены</b>\n%s\n\nТеперь те, кто должен тебе деньги, увидят их в списке долгов и скопируют номер в одно нажатие. Изменить или удалить — кнопкой «💳 Мои реквизиты» под списком."
+	textPaymentSeen   = "Эти реквизиты видят те, кто должен тебе деньги, прямо в списке долгов — номер копируется долгим нажатием без лишней переписки."
+	textPaymentSaved  = "✅ <b>Реквизиты сохранены</b>\n%s\n\nТеперь те, кто должен тебе деньги, увидят их в списке долгов и скопируют номер долгим нажатием. Изменить или удалить — кнопкой «💳 Мои реквизиты» под списком."
 	textPaymentPrompt = "💳 <b>Куда тебе переводить долги?</b>\n" +
-		"Укажи банк и карту, телефон (СБП) или IBAN (можно несколько): друзья увидят реквизиты в списке долгов и скопируют номер одним нажатием, не спрашивая каждый раз «куда скинуть?»."
+		"Укажи банк и карту, телефон (СБП) или IBAN (можно несколько): друзья увидят реквизиты в списке долгов и скопируют номер долгим нажатием, не спрашивая каждый раз «куда скинуть?»."
 	textPersonPayTo   = "💳 Вернуть: %s"
 	textPersonPayToOr = "💳 или: %s"
 )
@@ -212,6 +212,60 @@ func (h *Handler) askDebt(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	h.sendDebtKeyboard(ctx, b, chatID, prompt, backKeyboard(nil))
 }
 
+type netRepayment struct {
+	name          string
+	currency      string
+	amount        domain.Money
+	owedAvailable domain.Money
+	oweAvailable  domain.Money
+}
+
+func hasSettledPayment(payments []domain.DebtPayment) bool {
+	for _, payment := range payments {
+		if payment.FromSettlement() {
+			return true
+		}
+	}
+	return false
+}
+
+func repaymentNets(list domain.DebtList, userID int64, direction domain.DebtDirection) []netRepayment {
+	var nets []netRepayment
+	index := map[string]int{}
+	for _, d := range list.Items {
+		if d.Status != domain.DebtConfirmed || d.Remaining <= 0 || d.HasDeletedParty() || hasSettledPayment(d.Payments) {
+			continue
+		}
+		key := personKey(d, userID) + "|" + d.Currency
+		i, ok := index[key]
+		if !ok {
+			i = len(nets)
+			index[key] = i
+			nets = append(nets, netRepayment{name: personName(d), currency: d.Currency})
+		}
+		available := d.Remaining - d.Unconfirmed
+		if d.Direction == domain.OwedToMe {
+			nets[i].amount += d.Remaining
+			nets[i].owedAvailable += available
+		} else {
+			nets[i].amount -= d.Remaining
+			nets[i].oweAvailable += available
+		}
+	}
+	var result []netRepayment
+	for _, net := range nets {
+		if net.amount == 0 || (direction == domain.IOwe && net.amount > 0) || (direction == domain.OwedToMe && net.amount < 0) {
+			continue
+		}
+		net.amount = absMoney(net.amount)
+		if direction == domain.IOwe && net.amount > net.oweAvailable || direction == domain.OwedToMe && net.amount > net.owedAvailable {
+			continue
+		}
+		result = append(result, net)
+	}
+	return result
+}
+
 func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID int64, direction domain.DebtDirection) {
 	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
 	if err != nil {
@@ -220,13 +274,13 @@ func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID
 		return
 	}
 	var labels []string
-	for _, d := range list.Items {
-		if d.Direction != direction || d.Remaining <= 0 || len(labels) == maxRepayButtons {
-			continue
-		}
-		labels = append(labels, fitName(d.Counterparty, func(name string) string {
-			return fmt.Sprintf(buttonRepayAll, name, debtAmount(d.Remaining, d.Currency))
+	for _, net := range repaymentNets(list, userID, direction) {
+		labels = append(labels, fitName(net.name, func(name string) string {
+			return fmt.Sprintf(buttonRepayNet, name, debtAmount(net.amount, net.currency))
 		}))
+		if len(labels) == maxRepayButtons {
+			break
+		}
 	}
 	step, prompt, none := debtStepRepaidMe, textDebtRepaidMePrompt, textDebtRepaidMeNone
 	if direction == domain.IOwe {
@@ -265,7 +319,11 @@ func payToLines(details []domain.PaymentDetails) []string {
 		if i == 0 {
 			format = textPersonPayTo
 		}
-		lines[i] = fmt.Sprintf(format, paymentLine(d))
+		line := paymentLine(d)
+		if strings.TrimSpace(d.Number) != "" {
+			line += " 📋"
+		}
+		lines[i] = fmt.Sprintf(format, line)
 	}
 	return lines
 }

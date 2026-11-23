@@ -7,7 +7,6 @@ import (
 	"html"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
@@ -258,7 +257,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	default:
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonSentMany, len(list.Outgoing)), CallbackData: sentListCallback}})
 	}
-	seenDetails, seenAmounts := map[string]bool{}, map[string]bool{}
+	seenAmounts := map[string]bool{}
 	for _, d := range list.Items {
 		if d.Status != domain.DebtConfirmed || !d.Debtor(userID) {
 			continue
@@ -306,19 +305,6 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 		rows = append(rows, []models.InlineKeyboardButton{copyDebtText(fitName(name, func(n string) string {
 			return fmt.Sprintf(buttonCopyDebtAmount, n, amount)
 		}), copyAmount)})
-		for _, debt := range owe {
-			for _, details := range debt.PayTo {
-				key := personKey(debt, userID) + "|" + details.Bank + "|" + details.Number
-				if seenDetails[key] || details.Number == "" || utf8.RuneCountInString(details.Number) > 256 {
-					continue
-				}
-				seenDetails[key] = true
-				label := fitName(personName(debt)+" · "+details.Bank, func(n string) string {
-					return fmt.Sprintf(buttonCopyDebtDetails, n)
-				})
-				rows = append(rows, []models.InlineKeyboardButton{copyDebtText(label, details.Number)})
-			}
-		}
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }
