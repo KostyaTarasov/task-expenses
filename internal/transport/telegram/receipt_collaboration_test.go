@@ -78,7 +78,7 @@ func TestDebtItemsMovesModesToBottomKeyboard(t *testing.T) {
 	if err := json.Unmarshal([]byte(prompt.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatal(err)
 	}
-	if !keyboard.ResizeKeyboard {
+	if !keyboard.ResizeKeyboard || !keyboard.IsPersistent {
 		t.Fatalf("mode keyboard flags = %+v", keyboard)
 	}
 	want := [][]string{{buttonReceiptModeEqual}, {buttonReceiptModeAmounts}, {buttonReceiptModeItems}, {buttonReceiptManual}, {buttonBack}}

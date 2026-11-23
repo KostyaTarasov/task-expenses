@@ -174,7 +174,7 @@ func chooseKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 	if !invite.listing && len(invite.batch.next) > 0 {
 		last = []models.KeyboardButton{{Text: buttonSkipInvite}, {Text: buttonBack}}
 	}
-	return models.ReplyKeyboardMarkup{Keyboard: append(rows, row, last), ResizeKeyboard: true}
+	return models.ReplyKeyboardMarkup{Keyboard: append(rows, row, last), ResizeKeyboard: true, IsPersistent: true}
 }
 
 func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {

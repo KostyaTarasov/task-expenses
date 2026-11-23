@@ -169,6 +169,9 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	f.fake.reset()
 	sharedCallback(f, 42, collectionCallback(view, "open"))
 	panel := f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	if !strings.Contains(panel.form["reply_markup"], `"is_persistent":true`) {
+		t.Fatalf("панель чека не закреплена: %s", panel.form["reply_markup"])
+	}
 	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack, `"request_users"`} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в панели чека нет %s: %s", want, panel.form["reply_markup"])

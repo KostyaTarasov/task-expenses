@@ -139,6 +139,7 @@ func photoIntentReplyKeyboard() models.ReplyKeyboardMarkup {
 			{{Text: buttonPhotoInspect}},
 		},
 		ResizeKeyboard: true,
+		IsPersistent:   true,
 	}
 }
 

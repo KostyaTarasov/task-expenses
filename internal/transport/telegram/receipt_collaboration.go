@@ -157,6 +157,7 @@ func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userI
 			{{Text: buttonBack}},
 		},
 		ResizeKeyboard: true,
+		IsPersistent:   true,
 	}
 	h.setReceiptModeStep(userID, draft.ID, draft.Revision)
 	h.sendDebtKeyboard(ctx, b, userID, text, keyboard)
@@ -818,7 +819,7 @@ func (h *Handler) receiptContactsAction(a receiptAction) {
 		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true}
+	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, IsPersistent: true}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Выбери людей для чека №" + id[len(id)-6:] + ". Пока приглашения не отправляются. Вернуться к этому чеку можно по его карточке.", ReplyMarkup: keyboard}); err != nil {
 		h.logger.Warn("не удалось предложить контакты чека", "error", err)
 		return
@@ -1113,6 +1114,7 @@ func (h *Handler) receiptCardPanelKeyboard(view domain.ReceiptCollaborationView,
 			{{Text: buttonBack}, {Text: buttonReceiptSend}},
 		},
 		ResizeKeyboard: true,
+		IsPersistent:   true,
 	}
 }
 
@@ -1146,7 +1148,7 @@ func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick
 	contact := models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: pick.requestID, MaxQuantity: receiptContactLimit(pick.view), RequestName: true}}
 	if !pick.listing {
 		text := fmt.Sprintf(textReceiptRecentChoose, pick.view.ReceiptID[len(pick.view.ReceiptID)-6:])
-		return text, models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonRecentPartners}, contact}, {{Text: buttonBack}}}, ResizeKeyboard: true}
+		return text, models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonRecentPartners}, contact}, {{Text: buttonBack}}}, ResizeKeyboard: true, IsPersistent: true}
 	}
 	text := textReceiptRecentEmpty
 	if len(pick.partners) > 0 {
@@ -1165,7 +1167,7 @@ func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick
 		rows = append(rows, []models.KeyboardButton{{Text: label}})
 	}
 	rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
-	return text, models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
+	return text, models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
 }
 
 func partnerProfileURL(ctx context.Context, b *bot.Bot, userID int64) string {
