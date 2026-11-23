@@ -52,6 +52,9 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 	f.fake.reset()
 	sharedCallback(f, 42, collectionCallback(view, "recent"))
 	list := f.fake.find(t, "sendMessage", "42", "Кого добавить в чек")
+	if got := list.form["link_preview_options"]; got != `{"is_disabled":true}` {
+		t.Fatalf("предпросмотр ссылок должен быть отключён: %s", got)
+	}
 	markup := list.form["reply_markup"]
 	if !strings.Contains(markup, `"keyboard"`) || strings.Contains(markup, `"inline_keyboard"`) {
 		t.Fatalf("список не показан нижней панелью: %s", markup)

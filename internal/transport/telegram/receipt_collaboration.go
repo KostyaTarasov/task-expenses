@@ -1121,7 +1121,15 @@ func (h *Handler) receiptPanelActive(userID int64, id string) bool {
 
 func (h *Handler) sendReceiptPick(ctx context.Context, b *bot.Bot, chatID int64, pick pendingReceiptPick) {
 	text, keyboard := receiptPickContent(ctx, b, pick)
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: keyboard}); err != nil {
+	disabled := true
+	params := &bot.SendMessageParams{
+		ChatID:             chatID,
+		Text:               text,
+		ParseMode:          models.ParseModeHTML,
+		LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled},
+		ReplyMarkup:        keyboard,
+	}
+	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Warn("не удалось показать выбор участников чека", "error", err)
 	}
 }
