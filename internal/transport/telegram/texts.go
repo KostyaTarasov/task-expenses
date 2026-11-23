@@ -624,7 +624,7 @@ const (
 	textReceiptCardWaiting              = "ждём ответа"
 	textReceiptCardAnswered             = "ответил"
 	textReceiptCardOptionalPayer        = "плательщик, отвечать не обязательно"
-	textReceiptCardSetup                = "\n\nСверь суммы через «Изменить чек», добавь участников и нажми «Отправить участникам»."
+	textReceiptCardSetup                = "\n\nСверь суммы через «" + buttonReceiptCardEdit + "», добавь участников и нажми «Отправить участникам»"
 	buttonReceiptCardRecent             = "Недавние"
 	buttonReceiptCardContacts           = "Из контактов"
 	textReceiptRecentUnavailable        = "Выбери участников из контактов."
