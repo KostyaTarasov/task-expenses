@@ -146,8 +146,8 @@ func TestFormatDebtsSummaryUsesPairNetting(t *testing.T) {
 		t.Fatalf("reverse net = %q", text)
 	}
 	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{owed, owe}}, me)
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].CopyText == nil || rows[0][0].Text != "📋 Я должен · Максим · 20 ₾" || rows[0][0].CopyText.Text != "20" {
-		t.Fatalf("net copy button = %+v", rows)
+	if len(rows) != 0 {
+		t.Fatalf("unexpected debt buttons: %+v", rows)
 	}
 }
 
@@ -1548,16 +1548,8 @@ func TestFormatDebtsShowsTotalsAndWhatIsSettled(t *testing.T) {
 	if rows := debtsKeyboard(list, me); len(rows) != 0 {
 		t.Fatalf("кнопки копирования быть не должно: %+v", rows)
 	}
-	rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{oweTo}}, me)
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].CopyText == nil {
-		t.Fatalf("ожидалась только кнопка копирования суммы: %+v", rows)
-	}
-	btn := rows[0][0]
-	if !strings.Contains(btn.Text, "📋 Я должен") || !strings.Contains(btn.Text, "Some_well_b") || !strings.Contains(btn.Text, "5,33 ₾") || strings.Contains(btn.Text, "Скопировать сумму") {
-		t.Fatalf("кнопка долга = %q", btn.Text)
-	}
-	if btn.CopyText.Text != "5,33" {
-		t.Fatalf("CopyText = %q, want %q", btn.CopyText.Text, "5,33")
+	if rows := debtsKeyboard(domain.DebtList{Items: []domain.Debt{oweTo}}, me); len(rows) != 0 {
+		t.Fatalf("unexpected debt buttons: %+v", rows)
 	}
 
 	card, _ := debtEvent(domain.DebtEvent{Kind: domain.SettlementProposed, Settlement: &domain.DebtSettlementRequest{
@@ -1952,7 +1944,7 @@ func TestSentDebtsListOpensCardAndRemindRespectsInterval(t *testing.T) {
 	}
 }
 
-func TestDebtsScreenTopButtonsOrderStyleAndDivider(t *testing.T) {
+func TestDebtsScreenTopButtonsOrderAndStyle(t *testing.T) {
 	d := newDebtBot(t)
 	d.handler.WithReceipts(receipt.New(d.store)).WithGifts(gift.New(&giftFlowRepo{}))
 	ctx := context.Background()
@@ -1965,7 +1957,7 @@ func TestDebtsScreenTopButtonsOrderStyleAndDivider(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(rows) != 3 {
-		t.Fatalf("without debts expected 3 rows (no divider), got %d: %+v", len(rows), rows)
+		t.Fatalf("without debts expected 3 rows, got %d: %+v", len(rows), rows)
 	}
 
 	if _, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 50000, Currency: "RUB"}); err != nil {
@@ -1975,8 +1967,8 @@ func TestDebtsScreenTopButtonsOrderStyleAndDivider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) < 5 {
-		t.Fatalf("expected top 3 + divider + debt rows, got %d: %+v", len(rows), rows)
+	if len(rows) < 4 {
+		t.Fatalf("expected top 3 + debt rows, got %d: %+v", len(rows), rows)
 	}
 	wantTop := []struct {
 		text string
@@ -1995,17 +1987,10 @@ func TestDebtsScreenTopButtonsOrderStyleAndDivider(t *testing.T) {
 			t.Fatalf("row %d = %+v, want text=%q data=%q style=primary", i, btn, want.text, want.data)
 		}
 	}
-	divider := rows[3][0]
-	if divider.Text != buttonDebtsDivider || divider.CallbackData != cbDebtsDivider || divider.Style != "" {
-		t.Fatalf("divider = %+v", divider)
-	}
-	if rows[4][0].Style != "" {
-		t.Fatalf("debt row should stay unstyled, got %+v", rows[4][0])
+	if rows[3][0].Style != "" {
+		t.Fatalf("debt row should stay unstyled, got %+v", rows[3][0])
 	}
 
-	d.fake.reset()
-	d.press(1, cbDebtsDivider)
-	d.fake.find(t, "answerCallbackQuery", "", "")
 }
 
 func TestDebtsScreenKeepsConfirmedPairSeparateWithNetTotal(t *testing.T) {
@@ -2047,15 +2032,11 @@ func TestDebtsScreenKeepsConfirmedPairSeparateWithNetTotal(t *testing.T) {
 	if strings.Contains(text, "0 ₽ из") || strings.Count(text, "•") != 2 {
 		t.Fatalf("unexpected debt lines: %q", text)
 	}
-	found := false
 	for _, row := range rows {
 		for _, button := range row {
-			if button.Text == "📋 Я должен · Максим · 20 ₽" && button.CopyText != nil && button.CopyText.Text == "20" {
-				found = true
+			if button.CopyText != nil {
+				t.Fatalf("unexpected copy button: %+v", button)
 			}
 		}
-	}
-	if !found {
-		t.Fatalf("net copy button missing: %+v", rows)
 	}
 }

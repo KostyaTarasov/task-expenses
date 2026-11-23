@@ -12,11 +12,6 @@ func richDebtsHTML(text string, rows [][]models.InlineKeyboardButton) string {
 	var out strings.Builder
 	out.WriteString(text)
 	for _, row := range rows {
-		if len(row) == 1 && row[0].CallbackData == cbDebtsDivider {
-			out.WriteString("\n\n")
-			out.WriteString(html.EscapeString(row[0].Text))
-			continue
-		}
 		if len(row) == 1 {
 			out.WriteString("\n<tg-button-row>")
 		} else {

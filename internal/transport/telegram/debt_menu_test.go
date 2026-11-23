@@ -222,8 +222,8 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 			t.Fatalf("реквизиты продублированы в кнопках: %s", card.form["reply_markup"])
 		}
 	}
-	if !strings.Contains(card.form["reply_markup"], `"copy_text":{"text":"5000"}`) {
-		t.Fatalf("нет кнопки копирования суммы: %s", card.form["reply_markup"])
+	if strings.Contains(card.form["reply_markup"], `"copy_text"`) {
+		t.Fatalf("лишняя кнопка копирования суммы: %s", card.form["reply_markup"])
 	}
 
 	d.fake.reset()

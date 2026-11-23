@@ -147,7 +147,6 @@ const (
 const (
 	buttonOpenReceipts        = "🧾 Открыть чеки"
 	buttonOpenReceiptsWithNum = "🧾 Открыть чеки · незавершённых: %d"
-	buttonDebtsDivider        = "— По долгам —"
 	textReceiptListEmpty      = "🧾 Чеки\nНовый чек — пришли фото или нажми кнопку ниже."
 	textReceiptListOpen       = "🧾 Чеки\nОткрой чек, чтобы выбрать своё или посмотреть ответы. Новый — по фото или кнопке ниже."
 )
@@ -816,10 +815,7 @@ const (
 • <b>Выгрузка и удаление:</b> экспорт в Excel — в панели. Для удаления профиля ТратКота отправь <b>/delete_me</b> и подтверди кнопкой. Подтверждённые общие долги останутся у второй стороны без твоего имени. Данные в резервных копиях исчезнут по мере их ротации.`
 )
 
-const (
-	buttonCopyDebtAmount = "📋 Я должен · %s · %s"
-	buttonCopyOwedAmount = "📋 Мне должны · %s · %s"
-)
+const ()
 
 const (
 	buttonPhotoExpense      = "💸 Расход"

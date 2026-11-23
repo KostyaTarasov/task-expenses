@@ -78,11 +78,7 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 	if row := h.paymentRow(ctx, userID); row != nil {
 		rows = append(rows, row)
 	}
-	debtRows := debtsKeyboard(list, userID)
-	if len(rows) > 0 && len(debtRows) > 0 {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonDebtsDivider, CallbackData: cbDebtsDivider}})
-	}
-	rows = append(rows, debtRows...)
+	rows = append(rows, debtsKeyboard(list, userID)...)
 	return formatDebts(list, userID, h.service.Today()), rows, nil
 }
 
