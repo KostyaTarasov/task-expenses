@@ -416,7 +416,7 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	choice.mu.Unlock()
 	h.recordPhotoIntent(ctx, choice.token, intent)
 	if intent == "split" {
-		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID, false)
+		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID, true)
 		return
 	}
 	h.runPhotoIntent(ctx, b, choice, intent, caption, started)
@@ -585,7 +585,11 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		h.logger.Warn("не удалось выбрать режим чека по подписи", "error", err)
 	}
 	if replyModes {
-		h.sendReceiptModeKeyboard(saveCtx, b, m.From.ID, draft)
+		prompt := textReceiptModePrompt
+		if fallback {
+			prompt = text + "\n\n" + prompt
+		}
+		h.sendReceiptModeKeyboard(saveCtx, b, m.From.ID, draft, prompt)
 		return
 	}
 	h.sendReceiptModes(saveCtx, b, m, draft, promptID, text)

@@ -382,7 +382,7 @@ func TestPhotoDebtScopeRejectsWrongExpenseTool(t *testing.T) {
 	}
 }
 
-func TestReceiptPhotoCreatesOnlyDraftAndPreservesEditorRedirect(t *testing.T) {
+func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 	f := newPhotoBot(t)
 	f.vision.text = `{"currency":"RUB","date":"2026-10-28","total":15,"items":[{"id":"1","name":"Кофе","amount":5},{"id":"2","name":"Чай","amount":10}],"service":{"amount":0,"included":true},"tip":{"amount":0,"included":false},"discount":{"amount":0,"included":true},"complete":true,"unreadable":false}`
 	f.message(1, "", true)
@@ -392,28 +392,52 @@ func TestReceiptPhotoCreatesOnlyDraftAndPreservesEditorRedirect(t *testing.T) {
 		t.Fatalf("receipt calls=%d/%d/%d", f.files.Load(), f.vision.calls, f.chat.calls)
 	}
 	progress := f.fake.find(t, "editMessageText", "42", "Читаю чек")
-	call := f.fake.find(t, "editMessageText", "42", "?receipt=")
-	if progress.form["message_id"] != fmt.Sprint(choice.promptID) || call.form["message_id"] != progress.form["message_id"] || progress.form["reply_markup"] != `{"inline_keyboard":[]}` {
-		t.Fatalf("чтение должно убрать кнопки и обновить то же сообщение: %+v, %+v", progress, call)
+	if progress.form["message_id"] != fmt.Sprint(choice.promptID) || progress.form["reply_markup"] != `{"inline_keyboard":[]}` {
+		t.Fatalf("чтение должно убрать кнопки и обновить то же сообщение: %+v", progress)
 	}
-	if strings.Contains(call.form["reply_markup"], "private-file-id") {
-		t.Fatal("file identifier leaked to browser")
-	}
-	if rows, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true}); err != nil || len(rows) != 0 {
-		t.Fatalf("OCR wrote debts: %+v %v", rows, err)
-	}
+	call := f.fake.find(t, "sendMessage", "42", textReceiptModePrompt)
 	markup := call.form["reply_markup"]
-	if strings.Contains(markup, `"style"`) {
-		t.Fatalf("выбор способа разделения чека должен быть равноправным: %s", markup)
+	if strings.Contains(markup, "inline_keyboard") || strings.Contains(markup, "private-file-id") {
+		t.Fatalf("режимы должны быть в нижней клавиатуре: %s", markup)
+	}
+	var keyboard models.ReplyKeyboardMarkup
+	if err := json.Unmarshal([]byte(markup), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{buttonReceiptModeEqual}, {buttonReceiptModeAmounts}, {buttonReceiptModeItems}, {buttonReceiptManual}, {buttonBack}}
+	if len(keyboard.Keyboard) != len(want) {
+		t.Fatalf("mode keyboard rows = %+v", keyboard.Keyboard)
+	}
+	for i, row := range want {
+		if len(keyboard.Keyboard[i]) != 1 || keyboard.Keyboard[i][0].Text != row[0] {
+			t.Fatalf("mode keyboard row %d = %+v", i, keyboard.Keyboard[i])
+		}
+	}
+	if keyboard.Keyboard[3][0].WebApp == nil {
+		t.Fatal("manual mode is not a WebApp button")
 	}
 	start := strings.Index(markup, "?receipt=") + len("?receipt=")
 	id := markup[start : start+32]
 	if mime, data, err := f.h.receipts.Image(context.Background(), id, 42); err != nil || mime != "image/jpeg" || len(data) == 0 {
 		t.Fatalf("receipt photo was not saved: %q %d %v", mime, len(data), err)
 	}
-	if f.files.Load() != 1 {
-		t.Fatal("photo was downloaded twice")
+	if rows, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true}); err != nil || len(rows) != 0 {
+		t.Fatalf("OCR wrote debts: %+v %v", rows, err)
 	}
+	if f.files.Load() != 1 || f.h.peekDebtStep(42) != debtStepReceiptModes {
+		t.Fatalf("photo downloaded %d times, mode step %q", f.files.Load(), f.h.peekDebtStep(42))
+	}
+
+	f.fake.reset()
+	f.message(2, buttonReceiptModeEqual, false)
+	views, err := f.h.receipts.ListCollaborations(context.Background(), 42)
+	if err != nil || len(views) != 1 || views[0].Mode != domain.ReceiptModeEqual {
+		t.Fatalf("collaborations = %+v err %v", views, err)
+	}
+	if f.h.peekDebtStep(42) != "" {
+		t.Fatalf("mode button left step %q", f.h.peekDebtStep(42))
+	}
+	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
 }
 
 func TestEqualPhotoCaptionSelectsModeWithoutPublishing(t *testing.T) {

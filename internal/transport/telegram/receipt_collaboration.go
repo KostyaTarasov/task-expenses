@@ -143,7 +143,7 @@ func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Me
 	h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, text+textReceiptDraftModes, rows)
 }
 
-func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userID int64, draft domain.ReceiptDraft) {
+func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userID int64, draft domain.ReceiptDraft, text string) {
 	manual := models.KeyboardButton{Text: buttonReceiptManual}
 	if app := h.receiptApp(draft.ID); app != "" {
 		manual.WebApp = &models.WebAppInfo{URL: app}
@@ -160,7 +160,7 @@ func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userI
 		OneTimeKeyboard: true,
 	}
 	h.setReceiptModeStep(userID, draft.ID, draft.Revision)
-	h.sendDebtKeyboard(ctx, b, userID, textReceiptModePrompt, keyboard)
+	h.sendDebtKeyboard(ctx, b, userID, text, keyboard)
 }
 
 func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.Message) bool {
