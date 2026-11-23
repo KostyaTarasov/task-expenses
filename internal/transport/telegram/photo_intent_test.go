@@ -152,7 +152,7 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 		t.Fatalf("не удалось разобрать клавиатуру фото: %v", err)
 	}
 	wantRows := [][]string{{buttonPhotoSplit}, {buttonPhotoExpense}, {buttonPhotoIncome}, {buttonPhotoInvestments}, {buttonPhotoInspect}}
-	if len(keyboard.Keyboard) != len(wantRows) || !keyboard.OneTimeKeyboard || !keyboard.ResizeKeyboard {
+	if len(keyboard.Keyboard) != len(wantRows) || !keyboard.ResizeKeyboard {
 		t.Fatalf("клавиатура фото = %+v", keyboard)
 	}
 	for row, want := range wantRows {

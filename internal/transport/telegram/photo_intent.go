@@ -138,8 +138,7 @@ func photoIntentReplyKeyboard() models.ReplyKeyboardMarkup {
 			{{Text: buttonPhotoInvestments}},
 			{{Text: buttonPhotoInspect}},
 		},
-		ResizeKeyboard:  true,
-		OneTimeKeyboard: true,
+		ResizeKeyboard: true,
 	}
 }
 

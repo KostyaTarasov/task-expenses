@@ -156,8 +156,7 @@ func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userI
 			{manual},
 			{{Text: buttonBack}},
 		},
-		ResizeKeyboard:  true,
-		OneTimeKeyboard: true,
+		ResizeKeyboard: true,
 	}
 	h.setReceiptModeStep(userID, draft.ID, draft.Revision)
 	h.sendDebtKeyboard(ctx, b, userID, text, keyboard)
@@ -819,7 +818,7 @@ func (h *Handler) receiptContactsAction(a receiptAction) {
 		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, OneTimeKeyboard: true}
+	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: "Выбрать участников чека", RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Выбери людей для чека №" + id[len(id)-6:] + ". Пока приглашения не отправляются. Вернуться к этому чеку можно по его карточке.", ReplyMarkup: keyboard}); err != nil {
 		h.logger.Warn("не удалось предложить контакты чека", "error", err)
 		return
@@ -1165,7 +1164,7 @@ func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick
 	for _, label := range pick.labels {
 		rows = append(rows, []models.KeyboardButton{{Text: label}})
 	}
-	rows = append(rows, []models.KeyboardButton{contact}, []models.KeyboardButton{{Text: buttonBack}})
+	rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
 	return text, models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true}
 }
 

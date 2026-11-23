@@ -26,8 +26,8 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 
 	sharedCallback(f, 42, collectionCallback(view, "recent"))
 	empty := f.fake.find(t, "sendMessage", "42", textReceiptRecentEmpty)
-	if !strings.Contains(empty.form["reply_markup"], buttonPickContact) || !strings.Contains(empty.form["reply_markup"], `"request_users"`) || !strings.Contains(empty.form["reply_markup"], buttonBack) {
-		t.Fatalf("кнопки выбора потеряны при пустом списке: %s", empty.form["reply_markup"])
+	if strings.Contains(empty.form["reply_markup"], buttonPickContact) || !strings.Contains(empty.form["reply_markup"], buttonBack) {
+		t.Fatalf("в пустом списке лишние или недостающие кнопки: %s", empty.form["reply_markup"])
 	}
 	if strings.Contains(empty.form["reply_markup"], "Вася") {
 		t.Fatalf("unexpected partner in empty list: %s", empty.form["reply_markup"])
@@ -55,10 +55,13 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 	if !strings.Contains(markup, `"keyboard"`) || strings.Contains(markup, `"inline_keyboard"`) {
 		t.Fatalf("список не показан нижней панелью: %s", markup)
 	}
-	for _, want := range []string{`"text":"Вася"`, `"text":"Вася · 2"`, `"text":"Вася · 3"`, buttonPickContact, buttonBack} {
+	for _, want := range []string{`"text":"Вася"`, `"text":"Вася · 2"`, `"text":"Вася · 3"`, buttonBack} {
 		if !strings.Contains(markup, want) {
 			t.Fatalf("в нижней панели нет %s: %s", want, markup)
 		}
+	}
+	if strings.Contains(markup, buttonPickContact) {
+		t.Fatalf("в списке недавних есть лишняя кнопка контактов: %s", markup)
 	}
 	if !strings.Contains(list.form["text"], `href="tg://user?id=7"`) {
 		t.Fatalf("профиль без приватности не показан: %s", list.form["text"])

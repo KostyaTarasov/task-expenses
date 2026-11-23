@@ -78,7 +78,7 @@ func TestDebtItemsMovesModesToBottomKeyboard(t *testing.T) {
 	if err := json.Unmarshal([]byte(prompt.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatal(err)
 	}
-	if !keyboard.OneTimeKeyboard || !keyboard.ResizeKeyboard {
+	if !keyboard.ResizeKeyboard {
 		t.Fatalf("mode keyboard flags = %+v", keyboard)
 	}
 	want := [][]string{{buttonReceiptModeEqual}, {buttonReceiptModeAmounts}, {buttonReceiptModeItems}, {buttonReceiptManual}, {buttonBack}}
@@ -136,7 +136,7 @@ func TestReceiptContactsPickerCancellationRestoresMenu(t *testing.T) {
 	view := sharedReceipt(t, f)
 	sharedCallback(f, 42, collectionCallback(view, "contacts"))
 	picker := f.fake.find(t, "sendMessage", "42", "Выбери людей для чека")
-	if !strings.Contains(picker.form["reply_markup"], `"one_time_keyboard":true`) || f.h.peekDebtStep(42) != receiptContactsStep {
+	if f.h.peekDebtStep(42) != receiptContactsStep {
 		t.Fatalf("picker keyboard or state missing: %s", picker.form["reply_markup"])
 	}
 	f.fake.reset()
