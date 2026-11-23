@@ -167,6 +167,21 @@ func TestRepaymentButtonSkipsPendingReturn(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", textDebtRepaidINone)
 }
 
+func TestPaymentExamplesAreShortAndOwnListHasCopyHint(t *testing.T) {
+	for _, text := range []string{textPaymentAsk, textPaymentMore} {
+		if !strings.Contains(text, "Примеры:") || !strings.Contains(text, "«Т-Банк +7 900…»") || !strings.Contains(text, "«Яндекс Банк 2204 …»") {
+			t.Fatalf("примеры = %q", text)
+		}
+		if strings.Contains(text, "900 123-45-67") || strings.Contains(text, "2204 3200") || strings.Contains(text, "GE29") {
+			t.Fatalf("примеры содержат полный номер: %q", text)
+		}
+	}
+	want := "1. Яндекс Банк · <code>2204 3200 0000 0000</code> ⧉"
+	if got := paymentList([]domain.PaymentDetails{{Bank: "Яндекс Банк", Number: "2204 3200 0000 0000"}}); got != want {
+		t.Fatalf("список реквизитов = %q,want %q", got, want)
+	}
+}
+
 func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d := newDebtBot(t)
 	ctx := context.Background()

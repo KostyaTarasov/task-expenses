@@ -66,13 +66,13 @@ const (
 	textDebtRepaidMeNone   = "📥 Сейчас тебе никто не должен."
 	textDebtRepaidINone    = "📤 Сейчас у тебя нет долгов."
 
-	textPaymentExamples = "«Т-Банк +7 900 123-45-67»\n«Яндекс Банк 2204 3200 0000 0000»\n«Bank of Georgia GE29BG0000000000000000»"
+	textPaymentExamples = "«Т-Банк +7 900…»\n«Яндекс Банк 2204 …»"
 	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\n" +
 		"Укажи карту, телефон (СБП) или IBAN, куда тебе удобно получать переводы. Друзья увидят реквизиты прямо в списке долгов и скопируют номер долгим нажатием — без вопросов «куда скинуть?» каждый раз.\n\n" +
-		"Напиши банк и номер, несколько — каждые с новой строки:\n" +
+		"Напиши банк и номер, несколько — каждые с новой строки:\nПримеры:\n" +
 		textPaymentExamples
 	textPaymentList   = "💳 <b>Мои реквизиты</b>\n%s\n\n"
-	textPaymentMore   = "Чтобы добавить ещё, напиши банк и номер, несколько — каждые с новой строки:\n" + textPaymentExamples + "\n🗑 — удалить.\n"
+	textPaymentMore   = "Чтобы добавить ещё, напиши банк и номер, несколько — каждые с новой строки:\nПримеры:\n" + textPaymentExamples + "\n🗑 — удалить.\n"
 	textPaymentFull   = "Сохранено максимум. Чтобы добавить новые, удали лишние кнопкой 🗑.\n"
 	textPaymentSeen   = "Эти реквизиты видят те, кто должен тебе деньги, прямо в списке долгов — номер копируется долгим нажатием без лишней переписки."
 	textPaymentSaved  = "✅ <b>Реквизиты сохранены</b>\n%s\n\nТеперь те, кто должен тебе деньги, увидят их в списке долгов и скопируют номер долгим нажатием. Изменить или удалить — кнопкой «💳 Мои реквизиты» под списком."
@@ -304,10 +304,18 @@ func paymentLine(details domain.PaymentDetails) string {
 	return html.EscapeString(details.Bank) + " · <code>" + html.EscapeString(details.Number) + "</code>"
 }
 
+func paymentCopyableLine(d domain.PaymentDetails) string {
+	line := paymentLine(d)
+	if strings.TrimSpace(d.Number) != "" {
+		line += " ⧉"
+	}
+	return line
+}
+
 func paymentList(details []domain.PaymentDetails) string {
 	lines := make([]string, len(details))
 	for i, d := range details {
-		lines[i] = fmt.Sprintf("%d. %s", i+1, paymentLine(d))
+		lines[i] = fmt.Sprintf("%d. %s", i+1, paymentCopyableLine(d))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -319,11 +327,7 @@ func payToLines(details []domain.PaymentDetails) []string {
 		if i == 0 {
 			format = textPersonPayTo
 		}
-		line := paymentLine(d)
-		if strings.TrimSpace(d.Number) != "" {
-			line += " ⧉"
-		}
-		lines[i] = fmt.Sprintf(format, line)
+		lines[i] = fmt.Sprintf(format, paymentCopyableLine(d))
 	}
 	return lines
 }
