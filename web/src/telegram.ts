@@ -30,8 +30,11 @@ type WebApp = {
 const webApp = (window as { Telegram?: { WebApp?: WebApp } }).Telegram?.WebApp
 
 const launchParams = new URLSearchParams(window.location.hash.slice(1))
+const launchQuery = new URLSearchParams(window.location.search)
 
 export const telegramInitData = launchParams.get('tgWebAppData') || webApp?.initData
+
+export const panelToken = launchQuery.get('t') || ''
 
 function browserTimeZone(): string {
   try {
@@ -47,7 +50,7 @@ export const telegramClient = {
   time_zone: browserTimeZone(),
 }
 
-export const inTelegram = !!telegramInitData
+export const inTelegram = !!(telegramInitData || panelToken)
 
 export const closeTelegramApp = webApp && inTelegram ? () => {
   setClosingConfirmation(false)

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
@@ -22,6 +23,7 @@ const (
 	webAppClockSkew       = time.Minute
 	sessionTTL            = 30 * 24 * time.Hour
 	sessionExtendInterval = 24 * time.Hour
+	panelTokenTTL         = 30 * 24 * time.Hour
 )
 
 type Repository interface {
@@ -57,6 +59,70 @@ func (a *Service) WebAppLogin(ctx context.Context, initData string) (string, dom
 		return "", domain.Viewer{}, err
 	}
 	return session, a.viewer(userID), nil
+}
+
+func (a *Service) PanelToken(userID int64) string {
+	if a == nil || a.botToken == "" || userID <= 0 {
+		return ""
+	}
+	key := newSigningKey(a.botToken)
+	return panelToken(key, userID, a.now().Add(panelTokenTTL))
+}
+
+func (a *Service) PanelTokenLogin(ctx context.Context, token string) (string, domain.Viewer, error) {
+	if a == nil || a.botToken == "" {
+		return "", domain.Viewer{}, domain.ErrUnauthorized
+	}
+	userID, ok := validatePanelToken(token, newSigningKey(a.botToken), a.now())
+	if !ok {
+		return "", domain.Viewer{}, domain.ErrUnauthorized
+	}
+	session, err := a.issueSession(ctx, userID)
+	if err != nil {
+		return "", domain.Viewer{}, err
+	}
+	return session, a.viewer(userID), nil
+}
+
+func newSigningKey(botToken string) []byte {
+	secret := hmac.New(sha256.New, []byte("WebAppData"))
+	secret.Write([]byte(botToken))
+	return secret.Sum(nil)
+}
+
+func panelToken(key []byte, userID int64, expires time.Time) string {
+	exp := expires.Unix()
+	mac := hmac.New(sha256.New, key)
+	_, _ = fmt.Fprintf(mac, "panel:%d:%d", userID, exp)
+	return strconv.FormatInt(userID, 10) + "." + strconv.FormatInt(exp, 10) + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func validatePanelToken(raw string, key []byte, now time.Time) (int64, bool) {
+	if raw == "" || len(raw) > 256 || len(key) == 0 {
+		return 0, false
+	}
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return 0, false
+	}
+	userID, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || userID <= 0 {
+		return 0, false
+	}
+	exp, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || exp < now.Unix() {
+		return 0, false
+	}
+	sig, err := hex.DecodeString(parts[2])
+	if err != nil || len(sig) != sha256.Size {
+		return 0, false
+	}
+	mac := hmac.New(sha256.New, key)
+	_, _ = fmt.Fprintf(mac, "panel:%d:%d", userID, exp)
+	if !hmac.Equal(mac.Sum(nil), sig) {
+		return 0, false
+	}
+	return userID, true
 }
 
 func (a *Service) webAppUser(initData string) (int64, error) {

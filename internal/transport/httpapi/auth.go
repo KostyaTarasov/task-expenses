@@ -46,10 +46,11 @@ func (a *API) scope(r *http.Request) *int64 {
 }
 
 type webAppLoginInput struct {
-	InitData string `json:"init_data"`
-	Version  string `json:"version"`
-	Platform string `json:"platform"`
-	TimeZone string `json:"time_zone"`
+	InitData   string `json:"init_data"`
+	PanelToken string `json:"panel_token"`
+	Version    string `json:"version"`
+	Platform   string `json:"platform"`
+	TimeZone   string `json:"time_zone"`
 }
 
 func WithWidgets(service *widget.Service) Option {
@@ -79,7 +80,17 @@ func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
 		a.error(w, currentErr)
 		return
 	}
-	session, viewer, err := a.auth.WebAppLogin(r.Context(), input.InitData)
+	var session string
+	var viewer domain.Viewer
+	var err error
+	if input.InitData != "" {
+		session, viewer, err = a.auth.WebAppLogin(r.Context(), input.InitData)
+	} else if input.PanelToken != "" {
+		session, viewer, err = a.auth.PanelTokenLogin(r.Context(), input.PanelToken)
+	} else {
+		a.error(w, domain.ErrUnauthorized)
+		return
+	}
 	if err != nil {
 		a.error(w, err)
 		return

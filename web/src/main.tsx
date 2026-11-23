@@ -4,7 +4,7 @@ import { api, HttpError } from './api'
 import { BottomNavigation, NavigationIcon } from './BottomNavigation'
 import { ReceiptRoute } from './SharedReceipt'
 import { localDateString } from './date'
-import { addToHomeScreen, closeTelegramApp, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen } from './telegram'
+import { addToHomeScreen, closeTelegramApp, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen, panelToken } from './telegram'
 import type { User, Viewer } from './types'
 import './theme.css'
 import './style.css'
@@ -154,7 +154,7 @@ function App({ initData }: { initData: string }) {
   }, [viewer?.admin, refreshFeedbackCount])
 
   useEffect(() => {
-    loadInitialData(initData, api, telegramClient)
+    loadInitialData(initData, api, telegramClient, panelToken)
       .then(([me, userResponse, metaResponse]) => {
         setViewer(me)
         setUsers(userResponse.items)
@@ -202,4 +202,4 @@ function App({ initData }: { initData: string }) {
   )
 }
 
-createRoot(document.getElementById('root')!).render(telegramInitData ? <App initData={telegramInitData} /> : <TelegramEntry />)
+createRoot(document.getElementById('root')!).render((telegramInitData || panelToken) ? <App initData={telegramInitData || ''} /> : <TelegramEntry />)

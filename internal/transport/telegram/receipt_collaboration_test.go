@@ -152,37 +152,6 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 	}
 }
 
-func TestDebtItemsManualOpensEditorButton(t *testing.T) {
-	f := newPhotoBot(t)
-	f.h.investments = &invest.Service{}
-	f.message(1, buttonDebtItems, false)
-	f.fake.reset()
-	f.message(2, buttonReceiptManual, false)
-	editor := f.fake.find(t, "sendMessage", "42", textReceiptManualEditor)
-	var markup models.InlineKeyboardMarkup
-	if err := json.Unmarshal([]byte(editor.form["reply_markup"]), &markup); err != nil {
-		t.Fatal(err)
-	}
-	if len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 {
-		t.Fatalf("ожидалась одна кнопка редактора: %s", editor.form["reply_markup"])
-	}
-	button := markup.InlineKeyboard[0][0]
-	if button.Text != buttonReceiptCardEdit || button.WebApp == nil || !strings.HasPrefix(button.WebApp.URL, "https://panel.example/app?receipt=") {
-		t.Fatalf("кнопка редактора = %+v", button)
-	}
-	menu := f.fake.find(t, "sendMessage", "42", textMenuRestored)
-	if !strings.Contains(menu.form["reply_markup"], buttonBudget) {
-		t.Fatalf("меню не восстановлено: %s", menu.form["reply_markup"])
-	}
-	views, err := f.h.receipts.ListCollaborations(context.Background(), 42)
-	if err != nil || len(views) != 0 {
-		t.Fatalf("manual mode started collaboration: %+v %v", views, err)
-	}
-	if f.h.peekDebtStep(42) != "" || f.chat.calls != 0 {
-		t.Fatalf("manual mode left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
-	}
-}
-
 func TestReceiptContactsPickerCancellationRestoresMenu(t *testing.T) {
 	f := newPhotoBot(t)
 	f.h.investments = &invest.Service{}
