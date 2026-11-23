@@ -259,6 +259,14 @@ func TestReceiptCardPanelMenuButtonRestoredOnOtherSection(t *testing.T) {
 	if _, ok := f.h.pendingReceiptPick(42); ok {
 		t.Fatal("уход в другой раздел не закрыл панель чека")
 	}
+
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	f.fake.reset()
+	f.message(44, buttonHelp, false)
+	if !hasMenuButtonCall(f, PanelButton) {
+		t.Fatal("уход в помощь оставил кнопку редактора чека")
+	}
 }
 
 func hasMenuButtonCall(f *photoBot, text string) bool {
