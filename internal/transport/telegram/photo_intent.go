@@ -318,8 +318,8 @@ func isPhotoMessage(m *models.Message) bool {
 func (h *Handler) discardPhotoChoice(choice *photoChoice) {
 	choice.mu.Lock()
 	choice.finished = true
-	choice.mu.Unlock()
 	h.clearPhotoAwaiting(choice)
+	choice.mu.Unlock()
 }
 
 func (h *Handler) clearPhotoAwaiting(choice *photoChoice) {
@@ -447,16 +447,22 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
 		return true
 	}
-	if intent == "cancel" {
-		h.clearPending(m.From.ID)
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceCanceled)
-		return true
-	}
-	if h.feedbackActive(ctx, m.From.ID) {
+	if intent != "cancel" && h.feedbackActive(ctx, m.From.ID) {
 		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoFinishFeedback)
 		return true
 	}
-	h.takeDebtPending(m.From.ID)
+	h.debtStepsMu.Lock()
+	if h.debtSteps[m.From.ID] != pending {
+		h.debtStepsMu.Unlock()
+		return true
+	}
+	delete(h.debtSteps, m.From.ID)
+	h.debtStepsMu.Unlock()
+	if intent == "cancel" {
+		h.discardPhotoChoice(choice)
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceCanceled)
+		return true
+	}
 	h.usePhotoChoice(ctx, b, choice, intent, choice.message.Caption, time.Now())
 	return true
 }
