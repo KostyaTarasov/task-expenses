@@ -268,7 +268,7 @@ func (s *Service) DropDuplicate(ctx context.Context, id, userID int64) (domain.D
 	if current.CreatedBy != userID || current.Status != domain.DebtPersonal {
 		return domain.Debt{}, fmt.Errorf("%w: эта запись уже не только твоя — удалить её этой кнопкой нельзя", domain.ErrValidation)
 	}
-	return s.Delete(ctx, id, userID)
+	return s.deleteDebt(ctx, current, userID)
 }
 
 func (s *Service) CancelInvite(ctx context.Context, id, userID int64) (domain.Debt, error) {

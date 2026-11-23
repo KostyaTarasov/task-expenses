@@ -433,13 +433,17 @@ func (s *Service) Delete(ctx context.Context, id, userID int64) (domain.Debt, er
 	if err != nil {
 		return domain.Debt{}, err
 	}
+	return s.deleteDebt(ctx, current, userID)
+}
+
+func (s *Service) deleteDebt(ctx context.Context, current domain.Debt, userID int64) (domain.Debt, error) {
 	if hasSettlementPayment(current.Payments) {
 		return domain.Debt{}, fmt.Errorf("%w: запись закрыта взаимозачётом и хранится как история", domain.ErrValidation)
 	}
 	if current.Status == domain.DebtConfirmed && !current.Creditor(userID) {
 		return domain.Debt{}, fmt.Errorf("%w: подтверждённый долг удаляет только тот, кому должны; отметь возврат или попроси %s списать долг", domain.ErrValidation, current.Counterparty)
 	}
-	deleted, err := s.repo.DeleteDebt(ctx, id, userID, current.Status)
+	deleted, err := s.repo.DeleteDebt(ctx, current.ID, userID, current.Status)
 	if err != nil {
 		return domain.Debt{}, err
 	}

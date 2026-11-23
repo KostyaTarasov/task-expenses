@@ -124,7 +124,7 @@ func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int6
 		}
 		h.logger.Warn("rich-сообщение не поддержано, отправляю обычное", "error", err)
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: last, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: last, ParseMode: models.ParseModeHTML, ReplyMarkup: classicDebtsKeyboard(rows)}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
 }
@@ -210,7 +210,9 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	}
 	if action == cbDebtLink {
 		h.answer(ctx, b, q.ID, "", false)
-		if message != nil {
+		if fromList {
+			h.showUnsentDebt(requestCtx, b, message, userID, id)
+		} else if message != nil {
 			h.offerInvites(requestCtx, b, message.Chat.ID, userID, []int64{id})
 		}
 		return
@@ -239,7 +241,7 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		request, err = h.debts.RequestSettlement(requestCtx, id, userID)
 		if err == nil {
 			card = fmt.Sprintf(textSettlementOutgoing, html.EscapeString(request.Counterparty))
-			note = "Предложение объединить долги отправлено."
+			note = textSettlementProposalSent
 		}
 	case cbSettlementAccept, cbSettlementReject:
 		accept := action == cbSettlementAccept
@@ -247,13 +249,13 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		request, err = h.debts.RespondSettlement(requestCtx, id, userID, accept)
 		if err == nil {
 			if request.Kind == domain.SettlementIncrease && accept {
-				card, note = "✅ Добавление к существующему долгу подтверждено.", "Изменение долга подтверждено."
+				card, note = textSettlementIncreaseAcceptedCard, textSettlementIncreaseAcceptedNote
 			} else if request.Kind == domain.SettlementIncrease {
-				card, note = fmt.Sprintf(textSettlementIncreaseRejected, html.EscapeString(request.Counterparty), html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), "Предложение отклонено."
+				card, note = fmt.Sprintf(textSettlementIncreaseRejected, html.EscapeString(request.Counterparty), html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), textSettlementRejectedNote
 			} else if accept {
-				card, note = "✅ Долги объединены в один.", "Долги объединены."
+				card, note = textSettlementAcceptedCard, textSettlementAcceptedNote
 			} else {
-				card, note = "✖️ Предложение объединить долги отклонено. Долги не изменены.", "Предложение отклонено."
+				card, note = textSettlementRejectedCard, textSettlementRejectedNote
 			}
 		}
 	case cbDebtAccept, cbDebtAcceptPaid:
@@ -266,7 +268,7 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	case cbDebtCancel:
 		var d domain.Debt
 		d, err = h.debts.CancelInvite(requestCtx, id, userID)
-		card, note = fmt.Sprintf(textDebtWithdrawn, html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency))), "Запрос отозван"
+		card, note = fmt.Sprintf(textDebtWithdrawn, html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency))), textDebtWithdrawnNote
 	case cbDebtUnsentRemove:
 		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
 		card, note = textDebtUnsentRemoved, textDebtUnsentRemoved
@@ -288,7 +290,6 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		payment, d, err = h.debts.RejectPayment(requestCtx, id, userID)
 		card, note = paymentCard(d, payment)+"\n\n"+textCardPayRejected, textCardPayRejected
 	}
-	// Нажатия пишутся в лог с результатом: по нему видно, дошла ли кнопка и почему не сработала.
 	h.logger.Info("нажатие кнопки долга", "user_id", userID, "action", action, "id", id, "from_list", fromList, "error", errText(err))
 	if err != nil {
 		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
@@ -365,7 +366,7 @@ func (h *Handler) refreshDebts(ctx context.Context, b *bot.Bot, message *models.
 	}
 	params := &bot.EditMessageTextParams{ChatID: message.Chat.ID, MessageID: message.ID, Text: text, ParseMode: models.ParseModeHTML}
 	if len(rows) > 0 {
-		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: rows}
+		params.ReplyMarkup = classicDebtsKeyboard(rows)
 	}
 	if _, err := b.EditMessageText(ctx, params); err != nil {
 		h.logger.Warn("не удалось обновить раздел долгов", "error", err)
@@ -451,6 +452,25 @@ func (h *Handler) handleSentListCallback(ctx context.Context, b *bot.Bot, q *mod
 	}
 	h.showCard(ctx, b, q.Message.Message, q.Data == sentListEditCallback, text, rows[:min(len(rows), maxDebtButtons)])
 	return true
+}
+
+func (h *Handler) showUnsentDebt(ctx context.Context, b *bot.Bot, message *models.Message, userID, id int64) {
+	if message == nil {
+		return
+	}
+	d, err := h.debts.Get(ctx, id, userID)
+	if err != nil || d.CreatedBy != userID || d.Status != domain.DebtPersonal {
+		h.showCard(ctx, b, message, false, textUnsentDebtGone, nil)
+		return
+	}
+	text := fmt.Sprintf(textUnsentDebtCard, html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d)))
+	if comment := strings.TrimSpace(d.Comment); comment != "" {
+		text += fmt.Sprintf(textSentFor, html.EscapeString(comment))
+	}
+	h.showCard(ctx, b, message, false, text, [][]models.InlineKeyboardButton{
+		{{Text: buttonUnsentDebtSend, CallbackData: callback(cbDebtLink, id, false)}},
+		{{Text: buttonUnsentDebtRemove, Style: "danger", CallbackData: callback(cbDebtUnsentRemove, id, false)}},
+	})
 }
 
 func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Message, userID, id int64, edit bool) {

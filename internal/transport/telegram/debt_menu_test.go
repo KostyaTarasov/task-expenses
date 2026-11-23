@@ -191,7 +191,7 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 			t.Fatal(err)
 		}
 		d.fake.reset()
-		d.press(1, callback(cbDebtLink, created.ID, true))
+		d.press(1, callback(cbDebtLink, created.ID, false))
 		d.message(1, "", &models.UsersShared{RequestID: int(created.ID), Users: []models.SharedUser{{UserID: partner, FirstName: name}}})
 		return created.ID
 	}

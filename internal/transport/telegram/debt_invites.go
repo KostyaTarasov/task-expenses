@@ -286,19 +286,14 @@ func parseSendCallback(data string) (int64, int64, bool) {
 }
 
 const (
-	maxButtonRunes      = 34
-	maxShortButtonRunes = 24
-	minButtonName       = 4
+	maxButtonRunes = 34
+	minButtonName  = 4
 )
 
 func fitName(name string, build func(string) string) string {
-	return fitNameLimit(maxButtonRunes, name, build)
-}
-
-func fitNameLimit(limit int, name string, build func(string) string) string {
 	text := build(name)
 	short := []rune(strings.TrimSpace(name))
-	for len([]rune(text)) > limit && len(short) > minButtonName {
+	for len([]rune(text)) > maxButtonRunes && len(short) > minButtonName {
 		short = short[:len(short)-1]
 		text = build(strings.TrimSpace(string(short)) + "…")
 	}

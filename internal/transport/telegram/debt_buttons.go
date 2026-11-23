@@ -168,6 +168,17 @@ func inlineRow(row []models.InlineKeyboardButton) models.InlineKeyboardMarkup {
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{row}}
 }
 
+func classicDebtsKeyboard(rows [][]models.InlineKeyboardButton) models.InlineKeyboardMarkup {
+	classic := make([][]models.InlineKeyboardButton, len(rows))
+	for i, row := range rows {
+		if len(row) == 2 && row[1].Text == buttonDebtCancelSmall {
+			row = row[:1]
+		}
+		classic[i] = row
+	}
+	return models.InlineKeyboardMarkup{InlineKeyboard: classic}
+}
+
 func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboardButton {
 	var rows [][]models.InlineKeyboardButton
 	for _, request := range list.SettlementRequests {
@@ -190,7 +201,6 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			{Style: "danger", Text: buttonDebtReject, CallbackData: callback(cbDebtReject, d.ID, true)},
 		})
 	}
-	// Возвраты одного человека в одной валюте подтверждаются одной кнопкой, если их несколько.
 	type pendingPayments struct {
 		name, currency string
 		ids            []int64
@@ -240,7 +250,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	}
 	for _, d := range list.Unsent {
 		rows = append(rows, []models.InlineKeyboardButton{
-			{Text: fitNameLimit(maxShortButtonRunes, d.Counterparty, func(name string) string {
+			{Text: fitName(d.Counterparty, func(name string) string {
 				return fmt.Sprintf(buttonDebtSendUnsent, name, debtAmount(d.Remaining, d.Currency))
 			}), CallbackData: callback(cbDebtLink, d.ID, true)},
 			{Text: buttonDebtCancelSmall, CallbackData: callback(cbDebtUnsentRemove, d.ID, true)},
@@ -251,7 +261,7 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 	case 1:
 		d := list.Outgoing[0]
 		rows = append(rows, []models.InlineKeyboardButton{
-			{Text: fitNameLimit(maxShortButtonRunes, d.Counterparty, func(name string) string {
+			{Text: fitName(d.Counterparty, func(name string) string {
 				return fmt.Sprintf(buttonSentOne, name, debtAmount(d.Remaining, d.Currency))
 			}), CallbackData: callback(cbDebtSent, d.ID, true)},
 			{Text: buttonDebtCancelSmall, CallbackData: callback(cbDebtCancel, d.ID, true)},
