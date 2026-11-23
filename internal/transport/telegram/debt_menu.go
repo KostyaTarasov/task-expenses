@@ -321,7 +321,7 @@ func payToLines(details []domain.PaymentDetails) []string {
 		}
 		line := paymentLine(d)
 		if strings.TrimSpace(d.Number) != "" {
-			line += " 📋"
+			line += " ⧉"
 		}
 		lines[i] = fmt.Sprintf(format, line)
 	}

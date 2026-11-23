@@ -201,7 +201,7 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
-	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code> 📋")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code> 📋"))
+	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code> ⧉")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code> ⧉"))
 	for _, value := range []string{"+79001234567", "GE29BG00000000000000"} {
 		if strings.Contains(card.form["reply_markup"], value) {
 			t.Fatalf("реквизиты продублированы в кнопках: %s", card.form["reply_markup"])
