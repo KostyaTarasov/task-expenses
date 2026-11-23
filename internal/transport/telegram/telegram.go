@@ -327,8 +327,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 	if action := actionFor(m.Text); action != actionNone {
-		step := h.takeDebtStep(m.From.ID)
-		h.clearPending(m.From.ID)
+		step := h.clearPending(m.From.ID)
 		h.forgetInvite(m.From.ID)
 		if !h.debtMenu(requestCtx, b, m, action, step) {
 			h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
@@ -344,17 +343,28 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	h.askAgent(ctx, b, m, nil, started)
 }
 
-func (h *Handler) clearPending(userID int64) {
-	h.clearPendingState(userID, true)
+func (h *Handler) clearPending(userID int64) debtStep {
+	return h.clearPendingState(userID, true)
 }
 
 func (h *Handler) clearPendingForCallback(userID int64) {
 	h.clearPendingState(userID, false)
 }
 
-func (h *Handler) clearPendingState(userID int64, withReceiptPick bool) {
+func (h *Handler) clearPendingState(userID int64, withReceiptPick bool) debtStep {
 	h.startingBalancesInput(userID, 0)
-	h.takeDebtStep(userID)
+	pending := h.takeDebtPending(userID)
+	if s := h.photoChoices; s != nil {
+		s.mu.Lock()
+		choice := s.choices[pending.photoToken]
+		if choice == nil {
+			choice = s.awaiting[userID]
+		}
+		s.mu.Unlock()
+		if choice != nil {
+			h.discardPhotoChoice(choice)
+		}
+	}
 	h.clearInvestPhotoText(userID)
 	if withReceiptPick {
 		h.forgetReceiptPick(userID)
@@ -364,6 +374,7 @@ func (h *Handler) clearPendingState(userID int64, withReceiptPick bool) {
 	if h.agent != nil {
 		h.agent.ClearPending(userID)
 	}
+	return pending.step
 }
 
 func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) {

@@ -67,9 +67,9 @@ func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testin
 	}
 }
 
-func TestDebtItemsMovesModesToBottomKeyboard(t *testing.T) {
+func TestNewReceiptMovesModesToBottomKeyboard(t *testing.T) {
 	f := newPhotoBot(t)
-	f.message(1, buttonDebtItems, false)
+	f.message(1, buttonNewReceipt, false)
 	prompt := f.fake.find(t, "sendMessage", "42", textReceiptModePrompt)
 	if strings.Contains(prompt.form["reply_markup"], "inline_keyboard") {
 		t.Fatalf("modes sent as inline buttons: %s", prompt.form["reply_markup"])
@@ -104,13 +104,13 @@ func TestDebtItemsMovesModesToBottomKeyboard(t *testing.T) {
 
 	f.fake.reset()
 	f.message(2, buttonBack, false)
-	menu := f.fake.find(t, "sendMessage", "42", textNewDebtMenu)
-	for _, label := range []string{buttonDebtOwed, buttonDebtOwe, buttonDebtSplit, buttonDebtItems} {
+	menu := f.fake.find(t, "sendMessage", "42", textDebtsMenu)
+	for _, label := range []string{buttonDebtNew, buttonNewReceipt, buttonDebtRepaidMe, buttonDebtRepaidI} {
 		if !strings.Contains(menu.form["reply_markup"], label) {
 			t.Fatalf("back menu lost %q: %s", label, menu.form["reply_markup"])
 		}
 	}
-	if f.h.peekDebtStep(42) != debtStepNew || f.chat.calls != 0 {
+	if f.h.peekDebtStep(42) != "" || f.chat.calls != 0 {
 		t.Fatalf("back left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
 	}
 }
@@ -128,7 +128,7 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 		t.Fatalf("mode button left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
 	}
 	card := f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
-	panel := f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	panel := f.fake.find(t, "sendMessage", "42", "затем добавь участников")
 	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в панели после выбора режима нет %s: %s", want, panel.form["reply_markup"])
@@ -164,7 +164,7 @@ func TestDebtSplitModeButtonOpensEqualReceiptEditor(t *testing.T) {
 		t.Fatalf("split button used the agent or left a step: %d, %q", f.chat.calls, f.h.peekDebtStep(42))
 	}
 	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
-	f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	f.fake.find(t, "sendMessage", "42", "затем добавь участников")
 	if !hasMenuButtonCall(f, buttonReceiptCardEdit) {
 		t.Fatal("редактор чека не открыт кнопкой меню")
 	}
@@ -245,6 +245,21 @@ func TestReceiptContactsPickerCommandClearsWait(t *testing.T) {
 	}
 	if _, ok := f.h.pendingInvite(42); ok {
 		t.Fatal("picker consumed invite step")
+	}
+}
+
+func TestReceiptSendBeforeAddingPeopleKeepsActions(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, buttonNewReceipt, false)
+	f.message(2, buttonReceiptModeItems, false)
+	f.fake.reset()
+	f.message(3, buttonReceiptSend, false)
+	call := f.fake.find(t, "sendMessage", "42", "добавь хотя бы одного участника")
+	if !strings.Contains(call.form["reply_markup"], buttonReceiptCardContacts) {
+		t.Fatalf("не осталось выбора участников: %s", call.form["reply_markup"])
+	}
+	if pick, ok := f.h.pendingReceiptPick(42); !ok || !pick.card {
+		t.Fatal("ошибка закрыла панель чека")
 	}
 }
 

@@ -151,13 +151,18 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if err := json.Unmarshal([]byte(photoMenu.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatalf("не удалось разобрать клавиатуру фото: %v", err)
 	}
-	wantRows := [][]string{{buttonPhotoSplit}, {buttonPhotoExpense}, {buttonPhotoIncome}, {buttonPhotoInvestments}, {buttonPhotoInspect}}
+	wantRows := [][]string{{buttonPhotoSplit}, {buttonPhotoDebt}, {buttonPhotoExpense, buttonPhotoIncome}, {buttonPhotoInvestments}, {buttonPhotoInspect, buttonPhotoCancel}}
 	if len(keyboard.Keyboard) != len(wantRows) || !keyboard.ResizeKeyboard {
 		t.Fatalf("клавиатура фото = %+v", keyboard)
 	}
 	for row, want := range wantRows {
-		if len(keyboard.Keyboard[row]) != 1 || keyboard.Keyboard[row][0].Text != want[0] {
-			t.Fatalf("кнопка строки %d = %+v, want %q", row, keyboard.Keyboard[row], want[0])
+		if len(keyboard.Keyboard[row]) != len(want) {
+			t.Fatalf("фото, строка %d: %+v, ожидались %v", row, keyboard.Keyboard[row], want)
+		}
+		for col, label := range want {
+			if keyboard.Keyboard[row][col].Text != label {
+				t.Fatalf("фото, кнопка %d/%d: %q, ожидалось %q", row, col, keyboard.Keyboard[row][col].Text, label)
+			}
 		}
 	}
 	choice := f.choice(t)
@@ -338,7 +343,8 @@ func TestPhotoCaptionIntentIsConservative(t *testing.T) {
 
 func TestPhotoDebtWaitsForPersonDirectionAndAmount(t *testing.T) {
 	f := newPhotoBot(t)
-	f.message(1, "это в долг", true)
+	f.message(1, "", true)
+	f.message(4, buttonPhotoDebt, false)
 	if f.files.Load() != 0 || f.chat.calls != 0 {
 		t.Fatal("debt read without details")
 	}
@@ -361,6 +367,31 @@ func TestPhotoDebtWaitsForPersonDirectionAndAmount(t *testing.T) {
 	expenses, err := f.store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(42)})
 	if err != nil || len(expenses.Items) != 0 {
 		t.Fatal("debt also wrote expense")
+	}
+}
+
+func TestPhotoDebtChoiceCanBeCanceled(t *testing.T) {
+	for _, buttons := range [][]string{
+		{buttonPhotoCancel},
+		{buttonPhotoDebt, buttonPhotoCancel},
+		{buttonPhotoDebt, buttonDebts},
+	} {
+		t.Run(strings.Join(buttons, " "), func(t *testing.T) {
+			f := newPhotoBot(t)
+			f.message(1, "", true)
+			for i, button := range buttons {
+				f.message(2+i, button, false)
+			}
+			if buttons[len(buttons)-1] == buttonPhotoCancel {
+				f.fake.find(t, "sendMessage", "42", textPhotoChoiceCanceled)
+			}
+			f.h.photoChoices.mu.Lock()
+			choices, awaiting := len(f.h.photoChoices.choices), len(f.h.photoChoices.awaiting)
+			f.h.photoChoices.mu.Unlock()
+			if choices != 0 || awaiting != 0 || f.files.Load() != 0 || f.chat.calls != 0 {
+				t.Fatalf("photo left choices=%d awaiting=%d downloads=%d agent=%d", choices, awaiting, f.files.Load(), f.chat.calls)
+			}
+		})
 	}
 }
 
@@ -428,7 +459,7 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 		t.Fatalf("mode button left step %q", f.h.peekDebtStep(42))
 	}
 	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
-	f.fake.find(t, "sendMessage", "42", "Выбери действие внизу")
+	f.fake.find(t, "sendMessage", "42", "затем добавь участников")
 	if mime, data, err := f.h.receipts.Image(context.Background(), views[0].ReceiptID, 42); err != nil || mime != "image/jpeg" || len(data) == 0 {
 		t.Fatalf("receipt photo was not saved: %q %d %v", mime, len(data), err)
 	}
@@ -441,14 +472,12 @@ func TestEqualPhotoCaptionSelectsModeWithoutPublishing(t *testing.T) {
 	f := newPhotoBot(t)
 	f.vision.text = `{"place":"Кафе <Лист>","category":"кафе и рестораны","currency":"RUB","total":10,"items":[{"id":"1","name":"Кофе","amount":10}],"complete":true,"unreadable":false}`
 	f.message(1, "Подели поровну!", true)
-	card := f.fake.find(t, "sendMessage", "42", "Кафе &lt;Лист&gt;")
-	markup := card.form["reply_markup"]
-	start := strings.Index(markup, "?receipt=") + len("?receipt=")
-	if start < len("?receipt=") || len(markup) < start+32 {
-		t.Fatalf("нет ссылки на редактор: %q", markup)
+	f.fake.find(t, "sendMessage", "42", "Кафе &lt;Лист&gt;")
+	pick, ok := f.h.pendingReceiptPick(42)
+	if !ok || !hasMenuButtonCall(f, buttonReceiptCardEdit) {
+		t.Fatal("нет панели участников и кнопки редактора")
 	}
-	id := markup[start : start+32]
-	view, err := f.h.receipts.Collaboration(context.Background(), id, 42)
+	view, err := f.h.receipts.Collaboration(context.Background(), pick.view.ReceiptID, 42)
 	if err != nil || view.State != domain.ReceiptStateSetup || view.Mode != domain.ReceiptModeEqual || !view.Input.NeedsReview || view.Input.Place != "Кафе <Лист>" {
 		t.Fatalf("неверный черновик: %+v %v", view, err)
 	}

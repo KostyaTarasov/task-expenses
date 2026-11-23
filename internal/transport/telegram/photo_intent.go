@@ -24,9 +24,6 @@ const (
 	photoChoiceTTL      = 10 * time.Minute
 	maxPhotoChoices     = 256
 	photoCallbackPrefix = "photo:"
-	photoChoiceExpired  = "Выбор для этого фото истёк или бот перезапустился. Пришли фото ещё раз; ничего не записано."
-	textPhotoChoose     = "Что сделать с фото?"
-	photoDebtDetails    = "Кто кому и сколько должен? Напиши, например: «Самвел должен мне 5 лари» или «Я должен Володе 10 лари» — имя, направление и сумму цифрами. Фото сохранено на 10 минут; до уточнения ничего не записывается. Можно выйти любой кнопкой меню или написать «Отмена»."
 )
 
 type photoChoice struct {
@@ -133,14 +130,18 @@ func photoIntentReplyKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonPhotoSplit}},
-			{{Text: buttonPhotoExpense}},
-			{{Text: buttonPhotoIncome}},
+			{{Text: buttonPhotoDebt}},
+			{{Text: buttonPhotoExpense}, {Text: buttonPhotoIncome}},
 			{{Text: buttonPhotoInvestments}},
-			{{Text: buttonPhotoInspect}},
+			{{Text: buttonPhotoInspect}, {Text: buttonPhotoCancel}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	}
+}
+
+func photoDebtKeyboard() models.ReplyKeyboardMarkup {
+	return models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonPhotoCancel}}}, ResizeKeyboard: true, IsPersistent: true}
 }
 
 func photoIntentFromText(text string) string {
@@ -153,8 +154,12 @@ func photoIntentFromText(text string) string {
 		return "income"
 	case buttonPhotoInvestments:
 		return "investments"
-	case buttonPhotoInspect:
+	case buttonPhotoInspect, buttonPhotoInspectOld:
 		return "inspect"
+	case buttonPhotoDebt:
+		return "debt"
+	case buttonPhotoCancel, "/cancel":
+		return "cancel"
 	}
 	return ""
 }
@@ -250,12 +255,12 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	}
 	if isPhotoMessage(m) {
 		if m.Document != nil && m.Document.FileSize > maxPhotoBytes {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Изображение должно быть не больше 2 МБ. Пришли его меньшим файлом или как фото.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoTooLarge)
 			return true
 		}
 		choice, fresh, err := h.newPhotoChoice(m)
 		if err != nil {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Сейчас слишком много фото в обработке. Попробуй чуть позже.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoTooMany)
 			return true
 		}
 		if !fresh {
@@ -271,6 +276,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 		}
 		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentReplyKeyboard()}); err != nil {
 			h.logger.Warn("не удалось предложить действие для фото", "error", err)
+			h.discardPhotoChoice(choice)
 			return true
 		}
 		h.setPhotoIntentStep(m.From.ID, choice.token)
@@ -280,42 +286,28 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	s.mu.Lock()
 	choice := s.awaiting[m.From.ID]
 	s.mu.Unlock()
-	if choice == nil {
+	if choice == nil || choice.message.Chat.ID != m.Chat.ID {
 		return false
 	}
-	h.clearPending(m.From.ID)
-	choice.mu.Lock()
-	if choice.message.Chat.ID != m.Chat.ID || choice.finished {
-		choice.mu.Unlock()
+	text := strings.TrimSpace(m.Text)
+	if actionFor(text) != actionNone {
 		return false
+	}
+	if text == buttonPhotoCancel || text == "/cancel" || strings.EqualFold(text, "Отмена") {
+		h.discardPhotoChoice(choice)
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceCanceled)
+		return true
 	}
 	if !time.Now().Before(choice.until) {
-		choice.finished = true
-		h.clearPhotoAwaiting(choice)
-		choice.mu.Unlock()
-		h.sendWithMenu(ctx, b, m.Chat.ID, photoChoiceExpired)
+		h.discardPhotoChoice(choice)
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
 		return true
 	}
-	if actionFor(m.Text) != actionNone || strings.EqualFold(strings.TrimSpace(m.Text), "Отмена") || strings.TrimSpace(m.Text) == "/cancel" {
-		choice.finished = true
-		h.clearPhotoAwaiting(choice)
-		choice.mu.Unlock()
-		if actionFor(m.Text) != actionNone {
-			return false
-		}
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Выбор для фото отменён, ничего не записано.")
+	if !photoDebtReady(text) {
+		h.sendDebtKeyboard(ctx, b, m.Chat.ID, textPhotoDebtDetails, photoDebtKeyboard())
 		return true
 	}
-	if !photoDebtReady(m.Text) {
-		choice.mu.Unlock()
-		h.sendWithMenu(ctx, b, m.Chat.ID, photoDebtDetails)
-		return true
-	}
-	choice.finished = true
-	h.clearPhotoAwaiting(choice)
-	choice.mu.Unlock()
-	h.recordPhotoIntent(ctx, choice.token, "debt")
-	h.runPhotoIntent(ctx, b, choice, "debt", m.Text, started)
+	h.usePhotoChoice(ctx, b, choice, "debt", text, started)
 	return true
 }
 
@@ -380,7 +372,7 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 	}
 	parts := strings.Split(q.Data, ":")
 	if len(parts) != 3 {
-		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
+		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
 		return true
 	}
 	s := h.photoChoices
@@ -388,7 +380,7 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 	choice := s.choices[parts[1]]
 	s.mu.Unlock()
 	if choice == nil {
-		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
+		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
 		return true
 	}
 	choice.mu.Lock()
@@ -400,7 +392,7 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 		return true
 	}
 	if finished || expired {
-		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
+		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
 		return true
 	}
 	if h.feedbackActive(ctx, q.From.ID) {
@@ -410,7 +402,7 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 	switch parts[2] {
 	case "expense", "income", "split", "investments", "inspect":
 	default:
-		h.answer(ctx, b, q.ID, photoChoiceExpired, true)
+		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
 		return true
 	}
 	h.answer(ctx, b, q.ID, "", false)
@@ -423,23 +415,15 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 		return false
 	}
 	intent := photoIntentFromText(m.Text)
-	if intent == "" {
-		if h.peekDebtStep(m.From.ID) == debtStepPhotoIntent && actionFor(m.Text) != actionNone {
-			pending := h.takeDebtPending(m.From.ID)
-			h.photoChoices.mu.Lock()
-			choice := h.photoChoices.choices[pending.photoToken]
-			h.photoChoices.mu.Unlock()
-			if choice != nil {
-				h.discardPhotoChoice(choice)
-			}
-		}
+	pending := h.peekDebtPending(m.From.ID)
+	if intent == "" && pending.step == debtStepPhotoIntent && strings.EqualFold(strings.TrimSpace(m.Text), "Отмена") {
+		intent = "cancel"
+	}
+	if intent == "" || (intent == "cancel" && m.Text == "/cancel" && pending.step != debtStepPhotoIntent) {
 		return false
 	}
-	if h.peekDebtStep(m.From.ID) != debtStepPhotoIntent {
-		return true
-	}
-	pending := h.peekDebtPending(m.From.ID)
-	if pending.step == "" || pending.photoToken == "" {
+	if pending.step != debtStepPhotoIntent {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
 		return true
 	}
 	h.photoChoices.mu.Lock()
@@ -447,7 +431,7 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 	h.photoChoices.mu.Unlock()
 	if choice == nil {
 		h.takeDebtPending(m.From.ID)
-		h.sendWithMenu(ctx, b, m.Chat.ID, photoChoiceExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
 		return true
 	}
 	choice.mu.Lock()
@@ -460,7 +444,12 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 	}
 	if !fresh {
 		h.takeDebtPending(m.From.ID)
-		h.sendWithMenu(ctx, b, m.Chat.ID, photoChoiceExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
+		return true
+	}
+	if intent == "cancel" {
+		h.clearPending(m.From.ID)
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceCanceled)
 		return true
 	}
 	if h.feedbackActive(ctx, m.From.ID) {
@@ -483,7 +472,7 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 		h.photoChoices.awaiting[choice.message.From.ID] = choice
 		h.photoChoices.mu.Unlock()
 		choice.mu.Unlock()
-		h.sendWithMenu(ctx, b, choice.message.Chat.ID, photoDebtDetails)
+		h.sendDebtKeyboard(ctx, b, choice.message.Chat.ID, textPhotoDebtDetails, photoDebtKeyboard())
 		return
 	}
 	choice.finished = true
@@ -663,7 +652,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 	if file != nil && explicitPhotoIntent(m.Caption) == "split" && wantsEqualReceipt(m.Caption) {
 		view, err := h.receipts.StartCollaboration(saveCtx, draft.ID, m.From.ID, draft.Revision, domain.ReceiptModeEqual)
 		if err == nil {
-			h.sendReceiptCollaboration(saveCtx, b, m.Chat.ID, m.From.ID, view)
+			h.showReceiptCollaboration(saveCtx, b, m.Chat.ID, m.From.ID, view)
 			return
 		}
 		h.logger.Warn("не удалось выбрать режим чека по подписи", "error", err)
@@ -673,7 +662,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		if fallback {
 			prompt = text + "\n\n" + prompt
 		}
-		h.sendReceiptModeKeyboard(saveCtx, b, m.From.ID, draft, prompt)
+		h.sendReceiptModeKeyboard(saveCtx, b, m.From.ID, draft, prompt, file != nil)
 		return
 	}
 	h.sendReceiptModes(saveCtx, b, m, draft, promptID, text)

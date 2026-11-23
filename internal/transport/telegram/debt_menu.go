@@ -32,52 +32,8 @@ const (
 )
 
 const (
-	buttonDebtNew       = "➕ Новый долг"
-	buttonDebtRepaidMe  = "📥 Мне вернули"
-	buttonDebtRepaidI   = "📤 Я вернул"
-	buttonDebtOwed      = "📥 Мне должны"
-	buttonDebtOwe       = "📤 Я должен"
-	buttonDebtSplit     = "➗ Поровну"
-	buttonDebtItems     = "🧾 По позициям чека"
-	buttonRepayNet      = "%s · %s"
-	buttonPaymentMine   = "💳 Мои реквизиты: %s"
-	buttonPaymentMany   = "💳 Мои реквизиты: %d"
-	buttonPaymentDelete = "🗑 %s · …%s"
-	buttonPaymentMore   = "➕ Добавить ещё"
-	buttonPaymentSet    = "💳 Указать реквизиты"
-	paymentCallback     = "debts:pay"
-	paymentDelCallback  = "debts:pay:del:"
-
-	textDebtsMenu   = "🤝 Действия с долгами — на клавиатуре внизу 👇"
-	textNewDebtMenu = "➕ <b>Новый долг</b> — выбери внизу 👇\n\n" +
-		"📥 <b>Мне должны</b> — ты даёшь деньги или платишь за другого.\n" +
-		"📤 <b>Я должен</b> — тебе дали деньги или заплатили за тебя.\n" +
-		"➗ <b>Поровну</b> — общий счёт на всех: откроется редактор чека, твоя доля запишется расходом, остальным — долги.\n" +
-		"🧾 <b>По позициям чека</b> — каждый платит за своё: откроется редактор чека.\n\n" +
-		"Можно сразу прислать фото чека."
-	textDebtOwedPrompt = "📥 <b>Мне должны</b>\nНапиши, кто и сколько, можно со сроком и за что:\n" +
-		"«Иван 5000»\n«Вася 3000 до 15 ноября за билеты»\n«Петя 50 долларов»"
-	textDebtOwePrompt = "📤 <b>Я должен</b>\nНапиши, кому и сколько, можно со сроком и за что:\n" +
-		"«Ивану 5000»\n«Маше 2000 до пятницы за такси»"
-	textDebtRepaidMePrompt = "📥 <b>Мне вернули</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернули часть — напиши: «Иван вернул 2000»."
-	textDebtRepaidIPrompt  = "📤 <b>Я вернул</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернул часть — напиши: «вернул Ивану 2000»."
-	textDebtRepaidMeNone   = "📥 Сейчас тебе никто не должен."
-	textDebtRepaidINone    = "📤 Сейчас у тебя нет долгов."
-
-	textPaymentExamples = "«Т-Банк +7 900…»\n«Яндекс Банк 2204 …»"
-	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\n" +
-		"Укажи карту, телефон (СБП) или IBAN, куда тебе удобно получать переводы. Друзья увидят реквизиты прямо в списке долгов и скопируют номер долгим нажатием — без вопросов «куда скинуть?» каждый раз.\n\n" +
-		"Напиши банк и номер, несколько — каждые с новой строки:\nПримеры:\n" +
-		textPaymentExamples
-	textPaymentList   = "💳 <b>Мои реквизиты</b>\n%s\n\n"
-	textPaymentMore   = "Чтобы добавить ещё, напиши банк и номер, несколько — каждые с новой строки:\nПримеры:\n" + textPaymentExamples + "\n🗑 — удалить.\n"
-	textPaymentFull   = "Сохранено максимум. Чтобы добавить новые, удали лишние кнопкой 🗑.\n"
-	textPaymentSeen   = "Эти реквизиты видят те, кто должен тебе деньги, прямо в списке долгов — номер копируется долгим нажатием без лишней переписки."
-	textPaymentSaved  = "✅ <b>Реквизиты сохранены</b>\n%s\n\nТеперь те, кто должен тебе деньги, увидят их в списке долгов и скопируют номер долгим нажатием. Изменить или удалить — кнопкой «💳 Мои реквизиты» под списком."
-	textPaymentPrompt = "💳 <b>Куда тебе переводить долги?</b>\n" +
-		"Укажи банк и карту, телефон (СБП) или IBAN (можно несколько): друзья увидят реквизиты в списке долгов и скопируют номер долгим нажатием, не спрашивая каждый раз «куда скинуть?»."
-	textPersonPayTo   = "💳 Вернуть: %s"
-	textPersonPayToOr = "💳 или: %s"
+	paymentCallback    = "debts:pay"
+	paymentDelCallback = "debts:pay:del:"
 )
 
 var debtStepPrefixes = map[debtStep]string{
@@ -93,12 +49,13 @@ type pendingDebtStep struct {
 	receiptID  string
 	photoToken string
 	revision   int64
+	fromPhoto  bool
 }
 
 func debtsMenuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonDebtNew}},
+			{{Text: buttonDebtNew}, {Text: buttonNewReceipt}},
 			{{Text: buttonDebtRepaidMe}, {Text: buttonDebtRepaidI}},
 			{{Text: buttonBack}},
 		},
@@ -111,7 +68,6 @@ func newDebtKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonDebtOwed}, {Text: buttonDebtOwe}},
-			{{Text: buttonDebtSplit}, {Text: buttonDebtItems}},
 			{{Text: buttonBack}},
 		},
 		ResizeKeyboard: true,
@@ -131,8 +87,8 @@ func (h *Handler) setDebtStep(userID int64, step debtStep) {
 	h.storeDebtStep(userID, pendingDebtStep{step: step})
 }
 
-func (h *Handler) setReceiptModeStep(userID int64, id string, revision int64) {
-	h.storeDebtStep(userID, pendingDebtStep{step: debtStepReceiptModes, receiptID: id, revision: revision})
+func (h *Handler) setReceiptModeStep(userID int64, draft domain.ReceiptDraft, fromPhoto bool) {
+	h.storeDebtStep(userID, pendingDebtStep{step: debtStepReceiptModes, receiptID: draft.ID, revision: draft.Revision, fromPhoto: fromPhoto})
 }
 
 func (h *Handler) setPhotoIntentStep(userID int64, token string) {

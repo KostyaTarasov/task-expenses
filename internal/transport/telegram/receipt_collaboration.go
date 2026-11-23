@@ -58,14 +58,14 @@ func (h *Handler) handleReceiptListCallback(ctx context.Context, b *bot.Bot, q *
 
 func (h *Handler) sendReceiptList(ctx context.Context, b *bot.Bot, chatID, userID int64) {
 	if h.receipts == nil {
-		h.sendWithMenu(ctx, b, chatID, "Совместные чеки пока недоступны.")
+		h.sendWithMenu(ctx, b, chatID, textReceiptListUnavailable)
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	views, err := h.receipts.ListCollaborations(requestCtx, userID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, chatID, "Не удалось загрузить совместные чеки. Попробуй /receipts позже.")
+		h.sendWithMenu(ctx, b, chatID, textReceiptListFailed)
 		return
 	}
 	text := textReceiptListEmpty
@@ -77,7 +77,7 @@ func (h *Handler) sendReceiptList(ctx context.Context, b *bot.Bot, chatID, userI
 		title := fmt.Sprintf("№%s · %s · %s %s · %s", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency, view.PayerName)
 		rows = append(rows, []models.InlineKeyboardButton{{Text: title, CallbackData: collectionCallback(view, "open")}})
 	}
-	rows = append(rows, []models.InlineKeyboardButton{{Text: "✍️ Новый чек вручную", CallbackData: receiptNewCallback}})
+	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptListNew, CallbackData: receiptNewCallback}})
 	if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось показать совместные чеки", "error", err)
 	}
@@ -143,7 +143,7 @@ func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Me
 	h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, text+textReceiptDraftModes, rows)
 }
 
-func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userID int64, draft domain.ReceiptDraft, text string) {
+func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userID int64, draft domain.ReceiptDraft, text string, fromPhoto bool) {
 	manual := models.KeyboardButton{Text: buttonReceiptManual}
 	if app := h.receiptAppToken(userID, draft.ID); app != "" {
 		manual.WebApp = &models.WebAppInfo{URL: app}
@@ -159,7 +159,7 @@ func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userI
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	}
-	h.setReceiptModeStep(userID, draft.ID, draft.Revision)
+	h.setReceiptModeStep(userID, draft, fromPhoto)
 	h.sendDebtKeyboard(ctx, b, userID, text, keyboard)
 }
 
@@ -187,26 +187,33 @@ func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.M
 		mode = domain.ReceiptModeAmounts
 	case buttonReceiptModeItems:
 		mode = domain.ReceiptModeItems
-	case buttonBack:
-		pending := h.takeDebtPending(m.From.ID)
-		if pending.step == "" {
-			return false
-		}
-		h.setDebtStep(m.From.ID, debtStepNew)
-		h.sendDebtKeyboard(ctx, b, m.Chat.ID, textNewDebtMenu, newDebtKeyboard())
-		return true
+	case buttonBack, buttonReceiptManual:
 	default:
 		return false
 	}
 	pending := h.takeDebtPending(m.From.ID)
-	if pending.step == "" || pending.receiptID == "" {
-		return false
+	if pending.step != debtStepReceiptModes {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textReceiptModesExpired)
+		return true
+	}
+	if text == buttonBack {
+		if pending.fromPhoto {
+			h.sendWithMenu(ctx, b, m.Chat.ID, textBack)
+		} else {
+			h.sendDebtKeyboard(ctx, b, m.Chat.ID, textDebtsMenu, debtsMenuKeyboard())
+		}
+		return true
+	}
+	if text == buttonReceiptManual {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textReceiptDraftReady)
+		h.sendReceiptEditor(ctx, b, m, pending.receiptID, textReceiptManualOpen)
+		return true
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	view, err := h.receipts.StartCollaboration(requestCtx, pending.receiptID, m.From.ID, pending.revision, mode)
 	if err != nil {
-		h.send(requestCtx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
 		return true
 	}
 	h.showReceiptCollaboration(requestCtx, b, m.Chat.ID, m.From.ID, view)
@@ -1161,13 +1168,19 @@ func (h *Handler) receiptCardPanelKeyboard(view domain.ReceiptCollaborationView,
 	}
 }
 
-func (h *Handler) receiptPanelSend(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView) {
-	fresh, err := h.receipts.Collaboration(ctx, view.ReceiptID, userID)
+func (h *Handler) receiptPanelSend(ctx context.Context, b *bot.Bot, chatID, userID int64, pick pendingReceiptPick) {
+	fresh, err := h.receipts.Collaboration(ctx, pick.view.ReceiptID, userID)
 	if err != nil || !fresh.Owner || fresh.State != domain.ReceiptStateSetup {
 		h.sendPickExit(ctx, b, chatID, textReceiptCardPanelExpired)
 		return
 	}
-	updated, sent, err := h.sendPendingReceiptInvitations(ctx, b, view.ReceiptID, userID, fresh.Revision)
+	updated, sent, err := h.sendPendingReceiptInvitations(ctx, b, fresh.ReceiptID, userID, fresh.Revision)
+	if errors.Is(err, domain.ErrValidation) {
+		pick.view = fresh
+		h.rememberReceiptPick(userID, pick)
+		h.sendDebtKeyboard(ctx, b, chatID, html.EscapeString(h.userError(err, userID)), h.receiptCardPanelKeyboard(fresh, pick.requestID))
+		return
+	}
 	if err != nil {
 		h.sendPickExit(ctx, b, chatID, h.userError(err, userID))
 		return
@@ -1258,7 +1271,7 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 		return true
 	case pick.card && text == buttonReceiptSend:
 		h.forgetReceiptPick(userID)
-		h.receiptPanelSend(ctx, b, m.Chat.ID, userID, pick.view)
+		h.receiptPanelSend(ctx, b, m.Chat.ID, userID, pick)
 		return true
 	case pick.card && text == buttonBack:
 		h.forgetReceiptPick(userID)

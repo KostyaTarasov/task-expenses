@@ -136,7 +136,7 @@ func actionFor(text string) menuAction {
 		return actionDebtOwe
 	case buttonDebtSplit:
 		return actionDebtSplit
-	case buttonDebtItems:
+	case buttonDebtItems, buttonNewReceipt:
 		return actionDebtItems
 	case buttonDebtRepaidMe:
 		return actionDebtRepaidMe

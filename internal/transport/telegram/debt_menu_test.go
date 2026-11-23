@@ -40,9 +40,9 @@ func TestDebtMenuNavigatesAndTellsAgentKind(t *testing.T) {
 		text, want string
 	}{
 		{buttonDebts, buttonDebtNew},
-		{buttonDebtNew, buttonDebtSplit},
+		{buttonDebtNew, buttonDebtOwe},
 		{buttonDebtOwed, "Напиши, кто и сколько"},
-		{buttonBack, buttonDebtSplit},
+		{buttonBack, buttonDebtOwe},
 		{buttonBack, buttonDebtRepaidMe},
 		{buttonBack, textBack},
 	}
