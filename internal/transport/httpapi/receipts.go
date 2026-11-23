@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -91,6 +92,10 @@ func (a *API) updateReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, draft)
 }
+func WithReceiptDeleted(notify func(context.Context, int64)) Option {
+	return func(a *API) { a.receiptDeleted = notify }
+}
+
 func (a *API) deleteReceipt(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {
@@ -104,6 +109,9 @@ func (a *API) deleteReceipt(w http.ResponseWriter, r *http.Request) {
 	if err := a.receipts.Delete(r.Context(), r.PathValue("id"), userID, revision); err != nil {
 		a.error(w, err)
 		return
+	}
+	if a.receiptDeleted != nil {
+		a.receiptDeleted(r.Context(), userID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -36,6 +36,7 @@ type API struct {
 	botUsername        string
 	sendDocument       DocumentSender
 	sendReceiptInvites ReceiptInvitationSender
+	receiptDeleted     func(context.Context, int64)
 	widgets            *widget.Service
 	requestID          atomic.Uint64
 }

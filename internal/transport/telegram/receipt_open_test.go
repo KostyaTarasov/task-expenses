@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +86,40 @@ func TestReceiptSaveFromMiniAppDoesNotBringBackInlineActions(t *testing.T) {
 	}
 	if f.fake.sentTo("42") != 0 || hasMenuButtonCall(f, PanelButton) || hasMenuButtonCall(f, buttonReceiptCardEdit) {
 		t.Fatal("сохранение перезаписало клавиатуру или боковую кнопку")
+	}
+}
+
+func TestReceiptDeleteFromMiniAppRestoresMenu(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	view := sharedReceipt(t, f)
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	f.message(1, buttonReceiptCardRecent, false)
+
+	if err := f.h.receipts.Delete(ctx, view.ReceiptID, 42, view.Revision); err != nil {
+		t.Fatal(err)
+	}
+	f.fake.reset()
+
+	apiHandler := New(nil, f.h.service, f.h.logger).WithPanel(f.h.auth, f.h.panel)
+	apiHandler.ReceiptDeletedNotifier(f.b)(ctx, 42)
+
+	wantKeyboard, err := json.Marshal(menuKeyboard())
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := f.fake.find(t, "sendMessage", "42", textReceiptDeleted)
+	if msg.form["reply_markup"] != string(wantKeyboard) {
+		t.Fatalf("клавиатура после удаления = %s", msg.form["reply_markup"])
+	}
+	if !hasMenuButtonCall(f, PanelButton) || hasMenuButtonCall(f, buttonReceiptCardEdit) {
+		t.Fatal("после удаления не вернулась боковая кнопка панели")
+	}
+
+	f.fake.reset()
+	f.message(2, buttonBack, false)
+	f.fake.find(t, "sendMessage", "42", textReceiptCardPanelExpired)
+	if _, ok := f.h.pendingReceiptPick(42); ok {
+		t.Fatal("состояние удалённого чека осталось в боте")
 	}
 }

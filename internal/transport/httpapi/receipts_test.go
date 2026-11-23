@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +22,9 @@ func TestReceiptAPIDeleteRequiresOwnerAndRevision(t *testing.T) {
 	store := memory.New()
 	authService := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 	receipts := receipt.New(store)
-	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, receipts)
+	var notified []int64
+	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, receipts,
+		WithReceiptDeleted(func(_ context.Context, owner int64) { notified = append(notified, owner) }))
 	other := loginAs(t, handler, authService, 2)
 	owner := loginAs(t, handler, authService, 1)
 	request := func(method, path, body string, session *string) *httptest.ResponseRecorder {
@@ -56,6 +60,9 @@ func TestReceiptAPIDeleteRequiresOwnerAndRevision(t *testing.T) {
 				t.Fatalf("delete=%d %s want=%d", w.Code, w.Body.String(), tc.code)
 			}
 		})
+	}
+	if !slices.Equal(notified, []int64{1}) {
+		t.Fatalf("notified owners = %v, want [1]", notified)
 	}
 }
 func TestReceiptAPIOwnershipDecimalsRevisionReviewAndTelegramLink(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -337,6 +338,14 @@ func (h *Handler) updateReceiptOwnerCard(ctx context.Context, b *bot.Bot, id str
 
 func (h *Handler) ReceiptOwnerUpdater(b *bot.Bot) func(context.Context, int64, string) {
 	return func(ctx context.Context, owner int64, id string) { h.updateReceiptOwnerCard(ctx, b, id, owner, false) }
+}
+
+func (h *Handler) ReceiptDeletedNotifier(b *bot.Bot) func(context.Context, int64) {
+	return func(ctx context.Context, owner int64) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		h.sendPickExit(ctx, b, owner, textReceiptDeleted)
+	}
 }
 
 func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView, messageID int) (int, error) {
@@ -1256,6 +1265,19 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 			return true
 		}
 		if text == buttonReceiptCardRecent || text == buttonReceiptCardContacts || text == buttonReceiptSend {
+			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptCardPanelExpired)
+			return true
+		}
+		return false
+	}
+	if _, err := h.receipts.Get(ctx, pick.view.ReceiptID, userID); errors.Is(err, domain.ErrReceiptNotFound) {
+		h.forgetReceiptPick(userID)
+		switch text {
+		case buttonBack, buttonPickContact, buttonRecentPartners, buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend:
+			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptCardPanelExpired)
+			return true
+		}
+		if slices.Contains(pick.labels, text) {
 			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptCardPanelExpired)
 			return true
 		}

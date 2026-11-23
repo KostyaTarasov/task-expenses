@@ -635,6 +635,7 @@ const (
 	textReceiptRecentHint               = "\n\nНажми имя внизу, чтобы добавить участника. «Назад» — к выбору."
 	textReceiptPickExpired              = "Выбор участников чека устарел. Открой карточку чека ещё раз."
 	textReceiptCardPanel                = "Чек №%s. Проверь суммы через «✏️ Изменить чек», затем добавь участников из недавних или из контактов."
+	textReceiptDeleted                  = "Чек удалён."
 	textReceiptCardPanelExpired         = "Кнопки чека устарели. Открой нужный чек из списка ещё раз."
 	textReceiptParticipantAdded         = "Участник добавлен; приглашение пока не отправлено."
 	textReceiptParticipantsAdded        = "Участники добавлены. Приглашения пока не отправлены."
