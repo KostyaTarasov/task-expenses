@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -35,19 +36,31 @@ func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, d
 	return token, s.view(ctx, updated, userID), nil
 }
 
-func (s *Service) RefreshUnaddressedInvite(ctx context.Context, id, userID, revision int64) (string, error) {
+func (s *Service) ShareUnaddressedInvite(ctx context.Context, id, userID, revision int64, token string) (domain.Debt, error) {
 	current, err := s.DebtForInvite(ctx, id, userID)
 	if err != nil {
-		return "", err
+		return domain.Debt{}, err
 	}
-	if current.Status != domain.DebtPersonal || current.InviteeID != nil || current.InviteUntil == nil {
-		return "", domain.ErrInviteNotFound
+	if token == "" || current.Status != domain.DebtPersonal || current.InviteeID != nil || current.InviteUntil == nil {
+		return domain.Debt{}, domain.ErrInviteNotFound
 	}
-	if current.UpdatedAt.UnixMicro() != revision {
-		return "", domain.ErrDebtChanged
+	if current.UpdatedAt.UnixMicro() == revision {
+		updated, err := s.storeInvite(ctx, current, userID, nil, token, false)
+		if err == nil {
+			return s.view(ctx, updated, userID), nil
+		}
+		if !errors.Is(err, domain.ErrDebtChanged) {
+			return domain.Debt{}, err
+		}
 	}
-	token, _, err := s.issueInvite(ctx, current, userID, nil, false)
-	return token, err
+	issued, err := s.OwnInvite(ctx, token, userID)
+	if err != nil {
+		return domain.Debt{}, err
+	}
+	if issued.ID != id || issued.Status != domain.DebtPersonal || issued.InviteeID != nil {
+		return domain.Debt{}, domain.ErrDebtChanged
+	}
+	return issued, nil
 }
 
 func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (string, domain.Debt, bool, error) {
@@ -395,11 +408,15 @@ func (s *Service) issueInvite(ctx context.Context, current domain.Debt, userID i
 		return "", domain.Debt{}, err
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	updated, err := s.repo.SetDebtInvite(ctx, current.ID, userID, domain.DebtInvite{Expected: &current, InviteeID: inviteeID, Hash: hashToken(token), ExpiresAt: s.now().Add(inviteTTL), Fresh: fresh})
+	updated, err := s.storeInvite(ctx, current, userID, inviteeID, token, fresh)
 	if err != nil {
 		return "", domain.Debt{}, err
 	}
 	return token, updated, nil
+}
+
+func (s *Service) storeInvite(ctx context.Context, current domain.Debt, userID int64, inviteeID *int64, token string, fresh bool) (domain.Debt, error) {
+	return s.repo.SetDebtInvite(ctx, current.ID, userID, domain.DebtInvite{Expected: &current, InviteeID: inviteeID, Hash: hashToken(token), ExpiresAt: s.now().Add(inviteTTL), Fresh: fresh})
 }
 
 // nameShare называет долю поделённого счёта по человеку, которому её отправили: «Участник 1» было

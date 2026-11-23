@@ -31,10 +31,6 @@ func parseCallback(data string) (string, int64, bool) {
 	return parts[0], id, len(parts) == 3 && parts[2] == callbackList
 }
 
-func prepareInviteCallback(d domain.Debt) string {
-	return callback(cbDebtPrepareInvite, d.ID, false) + ":" + strconv.FormatInt(d.UpdatedAt.UnixMicro(), 10)
-}
-
 func callback(action string, id int64, fromList bool) string {
 	data := action + ":" + strconv.FormatInt(id, 10)
 	if fromList {

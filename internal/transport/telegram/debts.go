@@ -235,7 +235,8 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 			h.answer(ctx, b, q.ID, textSentCardStale, true)
 			return
 		}
-		token, err := h.debts.RefreshUnaddressedInvite(requestCtx, id, userID, revision)
+		token := debtShareToken(b.Token(), userID, id, revision)
+		_, err = h.debts.ShareUnaddressedInvite(requestCtx, id, userID, revision, token)
 		if errors.Is(err, domain.ErrDebtChanged) || errors.Is(err, domain.ErrInviteNotFound) {
 			h.answer(ctx, b, q.ID, textSentCardStale, true)
 			return
@@ -539,8 +540,8 @@ func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Mess
 			text += textSentLinkChoose
 			rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonUnsentDebtSend, CallbackData: callback(cbDebtLink, d.ID, false)}})
 			if h.botUsername != "" {
-				text += textSentLinkPrepare
-				rows = append(rows, []models.InlineKeyboardButton{{Text: buttonSentPrepareInvite, CallbackData: prepareInviteCallback(d)}})
+				text += textSentLinkShare
+				rows = append(rows, []models.InlineKeyboardButton{shareButton(buttonInviteShare, debtShareQuery(d))})
 			}
 		}
 	} else {
