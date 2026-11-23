@@ -304,6 +304,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if h.receipts != nil && h.receiptPickStep(requestCtx, b, m) {
 		return
 	}
+	if h.receiptModesInput(requestCtx, b, m) {
+		return
+	}
 	if h.debts != nil && h.inviteStep(requestCtx, b, m) {
 		return
 	}

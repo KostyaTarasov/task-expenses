@@ -67,6 +67,69 @@ func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testin
 	}
 }
 
+func TestDebtItemsMovesModesToBottomKeyboard(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, buttonDebtItems, false)
+	prompt := f.fake.find(t, "sendMessage", "42", textReceiptModePrompt)
+	if strings.Contains(prompt.form["reply_markup"], "inline_keyboard") {
+		t.Fatalf("modes sent as inline buttons: %s", prompt.form["reply_markup"])
+	}
+	var keyboard models.ReplyKeyboardMarkup
+	if err := json.Unmarshal([]byte(prompt.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	if !keyboard.OneTimeKeyboard || !keyboard.ResizeKeyboard {
+		t.Fatalf("mode keyboard flags = %+v", keyboard)
+	}
+	want := [][]string{{buttonReceiptModeEqual, buttonReceiptModeAmounts}, {buttonReceiptModeItems, buttonReceiptManual}, {buttonBack}}
+	if len(keyboard.Keyboard) != len(want) {
+		t.Fatalf("mode keyboard rows = %+v", keyboard.Keyboard)
+	}
+	for i, row := range want {
+		if len(keyboard.Keyboard[i]) != len(row) {
+			t.Fatalf("mode keyboard row %d = %+v", i, keyboard.Keyboard[i])
+		}
+		for j, label := range row {
+			if keyboard.Keyboard[i][j].Text != label {
+				t.Fatalf("mode keyboard[%d][%d] = %q, want %q", i, j, keyboard.Keyboard[i][j].Text, label)
+			}
+		}
+	}
+	if keyboard.Keyboard[1][1].WebApp == nil {
+		t.Fatal("manual mode is not a WebApp button")
+	}
+	if f.h.peekDebtStep(42) != debtStepReceiptModes {
+		t.Fatalf("mode step = %q", f.h.peekDebtStep(42))
+	}
+
+	f.fake.reset()
+	f.message(2, buttonBack, false)
+	menu := f.fake.find(t, "sendMessage", "42", textNewDebtMenu)
+	for _, label := range []string{buttonDebtOwed, buttonDebtOwe, buttonDebtSplit, buttonDebtItems} {
+		if !strings.Contains(menu.form["reply_markup"], label) {
+			t.Fatalf("back menu lost %q: %s", label, menu.form["reply_markup"])
+		}
+	}
+	if f.h.peekDebtStep(42) != debtStepNew || f.chat.calls != 0 {
+		t.Fatalf("back left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
+	}
+}
+
+func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, buttonDebtItems, false)
+	f.fake.reset()
+	f.message(2, buttonReceiptModeEqual, false)
+	views, err := f.h.receipts.ListCollaborations(context.Background(), 42)
+	if err != nil || len(views) != 1 || views[0].Mode != domain.ReceiptModeEqual {
+		t.Fatalf("collaborations = %+v err %v", views, err)
+	}
+	if f.h.peekDebtStep(42) != "" || f.chat.calls != 0 {
+		t.Fatalf("mode button left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
+	}
+	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
+}
+
 func TestReceiptContactsPickerCancellationRestoresMenu(t *testing.T) {
 	f := newPhotoBot(t)
 	f.h.investments = &invest.Service{}

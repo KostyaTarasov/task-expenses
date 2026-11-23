@@ -91,7 +91,7 @@ func (h *Handler) handleNewReceiptCallback(ctx context.Context, b *bot.Bot, q *m
 	if q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate {
 		return true
 	}
-	h.createReceiptDraft(ctx, b, &models.Message{From: &q.From, Chat: q.Message.Message.Chat}, nil, 0)
+	h.createReceiptDraft(ctx, b, &models.Message{From: &q.From, Chat: q.Message.Message.Chat}, nil, 0, false)
 	return true
 }
 
@@ -141,6 +141,63 @@ func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Me
 		{editor},
 	}
 	h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, text+textReceiptDraftModes, rows)
+}
+
+func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userID int64, draft domain.ReceiptDraft) {
+	manual := models.KeyboardButton{Text: buttonReceiptManual}
+	if app := h.receiptApp(draft.ID); app != "" {
+		manual.WebApp = &models.WebAppInfo{URL: app}
+	}
+	keyboard := models.ReplyKeyboardMarkup{
+		Keyboard: [][]models.KeyboardButton{
+			{{Text: buttonReceiptModeEqual}, {Text: buttonReceiptModeAmounts}},
+			{{Text: buttonReceiptModeItems}, manual},
+			{{Text: buttonBack}},
+		},
+		ResizeKeyboard:  true,
+		OneTimeKeyboard: true,
+	}
+	h.setReceiptModeStep(userID, draft.ID, draft.Revision)
+	h.sendDebtKeyboard(ctx, b, userID, textReceiptModePrompt, keyboard)
+}
+
+func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.Message) bool {
+	if h.receipts == nil || m.Chat.Type != models.ChatTypePrivate || h.peekDebtStep(m.From.ID) != debtStepReceiptModes {
+		return false
+	}
+	text := strings.TrimSpace(m.Text)
+	var mode string
+	switch text {
+	case buttonReceiptModeEqual:
+		mode = domain.ReceiptModeEqual
+	case buttonReceiptModeAmounts:
+		mode = domain.ReceiptModeAmounts
+	case buttonReceiptModeItems:
+		mode = domain.ReceiptModeItems
+	case buttonBack:
+		pending := h.takeDebtPending(m.From.ID)
+		if pending.step == "" {
+			return false
+		}
+		h.setDebtStep(m.From.ID, debtStepNew)
+		h.sendDebtKeyboard(ctx, b, m.Chat.ID, textNewDebtMenu, newDebtKeyboard())
+		return true
+	default:
+		return false
+	}
+	pending := h.takeDebtPending(m.From.ID)
+	if pending.step == "" || pending.receiptID == "" {
+		return false
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	view, err := h.receipts.StartCollaboration(requestCtx, pending.receiptID, m.From.ID, pending.revision, mode)
+	if err != nil {
+		h.send(requestCtx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		return true
+	}
+	h.sendReceiptCollaboration(requestCtx, b, m.Chat.ID, m.From.ID, view)
+	return true
 }
 
 func (h *Handler) sendReceiptDraftMessage(ctx context.Context, b *bot.Bot, chatID int64, promptID int, text string, rows [][]models.InlineKeyboardButton) {

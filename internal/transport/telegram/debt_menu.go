@@ -18,13 +18,14 @@ import (
 type debtStep string
 
 const (
-	debtStepNew      debtStep = "new"
-	debtStepOwed     debtStep = "owed"
-	debtStepOwe      debtStep = "owe"
-	debtStepSplit    debtStep = "split"
-	debtStepRepaidMe debtStep = "repaid_me"
-	debtStepRepaidI  debtStep = "repaid_i"
-	debtStepPayment  debtStep = "payment"
+	debtStepNew          debtStep = "new"
+	debtStepOwed         debtStep = "owed"
+	debtStepOwe          debtStep = "owe"
+	debtStepSplit        debtStep = "split"
+	debtStepRepaidMe     debtStep = "repaid_me"
+	debtStepRepaidI      debtStep = "repaid_i"
+	debtStepPayment      debtStep = "payment"
+	debtStepReceiptModes debtStep = "receipt_modes"
 
 	debtStepTTL     = 15 * time.Minute
 	maxRepayButtons = 8
@@ -91,8 +92,10 @@ var debtStepPrefixes = map[debtStep]string{
 }
 
 type pendingDebtStep struct {
-	step  debtStep
-	until time.Time
+	step      debtStep
+	until     time.Time
+	receiptID string
+	revision  int64
 }
 
 func debtsMenuKeyboard() models.ReplyKeyboardMarkup {
@@ -128,18 +131,27 @@ func backKeyboard(labels []string) models.ReplyKeyboardMarkup {
 }
 
 func (h *Handler) setDebtStep(userID int64, step debtStep) {
+	h.storeDebtStep(userID, pendingDebtStep{step: step})
+}
+
+func (h *Handler) setReceiptModeStep(userID int64, id string, revision int64) {
+	h.storeDebtStep(userID, pendingDebtStep{step: debtStepReceiptModes, receiptID: id, revision: revision})
+}
+
+func (h *Handler) storeDebtStep(userID int64, pending pendingDebtStep) {
 	h.debtStepsMu.Lock()
 	defer h.debtStepsMu.Unlock()
 	now := time.Now()
 	if h.debtSteps == nil {
 		h.debtSteps = map[int64]pendingDebtStep{}
 	}
-	for id, pending := range h.debtSteps {
-		if now.After(pending.until) {
+	for id, old := range h.debtSteps {
+		if now.After(old.until) {
 			delete(h.debtSteps, id)
 		}
 	}
-	h.debtSteps[userID] = pendingDebtStep{step: step, until: now.Add(debtStepTTL)}
+	pending.until = now.Add(debtStepTTL)
+	h.debtSteps[userID] = pending
 }
 
 func (h *Handler) peekDebtStep(userID int64) debtStep {
@@ -152,15 +164,19 @@ func (h *Handler) peekDebtStep(userID int64) debtStep {
 	return pending.step
 }
 
-func (h *Handler) takeDebtStep(userID int64) debtStep {
+func (h *Handler) takeDebtPending(userID int64) pendingDebtStep {
 	h.debtStepsMu.Lock()
 	defer h.debtStepsMu.Unlock()
 	pending, ok := h.debtSteps[userID]
 	delete(h.debtSteps, userID)
 	if !ok || time.Now().After(pending.until) {
-		return ""
+		return pendingDebtStep{}
 	}
-	return pending.step
+	return pending
+}
+
+func (h *Handler) takeDebtStep(userID int64) debtStep {
+	return h.takeDebtPending(userID).step
 }
 
 func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, action menuAction, step debtStep) bool {
@@ -191,8 +207,7 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 		h.setDebtStep(userID, debtStepNew)
 		h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
 	case actionDebtItems:
-		h.createReceiptDraft(ctx, b, m, nil, 0)
-		h.setDebtStep(userID, debtStepNew)
+		h.createReceiptDraft(ctx, b, m, nil, 0, true)
 	case actionDebtRepaidMe:
 		h.offerRepayment(ctx, b, chatID, userID, domain.OwedToMe)
 	case actionDebtRepaidI:

@@ -215,7 +215,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	}
 	if actionFor(m.Text) == actionReceipt {
 		h.clearPending(m.From.ID)
-		h.createReceiptDraft(ctx, b, m, nil, 0)
+		h.createReceiptDraft(ctx, b, m, nil, 0, false)
 		return true
 	}
 	intent := ""
@@ -416,7 +416,7 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	choice.mu.Unlock()
 	h.recordPhotoIntent(ctx, choice.token, intent)
 	if intent == "split" {
-		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID)
+		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID, false)
 		return
 	}
 	h.runPhotoIntent(ctx, b, choice, intent, caption, started)
@@ -500,7 +500,7 @@ func (h *Handler) photoSlot(ctx context.Context, b *bot.Bot, m *models.Message) 
 	return h.queue.enter(ctx, m.From.ID, func() { h.send(ctx, b, m.Chat.ID, textAIQueued) })
 }
 
-func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, promptID int) {
+func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, promptID int, replyModes bool) {
 	if h.receipts == nil || h.auth == nil || h.panelApp() == "" {
 		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textReceiptDraftUnavailable, nil)
 		return
@@ -583,6 +583,10 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 			return
 		}
 		h.logger.Warn("не удалось выбрать режим чека по подписи", "error", err)
+	}
+	if replyModes {
+		h.sendReceiptModeKeyboard(saveCtx, b, m.From.ID, draft)
+		return
 	}
 	h.sendReceiptModes(saveCtx, b, m, draft, promptID, text)
 }
