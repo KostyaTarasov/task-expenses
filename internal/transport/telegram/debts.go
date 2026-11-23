@@ -70,10 +70,10 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 		if open, err := h.receipts.ListCollaborations(ctx, userID); err == nil && len(open) > 0 {
 			label = fmt.Sprintf(buttonOpenReceiptsWithNum, len(open))
 		}
-		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: label, CallbackData: receiptListCallback}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: receiptListCallback}})
 	}
 	if h.gifts != nil && h.botUsername != "" {
-		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonGiftCollections, CallbackData: giftCallbackPrefix + "owner"}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonGiftCollections, CallbackData: giftCallbackPrefix + "owner"}})
 	}
 	if row := h.paymentRow(ctx, userID); row != nil {
 		rows = append(rows, row)

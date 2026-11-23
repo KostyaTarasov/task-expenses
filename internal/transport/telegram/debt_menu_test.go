@@ -276,7 +276,7 @@ func TestPaymentRowAlwaysVisibleAndAcceptedCardPromptsWhenEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != buttonPaymentSet || rows[0][0].CallbackData != paymentCallback || rows[0][0].Style != "primary" {
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != buttonPaymentSet || rows[0][0].CallbackData != paymentCallback || rows[0][0].Style != "" {
 		t.Fatalf("empty debts screen should show payment button: %+v", rows)
 	}
 

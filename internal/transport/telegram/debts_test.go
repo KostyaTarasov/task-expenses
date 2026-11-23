@@ -1983,8 +1983,8 @@ func TestDebtsScreenTopButtonsOrderAndStyle(t *testing.T) {
 			t.Fatalf("row %d = %+v", i, rows[i])
 		}
 		btn := rows[i][0]
-		if btn.Text != want.text || btn.CallbackData != want.data || btn.Style != "primary" {
-			t.Fatalf("row %d = %+v, want text=%q data=%q style=primary", i, btn, want.text, want.data)
+		if btn.Text != want.text || btn.CallbackData != want.data || btn.Style != "" {
+			t.Fatalf("row %d = %+v, want text=%q data=%q style=default", i, btn, want.text, want.data)
 		}
 	}
 	if rows[3][0].Style != "" {

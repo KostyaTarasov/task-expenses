@@ -324,11 +324,11 @@ func (h *Handler) paymentRow(ctx context.Context, userID int64) []models.InlineK
 	}
 	switch {
 	case len(details) == 1:
-		return []models.InlineKeyboardButton{{Style: "primary", Text: fitName(details[0].Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentMine, bank) }), CallbackData: paymentCallback}}
+		return []models.InlineKeyboardButton{{Text: fitName(details[0].Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentMine, bank) }), CallbackData: paymentCallback}}
 	case len(details) > 1:
-		return []models.InlineKeyboardButton{{Style: "primary", Text: fmt.Sprintf(buttonPaymentMany, len(details)), CallbackData: paymentCallback}}
+		return []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonPaymentMany, len(details)), CallbackData: paymentCallback}}
 	default:
-		return []models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}}
+		return []models.InlineKeyboardButton{{Text: buttonPaymentSet, CallbackData: paymentCallback}}
 	}
 }
 

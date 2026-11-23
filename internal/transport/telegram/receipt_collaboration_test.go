@@ -587,7 +587,7 @@ func TestDebtsScreenLeadsToReceiptsAndOldButtonsStillWork(t *testing.T) {
 			t.Fatal(err)
 		}
 		first := keyboard.InlineKeyboard[0][0]
-		if first.Text != "🧾 Открыть чеки · незавершённых: 1" || first.Style != "primary" || first.CallbackData != receiptListCallback {
+		if first.Text != "🧾 Открыть чеки · незавершённых: 1" || first.Style != "" || first.CallbackData != receiptListCallback {
 			t.Fatalf("%q screen has no receipts button: %s", button, screen.form["reply_markup"])
 		}
 	}
