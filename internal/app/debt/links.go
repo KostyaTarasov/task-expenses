@@ -35,6 +35,21 @@ func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, d
 	return token, s.view(ctx, updated, userID), nil
 }
 
+func (s *Service) RefreshUnaddressedInvite(ctx context.Context, id, userID, revision int64) (string, error) {
+	current, err := s.inviting(ctx, id, userID)
+	if err != nil {
+		return "", err
+	}
+	if current.Status != domain.DebtPersonal || current.InviteeID != nil || current.InviteUntil == nil {
+		return "", domain.ErrInviteNotFound
+	}
+	if current.UpdatedAt.UnixMicro() != revision {
+		return "", domain.ErrDebtChanged
+	}
+	token, _, err := s.issueInvite(ctx, current, userID, nil, false)
+	return token, err
+}
+
 func (s *Service) InviteUser(ctx context.Context, id, userID, inviteeID int64) (string, domain.Debt, bool, error) {
 	return s.invite(ctx, id, userID, inviteeID, "", false)
 }

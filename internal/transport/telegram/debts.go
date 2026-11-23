@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -38,6 +39,7 @@ const (
 	cbDebtSend          = "debt_send"
 	cbCreditPaid        = "credit_paid"
 	cbDebtsDivider      = "debt_divider"
+	cbDebtPrepareInvite = "debt_prepare_invite"
 	maxScreenRunes      = 4000
 )
 
@@ -219,7 +221,31 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	}
 	if action == cbDebtSent {
 		h.answer(ctx, b, q.ID, "", false)
-		h.showSent(requestCtx, b, message, userID, id, !fromList)
+		h.showSent(requestCtx, b, message, userID, id, !fromList, "")
+		return
+	}
+	if action == cbDebtPrepareInvite {
+		if message == nil || h.botUsername == "" {
+			h.answer(ctx, b, q.ID, textUnavailable, true)
+			return
+		}
+		_, value, _ := strings.Cut(strings.TrimPrefix(q.Data, cbDebtPrepareInvite+":"), ":")
+		revision, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			h.answer(ctx, b, q.ID, textSentCardStale, true)
+			return
+		}
+		token, err := h.debts.RefreshUnaddressedInvite(requestCtx, id, userID, revision)
+		if errors.Is(err, domain.ErrDebtChanged) || errors.Is(err, domain.ErrInviteNotFound) {
+			h.answer(ctx, b, q.ID, textSentCardStale, true)
+			return
+		}
+		if err != nil {
+			h.answer(ctx, b, q.ID, h.userError(err, userID), true)
+			return
+		}
+		h.answer(ctx, b, q.ID, "", false)
+		h.showSent(requestCtx, b, message, userID, id, true, token)
 		return
 	}
 	if action == cbDebtRemind {
@@ -473,7 +499,7 @@ func (h *Handler) showUnsentDebt(ctx context.Context, b *bot.Bot, message *model
 	})
 }
 
-func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Message, userID, id int64, edit bool) {
+func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Message, userID, id int64, edit bool, token string) {
 	d, err := h.debts.Get(ctx, id, userID)
 	onlyLink := linkOnly(d)
 	if err != nil || d.CreatedBy != userID || d.Status != domain.DebtPending && !onlyLink {
@@ -504,6 +530,15 @@ func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Mess
 	var rows [][]models.InlineKeyboardButton
 	if onlyLink {
 		text += textSentLinkOnly
+		if token != "" {
+			text += textSentLinkReady
+			button := shareButton(buttonInviteShare, invitePrefix+token)
+			button.Style = "primary"
+			rows = append(rows, []models.InlineKeyboardButton{button})
+		} else if h.botUsername != "" {
+			text += textSentLinkPrepare
+			rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonSentPrepareInvite, CallbackData: prepareInviteCallback(d)}})
+		}
 	} else {
 		text += fmt.Sprintf(textSentWaiting, name)
 		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonSentRemind, name) }), CallbackData: callback(cbDebtRemind, d.ID, false)}})
@@ -551,7 +586,7 @@ func (h *Handler) remindSent(ctx context.Context, b *bot.Bot, q *models.Callback
 		h.answer(ctx, b, q.ID, fmt.Sprintf(textSentTooSoon, d.Counterparty, next.In(h.service.Location()).Format("02.01 в 15:04")), true)
 	case err != nil:
 		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
-		h.showSent(ctx, b, message, userID, id, true)
+		h.showSent(ctx, b, message, userID, id, true, "")
 	default:
 		h.answer(ctx, b, q.ID, fmt.Sprintf(textSentReminded, d.Counterparty), false)
 	}

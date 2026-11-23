@@ -1132,7 +1132,7 @@ func TestLinkOnlyDebtIsMarkedInOutgoing(t *testing.T) {
 	if len(rows) != 1 || rows[0][0].Text != "⏳ Ждут ответа (2)" || rows[0][0].CallbackData != sentListCallback {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, "⏳ <b>Запросы на подтверждение</b> (в суммы пока не входят):\n• Валодя — 5,33 ₽ · 🔗 ссылка без получателя\n• Валодя — 5,33 ₾\n🔗 Бот не отправлял эти ссылки. Их можно переслать вручную.\n\n"+textDebtsHint) {
+	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, "⏳ <b>Запросы на подтверждение</b> (в суммы пока не входят):\n• Валодя — 5,33 ₽ · 🔗 ссылка без получателя\n• Валодя — 5,33 ₾\n"+textDebtsOutgoingLink+"\n\n"+textDebtsHint) {
 		t.Fatalf("text = %s", text)
 	}
 	list.Outgoing = list.Outgoing[1:]
@@ -1148,7 +1148,7 @@ func TestLinkOnlyDebtCardShowsWhenLinkWasCreated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, invite, err := d.debts.CreateInvite(ctx, created.ID, 1)
+	oldToken, invite, err := d.debts.CreateInvite(ctx, created.ID, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1158,6 +1158,7 @@ func TestLinkOnlyDebtCardShowsWhenLinkWasCreated(t *testing.T) {
 	}
 
 	open := callback(cbDebtSent, created.ID, true)
+	prepare := prepareInviteCallback(invite)
 	d.message(1, "/debts", nil)
 	d.fake.find(t, "sendMessage", "1", open)
 	d.press(1, open)
@@ -1166,11 +1167,37 @@ func TestLinkOnlyDebtCardShowsWhenLinkWasCreated(t *testing.T) {
 		!strings.Contains(card.form["text"], "Бот никому не отправлял приглашение") ||
 		strings.Contains(card.form["text"], "Отправлено:") ||
 		strings.Contains(card.form["reply_markup"], cbDebtRemind) ||
+		!strings.Contains(card.form["reply_markup"], prepare) ||
 		!strings.Contains(card.form["reply_markup"], callback(cbDebtCancel, created.ID, false)) {
 		t.Fatalf("link-only card = %+v", card.form)
 	}
+	if d.handler.inviteCard(ctx, 1, invitePrefix+oldToken) == nil {
+		t.Fatal("viewing the card invalidated the previous link")
+	}
+	d.press(2, prepare)
+	if d.handler.inviteCard(ctx, 1, invitePrefix+oldToken) == nil {
+		t.Fatal("another user replaced the link")
+	}
+	d.press(1, prepare)
+	ready := d.fake.find(t, "editMessageText", "1", buttonInviteShare)
+	var markup models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(ready.form["reply_markup"]), &markup); err != nil {
+		t.Fatal(err)
+	}
+	share := markup.InlineKeyboard[0][0].SwitchInlineQueryChosenChat
+	if share == nil || d.handler.inviteCard(ctx, 1, share.Query) == nil || d.handler.inviteCard(ctx, 1, invitePrefix+oldToken) != nil {
+		t.Fatal("expected only the new link to be shareable")
+	}
+	d.press(1, prepare)
+	d.fake.find(t, "answerCallbackQuery", "", textSentCardStale)
+	if d.handler.inviteCard(ctx, 1, share.Query) == nil {
+		t.Fatal("a repeated tap invalidated the new link")
+	}
 
 	d.press(1, callback(cbDebtCancel, created.ID, false))
+	if d.handler.inviteCard(ctx, 1, share.Query) != nil {
+		t.Fatal("withdrawn link is still shareable")
+	}
 	d.press(1, open)
 	d.fake.find(t, "sendMessage", "1", textSentGone)
 }
