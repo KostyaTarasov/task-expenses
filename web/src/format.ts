@@ -16,7 +16,18 @@ export function formatLimitMoney(value: number, currency = 'RUB') {
 export const accountLabel = (account: Pick<AccountBalance, 'name' | 'currency'>) => `${account.name} · ${account.currency}`
 
 export function formatPrice(value: number, currency: string) {
-  const digits = Math.abs(value) >= 1 || !value ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumSignificantDigits: 2, maximumSignificantDigits: 3 }
+  const abs = Math.abs(value)
+  if (abs > 0 && abs < 0.0001) {
+    const [mantissa, exponent] = abs.toExponential(3).split('e')
+    const zeros = -Number(exponent) - 1
+    if (zeros >= 4) {
+      const digits = mantissa.replace('.', '').replace(/0+$/, '').padEnd(2, '0')
+      const symbol = new Intl.NumberFormat('ru-RU', { style: 'currency', currency }).formatToParts(0).find(part => part.type === 'currency')?.value ?? currency
+      const count = String(zeros).replace(/\d/g, digit => '₀₁₂₃₄₅₆₇₈₉'[Number(digit)])
+      return `${value < 0 ? '−' : ''}0,0${count}${digits}\u00A0${symbol}`
+    }
+  }
+  const digits = abs >= 1 || !value ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumSignificantDigits: 2, maximumSignificantDigits: 3 }
   return new Intl.NumberFormat('ru-RU', { style: 'currency', currency, ...digits }).format(value)
 }
 
