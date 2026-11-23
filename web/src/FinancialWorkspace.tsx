@@ -92,12 +92,12 @@ const settlementSections = [
   { id: 'credits', title: 'Кредиты', icon: 'credits' },
 ] as const
 
-export function Settlements({ users, today, localToday }: Props) {
+export function Settlements({ users, today, localToday, initialSection }: Props & { initialSection?: SettlementSectionID }) {
   const userID = String(users[0]?.telegram_id ?? '')
   const [debts, setDebts] = useState<DebtList | null>()
   const [receipts, setReceipts] = useState<SharedReceiptView[] | null>()
   const [credits, setCredits] = useState<CreditResponse[] | null>()
-  const { isOpen, toggleSection, showSection } = useWorkspaceSections<SettlementSectionID>('settlement')
+  const { isOpen, toggleSection, showSection } = useWorkspaceSections<SettlementSectionID>('settlement', initialSection)
   const activeCredits = credits?.filter(item => item.active) ?? []
   const nextPayment = activeCredits.map(item => item.next_due_at).filter(date => date >= localToday).sort()[0]
   const paymentHint = nextPayment && daysBetween(localToday, nextPayment) <= 7 ? <span className="due">Платёж {relativeDay(nextPayment, localToday)}</span> : undefined
@@ -109,7 +109,7 @@ export function Settlements({ users, today, localToday }: Props) {
         <WorkspaceSection group="settlement" id="debts" title="Долги" description="Мне должны и я должен" icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debtTotals?.owed ? 'profit' : undefined}>Мне {formatMoney(debtTotals?.owed ?? 0)}</span><span className={debtTotals?.owe ? 'loss' : undefined}>Я {formatMoney(debtTotals?.owe ?? 0)}</span></span> : '—'} open={isOpen('debts')} onToggle={toggleSection}>
           <Debts key={`debts-${userID}`} today={localToday} userID={userID} active={isOpen('debts')} onLoaded={setDebts} onFailed={() => setDebts(null)} onPersonOpen={() => showSection('debts')} />
         </WorkspaceSection>
-        <WorkspaceSection group="settlement" id="receipts" title="Совместные чеки" description="Твои совместные покупки и позиции" icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? `В работе: ${receipts.length}` : '—'} open={isOpen('receipts')} onToggle={toggleSection}>
+        <WorkspaceSection group="settlement" id="receipts" title="Чеки" description="Разделение покупок" icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? `В работе: ${receipts.length}` : '—'} open={isOpen('receipts')} onToggle={toggleSection}>
           <Receipts today={today} onLoaded={setReceipts} onFailed={() => setReceipts(null)} />
         </WorkspaceSection>
         <WorkspaceSection group="settlement" id="credits" title="Кредиты" description="Графики платежей и напоминания" icon={<NavigationIcon name="credits" />} amount={credits === undefined ? <SummaryPlaceholder /> : credits ? paymentHint || `Активных: ${activeCredits.length}` : '—'} open={isOpen('credits')} onToggle={toggleSection}>

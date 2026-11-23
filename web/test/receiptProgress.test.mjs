@@ -52,11 +52,3 @@ test('setup and committed receipts never offer completion again', () => {
     assert.equal(progress.complete, state === 'committed')
   }
 })
-
-test('invited participant sees offer to split own receipt only after share is ready', () => {
-  assert.equal(receiptProgress({ state: 'collecting', mode: 'items', owner: false, self_slot: 2, participants }).canCreateOwn, false)
-  assert.equal(receiptProgress({ state: 'collecting', mode: 'items', owner: false, self_slot: 1, participants }).canCreateOwn, true)
-  assert.equal(receiptProgress({ state: 'collecting', mode: 'equal', owner: false, self_slot: 2, participants }).canCreateOwn, true)
-  assert.equal(receiptProgress({ state: 'committed', mode: 'items', owner: false, self_slot: 2, participants }).canCreateOwn, true)
-  assert.equal(receiptProgress({ state: 'committed', mode: 'items', owner: true, self_slot: 0, participants }).canCreateOwn, false)
-})

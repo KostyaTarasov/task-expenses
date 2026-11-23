@@ -296,3 +296,27 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
 .breakdown td:last-child { white-space: nowrap; }
 .ops-bars .chart-bar:not(.negative) { fill: var(--bar, var(--app-accent)); }
 .card span.account-default-mark { color: var(--app-accent); font-size: 12px; font-weight: 500; white-space: nowrap; }
+
+.receipt-mode-picker { max-width: 34rem; margin: 12px 0; }
+.receipt-mode-picker legend, .receipt-share-form legend { font-size: 1.125rem; font-weight: 650; }
+.receipt-mode-picker label.check {
+  gap: 12px;
+  min-height: 52px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--app-outline);
+  border-radius: 8px;
+  margin-top: 8px;
+  cursor: pointer;
+}
+.receipt-mode-picker label.check:has(input:checked) { background: var(--app-selected); border-color: var(--app-accent); }
+.receipt-mode-picker .hint, .shared-receipt .receipt-line small { display: block; }
+.shared-receipt .receipt-review h2 { margin: 0; font-size: 1.125rem; }
+.shared-receipt .receipt-share-form { margin: 18px 0; }
+.shared-receipt .receipt-share-form button[type="submit"] { width: 100%; margin-top: 12px; }
+.shared-receipt .receipt-share-amount { font-size: 1.25rem; font-weight: 650; }
+@media (max-width: 640px) {
+  .shared-receipt .receipt-share-form .receipt-line { padding: 6px 12px; }
+  .shared-receipt .receipt-share-form .receipt-lines { gap: 6px; }
+}
+.shared-receipt .receipt-debt-link { display: inline-flex; align-items: center; min-height: 44px; }
