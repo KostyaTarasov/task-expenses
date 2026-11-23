@@ -161,18 +161,21 @@ func (h *Handler) sendInviteStep(ctx context.Context, b *bot.Bot, chatID int64, 
 
 func chooseKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 	rows := make([][]models.KeyboardButton, 0, len(invite.labels)+2)
-	row := []models.KeyboardButton{}
 	if invite.listing {
 		for _, label := range invite.labels {
 			rows = append(rows, []models.KeyboardButton{{Text: label}})
 		}
-	} else if len(invite.partners) > 0 {
+		rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
+		return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
+	}
+	row := []models.KeyboardButton{}
+	if len(invite.partners) > 0 {
 		row = append(row, models.KeyboardButton{Text: buttonRecentPartners})
 	}
 	row = append(row, models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: int32(invite.debtID), MaxQuantity: 1, RequestName: true}})
 	last := []models.KeyboardButton{{Text: buttonBack}}
-	if !invite.listing && len(invite.batch.next) > 0 {
-		last = []models.KeyboardButton{{Text: buttonSkipInvite}, {Text: buttonBack}}
+	if len(invite.batch.next) > 0 {
+		last = []models.KeyboardButton{{Text: buttonBack}, {Text: buttonSkipInvite}}
 	}
 	return models.ReplyKeyboardMarkup{Keyboard: append(rows, row, last), ResizeKeyboard: true, IsPersistent: true}
 }

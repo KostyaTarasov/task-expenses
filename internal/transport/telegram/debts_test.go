@@ -1030,7 +1030,7 @@ func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", `"text":"🕒 Недавние"`)
 	d.message(1, buttonRecentPartners, nil)
 	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 11,11 ₽?")
-	if !strings.Contains(list.form["reply_markup"], "📨 Вася") || !strings.Contains(list.form["reply_markup"], buttonBack) {
+	if !strings.Contains(list.form["reply_markup"], "📨 Вася") || !strings.Contains(list.form["reply_markup"], buttonBack) || strings.Contains(list.form["reply_markup"], buttonPickContact) {
 		t.Fatalf("recent list = %q", list.form["reply_markup"])
 	}
 
@@ -1151,6 +1151,14 @@ func TestSplitBillSendsSharesOneByOne(t *testing.T) {
 	first := d.fake.find(t, "sendMessage", "1", "Долг 1 из 2")
 	if !strings.Contains(first.form["text"], "93,67 ₽") || !strings.Contains(first.form["reply_markup"], buttonSkipInvite) {
 		t.Fatalf("first step = %+v", first.form)
+	}
+	var keys models.ReplyKeyboardMarkup
+	if err := json.Unmarshal([]byte(first.form["reply_markup"]), &keys); err != nil {
+		t.Fatal(err)
+	}
+	last := keys.Keyboard[len(keys.Keyboard)-1]
+	if len(last) != 2 || last[0].Text != buttonBack || last[1].Text != buttonSkipInvite {
+		t.Fatalf("invite buttons = %+v", last)
 	}
 	d.message(1, buttonRecentPartners, nil)
 	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 93,67 ₽?")
@@ -1604,9 +1612,28 @@ func checkMatchingDebtChoice(t *testing.T, mode domain.WidgetMode) {
 	if len(keyboard.Keyboard) < 3 || !strings.Contains(keyboard.Keyboard[0][0].Text, "Самвел") || keyboard.Keyboard[len(keyboard.Keyboard)-1][0].Text != buttonBack {
 		t.Fatalf("keyboard = %+v", keyboard.Keyboard)
 	}
-	contact := keyboard.Keyboard[len(keyboard.Keyboard)-2][0]
-	if contact.Text != buttonPickContact || contact.RequestUsers == nil || contact.RequestUsers.RequestID <= 0 {
-		t.Fatalf("contact picker missing from the recent list: %+v", contact)
+	for _, row := range keyboard.Keyboard {
+		for _, key := range row {
+			if key.Text == buttonPickContact {
+				t.Fatalf("contact picker in the recent list: %+v", keyboard.Keyboard)
+			}
+		}
+	}
+	invite, ok := d.handler.pendingInvite(1)
+	if !ok {
+		t.Fatal("invite missing")
+	}
+	invite.listing = false
+	contact := models.KeyboardButton{}
+	for _, row := range chooseKeyboard(invite).Keyboard {
+		for _, key := range row {
+			if key.Text == buttonPickContact {
+				contact = key
+			}
+		}
+	}
+	if contact.RequestUsers == nil || contact.RequestUsers.RequestID <= 0 {
+		t.Fatal("contact picker missing from the main invite keyboard")
 	}
 	if d.fake.sentTo("2") != 0 || d.fake.sentTo("3") != 0 || len(callsOf(d.fake, "sendWidget")) != 0 {
 		t.Fatal("the picker should be a chat message and await explicit selection")
