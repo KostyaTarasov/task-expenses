@@ -81,7 +81,7 @@ func (r *newDepositRepository) ListDeposits(context.Context, *int64) ([]domain.D
 
 func (r *newDepositRepository) CreateDeposit(_ context.Context, in domain.CreateDeposit) (domain.Deposit, error) {
 	r.created = in
-	return domain.Deposit{ID: 9, UserID: in.UserID, Bank: in.Bank, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, Payout: in.Payout, Capitalization: in.Capitalization}, nil
+	return domain.Deposit{ID: 9, UserID: in.UserID, Bank: in.Bank, Principal: in.Principal, Currency: in.Currency, RateBP: in.RateBP, OpenedAt: domain.Date{Time: in.OpenedAt}, TermMonths: in.TermMonths, TermDays: in.TermDays, Payout: in.Payout, Capitalization: in.Capitalization}, nil
 }
 
 func TestCreateDepositFromPanelUsesOwnUser(t *testing.T) {
@@ -91,17 +91,29 @@ func TestCreateDepositFromPanelUsesOwnUser(t *testing.T) {
 		investments: invest.New(repository, nil, time.Hour, time.UTC),
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
-	body := `{"user_id":99,"bank":" Альфа ","principal":"300000","currency":"RUB","rate":"16.5","opened_at":"2026-10-01","term_months":6,"payout":"monthly","capitalization":true,"account_id":0}`
-	request := httptest.NewRequest(http.MethodPost, "/api/deposits", strings.NewReader(body))
-	request = request.WithContext(context.WithValue(request.Context(), viewerKey{}, domain.Viewer{UserID: 7}))
-	response := httptest.NewRecorder()
+	for _, tc := range []struct {
+		name     string
+		term     string
+		maturity string
+	}{
+		{name: "months", term: `"term_months":6`, maturity: "2027-04-01"},
+		{name: "days", term: `"term_days":14`, maturity: "2026-10-15"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"user_id":99,"bank":" Альфа ","principal":"300000","currency":"RUB","rate":"16.5","opened_at":"2026-10-01","payout":"monthly","capitalization":true,"account_id":0,` + tc.term + `}`
+			request := httptest.NewRequest(http.MethodPost, "/api/deposits", strings.NewReader(body))
+			request = request.WithContext(context.WithValue(request.Context(), viewerKey{}, domain.Viewer{UserID: 7}))
+			response := httptest.NewRecorder()
 
-	handler.createDeposit(response, request)
+			handler.createDeposit(response, request)
 
-	created := repository.created
-	if response.Code != http.StatusCreated || created.UserID != 7 || created.Bank != "Альфа" || created.Principal != 30000000 || created.RateBP != 1650 ||
-		created.TermMonths == nil || *created.TermMonths != 6 || !created.Capitalization || created.OpenedAt.Format("2006-01-02") != "2026-10-01" {
-		t.Fatalf("status=%d created=%+v body=%s", response.Code, created, response.Body.String())
+			created := repository.created
+			if response.Code != http.StatusCreated || created.UserID != 7 || created.Bank != "Альфа" || created.Principal != 30000000 || created.RateBP != 1650 ||
+				!created.Capitalization || created.OpenedAt.Format("2006-01-02") != "2026-10-01" ||
+				!strings.Contains(response.Body.String(), tc.term) || !strings.Contains(response.Body.String(), `"maturity_at":"`+tc.maturity+`"`) {
+				t.Fatalf("status=%d created=%+v body=%s", response.Code, created, response.Body.String())
+			}
+		})
 	}
 }
 

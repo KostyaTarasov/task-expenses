@@ -181,6 +181,7 @@ type depositInput struct {
 	Rate           json.RawMessage `json:"rate"`
 	OpenedAt       *string         `json:"opened_at"`
 	TermMonths     *int            `json:"term_months"`
+	TermDays       *int            `json:"term_days"`
 	Payout         domain.Payout   `json:"payout"`
 	Capitalization bool            `json:"capitalization"`
 	AccountID      *int64          `json:"account_id"`
@@ -192,7 +193,7 @@ func (a *API) createDeposit(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	in := domain.CreateDeposit{UserID: input.UserID, Bank: strings.TrimSpace(input.Bank), Currency: input.Currency, TermMonths: input.TermMonths, Payout: input.Payout, Capitalization: input.Capitalization, AccountID: input.AccountID}
+	in := domain.CreateDeposit{UserID: input.UserID, Bank: strings.TrimSpace(input.Bank), Currency: input.Currency, TermMonths: input.TermMonths, TermDays: input.TermDays, Payout: input.Payout, Capitalization: input.Capitalization, AccountID: input.AccountID}
 	if self := a.scope(r); self != nil {
 		in.UserID = *self
 	}

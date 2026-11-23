@@ -224,6 +224,8 @@ table.compact button.row-action { display: block; width: 100%; padding: 0; borde
 .deposit-info small, .deposit-amount small { white-space: normal; overflow-wrap: anywhere; }
 .deposit-list small.capital-list-detail { font-size: 12px; line-height: 1.4; }
 .deposit-info small.deposit-term { white-space: pre-line; }
+.deposit-term-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.deposit-term-fields input, .deposit-term-fields select { min-width: 0; }
 .deposit-info .due { color: var(--app-due); font-weight: 600; }
 .deposit-events { display: grid; gap: 8px; margin: 0 0 24px; }
 .deposit-events h2 { margin: 0; font-size: 18px; }

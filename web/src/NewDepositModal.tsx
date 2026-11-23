@@ -14,12 +14,15 @@ type NewDepositModalProps = {
   onSaved: (message: string) => void
 }
 
+type TermUnit = 'days' | 'weeks' | 'months' | 'years'
+
 export function NewDepositModal({ owner: userID, accounts, today, onClose, onSaved }: NewDepositModalProps) {
   const dialog = useModalFocus(true, onClose)
   const [bank, setBank] = useState('')
   const [amount, setAmount] = useState('')
   const [rate, setRate] = useState('')
-  const [months, setMonths] = useState('')
+  const [term, setTerm] = useState('')
+  const [termUnit, setTermUnit] = useState<TermUnit>('months')
   const [payout, setPayout] = useState<Deposit['payout']>('monthly')
   const [capitalization, setCapitalization] = useState(false)
   const [date, setDate] = useState(today)
@@ -31,10 +34,19 @@ export function NewDepositModal({ owner: userID, accounts, today, onClose, onSav
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (saving) return
+    const length = Number(term)
+    if (term && (!Number.isSafeInteger(length) || length < 1)) {
+      setError('Введите целое положительное число для срока вклада.')
+      return
+    }
+    const termDays = term && (termUnit === 'days' || termUnit === 'weeks')
+      ? length * (termUnit === 'weeks' ? 7 : 1) : undefined
+    const termMonths = term && (termUnit === 'months' || termUnit === 'years')
+      ? length * (termUnit === 'years' ? 12 : 1) : undefined
     setSaving(true)
     setError('')
     try {
-      const deposit = await api.createDeposit({ user_id: userID, bank, principal: amount, currency, rate, opened_at: date, term_months: months.trim() ? Number(months) : undefined, payout, capitalization, account_id: accountID })
+      const deposit = await api.createDeposit({ user_id: userID, bank, principal: amount, currency, rate, opened_at: date, term_months: termMonths, term_days: termDays, payout, capitalization, account_id: accountID })
       onSaved(`Вклад «${deposit.bank || 'Вклад'}» открыт: ${formatMoney(deposit.principal, deposit.currency)} под ${rate}%.`)
     } catch (cause) {
       setError((cause as Error).message)
@@ -59,10 +71,23 @@ export function NewDepositModal({ owner: userID, accounts, today, onClose, onSav
           Ставка, %
           <input required inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} />
         </label>
-        <label>
-          Срок, мес.
-          <input type="number" min="1" max="120" placeholder="без срока — накопительный счёт" value={months} onChange={event => setMonths(event.target.value)} />
-        </label>
+        <div className="deposit-term-fields">
+          <label>
+            Срок
+            <input inputMode="numeric" pattern="[0-9]*" placeholder="Без срока" value={term} onChange={event => {
+              if (/^[0-9]*$/.test(event.target.value)) setTerm(event.target.value)
+            }} />
+          </label>
+          <label>
+            Единица срока
+            <select value={termUnit} onChange={event => setTermUnit(event.target.value as TermUnit)}>
+              <option value="days">Дни</option>
+              <option value="weeks">Недели</option>
+              <option value="months">Месяцы</option>
+              <option value="years">Годы</option>
+            </select>
+          </label>
+        </div>
         <label>
           Выплата процентов
           <select value={payout} onChange={event => setPayout(event.target.value as Deposit['payout'])}>
