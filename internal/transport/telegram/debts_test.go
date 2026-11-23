@@ -770,6 +770,51 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
 }
 
+func TestDebtCancelButtonInListCancelsThatDebt(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := d.debts.InviteUser(ctx, created.ID, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.message(1, "/debts", nil)
+	screen := d.fake.find(t, "sendMessage", "1", callback(cbDebtSent, created.ID, true))
+	if !strings.Contains(screen.form["reply_markup"], callback(cbDebtCancel, created.ID, true)) {
+		t.Fatalf("нет кнопки отмены в списке: %s", screen.form["reply_markup"])
+	}
+	d.press(1, callback(cbDebtCancel, created.ID, true))
+	d.fake.find(t, "answerCallbackQuery", "", "Запрос отозван")
+	got, err := d.debts.Get(ctx, created.ID, 1)
+	if err != nil || got.Status != domain.DebtPersonal {
+		t.Fatalf("debt = %+v, err = %v", got, err)
+	}
+}
+
+func TestUnsentDebtRemoveButtonInListDeletesThatDebt(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.message(1, "/debts", nil)
+	screen := d.fake.find(t, "sendMessage", "1", callback(cbDebtLink, created.ID, true))
+	if !strings.Contains(screen.form["reply_markup"], callback(cbDebtUnsentRemove, created.ID, true)) {
+		t.Fatalf("нет кнопки удаления в списке: %s", screen.form["reply_markup"])
+	}
+	d.press(1, callback(cbDebtUnsentRemove, created.ID, true))
+	d.fake.find(t, "answerCallbackQuery", "", textDebtUnsentRemoved)
+	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil || len(list.Unsent) != 0 {
+		t.Fatalf("unsent = %+v, err = %v", list.Unsent, err)
+	}
+}
+
 func TestLongDebtsScreenKeepsFoldedHintWhole(t *testing.T) {
 	text := strings.Repeat(strings.Repeat("x", 80)+"\n", 48) + textDebtsHintFolded
 	parts := screenParts(text)
@@ -926,9 +971,19 @@ func TestDebtButtonsCancelOnlySentDebts(t *testing.T) {
 	rows := debtsKeyboard(domain.DebtList{
 		Items:    []domain.Debt{{ID: 2, CreatedBy: 1, Status: domain.DebtConfirmed, Counterparty: "Самвел", Remaining: 1111, Currency: "RUB"}},
 		Outgoing: []domain.Debt{{ID: 1, CreatedBy: 1, Status: domain.DebtPending, Counterparty: "Самвел", Remaining: 1110, Currency: "GEL"}},
+		Unsent:   []domain.Debt{{ID: 3, CreatedBy: 1, Status: domain.DebtPersonal, Counterparty: "Вася", Remaining: 500, Currency: "RUB"}},
 	}, 1)
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].Text != "⏳ Ждёт ответа: Самвел · 11,10 ₾" || rows[0][0].CallbackData != callback(cbDebtSent, 1, true) {
+	if len(rows) != 2 || len(rows[0]) != 2 || rows[0][0].CallbackData != callback(cbDebtLink, 3, true) || rows[0][1].Text != buttonDebtCancelSmall || rows[0][1].CallbackData != callback(cbDebtUnsentRemove, 3, true) {
+		t.Fatalf("cancel unsent = %+v", rows[0])
+	}
+	if len(rows[1]) != 2 || rows[1][0].Text != "⏳ Ждёт ответа: Самвел · 11,10 ₾" || rows[1][0].CallbackData != callback(cbDebtSent, 1, true) {
 		t.Fatalf("rows = %+v", rows)
+	}
+	if rows[1][1].Text != buttonDebtCancelSmall || rows[1][1].CallbackData != callback(cbDebtCancel, 1, true) {
+		t.Fatalf("cancel outgoing = %+v", rows[1][1])
+	}
+	if action, id, list := parseCallback(callback(cbDebtUnsentRemove, 3, true)); action != cbDebtUnsentRemove || id != 3 || !list {
+		t.Fatalf("parsed unsent remove = %q %d %v", action, id, list)
 	}
 }
 

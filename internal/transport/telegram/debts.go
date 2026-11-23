@@ -30,6 +30,7 @@ const (
 	cbSettlementAccept  = "settle_accept"
 	cbSettlementReject  = "settle_reject"
 	cbDebtCancel        = "debt_cancel"
+	cbDebtUnsentRemove  = "debt_unsent_remove"
 	cbDebtSent          = "debt_sent"
 	cbDebtRemind        = "debt_remind"
 	cbDebtDrop          = "debt_drop"
@@ -247,6 +248,9 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		var d domain.Debt
 		d, err = h.debts.CancelInvite(requestCtx, id, userID)
 		card, note = fmt.Sprintf(textDebtWithdrawn, html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency))), "Запрос отозван"
+	case cbDebtUnsentRemove:
+		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
+		card, note = textDebtUnsentRemoved, textDebtUnsentRemoved
 	case cbDebtDrop:
 		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
 		card, note = textDuplicateDropped, textDuplicateDropped

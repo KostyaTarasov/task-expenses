@@ -20,7 +20,7 @@ func parseCallback(data string) (string, int64, bool) {
 		return "", 0, false
 	}
 	switch parts[0] {
-	case cbDebtLink, cbDebtAccept, cbDebtAcceptPaid, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtDrop, cbDebtKeep, cbDebtSent, cbDebtRemind,
+	case cbDebtLink, cbDebtAccept, cbDebtAcceptPaid, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtUnsentRemove, cbDebtDrop, cbDebtKeep, cbDebtSent, cbDebtRemind,
 		cbSettlementPropose, cbSettlementAccept, cbSettlementReject, cbCreditPaid:
 	default:
 		return "", 0, false
@@ -240,15 +240,21 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 		})
 	}
 	for _, d := range list.Unsent {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtSendUnsent, name, debtSum(d)) }), CallbackData: callback(cbDebtLink, d.ID, true)}})
+		rows = append(rows, []models.InlineKeyboardButton{
+			{Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtSendUnsent, name, debtSum(d)) }), CallbackData: callback(cbDebtLink, d.ID, true)},
+			{Text: buttonDebtCancelSmall, CallbackData: callback(cbDebtUnsentRemove, d.ID, true)},
+		})
 	}
 	switch len(list.Outgoing) {
 	case 0:
 	case 1:
 		d := list.Outgoing[0]
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fitName(d.Counterparty, func(name string) string {
-			return fmt.Sprintf(buttonSentOne, name, debtAmount(d.Remaining, d.Currency))
-		}), CallbackData: callback(cbDebtSent, d.ID, true)}})
+		rows = append(rows, []models.InlineKeyboardButton{
+			{Text: fitName(d.Counterparty, func(name string) string {
+				return fmt.Sprintf(buttonSentOne, name, debtAmount(d.Remaining, d.Currency))
+			}), CallbackData: callback(cbDebtSent, d.ID, true)},
+			{Text: buttonDebtCancelSmall, CallbackData: callback(cbDebtCancel, d.ID, true)},
+		})
 	default:
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonSentMany, len(list.Outgoing)), CallbackData: sentListCallback}})
 	}
