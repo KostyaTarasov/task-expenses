@@ -174,9 +174,6 @@ func chooseKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 	}
 	row = append(row, models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: int32(invite.debtID), MaxQuantity: 1, RequestName: true}})
 	last := []models.KeyboardButton{{Text: buttonBack}}
-	if len(invite.batch.next) > 0 {
-		last = []models.KeyboardButton{{Text: buttonBack}, {Text: buttonSkipInvite}}
-	}
 	return models.ReplyKeyboardMarkup{Keyboard: append(rows, row, last), ResizeKeyboard: true, IsPersistent: true}
 }
 

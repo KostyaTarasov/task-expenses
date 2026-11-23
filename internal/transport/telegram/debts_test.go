@@ -1149,7 +1149,7 @@ func TestSplitBillSendsSharesOneByOne(t *testing.T) {
 	d.fake.reset()
 	d.message(1, "заказал такси за 281 на троих", nil)
 	first := d.fake.find(t, "sendMessage", "1", "Долг 1 из 2")
-	if !strings.Contains(first.form["text"], "93,67 ₽") || !strings.Contains(first.form["reply_markup"], buttonSkipInvite) {
+	if !strings.Contains(first.form["text"], "93,67 ₽") || strings.Contains(first.form["reply_markup"], buttonSkipInvite) {
 		t.Fatalf("first step = %+v", first.form)
 	}
 	var keys models.ReplyKeyboardMarkup
@@ -1157,7 +1157,7 @@ func TestSplitBillSendsSharesOneByOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := keys.Keyboard[len(keys.Keyboard)-1]
-	if len(last) != 2 || last[0].Text != buttonBack || last[1].Text != buttonSkipInvite {
+	if len(last) != 1 || last[0].Text != buttonBack {
 		t.Fatalf("invite buttons = %+v", last)
 	}
 	d.message(1, buttonRecentPartners, nil)
