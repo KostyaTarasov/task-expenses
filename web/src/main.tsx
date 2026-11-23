@@ -171,17 +171,17 @@ function App({ initData }: { initData: string }) {
 
   return (
     <main className={`app-shell${receiptID ? '' : ' has-bottom-nav'}`}>
-      <header className="app-header">
-        <h1 id="page-title">{receiptID ? 'Чек' : tab === 'feedback' ? 'Предложения' : primaryTabs.find(item => item.id === tab)?.title}</h1>
+      {!receiptID && <header className="app-header">
+        <h1 id="page-title">{tab === 'feedback' ? 'Предложения' : primaryTabs.find(item => item.id === tab)?.title}</h1>
         {viewer && (
           <div className="header-tools">
-            {viewer.admin && !receiptID && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} title="Предложения" aria-label={newFeedback ? `Предложения, новых: ${newFeedback}` : 'Предложения'} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
+            {viewer.admin && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} title="Предложения" aria-label={newFeedback ? `Предложения, новых: ${newFeedback}` : 'Предложения'} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
               <NavigationIcon name="feedback" />
               {newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
             </button>}
           </div>
         )}
-      </header>
+      </header>}
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">Загрузка…</p>}

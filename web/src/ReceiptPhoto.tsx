@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { receiptImage } from './api'
 
-export function ReceiptPhoto({ id }: { id: string }) {
+export function ReceiptPhoto({ id, compact = false }: { id: string; compact?: boolean }) {
   const [url, setUrl] = useState('')
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -9,6 +9,7 @@ export function ReceiptPhoto({ id }: { id: string }) {
     const controller = new AbortController()
     let created = ''
     setError('')
+    setUrl('')
     receiptImage(id, controller.signal).then(blob => {
       if (!blob || controller.signal.aborted) return
       created = URL.createObjectURL(blob)
@@ -24,7 +25,6 @@ export function ReceiptPhoto({ id }: { id: string }) {
   }, [id, attempt])
   if (error) return <p className="error" role="alert">Не удалось загрузить фото чека: {error} <button type="button" className="text" onClick={() => setAttempt(value => value + 1)}>Повторить</button></p>
   if (!url) return null
-  return <div className="receipt-photo">
-    <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Фото чека" loading="lazy" /></a>
-  </div>
+  const photo = <a href={url} target="_blank" rel="noreferrer" aria-label="Открыть фото в полном размере"><img src={url} alt="Фото чека" loading="lazy" /></a>
+  return compact ? <details className="receipt-photo receipt-photo-compact"><summary>Сверить с фото</summary>{photo}</details> : <div className="receipt-photo">{photo}</div>
 }

@@ -169,7 +169,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   if (needLogin) return <p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p>
   if (editing && view.owner && view.state === 'setup') return <ReceiptEditor id={view.receipt_id} sharedSetup collaborationMode={view.mode} onSharedChange={refresh} onBack={() => setEditing(false)} />
   if (result) return <section className="receipt-editor section-title">
-    <h2>{input.place ? `Чек «${input.place}»` : 'Совместный чек'}</h2>
+    <h1>{input.place ? `Чек «${input.place}»` : 'Совместный чек'}</h1>
     {summary}
     <ReceiptPhoto id={view.receipt_id} />
     <p>{result.expense ? `Твой расход: ${money(result.expense.amount, 'RUB')}` : 'Твоей доли нет — расход для тебя не создан.'}</p>
@@ -179,7 +179,7 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
   </section>
 
   return <section className="receipt-editor section-title shared-receipt" aria-busy={busy}>
-    <h2>{input.place ? `Чек «${input.place}»` : 'Совместный чек'}</h2>
+    <h1>{input.place ? `Чек «${input.place}»` : 'Совместный чек'}</h1>
     {summary}
     <p><strong>{modes[view.mode]}</strong> · {input.date} · {input.currency}</p>
     <p>Оплатил: <strong>{view.payer_name || 'Плательщик'}</strong></p>
@@ -187,19 +187,20 @@ function SharedReceipt({ initial, refresh }: { initial: SharedReceiptView; refre
     <p className="hint">Доступен до {new Date(view.expires_at).toLocaleString('ru-RU')}. Можно вернуться по той же кнопке в Telegram.</p>
     {error && <p className="error" role="alert">{error} <button className="text" disabled={busy} onClick={refreshAnswers}>Обновить данные</button></p>}
     {message && <p className="shared-receipt-saved" role="status">{message}</p>}
-    <div className="receipt-actions"><button className="text" disabled={busy} onClick={refreshAnswers}>Обновить ответы</button></div>
+    {view.state !== 'setup' && <div className="receipt-actions"><button className="text" disabled={busy} onClick={refreshAnswers}>Обновить ответы</button></div>}
 
     {view.state === 'setup' && view.owner && <section className="receipt-review">
       <h3>Подготовка приглашений</h3>
-      <p>{input.needs_review ? 'Сначала проверь распознанные позиции, валюту и сборы.' : 'Чек проверен. Людей можно добавить в карточке чека в боте кнопками «Недавние» или «Из контактов».'}</p>
-      <div className="receipt-actions">{!input.needs_review && <button type="button" className="login-button" onClick={() => openReceiptInBot(view.receipt_id)}>Выбрать участников в Telegram</button>}</div>
-      <p className="hint">До отправки приглашений участники не получают сообщений. После отправки цены и состав участников фиксируются.</p>
+      <p>{input.needs_review ? 'Сначала проверь суммы и позиции.' : 'Чек проверен. Добавь участников в Telegram.'}</p>
+      <div className="receipt-actions">
+        {input.needs_review ? <button type="button" disabled={busy} onClick={() => setEditing(true)}>Проверить чек</button> : <>
+          <button type="button" className="login-button" onClick={() => openReceiptInBot(view.receipt_id)}>Выбрать участников в Telegram</button>
+          <button type="button" className="text" disabled={busy} onClick={() => setEditing(true)}>Изменить чек</button>
+        </>}
+        {!input.needs_review && view.pending_invites > 0 && <button type="button" disabled={busy} onClick={sendInvitations}>Отправить приглашения ({view.pending_invites})</button>}
+      </div>
+      <p className="hint">Цены и состав участников фиксируются после отправки приглашений.</p>
     </section>}
-
-    {view.owner && !input.needs_review && view.pending_invites > 0 && <div className="receipt-actions">
-      <button type="button" className="login-button" disabled={busy} onClick={() => setEditing(true)}>✏️ Изменить позиции и суммы</button>
-      <button type="button" className="login-button" disabled={busy} onClick={sendInvitations}>Отправить приглашения ({view.pending_invites})</button>
-    </div>}
 
     <h3>Чек</h3>
     <ReceiptPhoto id={view.receipt_id} />
