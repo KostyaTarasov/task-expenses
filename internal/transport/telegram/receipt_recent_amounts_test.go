@@ -235,6 +235,32 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	}
 }
 
+func TestReceiptCardPanelMenuButtonRestoredOnOtherSection(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Currency: "RUB", Total: 1000, Items: []domain.ReceiptItem{{ID: "a", Name: "Суп", Amount: 1000}}, Participants: []string{"Я"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, draft.ID, 42, draft.Revision, domain.ReceiptModeAmounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sharedCallback(f, 42, collectionCallback(view, "open"))
+	if !hasMenuButtonCall(f, buttonReceiptCardEdit) {
+		t.Fatal("открытие чека не поставило кнопку редактора")
+	}
+	f.fake.reset()
+	f.message(43, buttonReceipts, false)
+	if !hasMenuButtonCall(f, PanelButton) {
+		t.Fatal("уход в другой раздел оставил кнопку редактора чека")
+	}
+	if _, ok := f.h.pendingReceiptPick(42); ok {
+		t.Fatal("уход в другой раздел не закрыл панель чека")
+	}
+}
+
 func hasMenuButtonCall(f *photoBot, text string) bool {
 	f.fake.mu.Lock()
 	defer f.fake.mu.Unlock()

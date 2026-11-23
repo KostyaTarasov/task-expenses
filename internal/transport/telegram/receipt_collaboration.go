@@ -38,6 +38,7 @@ func (h *Handler) receiptListCommand(ctx context.Context, b *bot.Bot, m *models.
 	if text := strings.TrimSpace(m.Text); text != buttonReceipts && strings.SplitN(strings.ToLower(text), "@", 2)[0] != "/receipts" {
 		return false
 	}
+	h.restoreMainMenuButton(ctx, b, m.From.ID)
 	h.clearPending(m.From.ID)
 	h.sendReceiptList(ctx, b, m.Chat.ID, m.From.ID)
 	return true
@@ -51,6 +52,7 @@ func (h *Handler) handleReceiptListCallback(ctx context.Context, b *bot.Bot, q *
 	if q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate {
 		return true
 	}
+	h.restoreMainMenuButton(ctx, b, q.From.ID)
 	h.clearPending(q.From.ID)
 	h.sendReceiptList(ctx, b, q.From.ID, q.From.ID)
 	return true

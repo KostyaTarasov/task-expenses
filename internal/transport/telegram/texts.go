@@ -615,7 +615,7 @@ const (
 	textReceiptCardPanelExpired         = "Кнопки чека устарели. Открой нужный чек из списка ещё раз."
 	textReceiptParticipantAdded         = "Участник добавлен; приглашение пока не отправлено."
 	textReceiptContactsFull             = "В чеке уже максимальное число участников. Новых добавить нельзя."
-	buttonReceiptCardEdit               = "✏️ Изменить чек"
+	buttonReceiptCardEdit               = "✏️ Позиции и суммы"
 	textReceiptCardOwnerDebts           = "\n\nДолг каждого записывается сразу после его ответа. Ответы остальных и подтверждение плательщика для этого не нужны."
 	buttonReceiptCardAnswers            = "Открыть ответы и доли"
 	buttonReceiptCardInviteMore         = "📨 Отправить приглашения, кому ещё не ушли (%d)"

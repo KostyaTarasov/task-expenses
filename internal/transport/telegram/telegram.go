@@ -120,6 +120,12 @@ func (h *Handler) setMainMenuButton(ctx context.Context, b *bot.Bot, chatID int6
 	h.setMenuButton(ctx, b, chatID, PanelButton, h.panelApp())
 }
 
+func (h *Handler) restoreMainMenuButton(ctx context.Context, b *bot.Bot, userID int64) {
+	if pick, ok := h.pendingReceiptPick(userID); ok && pick.card {
+		h.setMainMenuButton(ctx, b, userID)
+	}
+}
+
 func (h *Handler) setReceiptMenuButton(ctx context.Context, b *bot.Bot, chatID int64, receiptID string) {
 	h.setMenuButton(ctx, b, chatID, buttonReceiptCardEdit, h.receiptApp(receiptID))
 }
@@ -315,6 +321,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	if action := actionFor(m.Text); action != actionNone {
 		step := h.takeDebtStep(m.From.ID)
+		h.restoreMainMenuButton(requestCtx, b, m.From.ID)
 		h.clearPending(m.From.ID)
 		h.forgetInvite(m.From.ID)
 		if !h.debtMenu(requestCtx, b, m, action, step) {
