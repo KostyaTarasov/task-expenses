@@ -459,7 +459,7 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 		t.Fatalf("mode button left step %q", f.h.peekDebtStep(42))
 	}
 	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
-	f.fake.find(t, "sendMessage", "42", "затем добавь участников")
+	f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
 	if mime, data, err := f.h.receipts.Image(context.Background(), views[0].ReceiptID, 42); err != nil || mime != "image/jpeg" || len(data) == 0 {
 		t.Fatalf("receipt photo was not saved: %q %d %v", mime, len(data), err)
 	}

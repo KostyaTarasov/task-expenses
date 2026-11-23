@@ -42,7 +42,7 @@ func TestReceiptReturnFromMiniAppRestoresActions(t *testing.T) {
 	if card.form["reply_markup"] != `{"inline_keyboard":[]}` {
 		t.Fatalf("в карточке остались кнопки: %s", card.form["reply_markup"])
 	}
-	panel := f.fake.find(t, "sendMessage", "42", "затем добавь участников")
+	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
 	for _, want := range []string{`"is_persistent":true`, buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в нижней панели нет %s: %s", want, panel.form["reply_markup"])

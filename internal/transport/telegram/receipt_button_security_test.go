@@ -103,7 +103,7 @@ func TestEditedReceiptRefreshesOldSendButtonWithoutSending(t *testing.T) {
 	if card.form["reply_markup"] != `{"inline_keyboard":[]}` || f.fake.sentTo("7") != 0 {
 		t.Fatalf("старое действие не показало актуальную карточку: %+v", card.form)
 	}
-	panel := f.fake.find(t, "sendMessage", "42", "затем добавь участников")
+	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
 	if !strings.Contains(panel.form["reply_markup"], buttonReceiptSend) {
 		t.Fatalf("актуальное действие не появилось в панели: %s", panel.form["reply_markup"])
 	}

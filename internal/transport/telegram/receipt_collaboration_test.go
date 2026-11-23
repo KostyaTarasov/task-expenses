@@ -128,7 +128,7 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 		t.Fatalf("mode button left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
 	}
 	card := f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
-	panel := f.fake.find(t, "sendMessage", "42", "затем добавь участников")
+	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
 	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в панели после выбора режима нет %s: %s", want, panel.form["reply_markup"])
@@ -164,7 +164,7 @@ func TestDebtSplitModeButtonOpensEqualReceiptEditor(t *testing.T) {
 		t.Fatalf("split button used the agent or left a step: %d, %q", f.chat.calls, f.h.peekDebtStep(42))
 	}
 	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
-	f.fake.find(t, "sendMessage", "42", "затем добавь участников")
+	f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
 	if !hasMenuButtonCall(f, buttonReceiptCardEdit) {
 		t.Fatal("редактор чека не открыт кнопкой меню")
 	}

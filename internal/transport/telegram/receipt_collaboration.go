@@ -1166,7 +1166,7 @@ func (h *Handler) prepareReceiptCardPanel(ctx context.Context, b *bot.Bot, userI
 
 func (h *Handler) sendReceiptCardPanel(ctx context.Context, b *bot.Bot, chatID int64, pick pendingReceiptPick) {
 	keyboard := h.receiptCardPanelKeyboard(pick.view, pick.requestID)
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: fmt.Sprintf(textReceiptCardPanel, pick.view.ReceiptID[len(pick.view.ReceiptID)-6:]), ReplyMarkup: keyboard}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: textReceiptCardPanel, ReplyMarkup: keyboard}); err != nil {
 		h.logger.Warn("не удалось показать действия чека", "error", err)
 	}
 }
