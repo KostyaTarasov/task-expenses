@@ -32,6 +32,7 @@ const (
 	cbSettlementReject  = "settle_reject"
 	cbDebtCancel        = "debt_cancel"
 	cbDebtUnsentRemove  = "debt_unsent_remove"
+	cbDebtInvitedRemove = "debt_invited_remove"
 	cbDebtSent          = "debt_sent"
 	cbDebtRemind        = "debt_remind"
 	cbDebtDrop          = "debt_drop"
@@ -299,6 +300,9 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	case cbDebtUnsentRemove:
 		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
 		card, note = textDebtUnsentRemoved, textDebtUnsentRemoved
+	case cbDebtInvitedRemove:
+		err = h.debts.DeleteInvitedDebt(requestCtx, id, userID)
+		card, note = textDebtInvitedRemoved, textDebtInvitedRemoved
 	case cbDebtDrop:
 		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
 		card, note = textDuplicateDropped, textDuplicateDropped
@@ -496,7 +500,7 @@ func (h *Handler) showUnsentDebt(ctx context.Context, b *bot.Bot, message *model
 	}
 	h.showCard(ctx, b, message, false, text, [][]models.InlineKeyboardButton{
 		{{Text: buttonUnsentDebtSend, CallbackData: callback(cbDebtLink, id, false)}},
-		{{Text: buttonUnsentDebtRemove, Style: "danger", CallbackData: callback(cbDebtUnsentRemove, id, false)}},
+		{{Text: buttonDebtRemove, Style: "danger", CallbackData: callback(cbDebtUnsentRemove, id, false)}},
 	})
 }
 
@@ -549,7 +553,10 @@ func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Mess
 		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonSentRemind, name) }), CallbackData: callback(cbDebtRemind, d.ID, false)}})
 	}
 	text += textSentWithdrawHint
-	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonSentWithdraw, CallbackData: callback(cbDebtCancel, d.ID, false)}})
+	rows = append(rows,
+		[]models.InlineKeyboardButton{{Text: buttonSentWithdraw, CallbackData: callback(cbDebtCancel, d.ID, false)}},
+		[]models.InlineKeyboardButton{{Text: buttonDebtRemove, Style: "danger", CallbackData: callback(cbDebtInvitedRemove, d.ID, false)}},
+	)
 	if len(list.Outgoing) > 1 {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonSentAll, CallbackData: sentListEditCallback}})
 	}

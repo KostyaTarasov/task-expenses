@@ -20,7 +20,7 @@ func parseCallback(data string) (string, int64, bool) {
 	}
 	switch parts[0] {
 	case cbDebtLink, cbDebtAccept, cbDebtAcceptPaid, cbDebtReject, cbPaymentAccept, cbPaymentReject, cbDebtCancel, cbDebtUnsentRemove, cbDebtDrop, cbDebtKeep, cbDebtSent, cbDebtRemind,
-		cbSettlementPropose, cbSettlementAccept, cbSettlementReject, cbCreditPaid, cbDebtPrepareInvite:
+		cbSettlementPropose, cbSettlementAccept, cbSettlementReject, cbCreditPaid, cbDebtPrepareInvite, cbDebtInvitedRemove:
 	default:
 		return "", 0, false
 	}

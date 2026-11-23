@@ -311,6 +311,18 @@ func (s *Service) CancelInvite(ctx context.Context, id, userID int64) (domain.De
 	return s.view(ctx, cancelled, userID), nil
 }
 
+func (s *Service) DeleteInvitedDebt(ctx context.Context, id, userID int64) error {
+	current, err := s.DebtForInvite(ctx, id, userID)
+	if err != nil {
+		return err
+	}
+	if current.Status != domain.DebtPending && (current.Status != domain.DebtPersonal || current.InviteUntil == nil) {
+		return domain.ErrInviteNotFound
+	}
+	_, err = s.deleteDebt(ctx, current, userID)
+	return err
+}
+
 func (s *Service) Duplicates(ctx context.Context, id, userID int64) ([]domain.Debt, error) {
 	shared, err := s.Get(ctx, id, userID)
 	if err != nil {

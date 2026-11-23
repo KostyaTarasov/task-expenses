@@ -769,7 +769,7 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 			t.Fatalf("card buttons = %s; want %q", card.form["reply_markup"], want)
 		}
 	}
-	if !strings.Contains(card.form["text"], "не удаляет долг") {
+	if !strings.Contains(card.form["text"], textSentWithdrawHint) {
 		t.Fatalf("card must explain withdrawal: %s", card.form["text"])
 	}
 	d.press(1, callback(cbDebtCancel, created.ID, false))
@@ -783,6 +783,56 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", buttonUnsentDebtSend)
 	d.press(1, callback(cbDebtLink, created.ID, false))
 	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
+}
+
+func TestInviteCardDeletesOnlyOwnUnconfirmedDebt(t *testing.T) {
+	for _, status := range []domain.DebtStatus{domain.DebtPersonal, domain.DebtPending, domain.DebtConfirmed} {
+		t.Run(string(status), func(t *testing.T) {
+			d := newDebtBot(t)
+			ctx := context.Background()
+			created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var token string
+			if status == domain.DebtPersonal {
+				token, _, err = d.debts.CreateInvite(ctx, created.ID, 1)
+			} else {
+				token, _, _, err = d.debts.InviteUser(ctx, created.ID, 1, 2)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			remove := callback(cbDebtInvitedRemove, created.ID, false)
+			d.press(1, callback(cbDebtSent, created.ID, true))
+			card := d.fake.find(t, "sendMessage", "1", remove)
+			if !strings.Contains(card.form["reply_markup"], buttonDebtRemove) {
+				t.Fatalf("карточка запроса = %s", card.form["reply_markup"])
+			}
+			d.press(2, remove)
+			if got, err := d.debts.Get(ctx, created.ID, 1); err != nil || got.Status == domain.DebtConfirmed {
+				t.Fatalf("чужая кнопка изменила долг: статус %s, ошибка %v", got.Status, err)
+			}
+			if status == domain.DebtConfirmed {
+				if _, err := d.debts.Accept(ctx, created.ID, 2, false); err != nil {
+					t.Fatal(err)
+				}
+				d.press(1, remove)
+				if got, err := d.debts.Get(ctx, created.ID, 1); err != nil || got.Status != domain.DebtConfirmed {
+					t.Fatalf("устаревшая кнопка изменила подтверждённый долг: статус %s, ошибка %v", got.Status, err)
+				}
+				return
+			}
+			d.press(1, remove)
+			d.fake.find(t, "editMessageText", "1", textDebtInvitedRemoved)
+			if _, err := d.debts.Get(ctx, created.ID, 1); !errors.Is(err, domain.ErrDebtNotFound) {
+				t.Fatalf("долг остался после удаления: %v", err)
+			}
+			if _, err := d.debts.Claim(ctx, token, 2); !errors.Is(err, domain.ErrInviteNotFound) {
+				t.Fatalf("ссылка осталась действующей: %v", err)
+			}
+		})
+	}
 }
 
 func TestOldDebtCancelButtonInListStillCancelsThatDebt(t *testing.T) {
@@ -823,7 +873,7 @@ func TestUnsentDebtCanBeRemovedFromItsCard(t *testing.T) {
 	}
 	d.press(1, callback(cbDebtLink, created.ID, true))
 	card := d.fake.find(t, "sendMessage", "1", callback(cbDebtUnsentRemove, created.ID, false))
-	if !strings.Contains(card.form["reply_markup"], buttonUnsentDebtRemove) || !strings.Contains(card.form["text"], "Вася · 5 000 ₽") {
+	if !strings.Contains(card.form["reply_markup"], buttonDebtRemove) || !strings.Contains(card.form["text"], "Вася · 5 000 ₽") {
 		t.Fatalf("карточка неотправленного = %+v", card.form)
 	}
 	debtBeforeRemoval, err := d.debts.Get(ctx, created.ID, 1)
