@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
-import { api } from './api'
+import { useEffect, useRef, useState } from 'react'
+import { api, HttpError } from './api'
 import { loadReceiptList } from './receiptLoading'
-import type { SharedReceiptView } from './types'
+import { receiptModes, type ReceiptMode } from './receiptModes'
+import type { ReceiptDraft, SharedReceiptView } from './types'
 
-const states = { setup: 'подготовка', collecting: 'сбор ответов', review: 'проверка итога', expired: 'приём ответов закрыт', committed: 'сохранён' }
+const states = { setup: 'Подготовка', collecting: 'Ждём ответы', review: 'Проверка итога', expired: 'Приём ответов закрыт', committed: 'Доли зафиксированы' }
 
 export function Receipts({ today, onLoaded, onFailed }: { today: string; onLoaded?: (items: SharedReceiptView[]) => void; onFailed?: () => void }) {
   const [items, setItems] = useState<SharedReceiptView[] | null>(null)
@@ -12,6 +13,10 @@ export function Receipts({ today, onLoaded, onFailed }: { today: string; onLoade
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [choosing, setChoosing] = useState(false)
+  const [mode, setMode] = useState<ReceiptMode | ''>('')
+  const creating = useRef(false)
+  const draft = useRef<ReceiptDraft>()
   const [showClosed, setShowClosed] = useState(false)
   const [closed, setClosed] = useState<SharedReceiptView[] | null>(null)
   const [closedLoading, setClosedLoading] = useState(false)
@@ -31,19 +36,53 @@ export function Receipts({ today, onLoaded, onFailed }: { today: string; onLoade
     return () => { current = false }
   }, [showClosed, closed, closedRetry])
 
-  const create = () => {
+  const create = async () => {
+    if (!mode || creating.current) return
+    creating.current = true
     setBusy(true)
     setError('')
-    api.createReceipt({ currency: 'RUB', date: today, total: '0', participants: ['Я'], needs_review: true })
-      .then(draft => { window.location.hash = `receipt=${encodeURIComponent(draft.id)}` })
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setBusy(false))
+    try {
+      const current = draft.current ?? await api.createReceipt({ currency: 'RUB', date: today, total: '0', participants: ['Я'], needs_review: true })
+      draft.current = current
+      if (mode !== 'manual') {
+        try {
+          await api.startSharedReceipt(current.id, current.revision, mode)
+        } catch (cause) {
+          if (!(cause instanceof HttpError) || cause.status !== 409) throw cause
+          const existing = await api.sharedReceipt(current.id)
+          if (!existing.owner || existing.state !== 'setup' || existing.mode !== mode) throw cause
+        }
+      }
+      draft.current = undefined
+      setChoosing(false)
+      setMode('')
+      window.location.hash = `receipt=${encodeURIComponent(current.id)}`
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось создать чек')
+    } finally {
+      creating.current = false
+      setBusy(false)
+    }
   }
 
+  if (choosing) return <form onSubmit={event => { event.preventDefault(); void create() }} className="receipt-mode-picker">
+    <fieldset disabled={busy} className="receipt-form">
+      <legend>Как разделить чек?</legend>
+      {(Object.keys(receiptModes) as ReceiptMode[]).map(key => <label className="check" key={key}>
+        <input type="radio" name="receipt-split-mode" checked={mode === key} autoFocus={mode ? mode === key : key === 'equal'} onChange={() => setMode(key)} />
+        <span><strong>{receiptModes[key].label}</strong><small className="hint">{receiptModes[key].hint}</small></span>
+      </label>)}
+    </fieldset>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="receipt-actions">
+      <button type="submit" disabled={busy || !mode}>{busy ? 'Открываю чек…' : 'Продолжить'}</button>
+      <button type="button" className="text" disabled={busy} onClick={() => { setChoosing(false); setError('') }}>Отмена</button>
+    </div>
+  </form>
+
   return <section aria-label="Твои совместные чеки">
-    <p className="section-row"><button className="text section-add" disabled={busy} onClick={create}>+ Чек</button></p>
-    <p className="hint">Отправь боту фото и выбери «Разделить чек» для распознавания позиций. «+ Чек» — ручной ввод.</p>
-    {error && <p className="error">{error}</p>}
+    <p className="section-row"><button className="text section-add" onClick={() => setChoosing(true)}>+ Чек</button></p>
+    <p className="hint">Чтобы распознать позиции, пришли фото чека боту</p>
     {loading && <p className="notice" role="status">Загружаю чеки…</p>}
     {loadError && <p className="error">{loadError} <button type="button" className="text" onClick={() => setRetry(value => value + 1)}>Повторить</button></p>}
     {items && !items.length && <p className="empty">Незавершённых совместных чеков нет.</p>}
@@ -63,7 +102,7 @@ function ReceiptList({ items }: { items: SharedReceiptView[] }) {
       <td>
         <a href={href} onClick={event => event.stopPropagation()}><strong>Чек №{view.receipt_id.slice(-6)}</strong></a>
         <small className="sub">{view.input.date}{view.payer_name ? ` · оплатил ${view.payer_name}` : ''}</small>
-        <small className="sub">{states[view.state]}</small>
+        <small className="sub">{receiptModes[view.mode].label} · {states[view.state]}</small>
       </td>
       <td className="num"><strong>{view.total.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {view.input.currency}</strong></td>
       <td className="chevron">›</td>
