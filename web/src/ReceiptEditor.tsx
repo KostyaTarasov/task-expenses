@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
-import { confirmAction, openReceiptInBot, showBackButton } from './telegram'
+import { closeTelegramApp, confirmAction, openReceiptInBot, showBackButton } from './telegram'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { canLeaveReceipt } from './receiptNavigation'
 import { useReceiptNavigationGuard } from './useReceiptNavigationGuard'
@@ -182,6 +182,13 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   if (loading) return <p className="notice" role="status">Загружаю чек…</p>
   if (!draft || !form) return <section className="section-title"><p className="error" role="alert">{error || 'Чек недоступен.'}</p><button onClick={() => setReload(current => current + 1)}>Повторить</button></section>
 
+  const removeReceipt = () => run(async () => {
+    if (!await confirmAction('Удалить чек? Черновик и его позиции будут удалены без возможности восстановить.')) return
+    await api.deleteReceipt(id, draft.revision)
+    if (closeTelegramApp) closeTelegramApp()
+    else window.location.hash = ''
+  })
+
   if (sharedSetup && checkedSaved) return <section className="receipt-editor section-title">
     <h2>Проверенный чек сохранён</h2>
     <div className="receipt-actions">
@@ -302,6 +309,9 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
             const saved = await remember()
             if (saved && !saved.input.needs_review) setCheckedSaved(true)
           })}>Сохранить проверенный чек</button> : !preview && !form.needs_review && <button onClick={() => calculate()}>{busy ? 'Считаю…' : 'Посчитать итог'}</button>}
+          <button type="button" className="receipt-delete" disabled={busy} aria-label="Удалить чек" title="Удалить чек" onClick={removeReceipt}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
+          </button>
           {!sharedSetup && <button className="text" onClick={() => run(async () => { await remember() })}>Сохранить черновик</button>}
           <span className="hint">{dirty ? 'Есть несохранённые изменения' : 'Черновик сохранён'}</span>
         </div>

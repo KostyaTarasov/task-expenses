@@ -28,6 +28,7 @@ type Repository interface {
 	GetReceipt(context.Context, string, int64) (domain.ReceiptDraft, error)
 	UpdateReceipt(context.Context, string, int64, int64, domain.ReceiptInput, time.Time) (domain.ReceiptDraft, error)
 	CommitReceipt(context.Context, string, int64, int64, domain.ReceiptWrites, time.Time) (domain.ReceiptResult, error)
+	DeleteReceipt(context.Context, string, int64, int64) error
 }
 type AccountPicker interface {
 	PickAccount(context.Context, int64, *int64, string) (*int64, error)
@@ -136,6 +137,12 @@ func (s *Service) Update(ctx context.Context, id string, userID, revision int64,
 		return domain.ReceiptDraft{}, err
 	}
 	return s.repo.UpdateReceipt(ctx, id, userID, revision, in, s.now())
+}
+func (s *Service) Delete(ctx context.Context, id string, userID, revision int64) error {
+	if !ValidID(id) || userID <= 0 || revision <= 0 {
+		return domain.ErrReceiptNotFound
+	}
+	return s.repo.DeleteReceipt(ctx, id, userID, revision)
 }
 func (s *Service) Preview(ctx context.Context, id string, userID, revision int64) (domain.ReceiptPreview, error) {
 	d, err := s.Get(ctx, id, userID)

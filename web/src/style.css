@@ -75,6 +75,7 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 16px; }
 .receipt-charge > label.check, .receipt-charge > .receipt-custom-shares { margin-top: 14px; }
 .receipt-review { margin-top: 24px; padding: 18px; background: var(--app-selected); border-radius: 10px; }
 .receipt-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.receipt-delete { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; background: var(--app-loss-soft); color: var(--app-loss); }
 .receipt-preview { padding: 22px; border: 2px solid var(--app-accent); border-radius: 12px; background: var(--app-surface); margin-top: 28px; }
 .receipt-preview h3 { margin-top: 0; }
 .receipt-preview > button { margin-top: 14px; }

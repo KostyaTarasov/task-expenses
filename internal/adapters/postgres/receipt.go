@@ -90,6 +90,16 @@ func (p *Store) UpdateReceipt(ctx context.Context, id string, userID, revision i
 	}
 	return d, err
 }
+func (p *Store) DeleteReceipt(ctx context.Context, id string, userID, revision int64) error {
+	tag, err := p.db(ctx).Exec(ctx, `DELETE FROM receipt_drafts WHERE id=$1 AND user_id=$2 AND revision=$3 AND status='draft' AND (collaboration IS NULL OR collaboration->>'state'='setup')`, id, userID, revision)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrReceiptNotFound
+	}
+	return nil
+}
 func (p *Store) CommitReceipt(ctx context.Context, id string, userID, revision int64, writes domain.ReceiptWrites, now time.Time) (domain.ReceiptResult, error) {
 	tx, err := p.db(ctx).Begin(ctx)
 	if err != nil {

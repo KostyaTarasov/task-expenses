@@ -90,6 +90,19 @@ func (r *Repository) UpdateReceipt(_ context.Context, id string, userID, revisio
 	r.receipts[id] = copy
 	return copyReceipt(copy)
 }
+func (r *Repository) DeleteReceipt(_ context.Context, id string, userID, revision int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, ok := r.receipts[id]
+	if !ok || d.UserID != userID {
+		return domain.ErrReceiptNotFound
+	}
+	if d.Status != domain.ReceiptStatusDraft || d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateSetup {
+		return domain.ErrReceiptStale
+	}
+	delete(r.receipts, id)
+	return nil
+}
 func (r *Repository) CommitReceipt(_ context.Context, id string, userID, revision int64, writes domain.ReceiptWrites, now time.Time) (domain.ReceiptResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -107,6 +107,41 @@ func TestReceiptRejectsUnreviewedIncompleteOrInconsistentInput(t *testing.T) {
 		})
 	}
 }
+func TestReceiptDeleteOnlyEditableDraft(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		prepare func(*testing.T, *Service, domain.ReceiptDraft) (int64, int64)
+		want    error
+	}{
+		{"draft", func(_ *testing.T, _ *Service, d domain.ReceiptDraft) (int64, int64) { return 1, d.Revision }, nil},
+		{"other user", func(_ *testing.T, _ *Service, d domain.ReceiptDraft) (int64, int64) { return 2, d.Revision }, domain.ErrReceiptNotFound},
+		{"stale revision", func(_ *testing.T, _ *Service, d domain.ReceiptDraft) (int64, int64) { return 1, d.Revision + 1 }, domain.ErrReceiptStale},
+		{"committed", func(t *testing.T, s *Service, d domain.ReceiptDraft) (int64, int64) {
+			if _, err := s.Commit(ctx, d.ID, 1, d.Revision); err != nil {
+				t.Fatal(err)
+			}
+			return 1, d.Revision
+		}, domain.ErrReceiptStale},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(memory.New())
+			draft, err := s.Create(ctx, 1, itemInput())
+			if err != nil {
+				t.Fatal(err)
+			}
+			userID, revision := tc.prepare(t, s, draft)
+			if err = s.Delete(ctx, draft.ID, userID, revision); !errors.Is(err, tc.want) {
+				t.Fatalf("delete err=%v want=%v", err, tc.want)
+			}
+			if tc.want == nil {
+				if _, err = s.Get(ctx, draft.ID, 1); !errors.Is(err, domain.ErrReceiptNotFound) {
+					t.Fatalf("deleted receipt still readable: %v", err)
+				}
+			}
+		})
+	}
+}
 func TestReceiptDraftOwnershipRevisionTTLAndConcurrentCommit(t *testing.T) {
 	ctx := context.Background()
 	repo := memory.New()

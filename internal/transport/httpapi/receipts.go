@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -89,6 +90,22 @@ func (a *API) updateReceipt(w http.ResponseWriter, r *http.Request) {
 		a.receipts.NotifyOwnerUpdated(r.Context(), userID, draft.ID)
 	}
 	writeJSON(w, http.StatusOK, draft)
+}
+func (a *API) deleteReceipt(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	revision, err := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64)
+	if err != nil || revision <= 0 {
+		a.error(w, fmt.Errorf("%w: неверная ревизия чека", domain.ErrValidation))
+		return
+	}
+	if err := a.receipts.Delete(r.Context(), r.PathValue("id"), userID, revision); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 func (a *API) previewReceipt(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)

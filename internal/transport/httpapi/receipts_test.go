@@ -16,6 +16,48 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+func TestReceiptAPIDeleteRequiresOwnerAndRevision(t *testing.T) {
+	store := memory.New()
+	authService := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
+	receipts := receipt.New(store)
+	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, receipts)
+	other := loginAs(t, handler, authService, 2)
+	owner := loginAs(t, handler, authService, 1)
+	request := func(method, path, body string, session *string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		if session != nil {
+			authorize(r, session)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	var draft domain.ReceiptDraft
+	created := request("POST", "/api/receipts", `{"currency":"RUB","total":"30.00","participants":["Я"],"needs_review":true}`, owner)
+	if err := json.Unmarshal(created.Body.Bytes(), &draft); err != nil || draft.ID == "" {
+		t.Fatalf("create=%d %s err=%v", created.Code, created.Body.String(), err)
+	}
+	path := "/api/receipts/" + draft.ID + "?revision=1"
+	for _, tc := range []struct {
+		name    string
+		session *string
+		path    string
+		code    int
+	}{
+		{"anonymous", nil, path, 401},
+		{"other user", other, path, 404},
+		{"bad revision", owner, "/api/receipts/" + draft.ID + "?revision=x", 400},
+		{"stale revision", owner, "/api/receipts/" + draft.ID + "?revision=2", 409},
+		{"owner", owner, path, 204},
+		{"already deleted", owner, path, 404},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if w := request("DELETE", tc.path, "", tc.session); w.Code != tc.code {
+				t.Fatalf("delete=%d %s want=%d", w.Code, w.Body.String(), tc.code)
+			}
+		})
+	}
+}
 func TestReceiptAPIOwnershipDecimalsRevisionReviewAndTelegramLink(t *testing.T) {
 	store := memory.New()
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})

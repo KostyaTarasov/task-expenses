@@ -155,6 +155,7 @@ export const api = {
   saveReceipt: (id: string, revision: number, input: ReceiptInputPayload) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, {
     method: 'PUT', body: JSON.stringify({ revision, input }),
   }),
+  deleteReceipt: (id: string, revision: number) => request<void>(`/receipts/${encodeURIComponent(id)}?revision=${revision}`, { method: 'DELETE' }),
   previewReceipt: (id: string, revision: number) => request<ReceiptPreview>(`/receipts/${encodeURIComponent(id)}/preview`, {
     method: 'POST', body: JSON.stringify({ revision }),
   }),
