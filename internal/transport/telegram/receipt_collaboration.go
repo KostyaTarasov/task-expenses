@@ -150,8 +150,10 @@ func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userI
 	}
 	keyboard := models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonReceiptModeEqual}, {Text: buttonReceiptModeAmounts}},
-			{{Text: buttonReceiptModeItems}, manual},
+			{{Text: buttonReceiptModeEqual}},
+			{{Text: buttonReceiptModeAmounts}},
+			{{Text: buttonReceiptModeItems}},
+			{manual},
 			{{Text: buttonBack}},
 		},
 		ResizeKeyboard:  true,

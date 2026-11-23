@@ -81,7 +81,7 @@ func TestDebtItemsMovesModesToBottomKeyboard(t *testing.T) {
 	if !keyboard.OneTimeKeyboard || !keyboard.ResizeKeyboard {
 		t.Fatalf("mode keyboard flags = %+v", keyboard)
 	}
-	want := [][]string{{buttonReceiptModeEqual, buttonReceiptModeAmounts}, {buttonReceiptModeItems, buttonReceiptManual}, {buttonBack}}
+	want := [][]string{{buttonReceiptModeEqual}, {buttonReceiptModeAmounts}, {buttonReceiptModeItems}, {buttonReceiptManual}, {buttonBack}}
 	if len(keyboard.Keyboard) != len(want) {
 		t.Fatalf("mode keyboard rows = %+v", keyboard.Keyboard)
 	}
@@ -95,7 +95,7 @@ func TestDebtItemsMovesModesToBottomKeyboard(t *testing.T) {
 			}
 		}
 	}
-	if keyboard.Keyboard[1][1].WebApp == nil {
+	if keyboard.Keyboard[3][0].WebApp == nil {
 		t.Fatal("manual mode is not a WebApp button")
 	}
 	if f.h.peekDebtStep(42) != debtStepReceiptModes {
