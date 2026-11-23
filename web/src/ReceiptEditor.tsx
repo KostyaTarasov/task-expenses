@@ -68,7 +68,7 @@ function TrashIcon() {
   return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
 }
 
-export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSharedChange, onBack }: { id: string; sharedSetup?: boolean; collaborationMode?: SharedReceiptMode; onSharedChange?: () => void; onBack?: () => void }) {
+export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, fromChat = false, onSharedChange, onBack }: { id: string; sharedSetup?: boolean; collaborationMode?: SharedReceiptMode; fromChat?: boolean; onSharedChange?: () => void; onBack?: () => void }) {
   const [draft, setDraft] = useState<ReceiptDraft | null>(null)
   const [form, setForm] = useState<Form | null>(null)
   const [mode, setMode] = useState<Mode>('items')
@@ -81,11 +81,11 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   const [deleted, setDeleted] = useState(false)
   const previewHeading = useRef<HTMLHeadingElement>(null)
   const successHeading = useRef<HTMLHeadingElement>(null)
+  const newParticipantIndex = useRef<number | null>(null)
   const [needLogin, setNeedLogin] = useState(false)
   const [preview, setPreview] = useState<{ value: ReceiptPreview; revision: number } | null>(null)
   const [result, setResult] = useState<ReceiptResult | null>(null)
   const [sharedMode, setSharedMode] = useState<SharedReceiptMode>('items')
-  const [checkedSaved, setCheckedSaved] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
 
   useEffect(() => {
@@ -105,7 +105,6 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     setError('')
     setConflict(false)
     setDraft(null)
-    setCheckedSaved(false)
     api.receipt(id, controller.signal).then(response => {
       if (controller.signal.aborted) return
       setDraft(response)
@@ -123,10 +122,10 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   }, [id, reload])
 
   const leaveSharedSetup = async () => {
-    if (await canLeaveReceipt()) (checkedSaved ? onSharedChange : onBack ?? onSharedChange)?.()
+    if (await canLeaveReceipt()) onBack?.()
   }
 
-  useEffect(() => sharedSetup ? showBackButton(leaveSharedSetup) : undefined, [sharedSetup, checkedSaved, onBack, onSharedChange])
+  useEffect(() => onBack ? showBackButton(leaveSharedSetup) : undefined, [onBack])
 
   useReceiptNavigationGuard(dirty, 'Есть несохранённые изменения чека. Покинуть страницу без сохранения?')
   useEffect(() => {
@@ -139,8 +138,8 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
     if (preview) previewHeading.current?.focus()
   }, [preview])
   useEffect(() => {
-    if (checkedSaved || result) successHeading.current?.focus()
-  }, [checkedSaved, result])
+    if (result) successHeading.current?.focus()
+  }, [result])
 
   const edit = (update: (current: Form) => Form) => {
     setForm(current => current && { ...update(current), needs_review: true })
@@ -223,15 +222,6 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
 
   if (deleted) return <p role="status">Чек удалён.</p>
 
-  if (sharedSetup && checkedSaved) return <section className="receipt-editor section-title receipt-saved">
-    <h1 ref={successHeading} tabIndex={-1}>Чек проверен</h1>
-    <p>Теперь выбери участников в Telegram.</p>
-    <div className="receipt-actions">
-      <button type="button" className="login-button" onClick={() => openReceiptInBot(id)}>Продолжить в Telegram</button>
-      <button type="button" className="text" onClick={onSharedChange}>Вернуться к совместному чеку</button>
-    </div>
-  </section>
-
   if (result) return <section className="receipt-editor section-title">
     <h1 ref={successHeading} tabIndex={-1}>Расчёт сохранён</h1>
     <ReceiptPhoto id={id} />
@@ -246,10 +236,16 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
   </section>
 
   const checkedForm = form.needs_review ? { ...form, needs_review: false } : form
+  const saveShared = () => run(async () => {
+    const saved = await remember(checkedForm)
+    if (!saved || saved.input.needs_review) return
+    if (fromChat) await openReceiptInBot(id)
+    else onSharedChange?.()
+  })
   return <section className="receipt-editor section-title receipt-edit" aria-busy={busy}>
-    {sharedSetup && <button className="text page-back" onClick={leaveSharedSetup}>← К совместному чеку</button>}
+    {onBack && <button type="button" className="text page-back" onClick={leaveSharedSetup}>← К совместному чеку</button>}
     <h1>{sharedSetup ? 'Проверь чек' : 'Раздели чек'}</h1>
-    <p className="hint receipt-intro">{sharedSetup ? 'Сверь итог и позиции перед приглашением участников.' : 'Сверь итог, затем укажи участников и их доли.'}</p>
+    <p className="hint receipt-intro">{sharedSetup ? 'Сверь итог и позиции перед приглашением участников' : 'Сверь итог, добавь участников и раздели между ними позиции или суммы'}</p>
     <fieldset className="receipt-form" disabled={busy}>
       <div className="receipt-paper">
         <div className="receipt-total-fields">
@@ -270,11 +266,26 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
       {!sharedSetup && <><h3>Участники</h3>
       <div className="receipt-participants">
         {form.participants.map((name, index) => <div className="receipt-person" key={index}>
-          <label>{index === 0 ? 'Я — плательщик' : `Участник ${index + 1}`}<input value={name} maxLength={64} onChange={event => edit(current => ({ ...current, participants: current.participants.map((person, i) => i === index ? event.target.value : person) }))} /></label>
-          {index > 0 && <button className="text danger" onClick={() => removeParticipant(index)} aria-label={`Убрать участника ${name}`}>Убрать</button>}
+          <label>{index === 0 ? 'Я — плательщик' : `Участник ${index + 1}`}
+            <input value={name} maxLength={64} ref={input => {
+              if (input && newParticipantIndex.current === index) {
+                newParticipantIndex.current = null
+                input.focus()
+                input.select()
+              }
+            }} onChange={event => edit(current => ({ ...current, participants: current.participants.map((person, i) => i === index ? event.target.value : person) }))} />
+          </label>
+          {index > 0 && <button type="button" className="text danger" onClick={() => removeParticipant(index)} aria-label={`Убрать участника ${name}`}>Убрать</button>}
         </div>)}
       </div>
-      <button className="text" disabled={form.participants.length >= 10} onClick={() => edit(current => ({ ...current, participants: [...current.participants, `Участник ${current.participants.length + 1}`], manualShares: [...current.manualShares, '0.00'] }))}>+ Добавить участника</button>
+      <button type="button" className="text" disabled={form.participants.length >= 10} onClick={() => {
+        newParticipantIndex.current = form.participants.length
+        edit(current => ({
+          ...current,
+          participants: [...current.participants, `Участник ${current.participants.length + 1}`],
+          manualShares: [...current.manualShares, '0.00'],
+        }))
+      }}>+ Добавить участника</button>
       </>}
 
       {!sharedSetup && <><h3>Как разделить</h3>
@@ -353,11 +364,8 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, onSh
         setReload(current => current + 1)
       }}>Загрузить сохранённую версию</button>}</div>}
       <div className="receipt-dock-actions">
-        <button type="button" className="receipt-primary" disabled={busy || Boolean(preview && (dirty || preview.revision !== draft.revision))} onClick={sharedSetup ? () => run(async () => {
-          const saved = await remember(checkedForm)
-          if (saved && !saved.input.needs_review) setCheckedSaved(true)
-        }) : preview ? commit : () => calculate(checkedForm)}>
-          {busy ? 'Подожди…' : sharedSetup ? 'Чек проверен — сохранить' : preview ? 'Сохранить расход и долги' : 'Рассчитать доли'}
+        <button type="button" className="receipt-primary" disabled={busy || Boolean(preview && (dirty || preview.revision !== draft.revision))} onClick={sharedSetup ? saveShared : preview ? commit : () => calculate(checkedForm)}>
+          {busy ? 'Подожди…' : sharedSetup ? (fromChat ? 'Сохранить и вернуться в чат' : 'Сохранить чек') : preview ? 'Сохранить расход и долги' : 'Рассчитать доли'}
         </button>
         <button type="button" className="receipt-delete" disabled={busy} aria-label="Удалить чек" title="Удалить чек" onClick={removeReceipt}><TrashIcon /></button>
       </div>

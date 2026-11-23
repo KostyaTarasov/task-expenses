@@ -189,7 +189,7 @@ function App({ initData }: { initData: string }) {
         <p className="notice">Пока нет данных. Отправь первое сообщение боту.</p>
       )}
 
-      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К долгам'}</button><ReceiptRoute key={receiptID} id={receiptID} /></>}
+      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К долгам'}</button><ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} /></>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}

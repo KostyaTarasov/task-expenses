@@ -72,7 +72,7 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 16px; }
 .receipt-review { margin-top: 24px; padding: 18px; background: var(--app-selected); border-radius: 10px; }
 .receipt-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
 .receipt-delete { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; background: var(--app-loss-soft); color: var(--app-loss); }
-.receipt-edit, .receipt-saved { max-width: 740px; margin-top: 16px; }
+.receipt-edit { max-width: 740px; margin-top: 16px; }
 .receipt-edit h1 { margin: 8px 0 4px; font-size: clamp(1.5rem, 5vw, 2rem); letter-spacing: -.025em; }
 .receipt-intro { margin: 0 0 18px; }
 .receipt-paper {
@@ -93,7 +93,7 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 16px; }
 .receipt-photo-compact summary, .receipt-extra summary { min-height: 44px; padding: 12px 0; cursor: pointer; }
 .receipt-paper .receipt-photo-compact img { max-height: 42vh; }
 .receipt-details { margin-top: 14px; }
-.receipt-edit button, .receipt-saved button { min-height: 44px; }
+.receipt-edit button { min-height: 44px; }
 .receipt-line-fields {
   display: grid;
   grid-template-columns: minmax(0, 5.5rem) minmax(0, 1fr) 44px;
