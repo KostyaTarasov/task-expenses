@@ -144,12 +144,16 @@ func (h *Handler) sendReceiptModes(ctx context.Context, b *bot.Bot, m *models.Me
 }
 
 func (h *Handler) sendReceiptModeKeyboard(ctx context.Context, b *bot.Bot, userID int64, draft domain.ReceiptDraft, text string) {
+	manual := models.KeyboardButton{Text: buttonReceiptManual}
+	if app := h.receiptApp(draft.ID); app != "" {
+		manual.WebApp = &models.WebAppInfo{URL: app}
+	}
 	keyboard := models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonReceiptModeEqual}},
 			{{Text: buttonReceiptModeAmounts}},
 			{{Text: buttonReceiptModeItems}},
-			{{Text: buttonReceiptManual}},
+			{manual},
 			{{Text: buttonBack}},
 		},
 		ResizeKeyboard: true,

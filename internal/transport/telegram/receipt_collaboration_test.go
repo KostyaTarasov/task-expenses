@@ -95,8 +95,8 @@ func TestDebtItemsMovesModesToBottomKeyboard(t *testing.T) {
 			}
 		}
 	}
-	if keyboard.Keyboard[3][0].WebApp != nil {
-		t.Fatal("manual mode must not open Mini App from the reply keyboard")
+	if keyboard.Keyboard[3][0].WebApp == nil || !strings.HasPrefix(keyboard.Keyboard[3][0].WebApp.URL, "https://panel.example/app?receipt=") {
+		t.Fatalf("manual mode must open Mini App from the reply keyboard: %+v", keyboard.Keyboard[3][0].WebApp)
 	}
 	if f.h.peekDebtStep(42) != debtStepReceiptModes {
 		t.Fatalf("mode step = %q", f.h.peekDebtStep(42))

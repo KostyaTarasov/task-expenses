@@ -408,8 +408,8 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 			t.Fatalf("mode keyboard row %d = %+v", i, keyboard.Keyboard[i])
 		}
 	}
-	if keyboard.Keyboard[3][0].WebApp != nil {
-		t.Fatal("manual mode must not open Mini App from the reply keyboard")
+	if keyboard.Keyboard[3][0].WebApp == nil || !strings.HasPrefix(keyboard.Keyboard[3][0].WebApp.URL, "https://panel.example/app?receipt=") {
+		t.Fatalf("manual mode must open Mini App from the reply keyboard: %+v", keyboard.Keyboard[3][0].WebApp)
 	}
 	if rows, err := f.store.ListDebts(context.Background(), domain.DebtFilter{UserID: 42, IncludeClosed: true}); err != nil || len(rows) != 0 {
 		t.Fatalf("OCR wrote debts: %+v %v", rows, err)
