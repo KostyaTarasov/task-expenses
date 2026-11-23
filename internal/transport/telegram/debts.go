@@ -455,7 +455,8 @@ func (h *Handler) handleSentListCallback(ctx context.Context, b *bot.Bot, q *mod
 
 func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Message, userID, id int64, edit bool) {
 	d, err := h.debts.Get(ctx, id, userID)
-	if err != nil || d.CreatedBy != userID || d.Status != domain.DebtPending && !linkOnly(d) {
+	onlyLink := linkOnly(d)
+	if err != nil || d.CreatedBy != userID || d.Status != domain.DebtPending && !onlyLink {
 		h.showCard(ctx, b, message, edit, textSentGone, nil)
 		return
 	}
@@ -469,15 +470,19 @@ func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Mess
 	if d.Direction == domain.IOwe {
 		who = fmt.Sprintf(textSentIOwe, name, amount)
 	}
-	text := fmt.Sprintf(textSentCard, who)
+	card, timestamp := textSentCard, textSentAt
+	if onlyLink {
+		card, timestamp = textSentLinkCard, textSentLinkCreatedAt
+	}
+	text := fmt.Sprintf(card, who)
 	if comment := strings.TrimSpace(d.Comment); comment != "" {
 		text += fmt.Sprintf(textSentFor, html.EscapeString(comment))
 	}
-	if sent, ok := debt.SentAt(d); ok {
-		text += fmt.Sprintf(textSentAt, sent.In(h.service.Location()).Format("02.01 в 15:04"))
+	if at, ok := debt.SentAt(d); ok {
+		text += fmt.Sprintf(timestamp, at.In(h.service.Location()).Format("02.01 в 15:04"))
 	}
 	var rows [][]models.InlineKeyboardButton
-	if linkOnly(d) {
+	if onlyLink {
 		text += textSentLinkOnly
 	} else {
 		text += fmt.Sprintf(textSentWaiting, name)

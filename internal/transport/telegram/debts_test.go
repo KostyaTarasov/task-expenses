@@ -1117,13 +1117,47 @@ func TestLinkOnlyDebtIsMarkedInOutgoing(t *testing.T) {
 	if len(rows) != 1 || rows[0][0].Text != "⏳ Ждут ответа (2)" || rows[0][0].CallbackData != sentListCallback {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, textDebtsOutgoing+"\n• Валодя — 5,33 ₽"+textDebtsOutgoingLinkMark+"\n• Валодя — 5,33 ₾\n"+textDebtsOutgoingLink+"\n\n"+textDebtsHint) {
+	if text := formatDebts(list, 1, time.Now()); !strings.HasSuffix(text, "⏳ <b>Запросы на подтверждение</b> (в суммы пока не входят):\n• Валодя — 5,33 ₽ · 🔗 ссылка без получателя\n• Валодя — 5,33 ₾\n🔗 Бот не отправлял эти ссылки. Их можно переслать вручную.\n\n"+textDebtsHint) {
 		t.Fatalf("text = %s", text)
 	}
 	list.Outgoing = list.Outgoing[1:]
 	if text := formatDebts(list, 1, time.Now()); strings.Contains(text, textDebtsOutgoingLink) {
 		t.Fatalf("link note without link-only debts: %s", text)
 	}
+}
+
+func TestLinkOnlyDebtCardShowsWhenLinkWasCreated(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Участник 1", Amount: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, invite, err := d.debts.CreateInvite(ctx, created.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, ok := debt.SentAt(invite)
+	if !ok {
+		t.Fatal("missing invitation time")
+	}
+
+	open := callback(cbDebtSent, created.ID, true)
+	d.message(1, "/debts", nil)
+	d.fake.find(t, "sendMessage", "1", open)
+	d.press(1, open)
+	card := d.fake.find(t, "sendMessage", "1", "Ссылка создана: "+at.UTC().Format("02.01 в 15:04"))
+	if !strings.Contains(card.form["text"], "Приглашение по ссылке") ||
+		!strings.Contains(card.form["text"], "Бот никому не отправлял приглашение") ||
+		strings.Contains(card.form["text"], "Отправлено:") ||
+		strings.Contains(card.form["reply_markup"], cbDebtRemind) ||
+		!strings.Contains(card.form["reply_markup"], callback(cbDebtCancel, created.ID, false)) {
+		t.Fatalf("link-only card = %+v", card.form)
+	}
+
+	d.press(1, callback(cbDebtCancel, created.ID, false))
+	d.press(1, open)
+	d.fake.find(t, "sendMessage", "1", textSentGone)
 }
 
 func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
@@ -1799,7 +1833,11 @@ func TestSentDebtsListOpensCardAndRemindRespectsInterval(t *testing.T) {
 	}
 	d.press(1, callback(cbDebtSent, ids[1], false))
 	card := d.fake.find(t, "editMessageText", "1", "Петя тебе должен 224 ₽")
-	if !strings.Contains(card.form["text"], "За что: такси") || !strings.Contains(card.form["reply_markup"], sentListEditCallback) {
+	if !strings.Contains(card.form["text"], "За что: такси") ||
+		!strings.Contains(card.form["text"], "Отправлено:") ||
+		strings.Contains(card.form["text"], "Ссылка создана:") ||
+		!strings.Contains(card.form["reply_markup"], sentListEditCallback) ||
+		!strings.Contains(card.form["reply_markup"], callback(cbDebtRemind, ids[1], false)) {
 		t.Fatalf("card = %+v", card.form)
 	}
 	before := d.fake.sentTo("3")

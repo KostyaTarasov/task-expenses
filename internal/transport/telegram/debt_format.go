@@ -99,9 +99,8 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 	return strings.Join(lines, "\n")
 }
 
-// linkOnly — у долга есть только ссылка-приглашение: бот никому его не отправлял, адресат появится, когда кто-то откроет ссылку.
 func linkOnly(d domain.Debt) bool {
-	return d.Status == domain.DebtPersonal && d.InviteeID == nil
+	return d.Status == domain.DebtPersonal && d.InviteeID == nil && d.InviteUntil != nil
 }
 
 func personKey(d domain.Debt, userID int64) string {
