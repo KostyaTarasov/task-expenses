@@ -202,9 +202,12 @@ export function showBackButton(onBack: () => void) {
   return pushBackButton?.(onBack)
 }
 
-export function openReceiptInBot(id: string) {
-  if (!webApp || !inTelegram) return
-  api.receiptTelegram(id)
-    .then(({ link }) => webApp.openTelegramLink(link))
+export function openReceiptInBot(id: string): Promise<void> {
+  if (!webApp || !inTelegram) return Promise.resolve()
+  return api.receiptTelegram(id)
+    .then(({ link }) => {
+      webApp.openTelegramLink(link)
+      if (closeTelegramApp) closeTelegramApp()
+    })
     .catch(() => window.alert('Не удалось открыть карточку чека. Попробуй ещё раз.'))
 }
