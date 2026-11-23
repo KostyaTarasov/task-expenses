@@ -506,6 +506,8 @@ func TestPickedContactGetsCardAndConfirms(t *testing.T) {
 	}
 	id := created.ID
 	d.press(1, callback(cbDebtLink, id, true))
+	d.fake.find(t, "sendMessage", "1", callback(cbDebtLink, id, false))
+	d.press(1, callback(cbDebtLink, id, false))
 	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
 	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
 
@@ -662,7 +664,7 @@ func TestOpenBotTreatsInvitedPeopleAsRegularUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.fake.reset()
-	d.press(2, callback(cbDebtLink, own.ID, true))
+	d.press(2, callback(cbDebtLink, own.ID, false))
 	d.fake.find(t, "sendMessage", "2", `"text":"🕒 Недавние"`)
 	next, _, err := d.debts.CreateInvite(ctx, own.ID, 2)
 	if err != nil {
@@ -682,7 +684,7 @@ func TestStrangerWhoTookTheLinkIsVisibleToCreator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.press(1, callback(cbDebtLink, created.ID, true))
+	d.press(1, callback(cbDebtLink, created.ID, false))
 	d.fake.find(t, "sendMessage", "1", "Комментарии к долгу и возвратам увидит и второй человек")
 	token, _, err := d.debts.CreateInvite(ctx, created.ID, 1)
 	if err != nil {
@@ -703,7 +705,7 @@ func TestNoCommentWarningWithoutComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.press(1, callback(cbDebtLink, created.ID, true))
+	d.press(1, callback(cbDebtLink, created.ID, false))
 	link := d.fake.find(t, "sendMessage", "1", "Отправить долг")
 	if strings.Contains(link.form["text"], "Комментарии") {
 		t.Fatalf("warning without comments: %q", link.form["text"])
@@ -753,7 +755,10 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	}
 	d.fake.reset()
 	d.message(1, "/debts", nil)
-	d.fake.find(t, "sendMessage", "1", callback(cbDebtSent, created.ID, true))
+	screen := d.fake.find(t, "sendMessage", "1", callback(cbDebtSent, created.ID, true))
+	if strings.Contains(screen.form["reply_markup"], callback(cbDebtCancel, created.ID, true)) {
+		t.Fatalf("список запросов = %s", screen.form["reply_markup"])
+	}
 	d.press(1, callback(cbDebtSent, created.ID, true))
 	card := d.fake.find(t, "sendMessage", "1", "Вася тебе должен 5 000 ₽")
 	for _, want := range []string{"🔔 Напомнить: Вася", callback(cbDebtRemind, created.ID, false), "✖️ Отозвать запрос", callback(cbDebtCancel, created.ID, false)} {
@@ -772,10 +777,12 @@ func TestPendingDebtCanBeCancelledFromScreen(t *testing.T) {
 	}
 	d.fake.reset()
 	d.press(1, callback(cbDebtLink, created.ID, true))
+	d.fake.find(t, "sendMessage", "1", buttonUnsentDebtSend)
+	d.press(1, callback(cbDebtLink, created.ID, false))
 	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
 }
 
-func TestDebtCancelButtonInListCancelsThatDebt(t *testing.T) {
+func TestOldDebtCancelButtonInListStillCancelsThatDebt(t *testing.T) {
 	d := newDebtBot(t)
 	ctx := context.Background()
 	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
@@ -786,20 +793,19 @@ func TestDebtCancelButtonInListCancelsThatDebt(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.fake.reset()
-	d.message(1, "/debts", nil)
-	screen := d.fake.find(t, "sendMessage", "1", callback(cbDebtSent, created.ID, true))
-	if !strings.Contains(screen.form["reply_markup"], callback(cbDebtCancel, created.ID, true)) {
-		t.Fatalf("нет кнопки отмены в списке: %s", screen.form["reply_markup"])
-	}
 	d.press(1, callback(cbDebtCancel, created.ID, true))
 	d.fake.find(t, "answerCallbackQuery", "", "Запрос отозван")
+	updated := d.fake.find(t, "editMessageText", "1", callback(cbDebtLink, created.ID, true))
+	if strings.Contains(updated.form["reply_markup"], callback(cbDebtUnsentRemove, created.ID, true)) {
+		t.Fatalf("обновлённая клавиатура = %s", updated.form["reply_markup"])
+	}
 	got, err := d.debts.Get(ctx, created.ID, 1)
 	if err != nil || got.Status != domain.DebtPersonal {
 		t.Fatalf("debt = %+v, err = %v", got, err)
 	}
 }
 
-func TestUnsentDebtRemoveButtonInListDeletesThatDebt(t *testing.T) {
+func TestUnsentDebtCanBeRemovedFromItsCard(t *testing.T) {
 	d := newDebtBot(t)
 	ctx := context.Background()
 	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000})
@@ -809,11 +815,20 @@ func TestUnsentDebtRemoveButtonInListDeletesThatDebt(t *testing.T) {
 	d.fake.reset()
 	d.message(1, "/debts", nil)
 	screen := d.fake.find(t, "sendMessage", "1", callback(cbDebtLink, created.ID, true))
-	if !strings.Contains(screen.form["reply_markup"], callback(cbDebtUnsentRemove, created.ID, true)) {
-		t.Fatalf("нет кнопки удаления в списке: %s", screen.form["reply_markup"])
+	if strings.Contains(screen.form["reply_markup"], callback(cbDebtUnsentRemove, created.ID, true)) {
+		t.Fatalf("список неотправленных = %s", screen.form["reply_markup"])
 	}
-	d.press(1, callback(cbDebtUnsentRemove, created.ID, true))
-	d.fake.find(t, "answerCallbackQuery", "", textDebtUnsentRemoved)
+	d.press(1, callback(cbDebtLink, created.ID, true))
+	card := d.fake.find(t, "sendMessage", "1", callback(cbDebtUnsentRemove, created.ID, false))
+	if !strings.Contains(card.form["reply_markup"], buttonUnsentDebtRemove) || !strings.Contains(card.form["text"], "Вася · 5 000 ₽") {
+		t.Fatalf("карточка неотправленного = %+v", card.form)
+	}
+	debtBeforeRemoval, err := d.debts.Get(ctx, created.ID, 1)
+	if err != nil || debtBeforeRemoval.InviteUntil != nil {
+		t.Fatalf("opening card created an invite: %+v, err = %v", debtBeforeRemoval, err)
+	}
+	d.press(1, callback(cbDebtUnsentRemove, created.ID, false))
+	d.fake.find(t, "editMessageText", "1", textDebtUnsentRemoved)
 	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1})
 	if err != nil || len(list.Unsent) != 0 {
 		t.Fatalf("unsent = %+v, err = %v", list.Unsent, err)
@@ -900,8 +915,8 @@ func TestDebtsScreenFallsBackToClassicWhenRichUnsupported(t *testing.T) {
 	d.message(1, "/debts", nil)
 	d.fake.find(t, "sendRichMessage", "1", callback(cbDebtLink, created.ID, true))
 	classic := d.fake.find(t, "sendMessage", "1", callback(cbDebtLink, created.ID, true))
-	if !strings.Contains(classic.form["reply_markup"], callback(cbDebtUnsentRemove, created.ID, true)) {
-		t.Fatalf("нет классической кнопки после фолбэка: %s", classic.form["reply_markup"])
+	if strings.Contains(classic.form["reply_markup"], callback(cbDebtUnsentRemove, created.ID, true)) {
+		t.Fatalf("классическая клавиатура = %s", classic.form["reply_markup"])
 	}
 }
 
@@ -1179,7 +1194,7 @@ func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
 	}
 
 	d.fake.reset()
-	d.press(1, callback(cbDebtLink, next.ID, true))
+	d.press(1, callback(cbDebtLink, next.ID, false))
 	d.fake.find(t, "sendMessage", "1", `"text":"🕒 Недавние"`)
 	d.message(1, buttonRecentPartners, nil)
 	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 11,11 ₽?")
