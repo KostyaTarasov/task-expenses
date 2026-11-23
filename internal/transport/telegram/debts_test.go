@@ -510,6 +510,9 @@ func TestPickedContactGetsCardAndConfirms(t *testing.T) {
 	d.press(1, callback(cbDebtLink, id, false))
 	d.fake.find(t, "sendMessage", "1", `"text":"👤 Из контактов"`)
 	d.fake.find(t, "sendMessage", "1", `"request_users":{"request_id":1`)
+	if pending, err := d.debts.Get(context.Background(), id, 1); err != nil || pending.InviteUntil != nil {
+		t.Fatalf("opening recipient selection created a link: %v", err)
+	}
 
 	d.fake.reset()
 	d.message(1, "", &models.UsersShared{RequestID: int(id), Users: []models.SharedUser{{UserID: 2, FirstName: "Вася"}}})
@@ -1167,12 +1170,18 @@ func TestLinkOnlyDebtCardShowsWhenLinkWasCreated(t *testing.T) {
 		!strings.Contains(card.form["text"], "Бот никому не отправлял приглашение") ||
 		strings.Contains(card.form["text"], "Отправлено:") ||
 		strings.Contains(card.form["reply_markup"], cbDebtRemind) ||
+		!strings.Contains(card.form["reply_markup"], callback(cbDebtLink, created.ID, false)) ||
 		!strings.Contains(card.form["reply_markup"], prepare) ||
 		!strings.Contains(card.form["reply_markup"], callback(cbDebtCancel, created.ID, false)) {
 		t.Fatalf("link-only card = %+v", card.form)
 	}
 	if d.handler.inviteCard(ctx, 1, invitePrefix+oldToken) == nil {
 		t.Fatal("viewing the card invalidated the previous link")
+	}
+	d.press(1, callback(cbDebtLink, created.ID, false))
+	d.fake.find(t, "sendMessage", "1", buttonPickContact)
+	if d.handler.inviteCard(ctx, 1, invitePrefix+oldToken) == nil {
+		t.Fatal("opening recipient selection invalidated the previous link")
 	}
 	d.press(2, prepare)
 	if d.handler.inviteCard(ctx, 1, invitePrefix+oldToken) == nil {

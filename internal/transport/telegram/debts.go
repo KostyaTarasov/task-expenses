@@ -535,9 +535,13 @@ func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Mess
 			button := shareButton(buttonInviteShare, invitePrefix+token)
 			button.Style = "primary"
 			rows = append(rows, []models.InlineKeyboardButton{button})
-		} else if h.botUsername != "" {
-			text += textSentLinkPrepare
-			rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonSentPrepareInvite, CallbackData: prepareInviteCallback(d)}})
+		} else {
+			text += textSentLinkChoose
+			rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonUnsentDebtSend, CallbackData: callback(cbDebtLink, d.ID, false)}})
+			if h.botUsername != "" {
+				text += textSentLinkPrepare
+				rows = append(rows, []models.InlineKeyboardButton{{Text: buttonSentPrepareInvite, CallbackData: prepareInviteCallback(d)}})
+			}
 		}
 	} else {
 		text += fmt.Sprintf(textSentWaiting, name)

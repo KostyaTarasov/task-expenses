@@ -24,7 +24,7 @@ const (
 )
 
 func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, domain.Debt, error) {
-	current, err := s.inviting(ctx, id, userID)
+	current, err := s.DebtForInvite(ctx, id, userID)
 	if err != nil {
 		return "", domain.Debt{}, err
 	}
@@ -36,7 +36,7 @@ func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, d
 }
 
 func (s *Service) RefreshUnaddressedInvite(ctx context.Context, id, userID, revision int64) (string, error) {
-	current, err := s.inviting(ctx, id, userID)
+	current, err := s.DebtForInvite(ctx, id, userID)
 	if err != nil {
 		return "", err
 	}
@@ -65,7 +65,7 @@ func (s *Service) InviteReceiptDebt(ctx context.Context, expected domain.Debt, o
 }
 
 func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain.DebtPartner, bool, error) {
-	current, err := s.inviting(ctx, id, userID)
+	current, err := s.DebtForInvite(ctx, id, userID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -177,7 +177,7 @@ func (s *Service) invite(ctx context.Context, id, userID, inviteeID int64, name 
 	if inviteeID == userID {
 		return "", domain.Debt{}, false, fmt.Errorf("%w: нельзя отправить долг самому себе", domain.ErrValidation)
 	}
-	current, err := s.inviting(ctx, id, userID)
+	current, err := s.DebtForInvite(ctx, id, userID)
 	if err != nil {
 		return "", domain.Debt{}, false, err
 	}
@@ -287,7 +287,7 @@ func (s *Service) DropDuplicate(ctx context.Context, id, userID int64) (domain.D
 }
 
 func (s *Service) CancelInvite(ctx context.Context, id, userID int64) (domain.Debt, error) {
-	current, err := s.inviting(ctx, id, userID)
+	current, err := s.DebtForInvite(ctx, id, userID)
 	if err != nil {
 		return domain.Debt{}, err
 	}
@@ -375,7 +375,7 @@ func (s *Service) Reject(ctx context.Context, id, userID int64) (domain.Debt, er
 	return s.view(ctx, rejected, userID), nil
 }
 
-func (s *Service) inviting(ctx context.Context, id, userID int64) (domain.Debt, error) {
+func (s *Service) DebtForInvite(ctx context.Context, id, userID int64) (domain.Debt, error) {
 	current, err := s.Get(ctx, id, userID)
 	if err != nil {
 		return domain.Debt{}, err

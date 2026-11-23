@@ -52,7 +52,14 @@ func (h *Handler) offerInvites(ctx context.Context, b *bot.Bot, chatID, userID i
 }
 
 func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, debtID int64, batch inviteBatch) {
-	token, d, err := h.debts.CreateInvite(ctx, debtID, userID)
+	var token string
+	var d domain.Debt
+	var err error
+	if debtID > math.MaxInt32 && h.botUsername != "" {
+		token, d, err = h.debts.CreateInvite(ctx, debtID, userID)
+	} else {
+		d, err = h.debts.DebtForInvite(ctx, debtID, userID)
+	}
 	if err != nil {
 		h.sendWithMenu(ctx, b, chatID, h.userError(err, userID))
 		h.continueBatch(ctx, b, chatID, userID, batch, 0)
@@ -72,8 +79,7 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 	}
 	partners = fresh
 	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
-	pick := debtID <= math.MaxInt32
-	if !pick {
+	if debtID > math.MaxInt32 {
 		h.offerInline(ctx, b, chatID, d, token, partners)
 		h.continueBatch(ctx, b, chatID, userID, batch, 0)
 		return
