@@ -31,5 +31,5 @@ test('initial login passes the Telegram app version for widgets', async () => {
     meta: async () => ({}),
   }
   await loadInitialData('fake-login', client, { version: '10.4', platform: 'ios', time_zone: 'Asia/Tbilisi' })
-  assert.deepEqual(logins, [['fake-login', { version: '10.4', platform: 'ios', time_zone: 'Asia/Tbilisi' }]])
+  assert.deepEqual(logins, [['fake-login', { version: '10.4', platform: 'ios', time_zone: 'Asia/Tbilisi' }, undefined]])
 })
