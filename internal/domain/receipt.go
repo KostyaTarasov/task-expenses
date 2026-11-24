@@ -82,6 +82,14 @@ type ReceiptPreview struct {
 	Total  Money          `json:"total"`
 	Shares []ReceiptShare `json:"shares"`
 }
+type ReceiptPhotoRequest struct {
+	ID        string
+	Owner     int64
+	FileID    string
+	MIME      string
+	ClaimedAt time.Time
+}
+
 type ReceiptResult struct {
 	Expense *Expense `json:"expense,omitempty"`
 	Debts   []Debt   `json:"debts"`

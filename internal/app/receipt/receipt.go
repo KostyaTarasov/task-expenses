@@ -86,6 +86,14 @@ func (s *Service) atomic(ctx context.Context, run func(context.Context) error) e
 }
 
 func (s *Service) Create(ctx context.Context, userID int64, in domain.ReceiptInput) (domain.ReceiptDraft, error) {
+	var entropy [16]byte
+	if _, err := rand.Read(entropy[:]); err != nil {
+		return domain.ReceiptDraft{}, fmt.Errorf("создать идентификатор чека: %w", err)
+	}
+	return s.create(ctx, hex.EncodeToString(entropy[:]), userID, in)
+}
+
+func (s *Service) create(ctx context.Context, id string, userID int64, in domain.ReceiptInput) (domain.ReceiptDraft, error) {
 	if userID <= 0 {
 		return domain.ReceiptDraft{}, domain.ErrUnauthorized
 	}
@@ -97,12 +105,8 @@ func (s *Service) Create(ctx context.Context, userID int64, in domain.ReceiptInp
 	if err := normalize(&in, s.now().In(s.location)); err != nil {
 		return domain.ReceiptDraft{}, err
 	}
-	var entropy [16]byte
-	if _, err := rand.Read(entropy[:]); err != nil {
-		return domain.ReceiptDraft{}, err
-	}
 	now := s.now()
-	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: hex.EncodeToString(entropy[:]), UserID: userID, Input: in, Revision: 1, Status: domain.ReceiptStatusDraft, CreatedAt: now, ExpiresAt: now.Add(draftTTL)}, 20)
+	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: id, UserID: userID, Input: in, Revision: 1, Status: domain.ReceiptStatusDraft, CreatedAt: now, ExpiresAt: now.Add(draftTTL)}, 20)
 }
 func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
 	if !ValidID(id) || userID <= 0 {

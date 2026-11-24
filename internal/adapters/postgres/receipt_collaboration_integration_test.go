@@ -721,3 +721,56 @@ func TestPostgresRecoversReceiptWithIncorrectDeletedShare(t *testing.T) {
 		t.Fatalf("recorded repayment changed: %+v, %v", recovered, err)
 	}
 }
+
+func TestPostgresReceiptPhotoRequest(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	owner := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, owner, "Владелец"); err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprintf("%032x", owner)
+	s := receipt.New(p)
+	if err := s.OfferPhoto(ctx, id, owner, "telegram-file", "image/jpeg"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimPhoto(ctx); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("claimed unrequested photo: %v", err)
+	}
+	if _, err := s.RequestPhoto(ctx, id, owner+1); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("another user requested photo: %v", err)
+	}
+	if outcome, err := s.RequestPhoto(ctx, id, owner); err != nil || outcome != "" {
+		t.Fatalf("request: %q, %v", outcome, err)
+	}
+	if dismiss, err := s.DismissPhoto(ctx, id, owner); err != nil || dismiss {
+		t.Fatalf("dismiss while importing: %v, %v", dismiss, err)
+	}
+	job, err := s.ClaimPhoto(ctx)
+	if err != nil || job.ID != id || job.FileID != "telegram-file" {
+		t.Fatalf("claim: %+v, %v", job, err)
+	}
+	if _, err := s.ClaimPhoto(ctx); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("duplicate claim: %v", err)
+	}
+	if err := s.FinishPhoto(ctx, job, domain.ReceiptInput{Total: 6800, NeedsReview: true}, "", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if outcome, err := s.RequestPhoto(ctx, id, owner); err != nil || outcome != "ready" {
+			t.Fatalf("completed request: %q, %v", outcome, err)
+		}
+	}
+	if draft, err := s.Get(ctx, id, owner); err != nil || draft.Input.Total != 6800 || !draft.Input.NeedsReview {
+		t.Fatalf("saved draft: %+v, %v", draft, err)
+	}
+}
