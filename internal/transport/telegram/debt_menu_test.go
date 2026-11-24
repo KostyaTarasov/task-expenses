@@ -244,7 +244,7 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	}
 
 	d.press(1, paymentCallback)
-	d.fake.find(t, "sendMessage", "1", "Напиши банк")
+	d.fake.find(t, "sendMessage", "1", "Карта, телефон СБП")
 	d.message(1, "Т-Банк +7 900 123-45-67\nBank of Georgia GE29BG00000000000000", nil)
 	d.fake.find(t, "sendMessage", "1", "2. Bank of Georgia · <code>GE29BG00000000000000</code>")
 	if step := d.handler.peekDebtStep(1); step != "" {
@@ -293,7 +293,7 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.fake.reset()
 	d.press(1, paymentDelCallback+strconv.FormatInt(details[1].ID, 10))
-	call := d.fake.find(t, "editMessageText", "1", "Напиши банк")
+	call := d.fake.find(t, "editMessageText", "1", "Карта, телефон СБП")
 	if call.form["reply_markup"] != `{"inline_keyboard":[]}` {
 		t.Fatalf("last delete markup = %s", call.form["reply_markup"])
 	}
@@ -303,7 +303,7 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.fake.reset()
 	d.press(1, "debts:pay:drop")
-	d.fake.find(t, "sendMessage", "1", "Напиши банк")
+	d.fake.find(t, "sendMessage", "1", "Карта, телефон СБП")
 }
 
 func TestPaymentRowAlwaysVisibleAndAcceptedCardPromptsWhenEmpty(t *testing.T) {
