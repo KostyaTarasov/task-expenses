@@ -858,8 +858,8 @@ func TestOnlyConfirmedDebtsAreCounted(t *testing.T) {
 	}
 	s.now = func() time.Time { return time.Now().Add(inviteTTL + time.Hour) }
 	list, err = s.List(ctx, domain.DebtFilter{UserID: lender})
-	if err != nil || len(list.Outgoing) != 0 {
-		t.Fatalf("expired invite is still shown: list = %+v, err = %v", list, err)
+	if err != nil || len(list.Outgoing) != 1 || !list.Outgoing[0].InviteExpired || len(list.Items) != 0 || list.OwedToMe != 0 {
+		t.Fatalf("expired invite should stay in outgoing only: list = %+v, err = %v", list, err)
 	}
 	s.now = time.Now
 	shared := confirmedDebt(t, s)

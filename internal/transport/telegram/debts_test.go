@@ -556,6 +556,8 @@ func TestUnreachableContactGetsLinkAndNotOtherMessages(t *testing.T) {
 	if !strings.Contains(share.form["reply_markup"], buttonInviteShare) {
 		t.Fatalf("share button = %q", share.form["reply_markup"])
 	}
+	d.message(1, "/debts", nil)
+	d.fake.find(t, "sendMessage", "1", "• Вася — 3 000 ₽")
 	query := strings.SplitN(strings.SplitN(share.form["reply_markup"], `"query":"`, 2)[1], `"`, 2)[0]
 	inline := func(from int64) string {
 		d.fake.reset()
@@ -1205,6 +1207,36 @@ func TestLinkOnlyDebtIsMarkedInOutgoing(t *testing.T) {
 	list.Outgoing = list.Outgoing[1:]
 	if text := formatDebts(list, 1, time.Now()); strings.Contains(text, textDebtsOutgoingLink) {
 		t.Fatalf("link note without link-only debts: %s", text)
+	}
+}
+
+func TestExpiredLinkStaysInOutgoingAndCanBeRenewed(t *testing.T) {
+	d := newDebtBot(t)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Василий", Amount: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired, err := d.store.SetDebtInvite(ctx, created.ID, 1, domain.DebtInvite{Hash: "expired", ExpiresAt: time.Now().Add(-time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.message(1, "/debts", nil)
+	screen := d.fake.find(t, "sendMessage", "1", "• Василий — 5 ₽ · 🔗 ссылка без получателя (истекла)")
+	if !strings.Contains(screen.form["text"], textDebtsOutgoing) || strings.Contains(screen.form["text"], textDebtsOwedToMe) {
+		t.Fatalf("debt screen = %+v", screen.form)
+	}
+	d.press(1, callback(cbDebtSent, created.ID, true))
+	d.fake.find(t, "sendMessage", "1", textSentLinkExpired)
+	query := debtShareQuery(expired)
+	d.handler.Handle(ctx, d.client, &models.Update{InlineQuery: &models.InlineQuery{ID: "renew", From: &models.User{ID: 1}, Query: query}})
+	token := debtShareToken(d.client.Token(), 1, created.ID, expired.UpdatedAt.UnixMicro())
+	if result := d.fake.find(t, "answerInlineQuery", "", "").form["results"]; !strings.Contains(result, "https://t.me/family_bot?start="+invitePrefix+token) {
+		t.Fatalf("renewed link is missing from inline result: %s", result)
+	}
+	link, err := d.debts.OwnInvite(ctx, token, 1)
+	if err != nil || link.ID != created.ID || link.InviteExpired {
+		t.Fatalf("renewed link = %+v, err = %v", link, err)
 	}
 }
 

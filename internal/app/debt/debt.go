@@ -251,11 +251,10 @@ func (s *Service) List(ctx context.Context, f domain.DebtFilter) (domain.DebtLis
 		Settlements:        make([]domain.DebtSettlement, 0),
 		SettlementRequests: make([]domain.DebtSettlementRequest, 0),
 	}
-	now := s.now()
 	for _, d := range debts {
 		d = s.view(ctx, d, f.UserID)
 		if d.Status != domain.DebtConfirmed {
-			if d.Awaiting(now) {
+			if d.Status == domain.DebtPending || d.Status == domain.DebtPersonal && d.InviteUntil != nil {
 				list.Outgoing = append(list.Outgoing, d)
 			} else if d.Status == domain.DebtPersonal && d.CreatedBy == f.UserID {
 				list.Unsent = append(list.Unsent, d)
@@ -665,6 +664,7 @@ func savedButUndelivered(err error) error {
 
 func (s *Service) view(ctx context.Context, d domain.Debt, userID int64) domain.Debt {
 	d = d.ViewedBy(userID)
+	d.InviteExpired = d.InviteUntil != nil && !s.now().Before(*d.InviteUntil)
 	day := s.today()
 	if value, ok := s.rubles(ctx, d.Remaining, d.Currency, day); ok {
 		d.RemainingRUB = &value

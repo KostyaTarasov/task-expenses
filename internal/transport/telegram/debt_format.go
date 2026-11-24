@@ -83,6 +83,9 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			line := fmt.Sprintf(textDebtsOutgoingLine, html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency)))
 			if linkOnly(d) {
 				line += textDebtsOutgoingLinkMark
+				if d.InviteExpired {
+					line += textDebtsOutgoingLinkExpired
+				}
 				link = true
 			}
 			lines = append(lines, line)

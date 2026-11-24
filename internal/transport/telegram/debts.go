@@ -472,6 +472,9 @@ func (h *Handler) handleSentListCallback(ctx context.Context, b *bot.Bot, q *mod
 		if comment := strings.TrimSpace(d.Comment); comment != "" {
 			label = truncateRunes(label+" · "+comment, 40)
 		}
+		if linkOnly(d) {
+			label = buttonSentLink + label
+		}
 		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: callback(cbDebtSent, d.ID, false)}})
 	}
 	if len(rows) == 0 {
@@ -531,6 +534,9 @@ func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Mess
 	var rows [][]models.InlineKeyboardButton
 	if onlyLink {
 		text += textSentLinkOnly
+		if d.InviteExpired {
+			text += textSentLinkExpired
+		}
 		if token != "" {
 			text += textSentLinkReady
 			button := shareButton(buttonInviteShare, invitePrefix+token)

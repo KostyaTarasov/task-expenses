@@ -75,6 +75,7 @@ type Debt struct {
 	DebtorPaidFor   bool             `json:"-"`
 	InviteeID       *int64           `json:"-"`
 	InviteUntil     *time.Time       `json:"-"`
+	InviteExpired   bool             `json:"-"`
 	Status          DebtStatus       `json:"status"`
 	Direction       DebtDirection    `json:"direction"`
 	Counterparty    string           `json:"counterparty"`
