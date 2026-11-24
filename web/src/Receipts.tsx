@@ -3,7 +3,9 @@ import { api, HttpError } from './api'
 import { shownDate } from './date'
 import { formatMoney } from './format'
 import { loadReceiptList } from './receiptLoading'
+import { OperationKey } from './operationKey'
 import { type ReceiptMode, receiptModes } from './receiptModes'
+import { prepareReceiptPhoto } from './receiptPhotoUpload'
 import { ReceiptModePicker } from './ReceiptSteps'
 import type { ReceiptDraft, ReceiptListItem } from './types'
 
@@ -35,7 +37,7 @@ export function Receipts({ onLoaded, onFailed }: { onLoaded?: (items: ReceiptLis
 
   return <section aria-label="Твои совместные чеки">
     <p className="section-row"><button className="text section-add" onClick={() => { window.location.hash = "receipt=new" }}>+ Чек</button></p>
-    <p className="hint">Чтобы распознать позиции, пришли фото чека боту</p>
+    <p className="hint">Фото чека можно выбрать в панели или прислать боту.</p>
     {loading && <p className="notice" role="status">Загружаю чеки…</p>}
     {loadError && <p className="error">{loadError} <button type="button" className="text" onClick={() => setRetry(value => value + 1)}>Повторить</button></p>}
     {items && !items.length && <p className="empty">Незавершённых совместных чеков нет.</p>}
@@ -50,14 +52,23 @@ export function Receipts({ onLoaded, onFailed }: { onLoaded?: (items: ReceiptLis
 
 export function NewReceipt({ today }: { today: string }) {
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
+  const [photoError, setPhotoError] = useState('')
   const creating = useRef(false)
   const draft = useRef<ReceiptDraft>()
+  const photoInput = useRef<HTMLInputElement>(null)
+  const photoRequest = useRef<AbortController>()
+  const pendingPhoto = useRef<{ id: string; photo: Blob }>()
+  useEffect(() => () => photoRequest.current?.abort(), [])
+
   const create = async (mode: ReceiptMode) => {
     if (creating.current) return
     creating.current = true
+    pendingPhoto.current = undefined
     setBusy(true)
     setError('')
+    setPhotoError('')
     try {
       const current = draft.current ?? await api.createReceipt({ currency: 'RUB', date: today, total: '0', participants: ['Я'], needs_review: true })
       draft.current = current
@@ -76,8 +87,49 @@ export function NewReceipt({ today }: { today: string }) {
       setBusy(false)
     }
   }
+
+  const uploadPhoto = async (file?: File) => {
+    if (creating.current) return
+    creating.current = true
+    const controller = new AbortController()
+    photoRequest.current = controller
+    setUploading(true)
+    setError('')
+    setPhotoError('')
+    try {
+      if (file) {
+        pendingPhoto.current = undefined
+        const photo = await prepareReceiptPhoto(file)
+        const id = new OperationKey().get().replace(/-/g, '')
+        pendingPhoto.current = { id, photo }
+      }
+      const pending = pendingPhoto.current
+      if (!pending || controller.signal.aborted) return
+      await api.uploadReceiptPhoto(pending.id, pending.photo, controller.signal)
+      if (!controller.signal.aborted) {
+        window.location.hash = `receipt=${pending.id}&receipt_photo=${pending.id}`
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) setPhotoError(cause instanceof Error ? cause.message : 'Не удалось загрузить фото чека.')
+    } finally {
+      creating.current = false
+      if (!controller.signal.aborted) setUploading(false)
+    }
+  }
+
   return <section className="receipt-editor">
-    <ReceiptModePicker busy={busy} onSelect={create} />
+    <ReceiptModePicker busy={busy || uploading} onSelect={create}>
+      <div className="receipt-photo-upload">
+        <input ref={photoInput} type="file" accept="image/*" hidden onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (file) void uploadPhoto(file)
+        }} />
+        <button type="button" className="wide" disabled={busy || uploading} onClick={() => photoInput.current?.click()}>Добавить фото</button>
+        {uploading && <p className="notice" role="status">Загружаю фото чека…</p>}
+        {photoError && <p className="error" role="alert">{photoError} {pendingPhoto.current && <button type="button" className="text" onClick={() => void uploadPhoto()}>Повторить загрузку</button>}</p>}
+      </div>
+    </ReceiptModePicker>
     {error && <p className="error" role="alert">{error}</p>}
   </section>
 }

@@ -128,6 +128,8 @@ export const api = {
   closedReceipts: () => request<{ items: ReceiptListItem[] }>('/receipts?closed=1'),
   createReceipt: (input: { currency: string; date: string; total: string; participants: string[]; needs_review: boolean }) =>
     request<ReceiptDraft>('/receipts', { method: 'POST', body: JSON.stringify(input) }),
+  uploadReceiptPhoto: (id: string, photo: Blob, signal: AbortSignal) =>
+    request<void>(`/receipts/photo?id=${encodeURIComponent(id)}`, { method: 'POST', body: photo, signal, headers: { 'Content-Type': photo.type } }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
   requestReceiptPhoto: (id: string, signal: AbortSignal) =>

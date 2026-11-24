@@ -95,7 +95,10 @@ function App({ initData }: { initData: string }) {
 
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [needLogin, setNeedLogin] = useState(false)
-  const [receiptID, setReceiptID] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('receipt'))
+  const [receiptHash, setReceiptHash] = useState(window.location.hash)
+  const receiptParams = new URLSearchParams(receiptHash.slice(1))
+  const receiptID = receiptParams.get('receipt')
+  const receiptPhoto = receiptID !== null && receiptParams.get('receipt_photo') === receiptID
   const [newFeedback, setNewFeedback] = useState<number | null>(null)
 
   useEffect(() => {
@@ -137,12 +140,11 @@ function App({ initData }: { initData: string }) {
         const allowed = await canLeaveReceipt()
         if (hash !== window.location.hash) return
         if (!allowed) {
-          const previous = receiptID === launchPhoto ? launchReceiptHash : `#receipt=${encodeURIComponent(receiptID)}`
-          window.history.pushState(null, '', window.location.pathname + window.location.search + previous)
+          window.history.pushState(null, '', window.location.pathname + window.location.search + receiptHash)
           return
         }
       }
-      setReceiptID(next)
+      setReceiptHash(hash)
       if (!next && (receiptID || params.get('section') === 'debts')) {
         setSettlementSection(params.get('section') === 'debts' ? 'debts' : 'receipts')
         selectTab('settlements')
@@ -150,7 +152,7 @@ function App({ initData }: { initData: string }) {
     }
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
-  }, [receiptID])
+  }, [receiptID, receiptHash])
 
   const closesApp = inTelegram && (receiptID === launchReceipt || launchReceipt === 'new') ? closeTelegramApp : undefined
   const closeReceipt = async () => {
@@ -202,7 +204,7 @@ function App({ initData }: { initData: string }) {
         <p className="notice">Пока нет данных. Отправь первое сообщение боту.</p>
       )}
 
-      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К чекам'}</button>{receiptID === 'new' ? <NewReceipt today={today} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptID === launchPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
+      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К чекам'}</button>{receiptID === 'new' ? <NewReceipt today={today} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}

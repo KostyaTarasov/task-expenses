@@ -304,6 +304,8 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
 .card span.account-default-mark { color: var(--app-accent); font-size: 12px; font-weight: 500; white-space: nowrap; }
 
 .receipt-mode-picker { max-width: 34rem; margin: 12px 0; }
+.receipt-photo-upload { max-width: 34rem; margin: 12px 0 18px; }
+.receipt-photo-upload .wide { width: 100%; min-height: 44px; background: var(--app-selected); color: var(--app-accent); border: 1px solid var(--app-outline); }
 .receipt-mode-picker legend, .receipt-share-form legend { font-size: 1.125rem; font-weight: 650; }
 .receipt-mode-picker label.check {
   gap: 12px;

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { receiptModes, type ReceiptMode } from './receiptModes'
 import { receiptSteps, type ReceiptStage } from './receiptFlow'
 
@@ -19,12 +19,13 @@ export function ReceiptSteps({ mode, stage, onStep }: { mode?: ReceiptMode; stag
   </ol>
 }
 
-export function ReceiptModePicker({ busy, currentMode, onSelect, onResume }: {
-  busy: boolean; currentMode?: ReceiptMode; onSelect: (mode: ReceiptMode) => void; onResume?: () => void
+export function ReceiptModePicker({ busy, currentMode, onSelect, onResume, children }: {
+  busy: boolean; currentMode?: ReceiptMode; onSelect: (mode: ReceiptMode) => void; onResume?: () => void; children?: ReactNode
 }) {
   const [mode, setMode] = useState(currentMode)
   return <>
     <ReceiptSteps mode={mode} stage="mode" />
+    {children}
     <form onSubmit={event => { event.preventDefault(); if (mode) onSelect(mode) }} className="receipt-mode-picker">
       <fieldset disabled={busy} className="receipt-form">
         <legend>Как разделить чек?</legend>
