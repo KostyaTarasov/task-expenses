@@ -406,6 +406,10 @@ func TestReceiptDebtShareStaysBoundToChosenContact(t *testing.T) {
 		t.Fatalf("подготовка ручного чека: %q, %v", id, err)
 	}
 	token, _, _ := strings.Cut(payload, ":")
+	if id, err := prepare(ctx, 42, query, true); err != nil || id != "" {
+		t.Fatalf("запасная ссылка по долгу чека: %q, %v", id, err)
+	}
+	f.fake.find(t, "sendMessage", "42", f.h.inviteLink(token))
 	if _, err := f.h.debts.Claim(ctx, token, 9); err == nil {
 		t.Fatal("uninvited person could claim the debt")
 	}
@@ -494,7 +498,7 @@ func TestForwardedEqualReceiptShowsTheSelectedShare(t *testing.T) {
 	if id, err := prepare(ctx, 42, query, true); err != nil || id != "" || f.fake.sentTo("8") != 0 {
 		t.Fatalf("запасная кнопка пересылки: %q, %v", id, err)
 	}
-	legacy := f.fake.find(t, "sendMessage", "42", textReceiptForwardTapHint)
+	legacy := f.fake.find(t, "sendMessage", "42", "?start="+query)
 	if err := json.Unmarshal([]byte(legacy.form["reply_markup"]), &prepared.ReplyMarkup); err != nil {
 		t.Fatal(err)
 	}

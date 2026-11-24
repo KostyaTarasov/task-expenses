@@ -114,10 +114,12 @@ func receiptInlineForwardButton(query, label string) models.InlineKeyboardButton
 func (h *Handler) ReceiptInvitationPreparer(b *bot.Bot) func(context.Context, int64, string, bool) (string, error) {
 	return func(ctx context.Context, owner int64, query string, legacy bool) (string, error) {
 		var card *models.InlineQueryResultArticle
+		start := query
 		if payload, ok := strings.CutPrefix(query, receiptDebtSharePrefix); ok {
-			_, id, found := strings.Cut(payload, ":")
+			token, id, found := strings.Cut(payload, ":")
 			if found && receipt.ValidID(id) {
 				card = h.receiptDebtShareCard(ctx, owner, payload)
+				start = invitePrefix + token
 			}
 		} else if payload, ok := strings.CutPrefix(query, receiptInvitePrefix); ok {
 			if _, _, _, valid := parseReceiptInviteTarget(payload); valid {
@@ -129,7 +131,9 @@ func (h *Handler) ReceiptInvitationPreparer(b *bot.Bot) func(context.Context, in
 		}
 		if legacy {
 			button := receiptInlineForwardButton(query, textReceiptInviteShare)
-			if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner, Text: textReceiptForwardTapHint, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{button}}}}); err != nil {
+			link := url.URL{Scheme: "https", Host: "t.me", Path: "/" + h.botUsername, RawQuery: url.Values{"start": {start}}.Encode()}
+			text := fmt.Sprintf(textReceiptForwardLegacyLink, link.String())
+			if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{button}}}}); err != nil {
 				return "", fmt.Errorf("не удалось показать кнопку пересылки: %w", withoutURL(err))
 			}
 			return "", nil

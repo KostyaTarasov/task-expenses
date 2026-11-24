@@ -664,6 +664,7 @@ const (
 	textReceiptParticipantUnavailable   = "Участник недоступен."
 	textReceiptPersonalList             = "Не удалось доставить приглашения. Перешли их участникам в личку.\n\n"
 	textReceiptForwardTapHint           = "В личном чате нажми на карточку над полем ввода."
+	textReceiptForwardLegacyLink        = "Нажми кнопку ниже и выбери карточку в личном чате. Если кнопка не открывается, отправь участнику эту ссылку:\n%s"
 	textReceiptForwardTap               = "\n\n" + textReceiptForwardTapHint
 	textReceiptForwardDate              = "🧾 Чек · %s"
 	textReceiptForwardPlace             = "%s · «%s»"
