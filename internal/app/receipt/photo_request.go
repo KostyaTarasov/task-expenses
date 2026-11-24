@@ -30,7 +30,14 @@ func (s *Service) RequestPhoto(ctx context.Context, id string, owner int64) (str
 	if !ok || !ValidID(id) || owner <= 0 {
 		return "", domain.ErrReceiptNotFound
 	}
-	return r.RequestReceiptPhoto(ctx, id, owner, s.now())
+	outcome, err := r.RequestReceiptPhoto(ctx, id, owner, s.now())
+	if !errors.Is(err, domain.ErrReceiptNotFound) {
+		return outcome, err
+	}
+	if _, err := s.Get(ctx, id, owner); err != nil {
+		return "", err
+	}
+	return "ready", nil
 }
 
 func (s *Service) DismissPhoto(ctx context.Context, id string, owner int64) (bool, error) {

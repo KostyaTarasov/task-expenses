@@ -33,17 +33,18 @@ const launchOperation = launchQuery.get('operation')?.match(/^([ei])([1-9][0-9]{
 const launchLimits = launchQuery.get('limits') === '1'
 const launchFragment = new URLSearchParams(window.location.hash.slice(1))
 const launchInvitation = launchFragment.get('receipt_invite')
-const launchPhoto = launchQuery.get('receipt_photo')?.match(/^[a-f0-9]{32}$/)?.[0]
+const launchPhoto = (launchQuery.get('receipt_photo') ?? launchFragment.get('receipt_photo'))?.match(/^[a-f0-9]{32}$/)?.[0]
 const launchReceipt = launchPhoto ?? ((launchQuery.get('receipt') ?? launchFragment.get('receipt'))?.match(/^(?:[a-f0-9]{32}|new)$/)?.[0] ?? null)
 const resumePeople = launchQuery.get('step') === 'people'
-const launchReceiptHash = launchReceipt ? `#receipt=${launchReceipt}` : ''
+const launchReceiptHash = launchReceipt ? `#receipt=${launchReceipt}${launchPhoto ? `&receipt_photo=${launchPhoto}` : ''}` : ''
 
 if (inTelegram) {
   const routeHash = launchInvitation ? `#${new URLSearchParams({ receipt_invite: launchInvitation })}` : launchReceiptHash
   window.history.replaceState(null, '', window.location.pathname + routeHash)
   setupTelegram()
-} else if (launchReceipt && launchQuery.has('receipt')) {
+} else if (launchReceipt && (launchQuery.has('receipt') || launchQuery.has('receipt_photo'))) {
   launchQuery.delete('receipt')
+  launchQuery.delete('receipt_photo')
   const query = launchQuery.toString()
   window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + launchReceiptHash)
 }
@@ -136,7 +137,8 @@ function App({ initData }: { initData: string }) {
         const allowed = await canLeaveReceipt()
         if (hash !== window.location.hash) return
         if (!allowed) {
-          window.history.pushState(null, '', `${window.location.pathname}${window.location.search}#receipt=${encodeURIComponent(receiptID)}`)
+          const previous = receiptID === launchPhoto ? launchReceiptHash : `#receipt=${encodeURIComponent(receiptID)}`
+          window.history.pushState(null, '', window.location.pathname + window.location.search + previous)
           return
         }
       }

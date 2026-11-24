@@ -773,4 +773,13 @@ func TestPostgresReceiptPhotoRequest(t *testing.T) {
 	if draft, err := s.Get(ctx, id, owner); err != nil || draft.Input.Total != 6800 || !draft.Input.NeedsReview {
 		t.Fatalf("saved draft: %+v, %v", draft, err)
 	}
+	if _, err := p.pool.Exec(ctx, "DELETE FROM receipt_photo_requests WHERE id=$1 AND user_id=$2", id, owner); err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := s.RequestPhoto(ctx, id, owner); err != nil || outcome != "ready" {
+		t.Fatalf("photo link after cleanup: %q, %v", outcome, err)
+	}
+	if _, err := s.RequestPhoto(ctx, id, owner+1); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("photo draft visible to another user: %v", err)
+	}
 }

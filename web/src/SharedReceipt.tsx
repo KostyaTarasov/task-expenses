@@ -35,7 +35,13 @@ export function ReceiptRoute({ id, fromChat, photo, resumePeople }: {
           const outcome = await api.requestReceiptPhoto(id, controller.signal)
           if (outcome === 'failed') throw new Error('Не удалось создать черновик. Проверь список незавершённых чеков.')
           if (outcome) {
-            if (!controller.signal.aborted) setPhotoOutcome(outcome)
+            if (controller.signal.aborted) return
+            const route = new URLSearchParams(window.location.hash.slice(1))
+            if (route.get('receipt') === id && route.get('receipt_photo') === id) {
+              route.delete('receipt_photo')
+              window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${route}`)
+            }
+            setPhotoOutcome(outcome)
             return
           }
           await new Promise(resolve => setTimeout(resolve, 1000))
