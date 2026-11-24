@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -137,7 +138,8 @@ func TestManualReceiptRestoresUndeliveredDebtFromCard(t *testing.T) {
 	if len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 || markup.InlineKeyboard[0][0].SwitchInlineQueryChosenChat == nil {
 		t.Fatalf("не восстановилась кнопка пересылки: %+v", markup)
 	}
-	token, ok := strings.CutPrefix(markup.InlineKeyboard[0][0].SwitchInlineQueryChosenChat.Query, receiptDebtSharePrefix)
+	payload, ok := strings.CutPrefix(markup.InlineKeyboard[0][0].SwitchInlineQueryChosenChat.Query, receiptDebtSharePrefix)
+	token, _, _ := strings.Cut(payload, ":")
 	if !ok || f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
 		t.Fatal("восстановление ссылки запустило отправку")
 	}
@@ -285,11 +287,16 @@ func TestReceiptDebtShareStaysBoundToChosenContact(t *testing.T) {
 	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].SwitchInlineQueryChosenChat == nil || rows[0][0].SwitchInlineQueryChosenChat.AllowGroupChats {
 		t.Fatalf("one-to-one forwarding: %+v", markup)
 	}
-	token, ok := strings.CutPrefix(rows[0][0].SwitchInlineQueryChosenChat.Query, receiptDebtSharePrefix)
-	card := f.h.receiptDebtShareCard(ctx, 42, token)
-	if !ok || card == nil || f.h.receiptDebtShareCard(ctx, 42, token) == nil || f.h.receiptDebtShareCard(ctx, 9, token) != nil {
+	payload, ok := strings.CutPrefix(rows[0][0].SwitchInlineQueryChosenChat.Query, receiptDebtSharePrefix)
+	card := f.h.receiptDebtShareCard(ctx, 42, payload)
+	if !ok || card == nil || f.h.receiptDebtShareCard(ctx, 42, payload) == nil || f.h.receiptDebtShareCard(ctx, 9, payload) != nil {
 		t.Fatal("owner could not reopen the same invitation or a stranger prepared it")
 	}
+	content := card.InputMessageContent.(*models.InputTextMessageContent)
+	if !strings.Contains(content.MessageText, "Твоя доля — ") || !strings.Contains(content.MessageText, view.Input.Date.String()) {
+		t.Fatalf("ручное приглашение без суммы или даты: %s", content.MessageText)
+	}
+	token, _, _ := strings.Cut(payload, ":")
 	if _, err := f.h.debts.Claim(ctx, token, 9); err == nil {
 		t.Fatal("uninvited person could claim the debt")
 	}
@@ -300,6 +307,58 @@ func TestReceiptDebtShareStaysBoundToChosenContact(t *testing.T) {
 	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 {
 		t.Fatal("reopening an invitation or retrying the batch sent duplicate messages")
 	}
+}
+
+func TestForwardedEqualReceiptShowsTheSelectedShare(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	if err := f.store.UpsertUser(ctx, 42, "Костя"); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Place: "Кафе <Лист>", Total: 500, Currency: "RUB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, draft.ID, 42, draft.Revision, domain.ReceiptModeEqual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, person := range []struct {
+		id   int64
+		name string
+	}{{7, "Имран"}, {8, "Анна"}} {
+		view, err = f.h.receipts.AddCollaborationParticipant(ctx, draft.ID, 42, view.Revision, person.id, person.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	view, err = f.h.receipts.PublishCollaboration(ctx, draft.ID, 42, view.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invite := receiptInviteFor(view, domain.ReceiptRecipient{Slot: 2, UserID: 8, Name: "Анна", Username: "anna_example"})
+	button := f.h.receiptPersonalButton(invite, "Анна")
+	chat, err := url.Parse(button.URL)
+	if err != nil || !strings.Contains(chat.Query().Get("text"), "Твоя доля — 1,66 ₽") || !strings.Contains(chat.Query().Get("text"), invite.start) {
+		t.Fatalf("в личном чате нет суммы или ссылки: %s, %v", button.URL, err)
+	}
+	card := f.h.inviteCard(ctx, 42, invite.start)
+	if card == nil || f.h.inviteCard(ctx, 7, invite.start) != nil {
+		t.Fatal("пересылку должен подготовить владелец чека")
+	}
+	content := card.InputMessageContent.(*models.InputTextMessageContent)
+	for _, want := range []string{"Кафе &lt;Лист&gt;", "Костя", "Твоя доля — 1,66 ₽"} {
+		if !strings.Contains(content.MessageText, want) {
+			t.Fatalf("нет %q в приглашении: %q", want, content.MessageText)
+		}
+	}
+	for _, user := range []int64{7, 8} {
+		f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{
+			ID: 100, From: &models.User{ID: user}, Chat: models.Chat{ID: user, Type: models.ChatTypePrivate}, Text: "/start " + invite.start,
+		}})
+	}
+	f.fake.find(t, "sendMessage", "7", textReceiptForwardAccess)
+	f.fake.find(t, "sendMessage", "8", textReceiptEqualParticipantPending)
 }
 
 func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testing.T) {

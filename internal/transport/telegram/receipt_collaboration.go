@@ -278,9 +278,9 @@ func (h *Handler) sendReceiptDraftMessage(ctx context.Context, b *bot.Bot, chatI
 	}
 }
 
-func (h *Handler) receiptCollaborationResult(ctx context.Context, b *bot.Bot, m *models.Message, id string) bool {
+func (h *Handler) receiptCollaborationResult(ctx context.Context, b *bot.Bot, m *models.Message, id string, slot int) bool {
 	view, err := h.receipts.Collaboration(ctx, id, m.From.ID)
-	if err != nil {
+	if err != nil || slot != 0 && view.SelfSlot != slot {
 		return false
 	}
 	if err := h.service.UpsertUser(ctx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
@@ -471,7 +471,7 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 						waiting++
 					case domain.ReceiptInvitationFailed:
 						label := fmt.Sprintf(buttonReceiptRestoreInvite, truncateRunes(person.Name, 18))
-						forwardingRows = append(forwardingRows, []models.InlineKeyboardButton{h.receiptPersonalButton(receiptInviteFor(person, receiptInvitePrefix+view.ReceiptID), label)})
+						forwardingRows = append(forwardingRows, []models.InlineKeyboardButton{h.receiptPersonalButton(receiptInviteFor(view, person), label)})
 					}
 				}
 			}
@@ -1033,7 +1033,7 @@ func (h *Handler) sendAllSharedReceiptDebts(ctx context.Context, b *bot.Bot, own
 		}
 		if token != "" {
 			h.rememberUndeliveredReceiptDebt(ctx, draft, person, updated)
-			failed = append(failed, receiptInviteFor(person, invitePrefix+token))
+			failed = append(failed, receiptDebtInviteFor(draft, person, token, updated))
 		}
 	}
 	text := textReceiptNoNewDebts
@@ -1134,7 +1134,7 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 			return
 		}
 		h.rememberUndeliveredReceiptDebt(ctx, draft, person, updated)
-		h.showFailedReceiptInvitations(ctx, b, owner, []undeliveredReceiptInvite{receiptInviteFor(person, invitePrefix+token)})
+		h.showFailedReceiptInvitations(ctx, b, owner, []undeliveredReceiptInvite{receiptDebtInviteFor(draft, person, token, updated)})
 		return
 	}
 	if current.Status == domain.DebtPending {
@@ -1144,6 +1144,11 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 			return
 		}
 		h.sendWithMenu(ctx, b, owner, textReceiptDebtAlreadyInvited)
+		if waiting.InviteeID != nil && *waiting.InviteeID == person.UserID && token != "" {
+			h.showFailedReceiptInvitations(ctx, b, owner, []undeliveredReceiptInvite{receiptDebtInviteFor(draft, person, token, waiting)})
+			h.askPaymentDetails(ctx, b, owner, waiting)
+			return
+		}
 		h.reportInvite(ctx, b, owner, token, waiting, false)
 		return
 	}
@@ -1154,6 +1159,11 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 	}
 	if !delivered {
 		h.rememberUndeliveredReceiptDebt(ctx, draft, person, updated)
+		if token != "" {
+			h.showFailedReceiptInvitations(ctx, b, owner, []undeliveredReceiptInvite{receiptDebtInviteFor(draft, person, token, updated)})
+			h.askPaymentDetails(ctx, b, owner, updated)
+			return
+		}
 	}
 	h.reportInvite(ctx, b, owner, token, updated, delivered)
 }
@@ -1533,7 +1543,7 @@ func (h *Handler) deliverPendingReceiptInvitations(ctx context.Context, b *bot.B
 			if h.deliverReceiptInvitation(ctx, b, view.OwnerID, view, claimed, false) {
 				delivery.sent++
 			} else {
-				delivery.failed = append(delivery.failed, receiptInviteFor(claimed, receiptInvitePrefix+view.ReceiptID))
+				delivery.failed = append(delivery.failed, receiptInviteFor(view, claimed))
 			}
 		}
 	}
@@ -1567,7 +1577,7 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	if !reminder {
 		return false
 	}
-	failedRows := [][]models.InlineKeyboardButton{{h.receiptPersonalButton(receiptInviteFor(person, receiptInvitePrefix+view.ReceiptID), textReceiptInviteShare)}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
+	failedRows := [][]models.InlineKeyboardButton{{h.receiptPersonalButton(receiptInviteFor(view, person), textReceiptInviteShare)}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: fmt.Sprintf(textReceiptInviteFailed, person.Name), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: failedRows}}); err != nil {
 		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", withoutURL(err))
 	}

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -90,11 +91,20 @@ func (h *Handler) inviteCard(ctx context.Context, userID int64, query string) *m
 		}
 		return debtInviteArticle(d, query, link)
 	case strings.HasPrefix(query, receiptInvitePrefix) && h.receipts != nil:
-		view, err := h.receipts.Collaboration(ctx, strings.TrimPrefix(query, receiptInvitePrefix), userID)
+		id := strings.TrimPrefix(query, receiptInvitePrefix)
+		target, generation, slot, personalized := parseReceiptInviteTarget(id)
+		if personalized {
+			id = target
+			ctx = receipt.WithCollaborationGeneration(ctx, generation)
+		}
+		view, err := h.receipts.Collaboration(ctx, id, userID)
 		if err != nil || !view.Owner {
 			return nil
 		}
-		return inviteArticle(query, textCardReceiptTitle, textCardReceiptHint, textCardReceipt, link)
+		if personalized && (view.State != domain.ReceiptStateCollecting || slot >= len(view.Participants) || view.Participants[slot].Status != domain.ReceiptParticipantPending) {
+			return nil
+		}
+		return inviteArticle(query, textCardReceiptTitle, textCardReceiptHint, html.EscapeString(forwardedReceiptText(view, slot)), link)
 	}
 	return nil
 }

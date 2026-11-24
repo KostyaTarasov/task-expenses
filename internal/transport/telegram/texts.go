@@ -237,8 +237,6 @@ const (
 	textCardDebt            = "🤝 <b>Долг в боте учёта расходов</b>\n"
 	textCardReceiptTitle    = "🧾 Отправить приглашение в чек"
 	textCardReceiptHint     = "Открой чек в боте, чтобы посмотреть свою долю."
-	textCardReceipt         = "🧾 <b>Приглашаю разделить чек</b>\n" + textCardReceiptHint
-	textCardReceiptDebt     = "🧾 <b>Приглашение по чеку</b>\nВ боте можно проверить свою долю."
 	textCardReceiptDebtHint = "Открой бота, чтобы проверить свою долю."
 	textCardOpen            = "Открыть в боте"
 
@@ -655,10 +653,16 @@ const (
 	buttonReceiptChooseDebtRecipient    = "Кому отправить · %s"
 	buttonReceiptRestoreInvite          = "Переслать · %s"
 	textReceiptForwardUnavailable       = "Запрос изменился. Открой карточку чека ещё раз."
+	textReceiptForwardAccess            = "Это приглашение больше недоступно или предназначено другому участнику."
 	textReceiptDebtNotFinished          = "Доля учитывается сразу после ответа участника. Посмотри запись в разделе «Долги»."
 	textReceiptParticipantUnavailable   = "Участник недоступен."
 	textReceiptPersonalList             = "Не удалось доставить приглашения. Нажми кнопку ниже и отправь готовое приглашение этому участнику в личку.\n\n"
-	textReceiptPersonalMessage          = "Приглашаю разделить чек. " + textCardReceiptHint
+	textReceiptForwardDate              = "🧾 Приглашение разделить чек от %s."
+	textReceiptForwardPlace             = "🧾 Приглашение разделить чек «%s» от %s."
+	textReceiptForwardPayer             = "\nЧек оплатил(а) %s."
+	textReceiptForwardShare             = "Твоя доля — %s. Открой чек и подтверди сумму. После подтверждения она запишется как долг плательщику."
+	textReceiptForwardItems             = "Открой чек и отметь свои позиции. После ответа твоя доля запишется как долг плательщику."
+	textReceiptForwardAmounts           = "Открой чек и укажи свою часть оплаты. После ответа эта сумма запишется как долг плательщику."
 	textReceiptCallbackPrivate          = "Открой чек в личном чате с ботом."
 	textReceiptModeStale                = "Выбор устарел. Открой чек ещё раз."
 	textReceiptCallbackStale            = "Кнопка устарела. Открой нужный чек через /receipts."

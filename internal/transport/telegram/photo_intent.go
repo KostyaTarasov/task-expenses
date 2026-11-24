@@ -233,7 +233,7 @@ func photoDebtReady(text string) bool {
 func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.Message, started time.Time) bool {
 	if fields := strings.Fields(m.Text); len(fields) == 2 && strings.SplitN(strings.ToLower(fields[0]), "@", 2)[0] == "/start" && strings.HasPrefix(fields[1], "receipt_") {
 		h.clearPending(m.From.ID)
-		h.receiptResult(ctx, b, m, strings.TrimPrefix(fields[1], "receipt_"))
+		h.receiptResult(ctx, b, m, strings.TrimPrefix(fields[1], receiptInvitePrefix))
 		return true
 	}
 	if actionFor(m.Text) == actionReceipt {
@@ -687,13 +687,22 @@ func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.M
 }
 
 func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Message, id string) {
+	slot := 0
+	if target, generation, participant, ok := parseReceiptInviteTarget(id); ok && m.Chat.Type == models.ChatTypePrivate && m.Chat.ID == m.From.ID {
+		id, slot = target, participant
+		ctx = receipt.WithCollaborationGeneration(ctx, generation)
+	}
 	if h.receipts == nil || !receipt.ValidID(id) {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек не найден или недоступен.")
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
-	if h.receiptCollaborationResult(requestCtx, b, m, id) {
+	if h.receiptCollaborationResult(requestCtx, b, m, id, slot) {
+		return
+	}
+	if slot != 0 {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textReceiptForwardAccess)
 		return
 	}
 	draft, err := h.receipts.Get(requestCtx, id, m.From.ID)

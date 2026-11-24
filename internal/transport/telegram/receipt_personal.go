@@ -3,10 +3,14 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -18,10 +22,57 @@ type undeliveredReceiptInvite struct {
 	name     string
 	username string
 	start    string
+	text     string
+	query    string
 }
 
-func receiptInviteFor(person domain.ReceiptRecipient, start string) undeliveredReceiptInvite {
-	return undeliveredReceiptInvite{name: person.Name, username: person.Username, start: start}
+func receiptInviteFor(view domain.ReceiptCollaborationView, person domain.ReceiptRecipient) undeliveredReceiptInvite {
+	start := fmt.Sprintf("%s%s_%s_%s", receiptInvitePrefix, view.ReceiptID, strconv.FormatInt(view.CallbackVersion, 36), strconv.FormatInt(int64(person.Slot), 36))
+	return undeliveredReceiptInvite{name: person.Name, username: person.Username, start: start, text: forwardedReceiptText(view, person.Slot)}
+}
+
+func parseReceiptInviteTarget(payload string) (string, int64, int, bool) {
+	parts := strings.Split(payload, "_")
+	if len(parts) != 3 || !receipt.ValidID(parts[0]) {
+		return "", 0, 0, false
+	}
+	generation, genErr := strconv.ParseInt(parts[1], 36, 64)
+	slot, slotErr := strconv.ParseInt(parts[2], 36, 32)
+	return parts[0], generation, int(slot), genErr == nil && slotErr == nil && slot > 0
+}
+
+func receiptDebtInviteFor(draft domain.ReceiptDraft, person domain.ReceiptRecipient, token string, debt domain.Debt) undeliveredReceiptInvite {
+	return undeliveredReceiptInvite{name: person.Name, username: person.Username, start: invitePrefix + token,
+		query: receiptDebtSharePrefix + token + ":" + draft.ID,
+		text: receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date,
+			fmt.Sprintf(textReceiptForwardShare, debtSum(debt))),
+	}
+}
+
+func forwardedReceiptText(view domain.ReceiptCollaborationView, slot int) string {
+	action := textCardReceiptHint
+	switch view.Mode {
+	case domain.ReceiptModeEqual:
+		if slot > 0 && slot < len(view.Participants) && view.Participants[slot].Amount != nil {
+			action = fmt.Sprintf(textReceiptForwardShare, domain.MoneyText(*view.Participants[slot].Amount, view.Input.Currency))
+		}
+	case domain.ReceiptModeItems:
+		action = textReceiptForwardItems
+	case domain.ReceiptModeAmounts:
+		action = textReceiptForwardAmounts
+	}
+	return receiptForwardText(view.PayerName, view.Input.Place, view.Input.Date, action)
+}
+
+func receiptForwardText(payer, place string, date domain.Date, action string) string {
+	title := fmt.Sprintf(textReceiptForwardDate, date.String())
+	if place != "" {
+		title = fmt.Sprintf(textReceiptForwardPlace, place, date.String())
+	}
+	if payer != "" {
+		title += fmt.Sprintf(textReceiptForwardPayer, payer)
+	}
+	return title + "\n\n" + action
 }
 
 func receiptDebtNeedsForwarding(person domain.ReceiptRecipient, debt domain.Debt) bool {
@@ -43,12 +94,12 @@ func (h *Handler) rememberUndeliveredReceiptDebt(ctx context.Context, draft doma
 func (h *Handler) receiptPersonalButton(invite undeliveredReceiptInvite, label string) models.InlineKeyboardButton {
 	if invite.username != "" && h.botUsername != "" {
 		link := url.URL{Scheme: "https", Host: "t.me", Path: "/" + h.botUsername, RawQuery: url.Values{"start": {invite.start}}.Encode()}
-		chat := url.URL{Scheme: "https", Host: "t.me", Path: "/" + invite.username, RawQuery: url.Values{"text": {textReceiptPersonalMessage + "\n" + link.String()}}.Encode()}
+		chat := url.URL{Scheme: "https", Host: "t.me", Path: "/" + invite.username, RawQuery: url.Values{"text": {invite.text + "\n\n" + link.String()}}.Encode()}
 		return models.InlineKeyboardButton{Text: label, URL: chat.String()}
 	}
-	query := invite.start
-	if token, ok := strings.CutPrefix(query, invitePrefix); ok {
-		query = receiptDebtSharePrefix + token
+	query := invite.query
+	if query == "" {
+		query = invite.start
 	}
 	return models.InlineKeyboardButton{Text: label, SwitchInlineQueryChosenChat: &models.SwitchInlineQueryChosenChat{Query: query, AllowUserChats: true}}
 }
@@ -78,13 +129,22 @@ func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, 
 	return true
 }
 
-func (h *Handler) receiptDebtShareCard(ctx context.Context, owner int64, token string) *models.InlineQueryResultArticle {
+func (h *Handler) receiptDebtShareCard(ctx context.Context, owner int64, payload string) *models.InlineQueryResultArticle {
 	if h.debts == nil || h.botUsername == "" {
 		return nil
 	}
+	token, receiptID, _ := strings.Cut(payload, ":")
 	d, err := h.debts.OwnInvite(ctx, token, owner)
 	if err != nil || d.InviteeID == nil {
 		return nil
 	}
-	return inviteArticle(receiptDebtSharePrefix+token, textCardReceiptTitle, textCardReceiptDebtHint, textCardReceiptDebt, h.inviteLink(token))
+	text := receiptForwardText(d.CreatorName, "", d.LentAt, fmt.Sprintf(textReceiptForwardShare, debtSum(d)))
+	if h.receipts != nil && receipt.ValidID(receiptID) {
+		draft, err := h.receipts.Get(ctx, receiptID, owner)
+		if err != nil || draft.Result == nil || draft.Collaboration == nil || !slices.ContainsFunc(draft.Result.Debts, func(saved domain.Debt) bool { return saved.ID == d.ID }) {
+			return nil
+		}
+		text = receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date, fmt.Sprintf(textReceiptForwardShare, debtSum(d)))
+	}
+	return inviteArticle(receiptDebtSharePrefix+token, textCardReceiptTitle, textCardReceiptDebtHint, html.EscapeString(text), h.inviteLink(token))
 }
