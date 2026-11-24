@@ -325,8 +325,7 @@ const (
 	textRecentYesterday    = "Вчера"
 	textRecentIncomeMark   = " 🟢"
 
-	textDebtsTitle                 = "🤝 <b>Долги</b>"
-	textDebtsEmpty                 = "🤝 Долгов пока нет\n\n" + textDebtsHint
+	textDebtsEmpty                 = "Долгов пока нет\n\n" + textDebtsHint
 	textDebtsOwedToMe              = "Мне должны: "
 	textDebtsIOwe                  = "Я должен другим: "
 	textDebtsInvites               = "Ждут твоего подтверждения"

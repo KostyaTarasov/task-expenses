@@ -57,6 +57,9 @@ func TestFormatDebtsSplitsDirections(t *testing.T) {
 			NetRUB:       200000,
 		}},
 	}, 1, today)
+	if !strings.HasPrefix(text, "<b>"+textDebtsOwedToMe) {
+		t.Fatalf("сводка должна начинаться с суммы долгов: %q", text)
+	}
 	for _, want := range []string{
 		"<b>Мне должны: 6 500,50 ₽</b>\n<b>Я должен другим: 3 000 ₽</b>",
 		"👤 <b>Вася &lt;Петров&gt;</b>\n• 5 000 ₽ из 8 000 ₽, до 15.11\n<b>Итого: мне должны 5 000 ₽</b>",

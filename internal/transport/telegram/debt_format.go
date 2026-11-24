@@ -15,7 +15,7 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 	if len(list.Items) == 0 && len(list.Invites) == 0 && len(list.Outgoing) == 0 && len(list.Unsent) == 0 && len(list.SettlementRequests) == 0 {
 		return textDebtsEmpty
 	}
-	lines := []string{textDebtsTitle}
+	var lines []string
 	if len(list.Invites) > 0 {
 		lines = append(lines, "", "<b>"+textDebtsInvites+"</b>")
 		for _, d := range list.Invites {
@@ -96,7 +96,7 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 		hint = textDebtsHintFolded
 	}
 	lines = append(lines, "", hint)
-	return strings.Join(lines, "\n")
+	return strings.TrimPrefix(strings.Join(lines, "\n"), "\n")
 }
 
 func linkOnly(d domain.Debt) bool {
