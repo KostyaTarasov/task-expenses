@@ -144,6 +144,10 @@ export const api = {
   startSharedReceipt: (id: string, revision: number, mode: SharedReceiptMode) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/start`, {
     method: 'POST', body: JSON.stringify({ revision, mode }),
   }),
+  changeSharedReceiptMode: (id: string, revision: number, mode: SharedReceiptMode, input: ReceiptInputPayload) =>
+    request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, {
+      method: 'PATCH', body: JSON.stringify({ revision, mode, input }),
+    }),
   previewSharedReceiptShare: (id: string, version: number, item_ids: string[], signal?: AbortSignal) => request<ReceiptSharePreview>(`/receipts/${encodeURIComponent(id)}/collaboration/preview`, {
     method: 'POST', body: JSON.stringify({ version, item_ids }), signal,
   }),

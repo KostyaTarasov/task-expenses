@@ -1,33 +1,28 @@
 import { useState } from 'react'
 import { receiptModes, type ReceiptMode } from './receiptModes'
-
-export type ReceiptStage = 'mode' | 'people' | 'details' | 'review'
-
-const labels: Record<ReceiptStage, string> = {
-  mode: 'Режим', people: 'Люди', details: 'Распределение', review: 'Отправка',
-}
+import { receiptSteps, type ReceiptStage } from './receiptFlow'
 
 export function ReceiptSteps({ mode, stage, onStep }: { mode?: ReceiptMode; stage: ReceiptStage; onStep?: (stage: ReceiptStage) => void }) {
-  const steps: ReceiptStage[] = !mode ? ['mode'] : mode === 'equal' ? ['mode', 'people', 'review']
-    : mode === 'manual' ? ['mode', 'people', 'details', 'review']
-      : ['mode', 'details', 'review']
-  const active = steps.indexOf(stage)
+  const steps = receiptSteps(mode)
+  const active = steps.findIndex(step => step.stage === stage)
   return <ol className="receipt-steps" aria-label="Этапы разделения чека">
-    {steps.map((step, index) => {
+    {steps.map(({ stage: step, label }, index) => {
       const complete = index < active
       const content = <>
         <span className="receipt-step-marker" aria-hidden="true">{complete ? '✓' : index + 1}</span>
-        {step === 'people' && mode === 'equal' ? 'Люди и сумма' : step === 'details' && mode !== 'manual' ? 'Сверка' : step === 'review' && mode !== 'manual' && mode !== 'equal' ? 'Люди и отправка' : labels[step]}
+        {label}
       </>
       return <li key={step} aria-current={step === stage ? 'step' : undefined} className={complete ? 'complete' : undefined}>
-        {complete && step !== 'mode' && onStep ? <button type="button" className="text receipt-step-link" onClick={() => onStep(step)}>{content}</button> : content}
+        {complete && onStep ? <button type="button" className="text receipt-step-link" onClick={() => onStep(step)}>{content}</button> : content}
       </li>
     })}
   </ol>
 }
 
-export function ReceiptModePicker({ busy, onSelect }: { busy: boolean; onSelect: (mode: ReceiptMode) => void }) {
-  const [mode, setMode] = useState<ReceiptMode>()
+export function ReceiptModePicker({ busy, currentMode, onSelect, onResume }: {
+  busy: boolean; currentMode?: ReceiptMode; onSelect: (mode: ReceiptMode) => void; onResume?: () => void
+}) {
+  const [mode, setMode] = useState(currentMode)
   return <>
     <ReceiptSteps mode={mode} stage="mode" />
     <form onSubmit={event => { event.preventDefault(); if (mode) onSelect(mode) }} className="receipt-mode-picker">
@@ -38,7 +33,10 @@ export function ReceiptModePicker({ busy, onSelect }: { busy: boolean; onSelect:
           <span><strong>{receiptModes[key].label}</strong><small className="hint">{receiptModes[key].hint}</small></span>
         </label>)}
       </fieldset>
-      <button type="submit" disabled={busy || !mode}>{busy ? 'Открываю чек…' : 'Продолжить'}</button>
+      <div className="receipt-actions">
+        <button type="submit" disabled={busy || !mode}>{busy ? 'Подожди…' : currentMode && mode !== currentMode ? 'Сменить режим' : 'Продолжить'}</button>
+        {onResume && mode !== currentMode && <button type="button" className="text" disabled={busy} onClick={onResume}>Вернуться к чеку</button>}
+      </div>
     </form>
   </>
 }

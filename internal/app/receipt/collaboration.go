@@ -39,6 +39,53 @@ func (s *Service) collaborationRepo() (collaborationRepository, error) {
 	}
 	return r, nil
 }
+func validCollaborationMode(mode string) bool {
+	switch mode {
+	case domain.ReceiptModeEqual, domain.ReceiptModeItems, domain.ReceiptModeAmounts, domain.ReceiptModeManual:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) ChangeCollaborationMode(ctx context.Context, id string, owner, revision int64, mode string, in domain.ReceiptInput) (domain.ReceiptCollaborationView, error) {
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, domain.ReceiptStateSetup)
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	if !validCollaborationMode(mode) {
+		return domain.ReceiptCollaborationView{}, invalid("выбери способ разделения")
+	}
+	if mode == d.Collaboration.Mode {
+		return s.collaborationView(d, owner)
+	}
+	in.Participants = memberNames(d.Collaboration)
+	resetReceiptDistribution(&in)
+	in.NeedsReview = true
+	now := s.now()
+	if err := normalize(&in, now.In(s.location)); err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	d.Input = in
+	d.Collaboration.Mode = mode
+	d.Collaboration.Generation = d.Revision + 1
+	if mode != domain.ReceiptModeManual {
+		d.ExpiresAt = now.Add(7 * 24 * time.Hour)
+	}
+	return s.saveCollaboration(ctx, d, revision, owner)
+}
+
+func resetReceiptDistribution(in *domain.ReceiptInput) {
+	in.Allocations = map[string][]int{}
+	in.Shares = nil
+	for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
+		if charge.Method == domain.ChargeCustom {
+			charge.Method = domain.ChargeEqual
+		}
+		charge.Custom = nil
+	}
+}
+
 func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revision int64, mode string) (domain.ReceiptCollaborationView, error) {
 	d, err := s.Get(ctx, id, owner)
 	if err != nil {
@@ -50,7 +97,7 @@ func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revi
 	if d.Collaboration != nil {
 		return domain.ReceiptCollaborationView{}, invalid("совместный чек уже открыт")
 	}
-	if mode != domain.ReceiptModeEqual && mode != domain.ReceiptModeItems && mode != domain.ReceiptModeAmounts && mode != domain.ReceiptModeManual {
+	if !validCollaborationMode(mode) {
 		return domain.ReceiptCollaborationView{}, invalid("выбери способ разделения")
 	}
 	var entropy [4]byte
@@ -81,8 +128,7 @@ func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revi
 	d.Collaboration = &domain.ReceiptCollaboration{Generation: d.Revision + 1, OwnerName: ownerName, Mode: mode, State: domain.ReceiptStateSetup, RequestID: requestID, Members: []domain.ReceiptMember{{UserID: owner, Name: "Я", Version: 1, ItemIDs: []string{}}}}
 	if mode != domain.ReceiptModeManual {
 		d.Input.Participants = []string{"Я"}
-		d.Input.Allocations = map[string][]int{}
-		d.Input.Shares = nil
+		resetReceiptDistribution(&d.Input)
 		d.ExpiresAt = s.now().Add(7 * 24 * time.Hour)
 	}
 	return s.saveCollaboration(ctx, d, revision, owner)
@@ -223,6 +269,7 @@ func validatePublishedInput(in domain.ReceiptInput, requireItems bool) error {
 	if in.Total <= 0 {
 		return invalid("укажи итог чека")
 	}
+	positionsOptional := !requireItems && (len(in.Items) == 0 || !in.NeedsReview)
 	in.NeedsReview = false
 	in.Participants = []string{"Я"}
 	in.Items = slices.Clone(in.Items)
@@ -236,7 +283,7 @@ func validatePublishedInput(in domain.ReceiptInput, requireItems bool) error {
 			return invalid("до приглашения участников выбери сервис и чаевые поровну, пропорционально или за свой счёт")
 		}
 	}
-	if len(in.Items) == 0 && !requireItems {
+	if positionsOptional {
 		in.Shares = []domain.Money{collaborationTotal(in)}
 	}
 	_, err := Calculate(in)

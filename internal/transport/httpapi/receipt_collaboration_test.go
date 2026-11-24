@@ -278,3 +278,45 @@ func TestReceiptRecentContactsRequireOwnerAndKnownPartner(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiptModeChangeIsScopedToDraftOwner(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	service := receipt.New(store)
+	login := auth.New(&memoryTokens{}, nil)
+	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), login, "", nil, nil, service)
+	owner := loginAs(t, handler, login, 1)
+	guest := loginAs(t, handler, login, 2)
+	draft, err := service.Create(ctx, 1, domain.ReceiptInput{Total: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := service.StartCollaboration(ctx, draft.ID, 1, draft.Revision, domain.ReceiptModeEqual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = service.AddCollaborationParticipant(ctx, draft.ID, 1, view.Revision, 2, "Анна")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		session *string
+		status  int
+	}{{guest, http.StatusNotFound}, {owner, http.StatusOK}, {owner, http.StatusConflict}} {
+		body := fmt.Sprintf(`{"revision":%d,"mode":"amounts","input":{"total":"31.50","currency":"RUB"}}`, view.Revision)
+		req := httptest.NewRequest(http.MethodPatch, "/api/receipts/"+draft.ID+"/collaboration", strings.NewReader(body))
+		authorize(req, test.session)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != test.status {
+			t.Fatalf("got %d, want %d: %s", w.Code, test.status, w.Body.String())
+		}
+		if w.Code == http.StatusOK {
+			var changed domain.ReceiptCollaborationView
+			if err := decodeCollaborationTestView(w.Body.Bytes(), &changed); err != nil || changed.Mode != domain.ReceiptModeAmounts ||
+				changed.Input.Total != 3150 || len(changed.Participants) != 2 || changed.Participants[1].Name != "Анна" {
+				t.Fatalf("changed: %+v, %v", changed, err)
+			}
+		}
+	}
+}

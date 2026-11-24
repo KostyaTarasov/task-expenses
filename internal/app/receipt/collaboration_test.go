@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -419,6 +420,117 @@ func TestSetupReceiptContactChangesByMode(t *testing.T) {
 			}
 			if mode == domain.ReceiptModeEqual && (updated.Participants[1].Amount == nil || *updated.Participants[1].Amount != updated.Total/2) {
 				t.Fatalf("equal share after removal: %+v", updated.Participants)
+			}
+		})
+	}
+}
+
+func TestChangeCollaborationModePreservesReceiptAndLinkedContacts(t *testing.T) {
+	modes := []string{domain.ReceiptModeManual, domain.ReceiptModeEqual, domain.ReceiptModeItems, domain.ReceiptModeAmounts}
+	for _, previous := range modes {
+		for _, next := range modes {
+			if previous == next {
+				continue
+			}
+			t.Run(previous+"/"+next, func(t *testing.T) {
+				ctx := context.Background()
+				s := New(memory.New())
+				draft, err := s.Create(ctx, 1, itemInput())
+				if err != nil {
+					t.Fatal(err)
+				}
+				view, err := s.StartCollaboration(ctx, draft.ID, 1, draft.Revision, previous)
+				if err != nil {
+					t.Fatal(err)
+				}
+				view, err = s.AddCollaborationContact(ctx, draft.ID, 1, view.Revision, 2, "Анна", "anna")
+				if err != nil {
+					t.Fatal(err)
+				}
+				in := view.Input
+				in.Place = "  Кафе у   дома "
+				in.Total++
+				if previous == domain.ReceiptModeManual {
+					in.Participants = append(in.Participants, "Маша")
+					in.Shares = []domain.Money{1000, 1000, 1000}
+					in.Allocations = map[string][]int{in.Items[0].ID: {2}}
+					in.Service = domain.ReceiptCharge{Amount: 50, Method: domain.ChargeCustom, Custom: []domain.Money{0, 20, 30}}
+				}
+				if _, err := s.ChangeCollaborationMode(ctx, draft.ID, 1, view.Revision-1, next, in); !errors.Is(err, domain.ErrReceiptStale) {
+					t.Fatalf("stale mode change: %v", err)
+				}
+				changed, err := s.ChangeCollaborationMode(ctx, draft.ID, 1, view.Revision, next, in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if changed.Mode != next || changed.State != domain.ReceiptStateSetup || changed.Revision != view.Revision+1 ||
+					changed.CallbackVersion == view.CallbackVersion || !changed.Input.NeedsReview || changed.Input.Place != "Кафе у дома" ||
+					changed.Input.Total != in.Total || !slices.Equal(changed.Input.Items, in.Items) ||
+					!slices.Equal(changed.Input.Participants, []string{"Я", "Анна"}) || len(changed.Input.Allocations) != 0 ||
+					len(changed.Input.Shares) != 0 || changed.Input.Service.Amount != in.Service.Amount ||
+					changed.Input.Service.Method == domain.ChargeCustom || len(changed.Input.Service.Custom) != 0 {
+					t.Fatalf("changed mode: %+v", changed)
+				}
+				people, err := s.Recipients(ctx, draft.ID, 1)
+				if err != nil || len(people) != 1 || people[0].UserID != 2 || people[0].Username != "anna" || people[0].Notified {
+					t.Fatalf("linked contacts: %+v, %v", people, err)
+				}
+			})
+		}
+	}
+}
+
+func TestReceiptPositionMismatchBlocksOnlyItemBasedInvitations(t *testing.T) {
+	for _, test := range []struct {
+		mode       string
+		needsItems bool
+	}{{domain.ReceiptModeItems, true}, {domain.ReceiptModeEqual, false}, {domain.ReceiptModeAmounts, false}} {
+		t.Run(test.mode, func(t *testing.T) {
+			ctx := context.Background()
+			s := New(memory.New())
+			in := itemInput()
+			in.Total += 200
+			in.NeedsReview = true
+			draft, err := s.Create(ctx, 1, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err := s.StartCollaboration(ctx, draft.ID, 1, draft.Revision, test.mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err = s.AddCollaborationParticipant(ctx, draft.ID, 1, view.Revision, 2, "Анна")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.PublishCollaboration(ctx, draft.ID, 1, view.Revision); !errors.Is(err, domain.ErrValidation) {
+				t.Fatalf("published with mismatched items before review: %v", err)
+			}
+			in = view.Input
+			in.NeedsReview = false
+			draft, err = s.Update(ctx, draft.ID, 1, view.Revision, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err = s.Collaboration(ctx, draft.ID, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (view.SetupIssue != "") != test.needsItems {
+				t.Fatalf("unexpected issue: %q", view.SetupIssue)
+			}
+			sent, err := s.PublishCollaboration(ctx, draft.ID, 1, view.Revision)
+			if test.needsItems {
+				if !errors.Is(err, domain.ErrValidation) {
+					t.Fatalf("published with inconsistent items: %v", err)
+				}
+				return
+			}
+			if err != nil || sent.State != domain.ReceiptStateCollecting {
+				t.Fatalf("publish: %+v, %v", sent, err)
+			}
+			if _, err := s.ChangeCollaborationMode(ctx, draft.ID, 1, sent.Revision, domain.ReceiptModeManual, in); !errors.Is(err, domain.ErrReceiptStale) {
+				t.Fatalf("changed published receipt: %v", err)
 			}
 		})
 	}

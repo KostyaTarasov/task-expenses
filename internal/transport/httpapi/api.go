@@ -154,6 +154,7 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("GET /api/receipts/{id}/telegram", a.receiptTelegram)
 		mux.HandleFunc("GET /api/receipts/{id}/image", a.receiptImage)
 		mux.HandleFunc("GET /api/receipts/{id}/collaboration", a.receiptCollaboration)
+		mux.HandleFunc("PATCH /api/receipts/{id}/collaboration", a.changeReceiptCollaborationMode)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/start", a.startReceiptCollaboration)
 		mux.HandleFunc("GET /api/receipts/{id}/collaboration/contacts", a.receiptRecentContacts)
 		mux.HandleFunc("POST /api/receipts/{id}/collaboration/contacts", a.prepareReceiptContacts)

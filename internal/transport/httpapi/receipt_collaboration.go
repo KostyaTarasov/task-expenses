@@ -51,6 +51,35 @@ func (a *API) startReceiptCollaboration(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, view)
 }
 
+func (a *API) changeReceiptCollaborationMode(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64                `json:"revision"`
+		Mode     string               `json:"mode"`
+		Input    *domain.ReceiptInput `json:"input"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if input.Input == nil {
+		a.error(w, domain.ErrValidation)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	view, err := a.receipts.ChangeCollaborationMode(ctx, r.PathValue("id"), owner, input.Revision, input.Mode, *input.Input)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	a.receipts.NotifyOwnerUpdated(ctx, owner, view.ReceiptID)
+	writeJSON(w, http.StatusOK, view)
+}
+
 func (a *API) previewReceiptCollaborationShare(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {
