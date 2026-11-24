@@ -286,8 +286,15 @@ func TestResolveKeepsSymbolPricesWhenFoundIDFails(t *testing.T) {
 	}))
 	defer server.Close()
 	prices, err := New(server.URL, server.URL, time.Second).Resolve(context.Background(), domain.Asset{Type: domain.CryptoAsset, Ticker: "NEWCOIN"})
-	if err != nil || len(prices) != 2 || prices[0].Price != 100000000 {
+	if err != nil || len(prices) != 2 {
 		t.Fatalf("prices = %v, err = %v; want symbol prices without a warning", prices, err)
+	}
+	got := map[domain.Currency]domain.Price{}
+	for _, price := range prices {
+		got[price.Currency] = price.Price
+	}
+	if got[domain.USD] != 100_000_000 || got[domain.RUB] != 8_000_000_000 {
+		t.Fatalf("prices = %v; want USD 1 and RUB 80", got)
 	}
 }
 
