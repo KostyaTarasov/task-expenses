@@ -75,15 +75,54 @@ func (h *Handler) sendReceiptList(ctx context.Context, b *bot.Bot, chatID, userI
 	}
 	rows := make([][]models.InlineKeyboardButton, 0, len(views)+1)
 	for _, view := range views {
-		title := receiptCardTitle(view)
-		if view.PayerName != "" {
-			title += " · " + view.PayerName
-		}
-		rows = append(rows, []models.InlineKeyboardButton{{Text: title, CallbackData: collectionCallback(view, "open")}})
+		rows = append(rows, []models.InlineKeyboardButton{receiptOpenButton(view)})
 	}
 	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptListNew, CallbackData: receiptNewCallback}})
 	if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось показать совместные чеки", "error", err)
+	}
+}
+
+func receiptOpenButton(view domain.ReceiptCollaborationView) models.InlineKeyboardButton {
+	title := receiptCardTitle(view)
+	if view.PayerName != "" {
+		title += " · " + view.PayerName
+	}
+	return models.InlineKeyboardButton{Text: title, CallbackData: collectionCallback(view, "open")}
+}
+
+func (h *Handler) showPendingReceiptsOnStart(ctx context.Context, b *bot.Bot, chatID, userID int64) {
+	if h.receipts == nil || h.auth == nil || h.panelApp() == "" || chatID != userID {
+		return
+	}
+	views, err := h.receipts.ListCollaborations(ctx, userID)
+	if err != nil {
+		h.logger.Warn("не удалось проверить чеки после запуска бота", "error", err, "user_id", userID)
+		return
+	}
+	pending := views[:0]
+	for _, view := range views {
+		if view.Owner || view.State != domain.ReceiptStateCollecting || view.SelfSlot <= 0 || view.SelfSlot >= len(view.Participants) {
+			continue
+		}
+		person := view.Participants[view.SelfSlot]
+		if person.Notified && person.Status == domain.ReceiptParticipantPending {
+			pending = append(pending, view)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	if len(pending) == 1 {
+		h.sendReceiptCollaboration(ctx, b, chatID, userID, pending[0])
+		return
+	}
+	rows := make([][]models.InlineKeyboardButton, 0, len(pending))
+	for _, view := range pending {
+		rows = append(rows, []models.InlineKeyboardButton{receiptOpenButton(view)})
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: textReceiptPendingOnStart, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+		h.logger.Warn("не удалось показать приглашения в чеки", "error", withoutURL(err))
 	}
 }
 
@@ -397,6 +436,9 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			participant := view.Participants[view.SelfSlot]
 			switch participant.Status {
 			case domain.ReceiptParticipantPending:
+				if participant.Amount != nil {
+					text += "\n" + fmt.Sprintf(textReceiptInviteEqual, html.EscapeString(domain.MoneyText(*participant.Amount, view.Input.Currency)))
+				}
 				text += textReceiptEqualParticipantPending
 				rows = append(rows,
 					[]models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptEqualAccept, CallbackData: collectionCallback(view, "eqyes")}},

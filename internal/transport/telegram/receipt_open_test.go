@@ -10,10 +10,87 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot/models"
 )
 
 type ownerCardStore struct {
 	*memory.Repository
+}
+
+func TestPlainStartRecoversPendingReceiptAfterFailedDelivery(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := t.Context()
+	newReceipt := func(guest int64) domain.ReceiptCollaborationView {
+		t.Helper()
+		draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Currency: "RUB", Total: 3000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := f.h.receipts.StartCollaboration(ctx, draft.ID, 42, draft.Revision, domain.ReceiptModeEqual)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err = f.h.receipts.AddCollaborationParticipant(ctx, draft.ID, 42, view.Revision, guest, "Гость")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	send := func(view domain.ReceiptCollaborationView, guest string) domain.ReceiptCollaborationView {
+		t.Helper()
+		f.fake.forbidden[guest] = true
+		result, err := f.h.ReceiptInvitationSender(f.b)(ctx, view.ReceiptID, 42, view.Revision)
+		delete(f.fake.forbidden, guest)
+		if err != nil || result.Failed != 1 {
+			t.Fatalf("не воспроизвелась недоставка: %+v, %v", result, err)
+		}
+		return result.View
+	}
+	start := func(command string) {
+		t.Helper()
+		f.fake.reset()
+		f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{
+			From: &models.User{ID: 7, FirstName: "Гость"}, Chat: models.Chat{ID: 7, Type: models.ChatTypePrivate}, Text: command,
+		}})
+	}
+
+	first := newReceipt(7)
+	start("/start")
+	if f.fake.sentTo("7") != 1 {
+		t.Fatal("черновик появился до отправки приглашения")
+	}
+	first = send(first, "7")
+	start("/start")
+	message := f.fake.find(t, "sendMessage", "7", "Твоя доля — 15 ₽")
+	if !strings.Contains(message.form["reply_markup"], collectionCallback(first, "eqyes")) ||
+		!strings.Contains(message.form["reply_markup"], collectionCallback(first, "eqno")) {
+		t.Fatalf("нет кнопок ответа в карточке: %+v", message.form)
+	}
+	current, err := f.h.receipts.Collaboration(ctx, first.ReceiptID, 7)
+	if err != nil || current.Participants[current.SelfSlot].Status != domain.ReceiptParticipantPending {
+		t.Fatalf("Старт изменил статус ответа: %+v, %v", current, err)
+	}
+
+	second := send(newReceipt(7), "7")
+	other := send(newReceipt(8), "8")
+	unsent := newReceipt(7)
+	if _, err := f.h.receipts.PublishCollaboration(ctx, unsent.ReceiptID, 42, unsent.Revision); err != nil {
+		t.Fatal(err)
+	}
+	start("/start@family_bot")
+	list := f.fake.find(t, "sendMessage", "7", textReceiptPendingOnStart)
+	markup := list.form["reply_markup"]
+	if !strings.Contains(markup, collectionCallback(first, "open")) || !strings.Contains(markup, collectionCallback(second, "open")) ||
+		strings.Contains(markup, other.ReceiptID) || strings.Contains(markup, unsent.ReceiptID) || strings.Contains(markup, "eqyes") {
+		t.Fatalf("в списке должны быть только два чека для выбора: %s", markup)
+	}
+
+	start("/start " + receiptInviteFor(first, domain.ReceiptRecipient{Slot: 1}).start)
+	f.fake.find(t, "sendMessage", "7", collectionCallback(first, "eqyes"))
+	if f.fake.sentTo("7") != 1 {
+		t.Fatal("личная ссылка должна открыть только выбранный чек")
+	}
 }
 
 func (s *ownerCardStore) UpdateReceiptOwnerMessage(ctx context.Context, id string, owner int64, render func(context.Context, int) (int, error)) error {

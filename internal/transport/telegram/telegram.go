@@ -331,6 +331,12 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.forgetInvite(m.From.ID)
 		if !h.debtMenu(requestCtx, b, m, action, step) {
 			h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
+			if action == actionStart {
+				fields := strings.Fields(m.Text)
+				if len(fields) == 1 && strings.EqualFold(strings.SplitN(fields[0], "@", 2)[0], "/start") {
+					h.showPendingReceiptsOnStart(requestCtx, b, m.Chat.ID, m.From.ID)
+				}
+			}
 		}
 		return
 	}
