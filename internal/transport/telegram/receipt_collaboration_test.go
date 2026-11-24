@@ -432,7 +432,7 @@ func TestNewReceiptMovesModesToBottomKeyboard(t *testing.T) {
 
 	f.fake.reset()
 	f.message(2, buttonBack, false)
-	menu := f.fake.find(t, "sendMessage", "42", textDebtsMenu)
+	menu := f.fake.find(t, "sendMessage", "42", buttonDebts)
 	for _, label := range []string{buttonDebtNew, buttonNewReceipt, buttonDebtRepay} {
 		if !strings.Contains(menu.form["reply_markup"], label) {
 			t.Fatalf("back menu lost %q: %s", label, menu.form["reply_markup"])

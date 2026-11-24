@@ -168,7 +168,7 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 		case debtStepRepaidMe, debtStepRepaidI:
 			h.showRepaymentMenu(ctx, b, chatID, userID, textDebtRepayMenu)
 		case debtStepNew, debtStepRepay:
-			h.sendDebtKeyboard(ctx, b, chatID, textDebtsMenu, debtsMenuKeyboard())
+			h.sendDebtKeyboard(ctx, b, chatID, buttonDebts, debtsMenuKeyboard())
 		default:
 			return false
 		}

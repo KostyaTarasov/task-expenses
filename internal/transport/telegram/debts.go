@@ -95,7 +95,7 @@ func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int6
 	}
 	parts := screenParts(text)
 	if len(rows) > 0 && len(parts) == 1 {
-		h.sendDebtKeyboard(ctx, b, chatID, textDebtsMenu, debtsMenuKeyboard())
+		h.sendDebtKeyboard(ctx, b, chatID, buttonDebts, debtsMenuKeyboard())
 	}
 	for i, part := range parts[:len(parts)-1] {
 		params := &bot.SendMessageParams{ChatID: chatID, Text: part, ParseMode: models.ParseModeHTML}

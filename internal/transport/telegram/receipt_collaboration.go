@@ -201,7 +201,7 @@ func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.M
 		if pending.fromPhoto {
 			h.sendWithMenu(ctx, b, m.Chat.ID, textBack)
 		} else {
-			h.sendDebtKeyboard(ctx, b, m.Chat.ID, textDebtsMenu, debtsMenuKeyboard())
+			h.sendDebtKeyboard(ctx, b, m.Chat.ID, buttonDebts, debtsMenuKeyboard())
 		}
 		return true
 	}

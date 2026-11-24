@@ -922,7 +922,7 @@ func TestDebtsScreenRichButtonsByClientVersion(t *testing.T) {
 				if call.method == "sendRichMessage" {
 					richCalls++
 				}
-				if call.method == "sendMessage" && strings.Contains(call.form["text"], "Вася") {
+				if call.method == "sendMessage" && strings.Contains(call.form["text"], textDebtsUnsent) {
 					classic = call.form["text"] + call.form["reply_markup"]
 				}
 			}
@@ -1846,7 +1846,7 @@ func checkMatchingDebtChoice(t *testing.T, mode domain.WidgetMode) {
 	d.handler.WithWidgets(settings)
 	if mode == domain.WidgetModeOn {
 		d.message(1, buttonDebts, nil)
-		d.fake.find(t, "sendMessage", "1", textDebtsMenu)
+		d.fake.find(t, "sendMessage", "1", buttonDebts)
 	}
 	d.fake.reset()
 	d.message(1, "Самвел мне должен 5 рублей за обед <3", nil)

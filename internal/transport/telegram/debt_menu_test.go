@@ -38,7 +38,14 @@ func TestDebtMenuNavigatesAndTellsAgentKind(t *testing.T) {
 	d.handler = New(runner, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
 
 	d.message(1, buttonDebts, nil)
-	menu := d.fake.find(t, "sendMessage", "1", textDebtsMenu)
+	menu := d.fake.find(t, "sendMessage", "1", buttonDebts)
+	if menu.form["text"] != buttonDebts {
+		t.Fatalf("текст над нижней клавиатурой = %q", menu.form["text"])
+	}
+	summary := d.fake.find(t, "sendMessage", "1", textDebtsHintBody)
+	if !strings.HasSuffix(summary.form["text"], textDebtsHint) || !strings.Contains(summary.form["reply_markup"], buttonPaymentSet) {
+		t.Fatalf("сводка долгов = %+v", summary.form)
+	}
 	var keyboard models.ReplyKeyboardMarkup
 	if err := json.Unmarshal([]byte(menu.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatal(err)

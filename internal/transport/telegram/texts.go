@@ -345,7 +345,7 @@ const (
 	textDebtsUnconfirmed           = " · ⏳ возврат %s ждёт подтверждения"
 	textDebtsHint                  = "──────────────\n<b>Как добавить и вернуть</b>\n" + textDebtsHintBody
 	textDebtsHintFolded            = "<blockquote expandable>💡 <b>Как добавить и вернуть</b>\n" + textDebtsHintBody + "</blockquote>"
-	textDebtsHintBody              = "Долг со сроком — «дал Васе в долг 2000 ₽ до 15 ноября»\nВозврат — «Вася вернул 1000 ₽»"
+	textDebtsHintBody              = "Напиши в чат «Иван должен мне 500 ₽»\nДля возврата — «Иван вернул 500 ₽»"
 	textPersonLineOwed             = "мне должны "
 	textPersonLineOwe              = "с меня "
 	textPersonTotalOwed            = "<b>Итого: мне должны %s</b>"
@@ -1078,7 +1078,6 @@ const (
 	buttonPaymentSet    = "💳 Указать реквизиты"
 
 	buttonNewReceipt   = "🧾 Новый чек"
-	textDebtsMenu      = "Напиши долг прямо в чат, например «Иван должен мне 500 ₽»\n\nМожно сразу прислать фото общего чека"
 	textNewDebtMenu    = "Кто должен вернуть деньги?"
 	textDebtRepayMenu  = "Кто вернул деньги?"
 	textDebtOwedPrompt = "📥 <b>Мне должны</b>\nНапиши, кто и сколько, можно со сроком и за что:\n" +
