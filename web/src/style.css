@@ -346,19 +346,16 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
   --receipt-step-complete: #49395f;
 }
 .receipt-steps li {
-  --receipt-step-fill: var(--receipt-step-future);
-  position: relative;
-  isolation: isolate;
   min-width: 0;
-  background: var(--receipt-step-fill);
+  background: var(--receipt-step-future);
   color: var(--app-muted);
 }
 .receipt-steps li.complete {
-  --receipt-step-fill: var(--receipt-step-complete);
+  background: var(--receipt-step-complete);
   color: var(--app-accent);
 }
 .receipt-steps li[aria-current="step"] {
-  --receipt-step-fill: var(--app-button);
+  background: var(--app-button);
   color: var(--app-button-text);
 }
 .receipt-steps .receipt-step-content {
@@ -398,27 +395,17 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
   outline-offset: -3px;
 }
 
-@supports (isolation: isolate) and (clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%)) {
-  .receipt-steps li { background: transparent; }
-  .receipt-steps li::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    top: 0;
-    right: calc(-1 * var(--receipt-step-slant));
-    bottom: 0;
-    left: 0;
-    background: var(--receipt-step-fill);
-    clip-path: polygon(var(--receipt-step-slant) 0, 100% 0, calc(100% - var(--receipt-step-slant)) 100%, 0 100%);
-    pointer-events: none;
+@supports (clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%)) {
+  .receipt-steps li {
+    --receipt-step-left-cut: var(--receipt-step-slant);
+    --receipt-step-right-cut: var(--receipt-step-slant);
+    margin-right: calc(-1 * var(--receipt-step-right-cut));
+    clip-path: polygon(var(--receipt-step-left-cut) 0, 100% 0, calc(100% - var(--receipt-step-right-cut)) 100%, 0 100%);
   }
-  .receipt-steps li:first-child::before {
-    clip-path: polygon(0 0, 100% 0, calc(100% - var(--receipt-step-slant)) 100%, 0 100%);
+  .receipt-steps li:first-child { --receipt-step-left-cut: 0px; }
+  .receipt-steps li:last-child { --receipt-step-right-cut: 0px; }
+  .receipt-steps li:not(:last-child) .receipt-step-content {
+    padding-left: 9px;
+    padding-right: calc(2px + var(--receipt-step-slant));
   }
-  .receipt-steps li:last-child::before {
-    right: 0;
-    clip-path: polygon(var(--receipt-step-slant) 0, 100% 0, 100% 100%, 0 100%);
-  }
-  .receipt-steps li:only-child::before { clip-path: none; }
-  .receipt-steps li:not(:last-child) .receipt-step-content { padding-inline: 9px 2px; }
 }
