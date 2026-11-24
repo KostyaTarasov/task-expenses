@@ -112,7 +112,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
       return
     }
     const undelivered = failed ? ` Не доставлено: ${failed}.` : ''
-    const forwarding = forwardingSent ? ' Ссылки для пересылки в чате с ботом.' : ''
+    const forwarding = forwardingSent ? ' Открой чат с ботом и отправь готовые приглашения в личку тем, кому они не пришли.' : ''
     setMessage(`Доставлено приглашений: ${sent}.${undelivered}${forwarding}`)
   })
   const submit = () => run(async () => {
