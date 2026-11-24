@@ -49,7 +49,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
   const self = view.participants.find(person => person.slot === view.self_slot)
   const [selected, setSelected] = useState<string[]>(self?.item_ids ?? [])
   const [amount, setAmount] = useState(self?.amount?.toFixed(2) ?? '')
-  const [editing, setEditing] = useState(initial.owner && initial.state === 'setup' && (fromChat || initial.input.needs_review))
+  const [editing, setEditing] = useState(initial.owner && initial.state === 'setup' && (fromChat || initial.input.needs_review && Boolean(initial.setup_issue)))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [needLogin, setNeedLogin] = useState(false)
@@ -104,7 +104,6 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     } finally { setBusy(false) }
   }
   const sendInvitations = () => run(async () => {
-    if (!await confirmAction('Отправить приглашения добавленным участникам? После отправки состав участников и суммы будут зафиксированы.')) return
     const response = await api.sendSharedReceiptInvitations(view.receipt_id, view.revision)
     setView(response.view)
     const { sent, failed, forwarding_message_sent: forwardingSent } = response
@@ -210,7 +209,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     <details className="receipt-extra"><summary>Детали чека</summary><ReceiptPhoto id={view.receipt_id} /></details>
   </section>
 
-  const needsEdit = input.needs_review || Boolean(view.setup_issue)
+  const needsEdit = Boolean(view.setup_issue)
   const readyToSend = !needsEdit && view.pending_invites > 0
   const showingEqualPreview = view.mode === 'equal' && view.state === 'setup' && view.owner && view.total > 0 && view.participants.length > 1
   const canPickPeople = Boolean(closeTelegramApp)
@@ -226,7 +225,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     {error && (!canAnswer || view.owner && !ownShareOpen) && <p className="error" role="alert">{error} <button type="button" className="text" disabled={busy} onClick={refreshAnswers}>Обновить данные</button></p>}
 
     {view.state === 'setup' && view.owner && <section className="receipt-review">
-      <h2>{needsEdit ? 'Проверь чек' : readyToSend ? 'Чек готов к отправке' : 'Добавь участников'}</h2>
+      <h2>{needsEdit ? 'Чек пока не готов' : readyToSend ? 'Чек готов к отправке' : 'Добавь участников'}</h2>
       {view.setup_issue && <p>{view.setup_issue[0].toLocaleUpperCase('ru-RU') + view.setup_issue.slice(1)}.</p>}
       {showingEqualPreview && <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}>
         <strong>{person.slot === view.self_slot ? 'Твоя доля' : person.name}</strong>
@@ -236,7 +235,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
       <div className="receipt-actions">
         {readyToSend && <button type="button" disabled={busy} onClick={sendInvitations}>Отправить всем</button>}
         <button type="button" className={!needsEdit && (readyToSend || canPickPeople) ? 'text' : undefined} disabled={busy} onClick={() => setEditing(true)}>
-          {needsEdit ? 'Проверить чек' : '✏️ Изменить чек'}
+          ✏️ Изменить чек
         </button>
         {canPickPeople && <button type="button" className={needsEdit || readyToSend ? 'text' : undefined} disabled={busy} onClick={() => run(() => openReceiptInBot(view.receipt_id))}>Добавить участников в Telegram</button>}
       </div>

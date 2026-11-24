@@ -162,6 +162,7 @@ func (s *Service) publishCollaboration(ctx context.Context, id string, owner, re
 	if err = validatePublishedInput(d.Input, d.Collaboration.Mode == domain.ReceiptModeItems); err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
+	d.Input.NeedsReview = false
 	d.Input.Participants = memberNames(d.Collaboration)
 	d.Input.Allocations = map[string][]int{}
 	d.Input.Shares = nil
@@ -178,9 +179,7 @@ func validatePublishedInput(in domain.ReceiptInput, requireItems bool) error {
 	if in.Total <= 0 {
 		return invalid("укажи итог чека")
 	}
-	if in.NeedsReview {
-		return invalid("сверь данные чека и сохрани его")
-	}
+	in.NeedsReview = false
 	in.Participants = []string{"Я"}
 	in.Items = slices.Clone(in.Items)
 	in.Allocations = map[string][]int{}

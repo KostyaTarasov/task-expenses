@@ -345,31 +345,19 @@ func TestEqualReceiptShowsSharesBeforePublication(t *testing.T) {
 		return s, view
 	}
 	s, view := setup("equal")
-	if view.SetupIssue == "" || view.Total != 3101 || len(view.Participants) != 2 ||
+	if view.SetupIssue != "" || !view.Input.NeedsReview || view.Total != 3101 || len(view.Participants) != 2 ||
 		view.Participants[0].Amount == nil || *view.Participants[0].Amount != 1551 ||
 		view.Participants[1].Amount == nil || *view.Participants[1].Amount != 1550 {
 		t.Fatalf("draft summary = %+v", view)
 	}
-	if _, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, view.Revision); !errors.Is(err, domain.ErrValidation) {
-		t.Fatalf("unreviewed receipt was published: %v", err)
-	}
 	if _, err := s.PublishCollaboration(ctx, view.ReceiptID, 2, view.Revision); err == nil {
 		t.Fatal("participant split the payer's receipt")
 	}
-	in := view.Input
-	in.NeedsReview = false
-	draft, err := s.Update(ctx, view.ReceiptID, 1, view.Revision, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ready, err := s.Collaboration(ctx, view.ReceiptID, 1); err != nil || ready.SetupIssue != "" {
-		t.Fatalf("reviewed receipt isn't ready: %+v, %v", ready, err)
-	}
-	if _, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, view.Revision); !errors.Is(err, domain.ErrReceiptStale) {
+	if _, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, view.Revision-1); !errors.Is(err, domain.ErrReceiptStale) {
 		t.Fatalf("stale confirmation accepted: %v", err)
 	}
-	collecting, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, draft.Revision)
-	if err != nil || collecting.State != domain.ReceiptStateCollecting || collecting.Participants[1].Status != domain.ReceiptParticipantPending {
+	collecting, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, view.Revision)
+	if err != nil || collecting.Input.NeedsReview || collecting.State != domain.ReceiptStateCollecting || collecting.Participants[1].Status != domain.ReceiptParticipantPending {
 		t.Fatalf("published = %+v, err = %v", collecting, err)
 	}
 	participant, err := s.Collaboration(ctx, view.ReceiptID, 2)

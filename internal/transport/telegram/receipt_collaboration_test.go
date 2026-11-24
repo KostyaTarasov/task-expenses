@@ -679,7 +679,7 @@ func TestSharedReceiptSendsAllDebtsWithOneButtonOnlyOnce(t *testing.T) {
 	}
 }
 
-func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
+func TestEqualReceiptSendsFromSummaryAndRequiresParticipantConsent(t *testing.T) {
 	f := newPhotoBot(t)
 	ctx := context.Background()
 	for user, name := range map[int64]string{42: "Костя", 7: "Самвел", 8: "Володя"} {
@@ -688,7 +688,7 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 		}
 	}
 	f.h.receipts.WithShareDebts(f.h.debts)
-	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Currency: "RUB", Total: 3000, Items: []domain.ReceiptItem{{ID: "a", Name: "Такси", Amount: 3000}}, Participants: []string{"Я"}, NeedsReview: true})
+	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Currency: "RUB", Total: 4000, Items: []domain.ReceiptItem{{ID: "a", Name: "Такси", Amount: 3000}}, Participants: []string{"Я"}, NeedsReview: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -705,13 +705,13 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 	sharedCallback(f, 42, collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36)))
 	sharedCallback(f, 42, collectionCallback(view, "send"))
 	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
-		t.Fatal("old sending button skipped share review")
+		t.Fatal("sending accepted a receipt with inconsistent amounts")
 	}
 	if saved, err := f.h.receipts.Get(ctx, view.ReceiptID, 42); err != nil || saved.Status != "draft" {
 		t.Fatalf("foreign or stale action saved receipt: %+v, err = %v", saved, err)
 	}
 	in := view.Input
-	in.NeedsReview = false
+	in.Total = 3000
 	reviewed, err := f.h.receipts.Update(ctx, view.ReceiptID, 42, view.Revision, in)
 	if err != nil {
 		t.Fatal(err)
@@ -750,7 +750,7 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 		t.Fatal("debt service missing")
 	}
 	saved, err := f.h.receipts.Get(ctx, view.ReceiptID, 42)
-	if err != nil || saved.Status != "draft" || saved.Result != nil {
+	if err != nil || saved.Status != "draft" || saved.Result != nil || saved.Input.NeedsReview {
 		t.Fatalf("receipt committed before participant consent: %+v, err = %v", saved, err)
 	}
 	if items, err := f.store.ListDebts(ctx, domain.DebtFilter{UserID: 7}); err != nil || len(items) != 0 {
