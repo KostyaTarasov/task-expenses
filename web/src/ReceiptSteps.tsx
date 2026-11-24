@@ -13,7 +13,7 @@ export function ReceiptSteps({ mode, stage, onStep }: { mode?: ReceiptMode; stag
         {label}
       </>
       return <li key={step} aria-current={step === stage ? 'step' : undefined} className={complete ? 'complete' : undefined}>
-        {complete && onStep ? <button type="button" className="text receipt-step-link" onClick={() => onStep(step)}>{content}</button> : content}
+        {complete && onStep ? <button type="button" className="text receipt-step-content receipt-step-link" onClick={() => onStep(step)}>{content}</button> : <span className="receipt-step-content">{content}</span>}
       </li>
     })}
   </ol>

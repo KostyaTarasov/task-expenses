@@ -328,62 +328,97 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
 .shared-receipt .receipt-debt-link { display: inline-flex; align-items: center; min-height: 44px; }
 
 .receipt-steps {
+  --receipt-step-future: #f2eaf8;
+  --receipt-step-complete: #e7dcf5;
+  --receipt-step-slant: 10px;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
+  gap: 2px;
+  overflow: hidden;
   list-style: none;
   margin: 0 0 1rem;
-  padding: 4px;
-  border: 1px solid var(--app-outline);
-  border-radius: 14px;
-  background: var(--app-surface-soft);
+  padding: 0;
+  border-radius: 6px;
+}
+:root[data-theme="dark"] .receipt-steps {
+  --receipt-step-future: #362d46;
+  --receipt-step-complete: #49395f;
 }
 .receipt-steps li {
+  --receipt-step-fill: var(--receipt-step-future);
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  background: var(--receipt-step-fill);
+  color: var(--app-muted);
+}
+.receipt-steps li.complete {
+  --receipt-step-fill: var(--receipt-step-complete);
+  color: var(--app-accent);
+}
+.receipt-steps li[aria-current="step"] {
+  --receipt-step-fill: var(--app-button);
+  color: var(--app-button-text);
+}
+.receipt-steps .receipt-step-content {
   display: grid;
   justify-items: center;
-  align-content: start;
-  gap: 6px;
-  padding: 8px 2px;
-  border-radius: 10px;
-  color: var(--app-muted);
+  align-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 58px;
+  height: 100%;
+  padding: 7px 4px;
+  color: inherit;
   font-size: .75rem;
   line-height: 1.2;
   text-align: center;
   overflow-wrap: anywhere;
 }
+.receipt-steps [aria-current="step"] .receipt-step-content { font-weight: 700; }
 .receipt-step-marker {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border: 1px solid currentColor;
   border-radius: 50%;
+  font-size: .6875rem;
   font-weight: 700;
 }
-.receipt-steps li.complete { color: var(--app-accent); }
-.receipt-steps li.complete .receipt-step-marker { background: var(--app-surface); }
-.receipt-steps li[aria-current="step"] {
-  background: var(--app-button);
-  color: var(--app-button-text);
-  font-weight: 700;
-}
-
-.receipt-steps li:has(.receipt-step-link) { padding: 0; }
 .receipt-steps .receipt-step-link {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 6px;
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 2px;
-  border-radius: inherit;
-  color: inherit;
-  font: inherit;
-  text-align: center;
+  border-radius: 0;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.receipt-steps .receipt-step-link:focus-visible,
-.receipt-steps .receipt-step-link:hover { background: var(--app-surface); }
+.receipt-steps .receipt-step-link:hover { background: transparent; text-decoration-thickness: 2px; }
+.receipt-steps .receipt-step-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+@supports (isolation: isolate) and (clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%)) {
+  .receipt-steps li { background: transparent; }
+  .receipt-steps li::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    right: calc(-1 * var(--receipt-step-slant));
+    bottom: 0;
+    left: 0;
+    background: var(--receipt-step-fill);
+    clip-path: polygon(var(--receipt-step-slant) 0, 100% 0, calc(100% - var(--receipt-step-slant)) 100%, 0 100%);
+    pointer-events: none;
+  }
+  .receipt-steps li:first-child::before {
+    clip-path: polygon(0 0, 100% 0, calc(100% - var(--receipt-step-slant)) 100%, 0 100%);
+  }
+  .receipt-steps li:last-child::before {
+    right: 0;
+    clip-path: polygon(var(--receipt-step-slant) 0, 100% 0, 100% 100%, 0 100%);
+  }
+  .receipt-steps li:only-child::before { clip-path: none; }
+  .receipt-steps li:not(:last-child) .receipt-step-content { padding-inline: 9px 2px; }
+}
