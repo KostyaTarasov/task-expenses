@@ -267,7 +267,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
     {result.debts.length > 0 && <>
       <h3>Отдельные долги</h3>
       <ul className="receipt-result-list">{result.debts.map(debt => <li key={debt.id}><strong>{debt.counterparty}: {displayMoney(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
-      <p>Открой бота, чтобы отправить запросы через него или передать приглашения лично.</p>
+      <p>Открой бота, чтобы отправить запросы.</p>
       <button type="button" className="login-button" onClick={() => openReceiptInBot(id)}>Отправить долги в Telegram</button>
     </>}
     <p><a href="#">Вернуться в панель</a></p>

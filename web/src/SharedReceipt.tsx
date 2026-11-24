@@ -107,7 +107,8 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     if (!await confirmAction('Отправить приглашения добавленным участникам? После отправки состав участников и суммы будут зафиксированы.')) return
     const response = await api.sendSharedReceiptInvitations(view.receipt_id, view.revision)
     setView(response.view)
-    setMessage('Отправлено приглашений: ' + response.sent + ' из ' + view.pending_invites + '.')
+    const forwarding = response.sent < view.pending_invites ? ' Недоставленные приглашения можно переслать из чата с ботом.' : ''
+    setMessage(`Доставлено приглашений: ${response.sent} из ${view.pending_invites}.${forwarding}`)
   })
   const submit = () => run(async () => {
     const revision = currentPreview?.value?.revision
@@ -224,7 +225,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
         {person.amount != null && <span className="shared-receipt-status">{money(person.amount, input.currency)}</span>}
       </li>)}</ul>}
       <div className="receipt-actions">
-        {readyToSend && <button type="button" disabled={busy} onClick={sendInvitations}>Отправить приглашения ({view.pending_invites})</button>}
+        {readyToSend && <button type="button" disabled={busy} onClick={sendInvitations}>Отправить всем</button>}
         {canPickPeople && <button type="button" className={readyToSend ? 'text' : undefined} disabled={busy} onClick={() => run(() => openReceiptInBot(view.receipt_id))}>К участникам в Telegram</button>}
         <button type="button" className={readyToSend || canPickPeople ? 'text' : undefined} disabled={busy} onClick={() => setEditing(true)}>
           {input.needs_review ? 'Проверить чек' : '✏️ Изменить чек'}

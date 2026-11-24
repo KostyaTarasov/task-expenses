@@ -77,40 +77,6 @@ func (s *Service) InviteReceiptDebt(ctx context.Context, expected domain.Debt, o
 	return s.sendInvite(ctx, expected, owner, inviteeID, "", false)
 }
 
-func (s *Service) PrepareReceiptDebtInvite(ctx context.Context, owner int64, expected domain.Debt, invitee *int64, revision int64, token string) (domain.Debt, error) {
-	current, err := s.DebtForInvite(ctx, expected.ID, owner)
-	if err != nil {
-		return domain.Debt{}, err
-	}
-	if token == "" || current.Direction != domain.OwedToMe || current.Counterparty != expected.Counterparty || current.Currency != expected.Currency || current.Amount != expected.Amount || current.Remaining != expected.Amount ||
-		current.Status != domain.DebtPersonal && current.Status != domain.DebtPending || current.InviteeID != nil && (invitee == nil || *current.InviteeID != *invitee) {
-		return domain.Debt{}, domain.ErrDebtChanged
-	}
-	if current.UpdatedAt.UnixMicro() != revision {
-		issued, err := s.OwnInvite(ctx, token, owner)
-		if err != nil {
-			return domain.Debt{}, err
-		}
-		if issued.ID != current.ID || (issued.InviteeID == nil) != (invitee == nil) || invitee != nil && *issued.InviteeID != *invitee {
-			return domain.Debt{}, domain.ErrDebtChanged
-		}
-		return issued, nil
-	}
-	if invitee != nil && current.Status == domain.DebtPersonal {
-		if *invitee <= 0 || *invitee == owner {
-			return domain.Debt{}, domain.ErrDebtChanged
-		}
-		if err := s.checkInviteLimits(ctx, owner, *invitee); err != nil {
-			return domain.Debt{}, err
-		}
-	}
-	updated, err := s.storeInvite(ctx, current, owner, invitee, token, false)
-	if err != nil {
-		return domain.Debt{}, err
-	}
-	return s.view(ctx, updated, owner), nil
-}
-
 func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain.DebtPartner, bool, error) {
 	current, err := s.DebtForInvite(ctx, id, userID)
 	if err != nil {

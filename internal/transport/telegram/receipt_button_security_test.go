@@ -100,7 +100,7 @@ func TestEditedReceiptRefreshesOldSendButtonWithoutSending(t *testing.T) {
 	}
 	sharedCallback(f, 42, stale)
 	card := f.fake.find(t, "sendMessage", "42", "42 ₽")
-	if !strings.Contains(card.form["reply_markup"], buttonReceiptPersonal) || f.fake.sentTo("7") != 0 {
+	if card.form["reply_markup"] != `{"inline_keyboard":[]}` || f.fake.sentTo("7") != 0 {
 		t.Fatalf("старое действие не показало актуальную карточку: %+v", card.form)
 	}
 	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")

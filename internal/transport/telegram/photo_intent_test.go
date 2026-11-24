@@ -83,6 +83,11 @@ func newPhotoBot(t *testing.T) *photoBot {
 			recorder := httptest.NewRecorder()
 			f.fake.ServeHTTP(recorder, r)
 			w.Header().Set("Content-Type", "application/json")
+			if recorder.Code != http.StatusOK {
+				w.WriteHeader(recorder.Code)
+				_, _ = w.Write(recorder.Body.Bytes())
+				return
+			}
 			_, _ = fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, f.sentMessages.Add(1))
 		default:
 			f.fake.ServeHTTP(w, r)

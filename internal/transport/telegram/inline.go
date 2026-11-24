@@ -34,7 +34,7 @@ func (h *Handler) handleInlineQuery(ctx context.Context, b *bot.Bot, q *models.I
 	if payload, ok := strings.CutPrefix(query, debtSharePrefix); ok {
 		card = h.debtShareCard(ctx, b, q.From.ID, payload)
 	} else if payload, ok := strings.CutPrefix(query, receiptDebtSharePrefix); ok {
-		card = h.receiptDebtShareCard(ctx, b, q.From.ID, payload)
+		card = h.receiptDebtShareCard(ctx, q.From.ID, payload)
 	} else {
 		card = h.inviteCard(ctx, q.From.ID, query)
 	}

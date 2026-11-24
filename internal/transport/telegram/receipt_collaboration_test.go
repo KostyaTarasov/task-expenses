@@ -74,7 +74,7 @@ func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
 	}
 }
 
-func TestReceiptPersonalInvitesStartWithoutBotDelivery(t *testing.T) {
+func TestReceiptOffersPersonalSharingOnlyAfterFailedDelivery(t *testing.T) {
 	f := newPhotoBot(t)
 	ctx := context.Background()
 	view := sharedReceipt(t, f)
@@ -87,7 +87,16 @@ func TestReceiptPersonalInvitesStartWithoutBotDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sharedCallback(f, 42, receiptPersonalActionButton(view).CallbackData)
+	view, err = f.h.receipts.AddCollaborationParticipant(ctx, view.ReceiptID, 42, view.Revision, 9, "Володя")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedCallback(f, 42, collectionCallback(view, "personal:"+strconv.FormatInt(view.Revision, 36)))
+	if _, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 7); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("outdated sharing button opened the draft to invitees: %v", err)
+	}
+	f.fake.forbidden["7"], f.fake.forbidden["8"] = true, true
+	sharedCallback(f, 42, collectionCallback(view, "send"))
 	card := f.fake.find(t, "sendMessage", "42", textReceiptPersonalList)
 	var markup models.InlineKeyboardMarkup
 	if err := json.Unmarshal([]byte(card.form["reply_markup"]), &markup); err != nil {
@@ -96,14 +105,19 @@ func TestReceiptPersonalInvitesStartWithoutBotDelivery(t *testing.T) {
 	rows := markup.InlineKeyboard
 	if !strings.Contains(card.form["text"], name) || len(rows) != 2 || len(rows[0]) != 1 || len(rows[1]) != 1 ||
 		!strings.HasPrefix(rows[0][0].URL, "https://t.me/anna_example?text=") || rows[1][0].SwitchInlineQueryChosenChat == nil ||
-		f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
+		rows[1][0].SwitchInlineQueryChosenChat.AllowGroupChats || !rows[1][0].SwitchInlineQueryChosenChat.AllowUserChats ||
+		strings.Contains(card.form["text"], "Володя") || f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 || f.fake.sentTo("9") != 1 {
 		t.Fatalf("personal invitations: %v, %+v", card.form, markup)
+	}
+	calls := callsOf(f.fake, "sendMessage")
+	if calls[len(calls)-1].form["text"] != card.form["text"] {
+		t.Fatal("sharing instructions are buried under later messages")
 	}
 	guest, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 7)
 	if err != nil || guest.State != domain.ReceiptStateCollecting {
 		t.Fatalf("invitee could not open the receipt: %+v, %v", guest, err)
 	}
-	if _, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 9); !errors.Is(err, domain.ErrReceiptNotFound) {
+	if _, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 10); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("uninvited user opened receipt: %v", err)
 	}
 }
@@ -111,28 +125,31 @@ func TestReceiptPersonalInvitesStartWithoutBotDelivery(t *testing.T) {
 func TestReceiptDebtShareStaysBoundToChosenContact(t *testing.T) {
 	f, view := committedSharedReceipt(t)
 	ctx := context.Background()
-	draft, err := f.h.receipts.Get(ctx, view.ReceiptID, 42)
-	if err != nil {
+	f.fake.forbidden["7"] = true
+	sharedCallback(f, 42, collectionCallback(view, "debtall"))
+	message := f.fake.find(t, "sendMessage", "42", textReceiptPersonalList)
+	var markup models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(message.form["reply_markup"]), &markup); err != nil {
 		t.Fatal(err)
 	}
-	current, err := f.h.debts.DebtForInvite(ctx, draft.Result.Debts[0].ID, 42)
-	if err != nil {
-		t.Fatal(err)
+	rows := markup.InlineKeyboard
+	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].SwitchInlineQueryChosenChat == nil || rows[0][0].SwitchInlineQueryChosenChat.AllowGroupChats {
+		t.Fatalf("one-to-one forwarding: %+v", markup)
 	}
-	payload := draft.ID + ":0:" + strconv.FormatInt(current.UpdatedAt.UnixMicro(), 10)
-	card := f.h.receiptDebtShareCard(ctx, f.b, 42, payload)
-	if card == nil || f.h.receiptDebtShareCard(ctx, f.b, 42, payload) == nil || f.h.receiptDebtShareCard(ctx, f.b, 9, payload) != nil {
+	token, ok := strings.CutPrefix(rows[0][0].SwitchInlineQueryChosenChat.Query, receiptDebtSharePrefix)
+	card := f.h.receiptDebtShareCard(ctx, 42, token)
+	if !ok || card == nil || f.h.receiptDebtShareCard(ctx, 42, token) == nil || f.h.receiptDebtShareCard(ctx, 9, token) != nil {
 		t.Fatal("owner could not reopen the same invitation or a stranger prepared it")
 	}
-	token := strings.TrimPrefix(card.ID, invitePrefix)
 	if _, err := f.h.debts.Claim(ctx, token, 9); err == nil {
 		t.Fatal("uninvited person could claim the debt")
 	}
 	if _, err := f.h.debts.Claim(ctx, token, 7); err != nil {
 		t.Fatalf("chosen contact could not claim the debt: %v", err)
 	}
-	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
-		t.Fatal("preparing a link sent a bot message")
+	sharedCallback(f, 42, collectionCallback(view, "debtall"))
+	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 {
+		t.Fatal("reopening an invitation or retrying the batch sent duplicate messages")
 	}
 }
 
@@ -232,10 +249,13 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 	}
 	card := f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
 	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
-	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack} {
+	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonBack} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в панели после выбора режима нет %s: %s", want, panel.form["reply_markup"])
 		}
+	}
+	if strings.Contains(panel.form["reply_markup"], buttonReceiptSend) {
+		t.Fatal("equal receipt allows sending before reviewing shares")
 	}
 	view, err := f.h.receipts.Collaboration(context.Background(), views[0].ReceiptID, 42)
 	if err != nil {
@@ -523,7 +543,7 @@ func TestSharedReceiptSendsAllDebtsWithOneButtonOnlyOnce(t *testing.T) {
 	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 {
 		t.Fatalf("each recipient must get exactly one invitation: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
 	}
-	f.fake.find(t, "sendMessage", "42", "Уже были отправлены раньше: Самвел")
+	f.fake.find(t, "sendMessage", "42", "Запросы уже подготовлены: Самвел")
 	if f.chat.calls != 0 || f.vision.calls != 0 {
 		t.Fatal("sending receipt debts called the model")
 	}
@@ -553,12 +573,16 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 	}
 	sharedCallback(f, 7, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36)))
 	sharedCallback(f, 42, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision+1, 36)))
+	sharedCallback(f, 42, collectionCallback(view, "send"))
+	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
+		t.Fatal("old sending button skipped share review")
+	}
 	if saved, err := f.h.receipts.Get(ctx, view.ReceiptID, 42); err != nil || saved.Status != "draft" {
 		t.Fatalf("foreign or stale action saved receipt: %+v, err = %v", saved, err)
 	}
 	sharedCallback(f, 42, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36)))
 	preview := f.fake.find(t, "sendMessage", "42", "К оплате:")
-	if !strings.Contains(preview.form["reply_markup"], "Итог верен") || !strings.Contains(preview.form["text"], "Самвел") || !strings.Contains(preview.form["text"], "Володя") {
+	if !strings.Contains(preview.form["reply_markup"], buttonReceiptSend) || !strings.Contains(preview.form["text"], "Самвел") || !strings.Contains(preview.form["text"], "Володя") {
 		t.Fatalf("equal preview is incomplete: %+v", preview.form)
 	}
 	sharedCallback(f, 42, collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36)))
