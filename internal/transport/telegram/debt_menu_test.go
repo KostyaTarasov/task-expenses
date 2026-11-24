@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -38,9 +39,17 @@ func TestDebtMenuNavigatesAndTellsAgentKind(t *testing.T) {
 
 	d.message(1, buttonDebts, nil)
 	menu := d.fake.find(t, "sendMessage", "1", textDebtsMenu)
-	for _, label := range []string{buttonDebtRepaidMe, buttonDebtRepaidI} {
-		if strings.Contains(menu.form["reply_markup"], label) {
-			t.Fatalf("в главном меню долгов видна кнопка %q", label)
+	var keyboard models.ReplyKeyboardMarkup
+	if err := json.Unmarshal([]byte(menu.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	want := [2][2]string{{buttonDebtNew, buttonNewReceipt}, {buttonBack, buttonDebtRepay}}
+	if len(keyboard.Keyboard) != len(want) {
+		t.Fatalf("меню долгов = %+v", keyboard.Keyboard)
+	}
+	for i, row := range keyboard.Keyboard {
+		if len(row) != len(want[i]) || [2]string{row[0].Text, row[1].Text} != want[i] {
+			t.Fatalf("ряд %d меню долгов = %+v, ожидалось %v", i, row, want[i])
 		}
 	}
 
@@ -55,6 +64,7 @@ func TestDebtMenuNavigatesAndTellsAgentKind(t *testing.T) {
 		{buttonDebtRepaidI, textDebtRepaidINone},
 		{buttonBack, buttonDebtRepay},
 		{buttonBack, textBack},
+		{"💸 Отметить возврат", buttonDebtRepaidI},
 		{"➕ Новый долг", buttonDebtOwe},
 	}
 	for _, step := range steps {

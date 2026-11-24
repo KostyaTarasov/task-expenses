@@ -181,7 +181,9 @@ const (
 )
 
 var legacyButtons = map[string]menuAction{
-	"➕ Новый долг":     actionDebtNew,
+	"➕ Новый долг":       actionDebtNew,
+	"💸 Отметить возврат": actionDebtRepay,
+
 	"💰 Всего денег":    actionCapital,
 	"💰 Капитал":        actionCapital,
 	"📈 Крипта и акции": actionPortfolio,
@@ -324,7 +326,7 @@ const (
 	textRecentIncomeMark   = " 🟢"
 
 	textDebtsTitle                 = "🤝 <b>Долги</b>"
-	textDebtsEmpty                 = "🤝 Долгов пока нет.\n\n" + textDebtsHint
+	textDebtsEmpty                 = "🤝 Долгов пока нет\n\n" + textDebtsHint
 	textDebtsOwedToMe              = "Мне должны: "
 	textDebtsIOwe                  = "Я должен другим: "
 	textDebtsInvites               = "Ждут твоего подтверждения"
@@ -343,7 +345,7 @@ const (
 	textDebtsUnconfirmed           = " · ⏳ возврат %s ждёт подтверждения"
 	textDebtsHint                  = "──────────────\n<b>Как добавить и вернуть</b>\n" + textDebtsHintBody
 	textDebtsHintFolded            = "<blockquote expandable>💡 <b>Как добавить и вернуть</b>\n" + textDebtsHintBody + "</blockquote>"
-	textDebtsHintBody              = "Долг со сроком — «дал Васе в долг 2000 ₽ до 15 ноября».\nВозврат — «Вася вернул 1000 ₽»."
+	textDebtsHintBody              = "Долг со сроком — «дал Васе в долг 2000 ₽ до 15 ноября»\nВозврат — «Вася вернул 1000 ₽»"
 	textPersonLineOwed             = "мне должны "
 	textPersonLineOwe              = "с меня "
 	textPersonTotalOwed            = "<b>Итого: мне должны %s</b>"
@@ -814,7 +816,7 @@ const (
 
 «мне должен Иван 5 рублей»
 «Володя вернул 3 лари»
-В «🤝 Долги и чеки» можно нажать «Добавить долг» или «Отметить возврат».
+В «🤝 Долги и чеки» можно нажать «Добавить долг» или «Возврат».
 Реквизиты для возврата — кнопкой под списком долгов, должники увидят номер в сводке и скопируют его долгим нажатием.
 
 Выбери получателя из недавних или контактов. Получатель подтверждает долг.
@@ -1061,7 +1063,7 @@ var zoneCityLabels = map[string]string{
 
 const (
 	buttonDebtNew       = "➕ Добавить долг"
-	buttonDebtRepay     = "💸 Отметить возврат"
+	buttonDebtRepay     = "💸 Возврат"
 	buttonDebtRepaidMe  = "📥 Мне вернули"
 	buttonDebtRepaidI   = "📤 Я вернул"
 	buttonDebtOwed      = "📥 Мне должны"
@@ -1076,17 +1078,17 @@ const (
 	buttonPaymentSet    = "💳 Указать реквизиты"
 
 	buttonNewReceipt   = "🧾 Новый чек"
-	textDebtsMenu      = "Напиши долг прямо в чат. Например, «Иван должен мне 500 ₽».\n\nМожно сразу прислать фото общего чека."
+	textDebtsMenu      = "Напиши долг прямо в чат, например «Иван должен мне 500 ₽»\n\nМожно сразу прислать фото общего чека"
 	textNewDebtMenu    = "Кто должен вернуть деньги?"
 	textDebtRepayMenu  = "Кто вернул деньги?"
 	textDebtOwedPrompt = "📥 <b>Мне должны</b>\nНапиши, кто и сколько, можно со сроком и за что:\n" +
 		"«Иван 5000»\n«Вася 3000 до 15 ноября за билеты»\n«Петя 50 долларов»"
 	textDebtOwePrompt = "📤 <b>Я должен</b>\nНапиши, кому и сколько, можно со сроком и за что:\n" +
 		"«Ивану 5000»\n«Маше 2000 до пятницы за такси»"
-	textDebtRepaidMePrompt = "📥 <b>Мне вернули</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернули часть — напиши: «Иван вернул 2000»."
-	textDebtRepaidIPrompt  = "📤 <b>Я вернул</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернул часть — напиши: «вернул Ивану 2000»."
-	textDebtRepaidMeNone   = "📥 Сейчас тебе никто не должен."
-	textDebtRepaidINone    = "📤 Сейчас у тебя нет долгов."
+	textDebtRepaidMePrompt = "📥 <b>Мне вернули</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернули часть — напиши: «Иван вернул 2000»"
+	textDebtRepaidIPrompt  = "📤 <b>Я вернул</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернул часть — напиши: «вернул Ивану 2000»"
+	textDebtRepaidMeNone   = "📥 Сейчас тебе никто не должен"
+	textDebtRepaidINone    = "📤 Сейчас у тебя нет долгов"
 
 	textPaymentExamples = "«Т-Банк +7 900…»\n«Яндекс Банк 2204 …»"
 	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\n" +
