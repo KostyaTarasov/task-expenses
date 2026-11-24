@@ -74,6 +74,68 @@ func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
 	}
 }
 
+func TestReceiptPersonalInvitesStartWithoutBotDelivery(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	view := sharedReceipt(t, f)
+	const name = "Анна Александровна Константинопольская"
+	view, err := f.h.receipts.AddCollaborationContact(ctx, view.ReceiptID, 42, view.Revision, 7, name, "anna_example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = f.h.receipts.AddCollaborationParticipant(ctx, view.ReceiptID, 42, view.Revision, 8, "Имран")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedCallback(f, 42, receiptPersonalActionButton(view).CallbackData)
+	card := f.fake.find(t, "sendMessage", "42", textReceiptPersonalList)
+	var markup models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(card.form["reply_markup"]), &markup); err != nil {
+		t.Fatal(err)
+	}
+	rows := markup.InlineKeyboard
+	if !strings.Contains(card.form["text"], name) || len(rows) != 2 || len(rows[0]) != 1 || len(rows[1]) != 1 ||
+		!strings.HasPrefix(rows[0][0].URL, "https://t.me/anna_example?text=") || rows[1][0].SwitchInlineQueryChosenChat == nil ||
+		f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
+		t.Fatalf("personal invitations: %v, %+v", card.form, markup)
+	}
+	guest, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 7)
+	if err != nil || guest.State != domain.ReceiptStateCollecting {
+		t.Fatalf("invitee could not open the receipt: %+v, %v", guest, err)
+	}
+	if _, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 9); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("uninvited user opened receipt: %v", err)
+	}
+}
+
+func TestReceiptDebtShareStaysBoundToChosenContact(t *testing.T) {
+	f, view := committedSharedReceipt(t)
+	ctx := context.Background()
+	draft, err := f.h.receipts.Get(ctx, view.ReceiptID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := f.h.debts.DebtForInvite(ctx, draft.Result.Debts[0].ID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := draft.ID + ":0:" + strconv.FormatInt(current.UpdatedAt.UnixMicro(), 10)
+	card := f.h.receiptDebtShareCard(ctx, f.b, 42, payload)
+	if card == nil || f.h.receiptDebtShareCard(ctx, f.b, 42, payload) == nil || f.h.receiptDebtShareCard(ctx, f.b, 9, payload) != nil {
+		t.Fatal("owner could not reopen the same invitation or a stranger prepared it")
+	}
+	token := strings.TrimPrefix(card.ID, invitePrefix)
+	if _, err := f.h.debts.Claim(ctx, token, 9); err == nil {
+		t.Fatal("uninvited person could claim the debt")
+	}
+	if _, err := f.h.debts.Claim(ctx, token, 7); err != nil {
+		t.Fatalf("chosen contact could not claim the debt: %v", err)
+	}
+	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
+		t.Fatal("preparing a link sent a bot message")
+	}
+}
+
 func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testing.T) {
 	f := newPhotoBot(t)
 	first, second := sharedReceipt(t, f), sharedReceipt(t, f)

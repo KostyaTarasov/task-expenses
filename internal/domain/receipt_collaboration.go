@@ -58,6 +58,7 @@ type ReceiptMember struct {
 	Notified           bool     `json:"notified"`
 	UserID             int64    `json:"user_id,omitempty"`
 	Name               string   `json:"name"`
+	Username           string   `json:"username,omitempty"`
 	Submitted          bool     `json:"submitted"`
 	Rejected           bool     `json:"rejected,omitempty"`
 	ItemIDs            []string `json:"item_ids"`
@@ -104,6 +105,7 @@ type ReceiptCollaborationView struct {
 type ReceiptRecipient struct {
 	UserID   int64
 	Name     string
+	Username string
 	Slot     int
 	Notified bool
 }

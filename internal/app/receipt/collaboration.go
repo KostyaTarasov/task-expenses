@@ -87,6 +87,10 @@ func (s *Service) StartCollaboration(ctx context.Context, id string, owner, revi
 	return s.saveCollaboration(ctx, d, revision, owner)
 }
 func (s *Service) AddCollaborationParticipant(ctx context.Context, id string, owner, revision, userID int64, name string) (domain.ReceiptCollaborationView, error) {
+	return s.AddCollaborationContact(ctx, id, owner, revision, userID, name, "")
+}
+
+func (s *Service) AddCollaborationContact(ctx context.Context, id string, owner, revision, userID int64, name, username string) (domain.ReceiptCollaborationView, error) {
 	d, err := s.ownerCollaboration(ctx, id, owner, revision, domain.ReceiptStateSetup)
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
@@ -116,7 +120,7 @@ func (s *Service) AddCollaborationParticipant(ctx context.Context, id string, ow
 	for suffix := 2; slices.ContainsFunc(d.Input.Participants, func(existing string) bool { return strings.EqualFold(existing, name) }); suffix++ {
 		name = fmt.Sprintf("%s (%d)", base, suffix)
 	}
-	d.Collaboration.Members = append(d.Collaboration.Members, domain.ReceiptMember{UserID: userID, Name: name, Version: 1, ItemIDs: []string{}})
+	d.Collaboration.Members = append(d.Collaboration.Members, domain.ReceiptMember{UserID: userID, Name: name, Username: username, Version: 1, ItemIDs: []string{}})
 	d.Input.Participants = append(d.Input.Participants, name)
 	if d.Collaboration.Mode == domain.ReceiptModeManual {
 		if len(d.Input.Shares) > 0 {
@@ -559,7 +563,7 @@ func (s *Service) Recipients(ctx context.Context, id string, owner int64) ([]dom
 	out := []domain.ReceiptRecipient{}
 	for i, m := range d.Collaboration.Members {
 		if m.UserID > 0 && m.UserID != owner {
-			out = append(out, domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Slot: i, Notified: m.Notified})
+			out = append(out, domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Username: m.Username, Slot: i, Notified: m.Notified})
 		}
 	}
 	return out, nil
@@ -787,7 +791,7 @@ func (s *Service) ClaimCollaborationNotification(ctx context.Context, id string,
 			return domain.ReceiptRecipient{}, false, domain.ErrReceiptStale
 		}
 		m := &d.Collaboration.Members[slot]
-		recipient := domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Slot: slot}
+		recipient := domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Username: m.Username, Slot: slot}
 		if m.Notified || m.Submitted {
 			return recipient, false, nil
 		}

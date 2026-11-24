@@ -194,8 +194,9 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
 
   const calculate = (current: Form) => run(async () => {
     setPreview(null)
-    const saved = await remember(current)
+    let saved = await remember(current)
     if (!saved) return
+    if (saved.input.participants.length > 1) saved = await startManualReceipt(saved)
     const value = await api.previewReceipt(id, saved.revision)
     setPreview({ value, revision: saved.revision })
   })
@@ -209,13 +210,18 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
   const pickParticipants = () => run(async () => {
     const saved = await remember()
     if (!saved) return
-    if (!linkedParticipants && !manualPickerStarted.current) {
-      await api.startSharedReceipt(id, saved.revision, 'manual')
-      manualPickerStarted.current = true
-      setReload(current => current + 1)
-    }
+    await startManualReceipt(saved)
     await openReceiptInBot(id)
   })
+
+  const startManualReceipt = async (saved: ReceiptDraft) => {
+    if (linkedParticipants || manualPickerStarted.current) return saved
+    const { revision } = await api.startSharedReceipt(id, saved.revision, 'manual')
+    manualPickerStarted.current = true
+    const next = { ...saved, revision }
+    setDraft(next)
+    return next
+  }
 
   const addParticipant = () => {
     if (!form || newName == null) return
@@ -261,7 +267,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
     {result.debts.length > 0 && <>
       <h3>Отдельные долги</h3>
       <ul className="receipt-result-list">{result.debts.map(debt => <li key={debt.id}><strong>{debt.counterparty}: {displayMoney(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
-      <p>Открой бота и выбери получателя для каждого долга. Суммы появятся в общих долгах после подтверждения этих людей.</p>
+      <p>Открой бота, чтобы отправить запросы через него или передать приглашения лично.</p>
       <button type="button" className="login-button" onClick={() => openReceiptInBot(id)}>Отправить долги в Telegram</button>
     </>}
     <p><a href="#">Вернуться в панель</a></p>
