@@ -113,10 +113,10 @@ func (r *Repository) CommitReceipt(_ context.Context, id string, userID, revisio
 	if d.Status == domain.ReceiptStatusCommitted && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateReview {
+	if d.Revision != revision || !d.CanCommit() {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
-	if d.Collaboration == nil && !now.Before(d.ExpiresAt) {
+	if !d.HasUnfinishedCollection() && !now.Before(d.ExpiresAt) {
 		return domain.ReceiptResult{}, domain.ErrReceiptExpired
 	}
 	result := domain.ReceiptResult{Debts: []domain.Debt{}}

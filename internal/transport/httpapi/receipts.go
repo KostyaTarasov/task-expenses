@@ -87,7 +87,7 @@ func (a *API) updateReceipt(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	if draft.Collaboration != nil {
+	if draft.Collaboration != nil && draft.Collaboration.Mode != domain.ReceiptModeManual {
 		a.receipts.NotifyOwnerUpdated(r.Context(), userID, draft.ID)
 	}
 	writeJSON(w, http.StatusOK, draft)

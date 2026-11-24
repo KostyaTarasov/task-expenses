@@ -85,7 +85,7 @@ function TrashIcon() {
   return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
 }
 
-export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, fromChat = false, onSharedChange, onBack }: { id: string; sharedSetup?: boolean; collaborationMode?: SharedReceiptMode; fromChat?: boolean; onSharedChange?: () => void; onBack?: () => void }) {
+export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, linkedParticipants, fromChat = false, onSharedChange, onBack }: { id: string; sharedSetup?: boolean; collaborationMode?: SharedReceiptMode; linkedParticipants?: string[]; fromChat?: boolean; onSharedChange?: () => void; onBack?: () => void }) {
   const [draft, setDraft] = useState<ReceiptDraft | null>(null)
   const [form, setForm] = useState<Form | null>(null)
   const [mode, setMode] = useState<Mode>('items')
@@ -98,7 +98,8 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, from
   const [deleted, setDeleted] = useState(false)
   const previewHeading = useRef<HTMLHeadingElement>(null)
   const successHeading = useRef<HTMLHeadingElement>(null)
-  const newParticipantIndex = useRef<number | null>(null)
+  const [newName, setNewName] = useState<string | null>(null)
+  const manualPickerStarted = useRef(false)
   const [needLogin, setNeedLogin] = useState(false)
   const [preview, setPreview] = useState<{ value: ReceiptPreview; revision: number } | null>(null)
   const [result, setResult] = useState<ReceiptResult | null>(null)
@@ -205,6 +206,35 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, from
     setResult(response)
   })
 
+  const pickParticipants = () => run(async () => {
+    const saved = await remember()
+    if (!saved) return
+    if (!linkedParticipants && !manualPickerStarted.current) {
+      await api.startSharedReceipt(id, saved.revision, 'manual')
+      manualPickerStarted.current = true
+      setReload(current => current + 1)
+    }
+    await openReceiptInBot(id)
+  })
+
+  const addParticipant = () => {
+    if (!form || newName == null) return
+    const name = newName.trim().replace(/\s+/g, ' ')
+    if (!name) return
+    if (form.participants.some(person => person.toLowerCase() === name.toLowerCase())) {
+      setError('Участник с таким именем уже есть. Добавь фамилию или прозвище.')
+      return
+    }
+    edit(current => ({
+      ...current,
+      participants: [...current.participants, name],
+      manualShares: [...current.manualShares, '0.00'],
+      service: current.service.custom ? { ...current.service, custom: [...current.service.custom, '0.00'] } : current.service,
+      tip: current.tip.custom ? { ...current.tip, custom: [...current.tip.custom, '0.00'] } : current.tip,
+    }))
+    setNewName(null)
+  }
+
   const removeParticipant = (index: number) => edit(current => {
     const allocations = Object.fromEntries(Object.entries(current.allocations).map(([itemID, people]) => [itemID, people.filter(person => person !== index).map(person => person > index ? person - 1 : person)]))
     const custom = (charge: ReceiptChargePayload) => ({ ...charge, custom: charge.custom?.filter((_, i) => i !== index) })
@@ -285,27 +315,25 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, from
       </div>
       {!sharedSetup && <><h3>Участники</h3>
       <div className="receipt-participants">
-        {form.participants.map((name, index) => <div className="receipt-person" key={index}>
-          <label>{index === 0 ? 'Я — плательщик' : `Участник ${index + 1}`}
-            <input value={name} maxLength={64} ref={input => {
-              if (input && newParticipantIndex.current === index) {
-                newParticipantIndex.current = null
-                input.focus()
-                input.select()
-              }
-            }} onChange={event => edit(current => ({ ...current, participants: current.participants.map((person, i) => i === index ? event.target.value : person) }))} />
-          </label>
-          {index > 0 && <button type="button" className="text danger" onClick={() => removeParticipant(index)} aria-label={`Убрать участника ${name}`}>Убрать</button>}
+        <strong>Я — плательщик</strong>
+        {form.participants.slice(1).map((name, slot) => <div className="receipt-person" key={slot}>
+          {linkedParticipants?.includes(name) ? <strong>{name}</strong> : <label>Имя
+            <input value={name} maxLength={64} onChange={event => edit(current => ({ ...current, participants: current.participants.map((person, i) => i === slot + 1 ? event.target.value : person) }))} />
+          </label>}
+          <button type="button" className="text danger" onClick={() => removeParticipant(slot + 1)} aria-label={`Убрать участника ${name}`}>Убрать</button>
         </div>)}
       </div>
-      <button type="button" className="text" disabled={form.participants.length >= 10} onClick={() => {
-        newParticipantIndex.current = form.participants.length
-        edit(current => ({
-          ...current,
-          participants: [...current.participants, `Участник ${current.participants.length + 1}`],
-          manualShares: [...current.manualShares, '0.00'],
-        }))
-      }}>+ Добавить участника</button>
+      {newName !== null && <div className="receipt-person">
+        <label>Имя<input autoFocus maxLength={64} value={newName} onChange={event => setNewName(event.target.value)} onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); addParticipant() }
+        }} /></label>
+        <button type="button" disabled={!newName.trim()} onClick={addParticipant}>Добавить</button>
+        <button type="button" className="text" onClick={() => setNewName(null)}>Отмена</button>
+      </div>}
+      <div className="receipt-actions">
+        {newName === null && <button type="button" className="text" disabled={form.participants.length >= 10} onClick={() => setNewName('')}>Вписать имя</button>}
+        {closeTelegramApp && <button type="button" className="text" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants}>Выбрать в Telegram</button>}
+      </div>
       </>}
 
       {!sharedSetup && <><h3>Как разделить</h3>

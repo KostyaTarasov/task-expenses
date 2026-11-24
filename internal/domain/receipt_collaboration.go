@@ -16,6 +16,7 @@ const (
 	ReceiptModeEqual   = "equal"
 	ReceiptModeItems   = "items"
 	ReceiptModeAmounts = "amounts"
+	ReceiptModeManual  = "manual"
 
 	ReceiptParticipantPending   = "pending"
 	ReceiptParticipantSubmitted = "submitted"
@@ -25,6 +26,16 @@ const (
 func (d ReceiptDraft) HasUnfinishedCollection() bool {
 	return d.Status == ReceiptStatusDraft && d.Collaboration != nil &&
 		(d.Collaboration.State == ReceiptStateCollecting || d.Collaboration.State == ReceiptStateReview)
+}
+
+func (d ReceiptDraft) CanCommit() bool {
+	if d.Collaboration == nil {
+		return true
+	}
+	if d.Collaboration.Mode == ReceiptModeManual {
+		return d.Collaboration.State == ReceiptStateSetup
+	}
+	return d.Collaboration.State == ReceiptStateReview
 }
 
 type ReceiptCollaboration struct {

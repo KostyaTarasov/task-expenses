@@ -40,6 +40,7 @@ export function ReceiptRoute({ id, fromChat }: { id: string; fromChat: boolean }
   if (needLogin) return <p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p>
   if (error) return <section><p className="error" role="alert">{error}</p><button onClick={refresh}>Повторить</button></section>
   if (ordinary) return <ReceiptEditor id={id} />
+  if (view?.mode === 'manual') return <ReceiptEditor id={id} linkedParticipants={view.participants.slice(1).map(person => person.name)} />
   return view ? <SharedReceipt key={`${id}:${reload}`} initial={view} fromChat={fromChat} refresh={refresh} /> : null
 }
 

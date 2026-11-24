@@ -33,6 +33,47 @@ func sharedCallback(f *photoBot, user int64, data string) {
 	f.h.Handle(context.Background(), f.b, &models.Update{CallbackQuery: &models.CallbackQuery{ID: "receipt-button", From: models.User{ID: user}, Data: data, Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: 10, Chat: models.Chat{ID: user, Type: models.ChatTypePrivate}}}}})
 }
 
+func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.debts.WithNotifier(NewNotifier(f.b, f.h.logger))
+	ctx := context.Background()
+	d, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Total: 3000, Shares: []domain.Money{3000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, d.ID, 42, d.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.message(1, "/start receipt_"+d.ID, false)
+	panel := f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
+	if strings.Contains(panel.form["reply_markup"], buttonReceiptSend) {
+		t.Fatal("draft has a send button")
+	}
+	request, err := f.h.receipts.ContactRequest(ctx, d.ID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 2, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, UsersShared: &models.UsersShared{RequestID: int(request), Users: []models.SharedUser{{UserID: 7, FirstName: "Самвел"}}}}})
+	view, err = f.h.receipts.Collaboration(ctx, d.ID, 42)
+	if err != nil || len(view.Input.Participants) != 2 || view.Input.Participants[1] != "Самвел" || f.fake.sentTo("7") != 0 {
+		t.Fatalf("picked contact: %+v, %v", view, err)
+	}
+	in := view.Input
+	in.Shares = []domain.Money{1000, 2000}
+	d, err = f.h.receipts.Update(ctx, d.ID, 42, view.Revision, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.receipts.Commit(ctx, d.ID, 42, d.Revision); err != nil {
+		t.Fatal(err)
+	}
+	sharedCallback(f, 42, collectionCallback(view, "debt:1"))
+	if f.fake.sentTo("7") != 1 {
+		t.Fatal("saved contact did not receive the debt")
+	}
+}
+
 func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testing.T) {
 	f := newPhotoBot(t)
 	first, second := sharedReceipt(t, f), sharedReceipt(t, f)

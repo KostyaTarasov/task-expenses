@@ -58,6 +58,45 @@ func owed(t *testing.T, repo *memory.Repository, debtor int64) []domain.Debt {
 	return out
 }
 
+func TestManualReceiptKeepsNamesAndDoesNotInviteOnCommit(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	s := New(repo).WithShareDebts(debt.New(repo, time.UTC))
+	in := domain.ReceiptInput{Total: 3000, Participants: []string{"Я", "Имран"}, Shares: []domain.Money{1200, 1800}}
+	d, err := s.Create(ctx, 1, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.StartCollaboration(ctx, d.ID, 1, d.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.AddCollaborationParticipant(ctx, d.ID, 1, view.Revision, 2, "Володя")
+	if err != nil || len(view.Input.Shares) != 3 || view.Input.Shares[1] != 1800 || view.Input.Participants[2] != "Володя" {
+		t.Fatalf("add contact: %+v, %v", view, err)
+	}
+	if _, err := s.PublishCollaboration(ctx, d.ID, 1, view.Revision); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("publish manual receipt: %v", err)
+	}
+	in = view.Input
+	in.Shares = []domain.Money{1000, 700, 1300}
+	d, err = s.Update(ctx, d.ID, 1, view.Revision, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.Commit(ctx, d.ID, 1, d.Revision)
+	if err != nil || len(result.Debts) != 2 || result.Debts[1].Counterparty != "Володя" || result.Debts[1].Amount != 1300 || result.Debts[1].Status != domain.DebtPersonal {
+		t.Fatalf("commit: %+v, %v", result, err)
+	}
+	people, err := s.Recipients(ctx, d.ID, 1)
+	if err != nil || len(people) != 1 || people[0].Name != "Володя" || people[0].UserID != 2 {
+		t.Fatalf("recipients: %+v, %v", people, err)
+	}
+	if _, err := s.Collaboration(ctx, d.ID, 2); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("guest opened manual receipt: %v", err)
+	}
+}
+
 func TestFinishWithoutPendingPreservesAgreedShares(t *testing.T) {
 	for _, tc := range []struct {
 		mode       string

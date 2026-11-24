@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -126,15 +127,28 @@ func (s *Service) Update(ctx context.Context, id string, userID, revision int64,
 		if d.Collaboration.State != domain.ReceiptStateSetup {
 			return domain.ReceiptDraft{}, domain.ErrReceiptStale
 		}
-		in.Participants = memberNames(d.Collaboration)
-		in.Allocations = map[string][]int{}
-		in.Shares = nil
+		if d.Collaboration.Mode != domain.ReceiptModeManual {
+			in.Participants = memberNames(d.Collaboration)
+			in.Allocations = map[string][]int{}
+			in.Shares = nil
+		}
 	}
 	if revision <= 0 {
 		return domain.ReceiptDraft{}, domain.ErrReceiptStale
 	}
 	if err := normalize(&in, s.now().In(s.location)); err != nil {
 		return domain.ReceiptDraft{}, err
+	}
+	if d.Collaboration != nil && d.Collaboration.Mode == domain.ReceiptModeManual {
+		d.Collaboration.Members = slices.DeleteFunc(d.Collaboration.Members, func(member domain.ReceiptMember) bool {
+			return member.UserID != userID && !slices.Contains(in.Participants[1:], member.Name)
+		})
+		d.Input = in
+		r, err := s.collaborationRepo()
+		if err != nil {
+			return domain.ReceiptDraft{}, err
+		}
+		return r.SaveCollaborationReceipt(ctx, d, revision, s.now())
 	}
 	return s.repo.UpdateReceipt(ctx, id, userID, revision, in, s.now())
 }
@@ -149,7 +163,7 @@ func (s *Service) Preview(ctx context.Context, id string, userID, revision int64
 	if err != nil {
 		return domain.ReceiptPreview{}, err
 	}
-	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateReview {
+	if d.Revision != revision || !d.CanCommit() {
 		return domain.ReceiptPreview{}, domain.ErrReceiptStale
 	}
 	return Calculate(d.Input)
@@ -162,7 +176,7 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 	if d.Status == domain.ReceiptStatusCommitted && d.Result != nil {
 		return *d.Result, nil
 	}
-	if d.Revision != revision || d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateReview {
+	if d.Revision != revision || !d.CanCommit() {
 		return domain.ReceiptResult{}, domain.ErrReceiptStale
 	}
 	preview, err := Calculate(d.Input)

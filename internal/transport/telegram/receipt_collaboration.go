@@ -366,6 +366,12 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 		text = fmt.Sprintf(textReceiptTitlePlace, view.Input.Place, view.Input.Date.String(), total)
 	}
 	text = html.EscapeString(text)
+	if view.Owner && view.Mode == domain.ReceiptModeManual {
+		for _, name := range view.Input.Participants[1:] {
+			text += "\n• " + html.EscapeString(name)
+		}
+		return updateReceiptMessage(ctx, b, chatID, messageID, text+textReceiptManualPeople, models.ParseModeHTML, [][]models.InlineKeyboardButton{{editor}})
+	}
 	if view.PayerName != "" {
 		text += textReceiptCardPayer + html.EscapeString(view.PayerName)
 	}
@@ -909,14 +915,19 @@ func (h *Handler) renderSharedReceiptDebts(ctx context.Context, b *bot.Bot, chat
 		return messageID, err
 	}
 	text := "🧾 Чек сохранён. Получатели уже выбраны: отправь долги всем сразу или по одному."
+	if view.Mode == domain.ReceiptModeManual {
+		text = textReceiptManualDraft
+	}
 	var rows [][]models.InlineKeyboardButton
 	var recorded []string
+	matched := make(map[int64]bool, len(people))
 	unsent := 0
 	for _, person := range people {
 		debt, ok := sharedReceiptDebt(draft, person)
 		if !ok {
 			continue
 		}
+		matched[debt.ID] = true
 		if h.debts != nil {
 			if current, err := h.debts.Get(ctx, debt.ID, owner); err == nil && current.Status == domain.DebtPersonal {
 				unsent++
@@ -925,7 +936,20 @@ func (h *Handler) renderSharedReceiptDebts(ctx context.Context, b *bot.Bot, chat
 				continue
 			}
 		}
-		rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить долг: " + person.Name + " · " + debtSum(debt), CallbackData: collectionCallback(view, "debt:"+strconv.Itoa(person.Slot))}, {Text: "Профиль", URL: "tg://user?id=" + strconv.FormatInt(person.UserID, 10)}})
+		if view.Mode == domain.ReceiptModeManual {
+			text += "\n• " + person.Name + " — " + debtSum(debt)
+			rows = append(rows, []models.InlineKeyboardButton{{Text: truncateRunes(person.Name, 28), CallbackData: collectionCallback(view, "debt:"+strconv.Itoa(person.Slot))}})
+		} else {
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "Отправить долг: " + person.Name + " · " + debtSum(debt), CallbackData: collectionCallback(view, "debt:"+strconv.Itoa(person.Slot))}, {Text: "Профиль", URL: "tg://user?id=" + strconv.FormatInt(person.UserID, 10)}})
+		}
+	}
+	if view.Mode == domain.ReceiptModeManual {
+		for _, debt := range draft.Result.Debts {
+			if !matched[debt.ID] {
+				text += "\n• " + debt.Counterparty + " — " + debtSum(debt)
+				rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonReceiptChooseDebtRecipient, truncateRunes(debt.Counterparty, 26)), CallbackData: callback(cbDebtLink, debt.ID, false)}})
+			}
+		}
 	}
 	if len(rows) == 0 {
 		text = textReceiptSavedNoDebts
@@ -1173,10 +1197,14 @@ func (h *Handler) sendReceiptCardPanel(ctx context.Context, b *bot.Bot, chatID i
 
 func (h *Handler) receiptCardPanelKeyboard(view domain.ReceiptCollaborationView, requestID int32) models.ReplyKeyboardMarkup {
 	contact := models.KeyboardButton{Text: buttonReceiptCardContacts, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true}}
+	last := []models.KeyboardButton{{Text: buttonBack}}
+	if view.Mode != domain.ReceiptModeManual {
+		last = append(last, models.KeyboardButton{Text: buttonReceiptSend})
+	}
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonReceiptCardRecent}, contact},
-			{{Text: buttonBack}, {Text: buttonReceiptSend}},
+			last,
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -1205,7 +1233,7 @@ func (h *Handler) receiptPanelSend(ctx context.Context, b *bot.Bot, chatID, user
 }
 
 func receiptContactLimit(view domain.ReceiptCollaborationView) int {
-	left := 10 - len(view.Participants)
+	left := 10 - receiptParticipantCount(view)
 	if left > 9 {
 		return 9
 	}
@@ -1213,6 +1241,13 @@ func receiptContactLimit(view domain.ReceiptCollaborationView) int {
 		return 1
 	}
 	return left
+}
+
+func receiptParticipantCount(view domain.ReceiptCollaborationView) int {
+	if view.Mode == domain.ReceiptModeManual {
+		return len(view.Input.Participants)
+	}
+	return len(view.Participants)
 }
 
 func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick) (string, models.ReplyKeyboardMarkup) {
@@ -1370,7 +1405,7 @@ func (h *Handler) receiptContactsShared(ctx context.Context, b *bot.Bot, m *mode
 		return true
 	}
 	text := textReceiptParticipantsAdded
-	if len(m.UsersShared.Users) > 10-len(view.Participants) {
+	if len(m.UsersShared.Users) > 10-receiptParticipantCount(view) {
 		text = textReceiptContactsFull
 	} else {
 		for _, person := range m.UsersShared.Users {

@@ -3,7 +3,7 @@ import type { Category, CreditResponse, Expense, Income, IncomeCategory } from '
 export * from './api-types'
 export type { CreditResponse }
 
-export type SharedReceiptMode = 'equal' | 'items' | 'amounts'
+export type SharedReceiptMode = 'equal' | 'items' | 'amounts' | 'manual'
 export type SharedReceiptView = Omit<import('./api-types').ReceiptCollaborationView, 'mode' | 'state'> & {
   mode: SharedReceiptMode
   state: 'setup' | 'collecting' | 'review' | 'expired' | 'committed'
