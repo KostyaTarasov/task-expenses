@@ -75,7 +75,10 @@ func (h *Handler) sendReceiptList(ctx context.Context, b *bot.Bot, chatID, userI
 	}
 	rows := make([][]models.InlineKeyboardButton, 0, len(views)+1)
 	for _, view := range views {
-		title := fmt.Sprintf("№%s · %s · %s %s · %s", view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), view.Total, view.Input.Currency, view.PayerName)
+		title := receiptCardTitle(view)
+		if view.PayerName != "" {
+			title += " · " + view.PayerName
+		}
 		rows = append(rows, []models.InlineKeyboardButton{{Text: title, CallbackData: collectionCallback(view, "open")}})
 	}
 	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptListNew, CallbackData: receiptNewCallback}})
@@ -536,11 +539,11 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 }
 
 func receiptCardTitle(view domain.ReceiptCollaborationView) string {
-	total := domain.MoneyText(view.Total, view.Input.Currency)
+	title := fmt.Sprintf(textReceiptTitle, domain.MoneyText(view.Total, view.Input.Currency), view.Input.Date.Format("02.01.2006"))
 	if view.Input.Place != "" {
-		return fmt.Sprintf(textReceiptTitlePlace, view.Input.Place, view.Input.Date.String(), total)
+		return fmt.Sprintf(textReceiptTitlePlace, title, view.Input.Place)
 	}
-	return fmt.Sprintf(textReceiptTitleNumber, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), total)
+	return title
 }
 
 func updateReceiptMessage(ctx context.Context, b *bot.Bot, chatID int64, messageID int, text string, mode models.ParseMode, rows [][]models.InlineKeyboardButton) (int, error) {
@@ -718,11 +721,11 @@ func (h *Handler) receiptEqualResponseAction(a receiptAction) {
 	if participant.Amount != nil {
 		amount = *participant.Amount
 	}
-	number := id[len(id)-6:]
+	title := receiptCardTitle(updated)
 	ownerNotificationFailed := false
-	notice := fmt.Sprintf(textReceiptEqualOwnerDeclined, number, participant.Name)
+	notice := fmt.Sprintf(textReceiptEqualOwnerDeclined, title, participant.Name)
 	if accepted {
-		notice = fmt.Sprintf(textReceiptEqualOwnerAccepted, number, participant.Name, domain.MoneyText(amount, updated.Input.Currency))
+		notice = fmt.Sprintf(textReceiptEqualOwnerAccepted, title, participant.Name, domain.MoneyText(amount, updated.Input.Currency))
 		h.answer(ctx, b, q.ID, textReceiptEqualAcceptedAlert, false)
 	} else {
 		h.answer(ctx, b, q.ID, textReceiptEqualDeclinedAlert, false)
@@ -733,7 +736,7 @@ func (h *Handler) receiptEqualResponseAction(a receiptAction) {
 	}
 	h.updateReceiptOwnerCard(requestCtx, b, id, updated.OwnerID, false)
 	if accepted {
-		text := fmt.Sprintf(textReceiptEqualAccepted, domain.MoneyText(amount, updated.Input.Currency), number)
+		text := fmt.Sprintf(textReceiptEqualAccepted, title, domain.MoneyText(amount, updated.Input.Currency))
 		if ownerNotificationFailed {
 			text += textReceiptEqualAcceptedUndelivered
 		}
@@ -743,7 +746,7 @@ func (h *Handler) receiptEqualResponseAction(a receiptAction) {
 		if ownerNotificationFailed {
 			text = textReceiptEqualDeclinedUndelivered
 		}
-		h.sendWithMenu(ctx, b, q.From.ID, fmt.Sprintf(text, number))
+		h.sendWithMenu(ctx, b, q.From.ID, fmt.Sprintf(text, title))
 	}
 }
 
@@ -854,7 +857,7 @@ func (h *Handler) receiptResendAction(a receiptAction) {
 		}
 		h.answer(ctx, b, q.ID, "🔔 Напоминание отправлено: "+person.Name, false)
 		if message := q.Message.Message; message != nil {
-			h.editCard(requestCtx, b, message, "🔔 Напоминание про чек №"+id[len(id)-6:]+" отправлено: "+html.EscapeString(person.Name)+". Когда ответит, его долг запишется сам.")
+			h.editCard(requestCtx, b, message, html.EscapeString(receiptCardTitle(view))+"\n"+fmt.Sprintf(textReceiptReminded, html.EscapeString(person.Name)))
 		}
 		h.updateReceiptOwnerCard(requestCtx, b, id, q.From.ID, false)
 		return
@@ -863,7 +866,7 @@ func (h *Handler) receiptResendAction(a receiptAction) {
 }
 
 func (h *Handler) receiptResendsAction(a receiptAction) {
-	ctx, requestCtx, b, q, id, view := a.ctx, a.request, a.b, a.q, a.id, a.view
+	ctx, requestCtx, b, q, view := a.ctx, a.request, a.b, a.q, a.view
 	if view.State != domain.ReceiptStateCollecting {
 		h.answer(ctx, b, q.ID, "Сбор ответов уже завершён.", true)
 		return
@@ -879,7 +882,7 @@ func (h *Handler) receiptResendsAction(a receiptAction) {
 		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Кому напомнить про чек №" + id[len(id)-6:] + "? Здесь только те, кто ещё не ответил; напоминание придёт только выбранному человеку.", ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{ChatID: q.From.ID, Text: fmt.Sprintf(textReceiptRemindChoose, receiptCardTitle(view)), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось предложить повторное приглашение", "error", err)
 	}
 }
@@ -893,7 +896,7 @@ func (h *Handler) receiptContactsAction(a receiptAction) {
 	}
 	h.answer(ctx, b, q.ID, "", false)
 	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonReceiptChooseContacts, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true, RequestUsername: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, IsPersistent: true}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: "Выбери людей для чека №" + id[len(id)-6:] + ". Пока приглашения не отправляются. Вернуться к этому чеку можно по его карточке.", ReplyMarkup: keyboard}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: fmt.Sprintf(textReceiptContactsPrompt, receiptCardTitle(view)), ReplyMarkup: keyboard}); err != nil {
 		h.logger.Warn("не удалось предложить контакты чека", "error", err)
 		return
 	}
@@ -1301,12 +1304,12 @@ func receiptParticipantCount(view domain.ReceiptCollaborationView) int {
 func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick) (string, models.ReplyKeyboardMarkup) {
 	contact := models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: pick.requestID, MaxQuantity: receiptContactLimit(pick.view), RequestName: true, RequestUsername: true}}
 	if !pick.listing {
-		text := fmt.Sprintf(textReceiptRecentChoose, pick.view.ReceiptID[len(pick.view.ReceiptID)-6:])
+		text := fmt.Sprintf(textReceiptRecentChoose, html.EscapeString(receiptCardTitle(pick.view)))
 		return text, models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonRecentPartners}, contact}, {{Text: buttonBack}}}, ResizeKeyboard: true, IsPersistent: true}
 	}
 	text := textReceiptRecentEmpty
 	if len(pick.partners) > 0 {
-		text = fmt.Sprintf(textReceiptRecentPrompt, pick.view.ReceiptID[len(pick.view.ReceiptID)-6:])
+		text = fmt.Sprintf(textReceiptRecentPrompt, html.EscapeString(receiptCardTitle(pick.view)))
 		for i, label := range pick.labels {
 			line := html.EscapeString(label)
 			if profile := partnerProfileURL(ctx, b, pick.partners[i].UserID); profile != "" {
@@ -1552,7 +1555,7 @@ func (h *Handler) deliverPendingReceiptInvitations(ctx context.Context, b *bot.B
 
 func (h *Handler) showReceiptInvitationSummary(ctx context.Context, b *bot.Bot, view domain.ReceiptCollaborationView, delivery receiptInviteDelivery) {
 	ownerID := view.OwnerID
-	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf(textReceiptInvitationsSent, view.ReceiptID[len(view.ReceiptID)-6:], delivery.sent))
+	h.sendWithMenu(ctx, b, ownerID, fmt.Sprintf(textReceiptInvitationsSent, receiptCardTitle(view), delivery.sent))
 	updated, err := h.receipts.Collaboration(ctx, view.ReceiptID, ownerID)
 	if err != nil {
 		h.logger.Warn("не удалось обновить карточку после отправки приглашений", "error", err)
@@ -1591,18 +1594,10 @@ func (h *Handler) sendReceiptInvitation(ctx context.Context, b *bot.Bot, view do
 	} else {
 		open.URL = "https://t.me/" + h.botUsername + "?start=receipt_" + view.ReceiptID
 	}
-	date := view.Input.Date.Time
-	day := fmt.Sprintf("%d %s", date.Day(), monthsGenitive[date.Month()-1])
-	total := domain.MoneyText(view.Total, view.Input.Currency)
-	text := fmt.Sprintf(textReceiptInvite, day, total)
+	title := receiptCardTitle(view)
+	text := fmt.Sprintf(textReceiptInvite, title)
 	if reminder {
-		text = fmt.Sprintf(textReceiptInviteReminder, day, total)
-	}
-	if view.Input.Place != "" {
-		text = fmt.Sprintf(textReceiptInvitePlace, view.Input.Place, day, total)
-		if reminder {
-			text = fmt.Sprintf(textReceiptInviteReminderPlace, view.Input.Place, day, total)
-		}
+		text = fmt.Sprintf(textReceiptInviteReminder, title)
 	}
 	if view.PayerName != "" {
 		text += fmt.Sprintf(textReceiptInvitePayer, view.PayerName)

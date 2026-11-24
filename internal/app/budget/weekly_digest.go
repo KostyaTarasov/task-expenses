@@ -209,22 +209,14 @@ func (s *Service) weeklyDigestAction(ctx context.Context, userID int64, today ti
 					continue
 				}
 				if !v.Owner && v.SelfSlot >= 0 && v.SelfSlot < len(v.Participants) && v.Participants[v.SelfSlot].Status != domain.ReceiptParticipantSubmitted {
-					short := v.ReceiptID
-					if len(short) > 6 {
-						short = short[len(short)-6:]
-					}
-					return "receipt", v.ReceiptID, fmt.Sprintf("Открыт общий чек №%s — отметь свои позиции.", short)
+					return "receipt", v.ReceiptID, fmt.Sprintf("Чек · %s · %s — отметь свои позиции.", domain.MoneyText(v.Total, v.Input.Currency), v.Input.Date.Format("02.01.2006"))
 				}
 				if fallback == nil {
 					fallback = v
 				}
 			}
 			if fallback != nil {
-				short := fallback.ReceiptID
-				if len(short) > 6 {
-					short = short[len(short)-6:]
-				}
-				return "receipt", fallback.ReceiptID, fmt.Sprintf("Открыт общий чек №%s — можно проверить состояние расчёта.", short)
+				return "receipt", fallback.ReceiptID, fmt.Sprintf("Чек · %s · %s — можно проверить состояние расчёта.", domain.MoneyText(fallback.Total, fallback.Input.Currency), fallback.Input.Date.Format("02.01.2006"))
 			}
 		}
 	}

@@ -65,9 +65,9 @@ func forwardedReceiptText(view domain.ReceiptCollaborationView, slot int) string
 }
 
 func receiptForwardText(payer, place string, date domain.Date, action string) string {
-	title := fmt.Sprintf(textReceiptForwardDate, date.String())
+	title := fmt.Sprintf(textReceiptForwardDate, date.Format("02.01.2006"))
 	if place != "" {
-		title = fmt.Sprintf(textReceiptForwardPlace, place, date.String())
+		title = fmt.Sprintf(textReceiptForwardPlace, place, date.Format("02.01.2006"))
 	}
 	if payer != "" {
 		title += fmt.Sprintf(textReceiptForwardPayer, payer)

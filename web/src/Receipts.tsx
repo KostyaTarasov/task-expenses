@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, HttpError } from './api'
+import { shownDate } from './date'
+import { formatMoney } from './format'
 import { loadReceiptList } from './receiptLoading'
 import { receiptModes, type ReceiptMode } from './receiptModes'
 import type { ReceiptDraft, SharedReceiptView } from './types'
@@ -100,11 +102,10 @@ function ReceiptList({ items }: { items: SharedReceiptView[] }) {
     const href = `#receipt=${encodeURIComponent(view.receipt_id)}`
     return <tr key={view.receipt_id} className="clickable" onClick={() => { window.location.hash = href.slice(1) }}>
       <td>
-        <a href={href} onClick={event => event.stopPropagation()}><strong>Чек №{view.receipt_id.slice(-6)}</strong></a>
-        <small className="sub">{view.input.date}{view.payer_name ? ` · оплатил ${view.payer_name}` : ''}</small>
+        <a href={href} onClick={event => event.stopPropagation()}><strong>Чек · {formatMoney(view.total, view.input.currency)} · {shownDate(view.input.date)}</strong></a>
+        {(view.input.place || view.payer_name) && <small className="sub">{[view.input.place, view.payer_name && `оплатил ${view.payer_name}`].filter(Boolean).join(' · ')}</small>}
         <small className="sub">{receiptModes[view.mode].label} · {states[view.state]}</small>
       </td>
-      <td className="num"><strong>{view.total.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {view.input.currency}</strong></td>
       <td className="chevron">›</td>
     </tr>
   })}</tbody></table></div>

@@ -25,7 +25,7 @@ func TestReceiptReminderUsesCurrentButtonsForEachParty(t *testing.T) {
 	if err := f.h.sendReceiptReminder(ctx, f.b, view, domain.ReceiptRecipient{UserID: 7, Slot: 1}); err != nil {
 		t.Fatal(err)
 	}
-	guest := f.fake.find(t, "sendMessage", "7", "нужен твой ответ по чеку «Суп и хлеб»")
+	guest := f.fake.find(t, "sendMessage", "7", "Ждём твоего ответа по чеку")
 	if !strings.Contains(guest.form["reply_markup"], collectionCallback(view, "eqyes")) {
 		t.Fatalf("нет кнопки для ответа: %s", guest.form["reply_markup"])
 	}

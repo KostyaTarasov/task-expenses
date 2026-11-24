@@ -293,7 +293,7 @@ func TestReceiptDebtShareStaysBoundToChosenContact(t *testing.T) {
 		t.Fatal("owner could not reopen the same invitation or a stranger prepared it")
 	}
 	content := card.InputMessageContent.(*models.InputTextMessageContent)
-	if !strings.Contains(content.MessageText, "Твоя доля — ") || !strings.Contains(content.MessageText, view.Input.Date.String()) {
+	if !strings.Contains(content.MessageText, "Твоя доля — ") || !strings.Contains(content.MessageText, view.Input.Date.Format("02.01.2006")) {
 		t.Fatalf("ручное приглашение без суммы или даты: %s", content.MessageText)
 	}
 	token, _, _ := strings.Cut(payload, ":")
@@ -455,7 +455,7 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 	if f.h.peekDebtStep(42) != "" || f.chat.calls != 0 {
 		t.Fatalf("mode button left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
 	}
-	card := f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
+	card := f.fake.find(t, "sendMessage", "42", "🧾 Чек ·")
 	panel := f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
 	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonBack} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
@@ -495,7 +495,7 @@ func TestDebtSplitModeButtonOpensEqualReceiptEditor(t *testing.T) {
 	if f.chat.calls != 0 || f.h.peekDebtStep(42) != "" {
 		t.Fatalf("split button used the agent or left a step: %d, %q", f.chat.calls, f.h.peekDebtStep(42))
 	}
-	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
+	f.fake.find(t, "sendMessage", "42", "🧾 Чек ·")
 	f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
 	if !hasMenuButtonCall(f, buttonReceiptCardEdit) {
 		t.Fatal("редактор чека не открыт кнопкой меню")
@@ -920,7 +920,7 @@ func TestReminderListsOnlyWaitingAndConfirmsDelivery(t *testing.T) {
 	if f.fake.sentTo("8") != before+1 {
 		t.Fatal("reminder was not delivered")
 	}
-	f.fake.find(t, "sendMessage", "8", "🔔 Напоминание")
+	f.fake.find(t, "sendMessage", "8", "🔔 Ждём твоего ответа по чеку")
 	f.fake.find(t, "answerCallbackQuery", "", "Напоминание отправлено: Роман")
 	f.fake.find(t, "editMessageText", "42", "отправлено: Роман")
 }
@@ -976,8 +976,7 @@ func TestReceiptInvitationButtonOpensReceipt(t *testing.T) {
 			}
 			sharedCallback(f, 42, collectionCallback(view, "send"))
 			invitation := f.fake.find(t, "sendMessage", "7", "Тебя пригласили")
-			date := view.Input.Date.Time
-			wantText := "от " + strconv.Itoa(date.Day()) + " " + monthsGenitive[date.Month()-1] + " · 30 ₽."
+			wantText := "🧾 Чек · 30 ₽ · " + view.Input.Date.Format("02.01.2006")
 			if text := invitation.form["text"]; !strings.Contains(text, wantText) || strings.Contains(text, "№") {
 				t.Fatalf("текст приглашения %q, нужна дата и сумма %q", text, wantText)
 			}

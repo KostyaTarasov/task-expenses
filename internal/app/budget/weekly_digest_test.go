@@ -144,6 +144,8 @@ func TestWeeklyDigestRequiresOptInAndSkipsUsersWithoutExpenses(t *testing.T) {
 				State:     domain.ReceiptStateCollecting,
 				Owner:     false,
 				SelfSlot:  1,
+				Input:     domain.ReceiptInput{Currency: "RUB", Date: domain.Date{Time: sundayDay}},
+				Total:     3000,
 				Participants: []domain.ReceiptParticipantView{
 					{Name: "Плательщик", Status: domain.ReceiptParticipantSubmitted},
 					{Name: "Гость", Status: domain.ReceiptParticipantPending},
@@ -233,7 +235,7 @@ func TestWeeklyDigestRequiresOptInAndSkipsUsersWithoutExpenses(t *testing.T) {
 	}) {
 		t.Fatalf("unexpected categories for user 10: %+v", d10.Categories)
 	}
-	if d10.ActionKind != "receipt" || !strings.Contains(d10.ActionText, "abcdef") {
+	if d10.ActionKind != "receipt" || d10.ActionReceiptID != "0123456789abcdef0123456789abcdef" || !strings.HasPrefix(d10.ActionText, "Чек · 30 ₽ · 15.11.2026") {
 		t.Fatalf("expected open receipt action for user 10, got %+v", d10)
 	}
 

@@ -265,7 +265,7 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	f.fake.reset()
 	sharedCallback(f, 42, collectionCallback(view, "open"))
 	sharedCallback(f, 42, collectionCallback(view, "send"))
-	f.fake.find(t, "sendMessage", "42", "отправлено новых приглашений")
+	f.fake.find(t, "sendMessage", "42", "Отправлено новых приглашений")
 	if !hasMenuButtonCall(f, PanelButton) {
 		t.Fatal("кнопка меню не вернулась на веб-панель")
 	}

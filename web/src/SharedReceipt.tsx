@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, HttpError } from './api'
+import { shownDate } from './date'
 import { ReceiptEditor } from './ReceiptEditor'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { closeTelegramApp, confirmAction, openReceiptInBot } from './telegram'
@@ -143,7 +144,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
   const equalPending = !view.owner && view.mode === 'equal' && view.state === 'collecting' && self?.status === 'pending'
   const hasDebt = !view.owner && self?.status === 'submitted' && ((self.amount ?? 0) > 0 || self.share_update_blocked)
   const payer = view.payer_name || 'Плательщик'
-  const title = input.place ? `Чек «${input.place}»` : 'Совместный чек'
+  const title = `Чек · ${money(view.total, input.currency)} · ${shownDate(input.date)}`
   const summary = <section className="receipt-review" aria-live="polite">
     <h2>{view.owner ? progress.complete ? 'Доли зафиксированы' : view.state === 'collecting' && !progress.canFinish ? `Ответили ${progress.answered} из ${progress.total}` : progress.title
       : equalPending ? 'Твоя доля' : self?.status === 'submitted' ? 'Доля записана' : self?.status === 'declined' ? 'Доля отклонена' : progress.title}</h2>
@@ -202,7 +203,10 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     {summary}
     <p>{result.expense ? `Твой расход: ${money(result.expense.amount, 'RUB')}` : 'Твоей доли нет'}</p>
     <h2>Доли по чеку</h2>
-    <ul className="receipt-result-list">{(result.debts ?? []).map(debt => <li key={debt.id}><strong>{debt.counterparty}: {money(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
+    <ul className="receipt-result-list">{(result.debts ?? []).map(debt => {
+      const comment = debt.comment.replace(/^🧾 Чек №[a-f0-9]{6} от \d{4}-\d{2}-\d{2}: /, '')
+      return <li key={debt.id}><strong>{debt.counterparty}: {money(debt.amount, debt.currency)}</strong>{comment && <p className="hint">{comment}</p>}</li>
+    })}</ul>
     {result.debts?.some(debt => debt.status === 'personal' || debt.status === 'pending')
       ? <button type="button" onClick={() => openReceiptInBot(view.receipt_id)}>Открыть запросы в Telegram</button>
       : <a href="#section=debts">Открыть «Долги»</a>}
@@ -215,7 +219,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
   const canPickPeople = Boolean(closeTelegramApp)
   return <section className="receipt-editor section-title shared-receipt" aria-busy={busy}>
     <h1>{title}</h1>
-    <p className="hint">{receiptModes[view.mode].label} · {money(view.total, input.currency)}{!view.owner && ` · Оплатил: ${payer}`}</p>
+    <p className="hint">{input.place && `${input.place} · `}{receiptModes[view.mode].label}{!view.owner && ` · Оплатил: ${payer}`}</p>
     {message && <p className="shared-receipt-saved" role="status">{message}</p>}
     {view.state !== 'setup' && (view.owner || !canAnswer || self?.status === 'submitted') && summary}
     {canAnswer && !view.owner && shareForm}
@@ -244,7 +248,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     <details className="receipt-extra">
       <summary>Детали чека</summary>
       <ReceiptPhoto id={view.receipt_id} />
-      <p className="hint">{input.date} · Напечатанный итог {money(input.total, input.currency)}</p>
+      <p className="hint">Напечатанный итог {money(input.total, input.currency)}</p>
       {(input.service.amount > 0 || input.tip.amount > 0 || input.discount.amount > 0) && <ul className="shared-receipt-charges">
         {input.service.amount > 0 && <li>Сервис: {money(input.service.amount, input.currency)} · {input.service.included ? 'уже в итоге' : 'сверху'}{view.mode === 'items' && ` · ${chargeMethod(input.service.method)}`}</li>}
         {input.tip.amount > 0 && <li>Чаевые: {money(input.tip.amount, input.currency)} · {input.tip.included ? 'уже в итоге' : 'сверху'}{view.mode === 'items' && ` · ${chargeMethod(input.tip.method)}`}</li>}
