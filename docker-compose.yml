@@ -47,6 +47,7 @@ services:
       HTTP_ADDR: ${HTTP_ADDR:-:8080}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      PANEL_URL: ${PANEL_URL:-}
       TZ: ${TZ:-Europe/Moscow}
       CURRENCY: ${CURRENCY:-RUB}
       SEED_DEMO: ${SEED_DEMO:-false}
