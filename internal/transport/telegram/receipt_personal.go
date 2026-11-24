@@ -67,7 +67,7 @@ func forwardedReceiptText(view domain.ReceiptCollaborationView, slot int) string
 func receiptForwardText(payer, place string, date domain.Date, action string) string {
 	title := fmt.Sprintf(textReceiptForwardDate, date.Format("02.01.2006"))
 	if place != "" {
-		title = fmt.Sprintf(textReceiptForwardPlace, place, date.Format("02.01.2006"))
+		title = fmt.Sprintf(textReceiptForwardPlace, title, place)
 	}
 	if payer != "" {
 		title += fmt.Sprintf(textReceiptForwardPayer, payer)
@@ -112,6 +112,7 @@ func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, 
 	defer cancel()
 	var lines []string
 	var rows [][]models.InlineKeyboardButton
+	needsCardTap := false
 	for i, invite := range failed {
 		label := textReceiptInviteShare
 		line := invite.name
@@ -120,9 +121,15 @@ func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, 
 			line = fmt.Sprintf("%d. %s", i+1, line)
 		}
 		lines = append(lines, line)
-		rows = append(rows, []models.InlineKeyboardButton{h.receiptPersonalButton(invite, label)})
+		button := h.receiptPersonalButton(invite, label)
+		needsCardTap = needsCardTap || button.SwitchInlineQueryChosenChat != nil
+		rows = append(rows, []models.InlineKeyboardButton{button})
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner, Text: textReceiptPersonalList + strings.Join(lines, "\n"), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
+	text := textReceiptPersonalList + strings.Join(lines, "\n")
+	if needsCardTap {
+		text += textReceiptForwardTap
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось показать недоставленные приглашения по чеку", "error", withoutURL(err))
 		return false
 	}
@@ -146,5 +153,5 @@ func (h *Handler) receiptDebtShareCard(ctx context.Context, owner int64, payload
 		}
 		text = receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date, fmt.Sprintf(textReceiptForwardShare, debtSum(d)))
 	}
-	return inviteArticle(receiptDebtSharePrefix+token, textCardReceiptTitle, textCardReceiptDebtHint, html.EscapeString(text), h.inviteLink(token))
+	return inviteArticle(receiptDebtSharePrefix+token, textCardReceiptTitle, textCardReceiptSend, html.EscapeString(text), h.inviteLink(token))
 }

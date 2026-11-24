@@ -156,7 +156,14 @@ func TestReceiptForwardingListSurvivesSendTimeout(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 	f.h.showFailedReceiptInvitations(ctx, f.b, 42, []undeliveredReceiptInvite{{name: "Имран", start: receiptInvitePrefix + strings.Repeat("a", 32)}})
-	f.fake.find(t, "sendMessage", "42", textReceiptPersonalList+"Имран")
+	f.fake.find(t, "sendMessage", "42", textReceiptPersonalList+"Имран"+textReceiptForwardTap)
+
+	f.fake.reset()
+	f.h.showFailedReceiptInvitations(ctx, f.b, 42, []undeliveredReceiptInvite{{name: "Имран", username: "imran_example", start: receiptInvitePrefix + strings.Repeat("a", 32)}})
+	message := f.fake.find(t, "sendMessage", "42", textReceiptPersonalList+"Имран")
+	if strings.Contains(message.form["text"], textReceiptForwardTap) {
+		t.Fatalf("подсказка про карточку в обычном черновике: %s", message.form["text"])
+	}
 }
 
 func TestReceiptInvitationResultSeparatesSkippedAndUndelivered(t *testing.T) {
@@ -347,10 +354,9 @@ func TestForwardedEqualReceiptShowsTheSelectedShare(t *testing.T) {
 		t.Fatal("пересылку должен подготовить владелец чека")
 	}
 	content := card.InputMessageContent.(*models.InputTextMessageContent)
-	for _, want := range []string{"Кафе &lt;Лист&gt;", "Костя", "Твоя доля — 1,66 ₽"} {
-		if !strings.Contains(content.MessageText, want) {
-			t.Fatalf("нет %q в приглашении: %q", want, content.MessageText)
-		}
+	want := "🧾 Чек · " + view.Input.Date.Format("02.01.2006") + " · «Кафе &lt;Лист&gt;»\nОплатил: Костя\n\nТвоя доля — 1,66 ₽. Открой чек и подтверди."
+	if content.MessageText != want || card.Description != textCardReceiptSend {
+		t.Fatalf("приглашение: %q, подсказка: %q", content.MessageText, card.Description)
 	}
 	for _, user := range []int64{7, 8} {
 		f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{
@@ -818,7 +824,7 @@ func TestEqualReceiptSendsFromSummaryAndRequiresParticipantConsent(t *testing.T)
 	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 {
 		t.Fatalf("participant invitations: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
 	}
-	invitation := f.fake.find(t, "sendMessage", "7", "Твоя доля:")
+	invitation := f.fake.find(t, "sendMessage", "7", "Твоя доля — ")
 	var keyboard models.InlineKeyboardMarkup
 	if err := json.Unmarshal([]byte(invitation.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatal(err)

@@ -1580,8 +1580,13 @@ func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, owne
 	if !reminder {
 		return false
 	}
-	failedRows := [][]models.InlineKeyboardButton{{h.receiptPersonalButton(receiptInviteFor(view, person), textReceiptInviteShare)}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: fmt.Sprintf(textReceiptInviteFailed, person.Name), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: failedRows}}); err != nil {
+	forward := h.receiptPersonalButton(receiptInviteFor(view, person), textReceiptInviteShare)
+	failedRows := [][]models.InlineKeyboardButton{{forward}, {{Text: textReceiptInviteRetry, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}}}
+	text := fmt.Sprintf(textReceiptInviteFailed, person.Name)
+	if forward.SwitchInlineQueryChosenChat != nil {
+		text += textReceiptForwardTap
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: ownerID, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: failedRows}}); err != nil {
 		h.logger.Warn("не удалось сообщить о недоставленном приглашении", "error", withoutURL(err))
 	}
 	return false
@@ -1610,11 +1615,10 @@ func (h *Handler) sendReceiptInvitation(ctx context.Context, b *bot.Bot, view do
 		}
 		text += fmt.Sprintf(textReceiptInviteEqual, domain.MoneyText(amount, view.Input.Currency))
 	case domain.ReceiptModeAmounts:
-		text += textReceiptInviteAmounts
+		text += textReceiptForwardAmounts
 	default:
-		text += textReceiptInviteItems
+		text += textReceiptForwardItems
 	}
-	text += textReceiptInviteHint
 	rows := [][]models.InlineKeyboardButton{}
 	if view.Mode == domain.ReceiptModeEqual && view.State == domain.ReceiptStateCollecting {
 		rows = append(rows,

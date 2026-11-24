@@ -104,7 +104,7 @@ func (h *Handler) inviteCard(ctx context.Context, userID int64, query string) *m
 		if personalized && (view.State != domain.ReceiptStateCollecting || slot >= len(view.Participants) || view.Participants[slot].Status != domain.ReceiptParticipantPending) {
 			return nil
 		}
-		return inviteArticle(query, textCardReceiptTitle, textCardReceiptHint, html.EscapeString(forwardedReceiptText(view, slot)), link)
+		return inviteArticle(query, textCardReceiptTitle, textCardReceiptSend, html.EscapeString(forwardedReceiptText(view, slot)), link)
 	}
 	return nil
 }
