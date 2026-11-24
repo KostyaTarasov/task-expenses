@@ -203,6 +203,40 @@ func WithReceiptInvitationSender(send ReceiptInvitationSender) Option {
 	return func(a *API) { a.sendReceiptInvites = send }
 }
 
+func WithReceiptInvitationPreparer(prepare func(context.Context, int64, string) (string, error)) Option {
+	return func(a *API) { a.prepareReceiptInvite = prepare }
+}
+
+func (a *API) prepareReceiptInvitation(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	if a.prepareReceiptInvite == nil {
+		http.Error(w, "Подготовка приглашения недоступна.", http.StatusServiceUnavailable)
+		return
+	}
+	var input struct {
+		Query string `json:"query"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	if input.Query == "" || len(input.Query) > 256 {
+		a.error(w, domain.ErrValidation)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	id, err := a.prepareReceiptInvite(ctx, userID, input.Query)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, id)
+}
+
 func (a *API) sendReceiptInvitations(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { api, HttpError } from './api'
 import { BottomNavigation, NavigationIcon } from './BottomNavigation'
 import { ReceiptRoute } from './SharedReceipt'
+import { ReceiptInvitation } from './ReceiptInvitation'
 import { localDateString } from './date'
 import { addToHomeScreen, closeTelegramApp, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen, panelToken } from './telegram'
 import type { User, Viewer } from './types'
@@ -30,11 +31,13 @@ const initialTab: Tab = requestedTab === 'operations' || requestedTab === 'finan
 const launchOperation = launchQuery.get('operation')?.match(/^([ei])([1-9][0-9]{0,18})$/)
 const launchLimits = launchQuery.get('limits') === '1'
 const launchFragment = new URLSearchParams(window.location.hash.slice(1))
+const launchInvitation = launchFragment.get('receipt_invite')
 const launchReceipt = (launchQuery.get('receipt') ?? launchFragment.get('receipt'))?.match(/^[a-f0-9]{32}$/)?.[0] ?? null
 const launchReceiptHash = launchReceipt ? `#receipt=${launchReceipt}` : ''
 
 if (inTelegram) {
-  window.history.replaceState(null, '', window.location.pathname + launchReceiptHash)
+  const routeHash = launchInvitation ? `#${new URLSearchParams({ receipt_invite: launchInvitation })}` : launchReceiptHash
+  window.history.replaceState(null, '', window.location.pathname + routeHash)
   setupTelegram()
 } else if (launchReceipt && launchQuery.has('receipt')) {
   launchQuery.delete('receipt')
@@ -207,4 +210,6 @@ function App({ initData }: { initData: string }) {
   )
 }
 
-createRoot(document.getElementById('root')!).render((telegramInitData || panelToken) ? <App initData={telegramInitData || ''} /> : <TelegramEntry />)
+const root = createRoot(document.getElementById('root')!)
+if (launchInvitation && telegramInitData) root.render(<ReceiptInvitation query={launchInvitation} initData={telegramInitData} />)
+else root.render((telegramInitData || panelToken) ? <App initData={telegramInitData || ''} /> : <TelegramEntry />)

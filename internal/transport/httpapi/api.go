@@ -25,20 +25,21 @@ import (
 )
 
 type API struct {
-	service            *budget.Service
-	investments        *invest.Service
-	debts              *debt.Service
-	credits            *credit.Service
-	feedback           *feedback.Service
-	receipts           *receipt.Service
-	auth               *auth.Service
-	logger             *slog.Logger
-	botUsername        string
-	sendDocument       DocumentSender
-	sendReceiptInvites ReceiptInvitationSender
-	receiptDeleted     func(context.Context, int64)
-	widgets            *widget.Service
-	requestID          atomic.Uint64
+	service              *budget.Service
+	investments          *invest.Service
+	debts                *debt.Service
+	credits              *credit.Service
+	feedback             *feedback.Service
+	receipts             *receipt.Service
+	auth                 *auth.Service
+	logger               *slog.Logger
+	botUsername          string
+	sendDocument         DocumentSender
+	sendReceiptInvites   ReceiptInvitationSender
+	prepareReceiptInvite func(context.Context, int64, string) (string, error)
+	receiptDeleted       func(context.Context, int64)
+	widgets              *widget.Service
+	requestID            atomic.Uint64
 }
 
 // New собирает HTTP API; investments может быть nil, тогда маршруты инвестиций не регистрируются.
@@ -142,6 +143,7 @@ func (a *API) handler() http.Handler {
 	if a.receipts != nil {
 		mux.HandleFunc("GET /api/receipts", a.listReceipts)
 		mux.HandleFunc("POST /api/receipts", a.createReceipt)
+		mux.HandleFunc("POST /api/receipts/forward", a.prepareReceiptInvitation)
 		mux.HandleFunc("GET /api/receipts/{id}", a.getReceipt)
 		mux.HandleFunc("PUT /api/receipts/{id}", a.updateReceipt)
 		mux.HandleFunc("DELETE /api/receipts/{id}", a.deleteReceipt)

@@ -13,6 +13,8 @@ type WebApp = {
   setHeaderColor: (color: string) => void
   setBackgroundColor: (color: string) => void
   openTelegramLink: (url: string) => void
+  shareMessage?: (id: string, callback: (sent: boolean) => void) => void
+  switchInlineQuery?: (query: string, chatTypes: string[]) => void
   showConfirm: (message: string, callback: (ok: boolean) => void) => void
   colorScheme: 'light' | 'dark'
   BackButton: { show: () => void; hide: () => void; onClick: (callback: () => void) => void; offClick: (callback: () => void) => void }
@@ -51,6 +53,14 @@ export const telegramClient = {
 }
 
 export const inTelegram = !!(telegramInitData || panelToken)
+
+export const sharePreparedMessage = webApp?.shareMessage && webApp.isVersionAtLeast('8.0')
+  ? (id: string) => new Promise<boolean>(resolve => webApp.shareMessage!(id, resolve))
+  : undefined
+
+export const openPrivateInlineQuery = webApp?.switchInlineQuery && webApp.isVersionAtLeast('6.7')
+  ? (query: string) => webApp.switchInlineQuery!(query, ['users'])
+  : undefined
 
 export const closeTelegramApp = webApp && inTelegram ? () => {
   setClosingConfirmation(false)

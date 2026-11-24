@@ -92,16 +92,48 @@ func (h *Handler) rememberUndeliveredReceiptDebt(ctx context.Context, draft doma
 }
 
 func (h *Handler) receiptPersonalButton(invite undeliveredReceiptInvite, label string) models.InlineKeyboardButton {
+	query := invite.query
+	if query == "" {
+		query = invite.start
+	}
+	if app := h.panelApp(); app != "" && h.auth != nil {
+		return models.InlineKeyboardButton{Text: label, WebApp: &models.WebAppInfo{URL: app + "#" + url.Values{"receipt_invite": {query}}.Encode()}}
+	}
 	if invite.username != "" && h.botUsername != "" {
 		link := url.URL{Scheme: "https", Host: "t.me", Path: "/" + h.botUsername, RawQuery: url.Values{"start": {invite.start}}.Encode()}
 		chat := url.URL{Scheme: "https", Host: "t.me", Path: "/" + invite.username, RawQuery: url.Values{"text": {invite.text + "\n\n" + link.String()}}.Encode()}
 		return models.InlineKeyboardButton{Text: label, URL: chat.String()}
 	}
-	query := invite.query
-	if query == "" {
-		query = invite.start
-	}
 	return models.InlineKeyboardButton{Text: label, SwitchInlineQueryChosenChat: &models.SwitchInlineQueryChosenChat{Query: query, AllowUserChats: true}}
+}
+
+func (h *Handler) ReceiptInvitationPreparer(b *bot.Bot) func(context.Context, int64, string) (string, error) {
+	return func(ctx context.Context, owner int64, query string) (string, error) {
+		var card *models.InlineQueryResultArticle
+		if payload, ok := strings.CutPrefix(query, receiptDebtSharePrefix); ok {
+			_, id, found := strings.Cut(payload, ":")
+			if found && receipt.ValidID(id) {
+				card = h.receiptDebtShareCard(ctx, owner, payload)
+			}
+		} else if payload, ok := strings.CutPrefix(query, receiptInvitePrefix); ok {
+			if _, _, _, valid := parseReceiptInviteTarget(payload); valid {
+				card = h.inviteCard(ctx, owner, query)
+			}
+		}
+		if card == nil {
+			return "", domain.ErrReceiptNotFound
+		}
+		prepared, err := b.SavePreparedInlineMessage(ctx, &bot.SavePreparedInlineMessageParams{
+			UserID: owner, Result: card, AllowUserChats: true,
+		})
+		if err != nil {
+			return "", fmt.Errorf("не удалось подготовить приглашение в Telegram: %w", withoutURL(err))
+		}
+		if prepared == nil || prepared.ID == "" {
+			return "", fmt.Errorf("нет идентификатора подготовленного приглашения")
+		}
+		return prepared.ID, nil
+	}
 }
 
 func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, owner int64, failed []undeliveredReceiptInvite) bool {

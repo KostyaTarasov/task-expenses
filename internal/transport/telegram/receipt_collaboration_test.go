@@ -135,10 +135,10 @@ func TestManualReceiptRestoresUndeliveredDebtFromCard(t *testing.T) {
 	if err := json.Unmarshal([]byte(message.form["reply_markup"]), &markup); err != nil {
 		t.Fatal(err)
 	}
-	if len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 || markup.InlineKeyboard[0][0].SwitchInlineQueryChosenChat == nil {
+	if len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 {
 		t.Fatalf("не восстановилась кнопка пересылки: %+v", markup)
 	}
-	payload, ok := strings.CutPrefix(markup.InlineKeyboard[0][0].SwitchInlineQueryChosenChat.Query, receiptDebtSharePrefix)
+	payload, ok := strings.CutPrefix(receiptForwardQuery(t, markup.InlineKeyboard[0][0]), receiptDebtSharePrefix)
 	token, _, _ := strings.Cut(payload, ":")
 	if !ok || f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
 		t.Fatal("восстановление ссылки запустило отправку")
@@ -153,6 +153,7 @@ func TestManualReceiptRestoresUndeliveredDebtFromCard(t *testing.T) {
 
 func TestReceiptForwardingListSurvivesSendTimeout(t *testing.T) {
 	f := newPhotoBot(t)
+	f.h.WithPanel(nil, "")
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 	f.h.showFailedReceiptInvitations(ctx, f.b, 42, []undeliveredReceiptInvite{{name: "Имран", start: receiptInvitePrefix + strings.Repeat("a", 32)}})
@@ -262,10 +263,14 @@ func TestReceiptOffersPersonalSharingOnlyAfterFailedDelivery(t *testing.T) {
 	}
 	rows := markup.InlineKeyboard
 	if !strings.Contains(card.form["text"], name) || len(rows) != 2 || len(rows[0]) != 1 || len(rows[1]) != 1 ||
-		!strings.HasPrefix(rows[0][0].URL, "https://t.me/anna_example?text=") || rows[1][0].SwitchInlineQueryChosenChat == nil ||
-		rows[1][0].SwitchInlineQueryChosenChat.AllowGroupChats || !rows[1][0].SwitchInlineQueryChosenChat.AllowUserChats ||
+		strings.Contains(card.form["text"], textReceiptForwardTap) ||
 		strings.Contains(card.form["text"], "Володя") || f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 || f.fake.sentTo("9") != 1 {
 		t.Fatalf("personal invitations: %v, %+v", card.form, markup)
+	}
+	for i, row := range rows {
+		if query := receiptForwardQuery(t, row[0]); !strings.HasPrefix(query, receiptInvitePrefix+view.ReceiptID+"_") || !strings.HasSuffix(query, "_"+strconv.Itoa(i+1)) {
+			t.Fatalf("wrong receipt or participant: %s", query)
+		}
 	}
 	calls := callsOf(f.fake, "sendMessage")
 	if calls[len(calls)-1].form["text"] != card.form["text"] {
@@ -291,10 +296,11 @@ func TestReceiptDebtShareStaysBoundToChosenContact(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := markup.InlineKeyboard
-	if len(rows) != 1 || len(rows[0]) != 1 || rows[0][0].SwitchInlineQueryChosenChat == nil || rows[0][0].SwitchInlineQueryChosenChat.AllowGroupChats {
+	if len(rows) != 1 || len(rows[0]) != 1 {
 		t.Fatalf("one-to-one forwarding: %+v", markup)
 	}
-	payload, ok := strings.CutPrefix(rows[0][0].SwitchInlineQueryChosenChat.Query, receiptDebtSharePrefix)
+	query := receiptForwardQuery(t, rows[0][0])
+	payload, ok := strings.CutPrefix(query, receiptDebtSharePrefix)
 	card := f.h.receiptDebtShareCard(ctx, 42, payload)
 	if !ok || card == nil || f.h.receiptDebtShareCard(ctx, 42, payload) == nil || f.h.receiptDebtShareCard(ctx, 9, payload) != nil {
 		t.Fatal("owner could not reopen the same invitation or a stranger prepared it")
@@ -302,6 +308,13 @@ func TestReceiptDebtShareStaysBoundToChosenContact(t *testing.T) {
 	content := card.InputMessageContent.(*models.InputTextMessageContent)
 	if !strings.Contains(content.MessageText, "Твоя доля — ") || !strings.Contains(content.MessageText, view.Input.Date.Format("02.01.2006")) {
 		t.Fatalf("ручное приглашение без суммы или даты: %s", content.MessageText)
+	}
+	prepare := f.h.ReceiptInvitationPreparer(f.b)
+	if _, err := prepare(ctx, 9, query); !errors.Is(err, domain.ErrReceiptNotFound) || len(callsOf(f.fake, "savePreparedInlineMessage")) != 0 {
+		t.Fatalf("чужой подготовил приглашение: %v", err)
+	}
+	if id, err := prepare(ctx, 42, query); err != nil || id != "prepared-invitation" {
+		t.Fatalf("подготовка ручного чека: %q, %v", id, err)
 	}
 	token, _, _ := strings.Cut(payload, ":")
 	if _, err := f.h.debts.Claim(ctx, token, 9); err == nil {
@@ -344,7 +357,7 @@ func TestForwardedEqualReceiptShowsTheSelectedShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	invite := receiptInviteFor(view, domain.ReceiptRecipient{Slot: 2, UserID: 8, Name: "Анна", Username: "anna_example"})
-	button := f.h.receiptPersonalButton(invite, "Анна")
+	button := (&Handler{botUsername: f.h.botUsername}).receiptPersonalButton(invite, "Анна")
 	chat, err := url.Parse(button.URL)
 	if err != nil || !strings.Contains(chat.Query().Get("text"), "Твоя доля — 1,66 ₽") || !strings.Contains(chat.Query().Get("text"), invite.start) {
 		t.Fatalf("в личном чате нет суммы или ссылки: %s, %v", button.URL, err)
@@ -358,6 +371,33 @@ func TestForwardedEqualReceiptShowsTheSelectedShare(t *testing.T) {
 	if content.MessageText != want || card.Description != textCardReceiptSend {
 		t.Fatalf("приглашение: %q, подсказка: %q", content.MessageText, card.Description)
 	}
+	query := receiptForwardQuery(t, f.h.receiptPersonalButton(invite, "Анна"))
+	prepare := f.h.ReceiptInvitationPreparer(f.b)
+	for _, invalid := range []string{receiptInvitePrefix + view.ReceiptID, query + "broken", debtSharePrefix + "1:1"} {
+		if _, err := prepare(ctx, 42, invalid); !errors.Is(err, domain.ErrReceiptNotFound) {
+			t.Fatalf("некорректное приглашение подготовлено: %v", err)
+		}
+	}
+	if _, err := prepare(ctx, 7, query); !errors.Is(err, domain.ErrReceiptNotFound) || len(callsOf(f.fake, "savePreparedInlineMessage")) != 0 {
+		t.Fatalf("участник подготовил чужое приглашение: %v", err)
+	}
+	if id, err := prepare(ctx, 42, query); err != nil || id != "prepared-invitation" {
+		t.Fatalf("подготовка приглашения: %q, %v", id, err)
+	}
+	call := f.fake.find(t, "savePreparedInlineMessage", "", "")
+	var prepared struct {
+		Content     models.InputTextMessageContent `json:"input_message_content"`
+		ReplyMarkup models.InlineKeyboardMarkup    `json:"reply_markup"`
+	}
+	if err := json.Unmarshal([]byte(call.form["result"]), &prepared); err != nil {
+		t.Fatal(err)
+	}
+	keyboard := prepared.ReplyMarkup.InlineKeyboard
+	if call.form["user_id"] != "42" || call.form["allow_user_chats"] != "true" || call.form["allow_group_chats"] != "" ||
+		prepared.Content.MessageText != want || len(keyboard) != 1 || len(keyboard[0]) != 1 || keyboard[0][0].Text != textCardOpen ||
+		!strings.HasSuffix(keyboard[0][0].URL, "?start="+query) || f.fake.sentTo("8") != 0 {
+		t.Fatalf("неверное содержимое или назначение карточки: %+v", call.form)
+	}
 	for _, user := range []int64{7, 8} {
 		f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{
 			ID: 100, From: &models.User{ID: user}, Chat: models.Chat{ID: user, Type: models.ChatTypePrivate}, Text: "/start " + invite.start,
@@ -365,6 +405,22 @@ func TestForwardedEqualReceiptShowsTheSelectedShare(t *testing.T) {
 	}
 	f.fake.find(t, "sendMessage", "7", textReceiptForwardAccess)
 	f.fake.find(t, "sendMessage", "8", textReceiptEqualParticipantPending)
+}
+
+func receiptForwardQuery(t *testing.T, button models.InlineKeyboardButton) string {
+	t.Helper()
+	if button.WebApp == nil || button.SwitchInlineQueryChosenChat != nil {
+		t.Fatalf("нет кнопки открытия диалога: %+v", button)
+	}
+	app, err := url.Parse(button.WebApp.URL)
+	if err != nil || app.RawQuery != "" {
+		t.Fatalf("некорректный адрес диалога: %v", err)
+	}
+	fragment, err := url.ParseQuery(app.Fragment)
+	if err != nil || fragment.Get("receipt_invite") == "" {
+		t.Fatalf("не найдена ссылка на приглашение: %v", err)
+	}
+	return fragment.Get("receipt_invite")
 }
 
 func TestSharedReceiptContactsRemainBoundToReceiptAcrossHandlerRestart(t *testing.T) {

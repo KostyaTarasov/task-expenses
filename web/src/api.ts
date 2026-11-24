@@ -122,6 +122,7 @@ export const api = {
     body: JSON.stringify({ status }),
   }),
   receiptTelegram: (id: string) => request<{ link: string }>(`/receipts/${encodeURIComponent(id)}/telegram`),
+  prepareReceiptInvitation: (query: string) => request<string>('/receipts/forward', { method: 'POST', body: JSON.stringify({ query }) }),
   sharedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts'),
   closedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts?closed=1'),
   createReceipt: (input: { currency: string; date: string; total: string; participants: string[]; needs_review: boolean }) =>

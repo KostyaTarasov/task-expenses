@@ -79,9 +79,10 @@ func main() {
 		if cfg.TelegramBotUsername != "" {
 			receiptBot := telegramadapter.New(nil, expenses, logger).
 				WithPanel(auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.PanelURL).
-				WithReceipts(receipts).WithBotUsername(cfg.TelegramBotUsername)
+				WithReceipts(receipts).WithDebts(debts).WithBotUsername(cfg.TelegramBotUsername)
 			options = append(options,
 				httpapi.WithReceiptInvitationSender(receiptBot.ReceiptInvitationSender(telegram)),
+				httpapi.WithReceiptInvitationPreparer(receiptBot.ReceiptInvitationPreparer(telegram)),
 				httpapi.WithReceiptDeleted(receiptBot.ReceiptDeletedNotifier(telegram)),
 			)
 			receipts.WithShareChanged(telegramadapter.ReceiptShareNotifier(telegram, cfg.TelegramBotUsername, logger))
