@@ -200,11 +200,7 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 		if !rubles.Valid() {
 			return domain.ReceiptResult{}, fmt.Errorf("%w: собственная доля в рублях слишком мала", domain.ErrValidation)
 		}
-		category := d.Input.Category
-		if category == "" {
-			category = domain.Cafes
-		}
-		writes.Expense = &domain.CreateExpense{Source: &domain.OperationSource{Amount: own.Amount, Currency: d.Input.Currency, Rate: rate, Date: d.Input.Date}, UserID: userID, Amount: rubles, Category: category, SpentAt: d.Input.Date.Time, Comment: note, AccountID: account}
+		writes.Expense = &domain.CreateExpense{Source: &domain.OperationSource{Amount: own.Amount, Currency: d.Input.Currency, Rate: rate, Date: d.Input.Date}, UserID: userID, Amount: rubles, Category: expenseCategory(d.Input), SpentAt: d.Input.Date.Time, Comment: note, AccountID: account}
 		if account != nil {
 			placer, ok := s.accounts.(interface {
 				ReceiptPlacement(context.Context, int64, *int64, domain.Money, string, domain.Money, time.Time) (*int64, domain.Money, error)
@@ -244,6 +240,13 @@ func (s *Service) Commit(ctx context.Context, id string, userID, revision int64)
 		writes.Debts = append(writes.Debts, domain.CreateDebt{UserID: userID, Direction: domain.OwedToMe, Counterparty: share.Name, Amount: share.Amount, Currency: d.Input.Currency, LentAt: d.Input.Date.Time, Comment: share.Comment, AccountID: account})
 	}
 	return s.repo.CommitReceipt(ctx, id, userID, revision, writes, s.now())
+}
+
+func expenseCategory(in domain.ReceiptInput) domain.Category {
+	if in.Category.Valid() {
+		return in.Category
+	}
+	return domain.Other
 }
 
 func normalize(in *domain.ReceiptInput, now time.Time) error {

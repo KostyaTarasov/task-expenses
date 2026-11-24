@@ -911,10 +911,7 @@ func previewGuestShares(d domain.ReceiptDraft, final bool) (domain.ReceiptPrevie
 }
 
 func (s *Service) SaveCollaborationExpense(ctx context.Context, id string, viewer int64, category domain.Category) (domain.ReceiptCollaborationView, error) {
-	if category == "" {
-		category = domain.Cafes
-	}
-	if !category.Valid() {
+	if category != "" && !category.Valid() {
 		return domain.ReceiptCollaborationView{}, invalid("неизвестная категория")
 	}
 	store, ok := s.repo.(collaborationExpenseRepository)
@@ -1067,7 +1064,10 @@ func (s *Service) saveMemberExpense(ctx context.Context, store collaborationExpe
 
 func (s *Service) buildMemberExpense(ctx context.Context, d domain.ReceiptDraft, member domain.ReceiptMember, share domain.ReceiptShare, category domain.Category, existing domain.Expense) (domain.CreateExpense, error) {
 	if !category.Valid() {
-		category = domain.Cafes
+		category = existing.Category
+		if !category.Valid() {
+			category = expenseCategory(d.Input)
+		}
 	}
 	account := existing.AccountID
 	if existing.ID == 0 && s.accounts != nil {

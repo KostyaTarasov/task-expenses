@@ -61,7 +61,7 @@ func TestReceiptFeesDiscountAndRounding(t *testing.T) {
 }
 
 func TestReceiptUsesPayersExpenseCategory(t *testing.T) {
-	for _, tc := range []struct{ category, want domain.Category }{{domain.Food, domain.Food}, {"", domain.Cafes}, {"unknown", ""}} {
+	for _, tc := range []struct{ category, want domain.Category }{{domain.Food, domain.Food}, {"", domain.Other}, {"unknown", ""}} {
 		t.Run(string(tc.category), func(t *testing.T) {
 			ctx := context.Background()
 			s := New(memory.New())

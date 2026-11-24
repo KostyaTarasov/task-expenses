@@ -5,7 +5,7 @@ import { ReceiptPhoto } from './ReceiptPhoto'
 import { receiptModes } from './receiptModes'
 import { canLeaveReceipt } from './receiptNavigation'
 import { useReceiptNavigationGuard } from './useReceiptNavigationGuard'
-import type { Category, ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
+import type { ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
 import { currencyCodes } from './format'
 
 type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
@@ -102,13 +102,6 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, from
   const [needLogin, setNeedLogin] = useState(false)
   const [preview, setPreview] = useState<{ value: ReceiptPreview; revision: number } | null>(null)
   const [result, setResult] = useState<ReceiptResult | null>(null)
-  const [categories, setCategories] = useState<Category[]>([])
-
-  useEffect(() => {
-    let active = true
-    api.categories().then(({ items }) => { if (active) setCategories(items) }).catch(() => {})
-    return () => { active = false }
-  }, [])
 
   useEffect(() => {
     if (!/^[a-f0-9]{32}$/.test(id)) {
@@ -290,17 +283,6 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, from
         </div>
         <ReceiptPhoto id={id} compact />
       </div>
-      <details className="receipt-extra">
-        <summary>Дата, заведение и категория</summary>
-        <div className="receipt-fields receipt-details">
-          <label>Дата<input type="date" value={form.date} onChange={event => edit(current => ({ ...current, date: event.target.value }))} /></label>
-          <label>Заведение или магазин<input maxLength={120} value={form.place ?? ''} onChange={event => edit(current => ({ ...current, place: event.target.value }))} /></label>
-          <label>Категория твоего расхода<select value={form.category ?? 'кафе и рестораны'} onChange={event => edit(current => ({ ...current, category: event.target.value as Category }))}>
-            {(categories.length ? categories : [form.category ?? 'кафе и рестораны']).map(category => <option key={category} value={category}>{category}</option>)}
-          </select></label>
-        </div>
-      </details>
-
       {!sharedSetup && <><h3>Участники</h3>
       <div className="receipt-participants">
         {form.participants.map((name, index) => <div className="receipt-person" key={index}>
@@ -356,6 +338,10 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, from
         </fieldset>
       </div>
       </details>
+      <div className="receipt-fields receipt-details">
+        <label>Заведение или магазин<input maxLength={120} value={form.place ?? ''} onChange={event => edit(current => ({ ...current, place: event.target.value }))} /></label>
+        <label>Дата<input type="date" value={form.date} onChange={event => edit(current => ({ ...current, date: event.target.value }))} /></label>
+      </div>
     </fieldset>
 
     {preview && <section className="receipt-preview" aria-live="polite">
