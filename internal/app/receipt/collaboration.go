@@ -180,11 +180,39 @@ func (s *Service) RemoveCollaborationContact(ctx context.Context, id string, own
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
-	if slot <= 0 || slot >= len(d.Collaboration.Members) || d.Collaboration.Mode == domain.ReceiptModeManual {
+	if slot <= 0 || slot >= len(d.Collaboration.Members) {
 		return domain.ReceiptCollaborationView{}, invalid("выбери участника чека")
 	}
+	name := d.Collaboration.Members[slot].Name
 	d.Collaboration.Members = slices.Delete(d.Collaboration.Members, slot, slot+1)
-	d.Input.Participants = memberNames(d.Collaboration)
+	in := &d.Input
+	if d.Collaboration.Mode == domain.ReceiptModeManual {
+		index := slices.Index(in.Participants, name)
+		if index <= 0 {
+			return domain.ReceiptCollaborationView{}, invalid("выбери участника чека")
+		}
+		in.Participants = slices.Delete(in.Participants, index, index+1)
+		if index < len(in.Shares) {
+			in.Shares = slices.Delete(in.Shares, index, index+1)
+		}
+		for _, charge := range []*domain.ReceiptCharge{&in.Service, &in.Tip} {
+			if index < len(charge.Custom) {
+				charge.Custom = slices.Delete(charge.Custom, index, index+1)
+			}
+		}
+		for itemID, owners := range in.Allocations {
+			owners = slices.DeleteFunc(owners, func(owner int) bool { return owner == index })
+			for i, owner := range owners {
+				if owner > index {
+					owners[i]--
+				}
+			}
+			in.Allocations[itemID] = owners
+		}
+		in.NeedsReview = true
+	} else {
+		in.Participants = memberNames(d.Collaboration)
+	}
 	return s.saveCollaboration(ctx, d, revision, owner)
 }
 

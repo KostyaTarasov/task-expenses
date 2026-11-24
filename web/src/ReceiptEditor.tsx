@@ -417,11 +417,9 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
   }
 
   const removeParticipant = (index: number) => {
-    if (sharedSetup) {
-      const slot = view?.participants.find(person => person.name === form?.participants[index])?.slot
-      if (slot) void changeContacts({ remove: slot })
-      return
-    }
+    const slot = view?.participants.find(person => person.name === form?.participants[index])?.slot
+    if (slot) { void changeContacts({ remove: slot }); return }
+    if (sharedSetup) return
     if (form && hasDistribution(form)) setNeedsDistribution(true)
     edit(current => {
       const allocations = Object.fromEntries(Object.entries(current.allocations).map(([itemID, people]) => [itemID, people.filter(person => person !== index).map(person => person > index ? person - 1 : person)]))

@@ -408,11 +408,8 @@ func TestSetupReceiptContactChangesByMode(t *testing.T) {
 			if err != nil || repeated.Revision != view.Revision {
 				t.Fatalf("duplicate: revision %d, %v", repeated.Revision, err)
 			}
-			if mode == domain.ReceiptModeManual {
-				return
-			}
 			updated, err := s.RemoveCollaborationContact(ctx, draft.ID, 1, repeated.Revision, 1)
-			if err != nil || len(updated.Participants) != 2 || updated.Participants[1].Name != "Борис" || len(updated.Input.Participants) != 2 {
+			if err != nil || len(updated.Participants) != 2 || updated.Participants[1].Name != "Борис" || len(updated.Input.Participants) != len(repeated.Input.Participants)-1 {
 				t.Fatalf("after removal: %+v, %v", updated, err)
 			}
 			if _, err := s.RemoveCollaborationContact(ctx, draft.ID, 1, view.Revision, 1); !errors.Is(err, domain.ErrReceiptStale) {
@@ -422,6 +419,49 @@ func TestSetupReceiptContactChangesByMode(t *testing.T) {
 				t.Fatalf("equal share after removal: %+v", updated.Participants)
 			}
 		})
+	}
+}
+
+func TestRemoveManualContactKeepsOtherSharesAndUnlinksName(t *testing.T) {
+	ctx := context.Background()
+	s := New(memory.New())
+	draft, err := s.Create(ctx, 1, itemInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.StartCollaboration(ctx, draft.ID, 1, draft.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.AddCollaborationContacts(ctx, draft.ID, 1, view.Revision, []Contact{{UserID: 2, Name: "Анна"}, {UserID: 3, Name: "Борис"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := view.Input
+	in.Shares = []domain.Money{500, 500, 1000, 1000}
+	in.Service = domain.ReceiptCharge{Amount: 400, Method: domain.ChargeCustom, Custom: []domain.Money{50, 50, 200, 100}}
+	in.Allocations["2"] = []int{1, 2, 3}
+	draft, err = s.Update(ctx, draft.ID, 1, view.Revision, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.RemoveCollaborationContact(ctx, draft.ID, 1, draft.Revision, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in = view.Input
+	if !slices.Equal(in.Participants, []string{"Я", "Вася", "Борис"}) || !slices.Equal(in.Shares, []domain.Money{500, 500, 1000}) ||
+		!slices.Equal(in.Allocations["2"], []int{1, 2}) || !slices.Equal(in.Service.Custom, []domain.Money{50, 50, 100}) || !in.NeedsReview {
+		t.Fatalf("reindexed receipt: %+v", in)
+	}
+	in.Participants = append(in.Participants, "Анна")
+	in.Shares = append(in.Shares, 1000)
+	if _, err := s.Update(ctx, draft.ID, 1, view.Revision, in); err != nil {
+		t.Fatal(err)
+	}
+	recipients, err := s.Recipients(ctx, draft.ID, 1)
+	if err != nil || len(recipients) != 1 || recipients[0].UserID != 3 {
+		t.Fatalf("receipt recipients: %+v, %v", recipients, err)
 	}
 }
 
