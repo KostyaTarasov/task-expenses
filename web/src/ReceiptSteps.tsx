@@ -14,7 +14,7 @@ export function ReceiptSteps({ mode, stage }: { mode?: ReceiptMode; stage: Recei
   const active = steps.indexOf(stage)
   return <ol className="receipt-steps" aria-label="Этапы разделения чека">
     {steps.map((step, index) => <li key={step} aria-current={step === stage ? 'step' : undefined} className={index < active ? 'complete' : undefined}>
-      {index < active && <span aria-label="Готово">✓ </span>}
+      <span className="receipt-step-marker" aria-hidden={index >= active} aria-label={index < active ? 'Готово' : undefined}>{index < active ? '✓' : index + 1}</span>
       {step === 'people' && mode === 'equal' ? 'Люди и сумма' : step === 'details' && mode !== 'manual' ? 'Сверка' : step === 'review' && mode !== 'manual' && mode !== 'equal' ? 'Люди и отправка' : labels[step]}
     </li>)}
   </ol>

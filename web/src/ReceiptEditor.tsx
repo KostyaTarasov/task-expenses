@@ -585,7 +585,6 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       <div className="receipt-dock-meta">
         <span className="hint" role="status">{dirty ? 'Есть изменения' : 'Черновик сохранён'}</span>
         {(stage === 'review' || stage === 'details' && !sharedSetup) && <button type="button" className="text" disabled={busy} onClick={back}>← Назад</button>}
-        <button type="button" className="text" disabled={busy || !dirty} onClick={() => run(async () => { await remember() })}>Сохранить черновик</button>
       </div>
     </div>
   </section>
