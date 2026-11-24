@@ -58,9 +58,15 @@ export const sharePreparedMessage = webApp?.shareMessage && webApp.isVersionAtLe
   ? (id: string) => new Promise<boolean>(resolve => webApp.shareMessage!(id, resolve))
   : undefined
 
-export const openPrivateInlineQuery = webApp?.switchInlineQuery && webApp.isVersionAtLeast('6.7')
-  ? (query: string) => webApp.switchInlineQuery!(query, ['users'])
-  : undefined
+export function openPrivateInlineQuery(query: string) {
+  if (!webApp?.switchInlineQuery || !webApp.isVersionAtLeast('6.7')) return false
+  try {
+    webApp.switchInlineQuery(query, ['users'])
+    return true
+  } catch {
+    return false
+  }
+}
 
 export const closeTelegramApp = webApp && inTelegram ? () => {
   setClosingConfirmation(false)

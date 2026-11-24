@@ -36,7 +36,7 @@ type API struct {
 	botUsername          string
 	sendDocument         DocumentSender
 	sendReceiptInvites   ReceiptInvitationSender
-	prepareReceiptInvite func(context.Context, int64, string) (string, error)
+	prepareReceiptInvite ReceiptInvitationPreparer
 	receiptDeleted       func(context.Context, int64)
 	widgets              *widget.Service
 	requestID            atomic.Uint64

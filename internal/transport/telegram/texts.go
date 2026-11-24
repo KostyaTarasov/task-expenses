@@ -660,7 +660,8 @@ const (
 	textReceiptDebtNotFinished          = "Доля учитывается сразу после ответа участника. Посмотри запись в разделе «Долги»."
 	textReceiptParticipantUnavailable   = "Участник недоступен."
 	textReceiptPersonalList             = "Не удалось доставить приглашения. Перешли их участникам в личку.\n\n"
-	textReceiptForwardTap               = "\n\nВ личном чате нажми на карточку над полем ввода."
+	textReceiptForwardTapHint           = "В личном чате нажми на карточку над полем ввода."
+	textReceiptForwardTap               = "\n\n" + textReceiptForwardTapHint
 	textReceiptForwardDate              = "🧾 Чек · %s"
 	textReceiptForwardPlace             = "%s · «%s»"
 	textReceiptForwardPayer             = "\nОплатил: %s"

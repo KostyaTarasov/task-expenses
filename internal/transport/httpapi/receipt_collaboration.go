@@ -203,7 +203,9 @@ func WithReceiptInvitationSender(send ReceiptInvitationSender) Option {
 	return func(a *API) { a.sendReceiptInvites = send }
 }
 
-func WithReceiptInvitationPreparer(prepare func(context.Context, int64, string) (string, error)) Option {
+type ReceiptInvitationPreparer func(context.Context, int64, string, bool) (string, error)
+
+func WithReceiptInvitationPreparer(prepare ReceiptInvitationPreparer) Option {
 	return func(a *API) { a.prepareReceiptInvite = prepare }
 }
 
@@ -217,7 +219,8 @@ func (a *API) prepareReceiptInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Query string `json:"query"`
+		Query  string `json:"query"`
+		Legacy bool   `json:"legacy"`
 	}
 	if err := decode(w, r, &input); err != nil {
 		a.error(w, err)
@@ -229,9 +232,13 @@ func (a *API) prepareReceiptInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	id, err := a.prepareReceiptInvite(ctx, userID, input.Query)
+	id, err := a.prepareReceiptInvite(ctx, userID, input.Query, input.Legacy)
 	if err != nil {
 		a.error(w, err)
+		return
+	}
+	if input.Legacy {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	writeJSON(w, http.StatusOK, id)
