@@ -569,7 +569,7 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		} else {
 			h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 		}
-	case "debt":
+	case "debt", "forward":
 		h.receiptDebtAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "eq", "eqok":
 		h.receiptEqualAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
@@ -640,16 +640,16 @@ func boundReceiptParts(parts []string) ([]string, int64, string) {
 func (h *Handler) receiptDebtAction(a receiptAction) {
 	ctx, requestCtx, b, q, id, parts, view := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view
 	if len(parts) != 4 || view.State != domain.ReceiptStateCommitted {
-		h.answer(ctx, b, q.ID, "Доля учитывается сразу после ответа участника. Посмотри запись в разделе «Долги».", true)
+		h.answer(ctx, b, q.ID, textReceiptDebtNotFinished, true)
 		return
 	}
 	slot, parseErr := strconv.Atoi(parts[3])
 	if parseErr != nil || slot <= 0 {
-		h.answer(ctx, b, q.ID, "Участник недоступен.", true)
+		h.answer(ctx, b, q.ID, textReceiptParticipantUnavailable, true)
 		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	h.sendSharedReceiptDebt(requestCtx, b, q.From.ID, id, slot)
+	h.sendSharedReceiptDebt(requestCtx, b, q.From.ID, id, slot, a.action == "forward")
 }
 
 func (h *Handler) receiptEqualAction(a receiptAction) {
@@ -947,6 +947,9 @@ func (h *Handler) renderSharedReceiptDebts(ctx context.Context, b *bot.Bot, chat
 				continue
 			} else if err == nil && current.Status == domain.DebtPending {
 				waiting = true
+				if view.Mode == domain.ReceiptModeManual && receiptDebtNeedsForwarding(person, current) {
+					rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonReceiptRestoreInvite, truncateRunes(person.Name, 18)), CallbackData: collectionCallback(view, "forward:"+strconv.Itoa(person.Slot))}})
+				}
 			}
 		}
 		if view.Mode == domain.ReceiptModeManual {
@@ -1029,6 +1032,7 @@ func (h *Handler) sendAllSharedReceiptDebts(ctx context.Context, b *bot.Bot, own
 			continue
 		}
 		if token != "" {
+			h.rememberUndeliveredReceiptDebt(ctx, draft, person, updated)
 			failed = append(failed, receiptInviteFor(person, invitePrefix+token))
 		}
 	}
@@ -1090,7 +1094,7 @@ func (h *Handler) unsentReceiptDebt(ctx context.Context, owner int64, draft doma
 	return current, ""
 }
 
-func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner int64, receiptID string, slot int) {
+func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner int64, receiptID string, slot int, forward bool) {
 	if h.debts == nil {
 		h.sendWithMenu(ctx, b, owner, textSectionUnavailable)
 		return
@@ -1119,6 +1123,20 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 		h.sendWithMenu(ctx, b, owner, problem)
 		return
 	}
+	if forward {
+		if draft.Collaboration.Mode != domain.ReceiptModeManual || !receiptDebtNeedsForwarding(person, current) {
+			h.sendWithMenu(ctx, b, owner, textReceiptForwardUnavailable)
+			return
+		}
+		token, updated, err := h.debts.RenewReceiptDebtInvite(ctx, current, owner, person.UserID)
+		if err != nil {
+			h.sendWithMenu(ctx, b, owner, h.userError(err, owner))
+			return
+		}
+		h.rememberUndeliveredReceiptDebt(ctx, draft, person, updated)
+		h.showFailedReceiptInvitations(ctx, b, owner, []undeliveredReceiptInvite{receiptInviteFor(person, invitePrefix+token)})
+		return
+	}
 	if current.Status == domain.DebtPending {
 		token, waiting, err := h.debts.CreateInvite(ctx, current.ID, owner)
 		if err != nil {
@@ -1133,6 +1151,9 @@ func (h *Handler) sendSharedReceiptDebt(ctx context.Context, b *bot.Bot, owner i
 	if err != nil {
 		h.sendWithMenu(ctx, b, owner, h.userError(err, owner))
 		return
+	}
+	if !delivered {
+		h.rememberUndeliveredReceiptDebt(ctx, draft, person, updated)
 	}
 	h.reportInvite(ctx, b, owner, token, updated, delivered)
 }

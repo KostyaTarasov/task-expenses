@@ -61,6 +61,17 @@ func (r *Repository) SetReceiptMemberExpense(_ context.Context, id string, slot 
 	d.Collaboration.Members[slot].ExpenseID = expenseID
 	return nil
 }
+func (r *Repository) SetReceiptDebtUndelivered(_ context.Context, id string, owner int64, slot int, participant, until int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, ok := r.receipts[id]
+	if !ok || d.UserID != owner || d.Status != domain.ReceiptStatusCommitted || d.Collaboration == nil || d.Collaboration.Mode != domain.ReceiptModeManual || slot <= 0 || slot >= len(d.Collaboration.Members) || d.Collaboration.Members[slot].UserID != participant {
+		return domain.ErrReceiptNotFound
+	}
+	d.Collaboration.Members[slot].UndeliveredUntil = until
+	return nil
+}
+
 func (r *Repository) ReceiptByContactRequest(_ context.Context, owner int64, requestID int32) (domain.ReceiptDraft, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -61,6 +61,20 @@ func (p *Store) SetReceiptMemberExpense(ctx context.Context, id string, slot int
 	}
 	return nil
 }
+func (p *Store) SetReceiptDebtUndelivered(ctx context.Context, id string, owner int64, slot int, participant, until int64) error {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE receipt_drafts
+		SET collaboration=jsonb_set(collaboration, ARRAY['members', $3::int::text, 'undelivered_until'], to_jsonb($5::bigint))
+		WHERE id=$1 AND user_id=$2 AND status='committed' AND collaboration->>'mode'='manual'
+		AND (collaboration->'members'->($3::int)->>'user_id')::bigint=$4`, id, owner, slot, participant, until)
+	if err != nil {
+		return fmt.Errorf("сохранить недоставленное приглашение по чеку: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrReceiptNotFound
+	}
+	return nil
+}
+
 func (p *Store) ReceiptByContactRequest(ctx context.Context, owner int64, requestID int32) (domain.ReceiptDraft, error) {
 	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE user_id=$1 AND collaboration->>'request_id'=$2::int::text`, owner, requestID))
 }

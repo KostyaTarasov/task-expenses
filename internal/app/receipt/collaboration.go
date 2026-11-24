@@ -20,6 +20,7 @@ type collaborationRepository interface {
 	GetCollaborationReceipt(context.Context, string, int64) (domain.ReceiptDraft, error)
 	SaveCollaborationReceipt(context.Context, domain.ReceiptDraft, int64, time.Time) (domain.ReceiptDraft, error)
 	ReceiptByContactRequest(context.Context, int64, int32) (domain.ReceiptDraft, error)
+	SetReceiptDebtUndelivered(ctx context.Context, receiptID string, owner int64, slot int, participant, until int64) error
 }
 
 type collaborationExpenseRepository interface {
@@ -563,10 +564,29 @@ func (s *Service) Recipients(ctx context.Context, id string, owner int64) ([]dom
 	out := []domain.ReceiptRecipient{}
 	for i, m := range d.Collaboration.Members {
 		if m.UserID > 0 && m.UserID != owner {
-			out = append(out, domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Username: m.Username, Slot: i, Notified: m.Notified})
+			out = append(out, domain.ReceiptRecipient{UserID: m.UserID, Name: m.Name, Username: m.Username, Slot: i, Notified: m.Notified, UndeliveredUntil: m.UndeliveredUntil})
 		}
 	}
 	return out, nil
+}
+
+func (s *Service) RecordUndeliveredDebtInvite(ctx context.Context, id string, owner, participant int64, until time.Time) error {
+	d, err := s.Get(ctx, id, owner)
+	if err != nil {
+		return err
+	}
+	if d.Status != domain.ReceiptStatusCommitted || d.Collaboration == nil || d.Collaboration.Mode != domain.ReceiptModeManual || participant <= 0 || participant == owner || until.IsZero() {
+		return domain.ErrReceiptNotFound
+	}
+	slot := memberSlot(d.Collaboration, participant)
+	if slot <= 0 {
+		return domain.ErrReceiptNotFound
+	}
+	r, err := s.collaborationRepo()
+	if err != nil {
+		return err
+	}
+	return r.SetReceiptDebtUndelivered(ctx, id, owner, slot, participant, until.UnixMicro())
 }
 func (s *Service) ContactRequest(ctx context.Context, id string, owner int64) (int32, error) {
 	d, err := s.Get(ctx, id, owner)

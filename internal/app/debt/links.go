@@ -77,6 +77,13 @@ func (s *Service) InviteReceiptDebt(ctx context.Context, expected domain.Debt, o
 	return s.sendInvite(ctx, expected, owner, inviteeID, "", false)
 }
 
+func (s *Service) RenewReceiptDebtInvite(ctx context.Context, expected domain.Debt, owner, inviteeID int64) (string, domain.Debt, error) {
+	if owner <= 0 || expected.CreatedBy != owner || expected.Status != domain.DebtPending || expected.InviteeID == nil || *expected.InviteeID != inviteeID || inviteeID <= 0 || inviteeID == owner {
+		return "", domain.Debt{}, domain.ErrDebtChanged
+	}
+	return s.issueInvite(ctx, expected, owner, &inviteeID, false)
+}
+
 func (s *Service) QuickPartners(ctx context.Context, id, userID int64) ([]domain.DebtPartner, bool, error) {
 	current, err := s.DebtForInvite(ctx, id, userID)
 	if err != nil {

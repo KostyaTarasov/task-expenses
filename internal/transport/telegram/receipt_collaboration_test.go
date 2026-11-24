@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
@@ -68,10 +69,77 @@ func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
 	if _, err := f.h.receipts.Commit(ctx, d.ID, 42, d.Revision); err != nil {
 		t.Fatal(err)
 	}
-	sharedCallback(f, 42, collectionCallback(view, "debt:1"))
+	sharedCallback(f, 42, collectionCallback(view, "debtall"))
 	if f.fake.sentTo("7") != 1 {
 		t.Fatal("saved contact did not receive the debt")
 	}
+	sharedCallback(f, 42, collectionCallback(view, "forward:1"))
+	f.fake.find(t, "sendMessage", "42", textReceiptForwardUnavailable)
+	if f.fake.sentTo("7") != 1 {
+		t.Fatal("пересылка повторно отправила доставленный долг")
+	}
+}
+
+func TestManualReceiptRestoresUndeliveredDebtFromCard(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.debts.WithNotifier(NewNotifier(f.b, f.h.logger))
+	ctx := context.Background()
+	d, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Total: 3000, Shares: []domain.Money{3000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, d.ID, 42, d.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = f.h.receipts.AddCollaborationParticipant(ctx, d.ID, 42, view.Revision, 7, "Самвел")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := view.Input
+	in.Shares = []domain.Money{1000, 2000}
+	d, err = f.h.receipts.Update(ctx, d.ID, 42, view.Revision, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.receipts.Commit(ctx, d.ID, 42, d.Revision); err != nil {
+		t.Fatal(err)
+	}
+	f.fake.forbidden["7"] = true
+	sharedCallback(f, 42, collectionCallback(view, "debtall"))
+	f.fake.find(t, "sendMessage", "42", textReceiptPersonalList)
+	f.fake.reset()
+	f.message(2, "/start receipt_"+d.ID, false)
+	forward := collectionCallback(view, "forward:1")
+	f.fake.find(t, "sendMessage", "42", forward)
+	sharedCallback(f, 8, forward)
+	sharedCallback(f, 42, forward)
+	message := f.fake.find(t, "sendMessage", "42", textReceiptPersonalList)
+	var markup models.InlineKeyboardMarkup
+	if err := json.Unmarshal([]byte(message.form["reply_markup"]), &markup); err != nil {
+		t.Fatal(err)
+	}
+	if len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 1 || markup.InlineKeyboard[0][0].SwitchInlineQueryChosenChat == nil {
+		t.Fatalf("не восстановилась кнопка пересылки: %+v", markup)
+	}
+	token, ok := strings.CutPrefix(markup.InlineKeyboard[0][0].SwitchInlineQueryChosenChat.Query, receiptDebtSharePrefix)
+	if !ok || f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
+		t.Fatal("восстановление ссылки запустило отправку")
+	}
+	if _, err := f.h.debts.Claim(ctx, token, 8); !errors.Is(err, domain.ErrInviteNotFound) {
+		t.Fatalf("ссылка стала доступна другому пользователю: %v", err)
+	}
+	if _, err := f.h.debts.Claim(ctx, token, 7); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReceiptForwardingListSurvivesSendTimeout(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	f.h.showFailedReceiptInvitations(ctx, f.b, 42, []undeliveredReceiptInvite{{name: "Имран", start: receiptInvitePrefix + strings.Repeat("a", 32)}})
+	f.fake.find(t, "sendMessage", "42", textReceiptPersonalList+"Имран")
 }
 
 func TestReceiptOffersPersonalSharingOnlyAfterFailedDelivery(t *testing.T) {

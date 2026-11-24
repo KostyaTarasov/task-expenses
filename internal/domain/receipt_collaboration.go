@@ -65,6 +65,7 @@ type ReceiptMember struct {
 	Amount             string   `json:"amount,omitempty"`
 	Version            int64    `json:"version"`
 	DebtID             int64    `json:"debt_id,omitempty"`
+	UndeliveredUntil   int64    `json:"undelivered_until,omitempty"`
 	ExpenseID          int64    `json:"expense_id,omitempty"`
 	ShareUpdateBlocked bool     `json:"share_update_blocked,omitempty"`
 }
@@ -103,11 +104,12 @@ type ReceiptCollaborationView struct {
 	Participants    []ReceiptParticipantView `json:"participants"`
 }
 type ReceiptRecipient struct {
-	UserID   int64
-	Name     string
-	Username string
-	Slot     int
-	Notified bool
+	UserID           int64
+	Name             string
+	Username         string
+	Slot             int
+	Notified         bool
+	UndeliveredUntil int64
 }
 
 type ReceiptAnswer struct {

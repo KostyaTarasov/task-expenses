@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
@@ -21,6 +22,22 @@ type undeliveredReceiptInvite struct {
 
 func receiptInviteFor(person domain.ReceiptRecipient, start string) undeliveredReceiptInvite {
 	return undeliveredReceiptInvite{name: person.Name, username: person.Username, start: start}
+}
+
+func receiptDebtNeedsForwarding(person domain.ReceiptRecipient, debt domain.Debt) bool {
+	return debt.Status == domain.DebtPending && debt.InviteeID != nil && *debt.InviteeID == person.UserID &&
+		debt.InviteUntil != nil && person.UndeliveredUntil == debt.InviteUntil.UnixMicro()
+}
+
+func (h *Handler) rememberUndeliveredReceiptDebt(ctx context.Context, draft domain.ReceiptDraft, person domain.ReceiptRecipient, debt domain.Debt) {
+	if draft.Collaboration.Mode != domain.ReceiptModeManual || debt.InviteUntil == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := h.receipts.RecordUndeliveredDebtInvite(ctx, draft.ID, draft.UserID, person.UserID, *debt.InviteUntil); err != nil {
+		h.logger.Warn("не удалось сохранить недоставленное приглашение по чеку", "error", withoutURL(err))
+	}
 }
 
 func (h *Handler) receiptPersonalButton(invite undeliveredReceiptInvite, label string) models.InlineKeyboardButton {
@@ -40,6 +57,8 @@ func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, 
 	if len(failed) == 0 {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	var lines []string
 	var rows [][]models.InlineKeyboardButton
 	for i, invite := range failed {

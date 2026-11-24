@@ -18,6 +18,64 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+func TestPostgresPersistsUndeliveredManualReceiptInvite(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	owner := time.Now().UnixNano()
+	friend := owner + 1
+	if err := p.UpsertUser(ctx, owner, "Плательщик"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		for _, q := range []string{`DELETE FROM receipt_drafts WHERE user_id=$1`, `DELETE FROM debts WHERE created_by=$1`, `DELETE FROM users WHERE telegram_id=$1`} {
+			if _, err := p.pool.Exec(ctx, q, owner); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	s := receipt.New(p)
+	draft, err := s.Create(ctx, owner, domain.ReceiptInput{Total: 3000, Shares: []domain.Money{3000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.StartCollaboration(ctx, draft.ID, owner, draft.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.AddCollaborationParticipant(ctx, draft.ID, owner, view.Revision, friend, "Друг")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := view.Input
+	in.Shares = []domain.Money{0, 3000}
+	draft, err = s.Update(ctx, draft.ID, owner, view.Revision, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Commit(ctx, draft.ID, owner, draft.Revision); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(time.Hour).Truncate(time.Microsecond)
+	if err := s.RecordUndeliveredDebtInvite(ctx, draft.ID, friend, friend, until); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("чужой пользователь записал недоставку: %v", err)
+	}
+	if err := s.RecordUndeliveredDebtInvite(ctx, draft.ID, owner, friend, until); err != nil {
+		t.Fatal(err)
+	}
+	people, err := s.Recipients(ctx, draft.ID, owner)
+	if err != nil || len(people) != 1 || people[0].UserID != friend || people[0].UndeliveredUntil != until.UnixMicro() {
+		t.Fatalf("недоставка не сохранилась: %+v, %v", people, err)
+	}
+}
+
 func TestPostgresCollaborationPersistsBindingsAndMergesIndependentReplies(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
