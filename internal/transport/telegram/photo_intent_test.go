@@ -416,7 +416,9 @@ func TestPhotoDebtScopeRejectsWrongExpenseTool(t *testing.T) {
 func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 	f := newPhotoBot(t)
 	f.vision.text = `{"currency":"RUB","date":"2026-10-28","total":15,"items":[{"id":"1","name":"Кофе","amount":5},{"id":"2","name":"Чай","amount":10}],"service":{"amount":0,"included":true},"tip":{"amount":0,"included":false},"discount":{"amount":0,"included":true},"complete":true,"unreadable":false}`
-	f.message(1, "", true)
+	f.message(1, buttonDebts, false)
+	f.fake.find(t, "sendMessage", "42", "Общий чек — пришли фото и выбери «Разделить чек»")
+	f.message(2, "", true)
 	choice := f.choice(t)
 	f.click(choice, "split", 42, 42)
 	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
@@ -455,7 +457,7 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 	}
 
 	f.fake.reset()
-	f.message(2, buttonReceiptModeEqual, false)
+	f.message(3, buttonReceiptModeEqual, false)
 	views, err := f.h.receipts.ListCollaborations(context.Background(), 42)
 	if err != nil || len(views) != 1 || views[0].Mode != domain.ReceiptModeEqual {
 		t.Fatalf("collaborations = %+v err %v", views, err)

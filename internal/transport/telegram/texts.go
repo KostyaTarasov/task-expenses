@@ -345,7 +345,7 @@ const (
 	textDebtsUnconfirmed           = " · ⏳ возврат %s ждёт подтверждения"
 	textDebtsHint                  = "──────────────\n<b>Как добавить и вернуть</b>\n" + textDebtsHintBody
 	textDebtsHintFolded            = "<blockquote expandable>💡 <b>Как добавить и вернуть</b>\n" + textDebtsHintBody + "</blockquote>"
-	textDebtsHintBody              = "Напиши в чат «Иван должен мне 500 ₽»\nДля возврата — «Иван вернул 500 ₽»"
+	textDebtsHintBody              = "Напиши в чат «Иван должен мне 500 ₽»\nДля возврата — «Иван вернул 500 ₽»\nОбщий чек — пришли фото и выбери «Разделить чек»"
 	textPersonLineOwed             = "мне должны "
 	textPersonLineOwe              = "с меня "
 	textPersonTotalOwed            = "<b>Итого: мне должны %s</b>"

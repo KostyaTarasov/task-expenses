@@ -916,6 +916,10 @@ func TestDebtsScreenRichButtonsByClientVersion(t *testing.T) {
 			}
 			d.fake.reset()
 			d.message(1, "/debts", nil)
+			menu := d.fake.find(t, "sendMessage", "1", buttonDebts)
+			if !strings.Contains(menu.form["reply_markup"], `"is_persistent":true`) || !strings.Contains(menu.form["reply_markup"], buttonDebtRepay) {
+				t.Fatalf("нижняя клавиатура долгов = %s", menu.form["reply_markup"])
+			}
 			richCalls := 0
 			classic := ""
 			for _, call := range d.fake.calls {
@@ -936,6 +940,9 @@ func TestDebtsScreenRichButtonsByClientVersion(t *testing.T) {
 				t.Fatalf("rich screen: rich=%d classic=%q", richCalls, classic)
 			}
 			screen := d.fake.find(t, "sendRichMessage", "1", callback(cbDebtLink, created.ID, true))
+			if screen.form["reply_markup"] != "" {
+				t.Fatalf("сводка должна оставаться редактируемой: %s", screen.form["reply_markup"])
+			}
 			var rich struct {
 				HTML string `json:"html"`
 			}
