@@ -253,6 +253,46 @@ func TestWeeklyDigestRequiresOptInAndSkipsUsersWithoutExpenses(t *testing.T) {
 	}
 }
 
+func TestWeeklyDigestUsesInputCurrency(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.New()
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC) }
+	for _, in := range []domain.CreateExpense{
+		{UserID: 1, Amount: 60_00, Category: domain.Food, SpentAt: day(9), Source: &domain.OperationSource{Amount: 3_00, Currency: "GEL"}},
+		{UserID: 1, Amount: 30_00, Category: domain.Transport, SpentAt: day(10)},
+		{UserID: 1, Amount: 80_00, Category: domain.Subscriptions, SpentAt: day(2)},
+		{UserID: 2, Amount: 999_00, Category: domain.Food, SpentAt: day(10)},
+	} {
+		if _, err := repo.CreateExpense(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, input, currency string
+		rates                 Rates
+		spent, prior, top     domain.Money
+	}{
+		{"лари", "GEL", "GEL", displayRates{}, 4_00, 2_00, 3_00},
+		{"рубли", "RUB", "", nil, 90_00, 80_00, 60_00},
+		{"нет курса", "GEL", "", nil, 90_00, 80_00, 60_00},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(repo, time.UTC).WithInputCurrency(fakeInputCurrencies{1: {Code: tc.input}})
+			s.now = func() time.Time { return day(15) }
+			if tc.rates != nil {
+				s.WithRates(tc.rates)
+			}
+			digest, ok, err := s.WeeklyDigest(ctx, 1)
+			if err != nil || !ok || digest.Currency != tc.currency || digest.Spent != tc.spent ||
+				digest.PrevWeekSpent != tc.prior || digest.SubscriptionsSpent != tc.prior ||
+				digest.TopAmount != tc.top || digest.TopCategory != domain.Food ||
+				digest.ExpenseCount != 2 || digest.DailyAverage != tc.spent/7 {
+				t.Fatalf("digest=%+v ok=%v err=%v", digest, ok, err)
+			}
+		})
+	}
+}
+
 type entryWindowStore struct {
 	*memory.Repository
 	from, to time.Time

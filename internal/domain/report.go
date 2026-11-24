@@ -150,4 +150,5 @@ type WeeklyDigest struct {
 	ActionText         string
 	Enabled            bool
 	Zone               string
+	Currency           string
 }

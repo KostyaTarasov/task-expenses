@@ -24,7 +24,7 @@ const (
 )
 
 func (n *Notifier) NotifyWeeklyDigest(ctx context.Context, digest domain.WeeklyDigest) error {
-	if digest.UserID <= 0 || digest.ExpenseCount <= 0 || !digest.Spent.Valid() {
+	if digest.UserID <= 0 || digest.ExpenseCount <= 0 || digest.Spent < 0 {
 		return nil
 	}
 	text := formatWeeklyDigest(digest, true, false)
@@ -57,25 +57,28 @@ func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus b
 	if !hasExpenses {
 		return textDigestEmpty + "\n\n" + statusLine
 	}
+	money := func(amount domain.Money) string {
+		return debtAmount(amount, digest.Currency)
+	}
 	lines := []string{
 		fmt.Sprintf(textDigestTitle, digest.From.Format("02.01"), digest.To.Format("02.01")),
-		fmt.Sprintf(textDigestSpent, rubles(digest.Spent), plural(digest.ExpenseCount, textExpenseForms)),
+		fmt.Sprintf(textDigestSpent, money(digest.Spent), plural(digest.ExpenseCount, textExpenseForms)),
 	}
 	if len(digest.Categories) > 0 {
 		for _, item := range digest.Categories {
-			lines = append(lines, fmt.Sprintf(textDigestCategoryLine, html.EscapeString(item.Category), rubles(item.Amount)))
+			lines = append(lines, fmt.Sprintf(textDigestCategoryLine, html.EscapeString(item.Category), money(item.Amount)))
 		}
 	} else if digest.TopCategory.Valid() && digest.TopAmount.Valid() {
-		lines = append(lines, fmt.Sprintf(textDigestTopCategory, html.EscapeString(string(digest.TopCategory)), rubles(digest.TopAmount)))
+		lines = append(lines, fmt.Sprintf(textDigestTopCategory, html.EscapeString(string(digest.TopCategory)), money(digest.TopAmount)))
 	}
 	if digest.DailyAverage.Valid() {
-		lines = append(lines, fmt.Sprintf(textDigestDailyAverage, rubles(digest.DailyAverage)))
+		lines = append(lines, fmt.Sprintf(textDigestDailyAverage, money(digest.DailyAverage)))
 	}
 	if digest.PrevWeekSpent.Valid() {
-		lines = append(lines, fmt.Sprintf(textDigestPrevWeek, rubles(digest.PrevWeekSpent)))
+		lines = append(lines, fmt.Sprintf(textDigestPrevWeek, money(digest.PrevWeekSpent)))
 	}
 	if digest.SubscriptionsCount > 0 && digest.SubscriptionsSpent.Valid() {
-		lines = append(lines, fmt.Sprintf(textDigestSubscriptionsMonth, rubles(digest.SubscriptionsSpent), plural(digest.SubscriptionsCount, textExpenseForms)))
+		lines = append(lines, fmt.Sprintf(textDigestSubscriptionsMonth, money(digest.SubscriptionsSpent), plural(digest.SubscriptionsCount, textExpenseForms)))
 	}
 	if strings.TrimSpace(digest.ActionText) != "" {
 		lines = append(lines, "", textDigestActionPrefix+html.EscapeString(digest.ActionText))

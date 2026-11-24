@@ -125,6 +125,17 @@ func TestWeeklyDigestNotificationAndToggleInTelegram(t *testing.T) {
 	}
 }
 
+func TestFormatWeeklyDigestUsesSelectedCurrency(t *testing.T) {
+	digest := domain.WeeklyDigest{
+		Currency: "GEL", Spent: 10_00, ExpenseCount: 2, DailyAverage: 143, PrevWeekSpent: 550,
+		Categories: []domain.CategoryAmount{{Category: "еда", Amount: 10_00}}, SubscriptionsSpent: 220, SubscriptionsCount: 1,
+	}
+	text := formatWeeklyDigest(digest, true, false)
+	if strings.Count(text, "₾") != 5 || strings.Contains(text, "₽") {
+		t.Fatalf("digest = %s", text)
+	}
+}
+
 func TestHelpNotificationsScreenListsEnabledAndDisabledTypes(t *testing.T) {
 	f := newFeedbackBot(t)
 	ctx := context.Background()

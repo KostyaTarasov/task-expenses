@@ -145,17 +145,65 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	if err != nil {
 		return domain.WeeklyDigest{}, false, err
 	}
-	byCategory := make(map[domain.Category]domain.Money)
-	for _, e := range current.Items {
-		if !ownSpending(e, userID) {
-			continue
-		}
-		base.Spent += e.Amount
-		base.ExpenseCount++
-		byCategory[e.Category] += e.Amount
+	var rows []domain.OperationDetail
+	var categories []domain.Category
+	add := func(e domain.Expense) {
+		rows = append(rows, domain.OperationDetail{
+			OperationTotal: domain.OperationTotal{Amount: e.Amount, Date: e.SpentAt.Time, Comment: e.Comment},
+			Source:         e.Source,
+		})
 	}
-	if base.ExpenseCount == 0 || base.Spent <= 0 {
+	for _, e := range current.Items {
+		if ownSpending(e, userID) {
+			add(e)
+			categories = append(categories, e.Category)
+		}
+	}
+	base.ExpenseCount = len(rows)
+	if base.ExpenseCount == 0 {
 		return base, false, nil
+	}
+	prevTo := from.AddDate(0, 0, -1)
+	prevFrom := prevTo.AddDate(0, 0, -6)
+	if prev, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID, From: &prevFrom, To: &prevTo, Limit: 500}); err == nil {
+		for _, e := range prev.Items {
+			if ownSpending(e, userID) {
+				add(e)
+			}
+		}
+	}
+	subsStart := len(rows)
+	monthStart := time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, s.location)
+	subCat := domain.Subscriptions
+	if subs, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID, Category: &subCat, From: &monthStart, To: &to, Limit: 500}); err == nil {
+		for _, e := range subs.Items {
+			if e.UserID == userID && e.Amount.Valid() {
+				add(e)
+			}
+		}
+	}
+	base.SubscriptionsCount = len(rows) - subsStart
+	var display []domain.OperationDisplay
+	if setting, err := s.InputCurrency(ctx, userID); err == nil && setting.Code != "" && setting.Code != "RUB" {
+		if amounts, err := s.convertOperations(ctx, rows, setting.Code); err == nil {
+			display, base.Currency = amounts, setting.Code
+		}
+	}
+	byCategory := make(map[domain.Category]domain.Money)
+	for i, row := range rows {
+		amount := row.Amount
+		if display != nil {
+			amount = display[i].Amount
+		}
+		switch {
+		case i < base.ExpenseCount:
+			base.Spent += amount
+			byCategory[categories[i]] += amount
+		case i < subsStart:
+			base.PrevWeekSpent += amount
+		default:
+			base.SubscriptionsSpent += amount
+		}
 	}
 	base.DailyAverage = base.Spent / 7
 	base.Categories = make([]domain.CategoryAmount, 0, len(byCategory))
@@ -171,25 +219,6 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	if len(base.Categories) > 0 {
 		base.TopCategory = domain.Category(base.Categories[0].Category)
 		base.TopAmount = base.Categories[0].Amount
-	}
-	prevTo := from.AddDate(0, 0, -1)
-	prevFrom := prevTo.AddDate(0, 0, -6)
-	if prev, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID, From: &prevFrom, To: &prevTo, Limit: 500}); err == nil {
-		for _, e := range prev.Items {
-			if ownSpending(e, userID) {
-				base.PrevWeekSpent += e.Amount
-			}
-		}
-	}
-	monthStart := time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, s.location)
-	subCat := domain.Subscriptions
-	if subs, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID, Category: &subCat, From: &monthStart, To: &to, Limit: 500}); err == nil {
-		for _, e := range subs.Items {
-			if e.UserID == userID && e.Amount.Valid() {
-				base.SubscriptionsSpent += e.Amount
-				base.SubscriptionsCount++
-			}
-		}
 	}
 	base.ActionKind, base.ActionReceiptID, base.ActionText = s.weeklyDigestAction(ctx, userID, to)
 	return base, true, nil
