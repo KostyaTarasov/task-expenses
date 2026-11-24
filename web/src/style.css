@@ -73,7 +73,8 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 16px; }
 .receipt-charge-fields select { padding-inline: 6px; }
 .receipt-charge > label.check, .receipt-charge > .receipt-custom-shares { margin-top: 14px; }
 .receipt-review { margin-top: 24px; padding: 18px; background: var(--app-selected); border-radius: 10px; }
-.receipt-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.receipt-actions { display: flex; column-gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.receipt-actions .text { padding-inline: 0; }
 .receipt-delete { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; background: var(--app-loss-soft); color: var(--app-loss); }
 .receipt-edit { max-width: 740px; margin-top: 16px; padding-bottom: var(--receipt-keyboard-space, 0px); }
 .receipt-edit h1 { margin: 8px 0 4px; font-size: clamp(1.5rem, 5vw, 2rem); letter-spacing: -.025em; }

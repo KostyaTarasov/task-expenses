@@ -99,6 +99,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
   const previewHeading = useRef<HTMLHeadingElement>(null)
   const successHeading = useRef<HTMLHeadingElement>(null)
   const [newName, setNewName] = useState<string | null>(null)
+  const [nameError, setNameError] = useState('')
   const editor = useRef<HTMLElement>(null)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const manualPickerStarted = useRef(false)
@@ -152,7 +153,6 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
   useEffect(() => {
     if (result) successHeading.current?.focus()
   }, [result])
-
   useEffect(() => {
     const viewport = window.visualViewport
     let fullHeight = viewport?.height ?? window.innerHeight
@@ -189,6 +189,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
       document.removeEventListener('focusout', schedule)
     }
   }, [])
+
   const edit = (update: (current: Form) => Form) => {
     setForm(current => current && { ...update(current), needs_review: true })
     setDirty(true)
@@ -266,7 +267,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
     const name = newName.trim().replace(/\s+/g, ' ')
     if (!name) return
     if (form.participants.some(person => person.toLowerCase() === name.toLowerCase())) {
-      setError('Участник с таким именем уже есть. Добавь фамилию или прозвище.')
+      setNameError('Такое имя уже есть. Добавь фамилию или прозвище.')
       return
     }
     edit(current => ({
@@ -369,15 +370,22 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
         </div>)}
       </div>
       {newName !== null && <div className="receipt-person">
-        <label>Имя<input autoFocus maxLength={64} value={newName} onChange={event => setNewName(event.target.value)} onKeyDown={event => {
+        <label>Имя<input autoFocus maxLength={64} value={newName} aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? 'receipt-name-error' : undefined} onChange={event => {
+          setNewName(event.target.value)
+          setNameError('')
+        }} onKeyDown={event => {
           if (event.key === 'Enter') { event.preventDefault(); addParticipant() }
         }} /></label>
         <button type="button" disabled={!newName.trim()} onClick={addParticipant}>Добавить</button>
         <button type="button" className="text" onClick={() => setNewName(null)}>Отмена</button>
       </div>}
+      {newName !== null && nameError && <p className="hint receipt-warning" id="receipt-name-error" role="alert">{nameError}</p>}
       <div className="receipt-actions">
-        {newName === null && <button type="button" className="text" disabled={form.participants.length >= 10} onClick={() => setNewName('')}>Вписать имя</button>}
-        {closeTelegramApp && <button type="button" className="text" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants}>Выбрать в Telegram</button>}
+        {newName === null && <button type="button" className="text" disabled={form.participants.length >= 10} onClick={() => {
+          setNameError('')
+          setNewName('')
+        }}>Добавить по имени</button>}
+        {closeTelegramApp && <button type="button" className="text" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants}>Добавить через Telegram</button>}
       </div>
       </>}
 
