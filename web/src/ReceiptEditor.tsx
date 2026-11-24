@@ -6,6 +6,7 @@ import { receiptModes } from './receiptModes'
 import { canLeaveReceipt } from './receiptNavigation'
 import { useReceiptNavigationGuard } from './useReceiptNavigationGuard'
 import type { Category, ReceiptChargePayload, ReceiptDraft, ReceiptInput, ReceiptInputPayload, ReceiptPreview, ReceiptResult, SharedReceiptMode } from './types'
+import { currencyCodes } from './format'
 
 type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
 type Mode = 'items' | 'shares'
@@ -24,6 +25,17 @@ function chargeForm(charge: ReceiptInput['service']): ReceiptChargePayload {
 
 const blankItem = () => ({ id: crypto.randomUUID(), name: '', amount: '0.00' })
 const isBlankItem = (item: { name: string; amount: string }) => !item.name.trim() && /^(?:0+(?:[.,]0*)?)?$/.test(item.amount.trim())
+
+const receiptCurrencyTop = ['RUB', 'GEL', 'USD', 'EUR']
+const receiptCurrencyFlags: Record<string, string> = {
+  AED: '🇦🇪', AMD: '🇦🇲', CNY: '🇨🇳', EUR: '🇪🇺', GEL: '🇬🇪', KZT: '🇰🇿',
+  RUB: '🇷🇺', THB: '🇹🇭', TRY: '🇹🇷', USD: '🇺🇸',
+}
+const receiptCurrencies = (selected: string) => {
+  const rest = currencyCodes.filter(code => !receiptCurrencyTop.includes(code)).sort()
+  const codes = [...receiptCurrencyTop, ...rest]
+  return selected && !codes.includes(selected) ? [selected, ...codes] : codes
+}
 
 function formFrom(input: ReceiptInput): Form {
   const participants = input.participants?.length ? input.participants : ['Я']
@@ -268,8 +280,9 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, from
       <div className="receipt-paper">
         <div className="receipt-total-fields">
           <label>Итог в чеке<input inputMode="decimal" value={form.total} onChange={event => edit(current => ({ ...current, total: event.target.value }))} /></label>
-          <label>Валюта<input list="receipt-currencies" maxLength={3} value={form.currency} onChange={event => edit(current => ({ ...current, currency: event.target.value.toUpperCase() }))} /></label>
-          <datalist id="receipt-currencies"><option value="GEL" /><option value="RUB" /><option value="USD" /><option value="EUR" /></datalist>
+          <label>Валюта<select value={form.currency} onChange={event => edit(current => ({ ...current, currency: event.target.value }))}>
+            {receiptCurrencies(form.currency).map(code => <option key={code} value={code}>{receiptCurrencyFlags[code] ?? ''} {code}</option>)}
+          </select></label>
         </div>
         <ReceiptPhoto id={id} compact />
       </div>
@@ -320,7 +333,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, from
         : (sharedSetup || mode === 'items') && <><h3>Позиции чека</h3>{positions}</>}
       {!sharedSetup && mode === 'shares' && <>
         <p className="hint">Укажи окончательную сумму на каждого: уже с его долей чаевых, сервиса и скидки. Их сумма должна совпасть с оплатой. Твоя доля может быть нулевой.</p>
-        <div className="receipt-custom-shares">{form.participants.map((name, index) => <label key={index}>{index === 0 ? 'Моя итоговая доля' : name || `Участник ${index + 1}`}<input inputMode="decimal" value={form.manualShares[index] ?? '0.00'} onChange={event => edit(current => ({ ...current, manualShares: current.participants.map((_, i) => i === index ? event.target.value : current.manualShares[i] ?? '0.00') }))} /></label>)}</div>
+        <div className="receipt-custom-shares">{form.participants.map((name, index) => <label key={index}>{index === 0 ? 'Моя доля' : name || `Участник ${index + 1}`}<input inputMode="decimal" value={form.manualShares[index] ?? '0.00'} onChange={event => edit(current => ({ ...current, manualShares: current.participants.map((_, i) => i === index ? event.target.value : current.manualShares[i] ?? '0.00') }))} /></label>)}</div>
       </>}
 
       <details className="receipt-extra">
