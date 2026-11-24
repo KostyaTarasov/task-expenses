@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -21,6 +22,10 @@ func (a *API) receiptCollaboration(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.receipts.RecordParticipantOpen(r.Context(), view.ReceiptID, userID); err != nil {
 		a.logger.Warn("не удалось учесть открытие совместного чека", "error", err)
+	}
+	if err := a.receipts.ManualDelivery(r.Context(), &view); err != nil {
+		a.error(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, view)
 }
@@ -226,6 +231,113 @@ func (a *API) prepareReceiptContacts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, id)
+}
+
+type receiptRecentContact struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Selected bool   `json:"selected"`
+}
+
+func (a *API) receiptRecentContacts(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if a.debts == nil {
+		a.error(w, domain.ErrNotFound)
+		return
+	}
+	partners, err := a.debts.RecentPartners(ctx, owner)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	if _, err = a.receipts.ContactRequest(ctx, id, owner); err != nil {
+		a.error(w, err)
+		return
+	}
+	recipients, err := a.receipts.Recipients(ctx, id, owner)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	selected := make(map[int64]bool, len(recipients))
+	for _, person := range recipients {
+		selected[person.UserID] = true
+	}
+	contacts := make([]receiptRecentContact, 0, len(partners))
+	for _, partner := range partners {
+		contact := receiptContactFromPartner(partner)
+		contacts = append(contacts, receiptRecentContact{ID: contact.UserID, Name: contact.Name, Selected: selected[contact.UserID]})
+	}
+	writeJSON(w, http.StatusOK, itemsResponse[[]receiptRecentContact]{Items: contacts})
+}
+
+func receiptContactFromPartner(partner domain.DebtPartner) receipt.Contact {
+	name := partner.Name
+	if name == "" {
+		name = partner.Label
+	}
+	return receipt.Contact{UserID: partner.UserID, Name: name}
+}
+
+func (a *API) changeReceiptContacts(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64   `json:"revision"`
+		Recent   []int64 `json:"recent"`
+		Remove   int     `json:"remove"`
+	}
+	if err := decode(w, r, &input); err != nil {
+		a.error(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	id := r.PathValue("id")
+	var view domain.ReceiptCollaborationView
+	var err error
+	switch {
+	case input.Remove > 0 && len(input.Recent) == 0:
+		view, err = a.receipts.RemoveCollaborationContact(ctx, id, owner, input.Revision, input.Remove)
+	case input.Remove == 0 && len(input.Recent) > 0 && len(input.Recent) <= 9 && a.debts != nil:
+		var partners []domain.DebtPartner
+		partners, err = a.debts.RecentPartners(ctx, owner)
+		if err != nil {
+			break
+		}
+		byID := make(map[int64]receipt.Contact, len(partners))
+		for _, partner := range partners {
+			byID[partner.UserID] = receiptContactFromPartner(partner)
+		}
+		contacts := make([]receipt.Contact, 0, len(input.Recent))
+		for _, id := range input.Recent {
+			contact, ok := byID[id]
+			if !ok {
+				a.error(w, domain.ErrNotFound)
+				return
+			}
+			contacts = append(contacts, contact)
+		}
+		view, err = a.receipts.AddCollaborationContacts(ctx, id, owner, input.Revision, contacts)
+	default:
+		err = domain.ErrValidation
+	}
+	if view.Owner {
+		a.receipts.NotifyOwnerUpdated(ctx, owner, id)
+	}
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func WithReceiptInvitationPreparer(prepare ReceiptInvitationPreparer) Option {

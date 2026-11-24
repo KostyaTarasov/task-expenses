@@ -9,6 +9,8 @@ export type SharedReceiptView = Omit<import('./api-types').ReceiptCollaborationV
   state: 'setup' | 'collecting' | 'review' | 'expired' | 'committed'
 }
 
+export type ReceiptListItem = Omit<SharedReceiptView, 'mode'> & { mode: SharedReceiptMode | '' }
+
 export type ReceiptInputPayload = {
   place?: string
   category?: Category

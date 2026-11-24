@@ -15,7 +15,7 @@ import { formatMoney } from './format'
 import { daysBetween, relativeDay } from './date'
 import { depositEventTitle, upcomingDepositEvents } from './depositDates'
 import { useSummaryReveal } from './useSummaryReveal'
-import type { AccountList, CreditResponse, DebtList, Deposit, NetWorth, SharedReceiptView, User } from './types'
+import type { AccountList, CreditResponse, DebtList, Deposit, NetWorth, ReceiptListItem, User } from './types'
 
 type Props = { users: User[]; today: string; localToday: string }
 
@@ -95,7 +95,7 @@ const settlementSections = [
 export function Settlements({ users, today, localToday, initialSection }: Props & { initialSection?: SettlementSectionID }) {
   const userID = String(users[0]?.telegram_id ?? '')
   const [debts, setDebts] = useState<DebtList | null>()
-  const [receipts, setReceipts] = useState<SharedReceiptView[] | null>()
+  const [receipts, setReceipts] = useState<ReceiptListItem[] | null>()
   const [credits, setCredits] = useState<CreditResponse[] | null>()
   const { isOpen, toggleSection, showSection } = useWorkspaceSections<SettlementSectionID>('settlement', initialSection)
   const activeCredits = credits?.filter(item => item.active) ?? []
@@ -110,7 +110,7 @@ export function Settlements({ users, today, localToday, initialSection }: Props 
           <Debts key={`debts-${userID}`} today={localToday} userID={userID} active={isOpen('debts')} onLoaded={setDebts} onFailed={() => setDebts(null)} onPersonOpen={() => showSection('debts')} />
         </WorkspaceSection>
         <WorkspaceSection group="settlement" id="receipts" title="Чеки" description="Разделение покупок" icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? `В работе: ${receipts.length}` : '—'} open={isOpen('receipts')} onToggle={toggleSection}>
-          <Receipts today={today} onLoaded={setReceipts} onFailed={() => setReceipts(null)} />
+          <Receipts onLoaded={setReceipts} onFailed={() => setReceipts(null)} />
         </WorkspaceSection>
         <WorkspaceSection group="settlement" id="credits" title="Кредиты" description="Графики платежей и напоминания" icon={<NavigationIcon name="credits" />} amount={credits === undefined ? <SummaryPlaceholder /> : credits ? paymentHint || `Активных: ${activeCredits.length}` : '—'} open={isOpen('credits')} onToggle={toggleSection}>
           <Credits key={`credits-${userID}`} users={users} today={today} localToday={localToday} userID={userID} onLoaded={setCredits} onFailed={() => setCredits(null)} />

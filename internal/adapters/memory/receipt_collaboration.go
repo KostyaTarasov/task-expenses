@@ -88,11 +88,11 @@ func (r *Repository) ListCollaborationReceipts(_ context.Context, userID int64, 
 	out := []domain.ReceiptDraft{}
 	for _, d := range r.receipts {
 		canResolve := d.UserID == userID && d.HasUnfinishedCollection()
-		if d.Status != domain.ReceiptStatusDraft || d.Collaboration == nil || !now.Before(d.ExpiresAt) && !canResolve {
+		if d.Status != domain.ReceiptStatusDraft || !now.Before(d.ExpiresAt) && !canResolve {
 			continue
 		}
 		allowed := d.UserID == userID
-		if d.Collaboration.State != domain.ReceiptStateSetup {
+		if d.Collaboration != nil && d.Collaboration.State != domain.ReceiptStateSetup {
 			for _, member := range d.Collaboration.Members {
 				allowed = allowed || member.UserID == userID
 			}

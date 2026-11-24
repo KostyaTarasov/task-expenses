@@ -19,6 +19,7 @@ import type {
   ReceiptDraft,
   ReceiptInputPayload,
   ReceiptInvitationResult,
+  ReceiptListItem,
   ReceiptPreview,
   ReceiptShare,
   ReceiptSharePreview,
@@ -123,12 +124,16 @@ export const api = {
   }),
   receiptTelegram: (id: string) => request<{ link: string }>(`/receipts/${encodeURIComponent(id)}/telegram`),
   prepareReceiptInvitation: (query: string, legacy = false) => request<string | undefined>('/receipts/forward', { method: 'POST', body: JSON.stringify({ query, legacy }) }),
-  sharedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts'),
-  closedReceipts: () => request<{ items: SharedReceiptView[] }>('/receipts?closed=1'),
+  sharedReceipts: () => request<{ items: ReceiptListItem[] }>('/receipts'),
+  closedReceipts: () => request<{ items: ReceiptListItem[] }>('/receipts?closed=1'),
   createReceipt: (input: { currency: string; date: string; total: string; participants: string[]; needs_review: boolean }) =>
     request<ReceiptDraft>('/receipts', { method: 'POST', body: JSON.stringify(input) }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
+  receiptRecentContacts: (id: string, signal: AbortSignal) =>
+    request<{ items: { id: number; name: string; selected: boolean }[] }>(`/receipts/${id}/collaboration/contacts`, { signal }),
+  changeReceiptContacts: (id: string, revision: number, change: { recent: number[] } | { remove: number }) =>
+    request<SharedReceiptView>(`/receipts/${id}/collaboration/contacts`, { method: 'PATCH', body: JSON.stringify({ revision, ...change }) }),
   prepareReceiptContacts: (id: string) => request<string>(`/receipts/${encodeURIComponent(id)}/collaboration/contacts`, { method: 'POST' }),
   sendSharedReceiptInvitations: (id: string, revision: number) =>
     request<Omit<ReceiptInvitationResult, 'view'> & { view: SharedReceiptView }>('/receipts/' + encodeURIComponent(id) + '/collaboration/invitations', {

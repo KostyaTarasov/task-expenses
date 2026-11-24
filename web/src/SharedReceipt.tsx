@@ -13,7 +13,9 @@ import type { ReceiptResult, ReceiptSharePreview, SharedReceiptView } from './ty
 const money = (amount: number, currency: string) => `${amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
 const itemLabel = (item: { name: string; quantity?: number }) => item.quantity && item.quantity > 1 ? `${item.name} ×${item.quantity}` : item.name
 
-export function ReceiptRoute({ id, fromChat }: { id: string; fromChat: boolean }) {
+export function ReceiptRoute({ id, fromChat, resumePeople }: {
+  id: string; fromChat: boolean; resumePeople: boolean
+}) {
   const [view, setView] = useState<SharedReceiptView | null>(null)
   const [ordinary, setOrdinary] = useState(false)
   const [error, setError] = useState('')
@@ -40,8 +42,9 @@ export function ReceiptRoute({ id, fromChat }: { id: string; fromChat: boolean }
   if (loading) return <p className="notice" role="status">Загружаю чек…</p>
   if (needLogin) return <p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p>
   if (error) return <section><p className="error" role="alert">{error}</p><button onClick={refresh}>Повторить</button></section>
-  if (ordinary) return <ReceiptEditor id={id} />
-  if (view?.mode === 'manual') return <ReceiptEditor id={id} linkedParticipants={view.participants.slice(1).map(person => person.name)} />
+  if (ordinary || view?.owner && (view.state === 'setup' || view.mode === 'manual')) return <>
+    <ReceiptEditor id={id} initial={ordinary ? undefined : view ?? undefined} resumePeople={resumePeople} onReload={refresh} onPublished={updated => { setOrdinary(false); setView(updated) }} />
+  </>
   return view ? <SharedReceipt key={`${id}:${reload}`} initial={view} fromChat={fromChat} refresh={refresh} /> : null
 }
 
@@ -50,7 +53,6 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
   const self = view.participants.find(person => person.slot === view.self_slot)
   const [selected, setSelected] = useState<string[]>(self?.item_ids ?? [])
   const [amount, setAmount] = useState(self?.amount?.toFixed(2) ?? '')
-  const [editing, setEditing] = useState(initial.owner && initial.state === 'setup' && (fromChat || initial.input.needs_review && Boolean(initial.setup_issue)))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [needLogin, setNeedLogin] = useState(false)
@@ -190,14 +192,6 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     </fieldset>
   </form>
   if (needLogin) return <p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p>
-  if (editing && view.owner && view.state === 'setup') return <ReceiptEditor
-    id={view.receipt_id}
-    sharedSetup
-    collaborationMode={view.mode}
-    fromChat={fromChat}
-    onSharedChange={refresh}
-    onBack={fromChat ? undefined : () => setEditing(false)}
-  />
   if (result) return <section className="receipt-editor section-title shared-receipt">
     <h1>{title}</h1>
     {summary}
@@ -213,10 +207,6 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     <details className="receipt-extra"><summary>Детали чека</summary><ReceiptPhoto id={view.receipt_id} /></details>
   </section>
 
-  const needsEdit = Boolean(view.setup_issue)
-  const readyToSend = !needsEdit && view.pending_invites > 0
-  const showingEqualPreview = view.mode === 'equal' && view.state === 'setup' && view.owner && view.total > 0 && view.participants.length > 1
-  const canPickPeople = Boolean(closeTelegramApp)
   return <section className="receipt-editor section-title shared-receipt" aria-busy={busy}>
     <h1>{title}</h1>
     <p className="hint">{input.place && `${input.place} · `}{receiptModes[view.mode].label}{!view.owner && ` · Оплатил: ${payer}`}</p>
@@ -227,23 +217,6 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
       <summary>Моя доля</summary>{ownShareOpen && shareForm}
     </details>}
     {error && (!canAnswer || view.owner && !ownShareOpen) && <p className="error" role="alert">{error} <button type="button" className="text" disabled={busy} onClick={refreshAnswers}>Обновить данные</button></p>}
-
-    {view.state === 'setup' && view.owner && <section className="receipt-review">
-      <h2>{needsEdit ? 'Чек пока не готов' : readyToSend ? 'Чек готов к отправке' : 'Добавь участников'}</h2>
-      {view.setup_issue && <p>{view.setup_issue[0].toLocaleUpperCase('ru-RU') + view.setup_issue.slice(1)}.</p>}
-      {showingEqualPreview && <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}>
-        <strong>{person.slot === view.self_slot ? 'Твоя доля' : person.name}</strong>
-        {person.amount != null && <span> · {money(person.amount, input.currency)}</span>}
-      </li>)}</ul>}
-      {readyToSend && <p className="hint">Приглашения ещё не отправлены. {view.mode === 'equal' ? 'Каждый подтвердит свою долю или откажется.' : receiptModes[view.mode].hint + '.'}</p>}
-      <div className="receipt-actions">
-        {readyToSend && <button type="button" disabled={busy} onClick={sendInvitations}>Отправить всем</button>}
-        <button type="button" className={!needsEdit && (readyToSend || canPickPeople) ? 'text' : undefined} disabled={busy} onClick={() => setEditing(true)}>
-          ✏️ Изменить чек
-        </button>
-        {canPickPeople && <button type="button" className={needsEdit || readyToSend ? 'text' : undefined} disabled={busy} onClick={() => run(() => openReceiptInBot(view.receipt_id))}>Добавить участников в Telegram</button>}
-      </div>
-    </section>}
 
     <details className="receipt-extra">
       <summary>Детали чека</summary>
@@ -258,9 +231,10 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
       {view.owner && view.mode === 'items' && view.state !== 'setup' && unassigned.length > 0 && <p className="hint">Невыбранные позиции остаются у плательщика: {unassigned.map(itemLabel).join(', ')}</p>}
     </details>
 
-    {!showingEqualPreview && <><h3>Участники</h3>
+    <h3>Участники</h3>
     <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}><strong>{person.slot === 0 && !view.owner ? view.payer_name || 'Плательщик' : person.name}{person.slot === view.self_slot ? ' (ты)' : ''}</strong><span className={`shared-receipt-status ${person.status}`}>{participantStatus(person, view)}</span>{person.amount != null && <p>{money(person.amount, input.currency)}</p>}{person.comment && <p className="hint">{person.comment}</p>}</li>)}</ul>
-    </>}
+    {view.owner && view.state === 'collecting' && view.participants.some(person => person.invitation_delivery === 'failed' && person.status === 'pending') &&
+      <button type="button" className="text" disabled={busy} onClick={() => openReceiptInBot(view.receipt_id)}>Передать личные приглашения в чате</button>}
     {view.owner && view.state === 'collecting' && view.pending_invites > 0 && <button type="button" className="text" disabled={busy} onClick={sendInvitations}>Отправить оставшиеся приглашения ({view.pending_invites})</button>}
     {view.state !== 'setup' && !progress.complete && <button type="button" className="text" disabled={busy} onClick={refreshAnswers}>Обновить ответы</button>}
     {progress.canFinishWithoutPending && <button type="button" className="text" disabled={busy || dirty} onClick={finishWithoutPending}>Завершить без ответивших</button>}

@@ -277,6 +277,15 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.inviteShared(requestCtx, b, m)
 		return
 	}
+	if m.ForwardOrigin != nil && h.receipts != nil && m.Chat.Type == models.ChatTypePrivate {
+		if pick, ok := h.pendingReceiptPick(m.From.ID); ok && pick.card {
+			requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+			defer cancel()
+			if h.receiptPickStep(requestCtx, b, m) {
+				return
+			}
+		}
+	}
 	if h.handlePhotoMessage(ctx, b, m, started) {
 		return
 	}

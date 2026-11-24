@@ -376,3 +376,50 @@ func TestEqualReceiptShowsSharesBeforePublication(t *testing.T) {
 		t.Fatalf("finish = %+v, err = %v", finished, err)
 	}
 }
+
+func TestSetupReceiptContactChangesByMode(t *testing.T) {
+	for _, mode := range []string{domain.ReceiptModeEqual, domain.ReceiptModeManual, domain.ReceiptModeItems, domain.ReceiptModeAmounts} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			s := New(memory.New())
+			draft, err := s.Create(ctx, 1, itemInput())
+			if err != nil {
+				t.Fatal(err)
+			}
+			list, err := s.ListCollaborations(ctx, 1)
+			if err != nil || len(list) != 1 || list[0].ReceiptID != draft.ID || list[0].Mode != "" {
+				t.Fatalf("standalone draft: %+v, %v", list, err)
+			}
+			list, err = s.ListCollaborations(ctx, 2)
+			if err != nil || len(list) != 0 {
+				t.Fatalf("another owner's draft: %+v, %v", list, err)
+			}
+			view, err := s.StartCollaboration(ctx, draft.ID, 1, draft.Revision, mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			contacts := []Contact{{UserID: 2, Name: "Анна"}, {UserID: 3, Name: "Борис"}}
+			view, err = s.AddCollaborationContacts(ctx, draft.ID, 1, view.Revision, contacts)
+			if err != nil || len(view.Participants) != 3 || view.Participants[2].Name != "Борис" {
+				t.Fatalf("people: %+v, %v", view.Participants, err)
+			}
+			repeated, err := s.AddCollaborationContacts(ctx, draft.ID, 1, view.Revision, contacts)
+			if err != nil || repeated.Revision != view.Revision {
+				t.Fatalf("duplicate: revision %d, %v", repeated.Revision, err)
+			}
+			if mode == domain.ReceiptModeManual {
+				return
+			}
+			updated, err := s.RemoveCollaborationContact(ctx, draft.ID, 1, repeated.Revision, 1)
+			if err != nil || len(updated.Participants) != 2 || updated.Participants[1].Name != "Борис" || len(updated.Input.Participants) != 2 {
+				t.Fatalf("after removal: %+v, %v", updated, err)
+			}
+			if _, err := s.RemoveCollaborationContact(ctx, draft.ID, 1, view.Revision, 1); !errors.Is(err, domain.ErrReceiptStale) {
+				t.Fatalf("stale removal: %v", err)
+			}
+			if mode == domain.ReceiptModeEqual && (updated.Participants[1].Amount == nil || *updated.Participants[1].Amount != updated.Total/2) {
+				t.Fatalf("equal share after removal: %+v", updated.Participants)
+			}
+		})
+	}
+}

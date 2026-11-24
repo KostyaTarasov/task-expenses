@@ -15,6 +15,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -223,5 +224,57 @@ func TestPrepareReceiptContactsUsesSessionAndReceiptPath(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("запросов на подготовку: %d", calls)
+	}
+}
+
+type recentReceiptStore struct {
+	*memory.Repository
+}
+
+func (r recentReceiptStore) ListDebtPartners(_ context.Context, owner int64) ([]domain.DebtPartner, error) {
+	if owner != 42 {
+		return nil, nil
+	}
+	return []domain.DebtPartner{{UserID: 7, Name: "Анна"}, {UserID: 8, Name: "Борис"}}, nil
+}
+
+func TestReceiptRecentContactsRequireOwnerAndKnownPartner(t *testing.T) {
+	ctx := context.Background()
+	repo := recentReceiptStore{memory.New()}
+	login := auth.New(&memoryTokens{}, nil)
+	service := receipt.New(repo)
+	handler := NewWithReceipts(budget.New(repo, time.UTC), nil, debt.New(repo, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil)), login, "", nil, nil, service)
+	session := loginAs(t, handler, login, 42)
+	outsider := loginAs(t, handler, login, 43)
+	draft, err := service.Create(ctx, 42, domain.ReceiptInput{Total: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := service.StartCollaboration(ctx, draft.ID, 42, draft.Revision, domain.ReceiptModeEqual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/receipts/" + draft.ID + "/collaboration/contacts"
+	for _, test := range []struct {
+		method  string
+		session *string
+		body    string
+		status  int
+	}{
+		{http.MethodGet, outsider, "", http.StatusNotFound},
+		{http.MethodPatch, session, fmt.Sprintf(`{"revision":%d,"recent":[7,99]}`, view.Revision), http.StatusNotFound},
+		{http.MethodPatch, session, fmt.Sprintf(`{"revision":%d,"recent":[7,8]}`, view.Revision), http.StatusOK},
+		{http.MethodGet, session, "", http.StatusOK},
+	} {
+		req := httptest.NewRequest(test.method, path, strings.NewReader(test.body))
+		authorize(req, test.session)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != test.status {
+			t.Fatalf("%s: got %d, want %d, %s", test.method, w.Code, test.status, w.Body.String())
+		}
+		if test.method == http.MethodGet && test.status == http.StatusOK && strings.Count(w.Body.String(), `"selected":true`) != 2 {
+			t.Fatalf("selected contacts: %s", w.Body.String())
+		}
 	}
 }

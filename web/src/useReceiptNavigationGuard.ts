@@ -1,11 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { setReceiptNavigationGuard } from './receiptNavigation'
 import { confirmAction, setClosingConfirmation } from './telegram'
 
-export function useReceiptNavigationGuard(dirty: boolean, message: string) {
+export function useReceiptNavigationGuard(dirty: boolean, message: string, save?: () => Promise<boolean>) {
+  const currentSave = useRef(save)
+  currentSave.current = save
   useEffect(() => {
     if (!dirty) return
-    const clearGuard = setReceiptNavigationGuard(() => confirmAction(message))
+    const clearGuard = setReceiptNavigationGuard(async () => await currentSave.current?.() || confirmAction(message))
     setClosingConfirmation(true)
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault()

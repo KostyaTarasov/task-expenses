@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { api, HttpError } from './api'
 import { BottomNavigation, NavigationIcon } from './BottomNavigation'
 import { ReceiptRoute } from './SharedReceipt'
+import { NewReceipt } from './Receipts'
 import { ReceiptInvitation } from './ReceiptInvitation'
 import { localDateString } from './date'
 import { addToHomeScreen, closeTelegramApp, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen, panelToken } from './telegram'
@@ -32,7 +33,8 @@ const launchOperation = launchQuery.get('operation')?.match(/^([ei])([1-9][0-9]{
 const launchLimits = launchQuery.get('limits') === '1'
 const launchFragment = new URLSearchParams(window.location.hash.slice(1))
 const launchInvitation = launchFragment.get('receipt_invite')
-const launchReceipt = (launchQuery.get('receipt') ?? launchFragment.get('receipt'))?.match(/^[a-f0-9]{32}$/)?.[0] ?? null
+const launchReceipt = (launchQuery.get('receipt') ?? launchFragment.get('receipt'))?.match(/^(?:[a-f0-9]{32}|new)$/)?.[0] ?? null
+const resumePeople = launchQuery.get('step') === 'people'
 const launchReceiptHash = launchReceipt ? `#receipt=${launchReceipt}` : ''
 
 if (inTelegram) {
@@ -147,7 +149,7 @@ function App({ initData }: { initData: string }) {
     return () => window.removeEventListener('hashchange', changed)
   }, [receiptID])
 
-  const closesApp = inTelegram && receiptID === launchReceipt ? closeTelegramApp : undefined
+  const closesApp = inTelegram && (receiptID === launchReceipt || launchReceipt === 'new') ? closeTelegramApp : undefined
   const closeReceipt = async () => {
     if (closesApp) {
       if (await canLeaveReceipt()) closesApp()
@@ -197,7 +199,7 @@ function App({ initData }: { initData: string }) {
         <p className="notice">Пока нет данных. Отправь первое сообщение боту.</p>
       )}
 
-      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К чекам'}</button><ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} /></>}
+      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К чекам'}</button>{receiptID === 'new' ? <NewReceipt today={today} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}

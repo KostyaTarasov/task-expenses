@@ -16,6 +16,7 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -53,8 +54,8 @@ func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
 	}
 	f.message(1, "/start receipt_"+d.ID, false)
 	panel := f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
-	if strings.Contains(panel.form["reply_markup"], buttonReceiptSend) {
-		t.Fatal("draft has a send button")
+	if strings.Contains(panel.form["reply_markup"], buttonReceiptSend) || !strings.Contains(panel.form["reply_markup"], buttonReceiptContinue) || !strings.Contains(panel.form["reply_markup"], "step=people") {
+		t.Fatalf("unexpected draft keyboard: %s", panel.form["reply_markup"])
 	}
 	request, err := f.h.receipts.ContactRequest(ctx, d.ID, 42)
 	if err != nil {
@@ -813,11 +814,12 @@ func TestSharedReceiptInvitationsRequirePublishAndAreNotSentTwice(t *testing.T) 
 	}
 }
 
-func TestReceiptsButtonExplainsNewReceiptAndStartsManualEditor(t *testing.T) {
+func TestReceiptsButtonOpensMiniAppAndKeepsOldCallback(t *testing.T) {
 	f := newPhotoBot(t)
 	f.message(1, buttonReceipts, false)
 	f.fake.find(t, "sendMessage", "42", textReceiptListEmpty)
-	f.fake.find(t, "sendMessage", "42", receiptNewCallback)
+	f.fake.find(t, "sendMessage", "42", "web_app")
+	f.fake.find(t, "sendMessage", "42", "?receipt=new")
 	sharedCallback(f, 42, receiptNewCallback)
 	f.fake.find(t, "sendMessage", "42", "Распределю сам")
 	if f.chat.calls != 0 || f.vision.calls != 0 {
@@ -1199,6 +1201,25 @@ func TestMiniAppInvitationsRequireCurrentOwnerAndSendOnce(t *testing.T) {
 	}
 }
 
+func TestReceiptContactCanBeForwardedWhenPickerIsUnavailable(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	view := sharedReceipt(t, f)
+	f.message(1, "/start receipt_"+view.ReceiptID, false)
+	message := &models.Message{ID: 2, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+		Photo: []models.PhotoSize{{FileID: "photo"}}, ForwardOrigin: &models.MessageOrigin{Type: models.MessageOriginTypeHiddenUser}}
+	f.h.Handle(ctx, f.b, &models.Update{Message: message})
+	f.fake.find(t, "sendMessage", "42", textReceiptContactHidden)
+	message.ID++
+	message.ForwardOrigin = &models.MessageOrigin{Type: models.MessageOriginTypeUser,
+		MessageOriginUser: &models.MessageOriginUser{SenderUser: models.User{ID: 7, FirstName: "Анна"}}}
+	f.h.Handle(ctx, f.b, &models.Update{Message: message})
+	updated, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 42)
+	if err != nil || len(updated.Participants) != 2 || updated.Participants[1].Name != "Анна" || f.vision.calls != 0 || f.fake.sentTo("7") != 0 {
+		t.Fatalf("forwarded participant: %+v, %v", updated.Participants, err)
+	}
+}
+
 func TestUpdateReceiptMessageEditsExistingCard(t *testing.T) {
 	f := newPhotoBot(t)
 	id, err := updateReceiptMessage(context.Background(), f.b, 42, 0, "Первый вариант", "", nil)
@@ -1226,5 +1247,53 @@ func TestSharedReceiptDebtsPromptPaymentDetailsOnce(t *testing.T) {
 		if strings.Contains(call.form["text"], textPaymentPrompt) {
 			t.Fatal("payment details prompt sent twice after receipt debt delivery")
 		}
+	}
+}
+
+func TestMiniAppManualReceiptSendsPersonalRequestsOnlyOnce(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.debts.WithNotifier(NewNotifier(f.b, f.h.logger))
+	f.h.receipts.WithShareDebts(f.h.debts)
+	ctx := context.Background()
+	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Total: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, draft.ID, 42, draft.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = f.h.receipts.AddCollaborationContacts(ctx, draft.ID, 42, view.Revision, []receipt.Contact{{UserID: 7, Name: "Анна"}, {UserID: 8, Name: "Борис"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := view.Input
+	input.Shares = []domain.Money{1000, 1000, 1000}
+	draft, err = f.h.receipts.Update(ctx, draft.ID, 42, view.Revision, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := f.h.receipts.Commit(ctx, draft.ID, 42, draft.Revision)
+	if err != nil || len(first.Debts) != 2 {
+		t.Fatalf("commit: %+v, %v", first, err)
+	}
+	replayed, err := f.h.receipts.Commit(ctx, draft.ID, 42, draft.Revision)
+	if err != nil || len(replayed.Debts) != 2 || replayed.Debts[0].ID != first.Debts[0].ID {
+		t.Fatalf("commit replay: %+v, %v", replayed, err)
+	}
+	view, err = f.h.receipts.Collaboration(ctx, draft.ID, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.fake.forbidden["8"] = true
+	send := f.h.ReceiptInvitationSender(f.b)
+	outcome, err := send(ctx, draft.ID, 42, view.Revision)
+	if err != nil || outcome.Sent != 1 || outcome.Failed != 1 || !outcome.ForwardingMessageSent ||
+		outcome.View.Participants[1].InvitationDelivery != "sent" || outcome.View.Participants[2].InvitationDelivery != "failed" {
+		t.Fatalf("delivery: %+v, %v", outcome, err)
+	}
+	again, err := send(ctx, draft.ID, 42, outcome.View.Revision)
+	if err != nil || again.Sent != 0 || again.Failed != 0 || f.fake.sentTo("7") != 1 {
+		t.Fatalf("delivery replay: %+v, %v", again, err)
 	}
 }

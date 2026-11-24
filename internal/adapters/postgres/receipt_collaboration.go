@@ -79,7 +79,7 @@ func (p *Store) ReceiptByContactRequest(ctx context.Context, owner int64, reques
 	return scanReceipt(p.db(ctx).QueryRow(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE user_id=$1 AND collaboration->>'request_id'=$2::int::text`, owner, requestID))
 }
 func (p *Store) ListCollaborationReceipts(ctx context.Context, userID int64, now time.Time, limit int) ([]domain.ReceiptDraft, error) {
-	rows, err := p.db(ctx).Query(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE status='draft' AND collaboration IS NOT NULL
+	rows, err := p.db(ctx).Query(ctx, `SELECT `+receiptColumns+` FROM receipt_drafts WHERE status='draft'
 		AND (user_id=$1 AND (expires_at>$2 OR collaboration->>'state' IN ('collecting','review'))
 			OR expires_at>$2 AND collaboration->>'state'<>'setup' AND collaboration @> jsonb_build_object('members', jsonb_build_array(jsonb_build_object('user_id', $1::bigint))))
 		ORDER BY updated_at DESC,id LIMIT $3`, userID, now, limit)

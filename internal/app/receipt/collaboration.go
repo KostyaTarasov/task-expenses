@@ -129,6 +129,19 @@ func (s *Service) AddCollaborationContacts(ctx context.Context, id string, owner
 	return view, contactErr
 }
 
+func (s *Service) RemoveCollaborationContact(ctx context.Context, id string, owner, revision int64, slot int) (domain.ReceiptCollaborationView, error) {
+	d, err := s.ownerCollaboration(ctx, id, owner, revision, domain.ReceiptStateSetup)
+	if err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	if slot <= 0 || slot >= len(d.Collaboration.Members) || d.Collaboration.Mode == domain.ReceiptModeManual {
+		return domain.ReceiptCollaborationView{}, invalid("выбери участника чека")
+	}
+	d.Collaboration.Members = slices.Delete(d.Collaboration.Members, slot, slot+1)
+	d.Input.Participants = memberNames(d.Collaboration)
+	return s.saveCollaboration(ctx, d, revision, owner)
+}
+
 func appendCollaborationContact(d *domain.ReceiptDraft, contact Contact) error {
 	if contact.UserID <= 0 || contact.UserID == d.UserID {
 		return invalid("выбери другого участника")
@@ -627,10 +640,49 @@ func (s *Service) ContactRequest(ctx context.Context, id string, owner int64) (i
 	if err != nil {
 		return 0, err
 	}
-	if d.Collaboration == nil || d.Collaboration.State != domain.ReceiptStateSetup {
+	if d.Status != domain.ReceiptStatusDraft || d.Collaboration == nil || d.Collaboration.State != domain.ReceiptStateSetup {
 		return 0, domain.ErrReceiptStale
 	}
 	return d.Collaboration.RequestID, nil
+}
+
+func (s *Service) ManualDelivery(ctx context.Context, view *domain.ReceiptCollaborationView) error {
+	if !view.Owner || view.Mode != domain.ReceiptModeManual || view.State != domain.ReceiptStateCommitted || s.debts == nil {
+		return nil
+	}
+	draft, err := s.Get(ctx, view.ReceiptID, view.OwnerID)
+	if err != nil {
+		return err
+	}
+	for i, member := range draft.Collaboration.Members {
+		if i == 0 || i >= len(view.Participants) || view.Participants[i].Name != member.Name {
+			continue
+		}
+		for _, saved := range draft.Result.Debts {
+			if saved.Counterparty != member.Name {
+				continue
+			}
+			current, err := s.debts.Get(ctx, saved.ID, view.OwnerID)
+			if errors.Is(err, domain.ErrNotFound) {
+				break
+			}
+			if err != nil {
+				return fmt.Errorf("статус запроса по долгу чека: %w", err)
+			}
+			person := &view.Participants[i]
+			switch current.Status {
+			case domain.DebtConfirmed:
+				person.Status = domain.ReceiptParticipantSubmitted
+			case domain.DebtPending:
+				person.InvitationDelivery = domain.ReceiptInvitationSent
+				if current.InviteUntil != nil && current.InviteUntil.UnixMicro() == member.UndeliveredUntil {
+					person.InvitationDelivery = domain.ReceiptInvitationFailed
+				}
+			}
+			break
+		}
+	}
+	return nil
 }
 func (s *Service) ResolveContactRequest(ctx context.Context, owner int64, requestID int32) (domain.ReceiptCollaborationView, error) {
 	if owner <= 0 || requestID >= 0 {
@@ -892,6 +944,13 @@ func (s *Service) ListCollaborations(ctx context.Context, userID int64) ([]domai
 	}
 	out := []domain.ReceiptCollaborationView{}
 	for _, d := range drafts {
+		if d.Collaboration == nil {
+			if d.UserID == userID {
+				out = append(out, domain.ReceiptCollaborationView{ReceiptID: d.ID, Owner: true, OwnerID: userID, Revision: d.Revision,
+					State: domain.ReceiptStateSetup, Input: d.Input, Total: collaborationTotal(d.Input), ExpiresAt: d.ExpiresAt, Participants: []domain.ReceiptParticipantView{}})
+			}
+			continue
+		}
 		if d.Collaboration.State == domain.ReceiptStateSetup && d.UserID != userID {
 			continue
 		}

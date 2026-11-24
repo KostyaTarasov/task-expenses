@@ -53,10 +53,14 @@ type pendingDebtStep struct {
 	fromPhoto  bool
 }
 
-func debtsMenuKeyboard() models.ReplyKeyboardMarkup {
+func (h *Handler) debtsMenuKeyboard(userID int64) models.ReplyKeyboardMarkup {
+	newReceipt := models.KeyboardButton{Text: buttonNewReceipt}
+	if app := h.receiptAppToken(userID, "new"); app != "" && h.receipts != nil && h.auth != nil {
+		newReceipt.WebApp = &models.WebAppInfo{URL: app}
+	}
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonDebtNew}, {Text: buttonNewReceipt}},
+			{{Text: buttonDebtNew}, newReceipt},
 			{{Text: buttonBack}, {Text: buttonDebtRepay}},
 		},
 		ResizeKeyboard: true,
@@ -168,7 +172,7 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 		case debtStepRepaidMe, debtStepRepaidI:
 			h.showRepaymentMenu(ctx, b, chatID, userID, textDebtRepayMenu)
 		case debtStepNew, debtStepRepay:
-			h.sendDebtKeyboard(ctx, b, chatID, buttonDebts, debtsMenuKeyboard())
+			h.sendDebtKeyboard(ctx, b, chatID, buttonDebts, h.debtsMenuKeyboard(userID))
 		default:
 			return false
 		}

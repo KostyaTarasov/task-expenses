@@ -95,12 +95,12 @@ func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int6
 	}
 	parts := screenParts(text)
 	if len(rows) > 0 && len(parts) == 1 {
-		h.sendDebtKeyboard(ctx, b, chatID, buttonDebts, debtsMenuKeyboard())
+		h.sendDebtKeyboard(ctx, b, chatID, buttonDebts, h.debtsMenuKeyboard(userID))
 	}
 	for i, part := range parts[:len(parts)-1] {
 		params := &bot.SendMessageParams{ChatID: chatID, Text: part, ParseMode: models.ParseModeHTML}
 		if i == 0 && len(rows) > 0 {
-			params.ReplyMarkup = debtsMenuKeyboard()
+			params.ReplyMarkup = h.debtsMenuKeyboard(userID)
 		}
 		if _, err := b.SendMessage(ctx, params); err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
@@ -109,7 +109,7 @@ func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int6
 	}
 	last := parts[len(parts)-1]
 	if len(rows) == 0 {
-		h.sendDebtKeyboard(ctx, b, chatID, last, debtsMenuKeyboard())
+		h.sendDebtKeyboard(ctx, b, chatID, last, h.debtsMenuKeyboard(userID))
 		return
 	}
 	if h.richDebts(ctx, userID) {
