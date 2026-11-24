@@ -40,6 +40,7 @@ const (
 	actionDebtOwe      menuAction = "debt_owe"
 	actionDebtSplit    menuAction = "debt_split"
 	actionDebtItems    menuAction = "debt_items"
+	actionDebtRepay    menuAction = "debt_repay"
 	actionDebtRepaidMe menuAction = "debt_repaid_me"
 	actionDebtRepaidI  menuAction = "debt_repaid_i"
 )
@@ -138,6 +139,8 @@ func actionFor(text string) menuAction {
 		return actionDebtSplit
 	case buttonDebtItems, buttonNewReceipt:
 		return actionDebtItems
+	case buttonDebtRepay:
+		return actionDebtRepay
 	case buttonDebtRepaidMe:
 		return actionDebtRepaidMe
 	case buttonDebtRepaidI:

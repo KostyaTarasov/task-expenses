@@ -1844,6 +1844,10 @@ func checkMatchingDebtChoice(t *testing.T, mode domain.WidgetMode) {
 		t.Fatal(err)
 	}
 	d.handler.WithWidgets(settings)
+	if mode == domain.WidgetModeOn {
+		d.message(1, buttonDebts, nil)
+		d.fake.find(t, "sendMessage", "1", textDebtsMenu)
+	}
 	d.fake.reset()
 	d.message(1, "Самвел мне должен 5 рублей за обед <3", nil)
 	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 5 ₽?")
@@ -1883,6 +1887,7 @@ func checkMatchingDebtChoice(t *testing.T, mode domain.WidgetMode) {
 	if d.fake.sentTo("2") != 0 || d.fake.sentTo("3") != 0 || len(callsOf(d.fake, "sendWidget")) != 0 {
 		t.Fatal("the picker should be a chat message and await explicit selection")
 	}
+	recipient := int64(2)
 	if mode == domain.WidgetModeOff {
 		d.message(1, keyboard.Keyboard[0][0].Text, nil)
 		d.fake.find(t, "sendMessage", "2", "просит подтвердить долг")
@@ -1890,11 +1895,21 @@ func checkMatchingDebtChoice(t *testing.T, mode domain.WidgetMode) {
 			t.Fatal("request sent to someone else")
 		}
 	} else {
+		recipient = 3
 		d.message(1, "", &models.UsersShared{RequestID: int(contact.RequestUsers.RequestID), Users: []models.SharedUser{{UserID: 3}}})
 		d.fake.find(t, "sendMessage", "3", "просит подтвердить долг")
 		if d.fake.sentTo("2") != 0 {
 			t.Fatal("suggested recipient received the request despite contact selection")
 		}
+	}
+	requested, err := d.debts.Get(ctx, invite.debtID, 1)
+	if err != nil || requested.Status != domain.DebtPending || requested.Amount != 500 || requested.InviteeID == nil || *requested.InviteeID != recipient {
+		t.Fatalf("запрос долга = %+v, ошибка = %v", requested, err)
+	}
+	d.press(recipient, callback(cbDebtAccept, invite.debtID, false))
+	confirmed, err := d.debts.Get(ctx, invite.debtID, recipient)
+	if err != nil || confirmed.Status != domain.DebtConfirmed || confirmed.Direction != domain.IOwe || confirmed.Remaining != 500 {
+		t.Fatalf("подтверждённый долг = %+v, ошибка = %v", confirmed, err)
 	}
 }
 

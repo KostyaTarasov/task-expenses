@@ -36,15 +36,26 @@ func TestDebtMenuNavigatesAndTellsAgentKind(t *testing.T) {
 	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC).WithDebts(d.debts)
 	d.handler = New(runner, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
 
+	d.message(1, buttonDebts, nil)
+	menu := d.fake.find(t, "sendMessage", "1", textDebtsMenu)
+	for _, label := range []string{buttonDebtRepaidMe, buttonDebtRepaidI} {
+		if strings.Contains(menu.form["reply_markup"], label) {
+			t.Fatalf("в главном меню долгов видна кнопка %q", label)
+		}
+	}
+
 	steps := []struct {
 		text, want string
 	}{
-		{buttonDebts, buttonDebtNew},
 		{buttonDebtNew, buttonDebtOwe},
 		{buttonDebtOwed, "Напиши, кто и сколько"},
 		{buttonBack, buttonDebtOwe},
-		{buttonBack, buttonDebtRepaidMe},
+		{buttonBack, buttonDebtRepay},
+		{buttonDebtRepay, buttonDebtRepaidMe},
+		{buttonDebtRepaidI, textDebtRepaidINone},
+		{buttonBack, buttonDebtRepay},
 		{buttonBack, textBack},
+		{"➕ Новый долг", buttonDebtOwe},
 	}
 	for _, step := range steps {
 		d.fake.reset()
@@ -89,11 +100,21 @@ func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 	}
 	label := fmt.Sprintf(buttonRepayNet, "Вася", debtAmount(500000, "RUB"))
 
+	d.message(1, buttonDebtRepay, nil)
 	d.message(1, buttonDebtRepaidMe, nil)
 	call := d.fake.find(t, "sendMessage", "1", label)
 	if markup := call.form["reply_markup"]; strings.Contains(markup, "Петя") || strings.Contains(markup, "Чужой") {
 		t.Fatalf("reply_markup = %s", markup)
 	}
+	d.fake.reset()
+	d.message(1, buttonBack, nil)
+	menu := d.fake.find(t, "sendMessage", "1", textDebtRepayMenu)
+	for _, button := range []string{buttonDebtRepaidMe, buttonDebtRepaidI, buttonBack} {
+		if !strings.Contains(menu.form["reply_markup"], button) {
+			t.Fatalf("в меню возврата отсутствует %q", button)
+		}
+	}
+	d.message(1, buttonDebtRepaidMe, nil)
 	d.message(1, label, nil)
 	if !strings.HasSuffix(client.last, debtStepPrefixes[debtStepRepaidMe]+label) {
 		t.Fatalf("agent got %q", client.last)

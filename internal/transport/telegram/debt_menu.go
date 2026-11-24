@@ -21,6 +21,7 @@ const (
 	debtStepNew          debtStep = "new"
 	debtStepOwed         debtStep = "owed"
 	debtStepOwe          debtStep = "owe"
+	debtStepRepay        debtStep = "repay"
 	debtStepRepaidMe     debtStep = "repaid_me"
 	debtStepRepaidI      debtStep = "repaid_i"
 	debtStepPayment      debtStep = "payment"
@@ -56,12 +57,24 @@ func debtsMenuKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonDebtNew}, {Text: buttonNewReceipt}},
-			{{Text: buttonDebtRepaidMe}, {Text: buttonDebtRepaidI}},
+			{{Text: buttonDebtRepay}},
 			{{Text: buttonBack}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	}
+}
+
+func (h *Handler) showRepaymentMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, text string) {
+	h.setDebtStep(userID, debtStepRepay)
+	h.sendDebtKeyboard(ctx, b, chatID, text, models.ReplyKeyboardMarkup{
+		Keyboard: [][]models.KeyboardButton{
+			{{Text: buttonDebtRepaidMe}, {Text: buttonDebtRepaidI}},
+			{{Text: buttonBack}},
+		},
+		ResizeKeyboard: true,
+		IsPersistent:   true,
+	})
 }
 
 func newDebtKeyboard() models.ReplyKeyboardMarkup {
@@ -153,7 +166,9 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 		case debtStepOwed, debtStepOwe:
 			h.setDebtStep(userID, debtStepNew)
 			h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
-		case debtStepNew, debtStepRepaidMe, debtStepRepaidI:
+		case debtStepRepaidMe, debtStepRepaidI:
+			h.showRepaymentMenu(ctx, b, chatID, userID, textDebtRepayMenu)
+		case debtStepNew, debtStepRepay:
 			h.sendDebtKeyboard(ctx, b, chatID, textDebtsMenu, debtsMenuKeyboard())
 		default:
 			return false
@@ -161,7 +176,7 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 		return true
 	}
 	switch action {
-	case actionDebtNew, actionDebtOwed, actionDebtOwe, actionDebtSplit, actionDebtItems, actionDebtRepaidMe, actionDebtRepaidI:
+	case actionDebtNew, actionDebtOwed, actionDebtOwe, actionDebtSplit, actionDebtItems, actionDebtRepay, actionDebtRepaidMe, actionDebtRepaidI:
 	default:
 		return false
 	}
@@ -175,6 +190,8 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 		h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
 	case actionDebtItems:
 		h.createReceiptDraft(ctx, b, m, nil, 0, true)
+	case actionDebtRepay:
+		h.showRepaymentMenu(ctx, b, chatID, userID, textDebtRepayMenu)
 	case actionDebtRepaidMe:
 		h.offerRepayment(ctx, b, chatID, userID, domain.OwedToMe)
 	case actionDebtRepaidI:
@@ -252,7 +269,7 @@ func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID
 	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
 	if err != nil {
 		h.logger.Error("не удалось получить долги для возврата", "error", err, "user_id", userID)
-		h.sendDebtKeyboard(ctx, b, chatID, textMenuFailed, debtsMenuKeyboard())
+		h.showRepaymentMenu(ctx, b, chatID, userID, textMenuFailed)
 		return
 	}
 	var labels []string
@@ -269,7 +286,7 @@ func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID
 		step, prompt, none = debtStepRepaidI, textDebtRepaidIPrompt, textDebtRepaidINone
 	}
 	if len(labels) == 0 {
-		h.sendDebtKeyboard(ctx, b, chatID, none, debtsMenuKeyboard())
+		h.showRepaymentMenu(ctx, b, chatID, userID, none)
 		return
 	}
 	h.setDebtStep(userID, step)
