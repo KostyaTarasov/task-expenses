@@ -88,6 +88,10 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 
 	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 102, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: "Вася · 2"}})
 	f.fake.find(t, "sendMessage", "42", textReceiptParticipantAdded)
+	card := f.fake.find(t, "sendMessage", "42", textReceiptAmountsSendHint)
+	if !strings.Contains(card.form["text"], textReceiptCardNotSent) || !strings.Contains(card.form["reply_markup"], buttonReceiptSend) {
+		t.Fatalf("после выбора недавнего должна появиться сводка с дальнейшим действием: %+v", card.form)
+	}
 	if _, ok := f.h.pendingReceiptPick(42); ok {
 		t.Fatal("состояние выбора не очищено после добавления")
 	}
@@ -199,7 +203,7 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 
 	f.fake.reset()
 	sharedCallback(f, 42, collectionCallback(view, "open"))
-	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
+	panel := f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
 	if !strings.Contains(panel.form["reply_markup"], `"is_persistent":true`) {
 		t.Fatalf("панель чека не закреплена: %s", panel.form["reply_markup"])
 	}
@@ -243,7 +247,7 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 
 	f.fake.reset()
 	f.h.Handle(ctx, f.b, textUpdate(42, buttonBack))
-	back := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
+	back := f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
 	if !strings.Contains(back.form["reply_markup"], buttonReceiptCardContacts) {
 		t.Fatalf("«Назад» не вернул панель чека: %s", back.form["reply_markup"])
 	}

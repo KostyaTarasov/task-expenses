@@ -124,8 +124,8 @@ func TestEqualPublicationWaitsForParticipantConsent(t *testing.T) {
 	if err != nil || saved.Result == nil || saved.Result.Expense == nil || saved.Result.Expense.Amount != 334 || saved.Result.Debts[0].Amount+saved.Result.Debts[1].Amount+saved.Result.Expense.Amount != 1001 {
 		t.Fatalf("saved = %+v, err = %v", saved, err)
 	}
-	if repeated, err := s.SplitEqually(ctx, view.ReceiptID, 1, 1); err != nil || repeated.State != domain.ReceiptStateCommitted || repeated.ReceiptID != view.ReceiptID {
-		t.Fatalf("retry = %+v, err = %v", repeated, err)
+	if _, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, 1); !errors.Is(err, domain.ErrReceiptStale) {
+		t.Fatalf("retry = %v", err)
 	}
 	if items, err := repo.ListDebts(ctx, domain.DebtFilter{UserID: 1}); err != nil || len(items) != 2 {
 		t.Fatalf("duplicate debts = %+v, err = %v", items, err)

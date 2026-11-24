@@ -223,9 +223,13 @@ func (h *Handler) receiptModesInput(ctx context.Context, b *bot.Bot, m *models.M
 
 func (h *Handler) showReceiptCollaboration(ctx context.Context, b *bot.Bot, chatID, userID int64, view domain.ReceiptCollaborationView) {
 	pick, ok := h.prepareReceiptCardPanel(ctx, b, userID, view)
-	h.sendReceiptCollaboration(ctx, b, chatID, userID, view)
 	if ok {
 		h.sendReceiptCardPanel(ctx, b, chatID, pick)
+	}
+	if view.Owner && chatID == userID {
+		h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, userID, true)
+	} else {
+		h.sendReceiptCollaboration(ctx, b, chatID, userID, view)
 	}
 }
 
@@ -285,12 +289,6 @@ func (h *Handler) receiptCollaborationResult(ctx context.Context, b *bot.Bot, m 
 	}
 	if err := h.receipts.RecordParticipantOpen(ctx, id, m.From.ID); err != nil {
 		h.logger.Warn("не удалось учесть открытие совместного чека", "error", err)
-	}
-	if view.Owner && view.State != domain.ReceiptStateSetup && view.State != domain.ReceiptStateCollecting {
-		if draft, getErr := h.receipts.Get(ctx, id, m.From.ID); getErr == nil && draft.Status == domain.ReceiptStatusCommitted {
-			h.updateReceiptOwnerCard(ctx, b, draft.ID, m.From.ID, true)
-			return true
-		}
 	}
 	h.showReceiptCollaboration(ctx, b, m.Chat.ID, m.From.ID, view)
 	return true
@@ -360,19 +358,29 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 	if err != nil {
 		return messageID, err
 	}
-	total := domain.MoneyText(view.Total, view.Input.Currency)
-	text := fmt.Sprintf(textReceiptTitleNumber, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), total)
-	if view.Input.Place != "" {
-		text = fmt.Sprintf(textReceiptTitlePlace, view.Input.Place, view.Input.Date.String(), total)
-	}
-	text = html.EscapeString(text)
-	if view.Owner && view.Mode == domain.ReceiptModeManual {
+	text := html.EscapeString(receiptCardTitle(view))
+	if view.Owner && view.Mode == domain.ReceiptModeManual && view.State == domain.ReceiptStateSetup {
+		preview, previewErr := h.receipts.Preview(ctx, view.ReceiptID, userID, view.Revision)
+		editor.Text = buttonReceiptCardEdit
+		editor.Style = "primary"
+		text += "\n" + buttonReceiptManual
+		if previewErr == nil {
+			for i, share := range preview.Shares {
+				name := share.Name
+				if i == 0 {
+					name = textReceiptCardMyShare
+				}
+				text += "\n• " + html.EscapeString(name) + " — " + html.EscapeString(domain.MoneyText(share.Amount, view.Input.Currency))
+			}
+			text += textReceiptManualReview
+			return updateReceiptMessage(ctx, b, chatID, messageID, text, models.ParseModeHTML, [][]models.InlineKeyboardButton{{editor}})
+		}
 		for _, name := range view.Input.Participants[1:] {
 			text += "\n• " + html.EscapeString(name)
 		}
 		return updateReceiptMessage(ctx, b, chatID, messageID, text+textReceiptManualPeople, models.ParseModeHTML, [][]models.InlineKeyboardButton{{editor}})
 	}
-	if view.PayerName != "" {
+	if !view.Owner && view.PayerName != "" {
 		text += textReceiptCardPayer + html.EscapeString(view.PayerName)
 	}
 	var rows [][]models.InlineKeyboardButton
@@ -410,6 +418,14 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 		}
 		rows = append(rows, []models.InlineKeyboardButton{editor})
 	} else {
+		switch view.Mode {
+		case domain.ReceiptModeEqual:
+			text += "\n" + buttonReceiptModeEqual
+		case domain.ReceiptModeItems:
+			text += "\n" + buttonReceiptModeItems
+		case domain.ReceiptModeAmounts:
+			text += "\n" + buttonReceiptModeAmounts
+		}
 		people, peopleErr := h.receipts.Recipients(ctx, view.ReceiptID, userID)
 		if peopleErr != nil {
 			return messageID, peopleErr
@@ -421,6 +437,9 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 		}
 		for _, participant := range view.Participants {
 			status := textReceiptCardWaiting
+			if !participant.Notified {
+				status = textReceiptCardNotSent
+			}
 			switch participant.Status {
 			case domain.ReceiptParticipantSubmitted:
 				status = textReceiptCardAnswered
@@ -431,27 +450,38 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 				status = textReceiptEqualOwnerDeclinedStatus
 			}
 			name := html.EscapeString(participant.Name)
-			_, guest := bySlot[participant.Slot]
-			if guest && participant.Status == domain.ReceiptParticipantPending {
-				waiting++
-			}
-			if participant.Slot == 0 && view.Mode != domain.ReceiptModeEqual && participant.Status != domain.ReceiptParticipantSubmitted {
-				status = textReceiptCardOptionalPayer
-			}
-			if person, ok := bySlot[participant.Slot]; ok {
+			if participant.Slot == view.SelfSlot {
+				name, status = textReceiptCardYou, textReceiptCardYouPaid
+			} else if person, ok := bySlot[participant.Slot]; ok {
 				name = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, person.UserID, name)
+				if participant.Notified && participant.Status == domain.ReceiptParticipantPending {
+					waiting++
+				}
+			}
+			if participant.Amount != nil && (view.State != domain.ReceiptStateSetup || view.Mode == domain.ReceiptModeEqual && view.Total > 0 && len(view.Participants) > 1) {
+				name += " · " + html.EscapeString(domain.MoneyText(*participant.Amount, view.Input.Currency))
 			}
 			text += "\n• " + name + " — " + status
 		}
 		switch view.State {
 		case domain.ReceiptStateSetup:
-			if view.Mode == domain.ReceiptModeEqual {
-				text += textReceiptEqualSetupHint
-				if len(view.Participants) > 1 {
-					rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptEqualPreview, CallbackData: collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36))}})
-				}
-			} else {
+			switch {
+			case view.SetupIssue != "":
+				text += fmt.Sprintf(textReceiptCardNeedsEdit, html.EscapeString(view.SetupIssue))
+				editor.Text, editor.Style = buttonReceiptCardEdit, "primary"
+				rows = append(rows, []models.InlineKeyboardButton{editor})
+			case unsent == 0:
+				text += textReceiptCardNeedsPeople
+			default:
 				text += textReceiptCardSetup
+				switch view.Mode {
+				case domain.ReceiptModeEqual:
+					text += textReceiptEqualSendHint
+				case domain.ReceiptModeItems:
+					text += textReceiptItemsSendHint
+				case domain.ReceiptModeAmounts:
+					text += textReceiptAmountsSendHint
+				}
 				rows = append(rows, []models.InlineKeyboardButton{{Style: "success", Text: buttonReceiptSend, CallbackData: collectionCallback(view, "send")}})
 			}
 		case domain.ReceiptStateCollecting:
@@ -485,6 +515,14 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 		}
 	}
 	return updateReceiptMessage(ctx, b, chatID, messageID, text, models.ParseModeHTML, rows)
+}
+
+func receiptCardTitle(view domain.ReceiptCollaborationView) string {
+	total := domain.MoneyText(view.Total, view.Input.Currency)
+	if view.Input.Place != "" {
+		return fmt.Sprintf(textReceiptTitlePlace, view.Input.Place, view.Input.Date.String(), total)
+	}
+	return fmt.Sprintf(textReceiptTitleNumber, view.ReceiptID[len(view.ReceiptID)-6:], view.Input.Date.String(), total)
 }
 
 func updateReceiptMessage(ctx context.Context, b *bot.Bot, chatID int64, messageID int, text string, mode models.ParseMode, rows [][]models.InlineKeyboardButton) (int, error) {
@@ -560,19 +598,12 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.showReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 	case "open":
 		h.answer(ctx, b, q.ID, "", false)
-		if view.Owner {
-			pick, ok := h.prepareReceiptCardPanel(requestCtx, b, q.From.ID, view)
-			h.updateReceiptOwnerCard(requestCtx, b, view.ReceiptID, q.From.ID, true)
-			if ok {
-				h.sendReceiptCardPanel(requestCtx, b, q.From.ID, pick)
-			}
-		} else {
-			h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
-		}
+		h.showReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 	case "debt", "forward":
 		h.receiptDebtAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
-	case "eq", "eqok":
-		h.receiptEqualAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
+	case "eq":
+		h.answer(ctx, b, q.ID, "", false)
+		h.showReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 	case "eqyes", "eqno":
 		h.receiptEqualResponseAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, view: view})
 	case "debtall":
@@ -589,7 +620,7 @@ func (h *Handler) handleReceiptCollaborationCallback(ctx context.Context, b *bot
 		h.receiptContactsAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "add":
 		h.receiptAddAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
-	case "send":
+	case "send", "eqok":
 		h.receiptSendAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
 	case "resend":
 		h.receiptResendAction(receiptAction{ctx: ctx, request: requestCtx, b: b, q: q, id: id, action: action, parts: parts, view: view})
@@ -650,53 +681,6 @@ func (h *Handler) receiptDebtAction(a receiptAction) {
 	}
 	h.answer(ctx, b, q.ID, "", false)
 	h.sendSharedReceiptDebt(requestCtx, b, q.From.ID, id, slot, a.action == "forward")
-}
-
-func (h *Handler) receiptEqualAction(a receiptAction) {
-	ctx, requestCtx, b, q, id, parts, view, action := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view, a.action
-	if len(parts) != 4 || view.Mode != domain.ReceiptModeEqual || view.State != domain.ReceiptStateSetup {
-		h.answer(requestCtx, b, q.ID, textReceiptCardChanged, false)
-		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
-		return
-	}
-	revision, parseErr := strconv.ParseInt(parts[3], 36, 64)
-	if parseErr != nil || revision != view.Revision {
-		h.answer(requestCtx, b, q.ID, textReceiptCardChanged, false)
-		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
-		return
-	}
-	if action == "eq" {
-		preview, previewErr := h.receipts.EqualPreview(requestCtx, id, q.From.ID, revision)
-		if previewErr != nil {
-			h.answer(ctx, b, q.ID, h.userError(previewErr, q.From.ID), true)
-			return
-		}
-		lines := make([]string, 0, len(preview.Shares))
-		for _, share := range preview.Shares {
-			lines = append(lines, "• "+share.Name+" — "+domain.MoneyText(share.Amount, view.Input.Currency))
-		}
-		h.answer(ctx, b, q.ID, "", false)
-		if _, err := b.SendMessage(requestCtx, &bot.SendMessageParams{
-			ChatID: q.From.ID,
-			Text:   fmt.Sprintf(textReceiptEqualPreview, domain.MoneyText(preview.Total, view.Input.Currency), strings.Join(lines, "\n")),
-			ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-				{{Style: "success", Text: buttonReceiptEqualConfirm, CallbackData: collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36))}},
-			}},
-		}); err != nil {
-			h.logger.Warn("не удалось показать проверку долей чека", "error", err)
-		}
-		return
-	}
-	saved, splitErr := h.receipts.SplitEqually(requestCtx, id, q.From.ID, revision)
-	if splitErr != nil {
-		h.answer(ctx, b, q.ID, h.userError(splitErr, q.From.ID), true)
-		return
-	}
-	if h.receiptPanelActive(q.From.ID, id) {
-		h.forgetReceiptPick(q.From.ID)
-	}
-	h.answer(ctx, b, q.ID, "", false)
-	h.sendReceiptInvitations(requestCtx, b, q.From.ID, saved)
 }
 
 func (h *Handler) receiptEqualResponseAction(a receiptAction) {
@@ -789,7 +773,11 @@ func (h *Handler) receiptAddAction(a receiptAction) {
 
 func (h *Handler) receiptSendAction(a receiptAction) {
 	ctx, requestCtx, b, q, id, parts, view := a.ctx, a.request, a.b, a.q, a.id, a.parts, a.view
-	var err error
+	if a.action == "eqok" && (view.Mode != domain.ReceiptModeEqual || view.State != domain.ReceiptStateSetup) {
+		h.answer(requestCtx, b, q.ID, textReceiptCardChanged, false)
+		h.showReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+		return
+	}
 	if view.State == domain.ReceiptStateCommitted {
 		h.answer(ctx, b, q.ID, textReceiptDebtsRecorded, false)
 		h.sendReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
@@ -801,14 +789,12 @@ func (h *Handler) receiptSendAction(a receiptAction) {
 		h.showReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
 		return
 	}
-	if view.Mode == domain.ReceiptModeEqual && view.State == domain.ReceiptStateSetup {
-		h.answer(ctx, b, q.ID, buttonReceiptEqualPreview, false)
-		h.showReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
-		return
-	}
 	updated, delivery, err := h.sendPendingReceiptInvitations(requestCtx, b, id, q.From.ID, view.Revision)
 	if err != nil {
 		h.answer(ctx, b, q.ID, h.userError(err, q.From.ID), true)
+		if errors.Is(err, domain.ErrReceiptStale) {
+			h.showReceiptCollaboration(requestCtx, b, q.From.ID, q.From.ID, view)
+		}
 		h.showFailedReceiptInvitations(requestCtx, b, q.From.ID, delivery.failed)
 		return
 	}
@@ -817,6 +803,9 @@ func (h *Handler) receiptSendAction(a receiptAction) {
 	}
 	h.answer(ctx, b, q.ID, "", false)
 	h.setMainMenuButton(requestCtx, b, q.From.ID)
+	if view.Mode == domain.ReceiptModeEqual && view.State == domain.ReceiptStateSetup {
+		h.askPaymentDetailsForUser(requestCtx, b, q.From.ID)
+	}
 	h.showReceiptInvitationSummary(requestCtx, b, updated, delivery)
 }
 
@@ -996,7 +985,7 @@ func (h *Handler) renderSharedReceiptDebts(ctx context.Context, b *bot.Bot, chat
 	} else if unsent > 1 {
 		rows = append([][]models.InlineKeyboardButton{{{Style: "success", Text: fmt.Sprintf(buttonReceiptDebtAll, unsent), CallbackData: collectionCallback(view, "debtall")}}}, rows...)
 	}
-	return updateReceiptMessage(ctx, b, chatID, messageID, text, "", rows)
+	return updateReceiptMessage(ctx, b, chatID, messageID, receiptCardTitle(view)+"\n\n"+text, "", rows)
 }
 
 func (h *Handler) sendAllSharedReceiptDebts(ctx context.Context, b *bot.Bot, owner int64, receiptID string) {
@@ -1425,7 +1414,7 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 				h.forgetReceiptPick(userID)
 				h.sendPickExit(ctx, b, m.Chat.ID, textReceiptParticipantAdded)
 			}
-			h.sendReceiptCollaboration(ctx, b, m.Chat.ID, userID, view)
+			h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, userID, true)
 			return true
 		}
 	}
@@ -1468,34 +1457,8 @@ func (h *Handler) receiptContactsShared(ctx context.Context, b *bot.Bot, m *mode
 	} else {
 		h.sendWithMenu(ctx, b, m.Chat.ID, text)
 	}
-	h.sendReceiptCollaboration(ctx, b, m.Chat.ID, m.From.ID, view)
+	h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, m.From.ID, true)
 	return true
-}
-
-func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerID int64, view domain.ReceiptCollaborationView) {
-	if view.State == domain.ReceiptStateCommitted && view.Mode == domain.ReceiptModeEqual {
-		people, err := h.receipts.Recipients(ctx, view.ReceiptID, ownerID)
-		if err != nil {
-			h.sendWithMenu(ctx, b, ownerID, h.userError(err, ownerID))
-			return
-		}
-		var failed []undeliveredReceiptInvite
-		for _, person := range people {
-			if !h.deliverReceiptInvitation(ctx, b, ownerID, view, person, false) {
-				failed = append(failed, receiptInviteFor(person, receiptInvitePrefix+view.ReceiptID))
-			}
-		}
-		h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
-		h.askPaymentDetailsForUser(ctx, b, ownerID)
-		h.showFailedReceiptInvitations(ctx, b, ownerID, failed)
-		return
-	}
-	delivery, err := h.deliverPendingReceiptInvitations(ctx, b, view)
-	if err != nil {
-		h.sendWithMenu(ctx, b, ownerID, textReceiptInvitationsPrepareFailed)
-	}
-	h.askPaymentDetailsForUser(ctx, b, ownerID)
-	h.showReceiptInvitationSummary(ctx, b, view, delivery)
 }
 
 func (h *Handler) ReceiptInvitationSender(b *bot.Bot) func(context.Context, string, int64, int64) (domain.ReceiptInvitationResult, error) {
@@ -1573,7 +1536,7 @@ func (h *Handler) showReceiptInvitationSummary(ctx context.Context, b *bot.Bot, 
 	if err != nil {
 		h.logger.Warn("не удалось обновить карточку после отправки приглашений", "error", err)
 	} else {
-		h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, updated)
+		h.updateReceiptOwnerCard(ctx, b, updated.ReceiptID, ownerID, true)
 	}
 	h.showFailedReceiptInvitations(ctx, b, ownerID, delivery.failed)
 }

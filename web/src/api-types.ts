@@ -174,6 +174,7 @@ export type ReceiptCollaborationView = {
   mode: string
   state: string
   owner: boolean
+  setup_issue?: string
   pending_invites: number
   self_slot: number
   self_version: number

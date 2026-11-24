@@ -323,7 +323,7 @@ func TestCollaborativeReceiptNotifiesOwnerWhenLastGuestAnswered(t *testing.T) {
 	}
 }
 
-func TestSplitEquallyPreviewsThenWaitsForConsent(t *testing.T) {
+func TestEqualReceiptShowsSharesBeforePublication(t *testing.T) {
 	ctx := context.Background()
 	setup := func(mode string) (*Service, domain.ReceiptCollaborationView) {
 		s := New(memory.New())
@@ -345,20 +345,30 @@ func TestSplitEquallyPreviewsThenWaitsForConsent(t *testing.T) {
 		return s, view
 	}
 	s, view := setup("equal")
-	preview, err := s.EqualPreview(ctx, view.ReceiptID, 1, view.Revision)
-	if err != nil || preview.Total != 3101 || len(preview.Shares) != 2 || preview.Shares[0].Amount != 1551 || preview.Shares[1].Amount != 1550 {
-		t.Fatalf("preview = %+v, err = %v", preview, err)
+	if view.SetupIssue == "" || view.Total != 3101 || len(view.Participants) != 2 ||
+		view.Participants[0].Amount == nil || *view.Participants[0].Amount != 1551 ||
+		view.Participants[1].Amount == nil || *view.Participants[1].Amount != 1550 {
+		t.Fatalf("draft summary = %+v", view)
 	}
-	if after, err := s.Get(ctx, view.ReceiptID, 1); err != nil || after.Revision != view.Revision || !after.Input.NeedsReview {
-		t.Fatalf("preview changed the draft: %+v, err = %v", after, err)
+	if _, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, view.Revision); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unreviewed receipt was published: %v", err)
 	}
-	if _, err := s.SplitEqually(ctx, view.ReceiptID, 2, view.Revision); err == nil {
+	if _, err := s.PublishCollaboration(ctx, view.ReceiptID, 2, view.Revision); err == nil {
 		t.Fatal("participant split the payer's receipt")
 	}
-	if _, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision+1); !errors.Is(err, domain.ErrReceiptStale) {
+	in := view.Input
+	in.NeedsReview = false
+	draft, err := s.Update(ctx, view.ReceiptID, 1, view.Revision, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := s.Collaboration(ctx, view.ReceiptID, 1); err != nil || ready.SetupIssue != "" {
+		t.Fatalf("reviewed receipt isn't ready: %+v, %v", ready, err)
+	}
+	if _, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, view.Revision); !errors.Is(err, domain.ErrReceiptStale) {
 		t.Fatalf("stale confirmation accepted: %v", err)
 	}
-	collecting, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision)
+	collecting, err := s.PublishCollaboration(ctx, view.ReceiptID, 1, draft.Revision)
 	if err != nil || collecting.State != domain.ReceiptStateCollecting || collecting.Participants[1].Status != domain.ReceiptParticipantPending {
 		t.Fatalf("published = %+v, err = %v", collecting, err)
 	}
@@ -376,12 +386,5 @@ func TestSplitEquallyPreviewsThenWaitsForConsent(t *testing.T) {
 	finished, err := s.FinishCollaboration(ctx, view.ReceiptID, 1, accepted.Revision)
 	if err != nil || finished.State != domain.ReceiptStateCommitted {
 		t.Fatalf("finish = %+v, err = %v", finished, err)
-	}
-	if again, err := s.SplitEqually(ctx, view.ReceiptID, 1, view.Revision); err != nil || again.State != domain.ReceiptStateCommitted {
-		t.Fatalf("repeat confirmation = %+v, err = %v", again, err)
-	}
-	other, view := setup("items")
-	if _, err := other.EqualPreview(ctx, view.ReceiptID, 1, view.Revision); err == nil {
-		t.Fatal("items mode split equally")
 	}
 }

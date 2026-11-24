@@ -29,20 +29,34 @@ func TestReceiptOpenFromListSendsFreshCard(t *testing.T) {
 
 	sharedCallback(f, 42, collectionCallback(view, "open"))
 
-	f.fake.find(t, "sendMessage", "42", "Чек №")
+	card := f.fake.find(t, "sendMessage", "42", textReceiptCardNeedsPeople)
+	if strings.Contains(card.form["reply_markup"], buttonReceiptSend) {
+		t.Fatal("пустой состав не готов к отправке")
+	}
 }
 
 func TestReceiptReturnFromMiniAppRestoresActions(t *testing.T) {
 	f := newPhotoBot(t)
 	view := sharedReceipt(t, f)
+	view, err := f.h.receipts.AddCollaborationParticipant(context.Background(), view.ReceiptID, 42, view.Revision, 7, "Имран")
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.h.WithReceipts(receipt.New(&ownerCardStore{Repository: f.store}).WithAccounts(f.h.service))
 	f.message(1, "/start receipt_"+view.ReceiptID, false)
 
-	card := f.fake.find(t, "editMessageText", "42", textReceiptCardSetup)
+	card := f.fake.find(t, "sendMessage", "42", textReceiptCardSetup)
 	if !strings.Contains(card.form["reply_markup"], collectionCallback(view, "send")) {
 		t.Fatalf("нет актуальной кнопки отправки на карточке: %s", card.form["reply_markup"])
 	}
-	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
+	if !strings.Contains(card.form["text"], "Имран</a> — "+textReceiptCardNotSent) || strings.Contains(card.form["text"], textReceiptCardWaiting) {
+		t.Fatalf("неверный статус в черновике: %s", card.form["text"])
+	}
+	last := f.fake.calls[len(f.fake.calls)-1]
+	if last.method != "sendMessage" || last.form["text"] != card.form["text"] {
+		t.Fatalf("сводка должна быть последним сообщением после возврата: %+v", last)
+	}
+	panel := f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
 	for _, want := range []string{`"is_persistent":true`, buttonReceiptCardRecent, buttonReceiptCardContacts, buttonBack} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в нижней панели нет %s: %s", want, panel.form["reply_markup"])
@@ -64,6 +78,10 @@ func TestReceiptSaveFromMiniAppRefreshesSendButton(t *testing.T) {
 	f := newPhotoBot(t)
 	ctx := context.Background()
 	view := sharedReceipt(t, f)
+	view, err := f.h.receipts.AddCollaborationParticipant(ctx, view.ReceiptID, 42, view.Revision, 7, "Имран")
+	if err != nil {
+		t.Fatal(err)
+	}
 	sharedCallback(f, 42, collectionCallback(view, "open"))
 	f.fake.reset()
 
@@ -74,6 +92,18 @@ func TestReceiptSaveFromMiniAppRefreshesSendButton(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	draft.Input.Total = 4000
+	draft, err = service.Update(ctx, draft.ID, 42, draft.Revision, draft.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.NotifyOwnerUpdated(ctx, 42, draft.ID)
+	incomplete := f.fake.find(t, "editMessageText", "42", "позиции со включёнными сборами и скидкой дают")
+	if strings.Contains(incomplete.form["reply_markup"], buttonReceiptSend) || !strings.Contains(incomplete.form["reply_markup"], buttonReceiptCardEdit) {
+		t.Fatalf("до исправления итога должен быть доступен редактор: %+v", incomplete.form)
+	}
+	f.fake.reset()
+	draft.Input.Total = 3000
 	draft.Input.Place = "Кафе"
 	updated, err := service.Update(ctx, draft.ID, 42, draft.Revision, draft.Input)
 	if err != nil {

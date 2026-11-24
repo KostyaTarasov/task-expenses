@@ -69,8 +69,20 @@ func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.fake.reset()
+	f.message(3, "/start receipt_"+d.ID, false)
+	card := f.fake.find(t, "sendMessage", "42", textReceiptManualReview)
+	if !strings.Contains(card.form["text"], "Самвел — 20 ₽") || strings.Contains(card.form["reply_markup"], buttonReceiptSend) {
+		t.Fatalf("ручной черновик должен показать доли и предложить сохранить расчёт: %+v", card.form)
+	}
 	if _, err := f.h.receipts.Commit(ctx, d.ID, 42, d.Revision); err != nil {
 		t.Fatal(err)
+	}
+	f.fake.reset()
+	f.message(4, "/start receipt_"+d.ID, false)
+	card = f.fake.find(t, "sendMessage", "42", textReceiptManualDraft)
+	if !strings.Contains(card.form["text"], "30 ₽") || !strings.Contains(card.form["reply_markup"], collectionCallback(view, "debtall")) || f.fake.sentTo("7") != 0 {
+		t.Fatalf("сохранённый расчёт должен показать итог и предложить отправку: %+v", card.form)
 	}
 	sharedCallback(f, 42, collectionCallback(view, "debtall"))
 	if f.fake.sentTo("7") != 1 {
@@ -360,7 +372,7 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 		t.Fatalf("mode button left step %q and %d LLM calls", f.h.peekDebtStep(42), f.chat.calls)
 	}
 	card := f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
-	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
+	panel := f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
 	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonBack} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в панели после выбора режима нет %s: %s", want, panel.form["reply_markup"])
@@ -373,8 +385,9 @@ func TestDebtItemsModeButtonStartsCollaboration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(card.form["reply_markup"], collectionCallback(view, "recent")) || strings.Contains(card.form["reply_markup"], buttonReceiptCardEdit) {
-		t.Fatalf("действия продублированы в карточке: %s", card.form["reply_markup"])
+	if strings.Contains(card.form["reply_markup"], collectionCallback(view, "recent")) ||
+		strings.Contains(card.form["reply_markup"], buttonReceiptSend) || !strings.Contains(card.form["reply_markup"], buttonReceiptCardEdit) {
+		t.Fatalf("новый чек должен предложить ввод суммы: %s", card.form["reply_markup"])
 	}
 	if pick, ok := f.h.pendingReceiptPick(42); !ok || !pick.card || pick.view.ReceiptID != view.ReceiptID {
 		t.Fatalf("панель чека не запомнена: %+v %v", pick, ok)
@@ -399,7 +412,7 @@ func TestDebtSplitModeButtonOpensEqualReceiptEditor(t *testing.T) {
 		t.Fatalf("split button used the agent or left a step: %d, %q", f.chat.calls, f.h.peekDebtStep(42))
 	}
 	f.fake.find(t, "sendMessage", "42", "🧾 Чек №")
-	f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
+	f.fake.find(t, "sendMessage", "42", textReceiptCardPanel)
 	if !hasMenuButtonCall(f, buttonReceiptCardEdit) {
 		t.Fatal("редактор чека не открыт кнопкой меню")
 	}
@@ -456,6 +469,10 @@ func TestReceiptContactsPickerSelectionStillAddsParticipants(t *testing.T) {
 		t.Fatal("selection left picker state")
 	}
 	f.fake.find(t, "sendMessage", "42", "Участники добавлены")
+	card := f.fake.find(t, "sendMessage", "42", textReceiptCardSetup)
+	if !strings.Contains(card.form["text"], "Самвел</a> — "+textReceiptCardNotSent) || !strings.Contains(card.form["reply_markup"], collectionCallback(updated, "send")) || f.fake.sentTo("7") != 0 {
+		t.Fatalf("после выбора контакта должна появиться сводка без отправки: %+v", card.form)
+	}
 }
 
 func TestReceiptContactsPickerCommandClearsWait(t *testing.T) {
@@ -684,8 +701,8 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sharedCallback(f, 7, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36)))
-	sharedCallback(f, 42, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision+1, 36)))
+	sharedCallback(f, 7, collectionCallback(view, "send"))
+	sharedCallback(f, 42, collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36)))
 	sharedCallback(f, 42, collectionCallback(view, "send"))
 	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
 		t.Fatal("old sending button skipped share review")
@@ -693,12 +710,27 @@ func TestEqualReceiptRequiresOwnerReviewAndParticipantConsent(t *testing.T) {
 	if saved, err := f.h.receipts.Get(ctx, view.ReceiptID, 42); err != nil || saved.Status != "draft" {
 		t.Fatalf("foreign or stale action saved receipt: %+v, err = %v", saved, err)
 	}
-	sharedCallback(f, 42, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36)))
-	preview := f.fake.find(t, "sendMessage", "42", "К оплате:")
-	if !strings.Contains(preview.form["reply_markup"], buttonReceiptSend) || !strings.Contains(preview.form["text"], "Самвел") || !strings.Contains(preview.form["text"], "Володя") {
-		t.Fatalf("equal preview is incomplete: %+v", preview.form)
+	in := view.Input
+	in.NeedsReview = false
+	reviewed, err := f.h.receipts.Update(ctx, view.ReceiptID, 42, view.Revision, in)
+	if err != nil {
+		t.Fatal(err)
 	}
-	sharedCallback(f, 42, collectionCallback(view, "eqok:"+strconv.FormatInt(view.Revision, 36)))
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "eq:"+strconv.FormatInt(view.Revision, 36)))
+	view.Revision = reviewed.Revision
+	preview := f.fake.find(t, "sendMessage", "42", textReceiptCardSetup)
+	for _, want := range []string{"Ты · 10 ₽ — плательщик", "Самвел</a> · 10 ₽", "Володя</a> · 10 ₽", textReceiptCardNotSent} {
+		if !strings.Contains(preview.form["text"], want) {
+			t.Fatalf("equal card lacks %q: %s", want, preview.form["text"])
+		}
+	}
+	if strings.Contains(preview.form["text"], textReceiptCardWaiting) || !strings.Contains(preview.form["reply_markup"], collectionCallback(view, "send")) {
+		t.Fatalf("equal card has wrong status or action: %+v", preview.form)
+	}
+	send := collectionCallback(view, "send")
+	sharedCallback(f, 42, send)
+	sharedCallback(f, 42, send)
 	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 1 {
 		t.Fatalf("participant invitations: seven=%d eight=%d", f.fake.sentTo("7"), f.fake.sentTo("8"))
 	}
