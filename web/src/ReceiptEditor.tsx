@@ -28,8 +28,12 @@ const isBlankItem = (item: { name: string; amount: string }) => !item.name.trim(
 
 const receiptCurrencyTop = ['RUB', 'GEL', 'USD', 'EUR']
 const receiptCurrencyFlags: Record<string, string> = {
-  AED: '🇦🇪', AMD: '🇦🇲', CNY: '🇨🇳', EUR: '🇪🇺', GEL: '🇬🇪', KZT: '🇰🇿',
-  RUB: '🇷🇺', THB: '🇹🇭', TRY: '🇹🇷', USD: '🇺🇸',
+  AED: '🇦🇪', AMD: '🇦🇲', AUD: '🇦🇺', BGN: '🇧🇬', BRL: '🇧🇷', CAD: '🇨🇦',
+  CHF: '🇨🇭', CNY: '🇨🇳', CZK: '🇨🇿', DKK: '🇩🇰', EUR: '🇪🇺', GBP: '🇬🇧',
+  GEL: '🇬🇪', HKD: '🇭🇰', HUF: '🇭🇺', IDR: '🇮🇩', ILS: '🇮🇱', INR: '🇮🇳',
+  JPY: '🇯🇵', KRW: '🇰🇷', KZT: '🇰🇿', MXN: '🇲🇽', NOK: '🇳🇴', NZD: '🇳🇿',
+  PLN: '🇵🇱', RON: '🇷🇴', RUB: '🇷🇺', SEK: '🇸🇪', SGD: '🇸🇬', THB: '🇹🇭',
+  TRY: '🇹🇷', USD: '🇺🇸', VND: '🇻🇳',
 }
 const receiptCurrencies = (selected: string) => {
   const rest = currencyCodes.filter(code => !receiptCurrencyTop.includes(code)).sort()

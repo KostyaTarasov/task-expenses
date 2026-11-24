@@ -3,7 +3,7 @@ import type { AccountBalance } from './types'
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
 export const formatRubles = (value: number) => rubles.format(value)
 
-export const currencyCodes = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB']
+export const currencyCodes = ['RUB', 'USD', 'EUR', 'GEL', 'KZT', 'TRY', 'AMD', 'CNY', 'AED', 'THB', 'GBP', 'JPY', 'CHF', 'ILS', 'PLN', 'CZK', 'HUF', 'RON', 'BGN', 'DKK', 'NOK', 'SEK', 'SGD', 'HKD', 'NZD', 'AUD', 'CAD', 'BRL', 'MXN', 'INR', 'IDR', 'VND', 'KRW']
 
 export function formatLimitMoney(value: number, currency = 'RUB') {
   const code = currency || 'RUB'
