@@ -42,7 +42,7 @@ func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
 	f := newPhotoBot(t)
 	f.h.debts.WithNotifier(NewNotifier(f.b, f.h.logger))
 	ctx := context.Background()
-	d, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Total: 3000, Shares: []domain.Money{3000}})
+	d, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Currency: "RUB"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,9 @@ func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
 		t.Fatalf("picked contact: %+v, %v", view, err)
 	}
 	in := view.Input
-	in.Shares = []domain.Money{1000, 2000}
+	in.Total = 3000
+	in.Items = []domain.ReceiptItem{{ID: "tea", Name: "Чай", Amount: 1000}, {ID: "soup", Name: "Суп", Amount: 2000}}
+	in.Allocations = map[string][]int{"tea": {0}, "soup": {1}}
 	d, err = f.h.receipts.Update(ctx, d.ID, 42, view.Revision, in)
 	if err != nil {
 		t.Fatal(err)

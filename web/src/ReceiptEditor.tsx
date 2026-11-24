@@ -349,7 +349,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
   return <section ref={editor} className={`receipt-editor section-title receipt-edit${keyboardOpen ? ' receipt-keyboard-open' : ''}`} aria-busy={busy}>
     {onBack && <button type="button" className="text page-back" onClick={leaveSharedSetup}>← К совместному чеку</button>}
     <h1>{sharedSetup ? 'Проверь чек' : 'Распредели чек'}</h1>
-    <p className="hint receipt-intro">{collaborationMode ? `${receiptModes[collaborationMode].label} · Приглашения отправляются отдельно с карточки чека.` : 'Добавь участников и назначь им позиции или суммы'}</p>
+    {collaborationMode && <p className="hint receipt-intro">{receiptModes[collaborationMode].label} · Приглашения отправляются отдельно с карточки чека.</p>}
     <fieldset className="receipt-form" disabled={busy}>
       <div className="receipt-paper">
         <div className="receipt-total-fields">
@@ -361,6 +361,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
         <ReceiptPhoto id={id} compact />
       </div>
       {!sharedSetup && <><h3>Участники</h3>
+      {form.participants.length === 1 && <p className="hint">Добавь участников перед распределением позиций или сумм</p>}
       <div className="receipt-participants">
         <strong>Я — плательщик</strong>
         {form.participants.slice(1).map((name, slot) => <div className="receipt-person" key={slot}>
