@@ -13,3 +13,4 @@ web/vite.config.js
 web/vite.config.d.ts
 test-task-expenses.md
 /todo/
+opencode.json
