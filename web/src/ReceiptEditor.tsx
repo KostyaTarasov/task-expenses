@@ -99,6 +99,8 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
   const previewHeading = useRef<HTMLHeadingElement>(null)
   const successHeading = useRef<HTMLHeadingElement>(null)
   const [newName, setNewName] = useState<string | null>(null)
+  const editor = useRef<HTMLElement>(null)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
   const manualPickerStarted = useRef(false)
   const [needLogin, setNeedLogin] = useState(false)
   const [preview, setPreview] = useState<{ value: ReceiptPreview; revision: number } | null>(null)
@@ -151,6 +153,42 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
     if (result) successHeading.current?.focus()
   }, [result])
 
+  useEffect(() => {
+    const viewport = window.visualViewport
+    let fullHeight = viewport?.height ?? window.innerHeight
+    let frame = 0
+    const check = () => {
+      const field = document.activeElement
+      const editing = field instanceof HTMLInputElement && field.type === 'text' && editor.current?.contains(field)
+      const height = viewport?.height ?? window.innerHeight
+      if (!editing) fullHeight = height
+      const open = Boolean(editing && fullHeight - height > 100)
+      setKeyboardOpen(open)
+      const keyboardSpace = open ? Math.max(0, window.innerHeight - height) : 0
+      editor.current?.style.setProperty('--receipt-keyboard-space', `${keyboardSpace}px`)
+      if (!open || !field || viewport && viewport.scale !== 1) return
+      const top = viewport?.offsetTop ?? 0
+      const rect = field.getBoundingClientRect()
+      const below = rect.bottom - (top + height - 16)
+      const above = rect.top - (top + 16)
+      if (below > 0 || above < 0) window.scrollBy(0, below > 0 ? below : above)
+    }
+    const schedule = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(check)
+    }
+    window.addEventListener('resize', schedule)
+    viewport?.addEventListener('resize', schedule)
+    document.addEventListener('focusin', schedule)
+    document.addEventListener('focusout', schedule)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', schedule)
+      viewport?.removeEventListener('resize', schedule)
+      document.removeEventListener('focusin', schedule)
+      document.removeEventListener('focusout', schedule)
+    }
+  }, [])
   const edit = (update: (current: Form) => Form) => {
     setForm(current => current && { ...update(current), needs_review: true })
     setDirty(true)
@@ -306,7 +344,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
     <button className="receipt-add" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, blankItem()] }))}>+ Добавить позицию</button>
   </>
   const fixedDistribution = mode === 'shares' || (sharedSetup && collaborationMode !== 'items')
-  return <section className="receipt-editor section-title receipt-edit" aria-busy={busy}>
+  return <section ref={editor} className={`receipt-editor section-title receipt-edit${keyboardOpen ? ' receipt-keyboard-open' : ''}`} aria-busy={busy}>
     {onBack && <button type="button" className="text page-back" onClick={leaveSharedSetup}>← К совместному чеку</button>}
     <h1>{sharedSetup ? 'Проверь чек' : 'Распредели чек'}</h1>
     <p className="hint receipt-intro">{collaborationMode ? receiptModes[collaborationMode].label : 'Добавь участников и назначь им позиции или суммы'}</p>

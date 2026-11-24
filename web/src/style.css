@@ -75,7 +75,7 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 16px; }
 .receipt-review { margin-top: 24px; padding: 18px; background: var(--app-selected); border-radius: 10px; }
 .receipt-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
 .receipt-delete { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; background: var(--app-loss-soft); color: var(--app-loss); }
-.receipt-edit { max-width: 740px; margin-top: 16px; }
+.receipt-edit { max-width: 740px; margin-top: 16px; padding-bottom: var(--receipt-keyboard-space, 0px); }
 .receipt-edit h1 { margin: 8px 0 4px; font-size: clamp(1.5rem, 5vw, 2rem); letter-spacing: -.025em; }
 .receipt-intro { margin: 0 0 18px; }
 .receipt-paper {
@@ -129,7 +129,11 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 16px; }
 .receipt-dock-meta button { padding-right: 0; text-align: right; }
 .receipt-edit-error { margin-bottom: 8px; }
 .receipt-edit :focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
-.receipt-edit :is(input, select, summary) { scroll-margin-bottom: 108px; }
+.receipt-edit :is(input, select, summary) { scroll-margin-block: 16px; }
+.receipt-keyboard-open .receipt-dock { position: static; visibility: hidden; }
+@media (pointer: coarse) {
+  .receipt-edit:has(input:is(:not([type]), [type="text"]):focus) .receipt-dock { position: static; }
+}
 @media (min-width: 640px) {
   .receipt-line-fields { grid-template-columns: minmax(0, 2fr) minmax(60px, 5.5rem) minmax(0, 1fr) 44px; }
   .receipt-line-name { grid-column: auto; }
