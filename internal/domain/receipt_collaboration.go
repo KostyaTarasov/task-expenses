@@ -56,6 +56,7 @@ type ReceiptReminder struct {
 }
 type ReceiptMember struct {
 	Notified           bool     `json:"notified"`
+	InvitationDelivery string   `json:"invitation_delivery,omitempty"`
 	UserID             int64    `json:"user_id,omitempty"`
 	Name               string   `json:"name"`
 	Username           string   `json:"username,omitempty"`
@@ -80,7 +81,13 @@ type ReceiptParticipantView struct {
 	ExpenseID          int64    `json:"expense_id,omitempty"`
 	ShareUpdateBlocked bool     `json:"share_update_blocked,omitempty"`
 	Notified           bool     `json:"notified,omitempty"`
+	InvitationDelivery string   `json:"invitation_delivery,omitempty"`
 }
+
+const (
+	ReceiptInvitationSent   = "sent"
+	ReceiptInvitationFailed = "failed"
+)
 
 type ReceiptSharePreview struct {
 	Amount   Money `json:"amount"`

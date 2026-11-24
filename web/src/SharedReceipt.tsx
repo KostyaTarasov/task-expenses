@@ -255,7 +255,7 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     </details>
 
     {!showingEqualPreview && <><h3>Участники</h3>
-    <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}><strong>{person.slot === 0 && !view.owner ? view.payer_name || 'Плательщик' : person.name}{person.slot === view.self_slot ? ' (ты)' : ''}</strong><span className={`shared-receipt-status ${person.status}`}>{person.slot === 0 ? 'Плательщик' : person.status === 'declined' ? 'Отказался' : person.status === 'submitted' ? progress.complete ? 'Доля зафиксирована' : 'Доля учтена' : !person.notified ? 'Приглашение не отправлено' : progress.complete ? 'Без ответа' : 'Ждём ответа'}</span>{person.amount != null && <p>{money(person.amount, input.currency)}</p>}{person.comment && <p className="hint">{person.comment}</p>}</li>)}</ul>
+    <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}><strong>{person.slot === 0 && !view.owner ? view.payer_name || 'Плательщик' : person.name}{person.slot === view.self_slot ? ' (ты)' : ''}</strong><span className={`shared-receipt-status ${person.status}`}>{participantStatus(person, view.state, progress.complete)}</span>{person.amount != null && <p>{money(person.amount, input.currency)}</p>}{person.comment && <p className="hint">{person.comment}</p>}</li>)}</ul>
     </>}
     {view.owner && view.state === 'collecting' && view.pending_invites > 0 && <button type="button" className="text" disabled={busy} onClick={sendInvitations}>Отправить оставшиеся приглашения ({view.pending_invites})</button>}
     {view.state !== 'setup' && !progress.complete && <button type="button" className="text" disabled={busy} onClick={refreshAnswers}>Обновить ответы</button>}
@@ -266,6 +266,15 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     </details>}
     {view.owner && view.state !== 'committed' && <details className="shared-receipt-cancel"><summary>Отменить совместное распределение</summary><p>Приглашения и ответы станут недоступны. Долги по этому чеку и сохранённые расходы по долям будут удалены. Сам чек останется твоим черновиком.</p><label className="check"><input type="checkbox" checked={cancelChecked} disabled={busy} onChange={event => setCancelChecked(event.target.checked)} />Хочу отменить сбор ответов</label><button className="danger text" disabled={busy || !cancelChecked} onClick={() => run(async () => { await api.cancelSharedReceipt(view.receipt_id, view.revision); refresh() })}>Отменить сбор</button></details>}
   </section>
+}
+
+function participantStatus(person: SharedReceiptView['participants'][number], state: SharedReceiptView['state'], complete: boolean) {
+  if (person.slot === 0) return 'Плательщик'
+  if (person.status === 'declined') return 'Отказался'
+  if (person.status === 'submitted') return complete ? 'Доля зафиксирована' : 'Доля учтена'
+  if (person.invitation_delivery === 'sent') return state === 'collecting' ? 'Ждём ответа' : 'Без ответа'
+  if (person.invitation_delivery === 'failed') return 'Не удалось доставить приглашение'
+  return person.notified ? 'Доставка не подтверждена' : 'Приглашение не отправлено'
 }
 
 function chargeMethod(method: string) {

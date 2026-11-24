@@ -432,13 +432,24 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 		}
 		bySlot := map[int]domain.ReceiptRecipient{}
 		unsent, waiting := view.PendingInvites, 0
+		var forwardingRows [][]models.InlineKeyboardButton
 		for _, person := range people {
 			bySlot[person.Slot] = person
 		}
 		for _, participant := range view.Participants {
-			status := textReceiptCardWaiting
-			if !participant.Notified {
-				status = textReceiptCardNotSent
+			status := textReceiptCardNotSent
+			switch participant.InvitationDelivery {
+			case domain.ReceiptInvitationSent:
+				status = textReceiptCardNoAnswer
+				if view.State == domain.ReceiptStateCollecting {
+					status = textReceiptCardWaiting
+				}
+			case domain.ReceiptInvitationFailed:
+				status = textReceiptCardNotDelivered
+			default:
+				if participant.Notified {
+					status = textReceiptCardDeliveryUnknown
+				}
 			}
 			switch participant.Status {
 			case domain.ReceiptParticipantSubmitted:
@@ -454,8 +465,14 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 				name, status = textReceiptCardYou, textReceiptCardYouPaid
 			} else if person, ok := bySlot[participant.Slot]; ok {
 				name = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, person.UserID, name)
-				if participant.Notified && participant.Status == domain.ReceiptParticipantPending {
-					waiting++
+				if view.State == domain.ReceiptStateCollecting && participant.Status == domain.ReceiptParticipantPending {
+					switch participant.InvitationDelivery {
+					case domain.ReceiptInvitationSent:
+						waiting++
+					case domain.ReceiptInvitationFailed:
+						label := fmt.Sprintf(buttonReceiptRestoreInvite, truncateRunes(person.Name, 18))
+						forwardingRows = append(forwardingRows, []models.InlineKeyboardButton{h.receiptPersonalButton(receiptInviteFor(person, receiptInvitePrefix+view.ReceiptID), label)})
+					}
 				}
 			}
 			if participant.Amount != nil && (view.State != domain.ReceiptStateSetup || view.Mode == domain.ReceiptModeEqual && view.Total > 0 && len(view.Participants) > 1) {
@@ -504,6 +521,7 @@ func (h *Handler) renderReceiptCard(ctx context.Context, b *bot.Bot, chatID, use
 			if waiting > 0 {
 				rows = append(rows, []models.InlineKeyboardButton{{Text: buttonReceiptCardRemind, CallbackData: collectionCallback(view, "resends")}})
 			}
+			rows = append(rows, forwardingRows...)
 		case domain.ReceiptStateExpired:
 			text += textReceiptCardExpired
 			editor.Text = buttonReceiptExpiryReminder
@@ -816,7 +834,8 @@ func (h *Handler) receiptResendAction(a receiptAction) {
 		return
 	}
 	slot, parseErr := strconv.Atoi(parts[3])
-	if parseErr != nil {
+	if parseErr != nil || slot <= 0 || slot >= len(view.Participants) || !view.Participants[slot].Notified ||
+		view.Participants[slot].Status != domain.ReceiptParticipantPending {
 		h.answer(ctx, b, q.ID, textReceiptOpenCurrent, true)
 		return
 	}
@@ -837,6 +856,7 @@ func (h *Handler) receiptResendAction(a receiptAction) {
 		if message := q.Message.Message; message != nil {
 			h.editCard(requestCtx, b, message, "🔔 Напоминание про чек №"+id[len(id)-6:]+" отправлено: "+html.EscapeString(person.Name)+". Когда ответит, его долг запишется сам.")
 		}
+		h.updateReceiptOwnerCard(requestCtx, b, id, q.From.ID, false)
 		return
 	}
 	h.answer(ctx, b, q.ID, "Участник недоступен.", true)
@@ -848,23 +868,14 @@ func (h *Handler) receiptResendsAction(a receiptAction) {
 		h.answer(ctx, b, q.ID, "Сбор ответов уже завершён.", true)
 		return
 	}
-	recipients, listErr := h.receipts.Recipients(requestCtx, id, q.From.ID)
-	if listErr != nil {
-		h.answer(ctx, b, q.ID, h.userError(listErr, q.From.ID), true)
-		return
-	}
-	answered := map[int]bool{}
-	for _, participant := range view.Participants {
-		answered[participant.Slot] = participant.Status == domain.ReceiptParticipantSubmitted
-	}
 	var rows [][]models.InlineKeyboardButton
-	for _, person := range recipients {
-		if !answered[person.Slot] {
+	for _, person := range view.Participants {
+		if person.Slot != view.SelfSlot && person.Status == domain.ReceiptParticipantPending && person.InvitationDelivery == domain.ReceiptInvitationSent {
 			rows = append(rows, []models.InlineKeyboardButton{{Text: "🔔 " + person.Name, CallbackData: collectionCallback(view, "resend:"+strconv.Itoa(person.Slot))}})
 		}
 	}
 	if len(rows) == 0 {
-		h.answer(ctx, b, q.ID, "Все участники уже ответили.", true)
+		h.answer(ctx, b, q.ID, textReceiptNoReminders, true)
 		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
@@ -1543,11 +1554,13 @@ func (h *Handler) showReceiptInvitationSummary(ctx context.Context, b *bot.Bot, 
 
 func (h *Handler) deliverReceiptInvitation(ctx context.Context, b *bot.Bot, ownerID int64, view domain.ReceiptCollaborationView, person domain.ReceiptRecipient, reminder bool) bool {
 	err := h.sendReceiptInvitation(ctx, b, view, person, reminder)
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	recordCtx = receipt.WithCollaborationGeneration(recordCtx, view.CallbackVersion)
+	if recordErr := h.receipts.RecordInvitationDelivery(recordCtx, view.ReceiptID, ownerID, person.UserID, err == nil); recordErr != nil {
+		h.logger.Warn("не удалось учесть доставку приглашения в чек", "error", recordErr)
+	}
 	if err == nil {
-		recordCtx := receipt.WithCollaborationGeneration(ctx, view.CallbackVersion)
-		if err := h.receipts.RecordInvitationSent(recordCtx, view.ReceiptID, ownerID, person.UserID); err != nil {
-			h.logger.Warn("не удалось учесть отправку приглашения в чек", "error", err)
-		}
 		return true
 	}
 	h.logger.Warn("не удалось доставить приглашение в совместный чек", "error", withoutURL(err), "receipt_id", view.ReceiptID, "user_id", person.UserID)

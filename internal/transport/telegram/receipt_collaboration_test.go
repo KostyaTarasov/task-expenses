@@ -174,6 +174,10 @@ func TestReceiptInvitationResultSeparatesSkippedAndUndelivered(t *testing.T) {
 	f.fake.forbidden["9"] = true
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/sendMessage") && r.ParseMultipartForm(1<<20) == nil && r.FormValue("chat_id") == "7" {
+			inFlight, err := f.h.receipts.Collaboration(r.Context(), view.ReceiptID, 42)
+			if err != nil || !inFlight.Participants[1].Notified || inFlight.Participants[1].InvitationDelivery != "" {
+				t.Errorf("попытка отправки не должна считаться доставкой: %+v, %v", inFlight, err)
+			}
 			if _, err := f.h.receipts.SubmitCollaboration(r.Context(), view.ReceiptID, 8, 1, []string{"b"}, nil); err != nil {
 				t.Error(err)
 			}
@@ -195,6 +199,27 @@ func TestReceiptInvitationResultSeparatesSkippedAndUndelivered(t *testing.T) {
 	message := f.fake.find(t, "sendMessage", "42", textReceiptPersonalList)
 	if !strings.Contains(message.form["text"], "Недоступен") || strings.Contains(message.form["text"], "Ответил") {
 		t.Fatalf("неверный список для пересылки: %s", message.form["text"])
+	}
+	for i, want := range []string{domain.ReceiptInvitationSent, "", domain.ReceiptInvitationFailed} {
+		if got := result.View.Participants[i+1].InvitationDelivery; got != want {
+			t.Fatalf("доставка участнику %d: %q, ожидалось %q", i+1, got, want)
+		}
+	}
+	f.fake.reset()
+	f.message(1, "/start receipt_"+view.ReceiptID, false)
+	card := f.fake.find(t, "sendMessage", "42", textReceiptCardNotDelivered)
+	for _, status := range []string{"Первый</a> — " + textReceiptCardWaiting, "Ответил</a> — " + textReceiptCardAnswered, "Недоступен</a> — " + textReceiptCardNotDelivered} {
+		if !strings.Contains(card.form["text"], status) {
+			t.Fatalf("в карточке после открытия не найдено %q: %s", status, card.form["text"])
+		}
+	}
+	if !strings.Contains(card.form["reply_markup"], "Переслать · Недоступен") || strings.Contains(card.form["reply_markup"], "Переслать · Первый") {
+		t.Fatalf("пересылка должна быть только для недоставленных: %s", card.form["reply_markup"])
+	}
+	sharedCallback(f, 42, collectionCallback(result.View, "resends"))
+	reminders := f.fake.find(t, "sendMessage", "42", "Кому напомнить")
+	if !strings.Contains(reminders.form["reply_markup"], "Первый") || strings.Contains(reminders.form["reply_markup"], "Недоступен") {
+		t.Fatalf("лишние напоминания: %s", reminders.form["reply_markup"])
 	}
 }
 

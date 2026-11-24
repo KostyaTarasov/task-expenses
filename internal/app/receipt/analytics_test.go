@@ -55,15 +55,21 @@ func TestReceiptAnalyticsChecksActorsAndDoesNotCountServiceReads(t *testing.T) {
 		t.Fatalf("stranger open: %v", err)
 	}
 	for _, pair := range [][2]int64{{2, 2}, {1, 1}, {1, 3}} {
-		if err := s.RecordInvitationSent(ctx, draft.ID, pair[0], pair[1]); !errors.Is(err, domain.ErrReceiptNotFound) {
+		if err := s.RecordInvitationDelivery(ctx, draft.ID, pair[0], pair[1], true); !errors.Is(err, domain.ErrReceiptNotFound) {
 			t.Fatalf("forged invitation %v: %v", pair, err)
 		}
 	}
 	if len(repo.events) != 0 {
 		t.Fatalf("service reads or rejected actions counted: %+v", repo.events)
 	}
-	if err := s.RecordInvitationSent(ctx, draft.ID, 1, 2); err != nil {
+	if err := s.RecordInvitationDelivery(ctx, draft.ID, 1, 2, true); err != nil {
 		t.Fatal(err)
+	}
+	if err := s.RecordInvitationDelivery(ctx, draft.ID, 1, 2, false); err != nil {
+		t.Fatal(err)
+	}
+	if delivered, err := s.Collaboration(ctx, draft.ID, 1); err != nil || delivered.Participants[1].InvitationDelivery != domain.ReceiptInvitationSent {
+		t.Fatalf("неудачное напоминание не отменяет доставку: %+v, %v", delivered, err)
 	}
 	if err := s.RecordParticipantOpen(ctx, draft.ID, 2); err != nil {
 		t.Fatal(err)

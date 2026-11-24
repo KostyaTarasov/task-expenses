@@ -34,7 +34,7 @@ func TestReceiptRemindersClaimOnlyEligibleMembersAndOwnerOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []int64{ids[1], ids[2]} {
-		if err := s.RecordInvitationSent(ctx, draft.ID, ids[0], id); err != nil {
+		if err := s.RecordInvitationDelivery(ctx, draft.ID, ids[0], id, true); err != nil {
 			t.Fatal(err)
 		}
 	}

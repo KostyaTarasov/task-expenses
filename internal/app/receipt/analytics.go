@@ -22,13 +22,14 @@ func (s *Service) RecordParticipantOpen(ctx context.Context, id string, viewer i
 	return s.recordEvent(ctx, d, viewer, "participant_opened")
 }
 
-func (s *Service) RecordInvitationSent(ctx context.Context, id string, owner, participant int64) error {
-	d, err := s.Get(ctx, id, owner)
-	if err != nil {
-		return err
+func (s *Service) RecordInvitationDelivery(ctx context.Context, id string, owner, participant int64, delivered bool) error {
+	delivery := domain.ReceiptInvitationFailed
+	if delivered {
+		delivery = domain.ReceiptInvitationSent
 	}
-	if d.Collaboration == nil || d.Collaboration.State == domain.ReceiptStateSetup || memberSlot(d.Collaboration, participant) <= 0 {
-		return domain.ErrReceiptNotFound
+	d, err := s.saveInvitationDelivery(ctx, id, owner, participant, delivery)
+	if err != nil || !delivered {
+		return err
 	}
 	var reminderErr error
 	if d.Status == domain.ReceiptStatusDraft && d.Collaboration.State == domain.ReceiptStateCollecting {
@@ -39,6 +40,38 @@ func (s *Service) RecordInvitationSent(ctx context.Context, id string, owner, pa
 		}
 	}
 	return errors.Join(reminderErr, s.recordEvent(ctx, d, participant, "invite_sent"))
+}
+
+func (s *Service) saveInvitationDelivery(ctx context.Context, id string, owner, participant int64, delivery string) (domain.ReceiptDraft, error) {
+	for attempt := 0; attempt < 10; attempt++ {
+		d, err := s.Get(ctx, id, owner)
+		if err != nil {
+			return d, err
+		}
+		if d.Collaboration == nil || d.Collaboration.State == domain.ReceiptStateSetup {
+			return d, domain.ErrReceiptNotFound
+		}
+		slot := memberSlot(d.Collaboration, participant)
+		if slot <= 0 {
+			return d, domain.ErrReceiptNotFound
+		}
+		m := &d.Collaboration.Members[slot]
+		if d.Status != domain.ReceiptStatusDraft || d.Collaboration.State != domain.ReceiptStateCollecting ||
+			m.Notified && (m.InvitationDelivery == domain.ReceiptInvitationSent || m.InvitationDelivery == delivery) {
+			return d, nil
+		}
+		m.Notified = true
+		m.InvitationDelivery = delivery
+		repo, err := s.collaborationRepo()
+		if err != nil {
+			return d, err
+		}
+		updated, err := repo.SaveCollaborationReceipt(ctx, d, d.Revision, s.now())
+		if !errors.Is(err, domain.ErrReceiptStale) {
+			return updated, err
+		}
+	}
+	return domain.ReceiptDraft{}, domain.ErrReceiptStale
 }
 
 func (s *Service) recordEvent(ctx context.Context, d domain.ReceiptDraft, actor int64, kind string) error {

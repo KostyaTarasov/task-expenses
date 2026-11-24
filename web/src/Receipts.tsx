@@ -4,7 +4,7 @@ import { loadReceiptList } from './receiptLoading'
 import { receiptModes, type ReceiptMode } from './receiptModes'
 import type { ReceiptDraft, SharedReceiptView } from './types'
 
-const states = { setup: 'Подготовка', collecting: 'Ждём ответы', review: 'Проверка итога', expired: 'Приём ответов закрыт', committed: 'Доли зафиксированы' }
+const states = { setup: 'Подготовка', collecting: 'Сбор долей', review: 'Проверка итога', expired: 'Приём ответов закрыт', committed: 'Доли зафиксированы' }
 
 export function Receipts({ today, onLoaded, onFailed }: { today: string; onLoaded?: (items: SharedReceiptView[]) => void; onFailed?: () => void }) {
   const [items, setItems] = useState<SharedReceiptView[] | null>(null)

@@ -86,7 +86,7 @@ func TestReceiptAnalyticsEventsAreAtomicAndDeduplicated(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := s.RecordInvitationSent(ctx, draft.ID, users[0], users[1]); err != nil {
+		if err := s.RecordInvitationDelivery(ctx, draft.ID, users[0], users[1], true); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.Collaboration(ctx, draft.ID, users[1]); err != nil {
