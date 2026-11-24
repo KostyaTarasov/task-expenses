@@ -587,6 +587,38 @@ func TestRecentButtonReadsOwnEntries(t *testing.T) {
 	}
 }
 
+func TestRecentShowsMatchingOriginalCurrencyFirst(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	settings := currencyTestInputStore{1: {Code: "GEL"}}
+	service := budget.New(store, time.UTC).WithInputCurrency(settings)
+	for _, in := range []domain.CreateExpense{
+		{UserID: 1, Amount: 90_00, Category: domain.Food, Comment: "чай", Source: &domain.OperationSource{Amount: 3_00, Currency: "GEL"}},
+		{UserID: 1, Amount: 100_00, Category: domain.Food, Comment: "кофе (1.00 USD по курсу ЦБ 100)"},
+		{UserID: 1, Amount: 20_00, Category: domain.Food, Comment: "вода"},
+	} {
+		in.SpentAt = service.Today()
+		if _, err := store.CreateExpense(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := New(nil, service, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	text, err := handler.recentText(ctx, 1, true)
+	if err != nil || !strings.Contains(text, "-3,00₾  90,00 ₽") {
+		t.Fatalf("recent text = %q, err = %v", text, err)
+	}
+	quote, _, err := handler.recentQuote(ctx, 1, 10)
+	if err != nil || !strings.Contains(quote, "−3,00₾ (90,00 ₽) · чай") ||
+		!strings.Contains(quote, "−100,00 ₽ (1,00$) · кофе") || !strings.Contains(quote, "−20,00 ₽ · вода") {
+		t.Fatalf("recent quote = %q, err = %v", quote, err)
+	}
+	settings[1] = domain.InputCurrency{Code: "RUB"}
+	quote, _, err = handler.recentQuote(ctx, 1, 10)
+	if err != nil || !strings.Contains(quote, "−90,00 ₽ (3,00₾) · чай") {
+		t.Fatalf("recent quote = %q, err = %v", quote, err)
+	}
+}
+
 func TestEntryPartsSplitsRateNote(t *testing.T) {
 	cases := [][4]string{
 		{"ламаджо (26.00 GEL по курсу ЦБ 31.8869)", "еда", "ламаджо", "26,00₾"},

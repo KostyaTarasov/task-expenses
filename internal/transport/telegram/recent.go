@@ -34,14 +34,15 @@ var textMoveLabels = map[domain.CapitalMoveKind]string{
 }
 
 type recentEntry struct {
-	date     time.Time
-	added    time.Time
-	id       int64
-	amount   domain.Money
-	original string
-	what     string
-	capital  bool
-	plain    bool
+	date          time.Time
+	added         time.Time
+	id            int64
+	amount        domain.Money
+	original      string
+	originalFirst bool
+	what          string
+	capital       bool
+	plain         bool
 }
 
 func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (string, error) {
@@ -74,27 +75,33 @@ func (h *Handler) loadRecent(ctx context.Context, userID int64, limit int, keepW
 	if err != nil {
 		return nil, domain.Summary{}, time.Time{}, 0, 0, err
 	}
+	setting, err := h.service.InputCurrency(ctx, userID)
+	if err != nil {
+		h.logger.Warn("не удалось прочитать валюту для истории", "error", err, "user_id", userID)
+	}
 	var entries []recentEntry
 	for _, e := range expenses.Items {
-		what, original := entryParts(e.Comment, string(e.Category))
+		what, original, currency := recentOperationParts(e.Comment, string(e.Category), e.Source)
 		if label, ok := transferLabel(e.Comment, false); ok && e.Category == domain.TransferFees {
 			what = label
 		}
-		entries = append(entries, recentEntry{date: e.SpentAt.Time, added: e.CreatedAt, id: e.ID, amount: -e.Amount, original: original, what: what})
+		entries = append(entries, recentEntry{date: e.SpentAt.Time, added: e.CreatedAt, id: e.ID, amount: -e.Amount, original: original, originalFirst: original != "" && currency == setting.Code, what: what})
 	}
 	for _, i := range incomes.Items {
-		what, original := entryParts(i.Comment, string(i.Category))
+		what, original, currency := recentOperationParts(i.Comment, string(i.Category), i.Source)
 		if label, ok := transferLabel(i.Comment, true); ok {
 			what = label
 		}
-		entries = append(entries, recentEntry{date: i.ReceivedAt.Time, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, what: what})
+		entries = append(entries, recentEntry{date: i.ReceivedAt.Time, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, originalFirst: original != "" && currency == setting.Code, what: what})
 	}
 	moves, err := h.capitalMoves(ctx, userID)
 	if err != nil {
 		return nil, domain.Summary{}, time.Time{}, 0, 0, err
 	}
 	for _, m := range moves {
-		entries = append(entries, moveEntry(m))
+		entry := moveEntry(m)
+		entry.originalFirst = entry.original != "" && string(m.OriginalCurrency) == setting.Code
+		entries = append(entries, entry)
 	}
 	sortRecentEntries(entries)
 	totalEntries := len(entries)
@@ -162,11 +169,22 @@ func moveEntry(m domain.CapitalMove) recentEntry {
 }
 
 func entryParts(comment, category string) (string, string) {
+	text, original, _ := recentOperationParts(comment, category, nil)
+	return text, original
+}
+
+func recentOperationParts(comment, category string, source *domain.OperationSource) (string, string, string) {
 	text, amount, currency := budget.SplitRateNote(strings.TrimSpace(comment))
+	if source != nil {
+		amount, currency = source.Amount, source.Currency
+	}
 	if text == "" {
 		text = category
 	}
-	return text, formatOriginalCurrency(amount, currency)
+	if currency == "RUB" {
+		currency = ""
+	}
+	return text, formatOriginalCurrency(amount, currency), currency
 }
 
 func formatOriginalCurrency(amount domain.Money, currency string) string {
@@ -207,7 +225,6 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	if len(entries) == 0 {
 		return textRecentEmpty
 	}
-	// Итог дня в том же порядке и с теми же значками, что бюджет месяца выше: сначала доходы, потом траты.
 	lines := []string{textRecentTitle}
 	lines = append(lines, textRecentReceived+rubles(summary.IncomeAmount))
 	spent := rubles(summary.ExpenseAmount)
@@ -218,15 +235,12 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	if !withTable {
 		return strings.Join(lines, "\n")
 	}
-	amounts := make([]string, len(entries))
+	amounts, equivalents := make([]string, len(entries)), make([]string, len(entries))
 	amountWidth, currency := 0, 0
 	for i, entry := range entries {
-		amounts[i] = recentMoney(entry.amount)
-		if entry.plain {
-			amounts[i] = amounts[i][1:]
-		}
+		amounts[i], equivalents[i] = entry.amountColumns("")
 		amountWidth = max(amountWidth, utf8.RuneCountInString(amounts[i]))
-		currency = max(currency, utf8.RuneCountInString(entry.original))
+		currency = max(currency, utf8.RuneCountInString(equivalents[i]))
 	}
 	gap := "  "
 	if currency > 0 && recentWidth-amountWidth-currency-2*len(gap) < recentMinLabel {
@@ -261,18 +275,18 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 			lines = append(lines[:len(lines)-1], wrapCells(last, room-cells(mark))...)
 		}
 		lines[len(lines)-1] += mark
-		if below && entry.original != "" && len(lines) == 1 {
+		if below && equivalents[i] != "" && len(lines) == 1 {
 			lines = append(lines, "")
 		}
 		for j, line := range lines {
 			head := ""
 			switch {
 			case j == 0 && currency > 0 && !below:
-				head = pad(amounts[i], amountWidth, true) + gap + pad(entry.original, currency, true)
+				head = pad(amounts[i], amountWidth, true) + gap + pad(equivalents[i], currency, true)
 			case j == 0:
 				head = amounts[i]
 			case j == 1 && below:
-				head = entry.original
+				head = equivalents[i]
 			}
 			table = append(table, strings.TrimRight(pad(head, width, true)+gap+strings.ReplaceAll(line, "\u00a0", " "), " "))
 		}
@@ -297,15 +311,10 @@ func formatRecentQuote(entries []recentEntry, today time.Time, more int) string 
 			title, _ := dayName(entry.date, today)
 			lines = append(lines, "<b>"+html.EscapeString(title)+"</b>")
 		}
-		amount := recentMoney(entry.amount)
-		if entry.plain {
-			amount = amount[1:]
-		} else {
-			amount = strings.Replace(amount, "-", "−", 1)
-		}
-		amount += " ₽"
-		if entry.original != "" {
-			amount += " (" + html.EscapeString(entry.original) + ")"
+		amount, equivalent := entry.amountColumns(" ₽")
+		amount = html.EscapeString(strings.Replace(amount, "-", "−", 1))
+		if equivalent != "" {
+			amount += " (" + html.EscapeString(equivalent) + ")"
 		}
 		mark := ""
 		if entry.amount > 0 && !entry.capital {
@@ -317,6 +326,18 @@ func formatRecentQuote(entries []recentEntry, today time.Time, more int) string 
 		lines = append(lines, "…")
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (entry recentEntry) amountColumns(rubleSuffix string) (string, string) {
+	rubles := recentMoney(entry.amount)
+	sign := rubles[:1]
+	if entry.plain {
+		sign, rubles = "", rubles[1:]
+	}
+	if entry.originalFirst {
+		return sign + entry.original, rubles[len(sign):] + " ₽"
+	}
+	return rubles + rubleSuffix, entry.original
 }
 
 func cells(text string) int {
