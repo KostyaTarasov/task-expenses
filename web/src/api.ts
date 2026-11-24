@@ -130,6 +130,8 @@ export const api = {
     request<ReceiptDraft>('/receipts', { method: 'POST', body: JSON.stringify(input) }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
+  requestReceiptPhoto: (id: string, signal: AbortSignal) =>
+    request<'' | 'ready' | 'manual' | 'failed'>(`/receipts/${id}/photo`, { method: 'POST', signal }),
   receiptRecentContacts: (id: string, signal: AbortSignal) =>
     request<{ items: { id: number; name: string; selected: boolean }[] }>(`/receipts/${id}/collaboration/contacts`, { signal }),
   changeReceiptContacts: (id: string, revision: number, change: { recent: number[] } | { remove: number }) =>

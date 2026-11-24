@@ -3,9 +3,10 @@ package telegram
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ type photoChoice struct {
 	file     attachment
 	promptID int
 	finished bool
+	offered  bool
 }
 
 type photoChoiceStore struct {
@@ -108,7 +110,7 @@ func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) 
 	if len(fileID) > 1024 {
 		return nil, false, fmt.Errorf("invalid file identifier")
 	}
-	var random [12]byte
+	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return nil, false, err
 	}
@@ -117,7 +119,7 @@ func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) 
 		caption = caption[:1024]
 	}
 	choice := &photoChoice{
-		token: base64.RawURLEncoding.EncodeToString(random[:]), until: time.Now().Add(photoChoiceTTL),
+		token: hex.EncodeToString(random[:]), until: time.Now().Add(photoChoiceTTL),
 		message: models.Message{ID: m.ID, Date: m.Date, From: &models.User{ID: m.From.ID, FirstName: m.From.FirstName, LastName: m.From.LastName}, Chat: models.Chat{ID: m.Chat.ID, Type: models.ChatTypePrivate}, Caption: string(caption)},
 		file:    attachment{fileID: fileID, mime: mime},
 	}
@@ -146,7 +148,7 @@ func photoDebtKeyboard() models.ReplyKeyboardMarkup {
 
 func photoIntentFromText(text string) string {
 	switch strings.TrimSpace(text) {
-	case buttonPhotoSplit:
+	case buttonPhotoSplit, "Разделить чек", "разделить чек":
 		return "split"
 	case buttonPhotoExpense:
 		return "expense"
@@ -274,7 +276,15 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 			h.usePhotoChoice(ctx, b, choice, intent, m.Caption, started)
 			return true
 		}
-		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: textPhotoChoose, ReplyMarkup: photoIntentReplyKeyboard()}); err != nil {
+		keyboard := photoIntentReplyKeyboard()
+		if app := h.offerPhotoEditor(ctx, m, choice); app != "" {
+			keyboard.Keyboard[0][0].WebApp = &models.WebAppInfo{URL: app}
+		}
+		text := textPhotoChoose
+		if keyboard.Keyboard[0][0].WebApp != nil {
+			text += textReceiptPhotoTextFallback
+		}
+		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text, ReplyMarkup: keyboard}); err != nil {
 			h.logger.Warn("не удалось предложить действие для фото", "error", err)
 			h.discardPhotoChoice(choice)
 			return true
@@ -309,6 +319,33 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	}
 	h.usePhotoChoice(ctx, b, choice, "debt", text, started)
 	return true
+}
+
+func (h *Handler) offerPhotoEditor(ctx context.Context, m *models.Message, choice *photoChoice) string {
+	app := h.panelApp()
+	if app == "" || h.auth == nil || h.receipts == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := h.service.UpsertUser(ctx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
+		h.logger.Warn("не удалось подготовить открытие фото в панели", "error", err)
+		return ""
+	}
+	if err := h.receipts.OfferPhoto(ctx, choice.token, m.From.ID, choice.file.fileID, choice.file.mime); err != nil {
+		if !errors.Is(err, domain.ErrReceiptNotFound) {
+			h.logger.Warn("не удалось предложить открытие фото в панели", "error", err)
+		}
+		return ""
+	}
+	choice.mu.Lock()
+	choice.offered = true
+	choice.mu.Unlock()
+	values := url.Values{"receipt_photo": {choice.token}}
+	if token := h.auth.PanelToken(m.From.ID); token != "" {
+		values.Set("t", token)
+	}
+	return app + "?" + values.Encode()
 }
 
 func isPhotoMessage(m *models.Message) bool {
@@ -458,11 +495,6 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 	}
 	delete(h.debtSteps, m.From.ID)
 	h.debtStepsMu.Unlock()
-	if intent == "cancel" {
-		h.discardPhotoChoice(choice)
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceCanceled)
-		return true
-	}
 	h.usePhotoChoice(ctx, b, choice, intent, choice.message.Caption, time.Now())
 	return true
 }
@@ -472,6 +504,23 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	if choice.finished || !time.Now().Before(choice.until) {
 		choice.mu.Unlock()
 		return
+	}
+	if choice.offered {
+		dismissCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		dismissed, err := h.receipts.DismissPhoto(dismissCtx, choice.token, choice.message.From.ID)
+		cancel()
+		if err != nil {
+			choice.mu.Unlock()
+			h.logger.Warn("не удалось обновить выбор действия с фото", "error", err)
+			h.send(ctx, b, choice.message.Chat.ID, textUnavailable)
+			return
+		}
+		if !dismissed {
+			choice.mu.Unlock()
+			h.send(ctx, b, choice.message.Chat.ID, textReceiptPhotoOpenInPanel)
+			return
+		}
+		choice.offered = false
 	}
 	if intent == "debt" && !photoDebtReady(caption) {
 		h.photoChoices.mu.Lock()
@@ -485,6 +534,10 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	promptID := choice.promptID
 	h.clearPhotoAwaiting(choice)
 	choice.mu.Unlock()
+	if intent == "cancel" {
+		h.sendWithMenu(ctx, b, choice.message.Chat.ID, textPhotoChoiceCanceled)
+		return
+	}
 	h.recordPhotoIntent(ctx, choice.token, intent)
 	if intent == "split" {
 		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID, true)
@@ -568,7 +621,11 @@ func (h *Handler) photoSlot(ctx context.Context, b *bot.Bot, m *models.Message) 
 	if h.queue == nil {
 		return func() {}, nil
 	}
-	return h.queue.enter(ctx, m.From.ID, func() { h.send(ctx, b, m.Chat.ID, textAIQueued) })
+	return h.queue.enter(ctx, m.From.ID, func() {
+		if m.ID > 0 {
+			h.send(ctx, b, m.Chat.ID, textAIQueued)
+		}
+	})
 }
 
 func (h *Handler) emptyReceiptInput() domain.ReceiptInput {
@@ -586,9 +643,6 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textUnavailable, nil)
 		return
 	}
-	input := h.emptyReceiptInput()
-	fallback := file != nil
-	var photo []byte
 	if file != nil && h.media.Sees() {
 		if promptID == 0 {
 			h.acknowledgeAI(ctx, b, m)
@@ -603,29 +657,8 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 				h.logger.Warn("не удалось показать чтение чека", "error", err)
 			}
 		}
-		release, err := h.photoSlot(requestCtx, b, m)
-		if err == nil {
-			data, downloadErr := download(requestCtx, b, file.fileID, maxPhotoBytes)
-			if downloadErr == nil {
-				photo = data
-				ocrCtx, usage := llm.WithUsage(requestCtx)
-				extraction, readErr := h.media.Receipt(ocrCtx, data, file.mime)
-				h.recordAIUsage(ctx, m.From.ID, domain.AIUsageReceiptOCR, usage, readErr == nil && !extraction.Unreadable)
-				if readErr == nil {
-					input = extraction.Input
-					input.Date = domain.Date{Time: h.service.Today()}
-					if !extraction.Input.Date.IsZero() {
-						input.Date = extraction.Input.Date
-					}
-					input.NeedsReview = true
-					fallback = !extraction.Complete || extraction.Unreadable
-				}
-			}
-			release()
-		} else {
-			h.rejectAIQueue(ctx, b, m, err)
-		}
 	}
+	input, photo, fallback := h.readReceiptPhoto(requestCtx, b, m, file)
 	saveCtx, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
 	draft, err := h.receipts.Create(saveCtx, m.From.ID, input)
@@ -672,6 +705,74 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		return
 	}
 	h.sendReceiptModes(saveCtx, b, m, draft, promptID, text)
+}
+
+func (h *Handler) readReceiptPhoto(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment) (domain.ReceiptInput, []byte, bool) {
+	input := h.emptyReceiptInput()
+	fallback := file != nil
+	var photo []byte
+	if file != nil && h.media.Sees() {
+		release, err := h.photoSlot(ctx, b, m)
+		if err == nil {
+			defer release()
+			data, downloadErr := download(ctx, b, file.fileID, maxPhotoBytes)
+			if downloadErr == nil {
+				photo = data
+				ocrCtx, usage := llm.WithUsage(ctx)
+				extraction, readErr := h.media.Receipt(ocrCtx, data, file.mime)
+				h.recordAIUsage(ctx, m.From.ID, domain.AIUsageReceiptOCR, usage, readErr == nil && !extraction.Unreadable)
+				if readErr == nil {
+					input = extraction.Input
+					if input.Date.IsZero() {
+						input.Date = domain.Date{Time: h.service.Today()}
+					}
+					input.NeedsReview = true
+					fallback = !extraction.Complete || extraction.Unreadable
+				}
+			}
+		} else if m.ID > 0 {
+			h.rejectAIQueue(ctx, b, m, err)
+		}
+	}
+	return input, photo, fallback
+}
+
+func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		claimCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+		job, err := h.receipts.ClaimPhoto(claimCtx)
+		stop()
+		if errors.Is(err, domain.ErrReceiptNotFound) {
+			continue
+		}
+		if err != nil {
+			h.logger.Warn("не удалось получить фото чека", "error", err)
+			continue
+		}
+		h.recordPhotoIntent(ctx, job.ID, "split")
+		m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
+		request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
+		input, photo, manual := h.readReceiptPhoto(request, b, m, &attachment{fileID: job.FileID, mime: job.MIME})
+		if photo == nil {
+			photo, err = download(request, b, job.FileID, maxPhotoBytes)
+			if err != nil {
+				h.logger.Warn("не удалось загрузить фото черновика", "error", withoutURL(err))
+			}
+		}
+		stop()
+		save, finish := context.WithTimeout(ctx, 10*time.Second)
+		if err := h.receipts.FinishPhoto(save, job, input, job.MIME, photo, manual); err != nil {
+			h.logger.Warn("не удалось сохранить чек с фото", "error", err)
+		}
+		finish()
+	}
 }
 
 var equalSplitCaption = regexp.MustCompile(`(^|[^\p{L}])(?:поровну|пополам)($|[^\p{L}])`)

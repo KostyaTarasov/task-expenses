@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -68,6 +69,21 @@ func (a *API) getReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, draft)
+}
+
+func (a *API) requestReceiptPhoto(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	outcome, err := a.receipts.RequestPhoto(ctx, r.PathValue("id"), owner)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, outcome)
 }
 func (a *API) updateReceipt(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)

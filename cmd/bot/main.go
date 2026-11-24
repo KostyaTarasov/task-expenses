@@ -122,7 +122,7 @@ func main() {
 		logger.Warn("не удалось установить кнопку меню", "error", err)
 	}
 	logger.Info("Бот запущен")
-	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { handler.RunReceiptReminders(jobCtx, b) }, func(jobCtx context.Context) {
+	if err := handler.Run(ctx, b, repo, cfg.LLMConcurrency+4, func(jobCtx context.Context) { remindDebts(jobCtx, debts, logger) }, func(jobCtx context.Context) { handler.RunReceiptReminders(jobCtx, b) }, func(jobCtx context.Context) { handler.RunReceiptPhotoImports(jobCtx, b) }, func(jobCtx context.Context) {
 		every(jobCtx, time.Minute, logger, "напоминания о кредитах", credits.SendReminders)
 	}, func(jobCtx context.Context) {
 		every(jobCtx, 5*time.Minute, logger, "напоминания об окончании вкладов", investments.SendMaturityReminders)

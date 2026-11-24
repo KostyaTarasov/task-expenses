@@ -3,6 +3,7 @@ import { api, HttpError } from './api'
 import { shownDate } from './date'
 import { ReceiptEditor } from './ReceiptEditor'
 import { ReceiptPhoto } from './ReceiptPhoto'
+import { ReceiptSteps } from './ReceiptSteps'
 import { closeTelegramApp, confirmAction, openReceiptInBot } from './telegram'
 import { canLeaveReceipt } from './receiptNavigation'
 import { receiptModes } from './receiptModes'
@@ -13,9 +14,10 @@ import type { ReceiptResult, ReceiptSharePreview, SharedReceiptView } from './ty
 const money = (amount: number, currency: string) => `${amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
 const itemLabel = (item: { name: string; quantity?: number }) => item.quantity && item.quantity > 1 ? `${item.name} ×${item.quantity}` : item.name
 
-export function ReceiptRoute({ id, fromChat, resumePeople }: {
-  id: string; fromChat: boolean; resumePeople: boolean
+export function ReceiptRoute({ id, fromChat, photo, resumePeople }: {
+  id: string; fromChat: boolean; photo: boolean; resumePeople: boolean
 }) {
+  const [photoOutcome, setPhotoOutcome] = useState<'ready' | 'manual'>()
   const [view, setView] = useState<SharedReceiptView | null>(null)
   const [ordinary, setOrdinary] = useState(false)
   const [error, setError] = useState('')
@@ -26,23 +28,43 @@ export function ReceiptRoute({ id, fromChat, resumePeople }: {
     const controller = new AbortController()
     setLoading(true)
     setError('')
-    api.sharedReceipt(id, controller.signal).then(response => {
-      if (!controller.signal.aborted) { setView(response); setOrdinary(false) }
+    const load = async () => {
+      if (photo && !photoOutcome) {
+        for (let attempt = 0; attempt < 90; attempt++) {
+          if (controller.signal.aborted) return
+          const outcome = await api.requestReceiptPhoto(id, controller.signal)
+          if (outcome === 'failed') throw new Error('Не удалось создать черновик. Проверь список незавершённых чеков.')
+          if (outcome) {
+            if (!controller.signal.aborted) setPhotoOutcome(outcome)
+            return
+          }
+          await new Promise(resolve => setTimeout(resolve, 1000))
+        }
+        throw new Error('Распознавание ещё идёт. Попробуй обновить чуть позже.')
+      }
+      return api.sharedReceipt(id, controller.signal)
+    }
+    load().then(response => {
+      if (response && !controller.signal.aborted) { setView(response); setOrdinary(false) }
     }).catch((cause: unknown) => {
       if (controller.signal.aborted) return
-      if (cause instanceof HttpError && cause.status === 404) setOrdinary(true)
+      if (cause instanceof HttpError && cause.status === 404 && (!photo || photoOutcome)) setOrdinary(true)
       else {
         if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
         setError(cause instanceof Error ? cause.message : 'Не удалось загрузить чек')
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [id, reload])
+  }, [id, reload, photo, photoOutcome])
   const refresh = () => setReload(current => current + 1)
-  if (loading) return <p className="notice" role="status">Загружаю чек…</p>
+  if (loading) return <section className="receipt-editor">
+    {photo && !photoOutcome && <ReceiptSteps stage="mode" />}
+    <p className="notice" role="status">{photo && !photoOutcome ? 'Распознаю фото чека…' : 'Загружаю чек…'}</p>
+  </section>
   if (needLogin) return <p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p>
   if (error) return <section><p className="error" role="alert">{error}</p><button onClick={refresh}>Повторить</button></section>
   if (ordinary || view?.owner && (view.state === 'setup' || view.mode === 'manual')) return <>
+    {photoOutcome === 'manual' && <p className="notice">Не всё удалось распознать. Сверь чек с фото и дополни поля.</p>}
     <ReceiptEditor id={id} initial={ordinary ? undefined : view ?? undefined} resumePeople={resumePeople} onReload={refresh} onPublished={updated => { setOrdinary(false); setView(updated) }} />
   </>
   return view ? <SharedReceipt key={`${id}:${reload}`} initial={view} fromChat={fromChat} refresh={refresh} /> : null

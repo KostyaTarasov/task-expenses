@@ -686,6 +686,8 @@ const (
 	textReceiptParticipantsAdded        = "Участники добавлены. Приглашения пока не отправлены."
 	textReceiptContactHidden            = "Telegram скрыл автора пересланного сообщения. Выбери его из контактов или недавних. В ручном режиме можно также вписать имя в чек."
 	buttonReceiptContinue               = "Продолжить чек"
+	textReceiptPhotoTextFallback        = "\nЕсли кнопка не открывается, напиши «Разделить чек»."
+	textReceiptPhotoOpenInPanel         = "Этот чек уже открыт в панели. Нажми «Разделить чек», чтобы вернуться к нему."
 	textReceiptContactsUnavailable      = "Этот выбор участников чека больше недоступен."
 	textReceiptContactsExpired          = "Выбор контактов устарел или чек уже отправлен. Открой нужный чек из списка ещё раз."
 	textReceiptContactsFull             = "В чеке уже максимальное число участников. Новых добавить нельзя."
