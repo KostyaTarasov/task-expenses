@@ -450,7 +450,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       if (person.invitation_delivery === 'sent') return 'Запрос отправлен · ждём подтверждения'
       return 'Запрос ещё не отправлен'
     }
-    const unsent = view?.participants.some(person => person.slot > 0 && !person.invitation_delivery && person.status !== 'submitted' &&
+    const unsent = view?.participants.some(person => person.slot > 0 && !person.invitation_delivery && person.status === 'pending' &&
       result.debts.some(debt => debt.counterparty === person.name))
     return <section className="receipt-editor section-title" aria-busy={busy}>
       <ReceiptSteps mode="manual" stage="review" />
@@ -485,6 +485,8 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       setStage('details')
     } else {
       let saved = await remember(checkedForm)
+      if (person.status === 'declined') return 'Запрос отклонён'
+      if (person.status === 'removed') return 'Долг удалён'
       if (!saved) return
       if (sharedSetup) {
         const next = await api.sharedReceipt(id)

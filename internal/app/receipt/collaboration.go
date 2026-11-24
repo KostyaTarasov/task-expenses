@@ -737,17 +737,20 @@ func (s *Service) ManualDelivery(ctx context.Context, view *domain.ReceiptCollab
 			if saved.Counterparty != member.Name {
 				continue
 			}
+			person := &view.Participants[i]
 			current, err := s.debts.Get(ctx, saved.ID, view.OwnerID)
-			if errors.Is(err, domain.ErrNotFound) {
+			if errors.Is(err, domain.ErrDebtNotFound) {
+				person.Status = domain.ReceiptParticipantRemoved
 				break
 			}
 			if err != nil {
 				return fmt.Errorf("статус запроса по долгу чека: %w", err)
 			}
-			person := &view.Participants[i]
 			switch current.Status {
 			case domain.DebtConfirmed:
 				person.Status = domain.ReceiptParticipantSubmitted
+			case domain.DebtDeclined:
+				person.Status = domain.ReceiptParticipantDeclined
 			case domain.DebtPending:
 				person.InvitationDelivery = domain.ReceiptInvitationSent
 				if current.InviteUntil != nil && current.InviteUntil.UnixMicro() == member.UndeliveredUntil {

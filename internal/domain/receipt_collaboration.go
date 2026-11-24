@@ -21,6 +21,7 @@ const (
 	ReceiptParticipantPending   = "pending"
 	ReceiptParticipantSubmitted = "submitted"
 	ReceiptParticipantDeclined  = "declined"
+	ReceiptParticipantRemoved   = "removed"
 )
 
 func (d ReceiptDraft) HasUnfinishedCollection() bool {

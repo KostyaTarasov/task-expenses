@@ -20,6 +20,54 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
+func TestManualReceiptOpensAfterOneDebtIsDeleted(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	debts := debt.New(store, time.UTC)
+	service := receipt.New(store).WithShareDebts(debts)
+	authService := auth.New(&memoryTokens{}, nil)
+	h := NewWithReceipts(budget.New(store, time.UTC), nil, debts, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, service)
+	owner := loginAs(t, h, authService, 1)
+	draft, err := service.Create(ctx, 1, domain.ReceiptInput{Total: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := service.StartCollaboration(ctx, draft.ID, 1, draft.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = service.AddCollaborationContacts(ctx, draft.ID, 1, view.Revision, []receipt.Contact{{UserID: 2, Name: "Анна"}, {UserID: 3, Name: "Борис"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := view.Input
+	in.Shares = []domain.Money{1000, 1000, 1000}
+	draft, err = service.Update(ctx, draft.ID, 1, view.Revision, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Commit(ctx, draft.ID, 1, draft.Revision)
+	if err != nil || len(result.Debts) != 2 {
+		t.Fatalf("commit: %+v, %v", result, err)
+	}
+	if _, err := debts.Delete(ctx, result.Debts[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/api/receipts/"+draft.ID+"/collaboration", nil)
+	authorize(r, owner)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("receipt after debt deletion: %d %s", w.Code, w.Body)
+	}
+	if err := decodeCollaborationTestView(w.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Participants) != 3 || view.Participants[1].Status != domain.ReceiptParticipantRemoved || view.Participants[2].Status != domain.ReceiptParticipantPending {
+		t.Fatalf("participants after debt deletion: %+v", view.Participants)
+	}
+}
+
 func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites(t *testing.T) {
 	ctx := context.Background()
 	store := memory.New()
