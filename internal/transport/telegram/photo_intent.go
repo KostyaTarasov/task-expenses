@@ -738,6 +738,13 @@ func (h *Handler) readReceiptPhoto(ctx context.Context, b *bot.Bot, m *models.Me
 }
 
 func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
+	concurrency := 1
+	if h.queue != nil {
+		concurrency = max(1, cap(h.queue.slots))
+	}
+	active := make(chan struct{}, concurrency)
+	var jobs sync.WaitGroup
+	defer jobs.Wait()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -745,6 +752,9 @@ func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+		if len(active) == cap(active) {
+			continue
 		}
 		claimCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		job, err := h.receipts.ClaimPhoto(claimCtx)
@@ -756,22 +766,31 @@ func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
 			h.logger.Warn("не удалось получить фото чека", "error", err)
 			continue
 		}
-		h.recordPhotoIntent(ctx, job.ID, "split")
-		m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
-		request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
-		input, photo, manual := h.readReceiptPhoto(request, b, m, &attachment{fileID: job.FileID, mime: job.MIME})
-		if photo == nil {
-			photo, err = download(request, b, job.FileID, maxPhotoBytes)
-			if err != nil {
-				h.logger.Warn("не удалось загрузить фото черновика", "error", withoutURL(err))
-			}
+		active <- struct{}{}
+		jobs.Go(func() {
+			defer func() { <-active }()
+			h.importReceiptPhoto(ctx, b, job)
+		})
+	}
+}
+
+func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
+	h.recordPhotoIntent(ctx, job.ID, "split")
+	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
+	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
+	input, photo, manual := h.readReceiptPhoto(request, b, m, &attachment{fileID: job.FileID, mime: job.MIME})
+	if photo == nil {
+		var err error
+		photo, err = download(request, b, job.FileID, maxPhotoBytes)
+		if err != nil {
+			h.logger.Warn("не удалось загрузить фото черновика", "error", withoutURL(err))
 		}
-		stop()
-		save, finish := context.WithTimeout(ctx, 10*time.Second)
-		if err := h.receipts.FinishPhoto(save, job, input, job.MIME, photo, manual); err != nil {
-			h.logger.Warn("не удалось сохранить чек с фото", "error", err)
-		}
-		finish()
+	}
+	stop()
+	save, finish := context.WithTimeout(ctx, 10*time.Second)
+	defer finish()
+	if err := h.receipts.FinishPhoto(save, job, input, job.MIME, photo, manual); err != nil {
+		h.logger.Warn("не удалось сохранить чек с фото", "error", err)
 	}
 }
 

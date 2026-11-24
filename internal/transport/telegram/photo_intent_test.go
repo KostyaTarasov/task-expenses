@@ -190,6 +190,82 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	}
 }
 
+type receiptPhotoImportStore struct {
+	*memory.Repository
+	queued  chan domain.ReceiptPhotoRequest
+	entered chan string
+	release chan struct{}
+}
+
+func (s *receiptPhotoImportStore) OfferReceiptPhoto(context.Context, domain.ReceiptPhotoRequest, time.Time) error {
+	return domain.ErrReceiptNotFound
+}
+
+func (s *receiptPhotoImportStore) RequestReceiptPhoto(context.Context, string, int64, time.Time) (string, error) {
+	return "", domain.ErrReceiptNotFound
+}
+
+func (s *receiptPhotoImportStore) DismissReceiptPhoto(context.Context, string, int64) (bool, error) {
+	return false, domain.ErrReceiptNotFound
+}
+
+func (s *receiptPhotoImportStore) ClaimReceiptPhoto(context.Context, time.Time) (domain.ReceiptPhotoRequest, error) {
+	select {
+	case job := <-s.queued:
+		return job, nil
+	default:
+		return domain.ReceiptPhotoRequest{}, domain.ErrReceiptNotFound
+	}
+}
+
+func (s *receiptPhotoImportStore) FinishReceiptPhoto(ctx context.Context, job domain.ReceiptPhotoRequest, _ string) error {
+	s.entered <- job.ID
+	select {
+	case <-s.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestReceiptPhotoImportsUseConfiguredConcurrency(t *testing.T) {
+	f := newPhotoBot(t)
+	store := &receiptPhotoImportStore{Repository: f.store, queued: make(chan domain.ReceiptPhotoRequest, 3), entered: make(chan string, 3), release: make(chan struct{})}
+	for owner := int64(1); owner <= 3; owner++ {
+		store.queued <- domain.ReceiptPhotoRequest{ID: fmt.Sprintf("%032x", owner), Owner: owner, FileID: "shot", MIME: "image/jpeg"}
+	}
+	f.h.WithReceipts(receipt.New(store)).WithMedia(assistant.NewMedia(nil, nil)).WithAIQueue(2, 4)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.h.RunReceiptPhotoImports(ctx, f.b)
+	}()
+	defer func() { cancel(); <-done }()
+	processed := map[string]bool{}
+	waitForPhoto := func() {
+		t.Helper()
+		select {
+		case id := <-store.entered:
+			if processed[id] {
+				t.Fatalf("duplicate photo import: %s", id)
+			}
+			processed[id] = true
+		case <-time.After(3 * time.Second):
+			t.Fatal("photo import stayed blocked")
+		}
+	}
+	waitForPhoto()
+	waitForPhoto()
+	select {
+	case id := <-store.entered:
+		t.Fatalf("exceeded photo import limit: %s", id)
+	case <-time.After(1200 * time.Millisecond):
+	}
+	close(store.release)
+	waitForPhoto()
+}
+
 func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) {
 	for _, tc := range []struct {
 		name, ocr, want string

@@ -30,8 +30,7 @@ export function ReceiptRoute({ id, fromChat, photo, resumePeople }: {
     setError('')
     const load = async () => {
       if (photo && !photoOutcome) {
-        for (let attempt = 0; attempt < 90; attempt++) {
-          if (controller.signal.aborted) return
+        for (let attempt = 0; !controller.signal.aborted; attempt++) {
           const outcome = await api.requestReceiptPhoto(id, controller.signal)
           if (outcome === 'failed') throw new Error('Не удалось создать черновик. Проверь список незавершённых чеков.')
           if (outcome) {
@@ -44,9 +43,9 @@ export function ReceiptRoute({ id, fromChat, photo, resumePeople }: {
             setPhotoOutcome(outcome)
             return
           }
-          await new Promise(resolve => setTimeout(resolve, 1000))
+          await new Promise(resolve => setTimeout(resolve, attempt < 30 ? 1000 : 5000))
         }
-        throw new Error('Распознавание ещё идёт. Попробуй обновить чуть позже.')
+        return
       }
       return api.sharedReceipt(id, controller.signal)
     }
