@@ -10,3 +10,13 @@ export function receiptProgress(view: SharedReceiptView) {
   const canFinishWithoutPending = view.owner && unfinished && answered < guests.length
   return { answered, total: guests.length, complete, canFinish: view.owner && ready, canFinishWithoutPending, title }
 }
+
+export function participantStatus(person: SharedReceiptView['participants'][number], { owner, state, self_slot }: SharedReceiptView) {
+  if (person.slot === 0) return 'Плательщик'
+  if (person.status === 'declined') return 'Отказался'
+  if (person.status === 'submitted') return state === 'committed' ? 'Доля зафиксирована' : 'Доля учтена'
+  if (!owner) return state === 'collecting' && person.slot === self_slot ? 'Нужно ответить' : 'Без ответа'
+  if (person.invitation_delivery === 'sent') return state === 'collecting' ? 'Ждём ответа' : 'Без ответа'
+  if (person.invitation_delivery === 'failed') return 'Не удалось доставить приглашение'
+  return person.notified ? 'Доставка не подтверждена' : 'Приглашение не отправлено'
+}

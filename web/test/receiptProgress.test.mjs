@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { receiptProgress } from '../src/receiptProgress.ts'
+import { participantStatus, receiptProgress } from '../src/receiptProgress.ts'
 
 const participants = [
   { slot: 0, status: 'pending' },
@@ -51,4 +51,15 @@ test('setup and committed receipts never offer completion again', () => {
     assert.equal(progress.canFinishWithoutPending, false)
     assert.equal(progress.complete, state === 'committed')
   }
+})
+
+test('guests see answer status even if the bot could not deliver their invitation', () => {
+  const view = { state: 'collecting', owner: false, self_slot: 1 }
+  const guest = { slot: 1, status: 'pending', invitation_delivery: 'failed', notified: true }
+
+  assert.equal(participantStatus(guest, view), 'Нужно ответить')
+  assert.equal(participantStatus({ ...guest, slot: 2 }, view), 'Без ответа')
+  assert.equal(participantStatus(guest, { ...view, state: 'expired' }), 'Без ответа')
+  assert.equal(participantStatus({ ...guest, status: 'submitted' }, view), 'Доля учтена')
+  assert.equal(participantStatus(guest, { ...view, owner: true, self_slot: 0 }), 'Не удалось доставить приглашение')
 })
