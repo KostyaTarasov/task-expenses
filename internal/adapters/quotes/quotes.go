@@ -22,7 +22,7 @@ import (
 
 const (
 	DefaultCoinGeckoURL = "https://api.coingecko.com/api/v3"
-	DefaultMOEXURL      = "https://iss.moex.com/iss"
+	DefaultMOEXURL      = "https://" + moexISSHost + "/iss"
 	DefaultCBRURL       = "https://www.cbr-xml-daily.ru"
 	batchSize           = 50
 )
@@ -34,6 +34,7 @@ type Client struct {
 	binanceURL    string
 	cbrDynamicURL string
 	client        *http.Client
+	moexClient    *http.Client
 	logger        *slog.Logger
 
 	// coins — id монет CoinGecko, найденные поиском для тикеров, которых нет в ответе по тикеру; пустой id —
@@ -68,6 +69,7 @@ func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 		binanceURL:    DefaultBinanceURL,
 		cbrDynamicURL: DefaultCBRDynamicURL,
 		client:        &http.Client{Timeout: timeout},
+		moexClient:    newMOEXClient(timeout),
 		coins:         map[string]foundCoin{},
 		logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
@@ -512,7 +514,14 @@ func (c *Client) get(ctx context.Context, endpoint string, target any) error {
 		return err
 	}
 	request.Header.Set("Accept", "application/json")
-	response, err := c.client.Do(request)
+	client := c.client
+	if request.URL.Scheme == "https" && request.URL.Host == moexISSHost {
+		client = c.moexClient
+		if client == nil {
+			return errors.New("MOEX: не удалось прочитать корневой сертификат НУЦ")
+		}
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return err
 	}
