@@ -306,8 +306,8 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
     {result.debts.length > 0 && <>
       <h3>Отдельные долги</h3>
       <ul className="receipt-result-list">{result.debts.map(debt => <li key={debt.id}><strong>{debt.counterparty}: {displayMoney(debt.amount, debt.currency)}</strong><p className="hint">{debt.comment}</p></li>)}</ul>
-      <p>Открой бота, чтобы отправить запросы.</p>
-      <button type="button" className="login-button" onClick={() => openReceiptInBot(id)}>Отправить долги в Telegram</button>
+      <p>Открой карточку чека в Telegram и отправь запросы участникам.</p>
+      <button type="button" className="login-button" onClick={() => openReceiptInBot(id)}>Открыть чек в Telegram</button>
     </>}
     <p><a href="#">Вернуться в панель</a></p>
   </section>
@@ -348,7 +348,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
   return <section ref={editor} className={`receipt-editor section-title receipt-edit${keyboardOpen ? ' receipt-keyboard-open' : ''}`} aria-busy={busy}>
     {onBack && <button type="button" className="text page-back" onClick={leaveSharedSetup}>← К совместному чеку</button>}
     <h1>{sharedSetup ? 'Проверь чек' : 'Распредели чек'}</h1>
-    <p className="hint receipt-intro">{collaborationMode ? receiptModes[collaborationMode].label : 'Добавь участников и назначь им позиции или суммы'}</p>
+    <p className="hint receipt-intro">{collaborationMode ? `${receiptModes[collaborationMode].label} · Приглашения отправляются отдельно с карточки чека.` : 'Добавь участников и назначь им позиции или суммы'}</p>
     <fieldset className="receipt-form" disabled={busy}>
       <div className="receipt-paper">
         <div className="receipt-total-fields">
