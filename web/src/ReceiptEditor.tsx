@@ -11,6 +11,21 @@ import { currencyCodes } from './format'
 
 type Form = Omit<ReceiptInputPayload, 'shares'> & { manualShares: string[] }
 type Mode = 'items' | 'shares'
+type LocalReceiptDraft = { revision: number; form: Form; mode: Mode; stage: ReceiptStage }
+
+function readLocalDraft(key: string, revision: number) {
+  try {
+    const raw = window.localStorage.getItem(key)
+    const draft = raw ? JSON.parse(raw) as LocalReceiptDraft | null : null
+    if (draft?.revision === revision) return draft
+  } catch {
+    return undefined
+  }
+}
+
+function clearLocalDraft(key: string) {
+  try { window.localStorage.removeItem(key) } catch { return }
+}
 
 const moneyText = (value: number | undefined) => value ? value.toFixed(2) : ''
 const moneyPlaceholder = '0,00'
@@ -120,6 +135,8 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
   const [form, setForm] = useState<Form | null>(null)
   const [mode, setMode] = useState<Mode>('items')
   const [dirty, setDirty] = useState(false)
+  const [savedLocally, setSavedLocally] = useState(false)
+  const localKey = `receipt-draft:${id}`
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [reload, setReload] = useState(0)
@@ -154,13 +171,17 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
         onReload()
         return
       }
+      const local = !response.result ? readLocalDraft(localKey, response.revision) : undefined
+      if (!local) clearLocalDraft(localKey)
       setDraft(response)
-      setForm(formFrom(response.input))
-      if (!initial && (response.input.participants.length > 1 || response.result)) setStage('details')
-      setMode(response.input.shares?.length ? 'shares' : 'items')
+      setForm(local?.form ?? formFrom(response.input))
+      if (local) setStage(local.stage)
+      else if (!initial && (response.input.participants.length > 1 || response.result)) setStage('details')
+      setMode(local?.mode ?? (response.input.shares?.length ? 'shares' : 'items'))
       setResult(response.result ?? null)
       setPreview(null)
-      setDirty(false)
+      setDirty(Boolean(local))
+      setSavedLocally(Boolean(local))
     }).catch((cause: Error) => {
       if (controller.signal.aborted) return
       if (cause instanceof HttpError && cause.status === 401) setNeedLogin(true)
@@ -221,12 +242,27 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     }
   }, [])
 
-  const edit = (update: (current: Form) => Form) => {
-    setForm(current => current && { ...update(current), needs_review: true })
+  const edit = (update: (current: Form) => Form, nextMode = mode) => {
+    if (!draft || !form) return
+    const updated = { ...update(form), needs_review: true }
+    setForm(updated)
+    setMode(nextMode)
     setDirty(true)
     setPreview(null)
     setError('')
     setConflict(false)
+    try {
+      const local: LocalReceiptDraft = { revision: draft.revision, form: updated, mode: nextMode, stage }
+      window.localStorage.setItem(localKey, JSON.stringify(local))
+      setSavedLocally(true)
+    } catch {
+      setSavedLocally(false)
+    }
+  }
+
+  const forgetLocal = () => {
+    clearLocalDraft(localKey)
+    setSavedLocally(false)
   }
 
   const remember = async (current: Form | null = form): Promise<ReceiptDraft | null> => {
@@ -236,6 +272,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     setDraft(response)
     setForm(formFrom(response.input))
     setDirty(false)
+    forgetLocal()
     return response
   }
 
@@ -246,7 +283,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       setError(cause instanceof Error ? cause.message : 'Не удалось сохранить черновик.')
       return false
     }
-  })
+  }, savedLocally)
 
   const running = useRef(false)
   const run = async (task: () => Promise<void>) => {
@@ -313,6 +350,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     setNeedsDistribution(false)
     setPreview(null)
     setDirty(false)
+    forgetLocal()
     setStage(firstReceiptStage(next))
   })
 
@@ -436,6 +474,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     if (!await confirmAction('Удалить чек? Черновик и его позиции будут удалены без возможности восстановить.')) return
     await api.deleteReceipt(id, draft.revision)
     setDirty(false)
+    forgetLocal()
     setDeleted(true)
   })
 
@@ -446,6 +485,8 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       const person = view?.participants.find(person => person.name === name && person.slot > 0)
       if (!person) return 'Нужно выбрать получателя в чате'
       if (person.status === 'submitted') return 'Долг подтверждён'
+      if (person.status === 'declined') return 'Запрос отклонён'
+      if (person.status === 'removed') return 'Долг удалён'
       if (person.invitation_delivery === 'failed') return 'Не доставлено · передай личное приглашение'
       if (person.invitation_delivery === 'sent') return 'Запрос отправлен · ждём подтверждения'
       return 'Запрос ещё не отправлен'
@@ -470,6 +511,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
 
   const editorError = error && <div className="error receipt-edit-error" role="alert">{error}{conflict && <button className="text" disabled={busy} onClick={async () => {
     if (dirty && !await confirmAction('Заменить изменения последней сохранённой версией?')) return
+    forgetLocal()
     onReload()
   }}>Загрузить сохранённую версию</button>}</div>
 
@@ -485,8 +527,6 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       setStage('details')
     } else {
       let saved = await remember(checkedForm)
-      if (person.status === 'declined') return 'Запрос отклонён'
-      if (person.status === 'removed') return 'Долг удалён'
       if (!saved) return
       if (sharedSetup) {
         const next = await api.sharedReceipt(id)
@@ -591,8 +631,8 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       {!sharedSetup && <><h3>Как разделить</h3>
       {needsDistribution && <p className="notice">Состав изменился. Проверь, кому назначены позиции или суммы.</p>}
       <div className="receipt-split-options">
-        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'items'} onChange={() => { setMode('items'); edit(current => current) }} />По позициям</label>
-        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'shares'} onChange={() => { setMode('shares'); edit(current => current) }} />Указать суммы</label>
+        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'items'} onChange={() => edit(current => current, 'items')} />По позициям</label>
+        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'shares'} onChange={() => edit(current => current, 'shares')} />Указать суммы</label>
       </div>
       </>}
       {collaborationMode === 'items' || assignPositions
