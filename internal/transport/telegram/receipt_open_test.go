@@ -39,11 +39,11 @@ func TestReceiptReturnFromMiniAppRestoresActions(t *testing.T) {
 	f.message(1, "/start receipt_"+view.ReceiptID, false)
 
 	card := f.fake.find(t, "editMessageText", "42", textReceiptCardSetup)
-	if card.form["reply_markup"] != `{"inline_keyboard":[]}` {
-		t.Fatalf("в карточке остались кнопки: %s", card.form["reply_markup"])
+	if !strings.Contains(card.form["reply_markup"], collectionCallback(view, "send")) {
+		t.Fatalf("нет актуальной кнопки отправки на карточке: %s", card.form["reply_markup"])
 	}
 	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
-	for _, want := range []string{`"is_persistent":true`, buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack} {
+	for _, want := range []string{`"is_persistent":true`, buttonReceiptCardRecent, buttonReceiptCardContacts, buttonBack} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в нижней панели нет %s: %s", want, panel.form["reply_markup"])
 		}
@@ -60,7 +60,7 @@ func TestReceiptReturnFromMiniAppRestoresActions(t *testing.T) {
 	}
 }
 
-func TestReceiptSaveFromMiniAppDoesNotBringBackInlineActions(t *testing.T) {
+func TestReceiptSaveFromMiniAppRefreshesSendButton(t *testing.T) {
 	f := newPhotoBot(t)
 	ctx := context.Background()
 	view := sharedReceipt(t, f)
@@ -75,14 +75,16 @@ func TestReceiptSaveFromMiniAppDoesNotBringBackInlineActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft.Input.Place = "Кафе"
-	if _, err := service.Update(ctx, draft.ID, 42, draft.Revision, draft.Input); err != nil {
+	updated, err := service.Update(ctx, draft.ID, 42, draft.Revision, draft.Input)
+	if err != nil {
 		t.Fatal(err)
 	}
 	service.NotifyOwnerUpdated(ctx, 42, draft.ID)
 
 	card := f.fake.find(t, "editMessageText", "42", "Кафе")
-	if card.form["reply_markup"] != `{"inline_keyboard":[]}` {
-		t.Fatalf("после сохранения в карточке появились кнопки: %s", card.form["reply_markup"])
+	view.Revision = updated.Revision
+	if !strings.Contains(card.form["reply_markup"], collectionCallback(view, "send")) {
+		t.Fatalf("после сохранения в карточке осталась старая кнопка: %s", card.form["reply_markup"])
 	}
 	if f.fake.sentTo("42") != 0 || hasMenuButtonCall(f, PanelButton) || hasMenuButtonCall(f, buttonReceiptCardEdit) {
 		t.Fatal("сохранение перезаписало клавиатуру или боковую кнопку")

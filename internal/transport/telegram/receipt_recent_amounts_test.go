@@ -192,7 +192,8 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.h.receipts.AddCollaborationParticipant(ctx, draft.ID, 42, view.Revision, 77, "Петя"); err != nil {
+	view, err = f.h.receipts.AddCollaborationParticipant(ctx, draft.ID, 42, view.Revision, 77, "Петя")
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -202,13 +203,13 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	if !strings.Contains(panel.form["reply_markup"], `"is_persistent":true`) {
 		t.Fatalf("панель чека не закреплена: %s", panel.form["reply_markup"])
 	}
-	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonReceiptSend, buttonBack, `"request_users"`} {
+	for _, want := range []string{buttonReceiptCardRecent, buttonReceiptCardContacts, buttonBack, `"request_users"`} {
 		if !strings.Contains(panel.form["reply_markup"], want) {
 			t.Fatalf("в панели чека нет %s: %s", want, panel.form["reply_markup"])
 		}
 	}
-	if strings.Index(panel.form["reply_markup"], buttonBack) > strings.Index(panel.form["reply_markup"], buttonReceiptSend) {
-		t.Fatalf("«Назад» должен быть слева от «Отправить участникам»: %s", panel.form["reply_markup"])
+	if strings.Contains(panel.form["reply_markup"], buttonReceiptSend) {
+		t.Fatalf("кнопка отправки осталась в нижней панели: %s", panel.form["reply_markup"])
 	}
 	if strings.Contains(panel.form["reply_markup"], buttonReceiptCardEdit) {
 		t.Fatalf("reply-кнопка редактора не должна открывать Mini App без initData: %s", panel.form["reply_markup"])
@@ -217,6 +218,9 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 		t.Fatal("кнопка меню не ведёт в редактор чека")
 	}
 	card := f.fake.find(t, "sendMessage", "42", textReceiptCardSetup)
+	if !strings.Contains(card.form["reply_markup"], collectionCallback(view, "send")) {
+		t.Fatalf("в карточке нет кнопки отправки: %s", card.form["reply_markup"])
+	}
 	if strings.Contains(card.form["reply_markup"], collectionCallback(view, "recent")) || strings.Contains(card.form["reply_markup"], buttonReceiptCardEdit) {
 		t.Fatalf("дубли действий остались в сообщении карточки: %s", card.form["reply_markup"])
 	}
@@ -240,7 +244,7 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 	f.fake.reset()
 	f.h.Handle(ctx, f.b, textUpdate(42, buttonBack))
 	back := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
-	if !strings.Contains(back.form["reply_markup"], buttonReceiptSend) {
+	if !strings.Contains(back.form["reply_markup"], buttonReceiptCardContacts) {
 		t.Fatalf("«Назад» не вернул панель чека: %s", back.form["reply_markup"])
 	}
 
@@ -256,7 +260,7 @@ func TestReceiptCardPanelFromList(t *testing.T) {
 
 	f.fake.reset()
 	sharedCallback(f, 42, collectionCallback(view, "open"))
-	f.h.Handle(ctx, f.b, textUpdate(42, buttonReceiptSend))
+	sharedCallback(f, 42, collectionCallback(view, "send"))
 	f.fake.find(t, "sendMessage", "42", "отправлено новых приглашений")
 	if !hasMenuButtonCall(f, PanelButton) {
 		t.Fatal("кнопка меню не вернулась на веб-панель")

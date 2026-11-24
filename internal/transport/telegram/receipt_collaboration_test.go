@@ -375,12 +375,13 @@ func TestReceiptSendBeforeAddingPeopleKeepsActions(t *testing.T) {
 	f := newPhotoBot(t)
 	f.message(1, buttonNewReceipt, false)
 	f.message(2, buttonReceiptModeItems, false)
-	f.fake.reset()
-	f.message(3, buttonReceiptSend, false)
-	call := f.fake.find(t, "sendMessage", "42", "добавь хотя бы одного участника")
-	if !strings.Contains(call.form["reply_markup"], buttonReceiptCardContacts) {
-		t.Fatalf("не осталось выбора участников: %s", call.form["reply_markup"])
+	views, err := f.h.receipts.ListCollaborations(context.Background(), 42)
+	if err != nil || len(views) != 1 {
+		t.Fatalf("чек не открыт: %+v, %v", views, err)
 	}
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(views[0], "send"))
+	f.fake.find(t, "answerCallbackQuery", "", "добавь хотя бы одного участника")
 	if pick, ok := f.h.pendingReceiptPick(42); !ok || !pick.card {
 		t.Fatal("ошибка закрыла панель чека")
 	}

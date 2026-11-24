@@ -703,6 +703,7 @@ const (
 	buttonReceiptSendSelected           = "Отправить выбранным"
 	buttonReceiptSendViaBot             = "Отправить через бота"
 	buttonReceiptSendPrevious           = "Отправить участникам"
+	textReceiptSendOnCard               = "Открой нужный чек и нажми «" + buttonReceiptSend + "» на его карточке."
 	buttonReceiptManual                 = "Распределю сам"
 	buttonReceiptModeEqual              = "Поровну"
 	buttonReceiptModeAmounts            = "Каждый укажет сумму"

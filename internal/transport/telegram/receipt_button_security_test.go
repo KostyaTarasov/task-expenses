@@ -95,23 +95,54 @@ func TestEditedReceiptRefreshesOldSendButtonWithoutSending(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft.Input.Total, draft.Input.Items[0].Amount = 4200, 2200
-	if _, err := f.h.receipts.Update(ctx, draft.ID, 42, draft.Revision, draft.Input); err != nil {
+	updated, err := f.h.receipts.Update(ctx, draft.ID, 42, draft.Revision, draft.Input)
+	if err != nil {
 		t.Fatal(err)
 	}
 	sharedCallback(f, 42, stale)
 	card := f.fake.find(t, "sendMessage", "42", "42 ₽")
-	if card.form["reply_markup"] != `{"inline_keyboard":[]}` || f.fake.sentTo("7") != 0 {
+	view.Revision = updated.Revision
+	if !strings.Contains(card.form["reply_markup"], collectionCallback(view, "send")) || f.fake.sentTo("7") != 0 {
 		t.Fatalf("старое действие не показало актуальную карточку: %+v", card.form)
 	}
 	panel := f.fake.find(t, "sendMessage", "42", "Действия с чеком ↓")
-	if !strings.Contains(panel.form["reply_markup"], buttonReceiptSend) {
-		t.Fatalf("актуальное действие не появилось в панели: %s", panel.form["reply_markup"])
+	if strings.Contains(panel.form["reply_markup"], buttonReceiptSend) {
+		t.Fatalf("кнопка отправки осталась в нижней панели: %s", panel.form["reply_markup"])
 	}
-	f.message(1, buttonReceiptSend, false)
+	sharedCallback(f, 42, collectionCallback(view, "send"))
 	f.fake.find(t, "sendMessage", "7", "42 ₽")
 	sharedCallback(f, 42, stale)
 	if f.fake.sentTo("7") != 1 {
 		t.Fatalf("приглашений: %d", f.fake.sentTo("7"))
+	}
+}
+
+func TestOldReceiptKeyboardCannotSendAnotherReceipt(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	first, second := sharedReceipt(t, f), sharedReceipt(t, f)
+	first, err := f.h.receipts.AddCollaborationParticipant(ctx, first.ReceiptID, 42, first.Revision, 7, "Первый")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err = f.h.receipts.AddCollaborationParticipant(ctx, second.ReceiptID, 42, second.Revision, 8, "Второй")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedCallback(f, 42, collectionCallback(first, "open"))
+	f.fake.forbidden["42"] = true
+	sharedCallback(f, 42, collectionCallback(second, "open"))
+	f.fake.forbidden["42"] = false
+	for _, label := range []string{buttonReceiptSend, buttonReceiptSendPrevious, buttonReceiptSendViaBot} {
+		f.message(1, label, false)
+	}
+	f.fake.find(t, "sendMessage", "42", textReceiptSendOnCard)
+	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
+		t.Fatal("старая нижняя клавиатура отправила приглашение")
+	}
+	sharedCallback(f, 42, collectionCallback(first, "send"))
+	if f.fake.sentTo("7") != 1 || f.fake.sentTo("8") != 0 {
+		t.Fatal("кнопка на карточке отправила приглашение не тому участнику")
 	}
 }
 
