@@ -20,7 +20,7 @@ export type ReceiptInputPayload = {
   allocations: Record<string, number[]>
   service: ReceiptChargePayload
   tip: ReceiptChargePayload
-  discount: { amount: string; included: boolean }
+  discount: { amount: string; included: boolean; method: 'equal' | 'proportional' }
   shares?: string[]
   account_id?: number
   needs_review: boolean

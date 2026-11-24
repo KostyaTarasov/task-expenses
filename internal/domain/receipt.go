@@ -53,8 +53,9 @@ type ReceiptCharge struct {
 	Custom   []Money `json:"custom,omitempty"`
 }
 type ReceiptDiscount struct {
-	Amount   Money `json:"amount"`
-	Included bool  `json:"included"`
+	Amount   Money  `json:"amount"`
+	Included bool   `json:"included"`
+	Method   string `json:"method,omitempty"`
 }
 type ReceiptInput struct {
 	Place        string           `json:"place,omitempty"`
@@ -129,6 +130,7 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 		Discount     struct {
 			Amount   json.RawMessage `json:"amount"`
 			Included bool            `json:"included"`
+			Method   string          `json:"method"`
 		} `json:"discount"`
 		Shares      []json.RawMessage `json:"shares"`
 		AccountID   *int64            `json:"account_id"`
@@ -186,6 +188,7 @@ func (in *ReceiptInput) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	result.Discount.Included = raw.Discount.Included
+	result.Discount.Method = raw.Discount.Method
 	if raw.Shares != nil {
 		result.Shares = []Money{}
 		for _, v := range raw.Shares {

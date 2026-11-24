@@ -88,6 +88,7 @@ export type ReceiptCharge = {
 export type ReceiptDiscount = {
   amount: number
   included: boolean
+  method?: string
 }
 export type ReceiptInput = {
   place?: string

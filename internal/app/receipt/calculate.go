@@ -62,7 +62,7 @@ func Calculate(in domain.ReceiptInput) (domain.ReceiptPreview, error) {
 	if in.Discount.Amount > gross {
 		return domain.ReceiptPreview{}, invalid("скидка больше суммы блюд")
 	}
-	reductions := apportion(in.Discount.Amount, base)
+	reductions := discountShares(in.Discount, base)
 	for i, amount := range base {
 		result.Shares[i].Amount = amount - reductions[i]
 	}
@@ -118,6 +118,29 @@ func itemShares(in domain.ReceiptInput) ([]domain.Money, [][]string, domain.Mone
 		}
 	}
 	return base, parts, gross, nil
+}
+
+func discountShares(discount domain.ReceiptDiscount, base []domain.Money) []domain.Money {
+	if discount.Method != domain.ChargeEqual || discount.Amount == 0 {
+		return apportion(discount.Amount, base)
+	}
+	values := make([]domain.Money, len(base))
+	weights := make([]domain.Money, len(base))
+	for left := discount.Amount; left > 0; {
+		for i, amount := range base {
+			if values[i] < amount {
+				weights[i] = 1
+			} else {
+				weights[i] = 0
+			}
+		}
+		for i, share := range apportion(left, weights) {
+			reduction := min(share, base[i]-values[i])
+			values[i] += reduction
+			left -= reduction
+		}
+	}
+	return values
 }
 
 func chargeShares(charge domain.ReceiptCharge, base []domain.Money) ([]domain.Money, error) {

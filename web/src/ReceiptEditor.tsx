@@ -50,26 +50,26 @@ function formFrom(input: ReceiptInput): Form {
     items: items.length || input.shares?.length ? items : [blankItem()],
     participants, allocations: input.allocations ?? {},
     service: chargeForm(input.service), tip: chargeForm(input.tip),
-    discount: { amount: moneyText(input.discount.amount), included: input.discount.included },
+    discount: { amount: moneyText(input.discount.amount), included: input.discount.included, method: input.discount.method === 'equal' ? 'equal' : 'proportional' },
     manualShares: participants.map((_, index) => moneyText(input.shares?.[index])),
     account_id: input.account_id ?? undefined, needs_review: input.needs_review,
   }
 }
 
-function ChargeEditor({ title, value, participants, onChange, fixedDistribution = false }: {
-  title: string; value: ReceiptChargePayload; participants: string[]; onChange: (value: ReceiptChargePayload) => void; fixedDistribution?: boolean
+function ChargeEditor<T extends ReceiptChargePayload>({ title, value, participants, onChange, fixedDistribution, discount = false }: {
+  title: string; value: T; participants: string[]; onChange: (value: T) => void; fixedDistribution: boolean; discount?: boolean
 }) {
   return <fieldset className="receipt-charge">
     <legend>{title}</legend>
-    <div className="receipt-fields">
+    <div className="receipt-charge-fields">
       <label>Сумма<input inputMode="decimal" value={value.amount} onChange={event => onChange({ ...value, amount: event.target.value })} /></label>
-      {!fixedDistribution && <label>Как разделить<select value={value.method} onChange={event => onChange({ ...value, method: event.target.value as ReceiptChargePayload['method'] })}>
-        <option value="proportional">Пропорционально еде</option><option value="equal">Поровну на всех</option>
-        <option value="payer">Плачу я</option><option value="custom">Свои суммы</option>
+      {!fixedDistribution && <label>Как разделить<select value={value.method} onChange={event => onChange({ ...value, method: event.target.value as T['method'] })}>
+        <option value="equal">Поровну на всех</option><option value="proportional">По сумме блюд</option>
+        {!discount && <><option value="payer">Плачу я</option><option value="custom">Свои суммы</option></>}
       </select></label>}
     </div>
-    <label className="check"><input type="checkbox" checked={value.included} onChange={event => onChange({ ...value, included: event.target.checked })} />Уже входит в напечатанный итог</label>
-    {!value.included && <p className="hint">Эта сумма будет прибавлена к итогу чека.</p>}
+    <label className="check"><input type="checkbox" checked={value.included} onChange={event => onChange({ ...value, included: event.target.checked })} />{discount ? 'Уже вычтена из напечатанного итога' : 'Уже входит в напечатанный итог'}</label>
+    {!value.included && <p className="hint">{discount ? 'Эта сумма будет вычтена из итога чека.' : 'Эта сумма будет прибавлена к итогу чека.'}</p>}
     {!fixedDistribution && value.method === 'custom' && <div className="receipt-custom-shares">
       {participants.map((name, index) => <label key={index}>{index === 0 ? 'Я' : name || `Участник ${index + 1}`}
         <input inputMode="decimal" value={value.custom?.[index] ?? '0.00'} onChange={event => {
@@ -305,6 +305,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
     </div>
     <button className="receipt-add" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, blankItem()] }))}>+ Добавить позицию</button>
   </>
+  const fixedDistribution = mode === 'shares' || (sharedSetup && collaborationMode !== 'items')
   return <section className="receipt-editor section-title receipt-edit" aria-busy={busy}>
     {onBack && <button type="button" className="text page-back" onClick={leaveSharedSetup}>← К совместному чеку</button>}
     <h1>{sharedSetup ? 'Проверь чек' : 'Распредели чек'}</h1>
@@ -362,14 +363,9 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
       {sharedSetup && collaborationMode === 'amounts' && <p className="hint">Каждый укажет окончательную сумму уже с учётом сервиса, чаевых и скидки. Эти сборы не будут прибавляться повторно.</p>}
       {mode === 'shares' && <p className="hint">Эти поля определяют общую оплату. Они не прибавляются повторно к указанным выше итоговым долям.</p>}
       <div className="receipt-charges">
-        <ChargeEditor title="Сервис" value={form.service} participants={form.participants} fixedDistribution={sharedSetup && collaborationMode !== 'items'} onChange={value => edit(current => ({ ...current, service: value }))} />
-        <ChargeEditor title="Чаевые" value={form.tip} participants={form.participants} fixedDistribution={sharedSetup && collaborationMode !== 'items'} onChange={value => edit(current => ({ ...current, tip: value }))} />
-        <fieldset className="receipt-charge">
-          <legend>Скидка</legend>
-          <label>Сумма скидки<input inputMode="decimal" value={form.discount.amount} onChange={event => edit(current => ({ ...current, discount: { ...current.discount, amount: event.target.value } }))} /></label>
-          <label className="check"><input type="checkbox" checked={form.discount.included} onChange={event => edit(current => ({ ...current, discount: { ...current.discount, included: event.target.checked } }))} />Уже вычтена из напечатанного итога</label>
-          <p className="hint">Скидка по позициям распределяется пропорционально. Для индивидуальных скидок укажи суммы по людям.</p>
-        </fieldset>
+        <ChargeEditor title="Сервис" value={form.service} participants={form.participants} fixedDistribution={fixedDistribution} onChange={value => edit(current => ({ ...current, service: value }))} />
+        <ChargeEditor title="Чаевые" value={form.tip} participants={form.participants} fixedDistribution={fixedDistribution} onChange={value => edit(current => ({ ...current, tip: value }))} />
+        <ChargeEditor title="Скидка" value={form.discount} participants={form.participants} fixedDistribution={fixedDistribution} discount onChange={value => edit(current => ({ ...current, discount: value }))} />
       </div>
       </details>
       <div className="receipt-fields receipt-details">

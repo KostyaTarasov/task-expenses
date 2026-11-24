@@ -16,6 +16,48 @@ import (
 func itemInput() domain.ReceiptInput {
 	return domain.ReceiptInput{Currency: "RUB", Total: 3000, Participants: []string{"Я", "Вася"}, Items: []domain.ReceiptItem{{ID: "1", Name: "Суп", Amount: 1000}, {ID: "2", Name: "Рыба", Amount: 2000}}, Allocations: map[string][]int{"1": {0}, "2": {1}}}
 }
+
+func TestNewReceiptDefaultsToEqualAdjustments(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, discount string
+		want                   []domain.Money
+	}{
+		{"equal by default", "", "3", []domain.Money{1150, 2150}},
+		{"explicit proportional", domain.ChargeProportional, "3", []domain.Money{1100, 2200}},
+		{"equal discount limited by item share", "", "25", []domain.Money{300, 800}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var adjustments domain.ReceiptInput
+			body := `{"service":{"amount":"3","method":"` + tc.method + `"},"tip":{"amount":"3","method":"` + tc.method + `"},"discount":{"amount":` + tc.discount + `,"method":"` + tc.method + `"}}`
+			if err := json.Unmarshal([]byte(body), &adjustments); err != nil {
+				t.Fatal(err)
+			}
+			in := itemInput()
+			in.Service, in.Tip, in.Discount = adjustments.Service, adjustments.Tip, adjustments.Discount
+			draft, err := New(memory.New()).Create(context.Background(), 1, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			method := tc.method
+			if method == "" {
+				method = domain.ChargeEqual
+			}
+			if draft.Input.Service.Method != method || draft.Input.Tip.Method != method || draft.Input.Discount.Method != method {
+				t.Fatalf("adjustments have unexpected methods: %+v", draft.Input)
+			}
+			preview, err := Calculate(draft.Input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, want := range tc.want {
+				if preview.Shares[i].Amount != want {
+					t.Fatalf("shares=%+v, want %v", preview.Shares, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestReceiptFeesDiscountAndRounding(t *testing.T) {
 	in := itemInput()
 	in.Service = domain.ReceiptCharge{Amount: 300, Included: true, Method: "proportional"}

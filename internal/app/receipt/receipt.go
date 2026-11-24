@@ -89,6 +89,11 @@ func (s *Service) Create(ctx context.Context, userID int64, in domain.ReceiptInp
 	if userID <= 0 {
 		return domain.ReceiptDraft{}, domain.ErrUnauthorized
 	}
+	for _, method := range []*string{&in.Service.Method, &in.Tip.Method, &in.Discount.Method} {
+		if *method == "" {
+			*method = domain.ChargeEqual
+		}
+	}
 	if err := normalize(&in, s.now().In(s.location)); err != nil {
 		return domain.ReceiptDraft{}, err
 	}
@@ -318,6 +323,11 @@ func normalize(in *domain.ReceiptInput, now time.Time) error {
 	}
 	if in.Discount.Amount < 0 || in.Discount.Amount > MaxAmount {
 		return invalid("недопустимая скидка")
+	}
+	switch in.Discount.Method {
+	case "", domain.ChargeEqual, domain.ChargeProportional:
+	default:
+		return invalid("неверный способ распределения скидки")
 	}
 	if err := validateShares(in.Shares, len(in.Participants)); err != nil {
 		return err

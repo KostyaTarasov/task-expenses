@@ -282,8 +282,10 @@ func TestItemAnswersRecalculateSharedItemsAndPayerKeepsUnclaimed(t *testing.T) {
 func TestPreviewShareUsesCurrentAllocationWithoutWriting(t *testing.T) {
 	ctx := context.Background()
 	s, repo, view, _ := sharedWithDebts(t, domain.ReceiptModeItems, domain.ReceiptInput{Currency: "RUB", Total: 1000,
-		Items:   []domain.ReceiptItem{{ID: "a", Name: "Пицца", Amount: 1000}},
-		Service: domain.ReceiptCharge{Amount: 200}, Tip: domain.ReceiptCharge{Amount: 300}, Discount: domain.ReceiptDiscount{Amount: 100},
+		Items:    []domain.ReceiptItem{{ID: "a", Name: "Пицца", Amount: 1000}},
+		Service:  domain.ReceiptCharge{Amount: 200, Method: domain.ChargeProportional},
+		Tip:      domain.ReceiptCharge{Amount: 300, Method: domain.ChargeProportional},
+		Discount: domain.ReceiptDiscount{Amount: 100, Method: domain.ChargeProportional},
 	})
 	id, ids := view.ReceiptID, []string{"a"}
 	if _, err := s.PreviewCollaborationShare(ctx, id, 99, 1, ids); !errors.Is(err, domain.ErrReceiptNotFound) {
