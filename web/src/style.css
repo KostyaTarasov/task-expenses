@@ -126,8 +126,6 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 16px; }
 }
 .receipt-dock-actions { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; }
 .receipt-primary { font-size: .9375rem; font-weight: 650; }
-.receipt-dock-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
-.receipt-dock-meta button { padding-right: 0; text-align: right; }
 .receipt-edit-error { margin-bottom: 8px; }
 .receipt-edit :focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 .receipt-edit :is(input, select, summary) { scroll-margin-block: 16px; }
@@ -370,3 +368,22 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
   color: var(--app-button-text);
   font-weight: 700;
 }
+
+.receipt-steps li:has(.receipt-step-link) { padding: 0; }
+.receipt-steps .receipt-step-link {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 2px;
+  border-radius: inherit;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.receipt-steps .receipt-step-link:focus-visible,
+.receipt-steps .receipt-step-link:hover { background: var(--app-surface); }

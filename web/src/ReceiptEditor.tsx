@@ -439,9 +439,9 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     }
     window.scrollTo(0, 0)
   })
-  const back = () => {
+  const returnToStage = (next: ReceiptStage) => {
     setPreview(null)
-    setStage(stage === 'details' || collaborationMode === 'equal' ? 'people' : 'details')
+    setStage(next)
     window.scrollTo(0, 0)
   }
   const showingPeople = stage === 'people' || (stage === 'review' && sharedSetup && collaborationMode !== 'equal')
@@ -473,7 +473,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
   </>
   const fixedDistribution = mode === 'shares' || (sharedSetup && collaborationMode !== 'items')
   return <section ref={editor} className={`receipt-editor section-title receipt-edit${keyboardOpen ? ' receipt-keyboard-open' : ''}`} aria-busy={busy}>
-    <ReceiptSteps mode={collaborationMode} stage={stage} />
+    <ReceiptSteps mode={collaborationMode} stage={stage} onStep={busy ? undefined : returnToStage} />
     <h1>{stage === 'people' ? collaborationMode === 'equal' ? 'Люди и сумма' : 'Добавь участников' : stage === 'details' ? sharedSetup ? 'Проверь чек' : 'Распредели чек' : 'Проверка и отправка'}</h1>
     <p className="hint receipt-intro">{receiptModes[collaborationMode].label}</p>
     <fieldset className="receipt-form" disabled={busy}>
@@ -581,10 +581,6 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
             : stage === 'people' && !sharedSetup ? 'К распределению' : stage === 'details' && sharedSetup ? 'К участникам' : 'Проверить доли'}
         </button>
         <button type="button" className="receipt-delete" disabled={busy} aria-label="Удалить чек" title="Удалить чек" onClick={removeReceipt}><TrashIcon /></button>
-      </div>
-      <div className="receipt-dock-meta">
-        <span className="hint" role="status">{dirty ? 'Есть изменения' : 'Черновик сохранён'}</span>
-        {(stage === 'review' || stage === 'details' && !sharedSetup) && <button type="button" className="text" disabled={busy} onClick={back}>← Назад</button>}
       </div>
     </div>
   </section>
