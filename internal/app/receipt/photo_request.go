@@ -1,13 +1,19 @@
 package receipt
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
+
+const maxReceiptPhotoPixels = 16 << 20
 
 type photoRepository interface {
 	OfferReceiptPhoto(context.Context, domain.ReceiptPhotoRequest, time.Time) error
@@ -23,6 +29,30 @@ func (s *Service) OfferPhoto(ctx context.Context, id string, owner int64, fileID
 		return domain.ErrReceiptNotFound
 	}
 	return r.OfferReceiptPhoto(ctx, domain.ReceiptPhotoRequest{ID: id, Owner: owner, FileID: fileID, MIME: mime}, s.now().Add(10*time.Minute))
+}
+
+func (s *Service) UploadPhoto(ctx context.Context, id string, owner int64, data []byte) error {
+	if owner <= 0 {
+		return domain.ErrUnauthorized
+	}
+	if !ValidID(id) {
+		return invalid("неверный идентификатор фото")
+	}
+	if len(data) == 0 || len(data) > MaxImageBytes {
+		return invalid("выбери фото чека до 2 МБ")
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") || cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxReceiptPhotoPixels/cfg.Height {
+		return invalid("выбери фото чека в формате JPEG или PNG")
+	}
+	r, ok := s.repo.(interface {
+		QueueReceiptUpload(context.Context, domain.ReceiptPhotoRequest, time.Time, int) error
+	})
+	if !ok {
+		return domain.ErrReceiptNotFound
+	}
+	return r.QueueReceiptUpload(ctx, domain.ReceiptPhotoRequest{ID: id, Owner: owner, MIME: "image/" + format, Image: data}, s.now(), draftLimit)
 }
 
 func (s *Service) RequestPhoto(ctx context.Context, id string, owner int64) (string, error) {

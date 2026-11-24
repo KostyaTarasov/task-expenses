@@ -658,7 +658,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 			}
 		}
 	}
-	input, photo, fallback := h.readReceiptPhoto(requestCtx, b, m, file)
+	input, photo, fallback := h.readReceiptPhoto(requestCtx, b, m, file, nil)
 	saveCtx, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
 	draft, err := h.receipts.Create(saveCtx, m.From.ID, input)
@@ -707,19 +707,19 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 	h.sendReceiptModes(saveCtx, b, m, draft, promptID, text)
 }
 
-func (h *Handler) readReceiptPhoto(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment) (domain.ReceiptInput, []byte, bool) {
+func (h *Handler) readReceiptPhoto(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, photo []byte) (domain.ReceiptInput, []byte, bool) {
 	input := h.emptyReceiptInput()
 	fallback := file != nil
-	var photo []byte
 	if file != nil && h.media.Sees() {
 		release, err := h.photoSlot(ctx, b, m)
 		if err == nil {
 			defer release()
-			data, downloadErr := download(ctx, b, file.fileID, maxPhotoBytes)
-			if downloadErr == nil {
-				photo = data
+			if len(photo) == 0 {
+				photo, err = download(ctx, b, file.fileID, maxPhotoBytes)
+			}
+			if err == nil && len(photo) > 0 {
 				ocrCtx, usage := llm.WithUsage(ctx)
-				extraction, readErr := h.media.Receipt(ocrCtx, data, file.mime)
+				extraction, readErr := h.media.Receipt(ocrCtx, photo, file.mime)
 				h.recordAIUsage(ctx, m.From.ID, domain.AIUsageReceiptOCR, usage, readErr == nil && !extraction.Unreadable)
 				if readErr == nil {
 					input = extraction.Input
@@ -778,7 +778,7 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 	h.recordPhotoIntent(ctx, job.ID, "split")
 	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
-	input, photo, manual := h.readReceiptPhoto(request, b, m, &attachment{fileID: job.FileID, mime: job.MIME})
+	input, photo, manual := h.readReceiptPhoto(request, b, m, &attachment{fileID: job.FileID, mime: job.MIME}, job.Image)
 	if photo == nil {
 		var err error
 		photo, err = download(request, b, job.FileID, maxPhotoBytes)

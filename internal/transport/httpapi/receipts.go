@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -85,6 +87,31 @@ func (a *API) requestReceiptPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, outcome)
 }
+
+func (a *API) uploadReceiptPhoto(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, receipt.MaxImageBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, apiErrorResponse{Error: apiErrorDetail{Code: "photo_too_large", Message: "Выбери фото чека до 2 МБ"}})
+		} else {
+			a.error(w, fmt.Errorf("%w: не удалось прочитать фото чека", domain.ErrValidation))
+		}
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := a.receipts.UploadPhoto(ctx, r.URL.Query().Get("id"), owner, data); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *API) updateReceipt(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {

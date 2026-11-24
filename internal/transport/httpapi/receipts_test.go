@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -17,6 +20,60 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
+
+type receiptUploadStore struct {
+	*memory.Repository
+	job domain.ReceiptPhotoRequest
+}
+
+func (s *receiptUploadStore) QueueReceiptUpload(_ context.Context, job domain.ReceiptPhotoRequest, _ time.Time, _ int) error {
+	s.job = job
+	return nil
+}
+
+func TestReceiptPhotoUploadRequiresOwnerAndValidImage(t *testing.T) {
+	store := &receiptUploadStore{Repository: memory.New()}
+	authService := auth.New(&memoryTokens{}, nil)
+	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, receipt.New(store))
+	owner := loginAs(t, handler, authService, 42)
+	var photo bytes.Buffer
+	if err := png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000000000000000000000000042"
+	for _, tc := range []struct {
+		name string
+		id   string
+		auth *string
+		body []byte
+		code int
+	}{
+		{"anonymous", id, nil, photo.Bytes(), 401},
+		{"bad id", "wrong", owner, photo.Bytes(), 400},
+		{"bad image", id, owner, []byte("not an image"), 400},
+		{"too large", id, owner, make([]byte, receipt.MaxImageBytes+1), 413},
+		{"queued", id, owner, photo.Bytes(), 204},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "/api/receipts/photo?id="+tc.id, bytes.NewReader(tc.body))
+			r.Header.Set("Content-Type", "image/jpeg")
+			if tc.auth != nil {
+				authorize(r, tc.auth)
+			}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != tc.code {
+				t.Fatalf("upload status=%d want %d: %s", w.Code, tc.code, w.Body)
+			}
+			if tc.code != 204 && store.job.ID != "" {
+				t.Fatalf("unexpected upload: %s", store.job.ID)
+			}
+		})
+	}
+	if store.job.ID != id || store.job.Owner != 42 || store.job.MIME != "image/png" || !bytes.Equal(store.job.Image, photo.Bytes()) {
+		t.Fatalf("unexpected queued photo: %+v", store.job)
+	}
+}
 
 func TestReceiptAPIDeleteRequiresOwnerAndRevision(t *testing.T) {
 	store := memory.New()

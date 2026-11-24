@@ -21,6 +21,7 @@ const MaxAmount domain.Money = 1_000_000_000_00
 var idPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 const draftTTL = 72 * time.Hour
+const draftLimit = 20
 
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
@@ -106,7 +107,7 @@ func (s *Service) create(ctx context.Context, id string, userID int64, in domain
 		return domain.ReceiptDraft{}, err
 	}
 	now := s.now()
-	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: id, UserID: userID, Input: in, Revision: 1, Status: domain.ReceiptStatusDraft, CreatedAt: now, ExpiresAt: now.Add(draftTTL)}, 20)
+	return s.repo.CreateReceipt(ctx, domain.ReceiptDraft{ID: id, UserID: userID, Input: in, Revision: 1, Status: domain.ReceiptStatusDraft, CreatedAt: now, ExpiresAt: now.Add(draftTTL)}, draftLimit)
 }
 func (s *Service) Get(ctx context.Context, id string, userID int64) (domain.ReceiptDraft, error) {
 	if !ValidID(id) || userID <= 0 {

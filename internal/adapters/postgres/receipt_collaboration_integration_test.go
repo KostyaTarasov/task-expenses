@@ -3,6 +3,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -781,5 +782,69 @@ func TestPostgresReceiptPhotoRequest(t *testing.T) {
 	}
 	if _, err := s.RequestPhoto(ctx, id, owner+1); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("photo draft visible to another user: %v", err)
+	}
+}
+
+func TestPostgresReceiptPhotoUploadSharesQueueAndKeepsOneJob(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p, err := Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	owner := time.Now().UnixNano()
+	if err := p.UpsertUser(ctx, owner, "Владелец"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	id := fmt.Sprintf("%032x", owner)
+	image := []byte("receipt image")
+	job := domain.ReceiptPhotoRequest{ID: id, Owner: owner, MIME: "image/png", Image: image}
+	if err := p.QueueReceiptUpload(ctx, job, now, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.QueueReceiptUpload(ctx, job, now, 1); err != nil {
+		t.Fatalf("repeat upload: %v", err)
+	}
+	another := job
+	another.ID = fmt.Sprintf("%032x", owner+1)
+	if err := p.QueueReceiptUpload(ctx, another, now, 1); !errors.Is(err, domain.ErrReceiptLimit) {
+		t.Fatalf("upload limit: %v", err)
+	}
+	service := receipt.New(p)
+	if outcome, err := service.RequestPhoto(ctx, id, owner); err != nil || outcome != "" {
+		t.Fatalf("pending upload: %q, %v", outcome, err)
+	}
+	if _, err := service.RequestPhoto(ctx, id, owner+1); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("another user requested upload: %v", err)
+	}
+	var requested bool
+	if err := p.pool.QueryRow(ctx, "SELECT requested_at IS NOT NULL FROM receipt_photo_requests WHERE id=$1 AND user_id=$2", id, owner).Scan(&requested); err != nil || requested {
+		t.Fatalf("upload visible to the old worker: %v, %v", requested, err)
+	}
+	claimed, err := service.ClaimPhoto(ctx)
+	if err != nil || claimed.ID != id || claimed.Owner != owner || claimed.FileID != "" || !bytes.Equal(claimed.Image, image) {
+		t.Fatalf("claim uploaded photo: %+v, %v", claimed, err)
+	}
+	if _, err := service.ClaimPhoto(ctx); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("duplicate uploaded photo job: %v", err)
+	}
+	if err := service.FinishPhoto(ctx, claimed, domain.ReceiptInput{Total: 6800, NeedsReview: true}, claimed.MIME, claimed.Image, false); err != nil {
+		t.Fatal(err)
+	}
+	if mime, data, err := service.Image(ctx, id, owner); err != nil || mime != claimed.MIME || !bytes.Equal(data, image) {
+		t.Fatalf("saved uploaded photo: %q, %q, %v", mime, data, err)
+	}
+	var cleared bool
+	if err := p.pool.QueryRow(ctx, "SELECT image IS NULL FROM receipt_photo_requests WHERE id=$1 AND user_id=$2", id, owner).Scan(&cleared); err != nil || !cleared {
+		t.Fatalf("queued bytes remain after storing receipt: %v, %v", cleared, err)
+	}
+	if outcome, err := service.RequestPhoto(ctx, id, owner); err != nil || outcome != "ready" {
+		t.Fatalf("finished upload: %q, %v", outcome, err)
 	}
 }

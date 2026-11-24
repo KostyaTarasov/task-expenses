@@ -87,6 +87,7 @@ type ReceiptPhotoRequest struct {
 	Owner     int64
 	FileID    string
 	MIME      string
+	Image     []byte
 	ClaimedAt time.Time
 }
 

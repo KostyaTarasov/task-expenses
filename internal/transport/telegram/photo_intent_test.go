@@ -266,6 +266,35 @@ func TestReceiptPhotoImportsUseConfiguredConcurrency(t *testing.T) {
 	waitForPhoto()
 }
 
+func TestUploadedReceiptPhotoUsesOCRWithoutDownloadingFromTelegram(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		t.Run(fmt.Sprintf("manual=%t", manual), func(t *testing.T) {
+			f := newPhotoBot(t)
+			store := &receiptPhotoImportStore{Repository: f.store, entered: make(chan string, 1), release: make(chan struct{})}
+			close(store.release)
+			f.h.WithReceipts(receipt.New(store))
+			f.vision.text = `{"currency":"RUB","total":15,"items":[{"id":"1","name":"Чай","amount":15}],"complete":true,"unreadable":false}`
+			if manual {
+				f.vision.err = llm.ErrDailyLimit
+			}
+			job := domain.ReceiptPhotoRequest{ID: strings.Repeat("a", 32), Owner: 42, MIME: "image/jpeg", Image: []byte("uploaded jpeg")}
+			ctx := context.Background()
+			f.h.importReceiptPhoto(ctx, f.b, job)
+			draft, err := f.h.receipts.Get(ctx, job.ID, 42)
+			if err != nil || !draft.Input.NeedsReview || (manual && draft.Input.Total != 0) ||
+				(!manual && (draft.Input.Total != 1500 || len(draft.Input.Items) != 1 || draft.Input.Items[0].Name != "Чай")) {
+				t.Fatalf("uploaded receipt: %+v, %v", draft, err)
+			}
+			if mime, image, err := f.h.receipts.Image(ctx, job.ID, 42); err != nil || mime != job.MIME || string(image) != string(job.Image) {
+				t.Fatalf("uploaded image: %q, %q, %v", mime, image, err)
+			}
+			if f.files.Load() != 0 || f.vision.calls != 1 {
+				t.Fatalf("telegram downloads: %d, OCR calls: %d", f.files.Load(), f.vision.calls)
+			}
+		})
+	}
+}
+
 func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) {
 	for _, tc := range []struct {
 		name, ocr, want string
