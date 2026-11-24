@@ -948,7 +948,7 @@ func (h *Handler) receiptContactsAction(a receiptAction) {
 		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
-	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonReceiptChooseContacts, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true, RequestUsername: true}}}, {{Text: buttonBack}}}, ResizeKeyboard: true, IsPersistent: true}
+	keyboard := models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{receiptContactButton(buttonReceiptChooseContacts, view, requestID)}, {{Text: buttonBack}}}, ResizeKeyboard: true, IsPersistent: true}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: q.From.ID, Text: fmt.Sprintf(textReceiptContactsPrompt, receiptCardTitle(view)), ReplyMarkup: keyboard}); err != nil {
 		h.logger.Warn("не удалось предложить контакты чека", "error", err)
 		return
@@ -1325,7 +1325,7 @@ func (h *Handler) sendReceiptCardPanel(ctx context.Context, b *bot.Bot, chatID i
 }
 
 func (h *Handler) receiptCardPanelKeyboard(view domain.ReceiptCollaborationView, requestID int32) models.ReplyKeyboardMarkup {
-	contact := models.KeyboardButton{Text: buttonReceiptCardContacts, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true, RequestUsername: true}}
+	contact := receiptContactButton(buttonReceiptCardContacts, view, requestID)
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonReceiptCardRecent}, contact},
@@ -1336,15 +1336,14 @@ func (h *Handler) receiptCardPanelKeyboard(view domain.ReceiptCollaborationView,
 	}
 }
 
+func receiptContactButton(label string, view domain.ReceiptCollaborationView, requestID int32) models.KeyboardButton {
+	return models.KeyboardButton{Text: label, RequestUsers: &models.KeyboardButtonRequestUsers{
+		RequestID: requestID, MaxQuantity: receiptContactLimit(view), RequestName: true, RequestUsername: true,
+	}}
+}
+
 func receiptContactLimit(view domain.ReceiptCollaborationView) int {
-	left := 10 - receiptParticipantCount(view)
-	if left > 9 {
-		return 9
-	}
-	if left < 1 {
-		return 1
-	}
-	return left
+	return max(1, min(9, 10-receiptParticipantCount(view)))
 }
 
 func receiptParticipantCount(view domain.ReceiptCollaborationView) int {
@@ -1355,7 +1354,7 @@ func receiptParticipantCount(view domain.ReceiptCollaborationView) int {
 }
 
 func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick) (string, models.ReplyKeyboardMarkup) {
-	contact := models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: pick.requestID, MaxQuantity: receiptContactLimit(pick.view), RequestName: true, RequestUsername: true}}
+	contact := receiptContactButton(buttonPickContact, pick.view, pick.requestID)
 	if !pick.listing {
 		text := fmt.Sprintf(textReceiptRecentChoose, html.EscapeString(receiptCardTitle(pick.view)))
 		return text, models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonRecentPartners}, contact}, {{Text: buttonBack}}}, ResizeKeyboard: true, IsPersistent: true}
@@ -1515,17 +1514,20 @@ func (h *Handler) receiptContactsShared(ctx context.Context, b *bot.Bot, m *mode
 	if len(m.UsersShared.Users) > 10-receiptParticipantCount(view) {
 		text = textReceiptContactsFull
 	} else {
+		contacts := make([]receipt.Contact, 0, len(m.UsersShared.Users))
 		for _, person := range m.UsersShared.Users {
 			name := strings.TrimSpace(person.FirstName + " " + person.LastName)
 			if name == "" {
 				name = person.Username
 			}
-			updated, err := h.receipts.AddCollaborationContact(ctx, view.ReceiptID, m.From.ID, view.Revision, person.UserID, name, person.Username)
-			if err != nil {
-				text = h.userError(err, m.From.ID)
-				break
-			}
+			contacts = append(contacts, receipt.Contact{UserID: person.UserID, Name: name, Username: person.Username})
+		}
+		updated, err := h.receipts.AddCollaborationContacts(ctx, view.ReceiptID, m.From.ID, view.Revision, contacts)
+		if updated.Owner {
 			view = updated
+		}
+		if err != nil {
+			text = h.userError(err, m.From.ID)
 		}
 	}
 	pick, ok := h.prepareReceiptCardPanel(ctx, b, m.From.ID, view)
@@ -1536,6 +1538,29 @@ func (h *Handler) receiptContactsShared(ctx context.Context, b *bot.Bot, m *mode
 	}
 	h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, m.From.ID, true)
 	return true
+}
+
+func (h *Handler) ReceiptContactPreparer(b *bot.Bot) func(context.Context, string, int64) (string, error) {
+	return func(ctx context.Context, id string, owner int64) (string, error) {
+		requestID, err := h.receipts.ContactRequest(ctx, id, owner)
+		if err != nil {
+			return "", err
+		}
+		view, err := h.receipts.ResolveContactRequest(ctx, owner, requestID)
+		if err != nil {
+			return "", err
+		}
+		if view.ReceiptID != id || view.Mode != domain.ReceiptModeManual || view.State != domain.ReceiptStateSetup || receiptParticipantCount(view) >= 10 {
+			return "", domain.ErrReceiptStale
+		}
+		prepared, err := b.SavePreparedKeyboardButton(ctx, &bot.SavePreparedKeyboardButtonParams{
+			UserID: owner, Button: receiptContactButton(buttonReceiptCardContacts, view, requestID),
+		})
+		if err != nil {
+			return "", fmt.Errorf("подготовка выбора участников в Telegram: %w", err)
+		}
+		return prepared.ID, nil
+	}
 }
 
 func (h *Handler) ReceiptInvitationSender(b *bot.Bot) func(context.Context, string, int64, int64) (domain.ReceiptInvitationResult, error) {

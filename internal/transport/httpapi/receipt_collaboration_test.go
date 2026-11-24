@@ -195,3 +195,33 @@ func decodeCollaborationTestView(data []byte, view *domain.ReceiptCollaborationV
 	view.Total = total
 	return nil
 }
+
+func TestPrepareReceiptContactsUsesSessionAndReceiptPath(t *testing.T) {
+	store := memory.New()
+	login := auth.New(&memoryTokens{}, nil)
+	calls := 0
+	const receiptID = "0123456789abcdef0123456789abcdef"
+	prepare := func(ctx context.Context, id string, owner int64) (string, error) {
+		calls++
+		if _, ok := ctx.Deadline(); !ok || id != receiptID || owner != 42 {
+			t.Fatalf("подготовка: чек %q, владелец %d, таймаут %v", id, owner, ok)
+		}
+		return "prepared-contacts", nil
+	}
+	handler := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), login, "", nil, nil, receipt.New(store), WithReceiptContactPreparer(prepare))
+	session := loginAs(t, handler, login, 42)
+	for _, status := range []int{http.StatusUnauthorized, http.StatusOK} {
+		req := httptest.NewRequest(http.MethodPost, "/api/receipts/"+receiptID+"/collaboration/contacts", nil)
+		if status == http.StatusOK {
+			authorize(req, session)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != status || status == http.StatusOK && strings.TrimSpace(w.Body.String()) != `"prepared-contacts"` {
+			t.Fatalf("подготовка: код %d, ответ %s", w.Code, w.Body.String())
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("запросов на подготовку: %d", calls)
+	}
+}

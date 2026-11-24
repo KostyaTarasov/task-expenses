@@ -14,6 +14,7 @@ type WebApp = {
   setBackgroundColor: (color: string) => void
   openTelegramLink: (url: string) => void
   shareMessage?: (id: string, callback: (sent: boolean) => void) => void
+  requestChat?: (id: string, callback: (sent: boolean) => void) => void
   switchInlineQuery?: (query: string, chatTypes: string[]) => void
   showConfirm: (message: string, callback: (ok: boolean) => void) => void
   colorScheme: 'light' | 'dark'
@@ -56,6 +57,10 @@ export const inTelegram = !!(telegramInitData || panelToken)
 
 export const sharePreparedMessage = webApp?.shareMessage && webApp.isVersionAtLeast('8.0')
   ? (id: string) => new Promise<boolean>(resolve => webApp.shareMessage!(id, resolve))
+  : undefined
+
+export const requestReceiptContacts = webApp?.requestChat && webApp.isVersionAtLeast('9.6')
+  ? (id: string) => new Promise<boolean>(resolve => webApp.requestChat!(id, resolve))
   : undefined
 
 export function openPrivateInlineQuery(query: string) {

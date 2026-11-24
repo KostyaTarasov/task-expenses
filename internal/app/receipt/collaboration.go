@@ -92,25 +92,59 @@ func (s *Service) AddCollaborationParticipant(ctx context.Context, id string, ow
 }
 
 func (s *Service) AddCollaborationContact(ctx context.Context, id string, owner, revision, userID int64, name, username string) (domain.ReceiptCollaborationView, error) {
+	return s.AddCollaborationContacts(ctx, id, owner, revision, []Contact{{UserID: userID, Name: name, Username: username}})
+}
+
+type Contact struct {
+	UserID   int64
+	Name     string
+	Username string
+}
+
+func (s *Service) AddCollaborationContacts(ctx context.Context, id string, owner, revision int64, contacts []Contact) (domain.ReceiptCollaborationView, error) {
 	d, err := s.ownerCollaboration(ctx, id, owner, revision, domain.ReceiptStateSetup)
 	if err != nil {
 		return domain.ReceiptCollaborationView{}, err
 	}
-	if userID <= 0 || userID == owner {
-		return domain.ReceiptCollaborationView{}, invalid("выбери другого участника")
+	before := len(d.Collaboration.Members)
+	var contactErr error
+	for _, contact := range contacts {
+		if contactErr = appendCollaborationContact(&d, contact); contactErr != nil {
+			break
+		}
+	}
+	if len(d.Collaboration.Members) == before {
+		if contactErr != nil {
+			return domain.ReceiptCollaborationView{}, contactErr
+		}
+		return s.collaborationView(d, owner)
+	}
+	if err = normalize(&d.Input, s.now().In(s.location)); err != nil {
+		return domain.ReceiptCollaborationView{}, err
+	}
+	view, err := s.saveCollaboration(ctx, d, revision, owner)
+	if err != nil {
+		return view, err
+	}
+	return view, contactErr
+}
+
+func appendCollaborationContact(d *domain.ReceiptDraft, contact Contact) error {
+	if contact.UserID <= 0 || contact.UserID == d.UserID {
+		return invalid("выбери другого участника")
 	}
 	for _, member := range d.Collaboration.Members {
-		if member.UserID == userID {
-			return s.collaborationView(d, owner)
+		if member.UserID == contact.UserID {
+			return nil
 		}
 	}
 	if len(d.Input.Participants) >= 10 {
-		return domain.ReceiptCollaborationView{}, invalid("максимум 10 участников вместе с тобой")
+		return invalid("максимум 10 участников вместе с тобой")
 	}
-	name = strings.Join(strings.Fields(name), " ")
+	name := strings.Join(strings.Fields(contact.Name), " ")
 	if name == "" {
 		if d.Collaboration.Mode == domain.ReceiptModeManual {
-			return domain.ReceiptCollaborationView{}, invalid("не удалось получить имя участника, впиши его в редакторе")
+			return invalid("не удалось получить имя участника, впиши его в редакторе")
 		}
 		name = fmt.Sprintf("Участник %d", len(d.Input.Participants)+1)
 	}
@@ -121,7 +155,7 @@ func (s *Service) AddCollaborationContact(ctx context.Context, id string, owner,
 	for suffix := 2; slices.ContainsFunc(d.Input.Participants, func(existing string) bool { return strings.EqualFold(existing, name) }); suffix++ {
 		name = fmt.Sprintf("%s (%d)", base, suffix)
 	}
-	d.Collaboration.Members = append(d.Collaboration.Members, domain.ReceiptMember{UserID: userID, Name: name, Username: username, Version: 1, ItemIDs: []string{}})
+	d.Collaboration.Members = append(d.Collaboration.Members, domain.ReceiptMember{UserID: contact.UserID, Name: name, Username: contact.Username, Version: 1, ItemIDs: []string{}})
 	d.Input.Participants = append(d.Input.Participants, name)
 	if d.Collaboration.Mode == domain.ReceiptModeManual {
 		if len(d.Input.Shares) > 0 {
@@ -133,10 +167,7 @@ func (s *Service) AddCollaborationContact(ctx context.Context, id string, owner,
 			}
 		}
 	}
-	if err = normalize(&d.Input, s.now().In(s.location)); err != nil {
-		return domain.ReceiptCollaborationView{}, err
-	}
-	return s.saveCollaboration(ctx, d, revision, owner)
+	return nil
 }
 func (s *Service) PublishCollaboration(ctx context.Context, id string, owner, revision int64) (domain.ReceiptCollaborationView, error) {
 	var view domain.ReceiptCollaborationView

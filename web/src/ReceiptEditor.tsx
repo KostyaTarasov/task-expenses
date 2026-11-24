@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, HttpError } from './api'
-import { closeTelegramApp, confirmAction, openReceiptInBot, showBackButton } from './telegram'
+import { closeTelegramApp, confirmAction, openReceiptInBot, requestReceiptContacts, showBackButton } from './telegram'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { receiptModes } from './receiptModes'
 import { canLeaveReceipt } from './receiptNavigation'
@@ -104,6 +104,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
   const editor = useRef<HTMLElement>(null)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const manualPickerStarted = useRef(false)
+  const [pickedParticipants, setPickedParticipants] = useState<string[] | null>(null)
   const [needLogin, setNeedLogin] = useState(false)
   const [preview, setPreview] = useState<{ value: ReceiptPreview; revision: number } | null>(null)
   const [result, setResult] = useState<ReceiptResult | null>(null)
@@ -248,10 +249,38 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
   })
 
   const pickParticipants = () => run(async () => {
-    const saved = await remember()
-    if (!saved) return
-    await startManualReceipt(saved)
-    await openReceiptInBot(id)
+    const current = await remember()
+    if (!current) return
+    const saved = await startManualReceipt(current)
+    if (!requestReceiptContacts) return openReceiptInBot(id)
+    try {
+      const requestID = await api.prepareReceiptContacts(id)
+      if (!requestID) return openReceiptInBot(id)
+      if (!await requestReceiptContacts(requestID)) return
+    } catch (cause) {
+      if (cause instanceof HttpError && cause.status < 500 && cause.status !== 404) throw cause
+      return openReceiptInBot(id)
+    }
+    const signal = AbortSignal.timeout(6000)
+    try {
+      for (const delay of [0, 250, 500, 1000, 1500, 2000]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+        const fresh = await api.receipt(id, signal)
+        if (fresh.revision === saved.revision) continue
+        const view = await api.sharedReceipt(id, signal)
+        if (view.revision !== fresh.revision) continue
+        setDraft(fresh)
+        setForm(formFrom(fresh.input))
+        setMode(fresh.input.shares?.length ? 'shares' : 'items')
+        setResult(fresh.result ?? null)
+        setPreview(null)
+        setPickedParticipants(view.participants.slice(1).map(person => person.name))
+        return
+      }
+    } catch (cause) {
+      if (!signal.aborted) throw cause
+    }
+    setError('Список участников пока не изменился. Если имени нет, попробуй выбрать его ещё раз.')
   })
 
   const startManualReceipt = async (saved: ReceiptDraft) => {
@@ -365,7 +394,7 @@ export function ReceiptEditor({ id, sharedSetup = false, collaborationMode, link
       <div className="receipt-participants">
         <strong>Я — плательщик</strong>
         {form.participants.slice(1).map((name, slot) => <div className="receipt-person" key={slot}>
-          {linkedParticipants?.includes(name) ? <strong>{name}</strong> : <label>Имя
+          {(pickedParticipants ?? linkedParticipants)?.includes(name) ? <strong>{name}</strong> : <label>Имя
             <input value={name} maxLength={64} onChange={event => edit(current => ({ ...current, participants: current.participants.map((person, i) => i === slot + 1 ? event.target.value : person) }))} />
           </label>}
           <button type="button" className="text danger" onClick={() => removeParticipant(slot + 1)} aria-label={`Убрать участника ${name}`}>Убрать</button>

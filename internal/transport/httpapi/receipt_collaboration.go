@@ -205,6 +205,29 @@ func WithReceiptInvitationSender(send ReceiptInvitationSender) Option {
 
 type ReceiptInvitationPreparer func(context.Context, int64, string, bool) (string, error)
 
+func WithReceiptContactPreparer(prepare func(context.Context, string, int64) (string, error)) Option {
+	return func(a *API) { a.prepareReceiptPicker = prepare }
+}
+
+func (a *API) prepareReceiptContacts(w http.ResponseWriter, r *http.Request) {
+	userID, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	if a.prepareReceiptPicker == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	id, err := a.prepareReceiptPicker(ctx, r.PathValue("id"), userID)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, id)
+}
+
 func WithReceiptInvitationPreparer(prepare ReceiptInvitationPreparer) Option {
 	return func(a *API) { a.prepareReceiptInvite = prepare }
 }

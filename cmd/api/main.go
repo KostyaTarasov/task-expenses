@@ -83,6 +83,7 @@ func main() {
 			options = append(options,
 				httpapi.WithReceiptInvitationSender(receiptBot.ReceiptInvitationSender(telegram)),
 				httpapi.WithReceiptInvitationPreparer(receiptBot.ReceiptInvitationPreparer(telegram)),
+				httpapi.WithReceiptContactPreparer(receiptBot.ReceiptContactPreparer(telegram)),
 				httpapi.WithReceiptDeleted(receiptBot.ReceiptDeletedNotifier(telegram)),
 			)
 			receipts.WithShareChanged(telegramadapter.ReceiptShareNotifier(telegram, cfg.TelegramBotUsername, logger))

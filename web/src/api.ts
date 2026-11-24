@@ -129,6 +129,7 @@ export const api = {
     request<ReceiptDraft>('/receipts', { method: 'POST', body: JSON.stringify(input) }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
+  prepareReceiptContacts: (id: string) => request<string>(`/receipts/${encodeURIComponent(id)}/collaboration/contacts`, { method: 'POST' }),
   sendSharedReceiptInvitations: (id: string, revision: number) =>
     request<Omit<ReceiptInvitationResult, 'view'> & { view: SharedReceiptView }>('/receipts/' + encodeURIComponent(id) + '/collaboration/invitations', {
       method: 'POST', body: JSON.stringify({ revision, confirmed: true }),

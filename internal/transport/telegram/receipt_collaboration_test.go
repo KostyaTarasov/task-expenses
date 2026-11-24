@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -95,6 +96,59 @@ func TestManualReceiptAddsContactBeforeSharingDebt(t *testing.T) {
 	f.fake.find(t, "sendMessage", "42", textReceiptForwardUnavailable)
 	if f.fake.sentTo("7") != 1 {
 		t.Fatal("пересылка повторно отправила доставленный долг")
+	}
+}
+
+func TestMiniAppAddsContactsToCurrentReceipt(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	in := domain.ReceiptInput{
+		Total: 3000, Participants: []string{"Я", "Маша"},
+		Items:       []domain.ReceiptItem{{ID: "soup", Name: "Суп", Amount: 3000}},
+		Allocations: map[string][]int{"soup": {1}},
+	}
+	d, err := f.h.receipts.Create(ctx, 42, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, d.ID, 42, d.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepare := f.h.ReceiptContactPreparer(f.b)
+	if _, err := prepare(ctx, d.ID, 7); !errors.Is(err, domain.ErrReceiptNotFound) || len(callsOf(f.fake, "savePreparedKeyboardButton")) != 0 {
+		t.Fatalf("чужой запрос: %v", err)
+	}
+	prepared, err := prepare(ctx, d.ID, 42)
+	if err != nil || prepared != "prepared-contacts" {
+		t.Fatalf("подготовка окна: %q, %v", prepared, err)
+	}
+	call := f.fake.find(t, "savePreparedKeyboardButton", "", "")
+	var button models.KeyboardButton
+	if err := json.Unmarshal([]byte(call.form["button"]), &button); err != nil {
+		t.Fatal(err)
+	}
+	request := button.RequestUsers
+	if call.form["user_id"] != "42" || request == nil || request.RequestID >= 0 || request.MaxQuantity != 8 || !request.RequestName || !request.RequestUsername {
+		t.Fatalf("кнопка выбора: %+v, %s", request, call.form["user_id"])
+	}
+	update := &models.Update{Message: &models.Message{
+		ID: 2, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+		UsersShared: &models.UsersShared{RequestID: int(request.RequestID), Users: []models.SharedUser{
+			{UserID: 7, FirstName: "Анна"},
+			{UserID: 8, FirstName: "Имран"},
+		}},
+	}}
+	f.h.Handle(ctx, f.b, update)
+	f.h.Handle(ctx, f.b, update)
+	fresh, err := f.h.receipts.Get(ctx, d.ID, 42)
+	wantNames := []string{"Я", "Маша", "Анна", "Имран"}
+	if err != nil || fresh.Revision != view.Revision+1 || !slices.Equal(fresh.Input.Participants, wantNames) ||
+		len(fresh.Input.Items) != 1 || fresh.Input.Items[0].Name != "Суп" || !slices.Equal(fresh.Input.Allocations["soup"], []int{1}) {
+		t.Fatalf("чек после выбора: %+v, %v", fresh, err)
+	}
+	if f.fake.sentTo("7") != 0 || f.fake.sentTo("8") != 0 {
+		t.Fatal("выбор контактов отправил приглашения")
 	}
 }
 
