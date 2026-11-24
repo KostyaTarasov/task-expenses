@@ -53,9 +53,9 @@ func (h *Handler) receiptPersonalButton(invite undeliveredReceiptInvite, label s
 	return models.InlineKeyboardButton{Text: label, SwitchInlineQueryChosenChat: &models.SwitchInlineQueryChosenChat{Query: query, AllowUserChats: true}}
 }
 
-func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, owner int64, failed []undeliveredReceiptInvite) {
+func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, owner int64, failed []undeliveredReceiptInvite) bool {
 	if len(failed) == 0 {
-		return
+		return false
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -73,7 +73,9 @@ func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, 
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner, Text: textReceiptPersonalList + strings.Join(lines, "\n"), ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось показать недоставленные приглашения по чеку", "error", withoutURL(err))
+		return false
 	}
+	return true
 }
 
 func (h *Handler) receiptDebtShareCard(ctx context.Context, owner int64, token string) *models.InlineQueryResultArticle {

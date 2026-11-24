@@ -180,6 +180,12 @@ export type ReceiptCollaborationView = {
   input: ReceiptInput
   participants: ReceiptParticipantView[]
 }
+export type ReceiptInvitationResult = {
+  view: ReceiptCollaborationView
+  sent: number
+  failed: number
+  forwarding_message_sent: boolean
+}
 export type Expense = {
   display?: OperationDisplay | null
   source?: OperationSource | null

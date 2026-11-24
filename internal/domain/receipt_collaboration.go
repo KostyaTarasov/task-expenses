@@ -112,6 +112,13 @@ type ReceiptRecipient struct {
 	UndeliveredUntil int64
 }
 
+type ReceiptInvitationResult struct {
+	View                  ReceiptCollaborationView `json:"view"`
+	Sent                  int                      `json:"sent"`
+	Failed                int                      `json:"failed"`
+	ForwardingMessageSent bool                     `json:"forwarding_message_sent"`
+}
+
 type ReceiptAnswer struct {
 	Owner     int64
 	ReceiptID string

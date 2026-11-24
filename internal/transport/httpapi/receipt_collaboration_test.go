@@ -25,9 +25,12 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 	service := receipt.New(store)
 	authService := auth.New(&memoryTokens{}, map[int64]struct{}{99: {}})
 	h := NewWithReceipts(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), authService, "family_bot", nil, nil, service, WithReceiptInvitationSender(
-		func(_ context.Context, _ string, _ int64, _ int64) (domain.ReceiptCollaborationView, int, error) {
-			t.Fatal("unauthorized invitation reached the sender")
-			return domain.ReceiptCollaborationView{}, 0, nil
+		func(ctx context.Context, id string, userID, _ int64) (domain.ReceiptInvitationResult, error) {
+			if userID != 1 {
+				t.Fatal("unauthorized invitation reached the sender")
+			}
+			view, err := service.Collaboration(ctx, id, userID)
+			return domain.ReceiptInvitationResult{View: view, Failed: 1, ForwardingMessageSent: true}, err
 		}))
 	owner := loginAs(t, h, authService, 1)
 	member := loginAs(t, h, authService, 2)
@@ -71,6 +74,9 @@ func TestCollaborativeReceiptAPIIsolatesParticipantsAndCreatesOnlyReviewedWrites
 	otherPath, other := create()
 	if w := request("POST", path+"/collaboration/invitations", fmt.Sprintf(`{"revision":%d}`, v.Revision), owner); w.Code != http.StatusBadRequest {
 		t.Fatalf("unconfirmed send: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("POST", path+"/collaboration/invitations", fmt.Sprintf(`{"revision":%d,"confirmed":true}`, v.Revision), owner); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"sent":0,"failed":1,"forwarding_message_sent":true`) {
+		t.Fatalf("send result: %d %s", w.Code, w.Body.String())
 	}
 
 	for _, session := range []*string{nil, stranger} {

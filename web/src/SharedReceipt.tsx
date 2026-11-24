@@ -107,8 +107,14 @@ function SharedReceipt({ initial, fromChat, refresh }: { initial: SharedReceiptV
     if (!await confirmAction('Отправить приглашения добавленным участникам? После отправки состав участников и суммы будут зафиксированы.')) return
     const response = await api.sendSharedReceiptInvitations(view.receipt_id, view.revision)
     setView(response.view)
-    const forwarding = response.sent < view.pending_invites ? ' Недоставленные приглашения можно переслать из чата с ботом.' : ''
-    setMessage(`Доставлено приглашений: ${response.sent} из ${view.pending_invites}.${forwarding}`)
+    const { sent, failed, forwarding_message_sent: forwardingSent } = response
+    if (!sent && !failed) {
+      setMessage('Новых приглашений для отправки нет.')
+      return
+    }
+    const undelivered = failed ? ` Не доставлено: ${failed}.` : ''
+    const forwarding = forwardingSent ? ' Ссылки для пересылки в чате с ботом.' : ''
+    setMessage(`Доставлено приглашений: ${sent}.${undelivered}${forwarding}`)
   })
   const submit = () => run(async () => {
     const revision = currentPreview?.value?.revision

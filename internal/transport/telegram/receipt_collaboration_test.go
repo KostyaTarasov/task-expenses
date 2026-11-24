@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
 
@@ -140,6 +143,47 @@ func TestReceiptForwardingListSurvivesSendTimeout(t *testing.T) {
 	defer cancel()
 	f.h.showFailedReceiptInvitations(ctx, f.b, 42, []undeliveredReceiptInvite{{name: "Имран", start: receiptInvitePrefix + strings.Repeat("a", 32)}})
 	f.fake.find(t, "sendMessage", "42", textReceiptPersonalList+"Имран")
+}
+
+func TestReceiptInvitationResultSeparatesSkippedAndUndelivered(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	view := sharedReceipt(t, f)
+	for _, person := range []struct {
+		id   int64
+		name string
+	}{{7, "Первый"}, {8, "Ответил"}, {9, "Недоступен"}} {
+		var err error
+		view, err = f.h.receipts.AddCollaborationParticipant(ctx, view.ReceiptID, 42, view.Revision, person.id, person.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.fake.forbidden["9"] = true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") && r.ParseMultipartForm(1<<20) == nil && r.FormValue("chat_id") == "7" {
+			if _, err := f.h.receipts.SubmitCollaboration(r.Context(), view.ReceiptID, 8, 1, []string{"b"}, nil); err != nil {
+				t.Error(err)
+			}
+		}
+		f.fake.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	client, err := bot.New("123:test", bot.WithServerURL(server.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.h.ReceiptInvitationSender(client)(ctx, view.ReceiptID, 42, view.Revision)
+	if err != nil || result.Sent != 1 || result.Failed != 1 || !result.ForwardingMessageSent {
+		t.Fatalf("итог доставки: %+v, %v", result, err)
+	}
+	if f.fake.sentTo("8") != 0 {
+		t.Fatal("приглашение ушло уже ответившему участнику")
+	}
+	message := f.fake.find(t, "sendMessage", "42", textReceiptPersonalList)
+	if !strings.Contains(message.form["text"], "Недоступен") || strings.Contains(message.form["text"], "Ответил") {
+		t.Fatalf("неверный список для пересылки: %s", message.form["text"])
+	}
 }
 
 func TestReceiptOffersPersonalSharingOnlyAfterFailedDelivery(t *testing.T) {
@@ -856,18 +900,18 @@ func TestMiniAppInvitationsRequireCurrentOwnerAndSendOnce(t *testing.T) {
 		t.Fatalf("pending invites=%d, err=%v", view.PendingInvites, err)
 	}
 	send := f.h.ReceiptInvitationSender(f.b)
-	if _, _, err := send(ctx, view.ReceiptID, 7, view.Revision); !errors.Is(err, domain.ErrReceiptNotFound) {
+	if _, err := send(ctx, view.ReceiptID, 7, view.Revision); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("participant sent invitations: %v", err)
 	}
-	updated, sent, err := send(ctx, view.ReceiptID, 42, view.Revision)
-	if err != nil || sent != 1 || updated.PendingInvites != 0 || updated.State != domain.ReceiptStateCollecting {
-		t.Fatalf("send view=%+v sent=%d err=%v", updated, sent, err)
+	result, err := send(ctx, view.ReceiptID, 42, view.Revision)
+	if err != nil || result.Sent != 1 || result.Failed != 0 || result.ForwardingMessageSent || result.View.PendingInvites != 0 || result.View.State != domain.ReceiptStateCollecting {
+		t.Fatalf("send result=%+v err=%v", result, err)
 	}
-	if _, _, err := send(ctx, view.ReceiptID, 42, view.Revision); !errors.Is(err, domain.ErrReceiptStale) {
+	if _, err := send(ctx, view.ReceiptID, 42, view.Revision); !errors.Is(err, domain.ErrReceiptStale) {
 		t.Fatalf("first request revision remained valid: %v", err)
 	}
-	if _, sent, err := send(ctx, view.ReceiptID, 42, updated.Revision); err != nil || sent != 0 || f.fake.sentTo("7") != 1 {
-		t.Fatalf("repeated request sent %d: %v", sent, err)
+	if repeated, err := send(ctx, view.ReceiptID, 42, result.View.Revision); err != nil || repeated.Sent != 0 || repeated.Failed != 0 || repeated.ForwardingMessageSent || f.fake.sentTo("7") != 1 {
+		t.Fatalf("repeated request result=%+v err=%v", repeated, err)
 	}
 }
 

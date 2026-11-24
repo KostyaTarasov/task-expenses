@@ -197,7 +197,7 @@ func (a *API) cancelReceiptCollaboration(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-type ReceiptInvitationSender func(context.Context, string, int64, int64) (domain.ReceiptCollaborationView, int, error)
+type ReceiptInvitationSender func(context.Context, string, int64, int64) (domain.ReceiptInvitationResult, error)
 
 func WithReceiptInvitationSender(send ReceiptInvitationSender) Option {
 	return func(a *API) { a.sendReceiptInvites = send }
@@ -231,13 +231,10 @@ func (a *API) sendReceiptInvitations(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	view, sent, err := a.sendReceiptInvites(ctx, id, userID, input.Revision)
+	result, err := a.sendReceiptInvites(ctx, id, userID, input.Revision)
 	if err != nil {
 		a.error(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
-		View domain.ReceiptCollaborationView `json:"view"`
-		Sent int                             `json:"sent"`
-	}{view, sent})
+	writeJSON(w, http.StatusOK, result)
 }

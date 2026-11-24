@@ -1498,14 +1498,14 @@ func (h *Handler) sendReceiptInvitations(ctx context.Context, b *bot.Bot, ownerI
 	h.showReceiptInvitationSummary(ctx, b, view, delivery)
 }
 
-func (h *Handler) ReceiptInvitationSender(b *bot.Bot) func(context.Context, string, int64, int64) (domain.ReceiptCollaborationView, int, error) {
-	return func(ctx context.Context, id string, ownerID, revision int64) (domain.ReceiptCollaborationView, int, error) {
+func (h *Handler) ReceiptInvitationSender(b *bot.Bot) func(context.Context, string, int64, int64) (domain.ReceiptInvitationResult, error) {
+	return func(ctx context.Context, id string, ownerID, revision int64) (domain.ReceiptInvitationResult, error) {
 		view, delivery, err := h.sendPendingReceiptInvitations(ctx, b, id, ownerID, revision)
 		if view.Owner && (delivery.sent > 0 || err == nil && view.Revision != revision) {
 			h.sendReceiptCollaboration(ctx, b, ownerID, ownerID, view)
 		}
-		h.showFailedReceiptInvitations(ctx, b, ownerID, delivery.failed)
-		return view, delivery.sent, err
+		forwardingSent := h.showFailedReceiptInvitations(ctx, b, ownerID, delivery.failed)
+		return domain.ReceiptInvitationResult{View: view, Sent: delivery.sent, Failed: len(delivery.failed), ForwardingMessageSent: forwardingSent}, err
 	}
 }
 

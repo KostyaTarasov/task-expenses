@@ -18,6 +18,7 @@ import type {
   FeedbackList,
   ReceiptDraft,
   ReceiptInputPayload,
+  ReceiptInvitationResult,
   ReceiptPreview,
   ReceiptShare,
   ReceiptSharePreview,
@@ -128,7 +129,7 @@ export const api = {
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
   sendSharedReceiptInvitations: (id: string, revision: number) =>
-    request<{ view: SharedReceiptView; sent: number }>('/receipts/' + encodeURIComponent(id) + '/collaboration/invitations', {
+    request<Omit<ReceiptInvitationResult, 'view'> & { view: SharedReceiptView }>('/receipts/' + encodeURIComponent(id) + '/collaboration/invitations', {
       method: 'POST', body: JSON.stringify({ revision, confirmed: true }),
     }),
   startSharedReceipt: (id: string, revision: number, mode: SharedReceiptMode) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration/start`, {
