@@ -621,7 +621,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       </div>}
       {newName !== null && nameError && <p className="hint receipt-warning" id="receipt-name-error" role="alert">{nameError}</p>}
       <div className="receipt-sources">
-        {view && <RecentReceiptContacts id={id} revision={draft.revision} limit={10 - form.participants.length} onAdd={recent => changeContacts({ recent })} />}
+        <RecentReceiptContacts id={id} revision={draft.revision} free={10 - form.participants.length} busy={busy || newName !== null} onAdd={recent => changeContacts({ recent: [recent] })} onRemove={slot => changeContacts({ remove: slot })} />
         {closeTelegramApp && requestReceiptContacts && <AddRow icon="contacts" end="window" title="Контакты Telegram" hint="Откроется окно выбора" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants} />}
         {closeTelegramApp && <AddRow icon="bot" end="leave" title="Через бота" hint="Откроется чат" disabled={form.participants.length >= 10 || newName !== null} onClick={pickInChat} />}
         {!sharedSetup && newName === null && <AddRow icon="name" end="plus" title="По имени" hint="Без Telegram" disabled={form.participants.length >= 10} onClick={() => {
@@ -699,35 +699,28 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
 }
 
 
-function RecentReceiptContacts({ id, revision, limit, onAdd }: { id: string; revision: number; limit: number; onAdd: (ids: number[]) => Promise<void> }) {
-  const [open, setOpen] = useState(false)
-  const [items, setItems] = useState<{ id: number; name: string; selected: boolean }[]>()
-  const [selected, setSelected] = useState<number[]>([])
-  const [error, setError] = useState('')
+function RecentReceiptContacts({ id, revision, free, busy, onAdd, onRemove }: { id: string; revision: number; free: number; busy: boolean; onAdd: (id: number) => Promise<void>; onRemove: (slot: number) => Promise<void> }) {
+  const [items, setItems] = useState<{ id: number; name: string; slot: number }[]>([])
+  const [pending, setPending] = useState(0)
   useEffect(() => {
-    if (!open) return
     const controller = new AbortController()
-    setError('')
-    api.receiptRecentContacts(id, controller.signal).then(({ items }) => { if (!controller.signal.aborted) setItems(items) }).catch(() => {
-      if (!controller.signal.aborted) setError('Не удалось загрузить недавних участников.')
-    })
+    api.receiptRecentContacts(id, controller.signal).then(({ items }) => { if (!controller.signal.aborted) setItems(items) }, () => undefined)
     return () => controller.abort()
-  }, [id, revision, open])
+  }, [id, revision])
 
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="receipt-add-row"><AddIcon name="recent" /><span>Недавние<small>Уже были в расчётах</small></span><AddIcon name="expand" /></summary>
-    <div className="receipt-add-recent">
-      {error && <p className="error" role="alert">{error}</p>}
-      {open && !items && !error && <p role="status">Загружаю…</p>}
-      {items?.length === 0 && <p className="hint">Здесь появятся люди, с которыми уже были расчёты.</p>}
-      {items?.map(person => <label className="check" key={person.id}>
-        <input type="checkbox" checked={person.selected || selected.includes(person.id)} disabled={person.selected || !selected.includes(person.id) && selected.length >= limit} onChange={event => {
-          setSelected(current => event.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))
-        }} />{person.name}
-      </label>)}
-      {Boolean(items?.length) && <button type="button" disabled={!selected.length || selected.length > limit} onClick={async () => { await onAdd(selected); setSelected([]) }}>Добавить выбранных</button>}
+  if (!items.length) return null
+  return <div className="receipt-recent">
+    <span className="receipt-recent-title"><AddIcon name="recent" />Недавние</span>
+    <div className="receipt-recent-list">
+      {items.map(person => {
+        const added = person.slot > 0
+        return <button type="button" key={person.id} className="receipt-chip" aria-pressed={added} aria-busy={pending === person.id || undefined} disabled={busy || !added && free <= 0} onClick={async () => {
+          setPending(person.id)
+          try { await (added ? onRemove(person.slot) : onAdd(person.id)) } finally { setPending(0) }
+        }}>{added && <AddIcon name="check" />}<span>{person.name}</span></button>
+      })}
     </div>
-  </details>
+  </div>
 }
 
 const addIcons = {
@@ -735,7 +728,7 @@ const addIcons = {
   contacts: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
   bot: 'M12 8V4h-2M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM2 14h2m16 0h2M9 13v2m6-2v2',
   name: 'M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4',
-  expand: 'm6 9 6 6 6-6',
+  check: 'm5 12 5 5 9-10',
   window: 'M14 4h6v6m0-6-9 9m7 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   leave: 'M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4m7-13 5 5-5 5m5-5H9',
   plus: 'M12 5v14m-7-7h14',

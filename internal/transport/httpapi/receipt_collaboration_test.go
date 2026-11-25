@@ -321,7 +321,7 @@ func TestReceiptRecentContactsRequireOwnerAndKnownPartner(t *testing.T) {
 		if w.Code != test.status {
 			t.Fatalf("%s: got %d, want %d, %s", test.method, w.Code, test.status, w.Body.String())
 		}
-		if test.method == http.MethodGet && test.status == http.StatusOK && strings.Count(w.Body.String(), `"selected":true`) != 2 {
+		if test.method == http.MethodGet && test.status == http.StatusOK && (!strings.Contains(w.Body.String(), `"id":7,"name":"Анна","slot":1`) || !strings.Contains(w.Body.String(), `"id":8,"name":"Борис","slot":2`)) {
 			t.Fatalf("selected contacts: %s", w.Body.String())
 		}
 	}

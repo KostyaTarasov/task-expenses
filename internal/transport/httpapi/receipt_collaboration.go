@@ -263,9 +263,9 @@ func (a *API) prepareReceiptContacts(w http.ResponseWriter, r *http.Request) {
 }
 
 type receiptRecentContact struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Selected bool   `json:"selected"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Slot int    `json:"slot"`
 }
 
 func (a *API) receiptRecentContacts(w http.ResponseWriter, r *http.Request) {
@@ -284,24 +284,15 @@ func (a *API) receiptRecentContacts(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	id := r.PathValue("id")
-	if _, err = a.receipts.ContactRequest(ctx, id, owner); err != nil {
-		a.error(w, err)
-		return
-	}
-	recipients, err := a.receipts.Recipients(ctx, id, owner)
+	slots, err := a.receipts.ContactSlots(ctx, r.PathValue("id"), owner)
 	if err != nil {
 		a.error(w, err)
 		return
 	}
-	selected := make(map[int64]bool, len(recipients))
-	for _, person := range recipients {
-		selected[person.UserID] = true
-	}
 	contacts := make([]receiptRecentContact, 0, len(partners))
 	for _, partner := range partners {
 		contact := receiptContactFromPartner(partner)
-		contacts = append(contacts, receiptRecentContact{ID: contact.UserID, Name: contact.Name, Selected: selected[contact.UserID]})
+		contacts = append(contacts, receiptRecentContact{ID: contact.UserID, Name: contact.Name, Slot: slots[contact.UserID]})
 	}
 	writeJSON(w, http.StatusOK, itemsResponse[[]receiptRecentContact]{Items: contacts})
 }

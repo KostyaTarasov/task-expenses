@@ -135,7 +135,7 @@ export const api = {
   requestReceiptPhoto: (id: string, signal: AbortSignal) =>
     request<'' | 'ready' | 'manual' | 'failed'>(`/receipts/${id}/photo`, { method: 'POST', signal }),
   receiptRecentContacts: (id: string, signal: AbortSignal) =>
-    request<{ items: { id: number; name: string; selected: boolean }[] }>(`/receipts/${id}/collaboration/contacts`, { signal }),
+    request<{ items: { id: number; name: string; slot: number }[] }>(`/receipts/${id}/collaboration/contacts`, { signal }),
   changeReceiptContacts: (id: string, revision: number, change: { recent: number[] } | { remove: number }) =>
     request<SharedReceiptView>(`/receipts/${id}/collaboration/contacts`, { method: 'PATCH', body: JSON.stringify({ revision, ...change }) }),
   prepareReceiptContacts: (id: string) => request<string>(`/receipts/${encodeURIComponent(id)}/collaboration/contacts`, { method: 'POST' }),
