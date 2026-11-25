@@ -619,7 +619,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       <div className="receipt-add">
         {view && <RecentReceiptContacts id={id} revision={draft.revision} limit={10 - form.participants.length} onAdd={recent => changeContacts({ recent })} />}
         {closeTelegramApp && requestReceiptContacts && <AddRow icon="contacts" end="window" title="Контакты Telegram" hint="Откроется окно выбора" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants} />}
-        {closeTelegramApp && <AddRow icon="chat" end="leave" title="Выбрать в чате" hint="Переход в чат с ботом" disabled={form.participants.length >= 10 || newName !== null} onClick={pickInChat} />}
+        {closeTelegramApp && <AddRow icon="bot" end="leave" title="Через бота" hint="Откроется чат" disabled={form.participants.length >= 10 || newName !== null} onClick={pickInChat} />}
         {!sharedSetup && newName === null && <AddRow icon="name" end="plus" title="По имени" hint="Без Telegram" disabled={form.participants.length >= 10} onClick={() => {
           setNameError('')
           setNewName('')
@@ -729,7 +729,7 @@ function RecentReceiptContacts({ id, revision, limit, onAdd }: { id: string; rev
 const addIcons = {
   recent: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2',
   contacts: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
-  chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z',
+  bot: 'M12 8V4h-2M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM2 14h2m16 0h2M9 13v2m6-2v2',
   name: 'M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4',
   expand: 'm6 9 6 6 6-6',
   window: 'M14 4h6v6m0-6-9 9m7 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
