@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, HttpError } from './api'
-import { closeTelegramApp, confirmAction, openReceiptInBot, requestReceiptContacts } from './telegram'
+import { closeTelegramApp, confirmAction, onTelegramActivated, openReceiptInBot, requestReceiptContacts } from './telegram'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { receiptModes } from './receiptModes'
 import { ReceiptModePicker, ReceiptSteps } from './ReceiptSteps'
@@ -379,6 +379,20 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     const saved = sharedSetup ? current : await ensureManual(current)
     await refreshContactList(await api.changeReceiptContacts(id, saved.revision, change))
   })
+
+  useEffect(() => {
+    if (view?.state !== 'setup' || dirty || !draft) return
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || running.current) return
+      api.sharedReceipt(id).then(fresh => { if (fresh.revision !== draft.revision) void run(() => refreshContactList(fresh)) }, () => undefined)
+    }
+    document.addEventListener('visibilitychange', refresh)
+    const stopTelegram = onTelegramActivated(refresh)
+    return () => {
+      document.removeEventListener('visibilitychange', refresh)
+      stopTelegram?.()
+    }
+  }, [id, view?.state, dirty, draft?.revision])
 
   const pickInChat = () => run(async () => {
     const current = await remember()
