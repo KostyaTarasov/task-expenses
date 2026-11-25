@@ -684,6 +684,7 @@ const (
 	textReceiptDeleted                  = "Чек удалён."
 	textReceiptCardPanelExpired         = "Кнопки чека устарели. Открой нужный чек из списка ещё раз."
 	textReceiptParticipantAdded         = "Участник добавлен; приглашение пока не отправлено."
+	textReceiptParticipantExists        = "Этот человек уже в чеке."
 	textReceiptParticipantsAdded        = "Участники добавлены. Приглашения пока не отправлены."
 	buttonReceiptContinue               = "Продолжить чек ➡️"
 	textReceiptPhotoTextFallback        = "\nЕсли кнопка не открывается, напиши «Разделить чек»."

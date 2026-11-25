@@ -1266,6 +1266,11 @@ func (h *Handler) receiptRecentPartners(ctx context.Context, b *bot.Bot, userID 
 		h.send(ctx, b, userID, textReceiptRecentLoadFailed)
 		return
 	}
+	if recipients, err := h.receipts.Recipients(ctx, view.ReceiptID, userID); err == nil {
+		partners = slices.DeleteFunc(partners, func(partner domain.DebtPartner) bool {
+			return slices.ContainsFunc(recipients, func(person domain.ReceiptRecipient) bool { return person.UserID == partner.UserID })
+		})
+	}
 	requestID, err := h.receipts.ContactRequest(ctx, view.ReceiptID, userID)
 	if err != nil {
 		h.send(ctx, b, userID, h.userError(err, userID))
@@ -1501,7 +1506,15 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 			if name == "" {
 				name = partner.Label
 			}
-			view, err := h.receipts.AddCollaborationParticipant(ctx, pick.view.ReceiptID, userID, pick.view.Revision, partner.UserID, name)
+			current, err := h.receipts.Collaboration(ctx, pick.view.ReceiptID, userID)
+			var view domain.ReceiptCollaborationView
+			if err == nil {
+				view, err = h.receipts.AddCollaborationParticipant(ctx, pick.view.ReceiptID, userID, current.Revision, partner.UserID, name)
+			}
+			added := textReceiptParticipantAdded
+			if view.Revision == current.Revision {
+				added = textReceiptParticipantExists
+			}
 			if err != nil {
 				if pick.card {
 					h.send(ctx, b, m.Chat.ID, h.userError(err, userID))
@@ -1515,10 +1528,10 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 				pick.view = view
 				pick.listing = false
 				h.rememberReceiptPick(userID, pick)
-				h.sendDebtKeyboard(ctx, b, m.Chat.ID, textReceiptParticipantAdded, h.receiptCardPanelKeyboard(view, pick.requestID))
+				h.sendDebtKeyboard(ctx, b, m.Chat.ID, added, h.receiptCardPanelKeyboard(view, pick.requestID))
 			} else {
 				h.forgetReceiptPick(userID)
-				h.sendPickExit(ctx, b, m.Chat.ID, textReceiptParticipantAdded)
+				h.sendPickExit(ctx, b, m.Chat.ID, added)
 			}
 			h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, userID, true)
 			return true

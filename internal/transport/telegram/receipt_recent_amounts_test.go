@@ -328,3 +328,63 @@ func hasMenuButtonCall(f *photoBot, text string) bool {
 func textUpdate(userID int64, text string) *models.Update {
 	return &models.Update{Message: &models.Message{ID: 200, From: &models.User{ID: userID}, Chat: models.Chat{ID: userID, Type: models.ChatTypePrivate}, Text: text}}
 }
+
+func TestReceiptRecentPickInChatAfterPanelChange(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Currency: "RUB", Total: 3000, Items: []domain.ReceiptItem{{ID: "a", Name: "Суп", Amount: 3000}}, Participants: []string{"Я"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, draft.ID, 42, draft.Revision, domain.ReceiptModeAmounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, person := range []struct {
+		id   int64
+		name string
+	}{{7, "Аня"}, {8, "Боря"}} {
+		debt, err := f.h.debts.Create(ctx, domain.CreateDebt{UserID: 42, Direction: domain.OwedToMe, Counterparty: person.name, Amount: domain.Money(1000 + int64(i))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, _, err := f.h.debts.CreateInvite(ctx, debt.ID, 42)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: i*2 + 1, From: &models.User{ID: person.id}, Chat: models.Chat{ID: person.id, Type: models.ChatTypePrivate}, Text: "/start debt_" + token}})
+		f.h.Handle(ctx, f.b, &models.Update{CallbackQuery: &models.CallbackQuery{ID: "cb", From: models.User{ID: person.id}, Data: callback(cbDebtAccept, debt.ID, false), Message: models.MaybeInaccessibleMessage{Message: &models.Message{ID: i*2 + 2, Chat: models.Chat{ID: person.id, Type: models.ChatTypePrivate}}}}})
+	}
+
+	sharedCallback(f, 42, collectionCallback(view, "recent"))
+	pick, ok := f.h.pendingReceiptPick(42)
+	if !ok || len(pick.partners) != 2 {
+		t.Fatalf("в чате нет двух недавних: %+v %v", pick, ok)
+	}
+	labels := map[int64]string{}
+	for i, partner := range pick.partners {
+		labels[partner.UserID] = pick.labels[i]
+	}
+	if _, err := f.h.receipts.AddCollaborationParticipant(ctx, draft.ID, 42, view.Revision, 7, "Аня"); err != nil {
+		t.Fatal(err)
+	}
+
+	f.fake.reset()
+	f.h.Handle(ctx, f.b, textUpdate(42, labels[7]))
+	f.fake.find(t, "sendMessage", "42", textReceiptParticipantExists)
+	sharedCallback(f, 42, collectionCallback(view, "recent"))
+	f.fake.reset()
+	f.h.Handle(ctx, f.b, textUpdate(42, labels[8]))
+	f.fake.find(t, "sendMessage", "42", textReceiptParticipantAdded)
+	recipients, err := f.h.receipts.Recipients(ctx, draft.ID, 42)
+	if err != nil || len(recipients) != 2 {
+		t.Fatalf("после выбора в панели и в чате ожидались двое без дублей: %+v %v", recipients, err)
+	}
+
+	f.fake.reset()
+	sharedCallback(f, 42, collectionCallback(view, "recent"))
+	empty := f.fake.find(t, "sendMessage", "42", textReceiptRecentEmpty)
+	if strings.Contains(empty.form["reply_markup"], labels[7]) || strings.Contains(empty.form["reply_markup"], labels[8]) {
+		t.Fatalf("в чате предложены уже добавленные: %s", empty.form["reply_markup"])
+	}
+}
