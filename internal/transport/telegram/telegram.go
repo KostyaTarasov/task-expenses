@@ -632,7 +632,11 @@ func (h *Handler) send(ctx context.Context, b *bot.Bot, chatID int64, text strin
 	var ids []int
 	for len(text) > 0 {
 		part, rest := nextMessageChunk(text)
-		sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: part})
+		params := &bot.SendMessageParams{ChatID: chatID, Text: part}
+		if strings.Contains(part, "<b>") {
+			params.ParseMode = models.ParseModeHTML
+		}
+		sent, err := b.SendMessage(ctx, params)
 		if err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 			return ids
