@@ -620,7 +620,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
         <button type="button" className="text" onClick={() => setNewName(null)}>Отмена</button>
       </div>}
       {newName !== null && nameError && <p className="hint receipt-warning" id="receipt-name-error" role="alert">{nameError}</p>}
-      <div className="receipt-add">
+      <div className="receipt-sources">
         {view && <RecentReceiptContacts id={id} revision={draft.revision} limit={10 - form.participants.length} onAdd={recent => changeContacts({ recent })} />}
         {closeTelegramApp && requestReceiptContacts && <AddRow icon="contacts" end="window" title="Контакты Telegram" hint="Откроется окно выбора" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants} />}
         {closeTelegramApp && <AddRow icon="bot" end="leave" title="Через бота" hint="Откроется чат" disabled={form.participants.length >= 10 || newName !== null} onClick={pickInChat} />}
