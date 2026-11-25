@@ -61,7 +61,7 @@ export const sharePreparedMessage = webApp?.shareMessage && webApp.isVersionAtLe
 
 const webView = (window as { Telegram?: { WebView?: { receiveEvent: (event: string, data: object) => void } } }).Telegram?.WebView
 
-export const requestReceiptContacts = webApp?.requestChat && webApp.isVersionAtLeast('9.6')
+export const requestReceiptContacts = webApp?.requestChat && webApp.isVersionAtLeast('9.6') && ['tdesktop', 'macos'].includes(telegramClient.platform)
   ? (id: string) => new Promise<boolean>(resolve => {
     webView?.receiveEvent('requested_chat_failed', {})
     webApp.requestChat!(id, resolve)
