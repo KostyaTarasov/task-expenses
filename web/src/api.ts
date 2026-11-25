@@ -138,7 +138,7 @@ export const api = {
     request<{ items: { id: number; name: string; selected: boolean }[] }>(`/receipts/${id}/collaboration/contacts`, { signal }),
   changeReceiptContacts: (id: string, revision: number, change: { recent: number[] } | { remove: number }) =>
     request<SharedReceiptView>(`/receipts/${id}/collaboration/contacts`, { method: 'PATCH', body: JSON.stringify({ revision, ...change }) }),
-  prepareReceiptContacts: (id: string) => request<string>(`/receipts/${encodeURIComponent(id)}/collaboration/contacts`, { method: 'POST' }),
+  prepareReceiptContacts: (id: string, signal?: AbortSignal) => request<string>(`/receipts/${encodeURIComponent(id)}/collaboration/contacts`, { method: 'POST', signal }),
   sendSharedReceiptInvitations: (id: string, revision: number) =>
     request<Omit<ReceiptInvitationResult, 'view'> & { view: SharedReceiptView }>('/receipts/' + encodeURIComponent(id) + '/collaboration/invitations', {
       method: 'POST', body: JSON.stringify({ revision, confirmed: true }),
