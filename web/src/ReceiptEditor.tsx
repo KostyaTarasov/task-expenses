@@ -616,15 +616,15 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
         <button type="button" className="text" onClick={() => setNewName(null)}>Отмена</button>
       </div>}
       {newName !== null && nameError && <p className="hint receipt-warning" id="receipt-name-error" role="alert">{nameError}</p>}
-      <div className="receipt-actions">
-        {!sharedSetup && newName === null && <button type="button" className="text" disabled={form.participants.length >= 10} onClick={() => {
+      <div className="receipt-add">
+        {view && <RecentReceiptContacts id={id} revision={draft.revision} limit={10 - form.participants.length} onAdd={recent => changeContacts({ recent })} />}
+        {closeTelegramApp && requestReceiptContacts && <AddRow icon="contacts" end="window" title="Контакты Telegram" hint="Откроется окно выбора" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants} />}
+        {closeTelegramApp && <AddRow icon="chat" end="leave" title="Выбрать в чате" hint="Переход в чат с ботом" disabled={form.participants.length >= 10 || newName !== null} onClick={pickInChat} />}
+        {!sharedSetup && newName === null && <AddRow icon="name" end="plus" title="По имени" hint="Без Telegram" disabled={form.participants.length >= 10} onClick={() => {
           setNameError('')
           setNewName('')
-        }}>Добавить по имени</button>}
-        {closeTelegramApp && requestReceiptContacts && <button type="button" className="text" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants}>Из контактов Telegram</button>}
-        {closeTelegramApp && <button type="button" className="text" disabled={form.participants.length >= 10 || newName !== null} onClick={pickInChat}>Добавить через чат</button>}
+        }} />}
       </div>
-      {view && <RecentReceiptContacts id={id} revision={draft.revision} limit={10 - form.participants.length} onAdd={recent => changeContacts({ recent })} />}
       </>}
 
       {showingDetails && <>
@@ -710,16 +710,37 @@ function RecentReceiptContacts({ id, revision, limit, onAdd }: { id: string; rev
     return () => controller.abort()
   }, [id, revision, open])
 
-  return <details className="receipt-extra" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Недавние</summary>
-    {error && <p className="error" role="alert">{error}</p>}
-    {open && !items && !error && <p role="status">Загружаю…</p>}
-    {items?.length === 0 && <p className="hint">Здесь появятся люди, с которыми уже были расчёты.</p>}
-    {items?.map(person => <label className="check" key={person.id}>
-      <input type="checkbox" checked={person.selected || selected.includes(person.id)} disabled={person.selected || !selected.includes(person.id) && selected.length >= limit} onChange={event => {
-        setSelected(current => event.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))
-      }} />{person.name}
-    </label>)}
-    {Boolean(items?.length) && <button type="button" disabled={!selected.length || selected.length > limit} onClick={async () => { await onAdd(selected); setSelected([]) }}>Добавить выбранных</button>}
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="receipt-add-row"><AddIcon name="recent" /><span>Недавние<small>Уже были в расчётах</small></span><AddIcon name="expand" /></summary>
+    <div className="receipt-add-recent">
+      {error && <p className="error" role="alert">{error}</p>}
+      {open && !items && !error && <p role="status">Загружаю…</p>}
+      {items?.length === 0 && <p className="hint">Здесь появятся люди, с которыми уже были расчёты.</p>}
+      {items?.map(person => <label className="check" key={person.id}>
+        <input type="checkbox" checked={person.selected || selected.includes(person.id)} disabled={person.selected || !selected.includes(person.id) && selected.length >= limit} onChange={event => {
+          setSelected(current => event.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))
+        }} />{person.name}
+      </label>)}
+      {Boolean(items?.length) && <button type="button" disabled={!selected.length || selected.length > limit} onClick={async () => { await onAdd(selected); setSelected([]) }}>Добавить выбранных</button>}
+    </div>
   </details>
+}
+
+const addIcons = {
+  recent: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2',
+  contacts: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+  chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z',
+  name: 'M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4',
+  expand: 'm6 9 6 6 6-6',
+  window: 'M14 4h6v6m0-6-9 9m7 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  leave: 'M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4m7-13 5 5-5 5m5-5H9',
+  plus: 'M12 5v14m-7-7h14',
+} as const
+
+function AddIcon({ name }: { name: keyof typeof addIcons }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={addIcons[name]} /></svg>
+}
+
+function AddRow({ icon, end, title, hint, disabled, onClick }: { icon: keyof typeof addIcons; end: keyof typeof addIcons; title: string; hint: string; disabled: boolean; onClick: () => void }) {
+  return <button type="button" className="receipt-add-row" disabled={disabled} onClick={onClick}><AddIcon name={icon} /><span>{title}<small>{hint}</small></span><AddIcon name={end} /></button>
 }
