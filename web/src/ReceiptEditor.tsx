@@ -382,13 +382,19 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
 
   useEffect(() => {
     if (view?.state !== 'setup' || dirty || !draft) return
+    let active = true
     const refresh = () => {
       if (document.visibilityState !== 'visible' || running.current) return
-      api.sharedReceipt(id).then(fresh => { if (fresh.revision !== draft.revision) void run(() => refreshContactList(fresh)) }, () => undefined)
+      api.sharedReceipt(id).then(fresh => {
+        if (!active) return
+        if (fresh.state !== 'setup') return onReload()
+        if (fresh.revision !== draft.revision) void run(() => refreshContactList(fresh))
+      }, () => undefined)
     }
     document.addEventListener('visibilitychange', refresh)
     const stopTelegram = onTelegramActivated(refresh)
     return () => {
+      active = false
       document.removeEventListener('visibilitychange', refresh)
       stopTelegram?.()
     }
