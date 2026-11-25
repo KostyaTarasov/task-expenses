@@ -59,8 +59,13 @@ export const sharePreparedMessage = webApp?.shareMessage && webApp.isVersionAtLe
   ? (id: string) => new Promise<boolean>(resolve => webApp.shareMessage!(id, resolve))
   : undefined
 
+const webView = (window as { Telegram?: { WebView?: { receiveEvent: (event: string, data: object) => void } } }).Telegram?.WebView
+
 export const requestReceiptContacts = webApp?.requestChat && webApp.isVersionAtLeast('9.6')
-  ? (id: string) => new Promise<boolean>(resolve => webApp.requestChat!(id, resolve))
+  ? (id: string) => new Promise<boolean>(resolve => {
+    webView?.receiveEvent('requested_chat_failed', {})
+    webApp.requestChat!(id, resolve)
+  })
   : undefined
 
 export function openPrivateInlineQuery(query: string) {

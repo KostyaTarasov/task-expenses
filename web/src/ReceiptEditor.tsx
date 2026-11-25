@@ -392,23 +392,27 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     if (!current) return
     const saved = sharedSetup ? current : await ensureManual(current)
     if (!requestReceiptContacts) return openReceiptInBot(id)
+    let requestID: string
     try {
-      const requestID = await api.prepareReceiptContacts(id)
-      if (!requestID) return openReceiptInBot(id)
-      if (!await requestReceiptContacts(requestID)) return
+      requestID = await api.prepareReceiptContacts(id)
     } catch (cause) {
       if (cause instanceof HttpError && cause.status < 500 && cause.status !== 404) throw cause
       return openReceiptInBot(id)
     }
+    if (!requestID) return openReceiptInBot(id)
+    requestReceiptContacts(requestID).then(sent => { if (sent) void run(() => waitForContacts(saved.revision)) }, () => openReceiptInBot(id))
+  })
+
+  const waitForContacts = async (revision: number) => {
     for (const delay of [0, 250, 500, 1000, 1500, 2000]) {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay))
       const fresh = await api.sharedReceipt(id)
-      if (fresh.revision === saved.revision) continue
+      if (fresh.revision === revision) continue
       await refreshContactList(fresh)
       return
     }
-    setError('Список участников пока не изменился. Проверь, добавился ли контакт, или выбери его в чате.')
-  })
+    setError('Список участников пока не изменился. Проверь, добавился ли контакт, или выбери его через бота.')
+  }
 
   const sendManual = async () => {
     const current = await api.sharedReceipt(id)
