@@ -99,11 +99,11 @@ func TestQuickPartnersLeavesNamesakesForManualSelection(t *testing.T) {
 
 func TestRecentPartnersDoesNotRequireCreatingDebt(t *testing.T) {
 	s, _ := linkedService(t)
-	for id := int64(10); id <= 16; id++ {
+	for id := int64(10); id <= 19; id++ {
 		shareWith(t, s, id, fmt.Sprintf("Друг %d", id))
 	}
 	partners, err := s.RecentPartners(context.Background(), lender)
-	if err != nil || len(partners) != 5 || partners[0].UserID != 16 || partners[4].UserID != 12 {
+	if err != nil || len(partners) != 8 || partners[0].UserID != 19 || partners[7].UserID != 12 {
 		t.Fatalf("recent partners=%+v err=%v", partners, err)
 	}
 	outsider, err := s.RecentPartners(context.Background(), 123456)

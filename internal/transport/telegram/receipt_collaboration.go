@@ -1398,9 +1398,12 @@ func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick
 		}
 		text += textReceiptRecentHint
 	}
-	rows := make([][]models.KeyboardButton, 0, len(pick.labels)+2)
-	for _, label := range pick.labels {
-		rows = append(rows, []models.KeyboardButton{{Text: label}})
+	rows := make([][]models.KeyboardButton, 0, len(pick.labels)/2+2)
+	for i, label := range pick.labels {
+		if i%2 == 0 {
+			rows = append(rows, nil)
+		}
+		rows[len(rows)-1] = append(rows[len(rows)-1], models.KeyboardButton{Text: label})
 	}
 	rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
 	return text, models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}

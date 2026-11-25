@@ -22,6 +22,7 @@ const (
 	maxRejectionsBeforeCooldown = 5
 	maxInvitesPerDay            = 15
 	quickPartners               = 5
+	recentPartners              = 8
 )
 
 func (s *Service) CreateInvite(ctx context.Context, id, userID int64) (string, domain.Debt, error) {
@@ -154,9 +155,9 @@ func (s *Service) RecentPartners(ctx context.Context, userID int64) ([]domain.De
 		}
 		return partners[i].UserID < partners[j].UserID
 	})
-	result := make([]domain.DebtPartner, 0, quickPartners)
+	result := make([]domain.DebtPartner, 0, recentPartners)
 	for _, partner := range partners {
-		if len(result) == quickPartners {
+		if len(result) == recentPartners {
 			break
 		}
 		if partner.UserID == userID || partner.UserID <= 0 {
