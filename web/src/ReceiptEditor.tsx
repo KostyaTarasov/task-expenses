@@ -205,15 +205,6 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
   useEffect(() => {
     if (result) successHeading.current?.focus()
   }, [result])
-  const [contactButton, setContactButton] = useState('')
-  const [contactRefresh, setContactRefresh] = useState(0)
-  useEffect(() => {
-    setContactButton('')
-    if (!requestReceiptContacts || view?.state !== 'setup' || !draft) return
-    const controller = new AbortController()
-    api.prepareReceiptContacts(id, controller.signal).then(button => { if (!controller.signal.aborted) setContactButton(button) }, () => undefined)
-    return () => controller.abort()
-  }, [id, view?.state, draft?.revision, contactRefresh])
   useEffect(() => {
     const viewport = window.visualViewport
     let fullHeight = viewport?.height ?? window.innerHeight
@@ -396,19 +387,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     await openReceiptInBot(id)
   })
 
-  const pickParticipants = () => {
-    if (!contactButton || !requestReceiptContacts) return pickParticipantsAfterSave()
-    const picked = requestReceiptContacts(contactButton)
-    let revision: number | undefined
-    const saving = run(async () => { revision = (await remember())?.revision })
-    picked.then(async sent => {
-      await saving
-      setContactRefresh(count => count + 1)
-      if (sent && revision !== undefined) await run(() => waitForContacts(revision!))
-    }, () => openReceiptInBot(id))
-  }
-
-  const pickParticipantsAfterSave = () => run(async () => {
+  const pickParticipants = () => run(async () => {
     const current = await remember()
     if (!current) return
     const saved = sharedSetup ? current : await ensureManual(current)
