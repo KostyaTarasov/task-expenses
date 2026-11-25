@@ -1444,10 +1444,6 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 	}
 	if _, err := h.receipts.Get(ctx, pick.view.ReceiptID, userID); errors.Is(err, domain.ErrReceiptNotFound) {
 		h.forgetReceiptPick(userID)
-		if m.ForwardOrigin != nil {
-			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptCardPanelExpired)
-			return true
-		}
 		switch text {
 		case buttonBack, buttonPickContact, buttonRecentPartners, buttonReceiptCardRecent, buttonReceiptCardContacts:
 			h.sendPickExit(ctx, b, m.Chat.ID, textReceiptCardPanelExpired)
@@ -1462,25 +1458,6 @@ func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Mes
 	if !pick.card && !time.Now().Before(pick.until) {
 		h.forgetReceiptPick(userID)
 		h.sendPickExit(ctx, b, m.Chat.ID, textReceiptPickExpired)
-		return true
-	}
-	if pick.card && m.ForwardOrigin != nil {
-		origin := m.ForwardOrigin.MessageOriginUser
-		if origin == nil || origin.SenderUser.IsBot {
-			h.send(ctx, b, m.Chat.ID, textReceiptContactHidden)
-			return true
-		}
-		person := origin.SenderUser
-		view, err := h.receipts.AddCollaborationContact(ctx, pick.view.ReceiptID, userID, pick.view.Revision, person.ID, fullName(person.FirstName, person.LastName), person.Username)
-		if err != nil {
-			h.send(ctx, b, m.Chat.ID, h.userError(err, userID))
-			return true
-		}
-		pick.view = view
-		pick.listing = false
-		h.rememberReceiptPick(userID, pick)
-		h.sendDebtKeyboard(ctx, b, m.Chat.ID, textReceiptParticipantsAdded, h.receiptCardPanelKeyboard(view, pick.requestID))
-		h.updateReceiptOwnerCard(ctx, b, view.ReceiptID, userID, true)
 		return true
 	}
 	switch {

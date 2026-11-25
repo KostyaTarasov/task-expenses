@@ -1205,24 +1205,6 @@ func TestMiniAppInvitationsRequireCurrentOwnerAndSendOnce(t *testing.T) {
 	}
 }
 
-func TestReceiptContactCanBeForwardedWhenPickerIsUnavailable(t *testing.T) {
-	f := newPhotoBot(t)
-	ctx := context.Background()
-	view := sharedReceipt(t, f)
-	f.message(1, "/start receipt_"+view.ReceiptID, false)
-	message := &models.Message{ID: 2, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
-		Photo: []models.PhotoSize{{FileID: "photo"}}, ForwardOrigin: &models.MessageOrigin{Type: models.MessageOriginTypeHiddenUser}}
-	f.h.Handle(ctx, f.b, &models.Update{Message: message})
-	f.fake.find(t, "sendMessage", "42", textReceiptContactHidden)
-	message.ID++
-	message.ForwardOrigin = &models.MessageOrigin{Type: models.MessageOriginTypeUser,
-		MessageOriginUser: &models.MessageOriginUser{SenderUser: models.User{ID: 7, FirstName: "Анна"}}}
-	f.h.Handle(ctx, f.b, &models.Update{Message: message})
-	updated, err := f.h.receipts.Collaboration(ctx, view.ReceiptID, 42)
-	if err != nil || len(updated.Participants) != 2 || updated.Participants[1].Name != "Анна" || f.vision.calls != 0 || f.fake.sentTo("7") != 0 {
-		t.Fatalf("forwarded participant: %+v, %v", updated.Participants, err)
-	}
-}
 
 func TestUpdateReceiptMessageEditsExistingCard(t *testing.T) {
 	f := newPhotoBot(t)
