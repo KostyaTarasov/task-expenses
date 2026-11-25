@@ -1,6 +1,6 @@
 # Project rules
 
-- Never open, search, print, copy, or edit `.env`, `.env.*`, private-key files, credential stores, or their contents. Use `.env.example` for configuration shape. If a task genuinely needs a secret, ask the user to supply it through the appropriate secret-management mechanism rather than reading a workspace file.
+- Never open, search, print, copy, or edit `.env`, `.env.*`, private-key files, credential stores, or their contents. Use `.env.example` for configuration shape. If a task genuinely needs a secret, ask the user to supply it through the appropriate secret-management mechanism rather than reading a workspace file. Never delete, move, or overwrite `.env`/`.env.*` and never run `git clean -x`/`-X` or any command that removes ignored env files; when cleaning a working tree use `git clean -fd` only (without `x`) and verify `.env` remains in place.
 - Keep money as `domain.Money` (integer kopecks); do not introduce floating-point arithmetic.
 - All bot expense reads and mutations must be scoped by `user_id`; tool schemas never accept it.
 - Debts have two parties: scope every debt and repayment query by `creditor_id` or `debtor_id` matching the user, and never expose those IDs to the agent. Pending invitations are reachable only by `invitee_id` or the invite token hash; confirming debts and repayments happens through Telegram buttons, never through agent tools. The due-date reminder job (`debt.Service.SendReminders` → `DueDebts`) is the only unscoped debt read and notifies only the debt's parties.
