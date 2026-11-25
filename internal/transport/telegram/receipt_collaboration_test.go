@@ -1205,7 +1205,6 @@ func TestMiniAppInvitationsRequireCurrentOwnerAndSendOnce(t *testing.T) {
 	}
 }
 
-
 func TestUpdateReceiptMessageEditsExistingCard(t *testing.T) {
 	f := newPhotoBot(t)
 	id, err := updateReceiptMessage(context.Background(), f.b, 42, 0, "Первый вариант", "", nil)
