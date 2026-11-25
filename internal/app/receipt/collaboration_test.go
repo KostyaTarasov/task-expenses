@@ -575,3 +575,33 @@ func TestReceiptPositionMismatchBlocksOnlyItemBasedInvitations(t *testing.T) {
 		})
 	}
 }
+
+func TestManualContactLinksTypedNameAndSlotsWorkBeforeStart(t *testing.T) {
+	ctx := context.Background()
+	s := New(memory.New())
+	draft, err := s.Create(ctx, 1, itemInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slots, err := s.ContactSlots(ctx, draft.ID, 1); err != nil || len(slots) != 0 {
+		t.Fatalf("slots before collaboration: %+v, %v", slots, err)
+	}
+	if _, err := s.ContactSlots(ctx, draft.ID, 2); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("another user's receipt: %v", err)
+	}
+	view, err := s.StartCollaboration(ctx, draft.ID, 1, draft.Revision, domain.ReceiptModeManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.AddCollaborationContacts(ctx, draft.ID, 1, view.Revision, []Contact{{UserID: 2, Name: "вася"}})
+	if err != nil || !slices.Equal(view.Input.Participants, []string{"Я", "Вася"}) {
+		t.Fatalf("typed name not linked: %+v, %v", view.Input.Participants, err)
+	}
+	if slots, err := s.ContactSlots(ctx, draft.ID, 1); err != nil || slots[2] != 1 {
+		t.Fatalf("linked slot: %+v, %v", slots, err)
+	}
+	view, err = s.AddCollaborationContacts(ctx, draft.ID, 1, view.Revision, []Contact{{UserID: 3, Name: "Вася"}})
+	if err != nil || !slices.Equal(view.Input.Participants, []string{"Я", "Вася", "Вася (2)"}) {
+		t.Fatalf("second namesake: %+v, %v", view.Input.Participants, err)
+	}
+}
