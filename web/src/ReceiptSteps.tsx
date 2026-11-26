@@ -2,12 +2,13 @@ import { useState, type ReactNode } from 'react'
 import { receiptModes, type ReceiptMode } from './receiptModes'
 import { receiptSteps, type ReceiptStage } from './receiptFlow'
 
-export function ReceiptSteps({ mode, stage, onStep }: { mode?: ReceiptMode; stage: ReceiptStage; onStep?: (stage: ReceiptStage) => void }) {
+export function ReceiptSteps({ mode, stage, reached, onStep }: { mode?: ReceiptMode; stage: ReceiptStage; reached?: ReceiptStage; onStep?: (stage: ReceiptStage) => void }) {
   const steps = receiptSteps(mode)
   const active = steps.findIndex(step => step.stage === stage)
+  const last = Math.max(active - 1, steps.findIndex(step => step.stage === reached))
   return <ol className="receipt-steps" aria-label="Этапы разделения чека">
     {steps.map(({ stage: step, label }, index) => {
-      const complete = index < active
+      const complete = index !== active && index <= last
       const content = <>
         <span className="receipt-step-marker" aria-hidden="true">{complete ? '✓' : index + 1}</span>
         {label}
@@ -19,12 +20,13 @@ export function ReceiptSteps({ mode, stage, onStep }: { mode?: ReceiptMode; stag
   </ol>
 }
 
-export function ReceiptModePicker({ busy, currentMode, onSelect, onResume, children }: {
-  busy: boolean; currentMode?: ReceiptMode; onSelect: (mode: ReceiptMode) => void; onResume?: () => void; children?: ReactNode
+export function ReceiptModePicker({ busy, currentMode, reached, onSelect, onResume, onStep, children }: {
+  busy: boolean; currentMode?: ReceiptMode; reached?: ReceiptStage; onSelect: (mode: ReceiptMode) => void; onResume?: () => void; onStep?: (stage: ReceiptStage) => void; children?: ReactNode
 }) {
   const [mode, setMode] = useState(currentMode)
+  const unchanged = Boolean(currentMode) && mode === currentMode && !busy
   return <>
-    <ReceiptSteps mode={mode} stage="mode" />
+    <ReceiptSteps mode={mode} stage="mode" reached={unchanged ? reached : undefined} onStep={unchanged ? onStep : undefined} />
     {children}
     <form onSubmit={event => { event.preventDefault(); if (mode) onSelect(mode) }} className="receipt-mode-picker">
       <fieldset disabled={busy} className="receipt-form">

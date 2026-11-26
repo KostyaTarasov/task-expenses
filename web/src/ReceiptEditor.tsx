@@ -539,9 +539,18 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     onReload()
   }}>Загрузить сохранённую версию</button>}</div>
 
+  const returnToStage = (next: ReceiptStage) => {
+    setError('')
+    setConflict(false)
+    if (next === 'mode') modeReturn.current = stage
+    else setPreview(null)
+    setStage(next)
+    window.scrollTo(0, 0)
+  }
+
   if (stage === 'mode') return <section className="receipt-editor">
-    <ReceiptModePicker busy={busy} currentMode={modeReturn.current === 'mode' ? undefined : collaborationMode}
-      onSelect={selectMode} onResume={modeReturn.current === 'mode' ? undefined : resumeMode} />
+    <ReceiptModePicker busy={busy} currentMode={modeReturn.current === 'mode' ? undefined : collaborationMode} reached={modeReturn.current}
+      onSelect={selectMode} onResume={modeReturn.current === 'mode' ? undefined : resumeMode} onStep={step => step === modeReturn.current ? resumeMode() : returnToStage(step)} />
     {editorError}
   </section>
 
@@ -567,14 +576,6 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     }
     window.scrollTo(0, 0)
   })
-  const returnToStage = (next: ReceiptStage) => {
-    setError('')
-    setConflict(false)
-    if (next === 'mode') modeReturn.current = stage
-    else setPreview(null)
-    setStage(next)
-    window.scrollTo(0, 0)
-  }
   const showingPeople = stage === 'people' || (stage === 'review' && sharedSetup && collaborationMode !== 'equal')
   const showingDetails = stage === 'details' || (stage === 'people' && collaborationMode === 'equal')
   const assignPositions = !sharedSetup && mode === 'items'
