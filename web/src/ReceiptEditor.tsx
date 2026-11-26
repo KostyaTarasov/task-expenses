@@ -496,7 +496,13 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
 
   const removeReceipt = () => run(async () => {
     if (!await confirmAction('Удалить чек? Черновик и его позиции будут удалены без возможности восстановить.')) return
-    await api.deleteReceipt(id, draft.revision)
+    try {
+      await api.deleteReceipt(id, draft.revision)
+    } catch (cause) {
+      if (!(cause instanceof HttpError) || cause.status === 401) throw cause
+      const fresh = await api.receipt(id)
+      await api.deleteReceipt(id, fresh.revision)
+    }
     setDirty(false)
     forgetLocal()
     setDeleted(true)
