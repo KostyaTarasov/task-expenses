@@ -576,7 +576,7 @@ func TestReceiptPositionMismatchBlocksOnlyItemBasedInvitations(t *testing.T) {
 	}
 }
 
-func TestManualContactLinksTypedNameAndSlotsWorkBeforeStart(t *testing.T) {
+func TestManualContactKeepsTypedNamesakeAndSlotsWorkBeforeStart(t *testing.T) {
 	ctx := context.Background()
 	s := New(memory.New())
 	draft, err := s.Create(ctx, 1, itemInput())
@@ -594,14 +594,10 @@ func TestManualContactLinksTypedNameAndSlotsWorkBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, err = s.AddCollaborationContacts(ctx, draft.ID, 1, view.Revision, []Contact{{UserID: 2, Name: "вася"}})
-	if err != nil || !slices.Equal(view.Input.Participants, []string{"Я", "Вася"}) {
-		t.Fatalf("typed name not linked: %+v, %v", view.Input.Participants, err)
+	if err != nil || !slices.Equal(view.Input.Participants, []string{"Я", "Вася", "вася (2)"}) {
+		t.Fatalf("typed name must stay unlinked: %+v, %v", view.Input.Participants, err)
 	}
 	if slots, err := s.ContactSlots(ctx, draft.ID, 1); err != nil || slots[2] != 1 {
-		t.Fatalf("linked slot: %+v, %v", slots, err)
-	}
-	view, err = s.AddCollaborationContacts(ctx, draft.ID, 1, view.Revision, []Contact{{UserID: 3, Name: "Вася"}})
-	if err != nil || !slices.Equal(view.Input.Participants, []string{"Я", "Вася", "Вася (2)"}) {
-		t.Fatalf("second namesake: %+v, %v", view.Input.Participants, err)
+		t.Fatalf("contact slot: %+v, %v", slots, err)
 	}
 }

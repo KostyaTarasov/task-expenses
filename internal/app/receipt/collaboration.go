@@ -225,6 +225,9 @@ func appendCollaborationContact(d *domain.ReceiptDraft, contact Contact) error {
 			return nil
 		}
 	}
+	if len(d.Input.Participants) >= 10 {
+		return invalid("максимум 10 участников вместе с тобой")
+	}
 	name := strings.Join(strings.Fields(contact.Name), " ")
 	if name == "" {
 		if d.Collaboration.Mode == domain.ReceiptModeManual {
@@ -234,18 +237,6 @@ func appendCollaborationContact(d *domain.ReceiptDraft, contact Contact) error {
 	}
 	if runes := []rune(name); len(runes) > 56 {
 		name = string(runes[:56])
-	}
-	if d.Collaboration.Mode == domain.ReceiptModeManual {
-		for i := 1; i < len(d.Input.Participants); i++ {
-			existing := d.Input.Participants[i]
-			if strings.EqualFold(existing, name) && !slices.ContainsFunc(d.Collaboration.Members, func(member domain.ReceiptMember) bool { return member.Name == existing }) {
-				d.Collaboration.Members = append(d.Collaboration.Members, domain.ReceiptMember{UserID: contact.UserID, Name: existing, Username: contact.Username, Version: 1, ItemIDs: []string{}})
-				return nil
-			}
-		}
-	}
-	if len(d.Input.Participants) >= 10 {
-		return invalid("максимум 10 участников вместе с тобой")
 	}
 	base := name
 	for suffix := 2; slices.ContainsFunc(d.Input.Participants, func(existing string) bool { return strings.EqualFold(existing, name) }); suffix++ {
