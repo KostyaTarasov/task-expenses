@@ -631,12 +631,15 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
         </div>)}
       </div>
       {newName !== null && <div className="receipt-person">
-        <label>Имя<input autoFocus maxLength={64} value={newName} aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? 'receipt-name-error' : undefined} onChange={event => {
-          setNewName(event.target.value)
-          setNameError('')
-        }} onKeyDown={event => {
-          if (event.key === 'Enter') { event.preventDefault(); addParticipant() }
-        }} /></label>
+        <div className="receipt-person-name">
+          <label htmlFor="receipt-new-name">Имя</label>
+          <input id="receipt-new-name" autoFocus maxLength={64} value={newName} aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? 'receipt-name-error' : undefined} onChange={event => {
+            setNewName(event.target.value)
+            setNameError('')
+          }} onKeyDown={event => {
+            if (event.key === 'Enter') { event.preventDefault(); addParticipant() }
+          }} />
+        </div>
         <button type="button" disabled={!newName.trim()} onClick={addParticipant}>Добавить</button>
         <button type="button" className="text" onClick={() => setNewName(null)}>Отмена</button>
       </div>}

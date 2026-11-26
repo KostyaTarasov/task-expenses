@@ -59,7 +59,9 @@ select.inline { min-width: 0; padding: 5px 7px; font-size: 16px; }
 .receipt-editor label.check input { flex: 0 0 auto; margin-top: 4px; }
 .receipt-participants, .receipt-custom-shares { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px; }
 .receipt-person { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.receipt-person label { flex: 1; min-width: 0; }
+.receipt-person-name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.receipt-person-name label { font-size: 13px; font-weight: 600; color: var(--app-secondary); margin-bottom: 2px; white-space: nowrap; }
+.receipt-person-name input { width: 100%; min-width: 0; }
 .receipt-person strong { flex: 1; align-self: center; min-width: 0; overflow-wrap: anywhere; }
 .receipt-lines { display: grid; gap: 14px; margin-top: 18px; }
 .receipt-line, .receipt-charge { padding: 16px; background: var(--app-surface); border: 1px solid var(--app-outline); border-radius: 10px; min-width: 0; }
