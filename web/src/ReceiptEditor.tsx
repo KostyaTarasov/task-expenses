@@ -321,7 +321,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       const hasNames = form.participants.slice(1).some(name => !linked.has(name))
       const resetsShares = hasDistribution(form) || form.service.method === 'custom' || form.tip.method === 'custom'
       const consequences = [
-        hasNames && 'Участников, добавленных по имени, нужно будет выбрать в Telegram.',
+        hasNames && 'Участники, добавленные по имени, будут убраны из чека.',
         resetsShares && 'Ручные доли и назначения сбросятся.',
       ].filter(Boolean)
       if (consequences.length && !await confirmAction(`${consequences.join(' ')} Сменить режим?`)) return
