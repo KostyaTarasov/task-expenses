@@ -485,18 +485,13 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
         {error && <p className="error">{error}</p>}
 
         {(category || Math.abs(change) >= 0.01) && <section className="ops-head">
-          <div className="ops-total">
-            {category && <strong>{report ? money(shownTotal) : <SummaryPlaceholder />}</strong>}
-            {report && Math.abs(change) >= 0.01 && (
-              <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>
-                {change > 0 ? '↑' : '↓'} {money(Math.abs(change))}
-              </span>
-            )}
-          </div>
-          <span className="hint">
-            {category ? capitalize(category) : config.title}
-            {report?.compared && Math.abs(change) >= 0.01 && ` · за ${periodTitle(report.compared, today).toLowerCase()} было ${money(before)}`}
-          </span>
+          {category && <div className="ops-total"><strong>{report ? money(shownTotal) : <SummaryPlaceholder />}</strong></div>}
+          {report?.compared && Math.abs(change) >= 0.01 ? (
+            <span className="hint">
+              На <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>{change > 0 ? '↑' : '↓'} {money(Math.abs(change))}</span>
+              {change > 0 ? ' больше' : ' меньше'}, чем за {periodTitle(report.compared, today).toLowerCase()}
+            </span>
+          ) : <span className="hint">{category ? capitalize(category) : config.title}</span>}
           {monthly && category && !automaticCategories.includes(category) && report && (
             <LimitEditor key={`${category}:${userID}`} spent={limits.get(category)?.spent ?? 0} spentRub={limits.get(category)?.spent_rub ?? 0} limit={limits.get(category)?.amount ?? 0} currency={limits.get(category)?.currency ?? ''} currencies={accountCurrencies} userID={String(viewerID || '')} canEdit={ownLimits} onSave={saveLimit} />
           )}
