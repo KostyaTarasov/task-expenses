@@ -399,14 +399,16 @@ func TestInvestmentToolsStayWhenEarlierMessageMentionedCrypto(t *testing.T) {
 }
 
 func TestSystemPromptForbidsToolNames(t *testing.T) {
-	prompt, err := systemPrompt(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), time.UTC)
+	prompt, err := systemPrompt(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), time.UTC, "GEL")
 	if err != nil || !strings.Contains(prompt, "Никогда не называй пользователю названия инструментов") || strings.Contains(prompt, "{{") {
 		t.Fatal("system prompt allows exposing tool names")
 	}
 	if !strings.Contains(prompt, "покупка воды, если явно не сказано, что это коммунальный платёж, — продукты") ||
 		!strings.Contains(prompt, "оплата счёта за водоснабжение — жильё и ЖКХ") ||
 		!strings.Contains(prompt, "бар, паб, клуб, алкоголь и коктейли в баре — личное") || strings.Contains(prompt, "ресторан, бар") ||
-		!strings.Contains(prompt, "Если пользователь назвал лари или знак ₾, это валюта GEL") {
+		!strings.Contains(prompt, "Если пользователь назвал лари или знак ₾, это валюта GEL") ||
+		!strings.Contains(prompt, "Валюта ввода по умолчанию — GEL") ||
+		!strings.Contains(prompt, "не задавай вопрос сам") {
 		t.Fatal("system prompt does not explain water categorization and lari currency")
 	}
 }

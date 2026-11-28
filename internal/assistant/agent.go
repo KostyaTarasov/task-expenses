@@ -168,7 +168,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	}
 	topic := photoTopics(ctx, a.topicsFor(text, routingHistory(text, old.messages)))
 	topicNames = topic.names()
-	prompt, err := a.turnPrompt(now, topic, text)
+	prompt, err := a.turnPrompt(ctx, now, userID, topic, text)
 	if err != nil {
 		return "", nil, err
 	}
@@ -297,8 +297,16 @@ func withTurnText(ctx context.Context, text string, history []llm.Message, delet
 	return ctx
 }
 
-func (a *Agent) turnPrompt(now time.Time, topic topics, text string) (string, error) {
-	prompt, err := systemPrompt(now, a.location)
+func (a *Agent) turnPrompt(ctx context.Context, now time.Time, userID int64, topic topics, text string) (string, error) {
+	inputCurrency := ""
+	if a.expenses != nil {
+		setting, err := a.expenses.InputCurrency(ctx, userID)
+		if err != nil {
+			return "", err
+		}
+		inputCurrency = setting.Code
+	}
+	prompt, err := systemPrompt(now, a.location, inputCurrency)
 	if err != nil {
 		return "", err
 	}

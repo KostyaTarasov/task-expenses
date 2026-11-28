@@ -119,6 +119,16 @@ func TestCurrencyAnswerRemembersDefaultWithoutDeferredCall(t *testing.T) {
 	}
 }
 
+func TestTurnPromptIncludesConfiguredInputCurrency(t *testing.T) {
+	ctx := context.Background()
+	expenses := budget.New(memory.New(), time.UTC).WithInputCurrency(inputCurrencies{7: {Code: "GEL"}})
+	a := New(&scriptedLLM{}, expenses, time.UTC)
+	prompt, err := a.turnPrompt(ctx, time.Now(), 7, topics{}, "кофе 5")
+	if err != nil || !strings.Contains(prompt, "Валюта ввода по умолчанию — GEL") {
+		t.Fatalf("prompt = %q, err = %v", prompt, err)
+	}
+}
+
 func TestFirstCurrencyAndMove(t *testing.T) {
 	for _, first := range []string{"кофе 5", "кофе 5 в ларих"} {
 		t.Run(first, func(t *testing.T) {

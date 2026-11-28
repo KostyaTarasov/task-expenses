@@ -44,15 +44,16 @@ func mustRender(name string) string {
 	return text
 }
 
-func systemPrompt(now time.Time, location *time.Location) (string, error) {
+func systemPrompt(now time.Time, location *time.Location, inputCurrency string) (string, error) {
 	return render("system.tmpl", struct {
-		Date, Weekday, Location, Categories, IncomeCategories string
+		Date, Weekday, Location, Categories, IncomeCategories, InputCurrency string
 	}{
 		Date:             now.Format("2006-01-02"),
 		Weekday:          russianWeekday(now.Weekday()),
 		Location:         location.String(),
 		Categories:       joinCategories(domain.Categories),
 		IncomeCategories: joinCategories(domain.IncomeCategories),
+		InputCurrency:    inputCurrency,
 	})
 }
 

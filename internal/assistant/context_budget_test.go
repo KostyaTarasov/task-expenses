@@ -146,7 +146,7 @@ func TestFullRequestBudgetIncludesToolSchemas(t *testing.T) {
 		t.Fatal("oversized schemas not counted")
 	}
 	a := New(&scriptedLLM{}, budget.New(memory.New(), time.UTC), time.UTC).WithDebts(debt.New(memory.New(), time.UTC)).WithInvestments(invest.New(nil, nil, time.Minute, time.UTC)).WithCredits(credit.New(nil, time.UTC))
-	prompt, err := systemPrompt(time.Now(), time.UTC)
+	prompt, err := systemPrompt(time.Now(), time.UTC, "")
 	if err != nil {
 		t.Fatal(err)
 	}
