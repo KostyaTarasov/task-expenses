@@ -1084,6 +1084,8 @@ const (
 	buttonPaymentDelete = "🗑 %s · …%s"
 	buttonPaymentMore   = "➕ Добавить ещё"
 	buttonPaymentSet    = "💳 Указать реквизиты"
+	buttonPaymentSave   = "✅ Сохранить"
+	buttonPaymentEdit   = "✏️ Исправить"
 
 	buttonNewReceipt   = "🧾 Новый чек"
 	textNewDebtMenu    = "Кто должен вернуть деньги?"
@@ -1097,18 +1099,19 @@ const (
 	textDebtRepaidMeNone   = "📥 Сейчас тебе никто не должен"
 	textDebtRepaidINone    = "📤 Сейчас у тебя нет долгов"
 
-	textPaymentExamples = "«Т-Банк +7 900…»\n«Яндекс Банк 2204 …»"
-	textPaymentAsk      = "💳 <b>Мои реквизиты</b>\n" +
-		"Карта или телефон СБП — друзья увидят их в списке долгов.\n\n" +
-		"По одному на строку. Примеры:\n" +
-		textPaymentExamples
-	textPaymentList   = "💳 <b>Мои реквизиты</b>\n%s\n\n"
-	textPaymentMore   = "Чтобы добавить ещё — напиши реквизиты по одному на строку:\nПримеры:\n" + textPaymentExamples + "\n🗑 — удалить.\n"
-	textPaymentFull   = "Сохранено максимум. Чтобы добавить новые, удали лишние кнопкой 🗑.\n"
-	textPaymentSeen   = "Эти реквизиты видны тем, кто должен тебе деньги, в списке долгов."
-	textPaymentSaved  = "✅ <b>Реквизиты сохранены</b>\n%s\n\nИзменить или удалить — кнопкой «💳 Мои реквизиты» под списком."
-	textPaymentPrompt = "💳 <b>Куда тебе переводить долги?</b>\n" +
-		"Укажи карту или телефон СБП. Друзья увидят их в списке долгов."
+	textPaymentAsk         = "💳 <b>Шаг 1 из 2</b>\nОтправь номер карты, телефон для СБП или IBAN. Один реквизит за раз."
+	textPaymentBankAsk     = "Шаг 2 из 2: теперь отправь название банка."
+	textPaymentBankInvalid = "Не удалось определить банк. Отправь только его название, без номера."
+	textPaymentCheck       = "Проверь, правильно ли указаны реквизиты:\n%s"
+	textPaymentUseButtons  = "Нажми «Сохранить» или «Исправить» под реквизитами."
+	textPaymentEmpty       = "💳 <b>Мои реквизиты</b>\nПока ничего не сохранено."
+	textPaymentList        = "💳 <b>Мои реквизиты</b>\n%s\n\n"
+	textPaymentMore        = "🗑 — удалить.\n"
+	textPaymentFull        = "Сохранено максимум. Чтобы добавить новые, удали лишние кнопкой 🗑.\n"
+	textPaymentSeen        = "Эти реквизиты видны тем, кто должен тебе деньги, в списке долгов."
+	textPaymentSaved       = "✅ <b>Реквизиты сохранены</b>\n%s"
+	textPaymentPrompt      = "💳 <b>Куда тебе переводить долги?</b>\n" +
+		"Укажи карту, телефон для СБП или IBAN. Друзья увидят их в списке долгов."
 	textPersonPayTo   = "💳 Вернуть: %s"
 	textPersonPayToOr = "💳 или: %s"
 )

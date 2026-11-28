@@ -29,6 +29,36 @@ var (
 )
 
 func ParsePaymentDetails(text string) (domain.PaymentDetails, error) {
+	number, rest, err := parsePaymentNumber(text)
+	if err != nil {
+		return domain.PaymentDetails{}, err
+	}
+	bank := strings.Trim(strings.Join(strings.Fields(rest), " "), " ,.:;-–—·|/")
+	if bank == "" {
+		return domain.PaymentDetails{}, fmt.Errorf("%w: укажи банк", domain.ErrValidation)
+	}
+	if utf8.RuneCountInString(bank) > maxBankRunes {
+		return domain.PaymentDetails{}, fmt.Errorf("%w: название банка длиннее %d символов", domain.ErrValidation, maxBankRunes)
+	}
+	return domain.PaymentDetails{Bank: bank, Number: number}, nil
+}
+
+func ParsePaymentNumber(text string) (string, error) {
+	compact := strings.Trim(strings.Join(strings.Fields(text), ""), " ,.:;-–—·|/")
+	if ibanPattern.MatchString(compact) {
+		return strings.ToUpper(compact), nil
+	}
+	number, rest, err := parsePaymentNumber(text)
+	if err != nil {
+		return "", err
+	}
+	if rest != "" {
+		return "", fmt.Errorf("%w: пришли только номер карты, телефон для СБП или IBAN", domain.ErrValidation)
+	}
+	return number, nil
+}
+
+func parsePaymentNumber(text string) (string, string, error) {
 	text = strings.Join(strings.Fields(text), " ")
 	number, rest := "", text
 	for _, word := range strings.Fields(text) {
@@ -56,16 +86,9 @@ func ParsePaymentDetails(text string) (domain.PaymentDetails, error) {
 		}
 	}
 	if number == "" {
-		return domain.PaymentDetails{}, fmt.Errorf("%w: не нашёл номер: нужен телефон, карта (10–19 цифр) или IBAN", domain.ErrValidation)
+		return "", "", fmt.Errorf("%w: не нашёл номер: нужен телефон, карта (10–19 цифр) или IBAN", domain.ErrValidation)
 	}
-	bank := strings.Trim(strings.Join(strings.Fields(rest), " "), " ,.:;-–—·|/")
-	if bank == "" {
-		return domain.PaymentDetails{}, fmt.Errorf("%w: укажи и банк, например «Т-Банк +7 900 123-45-67»", domain.ErrValidation)
-	}
-	if utf8.RuneCountInString(bank) > maxBankRunes {
-		return domain.PaymentDetails{}, fmt.Errorf("%w: название банка длиннее %d символов", domain.ErrValidation, maxBankRunes)
-	}
-	return domain.PaymentDetails{Bank: bank, Number: number}, nil
+	return number, strings.Trim(strings.Join(strings.Fields(rest), " "), " ,.:;-–—·|/"), nil
 }
 
 func (s *Service) payments() (paymentRepository, error) {

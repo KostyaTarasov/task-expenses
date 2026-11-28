@@ -205,14 +205,12 @@ func TestRepaymentButtonSkipsPendingReturn(t *testing.T) {
 	d.fake.find(t, "sendMessage", "1", textDebtRepaidINone)
 }
 
-func TestPaymentExamplesAreShortAndOwnListHasCopyHint(t *testing.T) {
-	for _, text := range []string{textPaymentAsk, textPaymentMore} {
-		if !strings.Contains(text, "Примеры:") || !strings.Contains(text, "«Т-Банк +7 900…»") || !strings.Contains(text, "«Яндекс Банк 2204 …»") {
-			t.Fatalf("примеры = %q", text)
-		}
-		if strings.Contains(text, "900 123-45-67") || strings.Contains(text, "2204 3200") || strings.Contains(text, "GE29") {
-			t.Fatalf("примеры содержат полный номер: %q", text)
-		}
+func TestPaymentStepsAreClearAndOwnListHasCopyHint(t *testing.T) {
+	if !strings.Contains(textPaymentAsk, "номер карты, телефон для СБП или IBAN") || !strings.Contains(textPaymentBankAsk, "название банка") {
+		t.Fatalf("подсказки реквизитов = %q / %q", textPaymentAsk, textPaymentBankAsk)
+	}
+	if strings.Contains(textPaymentAsk+textPaymentBankAsk, "на строку") {
+		t.Fatalf("подсказка просит вводить несколько записей: %q / %q", textPaymentAsk, textPaymentBankAsk)
 	}
 	want := "1. Яндекс Банк · <code>2204 3200 0000 0000</code> ⧉"
 	if got := paymentList([]domain.PaymentDetails{{Bank: "Яндекс Банк", Number: "2204 3200 0000 0000"}}); got != want {
@@ -223,6 +221,22 @@ func TestPaymentExamplesAreShortAndOwnListHasCopyHint(t *testing.T) {
 func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d := newDebtBot(t)
 	ctx := context.Background()
+	callbackFor := func(call telegramCall, label string) string {
+		t.Helper()
+		var markup models.InlineKeyboardMarkup
+		if err := json.Unmarshal([]byte(call.form["reply_markup"]), &markup); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range markup.InlineKeyboard {
+			for _, button := range row {
+				if button.Text == label {
+					return button.CallbackData
+				}
+			}
+		}
+		t.Fatalf("кнопка %q отсутствует: %s", label, call.form["reply_markup"])
+		return ""
+	}
 	send := func(name string, partner int64) int64 {
 		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: name, Amount: 500000, AllowDuplicate: true})
 		if err != nil {
@@ -244,9 +258,44 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	}
 
 	d.press(1, paymentCallback)
-	d.fake.find(t, "sendMessage", "1", "Карта или телефон СБП")
-	d.message(1, "Т-Банк +7 900 123-45-67\nBank of Georgia GE29BG00000000000000", nil)
-	d.fake.find(t, "sendMessage", "1", "2. Bank of Georgia · <code>GE29BG00000000000000</code>")
+	d.fake.find(t, "sendMessage", "1", "Шаг 1 из 2")
+	d.message(1, "Т-Банк +7 900 123-45-67", nil)
+	d.fake.find(t, "sendMessage", "1", "пришли только номер")
+	if step := d.handler.peekDebtStep(1); step != debtStepPayment {
+		t.Fatalf("step after combined entry = %q", step)
+	}
+	d.message(1, "+7 900 123-45-67", nil)
+	d.fake.find(t, "sendMessage", "1", textPaymentBankAsk)
+	d.message(1, "Т-Банк", nil)
+	firstPreview := d.fake.find(t, "sendMessage", "1", "Т-Банк · <code>+79001234567</code>")
+	staleSave := callbackFor(firstPreview, buttonPaymentSave)
+	d.fake.reset()
+	d.press(1, callbackFor(firstPreview, buttonPaymentEdit))
+	d.fake.find(t, "sendMessage", "1", textPaymentAsk)
+	if step := d.handler.peekDebtStep(1); step != debtStepPayment {
+		t.Fatalf("step after edit = %q", step)
+	}
+	d.message(1, "+7 901 123-45-67", nil)
+	d.fake.find(t, "sendMessage", "1", textPaymentBankAsk)
+	d.message(1, "Т-Банк", nil)
+	secondPreview := d.fake.find(t, "sendMessage", "1", buttonPaymentSave)
+	d.press(1, staleSave)
+	if step := d.handler.peekDebtStep(1); step != debtStepPaymentCheck {
+		t.Fatalf("stale button changed draft step = %q", step)
+	}
+	if details, err := d.debts.PaymentDetails(ctx, 1); err != nil || len(details) != 0 {
+		t.Fatalf("stale button saved details = %+v err %v", details, err)
+	}
+	d.press(1, callbackFor(secondPreview, buttonPaymentSave))
+	d.fake.find(t, "editMessageText", "1", "✅ <b>Реквизиты сохранены</b>")
+	d.press(1, paymentAddCallback)
+	d.fake.find(t, "sendMessage", "1", textPaymentAsk)
+	d.message(1, "GE29BG00000000000000", nil)
+	d.fake.find(t, "sendMessage", "1", textPaymentBankAsk)
+	d.message(1, "Bank of Georgia", nil)
+	thirdPreview := d.fake.find(t, "sendMessage", "1", "Bank of Georgia · <code>GE29BG00000000000000</code>")
+	d.press(1, callbackFor(thirdPreview, buttonPaymentSave))
+	d.fake.find(t, "editMessageText", "1", "✅ <b>Реквизиты сохранены</b>")
 	if step := d.handler.peekDebtStep(1); step != "" {
 		t.Fatalf("step left after save: %q", step)
 	}
@@ -254,8 +303,8 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
-	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code> ⧉")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code> ⧉"))
-	for _, value := range []string{"+79001234567", "GE29BG00000000000000"} {
+	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79011234567</code> ⧉")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code> ⧉"))
+	for _, value := range []string{"+79011234567", "GE29BG00000000000000"} {
 		if strings.Contains(card.form["reply_markup"], value) {
 			t.Fatalf("реквизиты продублированы в кнопках: %s", card.form["reply_markup"])
 		}
@@ -285,7 +334,7 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
 	for _, call := range d.fake.calls {
-		if strings.Contains(call.form["text"]+call.form["reply_markup"], "+79001234567") {
+		if strings.Contains(call.form["text"]+call.form["reply_markup"], "+79011234567") {
 			t.Fatalf("deleted details still shown: %s", call.form["text"])
 		}
 	}
@@ -293,17 +342,14 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.fake.reset()
 	d.press(1, paymentDelCallback+strconv.FormatInt(details[1].ID, 10))
-	call := d.fake.find(t, "editMessageText", "1", "Карта или телефон СБП")
-	if call.form["reply_markup"] != `{"inline_keyboard":[]}` {
+	call := d.fake.find(t, "editMessageText", "1", textPaymentEmpty)
+	if !strings.Contains(call.form["reply_markup"], paymentAddCallback) {
 		t.Fatalf("last delete markup = %s", call.form["reply_markup"])
 	}
 	if left, err := d.debts.PaymentDetails(ctx, 1); err != nil || len(left) != 0 {
 		t.Fatalf("left = %+v err %v", left, err)
 	}
 
-	d.fake.reset()
-	d.press(1, "debts:pay:drop")
-	d.fake.find(t, "sendMessage", "1", "Карта или телефон СБП")
 }
 
 func TestPaymentRowAlwaysVisibleAndAcceptedCardPromptsWhenEmpty(t *testing.T) {

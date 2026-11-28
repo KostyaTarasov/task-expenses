@@ -30,6 +30,25 @@ func TestParsePaymentDetails(t *testing.T) {
 	}
 }
 
+func TestParsePaymentNumber(t *testing.T) {
+	for text, want := range map[string]string{
+		"+7 900 123-45-67":         "+79001234567",
+		"2202 2002 0000 0000":      "2202200200000000",
+		"ge29bg0000000000000000":   "GE29BG0000000000000000",
+		"GE29 TB00 0000 0000 0000": "GE29TB00000000000000",
+	} {
+		got, err := ParsePaymentNumber(text)
+		if err != nil || got != want {
+			t.Fatalf("%q: got %q err %v", text, got, err)
+		}
+	}
+	for _, text := range []string{"Т-Банк +7 900 123-45-67", "12345", ""} {
+		if _, err := ParsePaymentNumber(text); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("%q: err = %v", text, err)
+		}
+	}
+}
+
 func TestPaymentDetailsShownOnlyToDebtor(t *testing.T) {
 	ctx := context.Background()
 	s := New(memory.New(), time.UTC)
