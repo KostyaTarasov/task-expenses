@@ -205,11 +205,6 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleDashboardCallback(ctx, b, q) {
 			return
 		}
-		if strings.HasPrefix(q.Data, paymentSaveCallback) || strings.HasPrefix(q.Data, paymentEditCallback) {
-			if h.handlePaymentCallback(ctx, b, q) {
-				return
-			}
-		}
 		h.clearPendingForCallback(q.From.ID)
 		if h.handlePhotoCallback(ctx, b, q) {
 			return

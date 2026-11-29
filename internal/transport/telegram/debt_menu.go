@@ -26,7 +26,6 @@ const (
 	debtStepRepaidI      debtStep = "repaid_i"
 	debtStepPayment      debtStep = "payment"
 	debtStepPaymentBank  debtStep = "payment_bank"
-	debtStepPaymentCheck debtStep = "payment_check"
 	debtStepReceiptModes debtStep = "receipt_modes"
 	debtStepPhotoIntent  debtStep = "photo_intent"
 
@@ -35,11 +34,9 @@ const (
 )
 
 const (
-	paymentCallback     = "debts:pay"
-	paymentDelCallback  = "debts:pay:del:"
-	paymentAddCallback  = "debts:pay:add"
-	paymentSaveCallback = "debts:pay:save:"
-	paymentEditCallback = "debts:pay:edit:"
+	paymentCallback    = "debts:pay"
+	paymentDelCallback = "debts:pay:del:"
+	paymentAddCallback = "debts:pay:add"
 )
 
 var debtStepPrefixes = map[debtStep]string{
@@ -57,8 +54,6 @@ type pendingDebtStep struct {
 	revision      int64
 	fromPhoto     bool
 	paymentNumber string
-	paymentBank   string
-	paymentDraft  int64
 }
 
 func (h *Handler) debtsMenuKeyboard(userID int64) models.ReplyKeyboardMarkup {
@@ -403,7 +398,7 @@ func (h *Handler) showPayment(ctx context.Context, b *bot.Bot, userID int64) {
 
 func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	pending := h.peekDebtPending(m.From.ID)
-	if pending.step != debtStepPayment && pending.step != debtStepPaymentBank && pending.step != debtStepPaymentCheck {
+	if pending.step != debtStepPayment && pending.step != debtStepPaymentBank {
 		return false
 	}
 	if m.Chat.Type != models.ChatTypePrivate || m.Chat.ID != m.From.ID {
@@ -416,7 +411,7 @@ func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Messag
 			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
 			return true
 		}
-		h.storeDebtStep(m.From.ID, pendingDebtStep{step: debtStepPaymentBank, paymentNumber: number, paymentDraft: pending.paymentDraft})
+		h.storeDebtStep(m.From.ID, pendingDebtStep{step: debtStepPaymentBank, paymentNumber: number})
 		h.send(ctx, b, m.Chat.ID, textPaymentBankAsk)
 	case debtStepPaymentBank:
 		details, err := debt.ParsePaymentDetails(strings.TrimSpace(m.Text) + " " + pending.paymentNumber)
@@ -428,16 +423,23 @@ func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Messag
 			h.send(ctx, b, m.Chat.ID, textPaymentBankInvalid)
 			return true
 		}
-		h.storeDebtStep(m.From.ID, pendingDebtStep{step: debtStepPaymentCheck, paymentNumber: details.Number, paymentBank: details.Bank, paymentDraft: pending.paymentDraft})
-		rows := [][]models.InlineKeyboardButton{{
-			{Style: "success", Text: buttonPaymentSave, CallbackData: paymentSaveCallback + strconv.FormatInt(pending.paymentDraft, 10)},
-			{Text: buttonPaymentEdit, CallbackData: paymentEditCallback + strconv.FormatInt(pending.paymentDraft, 10)},
-		}}
-		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: fmt.Sprintf(textPaymentCheck, paymentLine(details)), ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
-			h.logger.Error("не удалось отправить реквизиты на проверку", "error", err)
+		if h.takeDebtStep(m.From.ID) != debtStepPaymentBank {
+			return true
 		}
-	case debtStepPaymentCheck:
-		h.send(ctx, b, m.Chat.ID, textPaymentUseButtons)
+		saved, err := h.debts.AddPaymentDetails(ctx, m.From.ID, details.Bank+" "+details.Number)
+		if err != nil {
+			h.storeDebtStep(m.From.ID, pending)
+			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+			return true
+		}
+		params := &bot.SendMessageParams{ChatID: m.Chat.ID, Text: fmt.Sprintf(textPaymentSaved, paymentLine(details)), ParseMode: models.ParseModeHTML}
+		if len(saved) < debt.MaxPaymentDetails {
+			params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "primary", Text: buttonPaymentMore, CallbackData: paymentAddCallback}}}}
+		}
+		if _, err := b.SendMessage(ctx, params); err != nil {
+			h.logger.Error("не удалось отправить подтверждение реквизитов", "error", err)
+		}
+		h.sendDebtKeyboard(ctx, b, m.From.ID, buttonDebts, h.debtsMenuKeyboard(m.From.ID))
 	}
 	return true
 }
@@ -452,7 +454,7 @@ func (h *Handler) startPaymentEntry(ctx context.Context, b *bot.Bot, userID int6
 		h.send(ctx, b, userID, textPaymentFull)
 		return
 	}
-	h.storeDebtStep(userID, pendingDebtStep{step: debtStepPayment, paymentDraft: time.Now().UnixNano()})
+	h.setDebtStep(userID, debtStepPayment)
 	h.send(ctx, b, userID, textPaymentAsk)
 }
 
@@ -483,9 +485,7 @@ func (h *Handler) askPaymentDetailsForUser(ctx context.Context, b *bot.Bot, user
 
 func (h *Handler) handlePaymentCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
 	deleting := strings.HasPrefix(q.Data, paymentDelCallback)
-	saveToken, saving := strings.CutPrefix(q.Data, paymentSaveCallback)
-	editToken, editing := strings.CutPrefix(q.Data, paymentEditCallback)
-	if q.Data != paymentCallback && q.Data != paymentAddCallback && !saving && !editing && !deleting {
+	if q.Data != paymentCallback && q.Data != paymentAddCallback && !deleting {
 		return false
 	}
 	h.answer(ctx, b, q.ID, "", false)
@@ -493,43 +493,12 @@ func (h *Handler) handlePaymentCallback(ctx context.Context, b *bot.Bot, q *mode
 		return true
 	}
 	userID := q.From.ID
-	switch {
-	case q.Data == paymentCallback:
+	switch q.Data {
+	case paymentCallback:
 		h.showPayment(ctx, b, userID)
 		return true
-	case q.Data == paymentAddCallback:
+	case paymentAddCallback:
 		h.startPaymentEntry(ctx, b, userID)
-		return true
-	case editing:
-		draft, err := strconv.ParseInt(editToken, 10, 64)
-		pending := h.peekDebtPending(userID)
-		if err == nil && pending.step == debtStepPaymentCheck && pending.paymentDraft == draft {
-			h.startPaymentEntry(ctx, b, userID)
-		}
-		return true
-	case saving:
-		draft, err := strconv.ParseInt(saveToken, 10, 64)
-		pending := h.peekDebtPending(userID)
-		if err != nil || pending.step != debtStepPaymentCheck || pending.paymentDraft != draft {
-			return true
-		}
-		pending = h.takeDebtPending(userID)
-		if pending.step != debtStepPaymentCheck || pending.paymentDraft != draft {
-			return true
-		}
-		details, err := h.debts.AddPaymentDetails(ctx, userID, pending.paymentBank+" "+pending.paymentNumber)
-		if err != nil {
-			h.storeDebtStep(userID, pending)
-			h.send(ctx, b, userID, h.userError(err, userID))
-			return true
-		}
-		text := fmt.Sprintf(textPaymentSaved, paymentLine(domain.PaymentDetails{Bank: pending.paymentBank, Number: pending.paymentNumber}))
-		rows := [][]models.InlineKeyboardButton{}
-		if len(details) < debt.MaxPaymentDetails {
-			rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentMore, CallbackData: paymentAddCallback}})
-		}
-		h.editMarkup(ctx, b, q.Message.Message, text, rows)
-		h.sendDebtKeyboard(ctx, b, userID, buttonDebts, h.debtsMenuKeyboard(userID))
 		return true
 	}
 	raw := strings.TrimPrefix(q.Data, paymentDelCallback)

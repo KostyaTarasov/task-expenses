@@ -224,22 +224,6 @@ func TestPaymentStepsAreClearAndOwnListHasCopyHint(t *testing.T) {
 func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d := newDebtBot(t)
 	ctx := context.Background()
-	callbackFor := func(call telegramCall, label string) string {
-		t.Helper()
-		var markup models.InlineKeyboardMarkup
-		if err := json.Unmarshal([]byte(call.form["reply_markup"]), &markup); err != nil {
-			t.Fatal(err)
-		}
-		for _, row := range markup.InlineKeyboard {
-			for _, button := range row {
-				if button.Text == label {
-					return button.CallbackData
-				}
-			}
-		}
-		t.Fatalf("кнопка %q отсутствует: %s", label, call.form["reply_markup"])
-		return ""
-	}
 	send := func(name string, partner int64) int64 {
 		created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: name, Amount: 500000, AllowDuplicate: true})
 		if err != nil {
@@ -273,27 +257,16 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d.message(1, "+7 900 123-45-67", nil)
 	d.fake.find(t, "sendMessage", "1", textPaymentBankAsk)
 	d.message(1, "Т-Банк", nil)
-	firstPreview := d.fake.find(t, "sendMessage", "1", "Т-Банк · <code>+79001234567</code>")
-	staleSave := callbackFor(firstPreview, buttonPaymentSave)
-	d.fake.reset()
-	d.press(1, callbackFor(firstPreview, buttonPaymentEdit))
-	d.fake.find(t, "sendMessage", "1", textPaymentAsk)
-	if step := d.handler.peekDebtStep(1); step != debtStepPayment {
-		t.Fatalf("step after edit = %q", step)
+	firstSaved := d.fake.find(t, "sendMessage", "1", "Т-Банк · <code>+79001234567</code>")
+	if !strings.Contains(firstSaved.form["text"], "✅ <b>Реквизиты сохранены</b>") || strings.Contains(firstSaved.form["text"], "Проверь") {
+		t.Fatalf("реквизиты не сохранены сразу после названия банка: %q", firstSaved.form["text"])
 	}
-	d.message(1, "+7 901 123-45-67", nil)
-	d.fake.find(t, "sendMessage", "1", textPaymentBankAsk)
-	d.message(1, "Т-Банк", nil)
-	secondPreview := d.fake.find(t, "sendMessage", "1", buttonPaymentSave)
-	d.press(1, staleSave)
-	if step := d.handler.peekDebtStep(1); step != debtStepPaymentCheck {
-		t.Fatalf("stale button changed draft step = %q", step)
+	if !strings.Contains(firstSaved.form["reply_markup"], paymentAddCallback) {
+		t.Fatalf("нет кнопки для добавления следующей записи: %s", firstSaved.form["reply_markup"])
 	}
-	if details, err := d.debts.PaymentDetails(ctx, 1); err != nil || len(details) != 0 {
-		t.Fatalf("stale button saved details = %+v err %v", details, err)
+	if step := d.handler.peekDebtStep(1); step != "" {
+		t.Fatalf("step left after save: %q", step)
 	}
-	d.press(1, callbackFor(secondPreview, buttonPaymentSave))
-	d.fake.find(t, "editMessageText", "1", "✅ <b>Реквизиты сохранены</b>")
 	menu := d.fake.find(t, "sendMessage", "1", buttonDebts)
 	var keyboard models.ReplyKeyboardMarkup
 	if err := json.Unmarshal([]byte(menu.form["reply_markup"]), &keyboard); err != nil {
@@ -313,9 +286,10 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d.message(1, "GE29BG00000000000000", nil)
 	d.fake.find(t, "sendMessage", "1", textPaymentBankAsk)
 	d.message(1, "Bank of Georgia", nil)
-	thirdPreview := d.fake.find(t, "sendMessage", "1", "Bank of Georgia · <code>GE29BG00000000000000</code>")
-	d.press(1, callbackFor(thirdPreview, buttonPaymentSave))
-	d.fake.find(t, "editMessageText", "1", "✅ <b>Реквизиты сохранены</b>")
+	secondSaved := d.fake.find(t, "sendMessage", "1", "Bank of Georgia · <code>GE29BG00000000000000</code>")
+	if !strings.Contains(secondSaved.form["text"], "✅ <b>Реквизиты сохранены</b>") {
+		t.Fatalf("вторая запись не сохранена сразу: %q", secondSaved.form["text"])
+	}
 	if step := d.handler.peekDebtStep(1); step != "" {
 		t.Fatalf("step left after save: %q", step)
 	}
@@ -323,8 +297,8 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
-	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79011234567</code> ⧉")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code> ⧉"))
-	for _, value := range []string{"+79011234567", "GE29BG00000000000000"} {
+	card := d.fake.find(t, "sendMessage", "2", fmt.Sprintf(textPersonPayTo, "Т-Банк · <code>+79001234567</code> ⧉")+"\n"+fmt.Sprintf(textPersonPayToOr, "Bank of Georgia · <code>GE29BG00000000000000</code> ⧉"))
+	for _, value := range []string{"+79001234567", "GE29BG00000000000000"} {
 		if strings.Contains(card.form["reply_markup"], value) {
 			t.Fatalf("реквизиты продублированы в кнопках: %s", card.form["reply_markup"])
 		}
@@ -354,7 +328,7 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d.fake.reset()
 	d.message(2, buttonDebts, nil)
 	for _, call := range d.fake.calls {
-		if strings.Contains(call.form["text"]+call.form["reply_markup"], "+79011234567") {
+		if strings.Contains(call.form["text"]+call.form["reply_markup"], "+79001234567") {
 			t.Fatalf("deleted details still shown: %s", call.form["text"])
 		}
 	}

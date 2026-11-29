@@ -1084,8 +1084,6 @@ const (
 	buttonPaymentDelete = "🗑 %s · …%s"
 	buttonPaymentMore   = "➕ Добавить ещё"
 	buttonPaymentSet    = "💳 Указать реквизиты"
-	buttonPaymentSave   = "✅ Сохранить"
-	buttonPaymentEdit   = "✏️ Исправить"
 
 	buttonNewReceipt   = "🧾 Новый чек"
 	textNewDebtMenu    = "Кто должен вернуть деньги?"
@@ -1102,8 +1100,6 @@ const (
 	textPaymentAsk         = "💳 <b>Шаг 1 из 2</b>\nОтправь номер карты или телефон для СБП"
 	textPaymentBankAsk     = "Шаг 2 из 2: теперь отправь название банка"
 	textPaymentBankInvalid = "Не удалось определить банк. Отправь только его название, без номера"
-	textPaymentCheck       = "Проверь, правильно ли указаны реквизиты:\n%s"
-	textPaymentUseButtons  = "Нажми «Сохранить» или «Исправить» под реквизитами"
 	textPaymentEmpty       = "💳 <b>Мои реквизиты</b>\nПока ничего не сохранено"
 	textPaymentList        = "💳 <b>Мои реквизиты</b>\n%s\n\n"
 	textPaymentMore        = "🗑 — удалить\n"
