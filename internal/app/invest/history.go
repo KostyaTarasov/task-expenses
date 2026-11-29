@@ -48,7 +48,13 @@ type rangeKey struct {
 }
 
 func (s *Service) SyncPriceHistory(ctx context.Context) error {
+	if s.logger != nil {
+		s.logger.Info("синхронизация истории цен: старт")
+	}
 	if s.history == nil || s.historySource == nil {
+		if s.logger != nil {
+			s.logger.Warn("синхронизация истории цен: история не подключена")
+		}
 		return nil
 	}
 	holdings, err := s.repo.ListHoldings(ctx, nil)

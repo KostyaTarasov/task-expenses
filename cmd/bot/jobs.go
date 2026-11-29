@@ -48,11 +48,14 @@ func watchCategoryLimits(ctx context.Context, expenses *budget.Service, logger *
 }
 
 func syncPriceHistory(ctx context.Context, investments *invest.Service, logger *slog.Logger) {
+	logger.Info("задача синхронизации истории цен запущена")
 	for {
 		wait := 3 * time.Hour
 		if err := investments.SyncPriceHistory(ctx); err != nil {
 			wait = 20 * time.Minute
 			logger.Warn("история цен загружена не полностью, повторю позже", "error", err, "retry_in", wait.String())
+		} else {
+			logger.Info("история цен синхронизирована")
 		}
 		timer := time.NewTimer(wait)
 		select {
