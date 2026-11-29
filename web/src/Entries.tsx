@@ -12,7 +12,7 @@ import { NavigationIcon } from './BottomNavigation'
 import { SummaryPlaceholder, WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { useSummaryReveal } from './useSummaryReveal'
-import { categoryColor, categoryShade, otherColor } from './categoryColors'
+import { categoryColor, categoryShade } from './categoryColors'
 import { allTimePeriod, capitalize, chartDay, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
 import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
@@ -73,8 +73,6 @@ const kinds: Record<EntryKind, KindConfig> = {
   },
 }
 
-const maxSlices = 8
-const other = ' other'
 const noComment = 'Без комментария'
 const units: { id: Unit | 'all'; title: string; full: string }[] = [
   { id: 'week', title: 'Нед', full: 'Неделя' },
@@ -86,12 +84,8 @@ const units: { id: Unit | 'all'; title: string; full: string }[] = [
 export type Slice = { key: string; label: string; amount: number; color: string }
 type Chart = 'ring' | 'bars'
 
-function topSlices(items: { key: string; label: string; amount: number }[], color: (key: string, index: number) => string) {
-  const top = items.length > maxSlices ? items.slice(0, maxSlices - 1) : items
-  const rest = items.slice(top.length)
-  const slices: Slice[] = top.map((item, index) => ({ ...item, color: color(item.key, index) }))
-  if (rest.length) slices.push({ key: other, label: 'Остальное', amount: rest.reduce((sum, item) => sum + item.amount, 0), color: otherColor })
-  return { slices, rest }
+function topSlices(items: { key: string; label: string; amount: number }[], color: (key: string, index: number) => string): Slice[] {
+  return items.map((item, index) => ({ ...item, color: color(item.key, index) }))
 }
 
 type Props = { initialOperation?: RegExpMatchArray | null; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
@@ -253,7 +247,6 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const [category, setCategory] = useState('')
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
-  const [showOther, setShowOther] = useState(false)
   const [chart, setChart] = useState<Chart>('ring')
   const [activeBar, setActiveBar] = useState<number | null>(null)
   const [listState, setData] = useState<EntryList & { key: string }>()
@@ -296,7 +289,6 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
     setCategory('')
     setSearch('')
     setQuery('')
-    setShowOther(false)
   }, [filterReset])
 
   useEffect(() => {
@@ -378,27 +370,24 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const chipLimit = (key: string) => !category && monthly ? limits.get(key) : undefined
   const ownLimits = viewerID > 0 && (userID ? Number(userID) : users.length === 1 ? users[0].telegram_id : 0) === viewerID
 
-  const { slices, rest } = category
+  const slices = category
     ? topSlices((current?.places ?? []).map(item => ({ key: item.place, label: item.place || noComment, amount: item.amount })), (_, index) => categoryShade(category, index))
     : topSlices((current?.categories ?? []).map(item => ({ key: item.category, label: capitalize(item.category), amount: item.amount })), key => categoryColor(key))
   const ringTotal = category ? shownTotal : current?.total ?? 0
   const selected = category ? search.trim().toLowerCase() : ''
-  const activeSlice = !selected ? '' : slices.find(slice => slice.key.toLowerCase() === selected)?.key ?? (rest.some(item => item.key.toLowerCase() === selected) ? other : '')
+  const activeSlice = !selected ? '' : slices.find(slice => slice.key.toLowerCase() === selected)?.key ?? ''
 
   const choose = (key: string) => {
     hapticSelection()
-    if (key === other) return setShowOther(value => !value)
     if (category) {
       if (key) setSearch(value => (value.trim().toLowerCase() === key.toLowerCase() ? '' : key))
       return
     }
-    setShowOther(false)
     setCategory(key)
   }
 
   const clearCategory = () => {
     if (current?.places.some(item => item.place.toLowerCase() === selected)) setSearch('')
-    setShowOther(false)
     setCategory('')
   }
 
@@ -560,20 +549,8 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
               amount={slice.amount}
               currency={currency}
               limit={chipLimit(slice.key)}
-              active={slice.key === activeSlice || slice.key === other && showOther}
+              active={slice.key === activeSlice}
               onClick={() => choose(slice.key)}
-            />
-          ))}
-          {showOther && rest.map(item => (
-            <LegendChip
-              key={item.key}
-              color={category ? otherColor : categoryColor(item.key)}
-              label={item.label}
-              amount={item.amount}
-              currency={currency}
-              limit={chipLimit(item.key)}
-              active={!!selected && item.key.toLowerCase() === selected}
-              onClick={() => choose(item.key)}
             />
           ))}
         </div>
