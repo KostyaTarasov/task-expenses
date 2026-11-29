@@ -14,3 +14,4 @@ web/vite.config.d.ts
 test-task-expenses.md
 /todo/
 opencode.json
+web/.DS_Store
