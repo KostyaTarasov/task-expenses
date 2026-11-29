@@ -4,6 +4,7 @@ import { shownDate } from './date'
 import { formatMoney } from './format'
 import { loadReceiptList } from './receiptLoading'
 import { OperationKey } from './operationKey'
+import { TrashIcon } from './ReceiptIcons'
 import { type ReceiptMode, receiptModes } from './receiptModes'
 import { prepareReceiptPhoto } from './receiptPhotoUpload'
 import { ReceiptModePicker } from './ReceiptSteps'
@@ -50,7 +51,7 @@ export function Receipts({ onLoaded, onFailed }: { onLoaded?: (items: ReceiptLis
   </section>
 }
 
-export function NewReceipt({ today }: { today: string }) {
+export function NewReceipt({ today, onCancel }: { today: string; onCancel: () => void }) {
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
@@ -117,7 +118,7 @@ export function NewReceipt({ today }: { today: string }) {
     }
   }
 
-  return <section className="receipt-editor">
+  return <section className="receipt-editor" style={{ minHeight: '100dvh' }}>
     <ReceiptModePicker busy={busy || uploading} onSelect={create}>
       <div className="receipt-photo-upload">
         <input ref={photoInput} type="file" accept="image/*" hidden onChange={event => {
@@ -131,6 +132,12 @@ export function NewReceipt({ today }: { today: string }) {
       </div>
     </ReceiptModePicker>
     {error && <p className="error" role="alert">{error}</p>}
+    <div className="receipt-dock">
+      <div className="receipt-dock-actions">
+        <div />
+        <button type="button" className="receipt-delete" disabled={busy || uploading} aria-label="Отменить создание чека" title="Отменить создание чека" onClick={onCancel}><TrashIcon /></button>
+      </div>
+    </div>
   </section>
 }
 
