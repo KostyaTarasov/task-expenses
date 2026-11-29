@@ -48,24 +48,12 @@ type rangeKey struct {
 }
 
 func (s *Service) SyncPriceHistory(ctx context.Context) error {
-	if s.logger != nil {
-		s.logger.Info("синхронизация истории цен: старт")
-	}
 	if s.history == nil || s.historySource == nil {
-		if s.logger != nil {
-			s.logger.Warn("синхронизация истории цен: история не подключена")
-		}
 		return nil
 	}
 	holdings, err := s.repo.ListHoldings(ctx, nil)
 	if err != nil {
-		if s.logger != nil {
-			s.logger.Error("синхронизация истории цен: ошибка чтения активов", "error", err)
-		}
 		return err
-	}
-	if s.logger != nil {
-		s.logger.Info("синхронизация истории цен: активов", "count", len(holdings))
 	}
 	first := map[domain.Asset]time.Time{}
 	var earliest time.Time
@@ -79,13 +67,7 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 			earliest = day
 		}
 	}
-	if s.logger != nil {
-		s.logger.Info("синхронизация истории цен: самый ранний день", "earliest", earliest.Format(domain.DateLayout))
-	}
 	if earliest.IsZero() {
-		if s.logger != nil {
-			s.logger.Warn("синхронизация истории цен: нет активов")
-		}
 		return nil
 	}
 	saved, err := s.history.DailyPriceRanges(ctx)
