@@ -53,7 +53,7 @@ func ParsePaymentNumber(text string) (string, error) {
 		return "", err
 	}
 	if rest != "" {
-		return "", fmt.Errorf("%w: пришли только номер карты, телефон для СБП или IBAN", domain.ErrValidation)
+		return "", fmt.Errorf("%w: пришли только номер карты или телефон для СБП", domain.ErrValidation)
 	}
 	return number, nil
 }
@@ -86,7 +86,7 @@ func parsePaymentNumber(text string) (string, string, error) {
 		}
 	}
 	if number == "" {
-		return "", "", fmt.Errorf("%w: не нашёл номер: нужен телефон, карта (10–19 цифр) или IBAN", domain.ErrValidation)
+		return "", "", fmt.Errorf("%w: не нашёл номер: нужен номер карты или телефон для СБП", domain.ErrValidation)
 	}
 	return number, strings.Trim(strings.Join(strings.Fields(rest), " "), " ,.:;-–—·|/"), nil
 }

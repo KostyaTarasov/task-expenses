@@ -206,11 +206,14 @@ func TestRepaymentButtonSkipsPendingReturn(t *testing.T) {
 }
 
 func TestPaymentStepsAreClearAndOwnListHasCopyHint(t *testing.T) {
-	if !strings.Contains(textPaymentAsk, "номер карты, телефон для СБП или IBAN") || !strings.Contains(textPaymentBankAsk, "название банка") {
+	if !strings.Contains(textPaymentAsk, "номер карты или телефон для СБП") || !strings.Contains(textPaymentBankAsk, "название банка") {
 		t.Fatalf("подсказки реквизитов = %q / %q", textPaymentAsk, textPaymentBankAsk)
 	}
-	if strings.Contains(textPaymentAsk+textPaymentBankAsk, "на строку") {
-		t.Fatalf("подсказка просит вводить несколько записей: %q / %q", textPaymentAsk, textPaymentBankAsk)
+	if strings.Contains(textPaymentAsk+textPaymentBankAsk+textPaymentPrompt, "IBAN") || strings.Contains(textPaymentAsk, "Один реквизит") {
+		t.Fatalf("в подсказке осталось лишнее: %q / %q", textPaymentAsk, textPaymentBankAsk)
+	}
+	if strings.HasSuffix(textPaymentAsk, ".") || strings.HasSuffix(textPaymentBankAsk, ".") {
+		t.Fatalf("в конце подсказки стоит точка: %q / %q", textPaymentAsk, textPaymentBankAsk)
 	}
 	want := "1. Яндекс Банк · <code>2204 3200 0000 0000</code> ⧉"
 	if got := paymentList([]domain.PaymentDetails{{Bank: "Яндекс Банк", Number: "2204 3200 0000 0000"}}); got != want {
@@ -260,7 +263,10 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	d.press(1, paymentCallback)
 	d.fake.find(t, "sendMessage", "1", "Шаг 1 из 2")
 	d.message(1, "Т-Банк +7 900 123-45-67", nil)
-	d.fake.find(t, "sendMessage", "1", "пришли только номер")
+	invalidNumber := d.fake.find(t, "sendMessage", "1", "пришли только номер")
+	if strings.Contains(invalidNumber.form["text"], "IBAN") || strings.HasSuffix(invalidNumber.form["text"], ".") {
+		t.Fatalf("ошибка ввода содержит лишний текст: %q", invalidNumber.form["text"])
+	}
 	if step := d.handler.peekDebtStep(1); step != debtStepPayment {
 		t.Fatalf("step after combined entry = %q", step)
 	}
@@ -288,6 +294,20 @@ func TestPaymentDetailsAskedOnSendAndShownToDebtor(t *testing.T) {
 	}
 	d.press(1, callbackFor(secondPreview, buttonPaymentSave))
 	d.fake.find(t, "editMessageText", "1", "✅ <b>Реквизиты сохранены</b>")
+	menu := d.fake.find(t, "sendMessage", "1", buttonDebts)
+	var keyboard models.ReplyKeyboardMarkup
+	if err := json.Unmarshal([]byte(menu.form["reply_markup"]), &keyboard); err != nil {
+		t.Fatal(err)
+	}
+	wantKeyboard := [2][2]string{{buttonDebtNew, buttonNewReceipt}, {buttonBack, buttonDebtRepay}}
+	if len(keyboard.Keyboard) != len(wantKeyboard) {
+		t.Fatalf("нижняя клавиатура после сохранения = %+v", keyboard.Keyboard)
+	}
+	for i, row := range keyboard.Keyboard {
+		if len(row) != len(wantKeyboard[i]) || [2]string{row[0].Text, row[1].Text} != wantKeyboard[i] {
+			t.Fatalf("ряд %d нижней клавиатуры = %+v", i, row)
+		}
+	}
 	d.press(1, paymentAddCallback)
 	d.fake.find(t, "sendMessage", "1", textPaymentAsk)
 	d.message(1, "GE29BG00000000000000", nil)

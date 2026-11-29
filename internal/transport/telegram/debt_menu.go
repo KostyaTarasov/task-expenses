@@ -529,6 +529,7 @@ func (h *Handler) handlePaymentCallback(ctx context.Context, b *bot.Bot, q *mode
 			rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentMore, CallbackData: paymentAddCallback}})
 		}
 		h.editMarkup(ctx, b, q.Message.Message, text, rows)
+		h.sendDebtKeyboard(ctx, b, userID, buttonDebts, h.debtsMenuKeyboard(userID))
 		return true
 	}
 	raw := strings.TrimPrefix(q.Data, paymentDelCallback)
