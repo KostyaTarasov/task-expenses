@@ -279,7 +279,6 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
             onRefresh()
           }}
           onRemove={() => remove(editing)}
-          onError={setError}
         />
       )}
       {modal === 'transfer' && (
@@ -613,13 +612,13 @@ type EditAccountModalProps = {
   onClose: () => void
   onSaved: (message: string) => void
   onRemove: () => Promise<boolean>
-  onError: (message: string) => void
 }
 
-function EditAccountModal({ account, isDefault, eligibleForDefault, onClose, onSaved, onRemove, onError }: EditAccountModalProps) {
+function EditAccountModal({ account, isDefault, eligibleForDefault, onClose, onSaved, onRemove }: EditAccountModalProps) {
   const dialog = useModalFocus(true, onClose)
   const sending = useRef(false)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const main = account.id === 0
   const [name, setName] = useState(account.name)
   const [balance, setBalance] = useState(account.balance.toFixed(2))
@@ -645,6 +644,7 @@ function EditAccountModal({ account, isDefault, eligibleForDefault, onClose, onS
     if (sending.current) return
     sending.current = true
     setSaving(true)
+    setError('')
     try {
       const messages: string[] = []
       if (!main && name.trim() !== account.name) {
@@ -668,7 +668,7 @@ function EditAccountModal({ account, isDefault, eligibleForDefault, onClose, onS
       }
       onSaved(messages.join(' '))
     } catch (cause) {
-      onError((cause as Error).message)
+      setError((cause as Error).message)
     } finally {
       sending.current = false
       setSaving(false)
@@ -718,6 +718,7 @@ function EditAccountModal({ account, isDefault, eligibleForDefault, onClose, onS
             {main && !fixOpening && <p className="hint">Если стартовые накопления ещё не указывали, разница запишется ими, а не доходом.</p>}
           </>
         )}
+        {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
           {!main && <button className="text danger" type="button" disabled={saving} onClick={removeAccount}>Удалить счёт</button>}
           <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
