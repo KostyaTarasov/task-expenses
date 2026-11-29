@@ -554,7 +554,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     window.scrollTo(0, 0)
   }
 
-  if (stage === 'mode') return <section className="receipt-editor">
+  if (stage === 'mode') return <section className="receipt-editor" style={{ minHeight: '100dvh' }}>
     <ReceiptModePicker busy={busy} currentMode={modeReturn.current === 'mode' ? undefined : collaborationMode} reached={modeReturn.current}
       onSelect={selectMode} onResume={modeReturn.current === 'mode' ? undefined : resumeMode} onStep={step => step === modeReturn.current ? resumeMode() : returnToStage(step)} />
     {editorError}
