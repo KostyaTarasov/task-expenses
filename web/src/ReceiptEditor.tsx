@@ -558,6 +558,12 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     <ReceiptModePicker busy={busy} currentMode={modeReturn.current === 'mode' ? undefined : collaborationMode} reached={modeReturn.current}
       onSelect={selectMode} onResume={modeReturn.current === 'mode' ? undefined : resumeMode} onStep={step => step === modeReturn.current ? resumeMode() : returnToStage(step)} />
     {editorError}
+    <div className="receipt-dock">
+      <div className="receipt-dock-actions">
+        <div />
+        <button type="button" className="receipt-delete" disabled={busy} aria-label="Удалить чек" title="Удалить чек" onClick={removeReceipt}><TrashIcon /></button>
+      </div>
+    </div>
   </section>
 
   const checkedForm = form.needs_review ? { ...form, needs_review: false } : form
