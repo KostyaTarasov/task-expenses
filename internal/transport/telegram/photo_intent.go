@@ -136,7 +136,7 @@ func photoIntentReplyKeyboard() models.ReplyKeyboardMarkup {
 			{{Text: buttonPhotoExpense}, {Text: buttonPhotoIncome}},
 			{{Text: buttonPhotoStatement}},
 			{{Text: buttonPhotoInvestments}},
-			{{Text: buttonPhotoInspect}, {Text: buttonPhotoCancel}},
+			{{Text: buttonPhotoCancel}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,

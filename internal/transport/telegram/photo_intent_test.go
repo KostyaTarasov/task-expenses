@@ -145,7 +145,7 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if f.files.Load() != 0 || f.vision.calls != 0 || f.chat.calls != 0 {
 		t.Fatal("photo was read before choosing intent")
 	}
-	photoMenu := f.fake.find(t, "sendMessage", "42", buttonPhotoInspect)
+	photoMenu := f.fake.find(t, "sendMessage", "42", buttonPhotoCancel)
 	if strings.Contains(photoMenu.form["reply_markup"], `"style"`) {
 		t.Fatalf("варианты действий с фото должны быть равноправны: %s", photoMenu.form["reply_markup"])
 	}
@@ -156,7 +156,7 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if err := json.Unmarshal([]byte(photoMenu.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatalf("не удалось разобрать клавиатуру фото: %v", err)
 	}
-	wantRows := [][]string{{buttonPhotoSplit}, {buttonPhotoDebt}, {buttonPhotoExpense, buttonPhotoIncome}, {buttonPhotoStatement}, {buttonPhotoInvestments}, {buttonPhotoInspect, buttonPhotoCancel}}
+	wantRows := [][]string{{buttonPhotoSplit}, {buttonPhotoDebt}, {buttonPhotoExpense, buttonPhotoIncome}, {buttonPhotoStatement}, {buttonPhotoInvestments}, {buttonPhotoCancel}}
 	if len(keyboard.Keyboard) != len(wantRows) || !keyboard.ResizeKeyboard {
 		t.Fatalf("клавиатура фото = %+v", keyboard)
 	}
