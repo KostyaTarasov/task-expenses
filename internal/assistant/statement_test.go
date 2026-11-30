@@ -8,23 +8,29 @@ import (
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-func TestStatementSkipsDepositInterest(t *testing.T) {
-	store := memory.New()
-	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC)
-	ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
-	result := a.addIncome(ctx, 7, `{"amount":500,"category":"проценты по вкладам"}`)
-	if !strings.Contains(result, "deposit_interest_auto") || strings.Contains(result, `"id"`) {
-		t.Fatalf("доход по вкладу добавлен при выписке: %s", result)
-	}
-	list, err := a.expenses.ListIncomes(ctx, domain.IncomeFilter{UserID: ptrUser(7)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Items) != 0 {
-		t.Fatalf("созданы доходы: %+v", list.Items)
+func TestStatementSkipsDepositInterestOnlyWithTrackedDeposit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		deposits []domain.Deposit
+		saved    bool
+	}{
+		"вклад заведён":      {deposits: []domain.Deposit{{ID: 1, UserID: 7}}, saved: false},
+		"вклада в учёте нет": {saved: true},
+	} {
+		store := memory.New()
+		a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC).WithInvestments(invest.New(&agentInvestRepo{deposits: tc.deposits}, usdQuotes{}, time.Hour, time.UTC))
+		ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
+		result := a.addIncome(ctx, 7, `{"amount":500,"category":"проценты по вкладам"}`)
+		list, err := a.expenses.ListIncomes(ctx, domain.IncomeFilter{UserID: ptrUser(7)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved := len(list.Items) == 1; saved != tc.saved {
+			t.Fatalf("%s: записан=%v, ожидалось %v: %s", name, saved, tc.saved, result)
+		}
 	}
 }
 

@@ -91,8 +91,14 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return currencyError(err)
 	}
-	if statementMode(ctx) && in.Category == domain.Deposits {
-		return encoded(map[string]any{"skipped": true, "reason": "deposit_interest_auto", "category": in.Category, "amount": amount, "comment": in.Comment, "date": date})
+	if statementMode(ctx) && in.Category == domain.Deposits && a.investments != nil {
+		deposits, err := a.investments.ListDeposits(ctx, &userID)
+		if err != nil {
+			return toolError(err)
+		}
+		if len(deposits) > 0 {
+			return encoded(map[string]any{"skipped": true, "reason": "deposit_interest_auto", "category": in.Category, "amount": amount, "comment": in.Comment, "date": date})
+		}
 	}
 	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate || statementMode(ctx)})
 	if err != nil {
