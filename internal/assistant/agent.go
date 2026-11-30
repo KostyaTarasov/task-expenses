@@ -349,6 +349,13 @@ func (a *Agent) chatOnce(ctx context.Context, messages []llm.Message, topic topi
 
 func (a *Agent) finalText(userID int64, content string, done []string, failed int) string {
 	reply := withoutIDs(fixAmounts(humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(content)))))
+	if disclosesSelf(reply) {
+		a.logger.Warn("модель рассказала о себе или своих инструкциях", "user_id", userID)
+		if len(done) > 0 {
+			return doneList(replyDone, done)
+		}
+		return replyAboutSelf
+	}
 	cleaned, leaked := withoutReasoning(reply)
 	if leaked {
 		a.logger.Warn("в ответ модели попали её рассуждения", "user_id", userID)

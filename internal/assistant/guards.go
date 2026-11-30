@@ -94,6 +94,17 @@ func withoutReasoning(reply string) (string, bool) {
 	return "", true
 }
 
+var selfDisclosure = func() *regexp.Regexp {
+	names := `(?:nemotron|nvidia|gpt|openai|qwen|alibaba|gemma|gemini|google|llama|meta|mistral|mixtral|deepseek|claude|anthropic|groq|grok|openrouter|kimi|moonshot|glm|немотрон|нвидиа|квен|джемма|гемма|джемини|лама|мистрал|дипсик|клод|антропик|гигачат)`
+	intro := `(?:^|[^\p{L}])(?:я\s*[—–-]|я,?\s+(?:являюсь|это)|работаю\s+на|на\s+базе|основан\p{L}*\s+на|построен\p{L}*\s+на|меня\s+(?:зовут|созда\p{L}*|разработа\p{L}*|обучи\p{L}*)|я\s+(?:созда|разработа|обуче)\p{L}*|моя\s+модель)`
+	return regexp.MustCompile(`(?i)языков\p{L}*\s+модел|language\s+model|\bllm\b|системн\p{L}*\s+(?:промпт|инструкц)|system\s+prompt|` +
+		intro + `[^.!?\n]{0,60}?` + names + `|(?:^|[^\p{L}])я,?\s+` + names)
+}()
+
+func disclosesSelf(reply string) bool {
+	return selfDisclosure.MatchString(reply)
+}
+
 func looksBroken(reply string) bool {
 	lower := strings.ToLower(reply)
 	for _, marker := range []string{"извин", "ошибк", "не удалось", "не получилось", "возник", "...?", "…?", "??"} {
