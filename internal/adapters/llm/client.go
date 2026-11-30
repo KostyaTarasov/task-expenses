@@ -26,7 +26,7 @@ var ErrRateLimited = errors.New("ошибка LLM: превышен лимит �
 
 var ErrDailyLimit = fmt.Errorf("%w: суточный лимит бесплатных моделей", ErrRateLimited)
 
-const maxRetryWait = 10 * time.Second
+const maxRetryWait = 30 * time.Second
 
 // После 429 модель ставится на паузу, и запросы всех пользователей сразу идут следующей: на Retry-After,
 // а без него — на minutePause или, после суточного лимита, на dailyPause, затем одна проверка, не вернулся ли
