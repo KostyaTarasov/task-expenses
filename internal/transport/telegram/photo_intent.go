@@ -275,6 +275,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 		if !fresh {
 			return true
 		}
+		alreadyWaiting := h.peekDebtPending(m.From.ID).step == debtStepPhotoIntent
 		h.clearPendingKeepPhoto(m.From.ID)
 		if intent == "" {
 			intent = explicitPhotoIntent(m.Caption)
@@ -283,18 +284,20 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 			h.usePhotoChoice(ctx, b, choice, intent, m.Caption, started)
 			return true
 		}
-		keyboard := photoIntentReplyKeyboard()
-		if app := h.offerPhotoEditor(ctx, m, choice); app != "" {
-			keyboard.Keyboard[0][0].WebApp = &models.WebAppInfo{URL: app}
-		}
-		text := textPhotoChoose
-		if keyboard.Keyboard[0][0].WebApp != nil {
-			text += textReceiptPhotoTextFallback
-		}
-		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text, ReplyMarkup: keyboard}); err != nil {
-			h.logger.Warn("не удалось предложить действие для фото", "error", err)
-			h.discardPhotoChoice(choice)
-			return true
+		if !alreadyWaiting {
+			keyboard := photoIntentReplyKeyboard()
+			if app := h.offerPhotoEditor(ctx, m, choice); app != "" {
+				keyboard.Keyboard[0][0].WebApp = &models.WebAppInfo{URL: app}
+			}
+			text := textPhotoChoose
+			if keyboard.Keyboard[0][0].WebApp != nil {
+				text += textReceiptPhotoTextFallback
+			}
+			if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text, ReplyMarkup: keyboard}); err != nil {
+				h.logger.Warn("не удалось предложить действие для фото", "error", err)
+				h.discardPhotoChoice(choice)
+				return true
+			}
 		}
 		h.setPhotoIntentStep(m.From.ID, choice.token)
 		return true
