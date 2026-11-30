@@ -648,38 +648,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoNotSaved+"\n"+strings.TrimSpace(text))
 		return
 	}
-	if intent == "statement" {
-		h.acknowledgeAI(ctx, b, &m)
-		release, err := h.photoSlot(requestCtx, b, &m)
-		if err != nil {
-			h.rejectAIQueue(ctx, b, &m, err)
-			return
-		}
-		data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
-		if err != nil {
-			release()
-			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
-			return
-		}
-		ocrCtx, usage := llm.WithUsage(requestCtx)
-		text, err := h.media.BankStatement(ocrCtx, data, choice.file.mime)
-		release()
-		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
-		if err != nil {
-			h.sendFailure(ctx, b, &m, err)
-			return
-		}
-		if strings.TrimSpace(text) == "" {
-			text = textPhotoUnreadable
-		}
-		m.Caption = "Запиши операции из выписки по фото." + text
-		if strings.TrimSpace(caption) != "" {
-			m.Caption += "\nПодпись пользователя: " + caption
-		}
-		h.askAgent(assistant.WithStatementMode(assistant.WithPhotoIntent(ctx, "statement")), b, &m, &choice.file, started)
-		return
-	}
-	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "debt": "Запиши отдельный долг по фото."}[intent]
+	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "statement": "Запиши операции из выписки по фото.", "debt": "Запиши отдельный долг по фото."}[intent]
 	if prefix == "" {
 		return
 	}

@@ -41,7 +41,11 @@ func (m *Media) Voice(ctx context.Context, audio []byte, name string) (string, e
 }
 
 func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (string, error) {
-	answer, err := m.readImage(ctx, image, mime, readPhotoPrompt)
+	prompt := readPhotoPrompt
+	if statementMode(ctx) {
+		prompt = readBankStatementPrompt
+	}
+	answer, err := m.readImage(ctx, image, mime, prompt)
 	if err != nil {
 		return "", err
 	}
@@ -53,21 +57,6 @@ func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (
 		text = string(runes[:maxPhotoText]) + "…"
 	}
 	return strings.TrimSpace(caption) + photoMarker + text, nil
-}
-
-func (m *Media) BankStatement(ctx context.Context, image []byte, mime string) (string, error) {
-	answer, err := m.readImage(ctx, image, mime, readBankStatementPrompt)
-	if err != nil {
-		return "", err
-	}
-	text := strings.TrimSpace(thinking.ReplaceAllString(answer.Content, ""))
-	if text == "" {
-		return "", nil
-	}
-	if runes := []rune(text); len(runes) > maxPhotoText {
-		text = string(runes[:maxPhotoText]) + "…"
-	}
-	return photoMarker + text, nil
 }
 
 func (m *Media) readImage(ctx context.Context, image []byte, mime, prompt string) (llm.Message, error) {

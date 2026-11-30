@@ -14,7 +14,7 @@ import (
 func TestStatementSkipsDepositInterest(t *testing.T) {
 	store := memory.New()
 	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC)
-	ctx := WithStatementMode(withUserText(context.Background(), "выписка"))
+	ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
 	result := a.addIncome(ctx, 7, `{"amount":500,"category":"проценты по вкладам"}`)
 	if !strings.Contains(result, "deposit_interest_auto") || strings.Contains(result, `"id"`) {
 		t.Fatalf("доход по вкладу добавлен при выписке: %s", result)

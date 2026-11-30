@@ -208,8 +208,8 @@ func TestStatementProcessesAllOwnScreens(t *testing.T) {
 	if left != 0 || awaiting != 0 {
 		t.Fatalf("после выписки choices=%d awaiting=%d", left, awaiting)
 	}
-	if f.files.Load() < 2 {
-		t.Fatalf("обработано скринов %d, ожидалось 2", f.files.Load())
+	if f.files.Load() != 2 || f.vision.calls != 2 {
+		t.Fatalf("загрузок %d, распознаваний %d, ожидалось по 2", f.files.Load(), f.vision.calls)
 	}
 }
 

@@ -17,15 +17,9 @@ func WithPhotoIntent(ctx context.Context, intent string) context.Context {
 	return ctx
 }
 
-type statementModeKey struct{}
-
-func WithStatementMode(ctx context.Context) context.Context {
-	return context.WithValue(ctx, statementModeKey{}, statementModeKey{})
-}
-
 func statementMode(ctx context.Context) bool {
-	_, ok := ctx.Value(statementModeKey{}).(statementModeKey)
-	return ok
+	intent, _ := ctx.Value(photoIntentKey{}).(string)
+	return intent == "statement"
 }
 
 func photoToolAllowed(ctx context.Context, name string) bool {

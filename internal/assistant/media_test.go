@@ -61,6 +61,16 @@ func TestMediaPhotoSendsImageAndKeepsCaptionFirst(t *testing.T) {
 	}
 }
 
+func TestMediaPhotoReadsStatementWithStatementPrompt(t *testing.T) {
+	vision := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "29.11 Метро 50 ₽ списание"}}}
+	if _, err := NewMedia(nil, vision).Photo(WithPhotoIntent(context.Background(), "statement"), []byte("jpeg"), "image/jpeg", ""); err != nil {
+		t.Fatal(err)
+	}
+	if sent := vision.seen[0]; len(sent) != 1 || sent[0].Content != readBankStatementPrompt {
+		t.Fatalf("vision request = %+v", sent)
+	}
+}
+
 func TestMediaPhotoWithoutAnswerIsEmpty(t *testing.T) {
 	vision := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "<think>Не разобрать"}}}
 	got, err := NewMedia(nil, vision).Photo(context.Background(), []byte("jpeg"), "image/jpeg", "")
