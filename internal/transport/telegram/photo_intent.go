@@ -290,9 +290,6 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 				keyboard.Keyboard[0][0].WebApp = &models.WebAppInfo{URL: app}
 			}
 			text := textPhotoChoose
-			if keyboard.Keyboard[0][0].WebApp != nil {
-				text += textReceiptPhotoTextFallback
-			}
 			if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text, ReplyMarkup: keyboard}); err != nil {
 				h.logger.Warn("не удалось предложить действие для фото", "error", err)
 				h.discardPhotoChoice(choice)
