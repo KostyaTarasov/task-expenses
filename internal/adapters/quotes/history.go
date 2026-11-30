@@ -205,8 +205,9 @@ func dailyPrice(asset domain.Asset, currency domain.Currency, day time.Time, val
 
 const (
 	DefaultCBRDynamicURL = "https://www.cbr.ru/scripts/XML_dynamic.asp"
-	DefaultCBRDailyURL   = "https://www.cbr.ru/scripts/XML_daily.asp"
+	DefaultCBRDailyURL   = "https://www.cbr.ru/scripts/XML_daily_eng.asp"
 	cbrUSDCode           = "R01235"
+	cbrUserAgent         = "exchange-rates-client/1.0"
 	rateFallbackDays     = 120
 )
 
@@ -312,6 +313,7 @@ func (c *Client) getCBRXML(ctx context.Context, endpoint string, target any) err
 	if err != nil {
 		return err
 	}
+	request.Header.Set("User-Agent", cbrUserAgent)
 	response, err := c.client.Do(request)
 	if err != nil {
 		return err

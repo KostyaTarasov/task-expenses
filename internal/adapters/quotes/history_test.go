@@ -113,8 +113,10 @@ func TestRateRangeFindsCurrencyCodeInDailyRates(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
 		switch {
+		case strings.HasPrefix(r.UserAgent(), "Go-http-client"):
+			w.WriteHeader(http.StatusForbidden)
 		case r.URL.Path == "/daily":
-			writeQuoteResponse(t, w, `<?xml version="1.0" encoding="windows-1251"?><ValCurs Date="28.11.2026"><Valute ID="R01210"><NumCode>981</NumCode><CharCode>GEL</CharCode><Nominal>1</Nominal><Value>30,4101</Value></Valute></ValCurs>`)
+			writeQuoteResponse(t, w, `<?xml version="1.0" encoding="windows-1251"?><ValCurs Date="28.11.2026" name="Foreign Currency Market"><Valute ID="R01210"><NumCode>981</NumCode><CharCode>GEL</CharCode><Nominal>1</Nominal><Name>Georgian Lari</Name><Value>31,7449</Value></Valute></ValCurs>`)
 		case r.URL.Path == "/dynamic" && r.URL.Query().Get("VAL_NM_RQ") == "R01210" && r.URL.Query().Get("date_req1") == "20/11/2026":
 			writeQuoteResponse(t, w, `<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01210"><Record Date="21.11.2026" Id="R01210"><Nominal>1</Nominal><Value>30,2</Value></Record></ValCurs>`)
 		default:
