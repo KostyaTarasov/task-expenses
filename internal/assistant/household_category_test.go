@@ -44,6 +44,18 @@ func TestHouseholdPurchasesDoNotBecomeUtilityBills(t *testing.T) {
 	}
 }
 
+func TestTelecomOperatorsMapToTelecom(t *testing.T) {
+	for _, comment := range []string{
+		"МТС", "МТС 900", "Мегафон", "МегаФон", "Beeline", "Билайн", "Tele2", "Yota", "Йота", "Ростелеком", "Дом.ру", "Акадо",
+		"MTS", "MegaFon", "rostelecom", "dom.ru", "Т-Мобайл", "СберМобайл",
+		"Geocell", "Magti", "MagtiCom", "Cellfie", "Silknet", "Citycom", "Kvartal", "джиоселл", "магти", "целфи", "силкнет",
+	} {
+		if got := householdCategory(withUserText(context.Background(), "Запиши операции из выписки по фото."), domain.Other, comment); got != domain.Telecom {
+			t.Fatalf("%q got=%s want=%s", comment, got, domain.Telecom)
+		}
+	}
+}
+
 func TestWrongModelCategoryIsCorrectedWithoutAnotherModelCall(t *testing.T) {
 	repo := &memoryRepo{}
 	model := &scriptedLLM{messages: []llm.Message{

@@ -13,6 +13,14 @@ var (
 	utilityGasItem = regexp.MustCompile(`(?i)(?:^|[^\p{L}])газ(?:а|у|ом|е)?(?:$|[^\p{L}])`)
 	householdTerms = []string{"жкх", "коммунал", "водоснабж", "аренд", "квартплат", "квитанц"}
 	carGasTerms    = []string{"авто", "машин", "заправ", "азс", "агзс", "топлив", "пропан", "метан", "баллон", "бензин", "дизел", "парков", "ремонт"}
+	telecomTerms   = []string{
+		"связь", "интернет",
+		"мтс", "mts", "мегафон", "megafon", "билайн", "beeline", "vimpelcom", "tele2", "теле2", "yota", "йота",
+		"т-мобайл", "т мобайл", "тинькофф мобайл", "т мобайл", "сбермобайл", "sbermobile",
+		"ростелеком", "rostelecom", "дом.ру", "домру", "дом.ru", "dom.ru", "акадо", "akado", "энфорта", "enforta",
+		"geocell", "джиоселл", "джиосел", "джиоселл", "геоселл", "магти", "magti", "магтиком", "magticom", "magti com",
+		"cellfie", "селфи", "целфи", "silknet", "силкнет", "citycom", "ситиком", "kvartal", "квартал", "caucasus online",
+	}
 )
 
 func explicitCategoryInText(ctx context.Context) bool {
@@ -43,6 +51,9 @@ func householdCategory(ctx context.Context, category domain.Category, comment st
 	own := strings.ToLower(ownWords(userText(ctx)))
 	if own == "" || explicitCategoryInText(ctx) {
 		return category
+	}
+	if category != domain.Telecom && hasAnyCategoryTerm(own, comment, telecomTerms) {
+		return domain.Telecom
 	}
 	if (category == domain.Car || category == domain.Other) &&
 		utilityGasItem.MatchString(own) &&
