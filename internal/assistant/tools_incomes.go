@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -93,6 +94,9 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	}
 	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
+		if statementMode(ctx) && errors.Is(err, domain.ErrDuplicate) {
+			return encoded(map[string]any{"skipped": true, "reason": "duplicate", "amount": amount, "category": in.Category, "comment": in.Comment, "date": date})
+		}
 		return writeError(err)
 	}
 	return encoded(income)

@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -97,6 +98,9 @@ func (a *Agent) add(ctx context.Context, userID int64, raw string) string {
 	}
 	e, err := a.expenses.Create(ctx, domain.CreateExpense{UserID: userID, Amount: amount, Category: in.Category, SpentAt: date, Comment: in.Comment, Currency: currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
+		if statementMode(ctx) && errors.Is(err, domain.ErrDuplicate) {
+			return encoded(map[string]any{"skipped": true, "reason": "duplicate", "amount": amount, "category": in.Category, "comment": in.Comment, "date": date})
+		}
 		return writeError(err)
 	}
 	return encoded(e)
