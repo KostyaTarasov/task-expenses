@@ -214,6 +214,30 @@ func TestStatementProcessesAllOwnScreens(t *testing.T) {
 	}
 }
 
+type panelKeepsPhotoStore struct{ *receiptPhotoImportStore }
+
+func (panelKeepsPhotoStore) DismissReceiptPhoto(context.Context, string, int64) (bool, error) {
+	return false, nil
+}
+
+func TestStatementLeavesScreensKeptByPanel(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.WithReceipts(receipt.New(panelKeepsPhotoStore{&receiptPhotoImportStore{Repository: f.store}}))
+	f.message(1, "", true)
+	kept := f.choice(t)
+	kept.mu.Lock()
+	kept.offered = true
+	kept.mu.Unlock()
+	f.message(2, "", true)
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 3, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
+	kept.mu.Lock()
+	finished := kept.finished
+	kept.mu.Unlock()
+	if finished || f.vision.calls != 1 {
+		t.Fatalf("фото из панели ушло в выписку: finished=%v распознаваний=%d", finished, f.vision.calls)
+	}
+}
+
 type receiptPhotoImportStore struct {
 	*memory.Repository
 	queued  chan domain.ReceiptPhotoRequest

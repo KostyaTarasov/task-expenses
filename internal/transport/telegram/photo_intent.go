@@ -512,22 +512,17 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 		choice.mu.Unlock()
 		return
 	}
-	if choice.offered {
-		dismissCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		dismissed, err := h.receipts.DismissPhoto(dismissCtx, choice.token, choice.message.From.ID)
-		cancel()
-		if err != nil {
-			choice.mu.Unlock()
-			h.logger.Warn("не удалось обновить выбор действия с фото", "error", err)
-			h.send(ctx, b, choice.message.Chat.ID, textUnavailable)
-			return
-		}
-		if !dismissed {
-			choice.mu.Unlock()
-			h.send(ctx, b, choice.message.Chat.ID, textReceiptPhotoOpenInPanel)
-			return
-		}
-		choice.offered = false
+	released, err := h.releasePhotoOffer(ctx, choice)
+	if err != nil {
+		choice.mu.Unlock()
+		h.logger.Warn("не удалось обновить выбор действия с фото", "error", err)
+		h.send(ctx, b, choice.message.Chat.ID, textUnavailable)
+		return
+	}
+	if !released {
+		choice.mu.Unlock()
+		h.send(ctx, b, choice.message.Chat.ID, textReceiptPhotoOpenInPanel)
+		return
 	}
 	if intent == "debt" && !photoDebtReady(caption) {
 		h.photoChoices.mu.Lock()
@@ -557,27 +552,48 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	h.runPhotoIntent(ctx, b, choice, intent, caption, started)
 }
 
+func (h *Handler) releasePhotoOffer(ctx context.Context, choice *photoChoice) (bool, error) {
+	if !choice.offered {
+		return true, nil
+	}
+	dismissCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	dismissed, err := h.receipts.DismissPhoto(dismissCtx, choice.token, choice.message.From.ID)
+	if err != nil || !dismissed {
+		return false, err
+	}
+	choice.offered = false
+	return true, nil
+}
+
 func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string, started time.Time) {
 	all := []*photoChoice{choice}
 	var others []*photoChoice
 	s := h.photoChoices
-	if s != nil {
-		s.mu.Lock()
-		for _, other := range s.choices {
-			if other == choice || other.message.From.ID != choice.message.From.ID {
-				continue
-			}
-			other.mu.Lock()
-			if !other.finished && time.Now().Before(other.until) {
-				other.finished = true
-				others = append(others, other)
-			}
-			other.mu.Unlock()
+	s.mu.Lock()
+	for _, other := range s.choices {
+		if other != choice && other.message.From.ID == choice.message.From.ID {
+			others = append(others, other)
 		}
-		s.mu.Unlock()
 	}
+	s.mu.Unlock()
 	for _, other := range others {
+		other.mu.Lock()
+		if other.finished || !time.Now().Before(other.until) {
+			other.mu.Unlock()
+			continue
+		}
+		released, err := h.releasePhotoOffer(ctx, other)
+		if err != nil {
+			h.logger.Warn("не удалось забрать фото для выписки", "error", err)
+		}
+		if !released {
+			other.mu.Unlock()
+			continue
+		}
+		other.finished = true
 		h.clearPhotoAwaiting(other)
+		other.mu.Unlock()
 		all = append(all, other)
 	}
 	for _, c := range all {
