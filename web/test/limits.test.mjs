@@ -14,7 +14,7 @@ const normalizeSpaces = value => value.replace(/\s+/g, ' ').trim()
 
 test('formatLimitMoney omits zero decimals and preserves non-zero cents', () => {
   assert.equal(normalizeSpaces(formatLimitMoney(25000, 'RUB')), '25 000 ₽')
-  assert.equal(normalizeSpaces(formatLimitMoney(1400, 'GEL')), '1 400 GEL')
+  assert.equal(normalizeSpaces(formatLimitMoney(1400, 'GEL')), '1 400 ₾')
   assert.equal(normalizeSpaces(formatLimitMoney(1250.5, 'USD')), '1 250,50 $')
   assert.equal(normalizeSpaces(formatLimitMoney(0.4, 'USD')), '0,40 $')
 })
@@ -25,19 +25,19 @@ test('describeChipLimit keeps limit currency when matching or viewing rubles', (
 
   const sameGel = describeChipLimit({ amount: 1400, spent: 1200, currency: 'GEL' }, 'GEL')
   assert.deepEqual({ ...sameGel, text: normalizeSpaces(sameGel.text) }, {
-    text: 'из 1 400 GEL',
+    text: 'из 1 400 ₾',
     over: false,
   })
 
   const gelOnRub = describeChipLimit({ amount: 1400, spent: 1200, currency: 'GEL' }, 'RUB')
   assert.deepEqual({ ...gelOnRub, text: normalizeSpaces(gelOnRub.text) }, {
-    text: '1 200 GEL из 1 400 GEL',
+    text: '1 200 ₾ из 1 400 ₾',
     over: false,
   })
 
   const overGelOnRub = describeChipLimit({ amount: 1400, spent: 1610.25, currency: 'GEL' }, 'RUB')
   assert.deepEqual({ ...overGelOnRub, text: normalizeSpaces(overGelOnRub.text) }, {
-    text: '1 610,25 GEL из 1 400 GEL',
+    text: '1 610,25 ₾ из 1 400 ₾',
     over: true,
   })
 })
