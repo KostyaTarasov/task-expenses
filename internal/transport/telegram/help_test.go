@@ -67,8 +67,8 @@ func TestHelpPagesAreShortAndRequestsAreExplicit(t *testing.T) {
 
 func TestHelpReplyKeyboardOpensTopicsAndGoesBack(t *testing.T) {
 	f := newFeedbackBot(t)
-	f.handler.service = budget.New(nil, time.UTC)
-	f.handler.feedback = feedback.New(nil)
+	f.handler.service = budget.New(f.store, time.UTC)
+	f.handler.feedback = feedback.New(f.store)
 	f.handler.WithBotUsername("family_bot")
 	f.message(1, 7, buttonHelp, false)
 	home := f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
@@ -86,11 +86,13 @@ func TestHelpReplyKeyboardOpensTopicsAndGoesBack(t *testing.T) {
 
 	f.message(2, 7, buttonHelpBudget, false)
 	detail := f.fake.find(t, "sendMessage", "7", "Расходы и доходы")
-	if !strings.Contains(detail.form["reply_markup"], buttonHelpBack) || strings.Contains(detail.form["reply_markup"], "callback_data") {
-		t.Fatalf("missing back button: %+v", detail.form)
+	if !strings.Contains(detail.form["reply_markup"], buttonBack) || strings.Contains(detail.form["reply_markup"], "К помощи") || strings.Contains(detail.form["reply_markup"], "callback_data") {
+		t.Fatalf("missing standard back button: %+v", detail.form)
 	}
-	f.message(3, 7, buttonHelpBack, false)
+	f.message(3, 7, buttonBack, false)
 	f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
+	f.message(4, 7, buttonBack, false)
+	f.fake.find(t, "sendMessage", "7", textBack)
 	f.fake.reset()
 	f.message(5, 7, "/start help_debts", false)
 	f.fake.find(t, "sendMessage", "7", "Долги и совместные чеки")

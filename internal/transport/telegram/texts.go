@@ -789,7 +789,6 @@ const (
 	textHelpFeedbackAdmin   = "💡 <b>Обращения пользователей</b>"
 	textHelpPrivateOnly     = "Открой помощь в личном чате с ботом."
 	textHelpCommandHint     = "Открой помощь командой /help."
-	buttonHelpBack          = "← К помощи"
 	buttonHelpBudget        = "💸 Траты и доходы"
 	buttonHelpDebts         = "🤝 Долги и чеки ❔"
 	buttonHelpAccounts      = "💳 Счета и кредиты"

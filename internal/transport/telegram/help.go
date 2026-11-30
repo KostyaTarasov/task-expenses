@@ -28,8 +28,6 @@ func helpPageFor(text string) (string, bool) {
 		return "invest", true
 	case buttonHelpPrivacy:
 		return "privacy", true
-	case buttonHelpBack:
-		return "home", true
 	}
 	fields := strings.Fields(text)
 	if len(fields) == 0 {
@@ -67,11 +65,33 @@ var helpPages = map[string]string{
 	"privacy":  textHelpPrivacy,
 }
 
+func (h *Handler) rememberHelpTopic(userID int64, topic bool) {
+	h.helpBackMu.Lock()
+	defer h.helpBackMu.Unlock()
+	if h.helpBack == nil {
+		h.helpBack = make(map[int64]bool)
+	}
+	if topic {
+		h.helpBack[userID] = true
+	} else {
+		delete(h.helpBack, userID)
+	}
+}
+
+func (h *Handler) leavingHelpTopic(userID int64) bool {
+	h.helpBackMu.Lock()
+	defer h.helpBackMu.Unlock()
+	ok := h.helpBack[userID]
+	delete(h.helpBack, userID)
+	return ok
+}
+
 func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page string) {
 	text, ok := helpPages[page]
 	if !ok {
 		return
 	}
+	h.rememberHelpTopic(chatID, page != "home")
 	if page == "home" {
 		text += textHelpTopicsFooter
 		if h.botUsername != "" && h.feedback != nil {
@@ -135,7 +155,7 @@ func (h *Handler) helpKeyboard(page string, chatID int64) models.ReplyKeyboardMa
 		if page == "accounts" && h.startingBalancesEnabled() {
 			rows = append(rows, []models.KeyboardButton{{Text: buttonStartingBalances}})
 		}
-		rows = append(rows, []models.KeyboardButton{{Text: buttonHelpBack}})
+		rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
 	}
 	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
 }
@@ -146,6 +166,12 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 	}
 	userID := m.From.ID
 	switch m.Text {
+	case buttonBack:
+		if !h.leavingHelpTopic(userID) {
+			return false
+		}
+		h.sendHelp(ctx, b, userID, "home")
+		return true
 	case buttonHelpNotifications:
 		if h.service == nil {
 			return false

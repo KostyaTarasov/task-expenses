@@ -78,6 +78,9 @@ type Handler struct {
 	quickRepeatMu sync.Mutex
 	quickRepeats  map[int64]quickRepeat
 
+	helpBackMu sync.Mutex
+	helpBack   map[int64]bool
+
 	balanceMu      sync.Mutex
 	balanceChoices map[string]*pendingBalanceChoice
 
@@ -193,6 +196,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		if h.handleHelpCallback(ctx, b, q) {
 			return
 		}
+		h.rememberHelpTopic(q.From.ID, false)
 		if h.handleAdminFeedbackCallback(ctx, b, q) {
 			return
 		}
@@ -257,6 +261,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 			"telegram_delay_s", int64(started.Sub(time.Unix(int64(m.Date), 0)).Seconds()))
 		return
 	}
+	h.rememberHelpTopic(m.From.ID, false)
 	if h.handleFeedback(ctx, b, m) {
 		h.clearPending(m.From.ID)
 		return
