@@ -24,7 +24,7 @@ type PriceHistorySource interface {
 
 var usdRate = domain.Asset{Type: domain.FXAsset, Ticker: string(domain.USD)}
 
-const rateLead = 10
+const rateLead = 15
 
 func (s *Service) WithPriceHistory(repo PriceHistoryRepository, source PriceHistorySource) *Service {
 	s.history, s.historySource = repo, source

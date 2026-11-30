@@ -154,7 +154,7 @@ func TestPortfolioHistorySkipsDaysWithStaleRate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rub.Points) != 11 || rub.Points[10].Date.String() != "2026-10-11" || rub.Points[0].Value != 10000 {
+	if len(rub.Points) != rateLead+1 || rub.Points[rateLead].Date != day(1+rateLead) || rub.Points[0].Value != 10000 {
 		t.Fatalf("rub points = %+v", rub.Points)
 	}
 }
