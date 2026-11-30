@@ -76,7 +76,7 @@ func TestRateFallsBackToLastPublishedDay(t *testing.T) {
 	}))
 	defer server.Close()
 	client := New(server.URL, server.URL, time.Second)
-	client.cbrURL = server.URL
+	client.cbrURL, client.cbrSpacing = server.URL, 0
 	sunday := time.Date(2024, 12, 15, 0, 0, 0, 0, time.UTC)
 	usd, err := client.Rate(context.Background(), "USD", sunday)
 	if err != nil || usd != 10270920000 {

@@ -25,6 +25,7 @@ const (
 	DefaultMOEXURL      = "https://" + moexISSHost + "/iss"
 	DefaultCBRURL       = "https://www.cbr-xml-daily.ru"
 	batchSize           = 50
+	cbrMinInterval      = 2 * time.Second
 )
 
 type Client struct {
@@ -33,6 +34,7 @@ type Client struct {
 	cbrURL        string
 	binanceURL    string
 	cbrDynamicURL string
+	cbrDailyURL   string
 	client        *http.Client
 	moexClient    *http.Client
 	logger        *slog.Logger
@@ -44,6 +46,10 @@ type Client struct {
 
 	historyMu     sync.Mutex
 	lastCoinGecko time.Time
+
+	cbrTurn    chan struct{}
+	cbrNext    time.Time
+	cbrSpacing time.Duration
 }
 
 type foundCoin struct {
@@ -68,10 +74,13 @@ func New(coinGeckoURL, moexURL string, timeout time.Duration) *Client {
 		cbrURL:        DefaultCBRURL,
 		binanceURL:    DefaultBinanceURL,
 		cbrDynamicURL: DefaultCBRDynamicURL,
+		cbrDailyURL:   DefaultCBRDailyURL,
 		client:        &http.Client{Timeout: timeout},
 		moexClient:    newMOEXClient(timeout),
 		coins:         map[string]foundCoin{},
 		logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		cbrTurn:       make(chan struct{}, 1),
+		cbrSpacing:    cbrMinInterval,
 	}
 }
 
@@ -484,6 +493,9 @@ func (c *Client) Rate(ctx context.Context, currency string, date time.Time) (dom
 				Value   json.Number `json:"Value"`
 			} `json:"Valute"`
 		}
+		if err := c.waitCBRTurn(ctx); err != nil {
+			return 0, err
+		}
 		err := c.get(ctx, c.cbrURL+day.Format("/archive/2006/01/02/daily_json.js"), &body)
 		if errors.Is(err, errNoRates) {
 			continue
@@ -506,6 +518,24 @@ func (c *Client) Rate(ctx context.Context, currency string, date time.Time) (dom
 		return domain.Price(value / nominal), nil
 	}
 	return 0, fmt.Errorf("ЦБ: %w", errNoRates)
+}
+
+func (c *Client) waitCBRTurn(ctx context.Context) error {
+	select {
+	case c.cbrTurn <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-c.cbrTurn }()
+	timer := time.NewTimer(time.Until(c.cbrNext))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	c.cbrNext = time.Now().Add(c.cbrSpacing)
+	return nil
 }
 
 func (c *Client) get(ctx context.Context, endpoint string, target any) error {

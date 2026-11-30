@@ -2,6 +2,7 @@ package quotes
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -79,7 +80,7 @@ func TestRateHistorySkipsDaysWithoutPublishedRates(t *testing.T) {
 	}))
 	defer server.Close()
 	client := New(server.URL, server.URL, 5*time.Second).WithCBRDynamic(server.URL + "/dynamic")
-	client.cbrURL = server.URL
+	client.cbrURL, client.cbrSpacing = server.URL, 0
 	from := time.Date(2025, 1, 8, 0, 0, 0, 0, time.UTC)
 	rates, err := client.RateHistory(context.Background(), domain.Asset{Type: "fx", Ticker: "USD"}, from, from.AddDate(0, 0, 1))
 	if err != nil || len(rates) != 1 || rates[0].Day.String() != "2025-01-09" || rates[0].Price != 10167970000 {
@@ -104,6 +105,56 @@ func TestRateHistoryReadsCBRDynamicInOneRequest(t *testing.T) {
 	rates, err := client.RateHistory(context.Background(), domain.Asset{Type: "fx", Ticker: "USD"}, from, from.AddDate(0, 0, 2))
 	if err != nil || requests != 1 || len(rates) != 2 || rates[0].Price != 10338370000 || rates[1].Day.String() != "2024-12-14" || rates[0].Currency != domain.RUB {
 		t.Fatalf("rates = %+v, requests = %d, err = %v", rates, requests, err)
+	}
+}
+
+func TestRateRangeFindsCurrencyCodeInDailyRates(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		switch {
+		case r.URL.Path == "/daily":
+			writeQuoteResponse(t, w, `<?xml version="1.0" encoding="windows-1251"?><ValCurs Date="28.11.2026"><Valute ID="R01210"><NumCode>981</NumCode><CharCode>GEL</CharCode><Nominal>1</Nominal><Value>30,4101</Value></Valute></ValCurs>`)
+		case r.URL.Path == "/dynamic" && r.URL.Query().Get("VAL_NM_RQ") == "R01210" && r.URL.Query().Get("date_req1") == "20/11/2026":
+			writeQuoteResponse(t, w, `<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01210"><Record Date="21.11.2026" Id="R01210"><Nominal>1</Nominal><Value>30,2</Value></Record></ValCurs>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, 5*time.Second).WithCBRDynamic(server.URL + "/dynamic")
+	client.cbrDailyURL = server.URL + "/daily"
+	from := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	rates, err := client.RateRange(context.Background(), "GEL", from, from.AddDate(0, 0, 10))
+	if err != nil || len(rates) != 1 || rates[0].Price != 30_2000_0000 || rates[0].Ticker != "GEL" || rates[0].Type != domain.FXAsset || len(paths) != 2 {
+		t.Fatalf("rates = %+v, paths = %v, err = %v", rates, paths, err)
+	}
+	if _, err := client.RateRange(context.Background(), "XXX", from, from); err == nil {
+		t.Fatal("unknown currency succeeded")
+	}
+}
+
+func TestRateWaitsBetweenCBRMirrorRequests(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeQuoteResponse(t, w, `{"Valute":{"USD":{"Nominal":1,"Value":82.2732}}}`)
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, 5*time.Second)
+	client.cbrURL, client.cbrSpacing = server.URL, 100*time.Millisecond
+	day := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	started := time.Now()
+	for i := range 3 {
+		if _, err := client.Rate(context.Background(), "USD", day.AddDate(0, 0, -i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if elapsed := time.Since(started); elapsed < 200*time.Millisecond {
+		t.Fatalf("three requests took %v; want at least 200ms", elapsed)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := client.Rate(ctx, "USD", day); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled wait err = %v", err)
 	}
 }
 

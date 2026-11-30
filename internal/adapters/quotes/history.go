@@ -205,6 +205,7 @@ func dailyPrice(asset domain.Asset, currency domain.Currency, day time.Time, val
 
 const (
 	DefaultCBRDynamicURL = "https://www.cbr.ru/scripts/XML_dynamic.asp"
+	DefaultCBRDailyURL   = "https://www.cbr.ru/scripts/XML_daily.asp"
 	cbrUSDCode           = "R01235"
 	rateFallbackDays     = 120
 )
@@ -239,24 +240,23 @@ func (c *Client) RateHistory(ctx context.Context, asset domain.Asset, from, to t
 	return rates, nil
 }
 
+func (c *Client) RateRange(ctx context.Context, currency string, from, to time.Time) ([]domain.DailyPrice, error) {
+	rates, err := c.cbrDynamic(ctx, domain.Asset{Type: domain.FXAsset, Ticker: currency}, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("ЦБ: %w", err)
+	}
+	return rates, nil
+}
+
 func (c *Client) cbrDynamic(ctx context.Context, asset domain.Asset, from, to time.Time) ([]domain.DailyPrice, error) {
-	if c.cbrDynamicURL == "" || asset.Ticker != string(domain.USD) {
+	if c.cbrDynamicURL == "" {
 		return nil, errNoHistory
 	}
-	query := url.Values{"date_req1": {from.Format("02/01/2006")}, "date_req2": {to.Format("02/01/2006")}, "VAL_NM_RQ": {cbrUSDCode}}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cbrDynamicURL+"?"+query.Encode(), nil)
+	code, err := c.cbrCode(ctx, asset.Ticker)
 	if err != nil {
 		return nil, err
 	}
-	response, err := c.client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer c.closeResponseBody(ctx, response.Body)
-	if response.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
-		return nil, fmt.Errorf("HTTP %d", response.StatusCode)
-	}
+	query := url.Values{"date_req1": {from.Format("02/01/2006")}, "date_req2": {to.Format("02/01/2006")}, "VAL_NM_RQ": {code}}
 	var body struct {
 		Records []struct {
 			Date    string `xml:"Date,attr"`
@@ -264,9 +264,7 @@ func (c *Client) cbrDynamic(ctx context.Context, asset domain.Asset, from, to ti
 			Value   string `xml:"Value"`
 		} `xml:"Record"`
 	}
-	decoder := xml.NewDecoder(io.LimitReader(response.Body, 1<<20))
-	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
-	if err := decoder.Decode(&body); err != nil {
+	if err := c.getCBRXML(ctx, c.cbrDynamicURL+"?"+query.Encode(), &body); err != nil {
 		return nil, err
 	}
 	rates := make([]domain.DailyPrice, 0, len(body.Records))
@@ -286,4 +284,44 @@ func (c *Client) cbrDynamic(ctx context.Context, asset domain.Asset, from, to ti
 		rates = append(rates, dailyPrice(asset, domain.RUB, day, value/nominal))
 	}
 	return rates, nil
+}
+
+func (c *Client) cbrCode(ctx context.Context, currency string) (string, error) {
+	if currency == string(domain.USD) {
+		return cbrUSDCode, nil
+	}
+	var body struct {
+		Valutes []struct {
+			ID       string `xml:"ID,attr"`
+			CharCode string `xml:"CharCode"`
+		} `xml:"Valute"`
+	}
+	if err := c.getCBRXML(ctx, c.cbrDailyURL, &body); err != nil {
+		return "", err
+	}
+	for _, valute := range body.Valutes {
+		if valute.CharCode == currency {
+			return valute.ID, nil
+		}
+	}
+	return "", fmt.Errorf("валюта %s не найдена", currency)
+}
+
+func (c *Client) getCBRXML(ctx context.Context, endpoint string, target any) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	response, err := c.client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer c.closeResponseBody(ctx, response.Body)
+	if response.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
+		return fmt.Errorf("HTTP %d", response.StatusCode)
+	}
+	decoder := xml.NewDecoder(io.LimitReader(response.Body, 1<<20))
+	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
+	return decoder.Decode(target)
 }
