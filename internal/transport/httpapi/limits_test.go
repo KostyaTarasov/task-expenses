@@ -26,7 +26,7 @@ func TestLimitStatusesIgnoreLegacyFamilyHeader(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := repo.CreateExpense(ctx, domain.CreateExpense{UserID: input.user, Amount: domain.Money(input.spent), Category: domain.Food, SpentAt: time.Now().UTC()}); err != nil {
+		if _, err := repo.CreateExpense(ctx, domain.CreateExpense{UserID: input.user, Amount: domain.Money(input.spent), Category: domain.Food, SpentAt: budget.DateOnly(time.Now(), time.UTC)}); err != nil {
 			t.Fatal(err)
 		}
 	}
