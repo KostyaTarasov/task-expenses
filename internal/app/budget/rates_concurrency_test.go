@@ -165,13 +165,15 @@ func TestRateCacheLiveWaiterRetriesCancelledLeader(t *testing.T) {
 	}
 }
 
-func TestRateCacheSharesFailureWithoutCachingIt(t *testing.T) {
+func TestRateCacheSharesFailureAndRetriesAfterDelay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	started, release := make(chan struct{}), make(chan struct{})
 	failure := errors.New("provider unavailable")
 	var calls atomic.Int32
-	cache, day := testRateCache(rateSourceFunc(func(ctx context.Context, _ string, _ time.Time) (domain.Price, error) {
+	day := time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC)
+	now := day
+	cache := NewRateCache(rateSourceFunc(func(ctx context.Context, _ string, _ time.Time) (domain.Price, error) {
 		if calls.Add(1) == 1 {
 			close(started)
 			select {
@@ -182,7 +184,7 @@ func TestRateCacheSharesFailureWithoutCachingIt(t *testing.T) {
 			}
 		}
 		return 31_0084_0000, nil
-	}))
+	}), func() time.Time { return now }, func() time.Time { return day })
 	leader := startRate(cache, ctx, "GEL", day)
 	awaitRateSignal(t, ctx, started)
 	waiter := &waitingRateContext{Context: ctx, waiting: make(chan struct{})}
@@ -194,6 +196,10 @@ func TestRateCacheSharesFailureWithoutCachingIt(t *testing.T) {
 			t.Fatalf("rate=%+v", got)
 		}
 	}
+	if _, err := cache.Rate(ctx, "GEL", day); !errors.Is(err, failure) || calls.Load() != 1 {
+		t.Fatalf("retry during delay: err=%v calls=%d", err, calls.Load())
+	}
+	now = now.Add(rateRetryDelay)
 	if _, err := cache.Rate(ctx, "GEL", day); err != nil {
 		t.Fatal(err)
 	}

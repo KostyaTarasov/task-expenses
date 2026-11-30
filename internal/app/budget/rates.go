@@ -13,10 +13,14 @@ type Rates interface {
 	Rate(context.Context, string, time.Time) (domain.Price, error)
 }
 
-const todayRateTTL = time.Hour
+const (
+	todayRateTTL   = time.Hour
+	rateRetryDelay = time.Minute
+)
 
 type cachedRate struct {
 	rate    domain.Price
+	err     error
 	expires time.Time
 }
 
@@ -67,7 +71,7 @@ func (c *RateCache) Rate(ctx context.Context, currency string, date time.Time) (
 		cached, ok := c.cache[key]
 		if ok && (cached.expires.IsZero() || c.now().Before(cached.expires)) {
 			c.mu.Unlock()
-			return cached.rate, nil
+			return cached.rate, cached.err
 		}
 		if pending := c.inFlight[key]; pending != nil {
 			c.mu.Unlock()
@@ -94,13 +98,15 @@ func (c *RateCache) Rate(ctx context.Context, currency string, date time.Time) (
 			entry.expires = c.now().Add(todayRateTTL)
 		}
 		c.mu.Lock()
-		if err == nil {
-			c.cache[key] = entry
-		} else {
+		pending.retry = err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err())
+		if err != nil {
 			rate = 0
+			entry = cachedRate{err: err, expires: c.now().Add(rateRetryDelay)}
+		}
+		if !pending.retry {
+			c.cache[key] = entry
 		}
 		pending.rate, pending.err = rate, err
-		pending.retry = err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err())
 		delete(c.inFlight, key)
 		close(pending.done)
 		c.mu.Unlock()
