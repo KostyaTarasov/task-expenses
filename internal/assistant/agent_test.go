@@ -831,6 +831,9 @@ func TestDisclosesSelf(t *testing.T) {
 		{"Подписки: Google Play, Яндекс Плюс.", false},
 		{"Вклад в Bank of Georgia открыт.", false},
 		{"Я ИИ-помощник по учёту финансов.", false},
+		{"Привет! Я — помощник по учёту финансов: записываю расходы, подписки (Google Play, ChatGPT) и долги.", false},
+		{"Я — помощник, записано 5000 ₽ «бизнес: реклама и услуги».", false},
+		{"Я — ChatGPT.", true},
 	} {
 		if got := disclosesSelf(c.reply); got != c.want {
 			t.Fatalf("disclosesSelf(%q) = %v, want %v", c.reply, got, c.want)
