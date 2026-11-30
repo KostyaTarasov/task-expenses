@@ -190,6 +190,29 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	}
 }
 
+func TestStatementProcessesAllOwnScreens(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, "", true)
+	f.message(2, "", true)
+	f.h.photoChoices.mu.Lock()
+	n := len(f.h.photoChoices.choices)
+	f.h.photoChoices.mu.Unlock()
+	if n != 2 {
+		t.Fatalf("choices=%d, ожидалось 2", n)
+	}
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 3, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
+	f.h.photoChoices.mu.Lock()
+	left := len(f.h.photoChoices.choices)
+	awaiting := len(f.h.photoChoices.awaiting)
+	f.h.photoChoices.mu.Unlock()
+	if left != 0 || awaiting != 0 {
+		t.Fatalf("после выписки choices=%d awaiting=%d", left, awaiting)
+	}
+	if f.files.Load() < 2 {
+		t.Fatalf("обработано скринов %d, ожидалось 2", f.files.Load())
+	}
+}
+
 type receiptPhotoImportStore struct {
 	*memory.Repository
 	queued  chan domain.ReceiptPhotoRequest

@@ -362,6 +362,24 @@ func (h *Handler) clearPending(userID int64) debtStep {
 	return h.clearPendingState(userID, true)
 }
 
+func (h *Handler) clearPendingKeepPhoto(userID int64) debtStep {
+	h.startingBalancesInput(userID, 0)
+	pending := h.takeDebtPending(userID)
+	if s := h.photoChoices; s != nil {
+		s.mu.Lock()
+		delete(s.awaiting, userID)
+		s.mu.Unlock()
+	}
+	h.clearInvestPhotoText(userID)
+	h.forgetReceiptPick(userID)
+	h.forgetGiftInvite(userID)
+	h.forgetGiftPrompt(userID)
+	if h.agent != nil {
+		h.agent.ClearPending(userID)
+	}
+	return pending.step
+}
+
 func (h *Handler) clearPendingForCallback(userID int64) {
 	h.clearPendingState(userID, false)
 }

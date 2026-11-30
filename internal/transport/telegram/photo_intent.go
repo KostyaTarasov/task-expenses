@@ -274,7 +274,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 		if !fresh {
 			return true
 		}
-		h.clearPending(m.From.ID)
+		h.clearPendingKeepPhoto(m.From.ID)
 		if intent == "" {
 			intent = explicitPhotoIntent(m.Caption)
 		}
@@ -650,13 +650,20 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 	}
 	if intent == "statement" {
 		h.acknowledgeAI(ctx, b, &m)
+		release, err := h.photoSlot(requestCtx, b, &m)
+		if err != nil {
+			h.rejectAIQueue(ctx, b, &m, err)
+			return
+		}
 		data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
 		if err != nil {
+			release()
 			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
 			return
 		}
 		ocrCtx, usage := llm.WithUsage(requestCtx)
 		text, err := h.media.BankStatement(ocrCtx, data, choice.file.mime)
+		release()
 		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 		if err != nil {
 			h.sendFailure(ctx, b, &m, err)
