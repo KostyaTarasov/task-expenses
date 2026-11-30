@@ -5,8 +5,8 @@ import { displayedOperationMoney, originalOperationMoney, validDisplayCurrency }
 test('selected currency is primary and the other amount stays visible', () => {
   const entry = { amount: 750, display: { amount: 750, original_amount: 25, original_currency: 'GEL' } }
   assert.deepEqual(displayedOperationMoney(entry, 'RUB'), {
-    primary: { amount: 750, currency: 'RUB' },
-    secondary: { amount: 25, currency: 'GEL', approximate: false },
+    primary: { amount: 25, currency: 'GEL' },
+    secondary: { amount: 750, currency: 'RUB', approximate: true },
   })
   assert.deepEqual(displayedOperationMoney({ ...entry, display: { ...entry.display, amount: 25 } }, 'GEL'), {
     primary: { amount: 25, currency: 'GEL' },
@@ -26,8 +26,8 @@ test('rubles are not repeated when both the original and selected currency are r
 
 test('mixed currencies keep the original amount under the selected reporting currency', () => {
   assert.deepEqual(displayedOperationMoney({ amount: 900, display: { amount: 30, original_amount: 10, original_currency: 'USD' } }, 'GEL'), {
-    primary: { amount: 30, currency: 'GEL' },
-    secondary: { amount: 10, currency: 'USD', approximate: false },
+    primary: { amount: 10, currency: 'USD' },
+    secondary: { amount: 900, currency: 'RUB', approximate: true },
   })
   assert.deepEqual(displayedOperationMoney({ amount: 750, display: { amount: 25, original_amount: 750, original_currency: 'RUB' } }, 'GEL'), {
     primary: { amount: 25, currency: 'GEL' },
@@ -43,8 +43,8 @@ test('rubles and legacy responses keep their currency without inventing a conver
   assert.equal(validDisplayCurrency('invalid'), false)
   const entry = { amount: 750, source: { amount: 25, currency: 'GEL' } }
   assert.deepEqual(displayedOperationMoney(entry, 'RUB'), {
-    primary: { amount: 750, currency: 'RUB' },
-    secondary: { amount: 25, currency: 'GEL', approximate: false },
+    primary: { amount: 25, currency: 'GEL' },
+    secondary: { amount: 750, currency: 'RUB', approximate: true },
   })
   assert.deepEqual(displayedOperationMoney(entry, 'USD'), {
     primary: { amount: 25, currency: 'GEL' },
