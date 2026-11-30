@@ -92,6 +92,9 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	if err != nil {
 		return currencyError(err)
 	}
+	if statementMode(ctx) && in.Category == domain.Deposits {
+		return encoded(map[string]any{"skipped": true, "reason": "deposit_interest_auto", "category": in.Category, "amount": amount, "comment": in.Comment, "date": date})
+	}
 	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
 		if statementMode(ctx) && errors.Is(err, domain.ErrDuplicate) {
