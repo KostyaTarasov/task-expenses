@@ -192,15 +192,16 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 
 func TestStatementProcessesAllOwnScreens(t *testing.T) {
 	f := newPhotoBot(t)
-	f.message(1, "", true)
-	f.message(2, "", true)
+	for id := 1; id <= maxUserPhotoChoices; id++ {
+		f.message(id, "", true)
+	}
 	f.h.photoChoices.mu.Lock()
 	n := len(f.h.photoChoices.choices)
 	f.h.photoChoices.mu.Unlock()
-	if n != 2 {
-		t.Fatalf("choices=%d, ожидалось 2", n)
+	if n != maxUserPhotoChoices {
+		t.Fatalf("choices=%d, ожидалось %d", n, maxUserPhotoChoices)
 	}
-	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 3, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: maxUserPhotoChoices + 1, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
 	f.h.photoChoices.mu.Lock()
 	left := len(f.h.photoChoices.choices)
 	awaiting := len(f.h.photoChoices.awaiting)
@@ -208,8 +209,8 @@ func TestStatementProcessesAllOwnScreens(t *testing.T) {
 	if left != 0 || awaiting != 0 {
 		t.Fatalf("после выписки choices=%d awaiting=%d", left, awaiting)
 	}
-	if f.files.Load() != 2 || f.vision.calls != 2 {
-		t.Fatalf("загрузок %d, распознаваний %d, ожидалось по 2", f.files.Load(), f.vision.calls)
+	if f.files.Load() != maxUserPhotoChoices || f.vision.calls != maxUserPhotoChoices {
+		t.Fatalf("загрузок %d, распознаваний %d, ожидалось по %d", f.files.Load(), f.vision.calls, maxUserPhotoChoices)
 	}
 }
 
@@ -776,13 +777,13 @@ func TestCompletedPhotoChoicesDoNotExhaustOtherUsers(t *testing.T) {
 	if _, fresh, err := h.newPhotoChoice(m); err != nil || !fresh {
 		t.Fatal("other user blocked", err)
 	}
-	for i := 0; i < 4; i++ {
+	for i := range maxUserPhotoChoices {
 		m.ID++
 		_, _, err := h.newPhotoChoice(m)
-		if i < 3 && err != nil {
+		if i < maxUserPhotoChoices-1 && err != nil {
 			t.Fatal(err)
 		}
-		if i == 3 && err == nil {
+		if i == maxUserPhotoChoices-1 && err == nil {
 			t.Fatal("per-user limit absent")
 		}
 	}

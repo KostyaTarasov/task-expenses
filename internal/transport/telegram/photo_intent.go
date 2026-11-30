@@ -24,6 +24,7 @@ import (
 const (
 	photoChoiceTTL      = 10 * time.Minute
 	maxPhotoChoices     = 256
+	maxUserPhotoChoices = 10
 	photoCallbackPrefix = "photo:"
 )
 
@@ -93,7 +94,7 @@ func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) 
 			active++
 		}
 	}
-	if active >= 4 {
+	if active >= maxUserPhotoChoices {
 		return nil, false, fmt.Errorf("too many pending photos for user")
 	}
 	if len(s.choices) >= maxPhotoChoices {
