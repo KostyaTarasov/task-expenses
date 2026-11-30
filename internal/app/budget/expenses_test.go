@@ -233,6 +233,11 @@ func TestCreateAsksBeforeRepeatingSameExpense(t *testing.T) {
 	if _, err := s.Create(context.Background(), bus); !errors.Is(err, domain.ErrDuplicate) {
 		t.Fatalf("repeat err = %v", err)
 	}
+	reworded := bus
+	reworded.Comment = "автобус до работы"
+	if _, err := s.Create(context.Background(), reworded); !errors.Is(err, domain.ErrDuplicate) {
+		t.Fatalf("repeat with another comment err = %v", err)
+	}
 	bus.AllowDuplicate = true
 	if _, err := s.Create(context.Background(), bus); err != nil {
 		t.Fatalf("confirmed second bus ride err = %v", err)

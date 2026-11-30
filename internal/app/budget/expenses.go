@@ -242,7 +242,7 @@ func (s *Service) Create(ctx context.Context, in domain.CreateExpense) (domain.E
 			return domain.Expense{}, err
 		}
 		for _, e := range recent.Items {
-			if e.Amount == in.Amount && s.justCreated(e.CreatedAt) && e.Comment == in.Comment {
+			if e.Amount == in.Amount && s.justCreated(e.CreatedAt) {
 				return domain.Expense{}, fmt.Errorf("%w: расход %s ₽ «%s» за %s", domain.ErrDuplicate, e.Amount, e.Category, e.SpentAt.Format("2006-01-02"))
 			}
 		}
@@ -394,7 +394,7 @@ func (s *Service) CreateIncome(ctx context.Context, in domain.CreateIncome) (dom
 			return domain.Income{}, err
 		}
 		for _, income := range recent.Items {
-			if income.Amount == in.Amount && s.justCreated(income.CreatedAt) && income.Comment == in.Comment {
+			if income.Amount == in.Amount && s.justCreated(income.CreatedAt) {
 				return domain.Income{}, fmt.Errorf("%w: доход %s ₽ «%s» за %s", domain.ErrDuplicate, income.Amount, income.Category, income.ReceivedAt.Format("2006-01-02"))
 			}
 		}
