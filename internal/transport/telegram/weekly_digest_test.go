@@ -153,34 +153,50 @@ func TestHelpNotificationsScreenListsEnabledAndDisabledTypes(t *testing.T) {
 		}
 	}
 
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifShowCallback)
+	f.message(1, 7, buttonHelpNotifications, false)
 	offCard := f.fake.find(t, "sendMessage", "7", "Уведомления")
 	if !strings.Contains(offCard.form["text"], "Сейчас выключены:") ||
 		!strings.Contains(offCard.form["text"], "напоминания записать траты") ||
 		!strings.Contains(offCard.form["text"], "Нажми <b>«🔔 Включить уведомления»</b>") ||
-		!strings.Contains(offCard.form["reply_markup"], notifOnCallback) {
+		strings.Contains(offCard.form["reply_markup"], "callback_data") ||
+		!strings.Contains(offCard.form["reply_markup"], buttonDigestOn) ||
+		!strings.Contains(offCard.form["reply_markup"], buttonBack) {
 		t.Fatalf("unexpected disabled notifications card: %+v", offCard.form)
 	}
 
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifOnCallback)
+	f.message(2, 7, buttonDigestOn, false)
 	enabled, err := f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || !enabled {
 		t.Fatalf("expected notifications enabled, got enabled=%v err=%v", enabled, err)
 	}
-	onCard := f.fake.find(t, "editMessageText", "7", "Сейчас тебе приходят:")
-	if strings.Contains(onCard.form["text"], "UTC") ||
-		strings.Contains(onCard.form["reply_markup"], "часовой пояс") ||
-		!strings.Contains(onCard.form["reply_markup"], notifOffCallback) {
-		t.Fatalf("unexpected enabled notifications card: %+v", onCard.form)
+	onCard := callsOf(f.fake, "sendMessage")
+	if len(onCard) < 2 {
+		t.Fatalf("expected notifications screen after toggle: %+v", f.fake.calls)
+	}
+	last := onCard[len(onCard)-1]
+	if !strings.Contains(last.form["text"], "Сейчас тебе приходят:") ||
+		strings.Contains(last.form["text"], "UTC") ||
+		strings.Contains(last.form["reply_markup"], "callback_data") ||
+		!strings.Contains(last.form["reply_markup"], buttonDigestOff) ||
+		!strings.Contains(last.form["reply_markup"], buttonBack) {
+		t.Fatalf("unexpected enabled notifications card: %+v", last.form)
 	}
 
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifOffCallback)
+	f.message(3, 7, buttonDigestOff, false)
 	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || enabled {
 		t.Fatalf("expected notifications disabled, got enabled=%v err=%v", enabled, err)
 	}
-	backOffCard := f.fake.find(t, "editMessageText", "7", "Сейчас выключены:")
-	if !strings.Contains(backOffCard.form["reply_markup"], notifOnCallback) {
-		t.Fatalf("unexpected re-disabled card: %+v", backOffCard.form)
+	backOff := callsOf(f.fake, "sendMessage")
+	last = backOff[len(backOff)-1]
+	if !strings.Contains(last.form["text"], "Сейчас выключены:") ||
+		strings.Contains(last.form["reply_markup"], "callback_data") ||
+		!strings.Contains(last.form["reply_markup"], buttonDigestOn) ||
+		!strings.Contains(last.form["reply_markup"], buttonBack) {
+		t.Fatalf("unexpected re-disabled card: %+v", last.form)
 	}
+
+	f.fake.reset()
+	f.message(4, 7, buttonBack, false)
+	f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
 }
