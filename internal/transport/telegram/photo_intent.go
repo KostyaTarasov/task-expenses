@@ -25,6 +25,7 @@ const (
 	photoChoiceTTL      = 10 * time.Minute
 	maxPhotoChoices     = 256
 	maxUserPhotoChoices = 10
+	photoBatchSeconds   = 60
 	photoCallbackPrefix = "photo:"
 )
 
@@ -572,7 +573,7 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 	s := h.photoChoices
 	s.mu.Lock()
 	for _, other := range s.choices {
-		if other != choice && other.message.From.ID == choice.message.From.ID {
+		if other != choice && other.message.From.ID == choice.message.From.ID && max(other.message.Date, choice.message.Date)-min(other.message.Date, choice.message.Date) <= photoBatchSeconds {
 			others = append(others, other)
 		}
 	}

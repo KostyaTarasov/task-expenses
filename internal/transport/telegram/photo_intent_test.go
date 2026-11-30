@@ -214,6 +214,25 @@ func TestStatementProcessesAllOwnScreens(t *testing.T) {
 	}
 }
 
+func TestStatementLeavesEarlierPhotos(t *testing.T) {
+	f := newPhotoBot(t)
+	photo := func(id, date int) {
+		f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: id, Date: date, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Photo: []models.PhotoSize{{FileID: "private-file-id", Width: 1280, Height: 960}}}})
+	}
+	now := int(time.Now().Unix())
+	photo(1, now-5*60)
+	earlier := f.choice(t)
+	photo(2, now)
+	photo(3, now)
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 4, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
+	earlier.mu.Lock()
+	finished := earlier.finished
+	earlier.mu.Unlock()
+	if finished || f.vision.calls != 2 {
+		t.Fatalf("старое фото ушло в выписку: finished=%v распознаваний=%d", finished, f.vision.calls)
+	}
+}
+
 type panelKeepsPhotoStore struct{ *receiptPhotoImportStore }
 
 func (panelKeepsPhotoStore) DismissReceiptPhoto(context.Context, string, int64) (bool, error) {
