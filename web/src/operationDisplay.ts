@@ -12,13 +12,15 @@ export function originalOperationMoney(entry: Entry) {
 
 export function displayedOperationMoney(entry: Entry, currency: string) {
   const original = originalOperationMoney(entry)
-  const primary = original.currency !== 'RUB'
-    ? original
-    : entry.display
-      ? { amount: entry.display.amount, currency }
-      : currency === 'RUB' ? { amount: entry.amount, currency } : original
-  const secondary = original.currency !== primary.currency
-    ? { ...original, approximate: false }
-    : primary.currency !== 'RUB' ? { amount: entry.amount, currency: 'RUB', approximate: true } : null
+  if (currency !== 'RUB') {
+    const selected = entry.display ? { amount: entry.display.amount, currency } : original
+    const primary = { amount: entry.amount, currency: 'RUB' }
+    const secondary = selected.currency !== primary.currency
+      ? { ...selected, approximate: selected.currency !== original.currency }
+      : null
+    return { primary, secondary }
+  }
+  const primary = { amount: entry.amount, currency: 'RUB' }
+  const secondary = original.currency !== 'RUB' ? { ...original, approximate: false } : null
   return { primary, secondary }
 }
