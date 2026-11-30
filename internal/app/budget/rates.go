@@ -13,6 +13,10 @@ type Rates interface {
 	Rate(context.Context, string, time.Time) (domain.Price, error)
 }
 
+type RateHistory interface {
+	ListDailyPrices(context.Context, []domain.Asset, domain.Currency, time.Time) ([]domain.DailyPrice, error)
+}
+
 const (
 	todayRateTTL   = time.Hour
 	rateRetryDelay = time.Minute
@@ -32,9 +36,10 @@ type rateFetch struct {
 }
 
 type RateCache struct {
-	rates Rates
-	now   func() time.Time
-	today func() time.Time
+	rates   Rates
+	history RateHistory
+	now     func() time.Time
+	today   func() time.Time
 
 	mu       sync.Mutex
 	cache    map[string]cachedRate
@@ -43,6 +48,11 @@ type RateCache struct {
 
 func NewRateCache(rates Rates, now, today func() time.Time) *RateCache {
 	return &RateCache{rates: rates, now: now, today: today, cache: map[string]cachedRate{}, inFlight: map[string]*rateFetch{}}
+}
+
+func (c *RateCache) WithHistory(history RateHistory) *RateCache {
+	c.history = history
+	return c
 }
 
 // SharedRates — один кэш курсов ЦБ на весь процесс: бюджет, долги и инвестиции берут курс из него, и курс на
@@ -92,7 +102,7 @@ func (c *RateCache) Rate(ctx context.Context, currency string, date time.Time) (
 		c.inFlight[key] = pending
 		c.mu.Unlock()
 
-		rate, err := c.rates.Rate(ctx, currency, date)
+		rate, err := c.fetch(ctx, currency, date)
 		entry := cachedRate{rate: rate}
 		if day >= c.today().Format("2006-01-02") {
 			entry.expires = c.now().Add(todayRateTTL)
@@ -112,4 +122,18 @@ func (c *RateCache) Rate(ctx context.Context, currency string, date time.Time) (
 		c.mu.Unlock()
 		return rate, err
 	}
+}
+
+func (c *RateCache) fetch(ctx context.Context, currency string, date time.Time) (domain.Price, error) {
+	if c.history != nil {
+		day := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
+		saved, err := c.history.ListDailyPrices(ctx, []domain.Asset{{Type: domain.FXAsset, Ticker: currency}}, domain.RUB, day)
+		if err != nil {
+			return 0, err
+		}
+		if len(saved) > 0 && saved[0].Day.Equal(day) {
+			return saved[0].Price, nil
+		}
+	}
+	return c.rates.Rate(ctx, currency, date)
 }

@@ -56,7 +56,7 @@ func main() {
 		}
 	}
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second).WithLogger(logger)
-	rates := budget.SharedRates(quoteClient, cfg.Location)
+	rates := budget.SharedRates(quoteClient, cfg.Location).WithHistory(repo)
 	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo).WithInputCurrency(repo)
 	expenses.WithSavingsGoals(repo).WithWeeklyDigest(repo, nil, nil, nil)
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)

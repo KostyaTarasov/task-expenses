@@ -27,6 +27,7 @@ type AssetType string
 const (
 	CryptoAsset AssetType = "crypto"
 	StockAsset  AssetType = "stock"
+	FXAsset     AssetType = "fx"
 )
 
 func (t AssetType) Valid() bool { return t == CryptoAsset || t == StockAsset }

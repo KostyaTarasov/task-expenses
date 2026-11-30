@@ -22,7 +22,7 @@ type PriceHistorySource interface {
 	RateHistory(context.Context, domain.Asset, time.Time, time.Time) ([]domain.DailyPrice, error)
 }
 
-var usdRate = domain.Asset{Type: "fx", Ticker: string(domain.USD)}
+var usdRate = domain.Asset{Type: domain.FXAsset, Ticker: string(domain.USD)}
 
 const rateLead = 10
 
