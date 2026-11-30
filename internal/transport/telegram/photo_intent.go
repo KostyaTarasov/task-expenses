@@ -549,7 +549,43 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID, true)
 		return
 	}
+	if intent == "statement" {
+		h.runStatementAll(ctx, b, choice, caption, started)
+		return
+	}
 	h.runPhotoIntent(ctx, b, choice, intent, caption, started)
+}
+
+func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string, started time.Time) {
+	all := []*photoChoice{choice}
+	var others []*photoChoice
+	s := h.photoChoices
+	if s != nil {
+		s.mu.Lock()
+		for _, other := range s.choices {
+			if other == choice || other.message.From.ID != choice.message.From.ID {
+				continue
+			}
+			other.mu.Lock()
+			if !other.finished && time.Now().Before(other.until) {
+				other.finished = true
+				others = append(others, other)
+			}
+			other.mu.Unlock()
+		}
+		s.mu.Unlock()
+	}
+	for _, other := range others {
+		h.clearPhotoAwaiting(other)
+		all = append(all, other)
+	}
+	for _, c := range all {
+		captionFor := c.message.Caption
+		if c == choice {
+			captionFor = caption
+		}
+		h.runPhotoIntent(ctx, b, c, "statement", captionFor, started)
+	}
 }
 
 func (h *Handler) recordPhotoIntent(ctx context.Context, token, intent string) {
@@ -614,12 +650,6 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 	}
 	if intent == "statement" {
 		h.acknowledgeAI(ctx, b, &m)
-		release, err := h.photoSlot(requestCtx, b, &m)
-		if err != nil {
-			h.rejectAIQueue(ctx, b, &m, err)
-			return
-		}
-		defer release()
 		data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
 		if err != nil {
 			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
