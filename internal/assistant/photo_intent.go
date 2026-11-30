@@ -11,10 +11,21 @@ type photoIntentKey struct{}
 
 func WithPhotoIntent(ctx context.Context, intent string) context.Context {
 	switch intent {
-	case "expense", "income", "debt":
+	case "expense", "income", "statement", "debt":
 		return context.WithValue(ctx, photoIntentKey{}, intent)
 	}
 	return ctx
+}
+
+type statementModeKey struct{}
+
+func WithStatementMode(ctx context.Context) context.Context {
+	return context.WithValue(ctx, statementModeKey{}, statementModeKey{})
+}
+
+func statementMode(ctx context.Context) bool {
+	_, ok := ctx.Value(statementModeKey{}).(statementModeKey)
+	return ok
 }
 
 func photoToolAllowed(ctx context.Context, name string) bool {
@@ -30,6 +41,8 @@ func photoToolAllowed(ctx context.Context, name string) bool {
 		return name == "add_expense"
 	case "income":
 		return name == "add_income"
+	case "statement":
+		return name == "add_expense" || name == "add_income"
 	case "debt":
 		return name == "add_debt"
 	}
@@ -49,7 +62,7 @@ func photoTools(ctx context.Context, tools []llm.Tool) []llm.Tool {
 func photoTopics(ctx context.Context, regular topics) topics {
 	intent, _ := ctx.Value(photoIntentKey{}).(string)
 	switch intent {
-	case "expense", "income":
+	case "expense", "income", "statement":
 		return topics{}
 	case "debt":
 		return topics{debts: true}

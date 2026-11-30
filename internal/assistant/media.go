@@ -55,6 +55,21 @@ func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (
 	return strings.TrimSpace(caption) + photoMarker + text, nil
 }
 
+func (m *Media) BankStatement(ctx context.Context, image []byte, mime string) (string, error) {
+	answer, err := m.readImage(ctx, image, mime, readBankStatementPrompt)
+	if err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(thinking.ReplaceAllString(answer.Content, ""))
+	if text == "" {
+		return "", nil
+	}
+	if runes := []rune(text); len(runes) > maxPhotoText {
+		text = string(runes[:maxPhotoText]) + "…"
+	}
+	return photoMarker + text, nil
+}
+
 func (m *Media) readImage(ctx context.Context, image []byte, mime, prompt string) (llm.Message, error) {
 	url := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(image)
 	answer, err := m.vision.Chat(ctx, []llm.Message{{Role: "user", Content: prompt, Images: []string{url}}}, nil)

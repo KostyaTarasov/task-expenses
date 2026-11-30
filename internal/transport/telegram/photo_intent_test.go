@@ -156,7 +156,7 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	if err := json.Unmarshal([]byte(photoMenu.form["reply_markup"]), &keyboard); err != nil {
 		t.Fatalf("не удалось разобрать клавиатуру фото: %v", err)
 	}
-	wantRows := [][]string{{buttonPhotoSplit}, {buttonPhotoDebt}, {buttonPhotoExpense, buttonPhotoIncome}, {buttonPhotoInvestments}, {buttonPhotoInspect, buttonPhotoCancel}}
+	wantRows := [][]string{{buttonPhotoSplit}, {buttonPhotoDebt}, {buttonPhotoExpense, buttonPhotoIncome}, {buttonPhotoStatement}, {buttonPhotoInvestments}, {buttonPhotoInspect, buttonPhotoCancel}}
 	if len(keyboard.Keyboard) != len(wantRows) || !keyboard.ResizeKeyboard {
 		t.Fatalf("клавиатура фото = %+v", keyboard)
 	}

@@ -25,6 +25,7 @@ var (
 	deleteSharedInstruction = mustRender("confirm_delete.tmpl")
 	photoPrompt             = mustRender("photo.tmpl")
 	readPhotoPrompt         = mustRender("read_photo.tmpl")
+	readBankStatementPrompt = mustRender("read_bank_statement.tmpl")
 	speechPrompt            = mustRender("speech.tmpl")
 )
 

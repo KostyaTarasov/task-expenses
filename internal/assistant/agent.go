@@ -274,7 +274,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			}
 			return a.saveReply(userID, messages, reply, now), createdDebts, nil
 		}
-		if toolCalls == 1 && len(done) == 1 && failed == 0 && len(security.next.pending) == 0 {
+		if toolCalls == 1 && len(done) == 1 && failed == 0 && len(security.next.pending) == 0 && !statementMode(ctx) {
 			if reply := expenseReply(text, freshCalls, freshResults, now); reply != "" {
 				return a.saveReply(userID, messages, reply, now), createdDebts, nil
 			}

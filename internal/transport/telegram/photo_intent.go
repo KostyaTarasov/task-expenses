@@ -134,6 +134,7 @@ func photoIntentReplyKeyboard() models.ReplyKeyboardMarkup {
 			{{Text: buttonPhotoSplit}},
 			{{Text: buttonPhotoDebt}},
 			{{Text: buttonPhotoExpense}, {Text: buttonPhotoIncome}},
+			{{Text: buttonPhotoStatement}},
 			{{Text: buttonPhotoInvestments}},
 			{{Text: buttonPhotoInspect}, {Text: buttonPhotoCancel}},
 		},
@@ -154,6 +155,8 @@ func photoIntentFromText(text string) string {
 		return "expense"
 	case buttonPhotoIncome:
 		return "income"
+	case buttonPhotoStatement:
+		return "statement"
 	case buttonPhotoInvestments:
 		return "investments"
 	case buttonPhotoInspect, buttonPhotoInspectOld:
@@ -201,6 +204,9 @@ func explicitPhotoIntent(caption string) string {
 	}
 	if strings.HasPrefix(t, "крипта") || strings.HasPrefix(t, "портфель") || strings.HasPrefix(t, "инвестиции") || strings.HasPrefix(t, "активы") {
 		set("investments")
+	}
+	if strings.HasPrefix(t, "выписка") || strings.HasPrefix(t, "запиши выписку") || strings.HasPrefix(t, "история") || strings.HasPrefix(t, "операции") {
+		set("statement")
 	}
 	if intent == "ambiguous" {
 		return ""
@@ -437,7 +443,7 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 		return true
 	}
 	switch parts[2] {
-	case "expense", "income", "split", "investments", "inspect":
+	case "expense", "income", "statement", "split", "investments", "inspect":
 	default:
 		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
 		return true
@@ -604,6 +610,36 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 			text = textPhotoUnreadable
 		}
 		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoNotSaved+"\n"+strings.TrimSpace(text))
+		return
+	}
+	if intent == "statement" {
+		h.acknowledgeAI(ctx, b, &m)
+		release, err := h.photoSlot(requestCtx, b, &m)
+		if err != nil {
+			h.rejectAIQueue(ctx, b, &m, err)
+			return
+		}
+		defer release()
+		data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
+		if err != nil {
+			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
+			return
+		}
+		ocrCtx, usage := llm.WithUsage(requestCtx)
+		text, err := h.media.BankStatement(ocrCtx, data, choice.file.mime)
+		h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
+		if err != nil {
+			h.sendFailure(ctx, b, &m, err)
+			return
+		}
+		if strings.TrimSpace(text) == "" {
+			text = textPhotoUnreadable
+		}
+		m.Caption = "Запиши операции из выписки по фото." + text
+		if strings.TrimSpace(caption) != "" {
+			m.Caption += "\nПодпись пользователя: " + caption
+		}
+		h.askAgent(assistant.WithStatementMode(assistant.WithPhotoIntent(ctx, "statement")), b, &m, &choice.file, started)
 		return
 	}
 	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "debt": "Запиши отдельный долг по фото."}[intent]
