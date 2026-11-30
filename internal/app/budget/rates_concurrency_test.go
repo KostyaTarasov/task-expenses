@@ -208,33 +208,34 @@ func TestRateCacheSharesFailureAndRetriesAfterDelay(t *testing.T) {
 	}
 }
 
-func TestRateCacheDifferentKeysRunIndependently(t *testing.T) {
+func TestRateCacheFetchesOneRateAtATime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	started := make(chan struct{}, 3)
-	release := make(chan struct{})
-	cache, day := testRateCache(rateSourceFunc(func(ctx context.Context, _ string, _ time.Time) (domain.Price, error) {
-		started <- struct{}{}
-		select {
-		case <-release:
-			return 31_0084_0000, nil
-		case <-ctx.Done():
-			return 0, ctx.Err()
+	var running, most atomic.Int32
+	cache, day := testRateCache(rateSourceFunc(func(context.Context, string, time.Time) (domain.Price, error) {
+		now := running.Add(1)
+		for {
+			seen := most.Load()
+			if now <= seen || most.CompareAndSwap(seen, now) {
+				break
+			}
 		}
+		time.Sleep(10 * time.Millisecond)
+		running.Add(-1)
+		return 31_0084_0000, nil
 	}))
 	results := []<-chan rateResult{
 		startRate(cache, ctx, "GEL", day),
 		startRate(cache, ctx, "USD", day),
 		startRate(cache, ctx, "GEL", day.AddDate(0, 0, -1)),
 	}
-	for range results {
-		awaitRateSignal(t, ctx, started)
-	}
-	close(release)
 	for _, result := range results {
 		if got := awaitRate(t, ctx, result); got.err != nil {
 			t.Fatal(got.err)
 		}
+	}
+	if most.Load() != 1 {
+		t.Fatalf("parallel source calls=%d; want 1", most.Load())
 	}
 }
 

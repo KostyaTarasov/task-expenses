@@ -39,8 +39,6 @@ type Client struct {
 	moexClient    *http.Client
 	logger        *slog.Logger
 
-	// coins — id монет CoinGecko, найденные поиском для тикеров, которых нет в ответе по тикеру; пустой id —
-	// поиск ничего не нашёл. Найденное помнится coinSearchTTL, чтобы не искать при каждом открытии портфеля.
 	coinsMu sync.Mutex
 	coins   map[string]foundCoin
 

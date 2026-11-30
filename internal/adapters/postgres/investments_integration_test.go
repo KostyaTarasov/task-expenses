@@ -258,3 +258,32 @@ func TestMoveHoldingsIsAtomicAcrossOwnersAndAccounts(t *testing.T) {
 		}
 	}
 }
+
+func TestPostgresDailyPriceMatchesExactDay(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	asset := domain.Asset{Type: domain.FXAsset, Ticker: "T" + time.Now().Format("150405.000000")}
+	t.Cleanup(func() {
+		if err := p.DeleteDailyPrices(context.Background(), asset); err != nil {
+			t.Error(err)
+		}
+	})
+	day := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	if err := p.UpsertDailyPrices(ctx, []domain.DailyPrice{{Asset: asset, Currency: domain.RUB, Day: domain.Date{Time: day}, Price: 30_2000_0000}}); err != nil {
+		t.Fatal(err)
+	}
+	if price, ok, err := p.DailyPrice(ctx, asset, domain.RUB, day); err != nil || !ok || price != 30_2000_0000 {
+		t.Fatalf("saved day = %v %v %v", price, ok, err)
+	}
+	if price, ok, err := p.DailyPrice(ctx, asset, domain.RUB, day.AddDate(0, 0, 1)); err != nil || ok || price != 0 {
+		t.Fatalf("next day = %v %v %v", price, ok, err)
+	}
+}

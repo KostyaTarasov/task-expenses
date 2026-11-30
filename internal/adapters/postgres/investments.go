@@ -644,6 +644,19 @@ func (p *Store) ListDailyPrices(ctx context.Context, assets []domain.Asset, curr
 	return prices, rows.Err()
 }
 
+func (p *Store) DailyPrice(ctx context.Context, asset domain.Asset, currency domain.Currency, day time.Time) (domain.Price, bool, error) {
+	var price domain.Price
+	err := p.db(ctx).QueryRow(ctx, `SELECT price FROM asset_price_history WHERE asset_type=$1 AND ticker=$2 AND currency=$3 AND day=$4`,
+		asset.Type, asset.Ticker, currency, day).Scan(&price)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return price, true, nil
+}
+
 func (p *Store) DeleteDailyPrices(ctx context.Context, asset domain.Asset) error {
 	_, err := p.db(ctx).Exec(ctx, `DELETE FROM asset_price_history WHERE asset_type=$1 AND ticker=$2`, asset.Type, asset.Ticker)
 	return err
