@@ -249,8 +249,10 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const [query, setQuery] = useState('')
   const [chart, setChart] = useState<Chart>('ring')
   const [activeBar, setActiveBar] = useState<number | null>(null)
+  const [legendExpanded, setLegendExpanded] = useState(false)
   const [listState, setData] = useState<EntryList & { key: string }>()
   const [reportState, setReport] = useState<{ current: OperationsReport; previous?: OperationsReport; compared: Period | null; key: string }>()
+  useEffect(() => { setLegendExpanded(false) }, [reportState?.key])
   const [subscriptionState, setSubscriptionState] = useState<{ key: string; items: Entry[]; error?: string }>()
   const [subscriptionRetry, setSubscriptionRetry] = useState(0)
   const [listError, setListError] = useState<{ key: string; message: string }>()
@@ -376,6 +378,10 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const ringTotal = category ? shownTotal : current?.total ?? 0
   const selected = category ? search.trim().toLowerCase() : ''
   const activeSlice = !selected ? '' : slices.find(slice => slice.key.toLowerCase() === selected)?.key ?? ''
+  useEffect(() => {
+    if (!activeSlice) return
+    if (slices.findIndex(slice => slice.key === activeSlice) >= 5) setLegendExpanded(true)
+  }, [activeSlice])
 
   const choose = (key: string) => {
     hapticSelection()
@@ -541,7 +547,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
         </div>
 
         <div className="ops-legend">
-          {slices.map(slice => (
+          {(legendExpanded || slices.length <= 5 ? slices : slices.slice(0, 5)).map(slice => (
             <LegendChip
               key={slice.key}
               color={slice.color}
@@ -553,6 +559,12 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
               onClick={() => choose(slice.key)}
             />
           ))}
+          {slices.length > 5 && (
+            <button type="button" className="legend-chip legend-more" onClick={() => setLegendExpanded(value => !value)}>
+              <span className="legend-dot" aria-hidden="true" />
+              <span className="legend-label">{legendExpanded ? 'Свернуть' : `Остальное (${slices.length - 5})`}</span>
+            </button>
+          )}
         </div>
 
         {subscriptions && (
