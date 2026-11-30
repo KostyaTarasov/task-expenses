@@ -10,7 +10,6 @@ export function formatLimitMoney(value: number, currency = 'RUB') {
   const hasCents = Math.round(Math.abs(value) * 100) % 100 !== 0
   const digits = hasCents ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 }
   if (code === 'RUB' && !hasCents) return formatRubles(value)
-  if (code === 'GEL') return `${new Intl.NumberFormat('ru-RU', { ...digits }).format(value)} ₾`
   return new Intl.NumberFormat('ru-RU', { style: 'currency', currency: code, ...digits }).format(value)
 }
 
@@ -34,6 +33,5 @@ export function formatPrice(value: number, currency: string) {
 
 export function formatMoney(value: number, currency = 'RUB') {
   if (currency === 'USDT') return `${new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} USDT`
-  if (currency === 'GEL') return `${new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} ₾`
   return new Intl.NumberFormat('ru-RU', { style: 'currency', currency }).format(value)
 }
