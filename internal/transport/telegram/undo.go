@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -34,7 +35,7 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 	if len(expenses)+len(incomes) == 0 {
 		return h.sendWithMenu(ctx, b, chatID, text)
 	}
-	markup, ok := h.undoReplyKeyboard(expenses, incomes)
+	markup, ok := h.undoReplyKeyboard(expenses, incomes, !assistant.IsStatement(ctx))
 	if !ok {
 		ids := h.sendWithMenu(ctx, b, chatID, text)
 		h.rememberUndo(chatID, ids, expenses, incomes)
@@ -77,7 +78,7 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 	return ids
 }
 
-func (h *Handler) undoReplyKeyboard(expenses, incomes []int64) (models.InlineKeyboardMarkup, bool) {
+func (h *Handler) undoReplyKeyboard(expenses, incomes []int64, one bool) (models.InlineKeyboardMarkup, bool) {
 	data, ok := encodeUndoDirect(expenses, incomes)
 	if !ok {
 		return models.InlineKeyboardMarkup{}, false
@@ -88,7 +89,7 @@ func (h *Handler) undoReplyKeyboard(expenses, incomes []int64) (models.InlineKey
 	}}
 	if app := h.panelApp(); app != "" {
 		path := "?tab=operations"
-		if len(expenses)+len(incomes) == 1 {
+		if one && len(expenses)+len(incomes) == 1 {
 			path += "&operation=" + strings.TrimPrefix(data, undoDirectPrefix)
 		}
 		row = append(row, models.InlineKeyboardButton{

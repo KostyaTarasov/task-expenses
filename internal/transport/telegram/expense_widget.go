@@ -291,7 +291,7 @@ func (h *Handler) handleExpenseCategoryCallback(ctx context.Context, b *bot.Bot,
 }
 
 func (h *Handler) refreshExpenseReply(ctx context.Context, b *bot.Bot, userID int64, messageID int, payload expenseWidgetPayload, isWidget bool) {
-	markup, _ := h.undoReplyKeyboard([]int64{payload.ID}, nil)
+	markup, _ := h.undoReplyKeyboard([]int64{payload.ID}, nil, true)
 	text := fmt.Sprintf(textExpenseWidgetUpdated, payload.What, payload.Amount, payload.Category)
 	if isWidget {
 		data, err := marshalExpenseWidgetPayload(payload)

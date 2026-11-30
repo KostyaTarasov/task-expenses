@@ -6,9 +6,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
 )
+
+func TestStatementEditGoesToOperationsList(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := assistant.WithPhotoIntent(context.Background(), "statement")
+	created, err := f.h.service.Create(ctx, domain.CreateExpense{UserID: 42, Amount: 350_00, Category: domain.Food, Comment: "кофе"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.sendEntryReply(ctx, f.b, 42, "Записано: 350,00 ₽ на продукты.", []int64{created.ID}, nil)
+	sent := f.fake.find(t, "sendMessage", "42", "undo_ops:e")
+	markup := sent.form["reply_markup"]
+	if !strings.Contains(markup, buttonEditInPanel) || !strings.Contains(markup, `?tab=operations`) || strings.Contains(markup, `operation=`) {
+		t.Fatalf("выписка должна открывать список операций: %s", markup)
+	}
+}
 
 func TestRememberUndoEvictsOldestReply(t *testing.T) {
 	h := &Handler{}

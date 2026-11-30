@@ -22,6 +22,8 @@ func statementMode(ctx context.Context) bool {
 	return intent == "statement"
 }
 
+func IsStatement(ctx context.Context) bool { return statementMode(ctx) }
+
 func photoToolAllowed(ctx context.Context, name string) bool {
 	intent, _ := ctx.Value(photoIntentKey{}).(string)
 	if intent == "" {
