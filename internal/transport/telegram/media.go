@@ -30,6 +30,7 @@ type attachment struct {
 	fileID, name, mime string
 	voice              bool
 	duration           time.Duration
+	text               string
 }
 
 func (h *Handler) WithMedia(media *assistant.Media) *Handler {
@@ -83,6 +84,9 @@ func (h *Handler) unsupportedText(m *models.Message) string {
 }
 
 func (h *Handler) read(ctx context.Context, b *bot.Bot, m *models.Message, file attachment) (text, quote string, err error) {
+	if file.text != "" {
+		return file.text, "", nil
+	}
 	limit := int64(maxPhotoBytes)
 	if file.voice {
 		limit = maxRecordingBytes

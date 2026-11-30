@@ -27,3 +27,37 @@ func TestStatementSkipsDepositInterest(t *testing.T) {
 		t.Fatalf("созданы доходы: %+v", list.Items)
 	}
 }
+
+func TestStatementWithoutOverlap(t *testing.T) {
+	screen := func(lines ...string) string {
+		return "Запиши операции из выписки по фото." + photoMarker + strings.Join(lines, "\n")
+	}
+	cases := map[string]struct{ previous, current, want string }{
+		"первый скрин":         {"", screen("29.11, Метро, 50 ₽, списание"), screen("29.11, Метро, 50 ₽, списание")},
+		"без перекрытия":       {screen("29.11, Кафе, 300 ₽, списание"), screen("28.11, Аптека, 120 ₽, списание"), screen("28.11, Аптека, 120 ₽, списание")},
+		"хвост сверху":         {screen("29.11, Кафе, 300 ₽, списание", "29.11, Метро, 50 ₽, списание", "29.11, Метро, 50 ₽, списание"), screen("29.11, метро 50₽ списание", "29.11, Метро, 50 ₽, списание", "28.11, Аптека, 120 ₽, списание"), screen("28.11, Аптека, 120 ₽, списание")},
+		"листали вверх":        {screen("28.11, Аптека, 120 ₽, списание", "27.11, Такси, 400 ₽, списание"), screen("29.11, Кафе, 300 ₽, списание", "28.11, Аптека, 120 ₽, списание"), screen("29.11, Кафе, 300 ₽, списание")},
+		"повтор внутри скрина": {screen("27.11, Такси, 400 ₽, списание"), screen("29.11, Метро, 50 ₽, списание", "29.11, Метро, 50 ₽, списание"), screen("29.11, Метро, 50 ₽, списание", "29.11, Метро, 50 ₽, списание")},
+		"тот же скрин":         {screen("29.11, Метро, 50 ₽, списание"), screen("29.11, Метро, 50 ₽, списание"), ""},
+	}
+	for name, tc := range cases {
+		if got := StatementWithoutOverlap(tc.previous, tc.current); got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestStatementRecordsIdenticalOperations(t *testing.T) {
+	store := memory.New()
+	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC)
+	ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
+	for range 2 {
+		if result := a.add(ctx, 7, `{"amount":50,"category":"транспорт","comment":"Метро"}`); !strings.Contains(result, `"id"`) {
+			t.Fatalf("поездка не записана: %s", result)
+		}
+	}
+	list, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: ptrUser(7)})
+	if err != nil || len(list.Items) != 2 {
+		t.Fatalf("расходы = %+v, %v", list.Items, err)
+	}
+}

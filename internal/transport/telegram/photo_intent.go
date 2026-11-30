@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -546,10 +547,6 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 		h.createReceiptDraft(ctx, b, &choice.message, &choice.file, promptID, true)
 		return
 	}
-	if intent == "statement" {
-		h.runStatementAll(ctx, b, choice, caption, started)
-		return
-	}
 	h.runPhotoIntent(ctx, b, choice, intent, caption, started)
 }
 
@@ -597,13 +594,61 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 		other.mu.Unlock()
 		all = append(all, other)
 	}
+	slices.SortFunc(all, func(a, b *photoChoice) int { return a.message.ID - b.message.ID })
+	previous := ""
 	for _, c := range all {
 		captionFor := c.message.Caption
 		if c == choice {
 			captionFor = caption
 		}
-		h.runPhotoIntent(ctx, b, c, "statement", captionFor, started)
+		text, ok := h.readStatement(ctx, b, c, captionFor)
+		if !ok {
+			previous = ""
+			continue
+		}
+		part := assistant.StatementWithoutOverlap(previous, text)
+		previous = text
+		if part == "" {
+			continue
+		}
+		file, m := c.file, c.message
+		file.text = part
+		h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, &m, &file, started)
 	}
+}
+
+func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string) (string, bool) {
+	m := choice.message
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	h.acknowledgeAI(ctx, b, &m)
+	release, err := h.photoSlot(requestCtx, b, &m)
+	if err != nil {
+		h.rejectAIQueue(ctx, b, &m, err)
+		return "", false
+	}
+	defer release()
+	data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
+		return "", false
+	}
+	request := "Запиши операции из выписки по фото."
+	if strings.TrimSpace(caption) != "" {
+		request += "\nПодпись пользователя: " + caption
+	}
+	ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(requestCtx, "statement"))
+	text, err := h.media.Photo(ocrCtx, data, choice.file.mime, request)
+	h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && text != "")
+	if err != nil {
+		h.sendFailure(ctx, b, &m, err)
+		return "", false
+	}
+	if text == "" {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoUnreadable)
+		return "", false
+	}
+	return text, true
 }
 
 func (h *Handler) recordPhotoIntent(ctx context.Context, token, intent string) {
@@ -666,7 +711,11 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoNotSaved+"\n"+strings.TrimSpace(text))
 		return
 	}
-	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "statement": "Запиши операции из выписки по фото.", "debt": "Запиши отдельный долг по фото."}[intent]
+	if intent == "statement" {
+		h.runStatementAll(ctx, b, choice, caption, started)
+		return
+	}
+	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "debt": "Запиши отдельный долг по фото."}[intent]
 	if prefix == "" {
 		return
 	}

@@ -209,8 +209,8 @@ func TestStatementProcessesAllOwnScreens(t *testing.T) {
 	if left != 0 || awaiting != 0 {
 		t.Fatalf("после выписки choices=%d awaiting=%d", left, awaiting)
 	}
-	if f.files.Load() != maxUserPhotoChoices || f.vision.calls != maxUserPhotoChoices {
-		t.Fatalf("загрузок %d, распознаваний %d, ожидалось по %d", f.files.Load(), f.vision.calls, maxUserPhotoChoices)
+	if f.files.Load() != maxUserPhotoChoices || f.vision.calls != maxUserPhotoChoices || f.chat.calls != 1 {
+		t.Fatalf("загрузок %d, распознаваний %d, вызовов агента %d; ожидалось по %d и один вызов: одинаковые скрины перекрываются", f.files.Load(), f.vision.calls, f.chat.calls, maxUserPhotoChoices)
 	}
 }
 
