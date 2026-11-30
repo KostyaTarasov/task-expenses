@@ -147,10 +147,13 @@ func fixAmounts(text string) string {
 }
 
 func humanize(text string) string {
-	return internalNamePattern.ReplaceAllStringFunc(text, func(match string) string {
+	text = internalNamePattern.ReplaceAllStringFunc(text, func(match string) string {
 		return internalNames[strings.Trim(match, "`")]
 	})
+	return recordedPattern.ReplaceAllString(text, "Записано:\n")
 }
+
+var recordedPattern = regexp.MustCompile(`Записано:\s*`)
 
 func completedWrites(calls []llm.ToolCall, results []llm.Message) []string {
 	var done []string
