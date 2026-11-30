@@ -48,20 +48,8 @@ func (h *Handler) handleStartingBalancesCallback(ctx context.Context, b *bot.Bot
 	userID := q.From.ID
 	if action == "start" {
 		h.clearPending(userID)
-		now := time.Now()
-		h.startingBalancesMu.Lock()
-		if h.startingBalances == nil {
-			h.startingBalances = make(map[int64]*startingBalancesDraft)
-		}
-		for owner, draft := range h.startingBalances {
-			if !now.Before(draft.until) {
-				delete(h.startingBalances, owner)
-			}
-		}
-		h.startingBalances[userID] = &startingBalancesDraft{until: now.Add(startingBalancesTTL)}
-		h.startingBalancesMu.Unlock()
 		h.answer(ctx, b, q.ID, "", false)
-		h.send(ctx, b, userID, textStartingBalancesAsk)
+		h.startStartingBalances(ctx, b, userID)
 		return true
 	}
 
@@ -91,6 +79,22 @@ func (h *Handler) handleStartingBalancesCallback(ctx context.Context, b *bot.Bot
 	}
 	h.send(ctx, b, userID, result)
 	return true
+}
+
+func (h *Handler) startStartingBalances(ctx context.Context, b *bot.Bot, userID int64) {
+	now := time.Now()
+	h.startingBalancesMu.Lock()
+	if h.startingBalances == nil {
+		h.startingBalances = make(map[int64]*startingBalancesDraft)
+	}
+	for owner, draft := range h.startingBalances {
+		if !now.Before(draft.until) {
+			delete(h.startingBalances, owner)
+		}
+	}
+	h.startingBalances[userID] = &startingBalancesDraft{until: now.Add(startingBalancesTTL)}
+	h.startingBalancesMu.Unlock()
+	h.send(ctx, b, userID, textStartingBalancesAsk)
 }
 
 func (h *Handler) startingBalancesInput(userID int64, voiceID int) *startingBalancesDraft {

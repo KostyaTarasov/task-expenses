@@ -53,10 +53,7 @@ func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *model
 	}
 	if q.Data == widgetShowCallback {
 		h.answer(ctx, b, q.ID, "", false)
-		params := &bot.SendMessageParams{ChatID: q.From.ID, Text: widgetSettingsText(settings), ParseMode: models.ParseModeHTML, ReplyMarkup: widgetModeButtons(settings)}
-		if _, err := b.SendMessage(ctx, params); err != nil {
-			h.logger.Error("не удалось показать режим карточек", "user_id", q.From.ID, "error", err)
-		}
+		h.sendWidgetSettings(ctx, b, q.From.ID, settings)
 		return true
 	}
 	answerText := ""
@@ -97,6 +94,13 @@ func (h *Handler) handleWidgetCallback(ctx context.Context, b *bot.Bot, q *model
 		h.logger.Warn("не удалось обновить режим карточек", "user_id", q.From.ID, "error", err)
 	}
 	return true
+}
+
+func (h *Handler) sendWidgetSettings(ctx context.Context, b *bot.Bot, userID int64, settings domain.WidgetSettings) {
+	params := &bot.SendMessageParams{ChatID: userID, Text: widgetSettingsText(settings), ParseMode: models.ParseModeHTML, ReplyMarkup: widgetModeButtons(settings)}
+	if _, err := b.SendMessage(ctx, params); err != nil {
+		h.logger.Error("не удалось показать режим карточек", "user_id", userID, "error", err)
+	}
 }
 
 func widgetSettingsText(settings domain.WidgetSettings) string {

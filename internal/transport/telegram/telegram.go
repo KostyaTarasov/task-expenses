@@ -247,6 +247,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 			h.recordWidgetEvent(ctx, domain.WidgetEventAutoFallback)
 		}
 	}
+	if h.handleHelpAction(ctx, b, m) {
+		return
+	}
 	if page, ok := helpPageFor(m.Text); m.Text != "" && ok {
 		h.clearPending(m.From.ID)
 		h.sendHelp(ctx, b, m.Chat.ID, page)

@@ -141,14 +141,14 @@ func TestHelpNotificationsScreenListsEnabledAndDisabledTypes(t *testing.T) {
 	ctx := context.Background()
 	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
 
-	rows := f.handler.helpButtons("home", 7)
-	if len(rows) != 3 || len(rows[2]) != 2 || rows[2][1].Text != buttonHelpNotifications || rows[2][1].CallbackData != notifShowCallback {
-		t.Fatalf("unexpected help rows: %+v", rows)
+	board := f.handler.helpKeyboard("home", 7)
+	if len(board.Keyboard) != 4 || len(board.Keyboard[2]) != 2 || board.Keyboard[2][1].Text != buttonHelpNotifications || board.Keyboard[len(board.Keyboard)-1][0].Text != buttonBack {
+		t.Fatalf("unexpected help keyboard: %+v", board.Keyboard)
 	}
-	for _, row := range rows {
+	for _, row := range board.Keyboard {
 		for _, btn := range row {
 			if strings.Contains(btn.Text, "Итог недели") {
-				t.Fatalf("help still contains weekly digest button: %+v", rows)
+				t.Fatalf("help still contains weekly digest button: %+v", board.Keyboard)
 			}
 		}
 	}

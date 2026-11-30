@@ -791,7 +791,7 @@ const (
 	textHelpCommandHint     = "Открой помощь командой /help."
 	buttonHelpBack          = "← К помощи"
 	buttonHelpBudget        = "💸 Траты и доходы"
-	buttonHelpDebts         = "🤝 Долги и чеки"
+	buttonHelpDebts         = "🤝 Долги и чеки ❔"
 	buttonHelpAccounts      = "💳 Счета и кредиты"
 	buttonHelpInvest        = "📈 Инвестиции"
 	buttonHelpPrivacy       = "🔒 Приватность"

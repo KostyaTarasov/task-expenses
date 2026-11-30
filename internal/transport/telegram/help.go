@@ -2,8 +2,10 @@ package telegram
 
 import (
 	"context"
+	"html"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -13,6 +15,20 @@ func helpRequest(text string) bool { _, ok := helpPageFor(text); return ok }
 func helpPageFor(text string) (string, bool) {
 	text = strings.TrimSpace(text)
 	if text == buttonHelp || text == "❔" || text == buttonHelpAlt {
+		return "home", true
+	}
+	switch text {
+	case buttonHelpBudget:
+		return "budget", true
+	case buttonHelpDebts:
+		return "debts", true
+	case buttonHelpAccounts:
+		return "accounts", true
+	case buttonHelpInvest:
+		return "invest", true
+	case buttonHelpPrivacy:
+		return "privacy", true
+	case buttonHelpBack:
 		return "home", true
 	}
 	fields := strings.Fields(text)
@@ -58,21 +74,25 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 	}
 	if page == "home" {
 		text += textHelpTopicsFooter
+		if h.botUsername != "" && h.feedback != nil {
+			invite := textHelpFeedbackUser
+			if h.auth.IsAdmin(chatID) {
+				invite = textHelpFeedbackAdmin
+			}
+			target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=feedback"
+			text += "\n\n" + invite + "\n<a href=\"" + html.EscapeString(target) + "\">" + h.feedbackLabel(ctx, chatID) + "</a>"
+		}
 	}
-	if !h.sendHelpMessage(ctx, b, chatID, text, h.helpButtons(page, chatID)) || page != "home" || h.botUsername == "" || h.feedback == nil {
-		return
+	if page == "privacy" && strings.TrimSpace(h.panel) != "" {
+		link := strings.TrimRight(strings.TrimSpace(h.panel), "/") + "/privacy"
+		text += "\n\n<a href=\"" + html.EscapeString(link) + "\">" + buttonHelpPrivacyPolicy + "</a>"
 	}
-	invite := textHelpFeedbackUser
-	if h.auth.IsAdmin(chatID) {
-		invite = textHelpFeedbackAdmin
-	}
-	target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=feedback"
-	h.sendHelpMessage(ctx, b, chatID, invite, [][]models.InlineKeyboardButton{{{Text: h.feedbackLabel(ctx, chatID), URL: target}}})
+	h.sendHelpMessage(ctx, b, chatID, text, h.helpKeyboard(page, chatID))
 }
 
-func (h *Handler) sendHelpMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, rows [][]models.InlineKeyboardButton) bool {
+func (h *Handler) sendHelpMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, keyboard models.ReplyKeyboardMarkup) bool {
 	disabled := true
-	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}
+	params := &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled}, ReplyMarkup: keyboard}
 	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Error("не удалось отправить справку", "error", err)
 		return false
@@ -99,28 +119,61 @@ func (h *Handler) handleHelpCallback(ctx context.Context, b *bot.Bot, q *models.
 	return true
 }
 
-func (h *Handler) helpButtons(page string, chatID int64) [][]models.InlineKeyboardButton {
-	topic := func(key, label string) models.InlineKeyboardButton {
-		return models.InlineKeyboardButton{Text: label, CallbackData: "help:" + key}
-	}
-	if page != "home" {
-		var rows [][]models.InlineKeyboardButton
+func (h *Handler) helpKeyboard(page string, chatID int64) models.ReplyKeyboardMarkup {
+	var rows [][]models.KeyboardButton
+	if page == "home" {
+		rows = [][]models.KeyboardButton{
+			{{Text: buttonHelpBudget}, {Text: buttonHelpDebts}},
+			{{Text: buttonHelpAccounts}, {Text: buttonHelpInvest}},
+			{{Text: buttonHelpPrivacy}, {Text: buttonHelpNotifications}},
+		}
+		if h.widgets != nil && h.auth.IsAdmin(chatID) {
+			rows = append(rows, []models.KeyboardButton{{Text: buttonHelpWidgets}})
+		}
+		rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
+	} else {
 		if page == "accounts" && h.startingBalancesEnabled() {
-			rows = append(rows, []models.InlineKeyboardButton{startingBalancesButton()})
+			rows = append(rows, []models.KeyboardButton{{Text: buttonStartingBalances}})
 		}
-		if page == "privacy" && strings.TrimSpace(h.panel) != "" {
-			rows = append(rows, []models.InlineKeyboardButton{{Text: buttonHelpPrivacyPolicy, URL: strings.TrimRight(strings.TrimSpace(h.panel), "/") + "/privacy"}})
+		rows = append(rows, []models.KeyboardButton{{Text: buttonHelpBack}})
+	}
+	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
+}
+
+func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Message) bool {
+	if m.Chat.ID != m.From.ID {
+		return false
+	}
+	userID := m.From.ID
+	switch m.Text {
+	case buttonHelpNotifications:
+		if h.service == nil {
+			return false
 		}
-		rows = append(rows, []models.InlineKeyboardButton{topic("home", buttonHelpBack)})
-		return rows
+		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		h.sendNotificationView(requestCtx, b, userID, userID, notifPrefix)
+		return true
+	case buttonHelpWidgets:
+		if h.widgets == nil || !h.auth.IsAdmin(userID) {
+			return false
+		}
+		settings, err := h.widgets.Settings(ctx, userID)
+		if err != nil {
+			h.logger.Warn("не удалось загрузить режим карточек", "user_id", userID, "error", err)
+			return true
+		}
+		h.sendWidgetSettings(ctx, b, userID, settings)
+		return true
+	case buttonStartingBalances:
+		if !h.startingBalancesEnabled() {
+			return false
+		}
+		h.clearPending(userID)
+		requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+		defer cancel()
+		h.startStartingBalances(requestCtx, b, userID)
+		return true
 	}
-	rows := [][]models.InlineKeyboardButton{
-		{topic("budget", buttonHelpBudget), topic("debts", buttonHelpDebts)},
-		{topic("accounts", buttonHelpAccounts), topic("invest", buttonHelpInvest)},
-		{topic("privacy", buttonHelpPrivacy), {Text: buttonHelpNotifications, CallbackData: notifShowCallback}},
-	}
-	if h.widgets != nil && h.auth.IsAdmin(chatID) {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonHelpWidgets, CallbackData: widgetShowCallback}})
-	}
-	return rows
+	return false
 }

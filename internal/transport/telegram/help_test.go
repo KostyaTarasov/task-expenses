@@ -10,6 +10,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/auth"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
+	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
 	"github.com/go-telegram/bot/models"
 )
 
@@ -64,37 +65,59 @@ func TestHelpPagesAreShortAndRequestsAreExplicit(t *testing.T) {
 	}
 }
 
-func TestHelpInlineLinksOpenTopicsWithoutDatabaseOrModel(t *testing.T) {
+func TestHelpReplyKeyboardOpensTopicsAndGoesBack(t *testing.T) {
 	f := newFeedbackBot(t)
 	f.handler.service = budget.New(nil, time.UTC)
 	f.handler.feedback = feedback.New(nil)
 	f.handler.WithBotUsername("family_bot")
 	f.message(1, 7, buttonHelp, false)
 	home := f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
-	if !strings.Contains(home.form["text"], "Подробнее по темам") || !strings.Contains(home.form["reply_markup"], `"callback_data":"help:debts"`) || strings.Contains(home.form["reply_markup"], "start=feedback") {
-		t.Fatalf("help did not show topic buttons: %+v", home.form)
+	if !strings.Contains(home.form["text"], "Подробнее по темам") || !strings.Contains(home.form["text"], "https://t.me/family_bot?start=feedback") ||
+		!strings.Contains(home.form["reply_markup"], buttonHelpBudget) || !strings.Contains(home.form["reply_markup"], buttonHelpDebts) ||
+		!strings.Contains(home.form["reply_markup"], buttonBack) || strings.Contains(home.form["reply_markup"], "callback_data") {
+		t.Fatalf("help did not show keyboard topics: %+v", home.form)
 	}
-	invite := f.fake.find(t, "sendMessage", "7", "Есть идея")
-	if !strings.Contains(invite.form["reply_markup"], "https://t.me/family_bot?start=feedback") || !strings.Contains(invite.form["reply_markup"], buttonFeedbackInvite) || strings.Contains(invite.form["reply_markup"], `"style":"primary"`) {
-		t.Fatalf("feedback invite not separate: %+v", invite.form)
+	if f.fake.sentTo("7") != 1 {
+		t.Fatal("feedback invite must be a link inside help text")
 	}
 	if actionFor("/start feedback") != actionFeedback {
 		t.Fatal("feedback deep link not routed")
 	}
-	f.message(2, 7, "/start help_debts", false)
-	detail := f.fake.find(t, "sendMessage", "7", "Долги и совместные чеки")
-	if !strings.Contains(detail.form["reply_markup"], `"callback_data":"help:home"`) {
-		t.Fatal("missing back button")
+
+	f.message(2, 7, buttonHelpBudget, false)
+	detail := f.fake.find(t, "sendMessage", "7", "Расходы и доходы")
+	if !strings.Contains(detail.form["reply_markup"], buttonHelpBack) || strings.Contains(detail.form["reply_markup"], "callback_data") {
+		t.Fatalf("missing back button: %+v", detail.form)
 	}
-	f.message(3, 7, "/help_invest", false)
+	f.message(3, 7, buttonHelpBack, false)
+	f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
+	f.fake.reset()
+	f.message(5, 7, "/start help_debts", false)
+	f.fake.find(t, "sendMessage", "7", "Долги и совместные чеки")
+	f.message(6, 7, "/help_invest", false)
 	f.fake.find(t, "sendMessage", "7", "Инвестиции и вклады")
 	f.handler.WithPanel(f.handler.auth, "https://tratkot.example.com")
-	f.message(4, 7, "/help_privacy", false)
-	privacy := f.fake.find(t, "sendMessage", "7", "Приватность, выгрузка и удаление")
-	if strings.Contains(privacy.form["text"], "Groq") || strings.Contains(privacy.form["text"], "OpenRouter") || !strings.Contains(privacy.form["text"], "сторонними ИИ-сервисами") || !strings.Contains(privacy.form["reply_markup"], "https://tratkot.example.com/privacy") {
-		t.Fatalf("privacy page should not name providers and must link policy: %+v", privacy.form)
+	f.message(7, 7, "/help_privacy", false)
+	privacy := callsOf(f.fake, "sendMessage")
+	if len(privacy) == 0 {
+		t.Fatal("privacy page not sent")
+	}
+	text := privacy[len(privacy)-1].form["text"]
+	if strings.Contains(text, "Groq") || strings.Contains(text, "OpenRouter") || !strings.Contains(text, "сторонними ИИ-сервисами") || !strings.Contains(text, "https://tratkot.example.com/privacy") {
+		t.Fatalf("privacy page should not name providers and must link policy: %+v", privacy)
 	}
 	if len(f.chat.asks) != 0 {
 		t.Fatal("help link called model")
 	}
+}
+
+func TestHelpKeyboardOpensNotificationsAndWidgets(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
+	f.handler.WithPanel(auth.New(nil, map[int64]struct{}{7: {}}), "").WithWidgets(widget.New(f.store))
+
+	f.message(1, 7, buttonHelpNotifications, false)
+	f.fake.find(t, "sendMessage", "7", "Уведомления")
+	f.message(2, 7, buttonHelpWidgets, false)
+	f.fake.find(t, "sendMessage", "7", "Живые карточки")
 }
