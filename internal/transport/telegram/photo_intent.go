@@ -159,7 +159,7 @@ func photoIntentFromText(text string) string {
 		return "statement"
 	case buttonPhotoInvestments:
 		return "investments"
-	case buttonPhotoInspect, buttonPhotoInspectOld:
+	case buttonPhotoInspect:
 		return "inspect"
 	case buttonPhotoDebt:
 		return "debt"

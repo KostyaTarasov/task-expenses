@@ -872,7 +872,6 @@ const (
 	buttonPhotoSplit        = "🧾 Разделить чек"
 	buttonPhotoCancel       = "✖️ Отмена"
 	buttonPhotoInspect      = "🔍 Прочитать фото"
-	buttonPhotoInspectOld   = "🔍 Просто разобрать"
 	buttonPhotoDebt         = "🤝 Записать долг"
 	textPhotoChoose         = "Что сделать с фото? «Разделить чек» — общий счёт, «Записать долг» — долг с одним человеком, «История из банка» — все операции со скрина выписки."
 	textPhotoChoiceExpired  = "Кнопки для фото устарели. Пришли фото ещё раз."
