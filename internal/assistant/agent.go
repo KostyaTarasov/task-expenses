@@ -193,7 +193,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		if err != nil {
 			return a.chatFailed(userID, messages, done, createdDebts, now, err)
 		}
-		if !resumed {
+		if !resumed && !statementMode(ctx) {
 			for i := range response.ToolCalls {
 				response.ToolCalls[i].Function.Arguments = withPhraseArgument(response.ToolCalls[i], text)
 			}
