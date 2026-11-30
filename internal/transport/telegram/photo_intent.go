@@ -135,8 +135,6 @@ func photoIntentReplyKeyboard() models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
 			{{Text: buttonPhotoSplit}},
-			{{Text: buttonPhotoDebt}},
-			{{Text: buttonPhotoExpense}, {Text: buttonPhotoIncome}},
 			{{Text: buttonPhotoStatement}},
 			{{Text: buttonPhotoInvestments}},
 			{{Text: buttonPhotoCancel}},
