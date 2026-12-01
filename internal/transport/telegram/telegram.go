@@ -605,6 +605,8 @@ func (h *Handler) acknowledgeAI(ctx context.Context, b *bot.Bot, m *models.Messa
 func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, m *models.Message, err error) {
 	text := textAIUnavailable
 	switch {
+	case errors.Is(err, assistant.ErrRequestTooLarge):
+		text = textTooLarge
 	case errors.Is(err, llm.ErrDailyLimit):
 		text = textDailyLimit
 	case errors.Is(err, llm.ErrRateLimited):

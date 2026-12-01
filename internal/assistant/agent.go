@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -432,7 +433,11 @@ func (a *Agent) chatFailed(userID int64, messages []llm.Message, done []string, 
 		return "", nil, err
 	}
 	a.logger.Error("модель не ответила после сохранения", "user_id", userID, "error", err)
-	return a.finishWithSummary(userID, messages, replyOverloaded, done, now), createdDebts, nil
+	intro := replyOverloaded
+	if errors.Is(err, ErrRequestTooLarge) {
+		intro = replyTooLarge
+	}
+	return a.finishWithSummary(userID, messages, intro, done, now), createdDebts, nil
 }
 
 func (a *Agent) answerWithoutTools(userID int64, security *turnSecurity, messages []llm.Message, response llm.Message, done []string, failed int, nudged bool, now time.Time) (string, bool) {

@@ -8,6 +8,8 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 )
 
+var ErrRequestTooLarge = errors.New("слишком большой запрос")
+
 const maxModelContextChars = 80000
 const modelOutputReserveChars = 16384
 
@@ -40,7 +42,7 @@ func modelMessagesWithReserve(messages []llm.Message, tools []llm.Tool, reserve 
 			}
 		}
 		if nextUser < 0 {
-			return nil, errors.New("слишком большой запрос: уточни человека или запись; уже выполненные действия сохраняются")
+			return nil, ErrRequestTooLarge
 		}
 		out = append(out[:firstUser:firstUser], out[nextUser:]...)
 	}

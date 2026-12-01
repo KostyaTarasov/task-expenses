@@ -1124,3 +1124,17 @@ func TestSuccessfulReadDoesNotAuthorizeSavedClaim(t *testing.T) {
 		t.Fatal("unexpected expense")
 	}
 }
+
+func TestChatFailedTooLargeAfterSave(t *testing.T) {
+	a := New(&scriptedLLM{}, nil, time.UTC)
+	reply, _, err := a.chatFailed(7, nil, []string{"записан расход"}, nil, time.Now(), ErrRequestTooLarge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reply, replyTooLarge) {
+		t.Fatalf("ожидалось %q, получили %q", replyTooLarge, reply)
+	}
+	if strings.Contains(reply, replyOverloaded) {
+		t.Fatalf("не должно быть «перегружен»: %q", reply)
+	}
+}
