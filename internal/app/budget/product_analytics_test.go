@@ -2,7 +2,11 @@ package budget
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
+
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
 type productStartRepo struct {
@@ -14,6 +18,29 @@ type productStartRepo struct {
 func (r *productStartRepo) RecordProductStart(_ context.Context, _ int64, name, tag string) error {
 	r.name, r.tag = name, tag
 	return nil
+}
+
+type photoIntentRepo struct {
+	fakeRepo
+	key    string
+	choice string
+}
+
+func (r *photoIntentRepo) RecordPhotoIntent(_ context.Context, key, choice string, _ domain.Date) error {
+	r.key, r.choice = key, choice
+	return nil
+}
+
+func TestRecordPhotoIntent(t *testing.T) {
+	for _, intent := range []string{"expense", "income", "debt", "split", "statement", "investments", "inspect"} {
+		r := &photoIntentRepo{}
+		if err := (&Service{repo: r, now: time.Now}).RecordPhotoIntent(context.Background(), "token", intent); err != nil || r.choice != intent || r.key != "token" {
+			t.Fatalf("%s: err=%v, key=%q, choice=%q", intent, err, r.key, r.choice)
+		}
+	}
+	if err := (&Service{repo: &photoIntentRepo{}, now: time.Now}).RecordPhotoIntent(context.Background(), "token", "unknown"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown intent: %v", err)
+	}
 }
 
 func TestRecordProductStartTag(t *testing.T) {

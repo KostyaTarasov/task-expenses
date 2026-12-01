@@ -32,7 +32,7 @@ func (s *Service) RecordPhotoIntent(ctx context.Context, key, choice string) err
 		return domain.ErrValidation
 	}
 	switch choice {
-	case "expense", "income", "debt", "split", "investments", "inspect":
+	case "expense", "income", "debt", "split", "statement", "investments", "inspect":
 	default:
 		return domain.ErrValidation
 	}
