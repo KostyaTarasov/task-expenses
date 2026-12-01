@@ -71,6 +71,10 @@ export function OperationActions({ period, onAddToHome }: Props) {
     let ok = 0
     try {
       for (const file of Array.from(files)) {
+        if (!file.type.startsWith('image/')) {
+          setError('Можно загружать только изображения из галереи.')
+          continue
+        }
         try {
           const photo = await prepareReceiptPhoto(file)
           const controller = new AbortController()
@@ -91,7 +95,7 @@ export function OperationActions({ period, onAddToHome }: Props) {
   const statement = <button type="button" className={`workspace-icon-button workspace-statement-button${uploading ? ' is-exporting' : ''}`} aria-label={uploading ? 'Загрузка выписки' : 'Загрузить историю банка по фото'} title="Расходы и доходы из истории банка по фото" disabled={uploading} onClick={() => { hapticSelection(); if (!inTelegram) navigator.vibrate?.(12); fileInputRef.current?.click() }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></svg></button>
   const excel = month && <button type="button" className={`workspace-excel-button${exporting ? ' is-exporting' : ''}`} aria-label={exporting ? 'Подготовка Excel' : exportFile?.month === month ? 'Сохранить файл Excel' : 'Скачать Excel'} aria-busy={exporting || undefined} title="Excel за выбранный месяц; суммы в рублях" disabled={exporting} onClick={() => { hapticSelection(); if (!inTelegram) navigator.vibrate?.(12); void exportMonth() }}><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 2h15l7 7v19a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#217346" /><path d="M23 2v7h7" fill="#185c37" /><path d="M18 11h8v3h-8zm0 5h8v3h-8zm0 5h8v3h-8zm0 5h8v2h-8z" fill="#fff" opacity=".9" /><path d="M3 9h15v15H3a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2Z" fill="#185c37" /><path d="m5 13 3 3.5L5 20m5-7 3 7m0-7-3 7" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
   return <>
-    {(home || statement || excel) && <div className="workspace-toolbar-actions">{home}{statement}{excel}<input ref={fileInputRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={event => { void uploadStatementFiles(event.target.files) }} /></div>}
+    {(home || statement || excel) && <div className="workspace-toolbar-actions">{home}{statement}{excel}<input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/heic,image/heif,image/webp" multiple style={{ display: 'none' }} onChange={event => { void uploadStatementFiles(event.target.files) }} /></div>}
     {error && <p className="error workspace-action-status">{error}</p>}
     {hint && <p className="hint workspace-action-status" role="status">{hint}</p>}
   </>
