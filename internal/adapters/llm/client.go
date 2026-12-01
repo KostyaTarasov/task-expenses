@@ -189,17 +189,25 @@ func (o *OpenAI) complete(ctx context.Context, call func(endpoint) (Message, err
 		return Message{}, fmt.Errorf("ошибка LLM: модель не задана")
 	}
 	message, err := o.chatAny(ctx, call)
-	var limited *RateLimitError
-	if err == nil || !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > maxRetryWait {
-		return message, err
+	waited := time.Duration(0)
+	for err != nil {
+		var limited *RateLimitError
+		if !errors.As(err, &limited) || limited.RetryAfter <= 0 {
+			return message, err
+		}
+		wait := max(limited.RetryAfter, time.Millisecond)
+		if waited+wait > maxRetryWait {
+			return message, err
+		}
+		select {
+		case <-ctx.Done():
+			return message, err
+		case <-time.After(wait):
+		}
+		waited += wait
+		message, err = o.chatAny(ctx, call)
 	}
-	// Все модели упёрлись в минутный лимит, и ближайшая скоро освободится: подождать лучше, чем отказать.
-	select {
-	case <-ctx.Done():
-		return Message{}, err
-	case <-time.After(limited.RetryAfter):
-	}
-	return o.chatAny(ctx, call)
+	return message, err
 }
 
 // chatAny пробует модели по порядку, пропуская те, что на паузе, и возвращает первый нормальный ответ.
