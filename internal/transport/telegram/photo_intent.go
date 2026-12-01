@@ -570,6 +570,8 @@ func (h *Handler) releasePhotoOffer(ctx context.Context, choice *photoChoice) (b
 }
 
 func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string, started time.Time) {
+	m := choice.message
+	h.acknowledgeAI(ctx, b, &m)
 	all := []*photoChoice{choice}
 	var others []*photoChoice
 	s := h.photoChoices
@@ -631,7 +633,6 @@ func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoCh
 	m := choice.message
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
-	h.acknowledgeAI(ctx, b, &m)
 	release, err := h.photoSlot(requestCtx, b, &m)
 	if err != nil {
 		h.rejectAIQueue(ctx, b, &m, err)
@@ -662,6 +663,7 @@ func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoCh
 
 func (h *Handler) runStatementFallback(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string, started time.Time) {
 	m := choice.message
+	h.acknowledgeAI(ctx, b, &m)
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)

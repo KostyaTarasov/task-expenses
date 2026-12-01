@@ -190,6 +190,16 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	}
 }
 
+func TestStatementButtonReactsWithEyesBeforeLLM(t *testing.T) {
+	f := newPhotoBot(t)
+	f.message(1, "", true)
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 2, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
+	call := f.fake.find(t, "setMessageReaction", "42", "")
+	if call.form["message_id"] != "1" || !strings.Contains(call.form["reaction"], "👀") {
+		t.Fatalf("нет отклика глазами по кнопке выписки: %+v", call.form)
+	}
+}
+
 func TestStatementProcessesAllOwnScreens(t *testing.T) {
 	f := newPhotoBot(t)
 	for id := 1; id <= maxUserPhotoChoices; id++ {
