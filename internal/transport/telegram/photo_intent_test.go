@@ -501,14 +501,24 @@ func TestPhotoExpiredChoiceCannotRunOCR(t *testing.T) {
 	}
 }
 
-func TestAgentRepliesAfterCallerContextExpires(t *testing.T) {
+func TestAgentReplyAfterExpiredContextStaysWithItsUser(t *testing.T) {
 	f := newPhotoBot(t)
 	f.chat.wait = true
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	m := &models.Message{ID: 1, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: "кофе 5"}
-	f.h.askAgent(ctx, f.b, m, nil, time.Now())
+	expired := &models.Message{ID: 1, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: "кофе 5"}
+	f.h.askAgent(ctx, f.b, expired, nil, time.Now())
 	f.fake.find(t, "sendMessage", "42", textAIUnavailable)
+	f.chat.wait = false
+	f.chat.text = "Ответ второму"
+	other := &models.Message{ID: 2, From: &models.User{ID: 43}, Chat: models.Chat{ID: 43, Type: models.ChatTypePrivate}, Text: "чай 5"}
+	f.h.askAgent(context.Background(), f.b, other, nil, time.Now())
+	f.fake.find(t, "sendMessage", "43", "Ответ второму")
+	for _, call := range f.fake.calls {
+		if call.method == "sendMessage" && call.form["chat_id"] == "43" && strings.Contains(call.form["text"], textAIUnavailable) {
+			t.Fatalf("ответ первого пользователя ушёл второму: %s", call.form["text"])
+		}
+	}
 }
 
 func TestPhotoCaptionIntentIsConservative(t *testing.T) {
