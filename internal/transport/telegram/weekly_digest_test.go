@@ -136,7 +136,7 @@ func TestFormatWeeklyDigestUsesSelectedCurrency(t *testing.T) {
 	}
 }
 
-func TestHelpNotificationsScreenListsEnabledAndDisabledTypes(t *testing.T) {
+func TestHelpNotificationsToggleImmediately(t *testing.T) {
 	f := newFeedbackBot(t)
 	ctx := context.Background()
 	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
@@ -153,50 +153,33 @@ func TestHelpNotificationsScreenListsEnabledAndDisabledTypes(t *testing.T) {
 		}
 	}
 
+	// По умолчанию выключены: нажатие сразу переключает в БД и шлёт подтверждение без клавиатуры.
 	f.message(1, 7, buttonHelpNotifications, false)
-	offCard := f.fake.find(t, "sendMessage", "7", "Уведомления")
-	if !strings.Contains(offCard.form["text"], "Сейчас выключены:") ||
-		!strings.Contains(offCard.form["text"], "напоминания записать траты") ||
-		!strings.Contains(offCard.form["text"], "Нажми <b>«🔔 Включить уведомления»</b>") ||
-		strings.Contains(offCard.form["reply_markup"], "callback_data") ||
-		!strings.Contains(offCard.form["reply_markup"], buttonDigestOn) ||
-		!strings.Contains(offCard.form["reply_markup"], buttonBack) {
-		t.Fatalf("unexpected disabled notifications card: %+v", offCard.form)
+	on := f.fake.find(t, "sendMessage", "7", textDigestTurnedOn)
+	if on.form["reply_markup"] != "" {
+		t.Fatalf("подтверждение не должно содержать клавиатуру: %+v", on.form)
 	}
-
-	f.message(2, 7, buttonDigestOn, false)
 	enabled, err := f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || !enabled {
 		t.Fatalf("expected notifications enabled, got enabled=%v err=%v", enabled, err)
 	}
-	onCard := callsOf(f.fake, "sendMessage")
-	if len(onCard) < 2 {
-		t.Fatalf("expected notifications screen after toggle: %+v", f.fake.calls)
-	}
-	last := onCard[len(onCard)-1]
-	if !strings.Contains(last.form["text"], "Сейчас тебе приходят:") ||
-		strings.Contains(last.form["text"], "UTC") ||
-		strings.Contains(last.form["reply_markup"], "callback_data") ||
-		!strings.Contains(last.form["reply_markup"], buttonDigestOff) ||
-		!strings.Contains(last.form["reply_markup"], buttonBack) {
-		t.Fatalf("unexpected enabled notifications card: %+v", last.form)
-	}
 
-	f.message(3, 7, buttonDigestOff, false)
+	// Повторное нажатие отключает.
+	f.message(2, 7, buttonHelpNotifications, false)
+	off := f.fake.find(t, "sendMessage", "7", textDigestTurnedOff)
+	if off.form["reply_markup"] != "" {
+		t.Fatalf("подтверждение не должно содержать клавиатуру: %+v", off.form)
+	}
 	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || enabled {
 		t.Fatalf("expected notifications disabled, got enabled=%v err=%v", enabled, err)
 	}
-	backOff := callsOf(f.fake, "sendMessage")
-	last = backOff[len(backOff)-1]
-	if !strings.Contains(last.form["text"], "Сейчас выключены:") ||
-		strings.Contains(last.form["reply_markup"], "callback_data") ||
-		!strings.Contains(last.form["reply_markup"], buttonDigestOn) ||
-		!strings.Contains(last.form["reply_markup"], buttonBack) {
-		t.Fatalf("unexpected re-disabled card: %+v", last.form)
-	}
 
-	f.fake.reset()
-	f.message(4, 7, buttonBack, false)
-	f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
+	// Третье нажатие снова включает.
+	f.message(3, 7, buttonHelpNotifications, false)
+	f.fake.find(t, "sendMessage", "7", textDigestTurnedOn)
+	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
+	if err != nil || !enabled {
+		t.Fatalf("expected re-enabled notifications, got enabled=%v err=%v", enabled, err)
+	}
 }

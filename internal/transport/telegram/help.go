@@ -86,12 +86,6 @@ func (h *Handler) leavingHelpTopic(userID int64) bool {
 	return ok
 }
 
-func (h *Handler) inHelpTopic(userID int64) bool {
-	h.helpBackMu.Lock()
-	defer h.helpBackMu.Unlock()
-	return h.helpBack[userID]
-}
-
 func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page string) {
 	text, ok := helpPages[page]
 	if !ok {
@@ -190,6 +184,30 @@ func (h *Handler) sendHelpNotifications(ctx context.Context, b *bot.Bot, userID 
 	h.sendHelpMessage(ctx, b, userID, text, h.notificationHelpKeyboard(enabled))
 }
 
+func (h *Handler) toggleNotifications(ctx context.Context, userID int64, name string) (bool, error) {
+	enabled, err := h.service.NotificationsEnabled(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if enabled {
+		if err := h.service.SetNotificationZone(ctx, userID, ""); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	zone, err := h.service.EffectiveNotificationZone(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if err := h.service.UpsertUser(ctx, userID, name); err != nil {
+		return false, err
+	}
+	if err := h.service.SetNotificationZone(ctx, userID, zone); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	if m.Chat.ID != m.From.ID {
 		return false
@@ -209,40 +227,17 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		h.clearPending(userID)
 		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		h.sendHelpNotifications(requestCtx, b, userID)
-		return true
-	case buttonDigestOn, buttonDigestOff:
-		if h.service == nil || !h.inHelpTopic(userID) {
-			return false
+		enabled, err := h.toggleNotifications(requestCtx, userID, fullName(m.From.FirstName, m.From.LastName))
+		if err != nil {
+			h.logger.Warn("не удалось переключить уведомления", "user_id", userID, "error", err)
+			h.send(requestCtx, b, userID, textDigestUpdateFailed)
+			return true
 		}
-		h.clearPending(userID)
-		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		if m.Text == buttonDigestOn {
-			zone, err := h.service.EffectiveNotificationZone(requestCtx, userID)
-			if err != nil {
-				h.logger.Warn("не удалось прочитать часовой пояс уведомлений", "user_id", userID, "error", err)
-				h.sendWithMenu(requestCtx, b, userID, textDigestUpdateFailed)
-				return true
-			}
-			if err := h.service.UpsertUser(requestCtx, userID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
-				h.logger.Warn("не удалось сохранить пользователя для уведомлений", "user_id", userID, "error", err)
-				h.sendWithMenu(requestCtx, b, userID, textDigestUpdateFailed)
-				return true
-			}
-			if err := h.service.SetNotificationZone(requestCtx, userID, zone); err != nil {
-				h.logger.Warn("не удалось включить уведомления", "user_id", userID, "error", err)
-				h.sendWithMenu(requestCtx, b, userID, textDigestUpdateFailed)
-				return true
-			}
+		if enabled {
+			h.send(requestCtx, b, userID, textDigestTurnedOn)
 		} else {
-			if err := h.service.SetNotificationZone(requestCtx, userID, ""); err != nil {
-				h.logger.Warn("не удалось отключить уведомления", "user_id", userID, "error", err)
-				h.sendWithMenu(requestCtx, b, userID, textDigestUpdateFailed)
-				return true
-			}
+			h.send(requestCtx, b, userID, textDigestTurnedOff)
 		}
-		h.sendHelpNotifications(requestCtx, b, userID)
 		return true
 	case buttonHelpWidgets:
 		if h.widgets == nil || !h.auth.IsAdmin(userID) {
