@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -511,5 +512,32 @@ func TestOutputLimitRejectsTruncatedToolCommands(t *testing.T) {
 	message, err := client.Chat(context.Background(), []Message{{Role: "user", Content: "test"}}, nil)
 	if err == nil || len(message.ToolCalls) > 0 {
 		t.Fatal("truncated command reached agent")
+	}
+}
+
+func TestOpenAIQueueSerializesRequests(t *testing.T) {
+	var inFlight, maxInFlight atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		cur := inFlight.Add(1)
+		for {
+			m := maxInFlight.Load()
+			if cur <= m || maxInFlight.CompareAndSwap(m, cur) {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+		inFlight.Add(-1)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer server.Close()
+	o := NewOpenAI(server.URL, "", "a", 5*time.Second, 0)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() { defer wg.Done(); _, _ = o.Chat(context.Background(), nil, nil) }()
+	}
+	wg.Wait()
+	if maxInFlight.Load() != 1 {
+		t.Fatalf("max in-flight = %d, want 1", maxInFlight.Load())
 	}
 }

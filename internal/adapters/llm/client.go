@@ -147,6 +147,8 @@ type OpenAI struct {
 
 	mu     sync.Mutex
 	pauses map[string]pause
+
+	queueMu sync.Mutex
 }
 
 func NewOpenAI(baseURL, key, model string, timeout time.Duration, temperature float64) *OpenAI {
@@ -190,6 +192,8 @@ func (o *OpenAI) complete(ctx context.Context, call func(endpoint) (Message, err
 	if len(o.endpoints) == 0 {
 		return Message{}, fmt.Errorf("ошибка LLM: модель не задана")
 	}
+	o.queueMu.Lock()
+	defer o.queueMu.Unlock()
 	message, err := o.chatAny(ctx, call)
 	waited := time.Duration(0)
 	retries := 0
