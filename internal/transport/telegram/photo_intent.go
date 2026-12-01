@@ -652,7 +652,7 @@ func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoCh
 		request += "\nПодпись пользователя: " + caption
 	}
 	ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(requestCtx, "statement"))
-	text, err := h.media.Photo(ocrCtx, data, choice.file.mime, request)
+	text, truncated, err := h.media.Photo(ocrCtx, data, choice.file.mime, request)
 	h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && text != "")
 	if err != nil {
 		h.sendFailure(ctx, b, &m, err)
@@ -660,6 +660,9 @@ func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoCh
 	}
 	if text == "" {
 		return "", false
+	}
+	if truncated {
+		h.send(ctx, b, m.Chat.ID, textPhotoTruncated)
 	}
 	return text, true
 }
@@ -675,7 +678,7 @@ func (h *Handler) runStatementFallback(ctx context.Context, b *bot.Bot, choice *
 		return
 	}
 	ocrCtx, usage := llm.WithUsage(requestCtx)
-	text, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
+	text, truncated, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
 	h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && text != "")
 	if err != nil {
 		h.sendFailure(ctx, b, &m, err)
@@ -684,6 +687,9 @@ func (h *Handler) runStatementFallback(ctx context.Context, b *bot.Bot, choice *
 	if strings.TrimSpace(text) == "" {
 		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoUnreadable)
 		return
+	}
+	if truncated {
+		h.send(ctx, b, m.Chat.ID, textPhotoTruncated)
 	}
 	file := choice.file
 	file.text = text
@@ -735,7 +741,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 			h.sendInvestmentPhoto(requestCtx, b, m, photo)
 			return
 		}
-		text, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
+		text, _, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
 		if photo, ok := assistant.TradeJournalFromPhoto(text); ok {
 			text = investmentPhotoText(photo, false, false)
 		}
@@ -967,7 +973,7 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 		return
 	}
 	ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(request, "statement"))
-	text, ocrErr := h.media.Photo(ocrCtx, data, job.MIME, "Запиши операции из выписки по фото.")
+	text, _, ocrErr := h.media.Photo(ocrCtx, data, job.MIME, "Запиши операции из выписки по фото.")
 	h.recordAIUsage(ctx, job.Owner, domain.AIUsagePhoto, usage, ocrErr == nil && text != "")
 	if ocrErr != nil {
 		h.logger.Warn("не удалось распознать выписку", "error", ocrErr)

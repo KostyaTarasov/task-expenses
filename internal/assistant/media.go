@@ -40,23 +40,25 @@ func (m *Media) Voice(ctx context.Context, audio []byte, name string) (string, e
 	return withoutSilence(text), nil
 }
 
-func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (string, error) {
+func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (string, bool, error) {
 	prompt := readPhotoPrompt
 	if statementMode(ctx) {
 		prompt = readBankStatementPrompt
 	}
 	answer, err := m.readImage(ctx, image, mime, prompt)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	text := strings.TrimSpace(thinking.ReplaceAllString(answer.Content, ""))
 	if text == "" {
-		return "", nil
+		return "", false, nil
 	}
+	truncated := false
 	if runes := []rune(text); len(runes) > maxPhotoText {
 		text = string(runes[:maxPhotoText]) + "…"
+		truncated = true
 	}
-	return strings.TrimSpace(caption) + photoMarker + text, nil
+	return strings.TrimSpace(caption) + photoMarker + text, truncated, nil
 }
 
 func (m *Media) readImage(ctx context.Context, image []byte, mime, prompt string) (llm.Message, error) {

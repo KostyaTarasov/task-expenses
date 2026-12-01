@@ -48,7 +48,7 @@ func TestMediaVoiceDropsWhisperSilence(t *testing.T) {
 
 func TestMediaPhotoSendsImageAndKeepsCaptionFirst(t *testing.T) {
 	vision := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "<think>Похоже на чек.</think>\nПятёрочка, 27.10.2026, итого 1 234,50 ₽"}}}
-	got, err := NewMedia(nil, vision).Photo(context.Background(), []byte("jpeg"), "image/jpeg", " за продукты ")
+	got, _, err := NewMedia(nil, vision).Photo(context.Background(), []byte("jpeg"), "image/jpeg", " за продукты ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestMediaPhotoSendsImageAndKeepsCaptionFirst(t *testing.T) {
 
 func TestMediaPhotoReadsStatementWithStatementPrompt(t *testing.T) {
 	vision := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "29.11 Метро 50 ₽ списание"}}}
-	if _, err := NewMedia(nil, vision).Photo(WithPhotoIntent(context.Background(), "statement"), []byte("jpeg"), "image/jpeg", ""); err != nil {
+	if _, _, err := NewMedia(nil, vision).Photo(WithPhotoIntent(context.Background(), "statement"), []byte("jpeg"), "image/jpeg", ""); err != nil {
 		t.Fatal(err)
 	}
 	if sent := vision.seen[0]; len(sent) != 1 || sent[0].Content != readBankStatementPrompt {
@@ -73,7 +73,7 @@ func TestMediaPhotoReadsStatementWithStatementPrompt(t *testing.T) {
 
 func TestMediaPhotoWithoutAnswerIsEmpty(t *testing.T) {
 	vision := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "<think>Не разобрать"}}}
-	got, err := NewMedia(nil, vision).Photo(context.Background(), []byte("jpeg"), "image/jpeg", "")
+	got, _, err := NewMedia(nil, vision).Photo(context.Background(), []byte("jpeg"), "image/jpeg", "")
 	if err != nil || got != "" {
 		t.Fatalf("Photo = %q, %v; want empty", got, err)
 	}
@@ -109,5 +109,19 @@ func TestPhotoTextIsNotUserRequest(t *testing.T) {
 	}
 	if !deletionRequested("удали этот кредит"+photoMarker+"Телевизор", nil) {
 		t.Fatal("caption with a delete request is ignored")
+	}
+}
+
+func TestMediaPhotoReportsTruncation(t *testing.T) {
+	vision := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: strings.Repeat("а", maxPhotoText+5)}}}
+	got, truncated, err := NewMedia(nil, vision).Photo(context.Background(), []byte("jpeg"), "image/jpeg", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !truncated {
+		t.Fatalf("ожидался флаг обрезки, got=%d", len([]rune(got)))
+	}
+	if len([]rune(strings.TrimSuffix(strings.TrimPrefix(got, photoMarker), "…"))) != maxPhotoText {
+		t.Fatalf("обрезка до %d, получили %d", maxPhotoText, len([]rune(got)))
 	}
 }

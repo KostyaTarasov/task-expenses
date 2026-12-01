@@ -96,7 +96,7 @@ func (h *Handler) read(ctx context.Context, b *bot.Bot, m *models.Message, file 
 		return "", "", err
 	}
 	if !file.voice {
-		text, err = h.media.Photo(ctx, data, file.mime, m.Caption)
+		text, _, err = h.media.Photo(ctx, data, file.mime, m.Caption)
 		return text, "", err
 	}
 	text, err = h.media.Voice(ctx, data, file.name)
