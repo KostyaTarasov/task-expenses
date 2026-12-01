@@ -509,6 +509,9 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 	}
 	delete(h.debtSteps, m.From.ID)
 	h.debtStepsMu.Unlock()
+	if intent != "cancel" {
+		h.acknowledgeAI(ctx, b, m)
+	}
 	h.usePhotoChoice(ctx, b, choice, intent, choice.message.Caption, time.Now())
 	return true
 }

@@ -178,8 +178,12 @@ func TestPhotoWithoutCaptionWaitsForActionBeforeDownloadOrLLM(t *testing.T) {
 	}
 	f.click(choice, "inspect", 42, 42)
 	f.click(choice, "expense", 42, 42)
-	if call := f.fake.find(t, "setMessageReaction", "42", ""); call.form["message_id"] != "1" {
-		t.Fatalf("отклик относится не к исходному фото: %+v", call.form)
+	var reactedToOriginal bool
+	for _, call := range callsOf(f.fake, "setMessageReaction") {
+		reactedToOriginal = reactedToOriginal || call.form["chat_id"] == "42" && call.form["message_id"] == "1"
+	}
+	if !reactedToOriginal {
+		t.Fatalf("нет отклика к исходному фото")
 	}
 	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
 		t.Fatalf("inspect calls: download=%d vision=%d agent=%d", f.files.Load(), f.vision.calls, f.chat.calls)
@@ -194,9 +198,12 @@ func TestStatementButtonReactsWithEyesBeforeLLM(t *testing.T) {
 	f := newPhotoBot(t)
 	f.message(1, "", true)
 	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 2, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
-	call := f.fake.find(t, "setMessageReaction", "42", "")
-	if call.form["message_id"] != "1" || !strings.Contains(call.form["reaction"], "👀") {
-		t.Fatalf("нет отклика глазами по кнопке выписки: %+v", call.form)
+	var reactedToClickedButton bool
+	for _, call := range callsOf(f.fake, "setMessageReaction") {
+		reactedToClickedButton = reactedToClickedButton || call.form["chat_id"] == "42" && call.form["message_id"] == "2" && strings.Contains(call.form["reaction"], "👀")
+	}
+	if !reactedToClickedButton {
+		t.Fatalf("нет отклика глазами на кликнутую кнопку выписки")
 	}
 }
 
@@ -650,9 +657,12 @@ func TestReceiptPhotoShowsModesInBottomKeyboard(t *testing.T) {
 	if f.files.Load() != 1 || f.vision.calls != 1 || f.chat.calls != 0 {
 		t.Fatalf("receipt calls=%d/%d/%d", f.files.Load(), f.vision.calls, f.chat.calls)
 	}
-	reaction := f.fake.find(t, "setMessageReaction", "42", "")
-	if reaction.form["message_id"] != fmt.Sprint(choice.message.ID) {
-		t.Fatalf("отклик должен относиться к исходному фото: %+v", reaction.form)
+	var reactedToOriginal bool
+	for _, call := range callsOf(f.fake, "setMessageReaction") {
+		reactedToOriginal = reactedToOriginal || call.form["chat_id"] == "42" && call.form["message_id"] == fmt.Sprint(choice.message.ID)
+	}
+	if !reactedToOriginal {
+		t.Fatalf("нет отклика к исходному фото")
 	}
 	call := f.fake.find(t, "sendMessage", "42", textReceiptModePrompt)
 	markup := call.form["reply_markup"]
