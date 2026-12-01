@@ -41,3 +41,25 @@ func TestRepositoryScopesExpenseOperationsByUser(t *testing.T) {
 		t.Fatalf("other user's list = %+v, want empty result", list)
 	}
 }
+
+func TestCreateOperationEditSessionRemovesOnlyExpired(t *testing.T) {
+	repo := New()
+	ctx := context.Background()
+	now := time.Now()
+	expired, err := repo.CreateOperationEditSession(ctx, 10, nil, nil, now.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := repo.CreateOperationEditSession(ctx, 11, nil, nil, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repo.mu.Lock()
+	_, expiredExists := repo.editSessions[expired]
+	_, activeExists := repo.editSessions[active]
+	repo.mu.Unlock()
+	if expiredExists || !activeExists {
+		t.Fatalf("expired session exists=%v, active session exists=%v", expiredExists, activeExists)
+	}
+}
