@@ -64,6 +64,10 @@ func main() {
 	credits := credit.New(repo, cfg.Location)
 	investments.WithDebts(debts)
 	runner := assistant.New(chat, expenses, cfg.Location).WithEffects(repo).WithInvestments(investments).WithDebts(debts).WithCredits(credits).WithLogger(logger)
+	if cfg.LLMStatementModels != "" {
+		statement := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMStatementModels, cfg.LLMTimeout, cfg.Temperature).WithOutputLimit(cfg.LLMMaxOutputTokens).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels).WithLogger(logger)
+		runner.WithStatementClient(statement)
+	}
 	var speech assistant.Transcriber
 	if cfg.LLMSpeechModel != "" {
 		speech = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMSpeechModel, cfg.LLMTimeout, 0).WithLogger(logger)

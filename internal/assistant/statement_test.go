@@ -56,6 +56,20 @@ func TestStatementAgentRecordsIdenticalToolCalls(t *testing.T) {
 	}
 }
 
+func TestStatementUsesStatementClient(t *testing.T) {
+	store := memory.New()
+	normal := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "ok"}}}
+	statement := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "ok"}}}
+	a := New(normal, budget.New(store, time.UTC), time.UTC).WithStatementClient(statement)
+	ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
+	if _, _, err := a.HandleWithEffects(ctx, 7, "выписка"); err != nil {
+		t.Fatal(err)
+	}
+	if len(statement.seen) != 1 || len(normal.seen) != 0 {
+		t.Fatalf("statement calls=%d normal calls=%d", len(statement.seen), len(normal.seen))
+	}
+}
+
 func TestStatementWithoutOverlap(t *testing.T) {
 	screen := func(lines ...string) string {
 		return "Запиши операции из выписки по фото." + photoMarker + strings.Join(lines, "\n")

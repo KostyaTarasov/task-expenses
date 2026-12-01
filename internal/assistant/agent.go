@@ -39,6 +39,7 @@ type history struct {
 type Agent struct {
 	effects     EffectStore
 	client      llm.Client
+	statement   llm.Client
 	expenses    *budget.Service
 	investments *invest.Service
 	debts       *debt.Service
@@ -55,6 +56,11 @@ type Agent struct {
 
 func New(client llm.Client, expenses *budget.Service, location *time.Location) *Agent {
 	return &Agent{client: client, expenses: expenses, location: location, now: time.Now, histories: map[int64]history{}, locks: map[int64]*userTurnLock{}, security: map[int64]deletionMemory{}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+func (a *Agent) WithStatementClient(client llm.Client) *Agent {
+	a.statement = client
+	return a
 }
 
 func (a *Agent) WithLogger(logger *slog.Logger) *Agent {
@@ -336,15 +342,19 @@ func (a *Agent) turnPrompt(ctx context.Context, now time.Time, userID int64, top
 
 func (a *Agent) chatOnce(ctx context.Context, messages []llm.Message, topic topics) (llm.Message, error) {
 	tools := photoTools(ctx, a.tools(topic))
+	client := a.client
+	if statementMode(ctx) && a.statement != nil {
+		client = a.statement
+	}
 	reserve := modelOutputReserveChars
-	if client, ok := a.client.(interface{ OutputLimit() int }); ok {
+	if client, ok := client.(interface{ OutputLimit() int }); ok {
 		reserve = client.OutputLimit() * 2
 	}
 	modelInput, err := modelMessagesWithReserve(messages, tools, reserve)
 	if err != nil {
 		return llm.Message{}, err
 	}
-	return a.client.Chat(ctx, modelInput, tools)
+	return client.Chat(ctx, modelInput, tools)
 }
 
 func (a *Agent) finalText(userID int64, content string, done []string, failed int) string {

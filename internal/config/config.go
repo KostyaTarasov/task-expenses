@@ -19,6 +19,7 @@ type Config struct {
 	LLMFallbackBaseURL  string
 	LLMFallbackAPIKey   string
 	LLMFallbackModels   string
+	LLMStatementModels  string
 	LLMSpeechModel      string
 	LLMVisionModel      string
 	LLMTimeout          time.Duration
@@ -91,8 +92,9 @@ func Load() (Config, error) {
 		LLMBaseURL: strings.TrimRight(value("LLM_BASE_URL", "https://api.openai.com/v1"), "/"),
 		LLMAPIKey:  os.Getenv("LLM_API_KEY"), LLMModel: value("LLM_MODEL", "gpt-4o-mini"),
 		LLMFallbackBaseURL: strings.TrimRight(os.Getenv("LLM_FALLBACK_BASE_URL"), "/"), LLMFallbackAPIKey: os.Getenv("LLM_FALLBACK_API_KEY"),
-		LLMFallbackModels: os.Getenv("LLM_FALLBACK_MODELS"),
-		LLMSpeechModel:    strings.TrimSpace(os.Getenv("LLM_SPEECH_MODEL")), LLMVisionModel: strings.TrimSpace(os.Getenv("LLM_VISION_MODEL")),
+		LLMFallbackModels:  os.Getenv("LLM_FALLBACK_MODELS"),
+		LLMStatementModels: strings.TrimSpace(os.Getenv("LLM_STATEMENT_MODELS")),
+		LLMSpeechModel:     strings.TrimSpace(os.Getenv("LLM_SPEECH_MODEL")), LLMVisionModel: strings.TrimSpace(os.Getenv("LLM_VISION_MODEL")),
 		LLMMaxOutputTokens: outputTokens, LLMTimeout: timeout, LLMConcurrency: concurrency, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
 		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, WidgetsDisabled: widgetsDisabled, PriceTTL: priceTTL,
