@@ -286,6 +286,21 @@ func TestOpenAIChatRetriesUntilRateLimitedModelFrees(t *testing.T) {
 	}
 }
 
+func TestOpenAIChatCapsFastRateLimitRetries(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", "0.001")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached on tokens per minute (TPM)"}}`))
+	}))
+	defer server.Close()
+	_, err := NewOpenAI(server.URL, "", "a", time.Second, 0).Chat(context.Background(), nil, nil)
+	if !errors.Is(err, ErrRateLimited) || calls != maxRetryAttempts+1 {
+		t.Fatalf("err = %v, calls = %d; want rate limit after %d calls", err, calls, maxRetryAttempts+1)
+	}
+}
+
 func TestOpenAIChatPausesRateLimitedModelForEveryone(t *testing.T) {
 	var mu sync.Mutex
 	calls := map[string]int{}

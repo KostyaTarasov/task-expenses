@@ -28,6 +28,8 @@ var ErrDailyLimit = fmt.Errorf("%w: суточный лимит бесплатн
 
 const maxRetryWait = 30 * time.Second
 
+const maxRetryAttempts = 10
+
 // После 429 модель ставится на паузу, и запросы всех пользователей сразу идут следующей: на Retry-After,
 // а без него — на minutePause или, после суточного лимита, на dailyPause, затем одна проверка, не вернулся ли
 // лимит. Дольше maxPause не ждём, даже если провайдер просит.
@@ -190,13 +192,14 @@ func (o *OpenAI) complete(ctx context.Context, call func(endpoint) (Message, err
 	}
 	message, err := o.chatAny(ctx, call)
 	waited := time.Duration(0)
+	retries := 0
 	for err != nil {
 		var limited *RateLimitError
 		if !errors.As(err, &limited) || limited.RetryAfter <= 0 {
 			return message, err
 		}
 		wait := max(limited.RetryAfter, time.Millisecond)
-		if waited+wait > maxRetryWait {
+		if retries >= maxRetryAttempts || waited+wait > maxRetryWait {
 			return message, err
 		}
 		select {
@@ -205,6 +208,7 @@ func (o *OpenAI) complete(ctx context.Context, call func(endpoint) (Message, err
 		case <-time.After(wait):
 		}
 		waited += wait
+		retries++
 		message, err = o.chatAny(ctx, call)
 	}
 	return message, err
