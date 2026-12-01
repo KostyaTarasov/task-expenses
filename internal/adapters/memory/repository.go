@@ -427,6 +427,12 @@ func (r *Repository) getIncome(id int64, userID *int64) (domain.Income, error) {
 func (r *Repository) CreateOperationEditSession(_ context.Context, userID int64, expenseIDs, incomeIDs []int64, expiresAt time.Time) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	now := time.Now()
+	for token, session := range r.editSessions {
+		if now.After(session.expiresAt) {
+			delete(r.editSessions, token)
+		}
+	}
 	token, err := newEditTokenMemory()
 	if err != nil {
 		return "", err
