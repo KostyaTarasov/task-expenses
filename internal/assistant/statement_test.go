@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +102,28 @@ func TestStatementRecordsIdenticalOperations(t *testing.T) {
 	list, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: ptrUser(7)})
 	if err != nil || len(list.Items) != 2 {
 		t.Fatalf("расходы = %+v, %v", list.Items, err)
+	}
+}
+
+func TestStatementAgentRecordsAllOperationsOnePerStep(t *testing.T) {
+	store := memory.New()
+	const ops = 8
+	var msgs []llm.Message
+	for i := 0; i < ops; i++ {
+		msgs = append(msgs, llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: strconv.Itoa(i + 1), Function: llm.Function{Name: "add_expense", Arguments: `{"amount":` + strconv.Itoa(i+1) + `,"category":"транспорт"}`}}}})
+	}
+	msgs = append(msgs, llm.Message{Role: "assistant", Content: "Готово"})
+	a := New(&scriptedLLM{messages: msgs}, budget.New(store, time.UTC), time.UTC)
+	ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
+	reply, _, err := a.HandleWithEffects(ctx, 7, "выписка")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply == replyPartial {
+		t.Fatalf("частичный ответ: %s", reply)
+	}
+	list, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: ptrUser(7)})
+	if err != nil || len(list.Items) != ops {
+		t.Fatalf("расходы = %d, %v", len(list.Items), err)
 	}
 }

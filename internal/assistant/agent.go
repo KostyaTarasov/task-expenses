@@ -18,6 +18,8 @@ import (
 
 const maxIterations = 5
 
+const maxStatementOperations = 100
+
 const maxHistoryMessages = 10
 
 const maxHistoryChars = 6000
@@ -184,7 +186,11 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	var createdDebts []int64
 	failed, nudged := 0, false
 	toolCalls := 0
-	for iteration := 0; iteration < maxIterations; iteration++ {
+	maxSteps, maxBatch, maxTurn := maxIterations, maxToolCallsPerBatch, maxToolCallsPerTurn
+	if statementMode(ctx) {
+		maxSteps, maxBatch, maxTurn = maxStatementOperations, maxStatementOperations, maxStatementOperations
+	}
+	for iteration := 0; iteration < maxSteps; iteration++ {
 		chatStarted := time.Now()
 		var response llm.Message
 		var err error
@@ -213,7 +219,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			messages = append(messages, llm.Message{Role: "user", Content: falseClaimNudge})
 			continue
 		}
-		if len(response.ToolCalls) > maxToolCallsPerBatch || toolCalls+len(response.ToolCalls) > maxToolCallsPerTurn {
+		if len(response.ToolCalls) > maxBatch || toolCalls+len(response.ToolCalls) > maxTurn {
 			a.logger.Warn("модель превысила лимит инструментов", "user_id", userID, "calls", len(response.ToolCalls))
 			if len(done) > 0 {
 				return a.finishWithSummary(userID, messages, replyPartial, done, now), createdDebts, nil
