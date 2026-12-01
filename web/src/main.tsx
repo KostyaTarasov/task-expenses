@@ -30,6 +30,7 @@ const launchQuery = new URLSearchParams(window.location.search)
 const requestedTab = launchQuery.get('tab')
 const initialTab: Tab = requestedTab === 'operations' || requestedTab === 'finances' || requestedTab === 'settlements' ? requestedTab : defaultTab
 const launchOperation = launchQuery.get('operation')?.match(/^([ei])([1-9][0-9]{0,18})$/)
+const launchEditSession = launchQuery.get('edit-session')?.match(/^[a-f0-9]{32}$/)?.[0] ?? null
 const launchLimits = launchQuery.get('limits') === '1'
 const launchFragment = new URLSearchParams(window.location.hash.slice(1))
 const launchInvitation = launchFragment.get('receipt_invite')
@@ -207,7 +208,7 @@ function App({ initData }: { initData: string }) {
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К чекам'}</button>{receiptID === 'new' ? <NewReceipt today={today} onCancel={closeReceipt} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
-        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
+        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={launchEditSession ?? undefined} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} localToday={localToday} /></div>}
         {tab === 'settlements' && <Settlements initialSection={settlementSection} users={users} today={today} localToday={localToday} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}

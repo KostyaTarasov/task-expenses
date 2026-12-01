@@ -74,6 +74,7 @@ var objects = []object{
 	{"ReceiptInvitationResult", typeOf[domain.ReceiptInvitationResult]()},
 	{"Expense", typeOf[domain.Expense]()},
 	{"Income", typeOf[domain.Income]()},
+	{"EditSessionResponse", typeOf[httpapi.EditSessionResponse]()},
 	{"ExpenseList", typeOf[domain.ExpenseList]()},
 	{"IncomeList", typeOf[domain.IncomeList]()},
 	{"Summary", typeOf[domain.Summary]()},

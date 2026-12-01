@@ -219,6 +219,10 @@ export type Income = {
   created_at: string
   updated_at: string
 }
+export type EditSessionResponse = {
+  expenses: Expense[]
+  incomes: Income[]
+}
 export type ExpenseList = {
   display?: OperationListDisplay | null
   items: Expense[]

@@ -12,6 +12,7 @@ import type {
   Deposit,
   DepositEventKind,
   DepositReconciliation,
+  EditSessionResponse,
   Expense,
   ExpenseList,
   ExpensePayload,
@@ -207,6 +208,8 @@ export const api = {
     body: JSON.stringify(data),
   }),
   removeExpense: (id: number) => request<void>(`/expenses/${id}`, { method: 'DELETE' }),
+  editSession: (token: string) => request<EditSessionResponse>(`/operations/edit-session?token=${encodeURIComponent(token)}`),
+  removeEditSession: (token: string) => request<void>(`/operations/edit-session?token=${encodeURIComponent(token)}`, { method: 'DELETE' }),
   incomes: (filters: Filters, signal?: AbortSignal) => {
     const params = new URLSearchParams(
       Object.entries(filters).filter(([, value]) => value !== undefined && value !== '') as [string, string][],

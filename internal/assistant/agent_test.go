@@ -101,6 +101,13 @@ func (r *memoryRepo) CategoryLimits(context.Context, *int64) ([]domain.CategoryL
 }
 func (r *memoryRepo) SetCategoryLimit(context.Context, domain.CategoryLimit) error { return nil }
 func (r *memoryRepo) ListUsers(context.Context) ([]domain.User, error)             { return nil, nil }
+func (r *memoryRepo) CreateOperationEditSession(context.Context, int64, []int64, []int64, time.Time) (string, error) {
+	return "", nil
+}
+func (r *memoryRepo) GetOperationEditSession(context.Context, string, int64) ([]int64, []int64, error) {
+	return nil, nil, domain.ErrNotFound
+}
+func (r *memoryRepo) DeleteOperationEditSession(context.Context, string, int64) error { return nil }
 
 func TestToolCycleCreatesExpense(t *testing.T) {
 	repo := &memoryRepo{}

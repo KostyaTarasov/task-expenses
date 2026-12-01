@@ -1,0 +1,1 @@
+DROP TABLE operation_edit_sessions;

@@ -108,6 +108,13 @@ func (r *repo) CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, 
 }
 func (r *repo) SetCategoryLimit(context.Context, domain.CategoryLimit) error { return nil }
 func (r *repo) ListUsers(context.Context) ([]domain.User, error)             { return []domain.User{}, nil }
+func (r *repo) CreateOperationEditSession(context.Context, int64, []int64, []int64, time.Time) (string, error) {
+	return "", nil
+}
+func (r *repo) GetOperationEditSession(context.Context, string, int64) ([]int64, []int64, error) {
+	return nil, nil, domain.ErrNotFound
+}
+func (r *repo) DeleteOperationEditSession(context.Context, string, int64) error { return nil }
 func testAPI() http.Handler {
 	return New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "")
 }

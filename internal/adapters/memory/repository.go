@@ -2,6 +2,9 @@ package memory
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +52,14 @@ type Repository struct {
 	entryReminderZones  map[int64]string
 	entryReminderSentOn map[int64]time.Time
 	aiUsage             []domain.AIUsageEvent
+	editSessions        map[string]editSessionRecord
+}
+
+type editSessionRecord struct {
+	userID     int64
+	expenseIDs []int64
+	incomeIDs  []int64
+	expiresAt  time.Time
 }
 
 type limitKey struct {
@@ -77,6 +88,7 @@ func New() *Repository {
 		names:            make(map[int64]string),
 		reminded:         make(map[string]map[int64]bool),
 		limits:           make(map[limitKey]domain.CategoryLimit),
+		editSessions:     make(map[string]editSessionRecord),
 	}
 }
 
@@ -411,3 +423,45 @@ func (r *Repository) getIncome(id int64, userID *int64) (domain.Income, error) {
 	}
 	return income, nil
 }
+
+func (r *Repository) CreateOperationEditSession(_ context.Context, userID int64, expenseIDs, incomeIDs []int64, expiresAt time.Time) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	token, err := newEditTokenMemory()
+	if err != nil {
+		return "", err
+	}
+	r.editSessions[token] = editSessionRecord{userID: userID, expenseIDs: expenseIDs, incomeIDs: incomeIDs, expiresAt: expiresAt}
+	return token, nil
+}
+
+func (r *Repository) GetOperationEditSession(_ context.Context, token string, userID int64) ([]int64, []int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.editSessions[token]
+	if !ok || s.userID != userID || time.Now().After(s.expiresAt) {
+		return nil, nil, errEditSessionNotFound
+	}
+	return s.expenseIDs, s.incomeIDs, nil
+}
+
+func (r *Repository) DeleteOperationEditSession(_ context.Context, token string, userID int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.editSessions[token]
+	if !ok || s.userID != userID {
+		return errEditSessionNotFound
+	}
+	delete(r.editSessions, token)
+	return nil
+}
+
+func newEditTokenMemory() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+var errEditSessionNotFound = fmt.Errorf("%w: сессия редактирования не найдена или истекла", domain.ErrNotFound)

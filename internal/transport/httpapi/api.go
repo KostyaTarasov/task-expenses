@@ -88,6 +88,8 @@ func (a *API) handler() http.Handler {
 	mux.HandleFunc("GET /api/expenses/{id}", a.get)
 	mux.HandleFunc("PATCH /api/expenses/{id}", a.update)
 	mux.HandleFunc("DELETE /api/expenses/{id}", a.delete)
+	mux.HandleFunc("GET /api/operations/edit-session", a.getEditSession)
+	mux.HandleFunc("DELETE /api/operations/edit-session", a.deleteEditSession)
 	mux.HandleFunc("GET /api/incomes", a.listIncomes)
 	mux.HandleFunc("POST /api/incomes", a.createIncome)
 	mux.HandleFunc("GET /api/incomes/{id}", a.getIncome)

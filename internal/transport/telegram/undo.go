@@ -35,7 +35,8 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 	if len(expenses)+len(incomes) == 0 {
 		return h.sendWithMenu(ctx, b, chatID, text)
 	}
-	markup, ok := h.undoReplyKeyboard(expenses, incomes, !assistant.IsStatement(ctx))
+	editToken := h.editSessionToken(ctx, chatID, expenses, incomes)
+	markup, ok := h.undoReplyKeyboard(expenses, incomes, !assistant.IsStatement(ctx), editToken)
 	if !ok {
 		ids := h.sendWithMenu(ctx, b, chatID, text)
 		h.rememberUndo(chatID, ids, expenses, incomes)
@@ -78,26 +79,45 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 	return ids
 }
 
-func (h *Handler) undoReplyKeyboard(expenses, incomes []int64, one bool) (models.InlineKeyboardMarkup, bool) {
-	data, ok := encodeUndoDirect(expenses, incomes)
-	if !ok {
-		return models.InlineKeyboardMarkup{}, false
+func (h *Handler) undoReplyKeyboard(expenses, incomes []int64, one bool, editToken string) (models.InlineKeyboardMarkup, bool) {
+	total := len(expenses) + len(incomes)
+	data, undoOK := encodeUndoDirect(expenses, incomes)
+	row := []models.InlineKeyboardButton{}
+	if undoOK {
+		row = append(row, models.InlineKeyboardButton{
+			Text:         buttonUndoReply,
+			CallbackData: data,
+		})
 	}
-	row := []models.InlineKeyboardButton{{
-		Text:         buttonUndoReply,
-		CallbackData: data,
-	}}
 	if app := h.panelApp(); app != "" {
 		path := "?tab=operations"
-		if one && len(expenses)+len(incomes) == 1 {
+		if undoOK && one && total == 1 {
 			path += "&operation=" + strings.TrimPrefix(data, undoDirectPrefix)
+		}
+		if total > 1 && editToken != "" {
+			path += "&edit-session=" + editToken
 		}
 		row = append(row, models.InlineKeyboardButton{
 			Text:   buttonEditInPanel,
 			WebApp: &models.WebAppInfo{URL: app + path},
 		})
 	}
+	if len(row) == 0 {
+		return models.InlineKeyboardMarkup{}, false
+	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{row}}, true
+}
+
+func (h *Handler) editSessionToken(ctx context.Context, chatID int64, expenses, incomes []int64) string {
+	if h.service == nil || h.panelApp() == "" || chatID <= 0 || len(expenses)+len(incomes) <= 1 {
+		return ""
+	}
+	token, err := h.service.SaveEditSession(ctx, chatID, expenses, incomes)
+	if err != nil {
+		h.logger.Warn("не удалось создать сессию редактирования", "error", err)
+		return ""
+	}
+	return token
 }
 
 func encodeUndoDirect(expenses, incomes []int64) (string, bool) {

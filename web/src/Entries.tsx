@@ -23,6 +23,7 @@ import { describeChipLimit } from './limits'
 import { LimitEditor } from './LimitEditor'
 import { Donut } from './Donut'
 import { EntryModal } from './EntryModal'
+import { BulkEditSession } from './BulkEditSession'
 import { buildSubscriptionsSummary, loadSubscriptionEntries } from './subscriptionsSummary'
 
 const perPage = 30
@@ -88,11 +89,11 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return items.map((item, index) => ({ ...item, color: color(item.key, index) }))
 }
 
-type Props = { initialOperation?: RegExpMatchArray | null; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
+type Props = { initialOperation?: RegExpMatchArray | null; initialEditSession?: string; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation, initialLimits, addingExpense, setAddingExpense }: Props) {
+export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation, initialEditSession, initialLimits, addingExpense, setAddingExpense }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
   const userID = String(viewerID || '')
@@ -101,6 +102,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
   const [rangeTo, setRangeTo] = useState('')
   const [version, setVersion] = useState(0)
   const [filterReset, setFilterReset] = useState(0)
+  const [editSessionToken, setEditSessionToken] = useState<string | null>(initialEditSession ?? null)
   const [currency, setCurrency] = useState('RUB')
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [accountsError, setAccountsError] = useState('')
@@ -177,6 +179,13 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
     setFilterReset(value => value + 1)
     setPeriod(periodAt('month', month))
     showSection('expenses')
+  }
+  if (editSessionToken) {
+    return <BulkEditSession
+      token={editSessionToken}
+      onClose={() => { setEditSessionToken(null); refresh(); onChanged?.() }}
+      onChanged={() => { refresh(); onChanged?.() }}
+    />
   }
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label="Разделы операций" />

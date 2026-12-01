@@ -431,3 +431,23 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
     padding-right: calc(2px + var(--receipt-step-slant));
   }
 }
+
+.bulk-edit-session .bulk-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line, #d8d8d8);
+}
+.bulk-edit-session .bulk-edit-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 120px;
+  flex: 1 1 140px;
+}
+.bulk-edit-session .bulk-edit-kind { flex: 1 1 100%; font-weight: 600; }
+.bulk-edit-session .bulk-edit-row .danger { margin-left: auto; }
+.bulk-edit-session .bulk-edit-row .error { flex: 1 1 100%; margin: 0; }
+.bulk-edit-session .bulk-edit-actions { display: flex; gap: 10px; padding-top: 12px; }

@@ -28,6 +28,9 @@ type Repository interface {
 	CategoryLimits(context.Context, *int64) ([]domain.CategoryLimit, error)
 	SetCategoryLimit(context.Context, domain.CategoryLimit) error
 	ListUsers(context.Context) ([]domain.User, error)
+	CreateOperationEditSession(context.Context, int64, []int64, []int64, time.Time) (string, error)
+	GetOperationEditSession(context.Context, string, int64) ([]int64, []int64, error)
+	DeleteOperationEditSession(context.Context, string, int64) error
 }
 
 type Service struct {

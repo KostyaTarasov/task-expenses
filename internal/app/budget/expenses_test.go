@@ -64,6 +64,13 @@ func (f *fakeRepo) CategoryLimits(context.Context, *int64) ([]domain.CategoryLim
 }
 func (f *fakeRepo) SetCategoryLimit(context.Context, domain.CategoryLimit) error { return nil }
 func (f *fakeRepo) ListUsers(context.Context) ([]domain.User, error)             { return nil, nil }
+func (f *fakeRepo) CreateOperationEditSession(context.Context, int64, []int64, []int64, time.Time) (string, error) {
+	return "", nil
+}
+func (f *fakeRepo) GetOperationEditSession(context.Context, string, int64) ([]int64, []int64, error) {
+	return nil, nil, domain.ErrNotFound
+}
+func (f *fakeRepo) DeleteOperationEditSession(context.Context, string, int64) error { return nil }
 func TestCreateDefaultsDate(t *testing.T) {
 	r := &fakeRepo{}
 	s := New(r, time.UTC)

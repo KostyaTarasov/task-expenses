@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -272,6 +274,34 @@ func (p *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 	return users, rows.Err()
 }
 
+func (p *Store) CreateOperationEditSession(ctx context.Context, userID int64, expenseIDs, incomeIDs []int64, expiresAt time.Time) (string, error) {
+	token, err := newEditToken()
+	if err != nil {
+		return "", err
+	}
+	_, err = p.db(ctx).Exec(ctx, `INSERT INTO operation_edit_sessions (id, user_id, expense_ids, income_ids, expires_at)
+		VALUES ($1,$2,$3,$4,$5)`, token, userID, expenseIDs, incomeIDs, expiresAt)
+	return token, err
+}
+
+func (p *Store) GetOperationEditSession(ctx context.Context, token string, userID int64) ([]int64, []int64, error) {
+	var expenseIDs, incomeIDs []int64
+	err := p.db(ctx).QueryRow(ctx, `SELECT expense_ids, income_ids FROM operation_edit_sessions
+		WHERE id=$1 AND user_id=$2 AND expires_at > now()`, token, userID).
+		Scan(&expenseIDs, &incomeIDs)
+	if err != nil {
+		return nil, nil, errEditSessionNotFound
+	}
+	return expenseIDs, incomeIDs, nil
+}
+
+func (p *Store) DeleteOperationEditSession(ctx context.Context, token string, userID int64) error {
+	_, err := p.db(ctx).Exec(ctx, `DELETE FROM operation_edit_sessions WHERE id=$1 AND user_id=$2`, token, userID)
+	return err
+}
+
+var errEditSessionNotFound = fmt.Errorf("%w: сессия редактирования не найдена или истекла", domain.ErrNotFound)
+
 func (p *Store) SeedDemo(ctx context.Context, now time.Time) error {
 	if err := p.UpsertUser(ctx, 1, "Анна"); err != nil {
 		return err
@@ -307,4 +337,12 @@ func (p *Store) SeedDemo(ctx context.Context, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+func newEditToken() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
 }
