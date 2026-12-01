@@ -112,11 +112,14 @@ func tableWithSeparator(rows [][]string, footer bool, separator string, leftColu
 			cells[j] = pad(cell, widths[j], j > 0 && !slices.Contains(leftColumns, j))
 		}
 		if footer && i == len(rows)-1 {
-			out.WriteString(strings.Repeat("-", width) + "\n")
+			out.WriteString(strings.Repeat("-", width))
+			out.WriteString("\n")
 		}
-		out.WriteString(strings.TrimRight(strings.Join(cells, separator), " ") + "\n")
+		out.WriteString(strings.TrimRight(strings.Join(cells, separator), " "))
+		out.WriteString("\n")
 		if i == 0 {
-			out.WriteString(strings.Repeat("-", width) + "\n")
+			out.WriteString(strings.Repeat("-", width))
+			out.WriteString("\n")
 		}
 	}
 	return "<pre>" + html.EscapeString(strings.TrimRight(out.String(), "\n")) + "</pre>"
