@@ -463,7 +463,14 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 	if intent == "" && pending.step == debtStepPhotoIntent && strings.EqualFold(strings.TrimSpace(m.Text), "Отмена") {
 		intent = "cancel"
 	}
-	if intent == "" || (intent == "cancel" && m.Text == "/cancel" && pending.step != debtStepPhotoIntent) {
+	if intent == "" {
+		if pending.step == debtStepPhotoIntent {
+			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
+			return true
+		}
+		return false
+	}
+	if intent == "cancel" && m.Text == "/cancel" && pending.step != debtStepPhotoIntent {
 		return false
 	}
 	if pending.step != debtStepPhotoIntent {
@@ -594,6 +601,7 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 	}
 	slices.SortFunc(all, func(a, b *photoChoice) int { return a.message.ID - b.message.ID })
 	previous := ""
+	produced := false
 	for _, c := range all {
 		captionFor := c.message.Caption
 		if c == choice {
@@ -609,9 +617,13 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 		if part == "" {
 			continue
 		}
+		produced = true
 		file, m := c.file, c.message
 		file.text = part
 		h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, &m, &file, started)
+	}
+	if !produced {
+		h.runStatementFallback(ctx, b, choice, caption, started)
 	}
 }
 
@@ -643,10 +655,34 @@ func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoCh
 		return "", false
 	}
 	if text == "" {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoUnreadable)
 		return "", false
 	}
 	return text, true
+}
+
+func (h *Handler) runStatementFallback(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string, started time.Time) {
+	m := choice.message
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
+	if err != nil {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
+		return
+	}
+	ocrCtx, usage := llm.WithUsage(requestCtx)
+	text, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
+	h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && text != "")
+	if err != nil {
+		h.sendFailure(ctx, b, &m, err)
+		return
+	}
+	if strings.TrimSpace(text) == "" {
+		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoUnreadable)
+		return
+	}
+	file := choice.file
+	file.text = text
+	h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, &m, &file, started)
 }
 
 func (h *Handler) recordPhotoIntent(ctx context.Context, token, intent string) {

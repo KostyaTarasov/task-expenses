@@ -257,6 +257,30 @@ func TestStatementLeavesScreensKeptByPanel(t *testing.T) {
 	}
 }
 
+func TestStatementFallbackReadsAsExpenseWhenUnreadable(t *testing.T) {
+	f := newPhotoBot(t)
+	f.vision.messages = []llm.Message{
+		{Role: "assistant", Content: ""},
+		{Role: "assistant", Content: "27.11, Татьяна П., −370,50 ₽, списание"},
+	}
+	f.message(1, "", true)
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 2, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
+	if f.vision.calls != 2 {
+		t.Fatalf("ожидался повторный общий чтение фото после пустой выписки, распознаваний=%d", f.vision.calls)
+	}
+	if f.files.Load() != 2 {
+		t.Fatalf("ожидались две загрузки фото, загрузок=%d", f.files.Load())
+	}
+	if f.chat.calls != 1 {
+		t.Fatalf("ожидался один вызов агента, вызовов=%d", f.chat.calls)
+	}
+	for _, call := range f.fake.calls {
+		if call.method == "sendMessage" && call.form["chat_id"] == "42" && strings.Contains(call.form["text"], textPhotoUnreadable) {
+			t.Fatalf("не должно быть мёртвой подсказки после повторного чтения: %s", call.form["text"])
+		}
+	}
+}
+
 type receiptPhotoImportStore struct {
 	*memory.Repository
 	queued  chan domain.ReceiptPhotoRequest
