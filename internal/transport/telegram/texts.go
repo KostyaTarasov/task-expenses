@@ -795,6 +795,7 @@ const (
 	buttonHelpInvest        = "📈 Инвестиции"
 	buttonHelpPrivacy       = "🔒 Приватность"
 	buttonHelpNotifications = "🔔 Уведомления"
+	buttonNotificationsOff  = "🔕 Уведомления"
 	buttonHelpWidgets       = "🧩 Живые карточки"
 	buttonHelpPrivacyPolicy = "📄 Политика конфиденциальности"
 

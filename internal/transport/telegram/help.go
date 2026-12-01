@@ -5,7 +5,6 @@ import (
 	"html"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -108,6 +107,26 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 		text += "\n\n<a href=\"" + html.EscapeString(link) + "\">" + buttonHelpPrivacyPolicy + "</a>"
 	}
 	h.sendHelpMessage(ctx, b, chatID, text, h.helpKeyboard(page, chatID))
+	if page == "home" && h.service != nil {
+		h.sendNotificationsToggle(ctx, b, chatID)
+	}
+}
+
+func (h *Handler) sendNotificationsToggle(ctx context.Context, b *bot.Bot, userID int64) {
+	enabled, err := h.service.NotificationsEnabled(ctx, userID)
+	if err != nil {
+		h.logger.Warn("не удалось получить состояние уведомлений", "user_id", userID, "error", err)
+		return
+	}
+	params := &bot.SendMessageParams{
+		ChatID:      userID,
+		Text:        textNotificationsTitle,
+		ParseMode:   models.ParseModeHTML,
+		ReplyMarkup: notificationsToggleMarkup(enabled),
+	}
+	if _, err := b.SendMessage(ctx, params); err != nil {
+		h.logger.Warn("не удалось отправить переключатель уведомлений", "user_id", userID, "error", err)
+	}
 }
 
 func (h *Handler) sendHelpMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, keyboard models.ReplyKeyboardMarkup) bool {
@@ -145,7 +164,7 @@ func (h *Handler) helpKeyboard(page string, chatID int64) models.ReplyKeyboardMa
 		rows = [][]models.KeyboardButton{
 			{{Text: buttonHelpBudget}, {Text: buttonHelpDebts}},
 			{{Text: buttonHelpAccounts}, {Text: buttonHelpInvest}},
-			{{Text: buttonHelpPrivacy}, {Text: buttonHelpNotifications}},
+			{{Text: buttonHelpPrivacy}},
 		}
 		if h.widgets != nil && h.auth.IsAdmin(chatID) {
 			rows = append(rows, []models.KeyboardButton{{Text: buttonHelpWidgets}})
@@ -219,25 +238,6 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 			return false
 		}
 		h.sendHelp(ctx, b, userID, "home")
-		return true
-	case buttonHelpNotifications:
-		if h.service == nil {
-			return false
-		}
-		h.clearPending(userID)
-		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		enabled, err := h.toggleNotifications(requestCtx, userID, fullName(m.From.FirstName, m.From.LastName))
-		if err != nil {
-			h.logger.Warn("не удалось переключить уведомления", "user_id", userID, "error", err)
-			h.send(requestCtx, b, userID, textDigestUpdateFailed)
-			return true
-		}
-		if enabled {
-			h.send(requestCtx, b, userID, textDigestTurnedOn)
-		} else {
-			h.send(requestCtx, b, userID, textDigestTurnedOff)
-		}
 		return true
 	case buttonHelpWidgets:
 		if h.widgets == nil || !h.auth.IsAdmin(userID) {

@@ -20,6 +20,7 @@ const (
 	notifShowCallback       = notifPrefix + "show"
 	notifOnCallback         = notifPrefix + "on"
 	notifOffCallback        = notifPrefix + "off"
+	notifToggleCallback     = notifPrefix + "toggle"
 	notificationOffCallback = digestPrefix + "off-notification"
 )
 
@@ -108,6 +109,16 @@ func notificationMarkup(prefix string, enabled bool) models.InlineKeyboardMarkup
 	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{
 		Text: buttonDigestOff, CallbackData: prefix + "off",
+	}}}}
+}
+
+func notificationsToggleMarkup(enabled bool) models.InlineKeyboardMarkup {
+	text := buttonNotificationsOff
+	if enabled {
+		text = buttonHelpNotifications
+	}
+	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{
+		Text: text, CallbackData: notifToggleCallback,
 	}}}}
 }
 
@@ -231,6 +242,20 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 			return true
 		}
 		h.enableNotificationsWithZone(requestCtx, b, q, message.ID, prefix, zone)
+		return true
+	case "toggle":
+		enabled, err := h.toggleNotifications(requestCtx, q.From.ID, fullName(q.From.FirstName, q.From.LastName))
+		if err != nil {
+			h.logger.Warn("не удалось переключить уведомления", "user_id", q.From.ID, "error", err)
+			h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
+			return true
+		}
+		if _, err := b.EditMessageReplyMarkup(requestCtx, &bot.EditMessageReplyMarkupParams{
+			ChatID: q.From.ID, MessageID: message.ID, ReplyMarkup: notificationsToggleMarkup(enabled),
+		}); err != nil {
+			h.logger.Warn("не удалось обновить кнопку уведомлений", "user_id", q.From.ID, "error", err)
+		}
+		h.answer(requestCtx, b, q.ID, "", false)
 		return true
 	case "off", "off-notification":
 	default:
