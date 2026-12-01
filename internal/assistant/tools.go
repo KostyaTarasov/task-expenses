@@ -156,7 +156,8 @@ func (a *Agent) executeOnce(ctx context.Context, userID int64, call llm.ToolCall
 		call = withoutDebtConfirmation(call, confirmed)
 	}
 	key := canonicalCall(call)
-	if state != nil {
+	repeatable := statementMode(ctx)
+	if state != nil && !repeatable {
 		if result, ok := state.replay[key]; ok {
 			return result, true
 		}
@@ -166,7 +167,7 @@ func (a *Agent) executeOnce(ctx context.Context, userID int64, call llm.ToolCall
 	if state != nil {
 		state.observeDepositEffect(before, result)
 		state.observe(call, result)
-		if _, write := writeTools[call.Function.Name]; write {
+		if _, write := writeTools[call.Function.Name]; write && !repeatable {
 			state.replay[key] = compactToolResult(result, 4000)
 		}
 	}

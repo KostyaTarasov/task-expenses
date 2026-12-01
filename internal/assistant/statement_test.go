@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
@@ -31,6 +32,27 @@ func TestStatementSkipsDepositInterestOnlyWithTrackedDeposit(t *testing.T) {
 		if saved := len(list.Items) == 1; saved != tc.saved {
 			t.Fatalf("%s: записан=%v, ожидалось %v: %s", name, saved, tc.saved, result)
 		}
+	}
+}
+
+func TestStatementAgentRecordsIdenticalToolCalls(t *testing.T) {
+	store := memory.New()
+	call := llm.ToolCall{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":50,"category":"транспорт","comment":"Метро"}`}}
+	second := call
+	second.ID = "2"
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{call}},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{second}},
+		{Role: "assistant", Content: "Готово"},
+	}}
+	a := New(fake, budget.New(store, time.UTC), time.UTC)
+	ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
+	if _, _, err := a.HandleWithEffects(ctx, 7, "выписка"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: ptrUser(7)})
+	if err != nil || len(list.Items) != 2 {
+		t.Fatalf("расходы = %+v, %v", list.Items, err)
 	}
 }
 
