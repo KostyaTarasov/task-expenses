@@ -155,6 +155,19 @@ html {
   flex: none;
 }
 
+.workspace-statement-button {
+  width: auto;
+  height: auto;
+  padding: 4px 6px;
+  row-gap: 2px;
+}
+
+.workspace-statement-label {
+  font-size: 10px;
+  line-height: 1.15;
+  text-align: center;
+}
+
 .workspace-month {
   width: 124px;
   max-width: 190px;

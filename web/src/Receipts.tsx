@@ -127,6 +127,7 @@ export function NewReceipt({ today, onCancel }: { today: string; onCancel: () =>
           if (file) void uploadPhoto(file)
         }} />
         <button type="button" className="wide" disabled={busy || uploading} onClick={() => photoInput.current?.click()}>Добавить фото</button>
+        <p className="hint">Фото чека: сними камерой или выбери из галереи.</p>
         {uploading && <p className="notice" role="status">Загружаю фото чека…</p>}
         {photoError && <p className="error" role="alert">{photoError} {pendingPhoto.current && <button type="button" className="text" onClick={() => void uploadPhoto()}>Повторить загрузку</button>}</p>}
       </div>
