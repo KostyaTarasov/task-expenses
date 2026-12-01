@@ -541,3 +541,35 @@ func TestOpenAIQueueSerializesRequests(t *testing.T) {
 		t.Fatalf("max in-flight = %d, want 1", maxInFlight.Load())
 	}
 }
+
+func TestOpenAIQueueNoCrossTalk(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(body))
+		mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer server.Close()
+	o := NewOpenAI(server.URL, "", "a", 5*time.Second, 0)
+	var wg sync.WaitGroup
+	for i := range 4 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, _ = o.Chat(context.Background(), []Message{{Role: "user", Content: "USER-" + string(rune('0'+i))}}, nil)
+		}(i)
+	}
+	wg.Wait()
+	if len(bodies) != 4 {
+		t.Fatalf("requests = %d, want 4", len(bodies))
+	}
+	for _, body := range bodies {
+		if strings.Count(body, "USER-") != 1 {
+			t.Fatalf("cross-talk in body: %s", body)
+		}
+	}
+}
