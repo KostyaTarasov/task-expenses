@@ -104,6 +104,24 @@ func TestProductAnalytics(t *testing.T) {
 	}
 }
 
+func TestRecordPhotoIntentStatement(t *testing.T) {
+	p := analyticsDatabase(t)
+	ctx := context.Background()
+	key := fmt.Sprintf("statement-%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		if _, err := p.pool.Exec(ctx, `DELETE FROM anonymous_product_events WHERE event_key=$1`, key); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := p.RecordPhotoIntent(ctx, key, "statement", domain.Date{Time: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	var choice string
+	if err := p.pool.QueryRow(ctx, `SELECT choice FROM anonymous_product_events WHERE event_key=$1 AND kind='photo_intent'`, key).Scan(&choice); err != nil || choice != "statement" {
+		t.Fatalf("choice=%q err=%v", choice, err)
+	}
+}
+
 func TestAnonymousProductEventsAreDeduplicated(t *testing.T) {
 	p := analyticsDatabase(t)
 	users := analyticsUsers(t, p, 2)
