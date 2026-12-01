@@ -419,6 +419,10 @@ func (h *Handler) clearPendingState(userID int64, withReceiptPick bool) debtStep
 }
 
 func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) {
+	caller := ctx
+	replyCtx, stopReply := context.WithTimeout(context.WithoutCancel(ctx), 2*h.timeout)
+	defer stopReply()
+	ctx = replyCtx
 	var draft *startingBalancesDraft
 	if file != nil && file.voice && m.Chat.ID == m.From.ID {
 		draft = h.startingBalancesInput(m.From.ID, m.ID)
@@ -433,7 +437,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	}()
 	release := func() {}
 	if h.queue != nil {
-		waitCtx, cancel := context.WithTimeout(ctx, h.timeout)
+		waitCtx, cancel := context.WithTimeout(caller, h.timeout)
 		waitStarted := time.Now()
 		enterRelease, err := h.queue.enter(waitCtx, m.From.ID, func() {
 			h.logger.Info("сообщение ждёт очереди к ИИ", "user_id", m.From.ID)
@@ -449,7 +453,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		}
 		release = enterRelease
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	requestCtx, cancel := context.WithTimeout(caller, h.timeout)
 	defer cancel()
 	requestCtx, usage := llm.WithUsage(requestCtx)
 	usageKind := domain.AIUsageText
@@ -527,9 +531,9 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		if len(expenses)+len(incomes)+len(createdDebts) > 0 || strings.HasPrefix(answer, "Готово.") {
 			h.sendEntryReply(ctx, b, m.Chat.ID, answer, expenses, incomes)
 			if len(expenses)+len(incomes) > 0 {
-				h.syncDashboard(requestCtx, b, m.Chat.ID, m.From.ID, true)
+				h.syncDashboard(ctx, b, m.Chat.ID, m.From.ID, true)
 			}
-			h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
+			h.offerInvites(ctx, b, m.Chat.ID, m.From.ID, createdDebts)
 		}
 		h.offerBalanceChoice(ctx, b, m.Chat.ID, m.From.ID, *balanceChoice)
 		return
@@ -539,9 +543,9 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		if len(expenses)+len(incomes)+len(createdDebts) > 0 || strings.HasPrefix(answer, "Готово.") {
 			h.sendEntryReply(ctx, b, m.Chat.ID, answer, expenses, incomes)
 			if len(expenses)+len(incomes) > 0 {
-				h.syncDashboard(requestCtx, b, m.Chat.ID, m.From.ID, true)
+				h.syncDashboard(ctx, b, m.Chat.ID, m.From.ID, true)
 			}
-			h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
+			h.offerInvites(ctx, b, m.Chat.ID, m.From.ID, createdDebts)
 		}
 		h.offerCurrencyChoice(ctx, b, m.Chat.ID, m.From.ID, *currencyChoice)
 		return
@@ -556,12 +560,12 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	expenses, incomes := created.IDs()
 	h.sendEntryReply(ctx, b, m.Chat.ID, reply, expenses, incomes)
 	if len(expenses)+len(incomes) > 0 {
-		h.syncDashboard(requestCtx, b, m.Chat.ID, m.From.ID, true)
+		h.syncDashboard(ctx, b, m.Chat.ID, m.From.ID, true)
 	}
 	if len(createdDebts) == 0 {
-		h.reofferChangedInvite(requestCtx, b, m.Chat.ID, m.From.ID, invite, terms)
+		h.reofferChangedInvite(ctx, b, m.Chat.ID, m.From.ID, invite, terms)
 	}
-	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, createdDebts)
+	h.offerInvites(ctx, b, m.Chat.ID, m.From.ID, createdDebts)
 }
 
 func (h *Handler) reactToMessage(ctx context.Context, b *bot.Bot, m *models.Message, emoji string) bool {

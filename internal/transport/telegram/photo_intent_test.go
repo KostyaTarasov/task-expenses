@@ -501,6 +501,16 @@ func TestPhotoExpiredChoiceCannotRunOCR(t *testing.T) {
 	}
 }
 
+func TestAgentRepliesAfterCallerContextExpires(t *testing.T) {
+	f := newPhotoBot(t)
+	f.chat.wait = true
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m := &models.Message{ID: 1, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: "кофе 5"}
+	f.h.askAgent(ctx, f.b, m, nil, time.Now())
+	f.fake.find(t, "sendMessage", "42", textAIUnavailable)
+}
+
 func TestPhotoCaptionIntentIsConservative(t *testing.T) {
 	for caption, want := range map[string]string{
 		"Это не расход, а долг":         "",
