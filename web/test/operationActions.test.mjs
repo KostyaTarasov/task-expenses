@@ -24,6 +24,11 @@ test('home and excel icon buttons share a compact right-aligned toolbar group', 
   assert.match(tsx, /<div className="workspace-toolbar-actions">\{home\}\{statement\}\{excel\}/)
 })
 
+test('statement action accessible name includes its visible label while uploading', () => {
+  assert.match(tsx, /aria-label=\{uploading \? 'Скрин истории банка — загрузка' : 'Скрин истории банка'\}/)
+  assert.match(tsx, /<span className="workspace-statement-label">Скрин истории<br \/>банка<\/span>/)
+})
+
 test('toolbar action buttons use 44px touch targets, 26px Excel SVG, and reduced-motion-safe pulse', () => {
   assert.match(css, /\.workspace-toolbar-actions\s*\{[^}]*margin-left:\s*auto\b/)
   assert.match(css, /\.workspace-icon-button,\s*\.workspace-excel-button\s*\{[^}]*width:\s*44px\b[^}]*height:\s*44px\b[^}]*min-height:\s*44px\b/)
