@@ -1,3 +1,5 @@
+DELETE FROM anonymous_product_events WHERE kind = 'photo_intent' AND choice = 'statement';
+
 ALTER TABLE anonymous_product_events
   DROP CONSTRAINT anonymous_product_events_check,
   ADD CONSTRAINT anonymous_product_events_check CHECK (

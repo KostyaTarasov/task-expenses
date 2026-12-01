@@ -122,6 +122,43 @@ func TestRecordPhotoIntentStatement(t *testing.T) {
 	}
 }
 
+func TestStatementPhotoIntentMigrationDownWithRecordedEvent(t *testing.T) {
+	p := analyticsDatabase(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		rollbackCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if err := tx.Rollback(rollbackCtx); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	key := fmt.Sprintf("statement-down-%d", time.Now().UnixNano())
+	if _, err := tx.Exec(ctx, `INSERT INTO anonymous_product_events (event_key,kind,choice,occurred_on)
+		VALUES ($1,'photo_intent','statement',$2::date)`, key, time.Now().UTC().Format("2006-01-02")); err != nil {
+		t.Fatal(err)
+	}
+	down, err := os.ReadFile("../../../migrations/081_statement_photo_intent.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, string(down)); err != nil {
+		t.Fatalf("откат миграции после события statement: %v", err)
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM anonymous_product_events WHERE event_key=$1 AND kind='photo_intent')`, key).Scan(&exists); err != nil {
+		t.Fatal(err)
+	}
+	if exists {
+		t.Fatal("событие statement осталось после отката миграции")
+	}
+}
+
 func TestAnonymousProductEventsAreDeduplicated(t *testing.T) {
 	p := analyticsDatabase(t)
 	users := analyticsUsers(t, p, 2)
