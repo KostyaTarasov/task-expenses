@@ -141,51 +141,45 @@ func TestHelpNotificationsToggleImmediately(t *testing.T) {
 	ctx := context.Background()
 	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
 
-	// `buttonHelpNotifications` переехала с нижней клавиатуры на inline-кнопку.
 	board := f.handler.helpKeyboard("home", 7)
+	if len(board.Keyboard) != 4 || len(board.Keyboard[2]) != 2 || board.Keyboard[2][1].Text != buttonHelpNotifications || board.Keyboard[len(board.Keyboard)-1][0].Text != buttonBack {
+		t.Fatalf("unexpected help keyboard: %+v", board.Keyboard)
+	}
 	for _, row := range board.Keyboard {
 		for _, btn := range row {
-			if strings.Contains(btn.Text, "Итог недели") || btn.Text == buttonHelpNotifications || btn.Text == buttonNotificationsOff {
-				t.Fatalf("unexpected button on home keyboard: %+v", btn)
+			if strings.Contains(btn.Text, "Итог недели") {
+				t.Fatalf("help still contains weekly digest button: %+v", board.Keyboard)
 			}
 		}
 	}
 
-	lastEdit := func() string {
-		edits := callsOf(f.fake, "editMessageReplyMarkup")
-		if len(edits) == 0 {
-			t.Fatalf("expected editMessageReplyMarkup, calls=%+v", f.fake.calls)
-		}
-		return edits[len(edits)-1].form["reply_markup"]
+	// По умолчанию выключены: нажатие сразу переключает в БД и шлёт подтверждение без клавиатуры.
+	f.message(1, 7, buttonHelpNotifications, false)
+	on := f.fake.find(t, "sendMessage", "7", textDigestTurnedOn)
+	if on.form["reply_markup"] != "" {
+		t.Fatalf("подтверждение не должно содержать клавиатуру: %+v", on.form)
 	}
-
-	// По умолчанию выключены: нажатие сразу включает, смайл кнопки меняется на 🔔.
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifToggleCallback)
 	enabled, err := f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || !enabled {
 		t.Fatalf("expected notifications enabled, got enabled=%v err=%v", enabled, err)
 	}
-	if markup := lastEdit(); !strings.Contains(markup, buttonHelpNotifications) || !strings.Contains(markup, notifToggleCallback) {
-		t.Fatalf("expected 🔔 toggle button: %s", markup)
-	}
 
-	// Повторное нажатие отключает, смайл кнопки меняется на 🔕.
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifToggleCallback)
+	// Повторное нажатие отключает.
+	f.message(2, 7, buttonHelpNotifications, false)
+	off := f.fake.find(t, "sendMessage", "7", textDigestTurnedOff)
+	if off.form["reply_markup"] != "" {
+		t.Fatalf("подтверждение не должно содержать клавиатуру: %+v", off.form)
+	}
 	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || enabled {
 		t.Fatalf("expected notifications disabled, got enabled=%v err=%v", enabled, err)
 	}
-	if markup := lastEdit(); !strings.Contains(markup, buttonNotificationsOff) || !strings.Contains(markup, notifToggleCallback) {
-		t.Fatalf("expected 🔕 toggle button: %s", markup)
-	}
 
 	// Третье нажатие снова включает.
-	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifToggleCallback)
+	f.message(3, 7, buttonHelpNotifications, false)
+	f.fake.find(t, "sendMessage", "7", textDigestTurnedOn)
 	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || !enabled {
 		t.Fatalf("expected re-enabled notifications, got enabled=%v err=%v", enabled, err)
-	}
-	if markup := lastEdit(); !strings.Contains(markup, buttonHelpNotifications) {
-		t.Fatalf("expected 🔔 toggle button: %s", markup)
 	}
 }

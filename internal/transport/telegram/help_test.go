@@ -77,7 +77,7 @@ func TestHelpReplyKeyboardOpensTopicsAndGoesBack(t *testing.T) {
 		!strings.Contains(home.form["reply_markup"], buttonBack) || strings.Contains(home.form["reply_markup"], "callback_data") {
 		t.Fatalf("help did not show keyboard topics: %+v", home.form)
 	}
-	if f.fake.sentTo("7") != 2 {
+	if f.fake.sentTo("7") != 1 {
 		t.Fatal("feedback invite must be a link inside help text")
 	}
 	if actionFor("/start feedback") != actionFeedback {
@@ -118,11 +118,8 @@ func TestHelpKeyboardOpensNotificationsAndWidgets(t *testing.T) {
 	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
 	f.handler.WithPanel(auth.New(nil, map[int64]struct{}{7: {}}), "").WithWidgets(widget.New(f.store))
 
-	f.message(1, 7, buttonHelp, false)
-	notif := f.fake.find(t, "sendMessage", "7", "Уведомления")
-	if !strings.Contains(notif.form["reply_markup"], notifToggleCallback) {
-		t.Fatalf("notifications must be an inline toggle: %+v", notif.form)
-	}
+	f.message(1, 7, buttonHelpNotifications, false)
+	f.fake.find(t, "sendMessage", "7", "Уведомления")
 	f.message(2, 7, buttonHelpWidgets, false)
 	f.fake.find(t, "sendMessage", "7", "Живые карточки")
 }
