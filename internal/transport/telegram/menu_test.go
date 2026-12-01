@@ -735,7 +735,12 @@ func TestBudgetHistoryUsesNativeExpandableBlocksWithoutButtons(t *testing.T) {
 		}
 	}
 	if _, err := expenses.Create(ctx, domain.CreateExpense{
-		UserID: 42, Amount: 49900, Category: domain.Subscriptions, SpentAt: today.AddDate(0, 0, -8), Comment: "музыка",
+		UserID: 42, Amount: 49900, Category: domain.Subscriptions, SpentAt: today, Comment: "музыка",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := expenses.Create(ctx, domain.CreateExpense{
+		UserID: 42, Amount: 12300, Category: domain.Transport, SpentAt: today.AddDate(0, 0, -11), Comment: "трата",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -747,7 +752,7 @@ func TestBudgetHistoryUsesNativeExpandableBlocksWithoutButtons(t *testing.T) {
 	sent := calls["sendMessage"]
 	if strings.Count(sent, "<blockquote expandable>") != 2 ||
 		strings.Contains(sent, "<pre>") ||
-		strings.Count(sent, " ₽ · трата") != budgetRecentLimit ||
+		strings.Count(sent, " ₽ · трата") != budgetRecentLimit-1 ||
 		!strings.Contains(sent, "…</blockquote>") ||
 		!strings.Contains(sent, "• "+string(domain.Transport)+" — ") ||
 		!strings.Contains(sent, "• "+string(domain.Cafes)+" — ") ||
