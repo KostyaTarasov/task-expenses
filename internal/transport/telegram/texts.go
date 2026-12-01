@@ -873,7 +873,7 @@ const ()
 const (
 	buttonPhotoExpense      = "💸 Расход"
 	buttonPhotoIncome       = "💰 Доход"
-	buttonPhotoStatement    = "🏦 Расходы и доходы из истории банка"
+	buttonPhotoStatement    = "🏦 Расходы/доходы из истории банка"
 	buttonPhotoSplit        = "🧾 Разделить чек"
 	buttonPhotoCancel       = "✖️ Отмена"
 	buttonPhotoInspect      = "🔍 Прочитать фото"
