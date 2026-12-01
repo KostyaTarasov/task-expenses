@@ -107,7 +107,7 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 		link := strings.TrimRight(strings.TrimSpace(h.panel), "/") + "/privacy"
 		text += "\n\n<a href=\"" + html.EscapeString(link) + "\">" + buttonHelpPrivacyPolicy + "</a>"
 	}
-	h.sendHelpMessage(ctx, b, chatID, text, h.helpKeyboard(page, chatID))
+	h.sendHelpMessage(ctx, b, chatID, text, h.helpKeyboard(ctx, page, chatID))
 }
 
 func (h *Handler) sendHelpMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, keyboard models.ReplyKeyboardMarkup) bool {
@@ -139,13 +139,19 @@ func (h *Handler) handleHelpCallback(ctx context.Context, b *bot.Bot, q *models.
 	return true
 }
 
-func (h *Handler) helpKeyboard(page string, chatID int64) models.ReplyKeyboardMarkup {
+func (h *Handler) helpKeyboard(ctx context.Context, page string, chatID int64) models.ReplyKeyboardMarkup {
 	var rows [][]models.KeyboardButton
 	if page == "home" {
+		notifButton := buttonHelpNotifications
+		if h.service != nil {
+			if enabled, err := h.service.NotificationsEnabled(ctx, chatID); err == nil && !enabled {
+				notifButton = buttonNotificationsOff
+			}
+		}
 		rows = [][]models.KeyboardButton{
 			{{Text: buttonHelpBudget}, {Text: buttonHelpDebts}},
 			{{Text: buttonHelpAccounts}, {Text: buttonHelpInvest}},
-			{{Text: buttonHelpPrivacy}, {Text: buttonHelpNotifications}},
+			{{Text: buttonHelpPrivacy}, {Text: notifButton}},
 		}
 		if h.widgets != nil && h.auth.IsAdmin(chatID) {
 			rows = append(rows, []models.KeyboardButton{{Text: buttonHelpWidgets}})
@@ -220,7 +226,7 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		}
 		h.sendHelp(ctx, b, userID, "home")
 		return true
-	case buttonHelpNotifications:
+	case buttonHelpNotifications, buttonNotificationsOff:
 		if h.service == nil {
 			return false
 		}
@@ -233,11 +239,11 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 			h.send(requestCtx, b, userID, textDigestUpdateFailed)
 			return true
 		}
+		text := textDigestTurnedOff
 		if enabled {
-			h.send(requestCtx, b, userID, textDigestTurnedOn)
-		} else {
-			h.send(requestCtx, b, userID, textDigestTurnedOff)
+			text = textDigestTurnedOn
 		}
+		h.sendHelpMessage(requestCtx, b, userID, text, h.helpKeyboard(requestCtx, "home", userID))
 		return true
 	case buttonHelpWidgets:
 		if h.widgets == nil || !h.auth.IsAdmin(userID) {

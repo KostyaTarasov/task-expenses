@@ -141,8 +141,9 @@ func TestHelpNotificationsToggleImmediately(t *testing.T) {
 	ctx := context.Background()
 	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
 
-	board := f.handler.helpKeyboard("home", 7)
-	if len(board.Keyboard) != 4 || len(board.Keyboard[2]) != 2 || board.Keyboard[2][1].Text != buttonHelpNotifications || board.Keyboard[len(board.Keyboard)-1][0].Text != buttonBack {
+	board := f.handler.helpKeyboard(ctx, "home", 7)
+	// `buttonHelpNotifications`/`buttonNotificationsOff` в нижней постоянной панели; по умолчанию выключено → 🔕.
+	if len(board.Keyboard) != 4 || len(board.Keyboard[2]) != 2 || board.Keyboard[2][1].Text != buttonNotificationsOff || board.Keyboard[len(board.Keyboard)-1][0].Text != buttonBack {
 		t.Fatalf("unexpected help keyboard: %+v", board.Keyboard)
 	}
 	for _, row := range board.Keyboard {
@@ -153,22 +154,22 @@ func TestHelpNotificationsToggleImmediately(t *testing.T) {
 		}
 	}
 
-	// По умолчанию выключены: нажатие сразу переключает в БД и шлёт подтверждение без клавиатуры.
-	f.message(1, 7, buttonHelpNotifications, false)
+	// По умолчанию выключены: нажатие сразу включает в БД, смайл в нижней панели меняется на 🔔.
+	f.message(1, 7, buttonNotificationsOff, false)
 	on := f.fake.find(t, "sendMessage", "7", textDigestTurnedOn)
-	if on.form["reply_markup"] != "" {
-		t.Fatalf("подтверждение не должно содержать клавиатуру: %+v", on.form)
+	if !strings.Contains(on.form["reply_markup"], buttonHelpNotifications) || strings.Contains(on.form["reply_markup"], buttonNotificationsOff) {
+		t.Fatalf("expected 🔔 button re-sent: %+v", on.form)
 	}
 	enabled, err := f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || !enabled {
 		t.Fatalf("expected notifications enabled, got enabled=%v err=%v", enabled, err)
 	}
 
-	// Повторное нажатие отключает.
+	// Повторное нажатие отключает, смайл в нижней панели меняется на 🔕.
 	f.message(2, 7, buttonHelpNotifications, false)
 	off := f.fake.find(t, "sendMessage", "7", textDigestTurnedOff)
-	if off.form["reply_markup"] != "" {
-		t.Fatalf("подтверждение не должно содержать клавиатуру: %+v", off.form)
+	if !strings.Contains(off.form["reply_markup"], buttonNotificationsOff) {
+		t.Fatalf("expected 🔕 button re-sent: %+v", off.form)
 	}
 	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || enabled {
@@ -176,7 +177,7 @@ func TestHelpNotificationsToggleImmediately(t *testing.T) {
 	}
 
 	// Третье нажатие снова включает.
-	f.message(3, 7, buttonHelpNotifications, false)
+	f.message(3, 7, buttonNotificationsOff, false)
 	f.fake.find(t, "sendMessage", "7", textDigestTurnedOn)
 	enabled, err = f.handler.service.NotificationsEnabled(ctx, 7)
 	if err != nil || !enabled {
