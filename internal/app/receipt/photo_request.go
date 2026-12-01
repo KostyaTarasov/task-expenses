@@ -3,6 +3,8 @@ package receipt
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -32,6 +34,18 @@ func (s *Service) OfferPhoto(ctx context.Context, id string, owner int64, fileID
 }
 
 func (s *Service) UploadPhoto(ctx context.Context, id string, owner int64, data []byte) error {
+	return s.uploadPhoto(ctx, id, owner, data, "")
+}
+
+func (s *Service) UploadStatementPhoto(ctx context.Context, owner int64, data []byte) error {
+	var entropy [16]byte
+	if _, err := rand.Read(entropy[:]); err != nil {
+		return fmt.Errorf("создать идентификатор выписки: %w", err)
+	}
+	return s.uploadPhoto(ctx, hex.EncodeToString(entropy[:]), owner, data, "statement")
+}
+
+func (s *Service) uploadPhoto(ctx context.Context, id string, owner int64, data []byte, intent string) error {
 	if owner <= 0 {
 		return domain.ErrUnauthorized
 	}
@@ -52,7 +66,7 @@ func (s *Service) UploadPhoto(ctx context.Context, id string, owner int64, data 
 	if !ok {
 		return domain.ErrReceiptNotFound
 	}
-	return r.QueueReceiptUpload(ctx, domain.ReceiptPhotoRequest{ID: id, Owner: owner, MIME: "image/" + format, Image: data}, s.now(), draftLimit)
+	return r.QueueReceiptUpload(ctx, domain.ReceiptPhotoRequest{ID: id, Owner: owner, MIME: "image/" + format, Image: data, Intent: intent}, s.now(), draftLimit)
 }
 
 func (s *Service) RequestPhoto(ctx context.Context, id string, owner int64) (string, error) {
@@ -68,6 +82,14 @@ func (s *Service) RequestPhoto(ctx context.Context, id string, owner int64) (str
 		return "", err
 	}
 	return "ready", nil
+}
+
+func (s *Service) FinishStatementPhoto(ctx context.Context, job domain.ReceiptPhotoRequest, outcome string) error {
+	r, ok := s.repo.(photoRepository)
+	if !ok {
+		return domain.ErrReceiptNotFound
+	}
+	return r.FinishReceiptPhoto(ctx, job, outcome)
 }
 
 func (s *Service) DismissPhoto(ctx context.Context, id string, owner int64) (bool, error) {

@@ -31,10 +31,10 @@ func (p *Store) QueueReceiptUpload(ctx context.Context, job domain.ReceiptPhotoR
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('receipt-upload:' || $1::bigint::text,0))`, job.Owner); err != nil {
 		return fmt.Errorf("заблокировать очередь фото пользователя: %w", err)
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO receipt_photo_requests (id,user_id,file_id,mime,image,uploaded_at,expires_at)
-		SELECT $1,$2,'',$3,$4,$5,$6 WHERE (
-			SELECT count(*) FROM receipt_photo_requests WHERE user_id=$2 AND uploaded_at IS NOT NULL AND expires_at>$5 AND (uploaded_at>$7 OR image IS NOT NULL)
-		) < $8 ON CONFLICT (id) DO NOTHING`, job.ID, job.Owner, job.MIME, job.Image, now, now.Add(24*time.Hour), now.Add(-time.Hour), limit)
+	tag, err := tx.Exec(ctx, `INSERT INTO receipt_photo_requests (id,user_id,file_id,mime,image,intent,uploaded_at,expires_at)
+		SELECT $1,$2,'',$3,$4,$5,$6,$7 WHERE (
+			SELECT count(*) FROM receipt_photo_requests WHERE user_id=$2 AND uploaded_at IS NOT NULL AND expires_at>$6 AND (uploaded_at>$8 OR image IS NOT NULL)
+		) < $9 ON CONFLICT (id) DO NOTHING`, job.ID, job.Owner, job.MIME, job.Image, job.Intent, now, now.Add(24*time.Hour), now.Add(-time.Hour), limit)
 	if err != nil {
 		return fmt.Errorf("поставить фото чека в очередь: %w", err)
 	}
@@ -91,8 +91,8 @@ func (p *Store) ClaimReceiptPhoto(ctx context.Context, now time.Time) (domain.Re
 		SELECT id FROM receipt_photo_requests
 		WHERE expires_at>$1 AND COALESCE(requested_at,uploaded_at) IS NOT NULL AND outcome='' AND (claimed_at IS NULL OR claimed_at<$2)
 		ORDER BY COALESCE(requested_at,uploaded_at) LIMIT 1 FOR UPDATE SKIP LOCKED
-	) UPDATE receipt_photo_requests r SET claimed_at=$1 FROM next WHERE r.id=next.id RETURNING r.id,r.user_id,r.file_id,r.mime,r.image,r.claimed_at`,
-		now, now.Add(-3*time.Minute)).Scan(&job.ID, &job.Owner, &job.FileID, &job.MIME, &job.Image, &job.ClaimedAt)
+	) UPDATE receipt_photo_requests r SET claimed_at=$1 FROM next WHERE r.id=next.id RETURNING r.id,r.user_id,r.file_id,r.mime,r.image,r.intent,r.claimed_at`,
+		now, now.Add(-3*time.Minute)).Scan(&job.ID, &job.Owner, &job.FileID, &job.MIME, &job.Image, &job.Intent, &job.ClaimedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return job, domain.ErrReceiptNotFound
 	}

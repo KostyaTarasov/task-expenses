@@ -21,7 +21,7 @@ test('excel action renders the green SVG icon with accessibility, loading, hapti
 
 test('home and excel icon buttons share a compact right-aligned toolbar group', () => {
   assert.match(tsx, /className="workspace-icon-button workspace-home-button"/)
-  assert.match(tsx, /<div className="workspace-toolbar-actions">\{home\}\{excel\}<\/div>/)
+  assert.match(tsx, /<div className="workspace-toolbar-actions">\{home\}\{statement\}\{excel\}/)
 })
 
 test('toolbar action buttons use 44px touch targets, 26px Excel SVG, and reduced-motion-safe pulse', () => {

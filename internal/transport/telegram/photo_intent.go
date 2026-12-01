@@ -918,6 +918,10 @@ func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
 }
 
 func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
+	if job.Intent == "statement" {
+		h.importStatementPhoto(ctx, b, job)
+		return
+	}
 	h.recordPhotoIntent(ctx, job.ID, "split")
 	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
@@ -934,6 +938,55 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 	defer finish()
 	if err := h.receipts.FinishPhoto(save, job, input, job.MIME, photo, manual); err != nil {
 		h.logger.Warn("не удалось сохранить чек с фото", "error", err)
+	}
+}
+
+func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
+	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
+	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
+	var data []byte
+	var err error
+	if len(job.Image) > 0 {
+		data = job.Image
+	} else if job.FileID != "" {
+		data, err = download(request, b, job.FileID, maxPhotoBytes)
+		if err != nil {
+			h.logger.Warn("не удалось скачать фото выписки", "error", withoutURL(err))
+		}
+	}
+	if err != nil || len(data) == 0 {
+		stop()
+		save, finish := context.WithTimeout(ctx, 10*time.Second)
+		defer finish()
+		_ = h.receipts.FinishStatementPhoto(save, job, "failed")
+		return
+	}
+	ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(request, "statement"))
+	text, ocrErr := h.media.Photo(ocrCtx, data, job.MIME, "Запиши операции из выписки по фото.")
+	h.recordAIUsage(ctx, job.Owner, domain.AIUsagePhoto, usage, ocrErr == nil && text != "")
+	if ocrErr != nil {
+		h.logger.Warn("не удалось распознать выписку", "error", ocrErr)
+		stop()
+		save, finish := context.WithTimeout(ctx, 10*time.Second)
+		defer finish()
+		_ = h.receipts.FinishStatementPhoto(save, job, "failed")
+		return
+	}
+	if strings.TrimSpace(text) == "" {
+		stop()
+		save, finish := context.WithTimeout(ctx, 10*time.Second)
+		defer finish()
+		_ = h.receipts.FinishStatementPhoto(save, job, "failed")
+		return
+	}
+	file := &attachment{fileID: job.FileID, mime: job.MIME}
+	file.text = text
+	h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, m, file, time.Now())
+	stop()
+	save, finish := context.WithTimeout(ctx, 10*time.Second)
+	defer finish()
+	if err := h.receipts.FinishStatementPhoto(save, job, "ready"); err != nil {
+		h.logger.Warn("не удалось завершить выписку", "error", err)
 	}
 }
 

@@ -88,6 +88,7 @@ type ReceiptPhotoRequest struct {
 	FileID    string
 	MIME      string
 	Image     []byte
+	Intent    string
 	ClaimedAt time.Time
 }
 
