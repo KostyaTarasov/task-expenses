@@ -34,6 +34,16 @@ func claimsWrite(text string) bool {
 	return false
 }
 
+func claimsWriteCount(text string) int {
+	count := 0
+	for _, match := range writeClaim.FindAllStringSubmatch(strings.ToLower(text), -1) {
+		if match[2] == "" {
+			count++
+		}
+	}
+	return count
+}
+
 var gluedSentence = regexp.MustCompile(`[.!?…][А-ЯЁA-Z]`)
 
 func withoutRepeats(text string) string {

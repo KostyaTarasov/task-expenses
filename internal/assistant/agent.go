@@ -377,7 +377,7 @@ func (a *Agent) finalText(userID int64, content string, done []string, failed in
 	if leaked {
 		a.logger.Warn("в ответ модели попали её рассуждения", "user_id", userID)
 	}
-	if len(done) > 0 && (leaked || failed == 0 && looksBroken(reply)) {
+	if len(done) > 0 && (leaked || claimsWriteCount(reply) > len(done) || failed == 0 && looksBroken(reply)) {
 		a.logger.Warn("модель ответила сбоем после успешного сохранения", "user_id", userID)
 		return doneList(replyDone, done)
 	}
