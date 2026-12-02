@@ -951,6 +951,7 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 
 func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
 	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
+	h.send(ctx, b, m.Chat.ID, textStatementProcessing)
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
 	var data []byte
 	var err error

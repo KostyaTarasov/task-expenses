@@ -88,7 +88,7 @@ export function OperationActions({ period, onAddToHome }: Props) {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
-    if (ok > 0) setHint(ok === 1 ? 'Фото отправлено. Операции появятся в чате с ботом.' : `Отправлено фото: ${ok}. Операции появятся в чате с ботом.`)
+    if (ok > 0) setHint(ok === 1 ? 'Фото отправлено. Обработка может занять несколько минут; результат появится в чате с ботом.' : `Отправлено фото: ${ok}. Обработка может занять несколько минут; результат появится в чате с ботом.`)
   }
 
   const home = onAddToHome && <button type="button" className="workspace-icon-button workspace-home-button" aria-label="На экран «Домой»" title="На экран «Домой»" onClick={onAddToHome}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7" /></svg></button>

@@ -446,6 +446,22 @@ func TestUploadedReceiptPhotoUsesOCRWithoutDownloadingFromTelegram(t *testing.T)
 	}
 }
 
+func TestUploadedStatementPhotoSendsProcessingNotice(t *testing.T) {
+	f := newPhotoBot(t)
+	f.vision.text = "28.11, SPAR, 1.15 GEL"
+	job := domain.ReceiptPhotoRequest{ID: strings.Repeat("b", 32), Owner: 42, MIME: "image/jpeg", Image: []byte("uploaded jpeg"), Intent: "statement"}
+	f.h.importStatementPhoto(context.Background(), f.b, job)
+	f.fake.mu.Lock()
+	calls := append([]telegramCall(nil), f.fake.calls...)
+	f.fake.mu.Unlock()
+	if len(calls) == 0 || calls[0].method != "sendMessage" || calls[0].form["chat_id"] != "42" || calls[0].form["text"] != textStatementProcessing {
+		t.Fatalf("первое сообщение должно сообщать о начале обработки: %+v", calls)
+	}
+	if f.vision.calls != 1 {
+		t.Fatalf("ожидался один OCR-запрос, получено %d", f.vision.calls)
+	}
+}
+
 func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) {
 	for _, tc := range []struct {
 		name, ocr, want string
