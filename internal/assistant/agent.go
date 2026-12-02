@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -406,12 +407,8 @@ func normalizedReply(content string) string {
 	return withoutIDs(fixAmounts(humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(content)))))
 }
 
-func writtenToday(calls []llm.ToolCall, results []llm.Message, now time.Time) []string {
-	var done []string
-	for _, write := range completedWrites(calls, results) {
-		done = append(done, strings.TrimSuffix(write, " за "+now.Format("2006-01-02")))
-	}
-	return done
+func writtenToday(calls []llm.ToolCall, results []llm.Message, _ time.Time) []string {
+	return completedWrites(calls, results)
 }
 
 func (a *Agent) logStep(userID int64, step int, names []string, failures [][2]string) {
@@ -422,7 +419,41 @@ func (a *Agent) logStep(userID int64, step int, names []string, failures [][2]st
 }
 
 func doneList(intro string, done []string) string {
-	return intro + "\n✅ " + strings.Join(done, "\n✅ ")
+	var b strings.Builder
+	b.WriteString(intro)
+	byDay := map[string][]string{}
+	var days []string
+	for _, item := range done {
+		base, day := popDay(item)
+		if day != "" && (strings.Contains(base, "записан расход") || strings.Contains(base, "записан доход")) {
+			if _, seen := byDay[day]; !seen {
+				days = append(days, day)
+			}
+			byDay[day] = append(byDay[day], base)
+			continue
+		}
+		b.WriteString("\n✅ " + item)
+	}
+	sort.Strings(days)
+	for _, day := range days {
+		b.WriteString("\nза " + day + ":")
+		for _, item := range byDay[day] {
+			b.WriteString("\n✅ " + item)
+		}
+	}
+	return b.String()
+}
+
+func popDay(item string) (base, day string) {
+	idx := strings.LastIndex(item, " за ")
+	if idx < 0 {
+		return item, ""
+	}
+	day = item[idx+len(" за "):]
+	if len(day) == 10 && day[4] == '-' && day[7] == '-' && strings.Trim(day, "0123456789-") == "" {
+		return strings.TrimRight(item[:idx], " \n"), day
+	}
+	return item, ""
 }
 
 func (a *Agent) finishWithSummary(userID int64, messages []llm.Message, intro string, done []string, now time.Time) string {

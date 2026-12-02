@@ -143,7 +143,7 @@ func TestStatementReportsOnlyConfirmedWritesWhenModelOverclaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(reply, replyPartial) || strings.Count(reply, "✅ записан расход ") != 3 || !strings.Contains(reply, "«транспорт» — Метро 1") || !strings.Contains(reply, "Метро 3 за 2026-11-28") || strings.Contains(reply, "999.00") || strings.Contains(reply, "Метро 8") {
+	if !strings.HasPrefix(reply, replyPartial) || strings.Count(reply, "✅ записан расход ") != 3 || !strings.Contains(reply, "Метро 1 - «транспорт»") || !strings.Contains(reply, "за 2026-11-28:") || strings.Contains(reply, "999.00") || strings.Contains(reply, "Метро 8") {
 		t.Fatalf("сводка не совпадает с сохранёнными операциями: %s", reply)
 	}
 	if len(fake.seen) != 2 {
@@ -167,7 +167,7 @@ func TestStatementSummarizesAllConfirmedWrites(t *testing.T) {
 	a := New(&scriptedLLM{messages: msgs}, budget.New(store, time.UTC), time.UTC)
 	ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
 	reply, _, err := a.HandleWithEffects(ctx, 7, "выписка")
-	if err != nil || !strings.HasPrefix(reply, replyStatementSaved) || strings.Count(reply, "✅ записан расход ") != ops || !strings.Contains(reply, "«транспорт» — Метро 8") {
+	if err != nil || !strings.HasPrefix(reply, replyStatementSaved) || strings.Count(reply, "✅ записан расход ") != ops || !strings.Contains(reply, "Метро 8 - «транспорт»") {
 		t.Fatalf("ответ = %q, err = %v", reply, err)
 	}
 	list, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: ptrUser(7)})

@@ -300,32 +300,61 @@ func describeWrite(action string, record map[string]any) string {
 			}
 		}
 		parts = append(parts, amount)
-		if category := text("category"); category != "" {
-			parts = append(parts, "«"+category+"»")
-			comment := text("comment")
-			rateNote := budget.RateNote(comment)
-			comment, _, _ = budget.SplitRateNote(comment)
-			if source, ok := record["source"].(map[string]any); ok {
-				currency, rate := fmt.Sprint(source["currency"]), source["rate"]
-				if currency != "" && currency != "RUB" && rate != nil {
-					rateNote = "по курсу ЦБ " + fmt.Sprint(rate)
+		category := text("category")
+		comment := text("comment")
+		rateNote := budget.RateNote(comment)
+		comment, _, _ = budget.SplitRateNote(comment)
+		if source, ok := record["source"].(map[string]any); ok {
+			currency, rate := fmt.Sprint(source["currency"]), source["rate"]
+			if currency != "" && currency != "RUB" && rate != nil {
+				rateNote = "по курсу ЦБ " + fmt.Sprint(rate)
+			}
+		}
+		var spentOn string
+		for _, key := range []string{"spent_at", "received_at"} {
+			if d := day(key); d != "" {
+				spentOn = d
+				break
+			}
+		}
+		if action == "записан расход" || action == "записан доход" {
+			line := strings.TrimSpace(action + " " + amount)
+			var second string
+			if comment != "" {
+				second = comment
+			}
+			if category != "" {
+				if second != "" {
+					second += " - "
 				}
+				second += "«" + category + "»"
 			}
 			if rateNote != "" {
-				if comment == "" {
-					comment = rateNote
-				} else {
-					comment += " (" + rateNote + ")"
-				}
+				second = strings.TrimSpace(second + " (" + rateNote + ")")
 			}
+			if second != "" {
+				line += "\n" + second
+			}
+			if spentOn != "" {
+				line += " за " + spentOn
+			}
+			return strings.TrimSpace(line)
+		}
+		if rateNote != "" {
+			if comment == "" {
+				comment = rateNote
+			} else {
+				comment += " (" + rateNote + ")"
+			}
+		}
+		if category != "" {
+			parts = append(parts, "«"+category+"»")
 			if comment != "" {
 				parts = append(parts, "— "+comment)
 			}
 		}
-		for _, key := range []string{"spent_at", "received_at"} {
-			if date := day(key); date != "" {
-				parts = append(parts, "за "+date)
-			}
+		if spentOn != "" {
+			parts = append(parts, "за "+spentOn)
 		}
 	}
 	return strings.TrimSpace(action + " " + strings.Join(parts, " "))

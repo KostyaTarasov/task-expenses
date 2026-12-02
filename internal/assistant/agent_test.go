@@ -511,13 +511,13 @@ func TestDescribeWriteShowsSourceRateWithoutRepeatingAmountInComment(t *testing.
 		"source":   map[string]any{"amount": "24.50", "currency": "GEL", "rate": "31.7449"},
 	}
 	got := describeWrite("записан расход", record)
-	want := "записан расход 24.50 ₾ (777.75 ₽) «прочее и непредвиденное» — TSETSKHLI AINTO (по курсу ЦБ 31.7449) за 2026-11-28"
+	want := "записан расход 24.50 ₾ (777.75 ₽)\nTSETSKHLI AINTO - «прочее и непредвиденное» (по курсу ЦБ 31.7449) за 2026-11-28"
 	if got != want || strings.Count(got, "24.50") != 1 {
 		t.Fatalf("write description = %q, want %q", got, want)
 	}
 	record["comment"] = ""
 	got = describeWrite("записан расход", record)
-	want = "записан расход 24.50 ₾ (777.75 ₽) «прочее и непредвиденное» — по курсу ЦБ 31.7449 за 2026-11-28"
+	want = "записан расход 24.50 ₾ (777.75 ₽)\n«прочее и непредвиденное» (по курсу ЦБ 31.7449) за 2026-11-28"
 	if got != want {
 		t.Fatalf("write description without merchant = %q, want %q", got, want)
 	}
@@ -789,7 +789,7 @@ func TestBrokenReplyAfterSuccessfulSaveIsReplaced(t *testing.T) {
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
 	got, err := a.Handle(context.Background(), 7, "кофе 350, сколько осталось?")
-	if err != nil || len(repo.entries) != 1 || !strings.HasPrefix(got, "Готово.\n✅ записан расход 350.00 ₽") || strings.Contains(got, "*") {
+	if err != nil || len(repo.entries) != 1 || !strings.HasPrefix(got, "Готово.\nза 2026-12-02:\n✅ записан расход 350.00 ₽") || strings.Contains(got, "*") {
 		t.Fatalf("got=%q err=%v entries=%v", got, err, repo.entries)
 	}
 	if history := a.histories[7].messages; history[len(history)-1].Content != got {
@@ -817,7 +817,7 @@ func TestLeakedReasoningAfterSaveIsReplaced(t *testing.T) {
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
 	got, err := a.Handle(context.Background(), 7, "ужин в ресторане 2500, сколько осталось?")
-	if err != nil || !strings.HasPrefix(got, "Готово.\n✅ записан расход 2500.00 ₽ «кафе и рестораны»") {
+	if err != nil || !strings.HasPrefix(got, "Готово.\nза 2026-12-02:\n✅ записан расход 2500.00 ₽") {
 		t.Fatalf("got=%q err=%v", got, err)
 	}
 }
@@ -1178,7 +1178,7 @@ func TestFinalTextReplacesOverstatedWritesWithRecorded(t *testing.T) {
 	a := New(&scriptedLLM{}, nil, time.UTC)
 	done := []string{"записан расход 1.00 ₽ «продукты» за 2026-11-28"}
 	reply := a.finalText(7, "записано 118.83 GEL\nзаписано 42.00 GEL\nзаписано 5.00 GEL", done, 0)
-	if !strings.HasPrefix(reply, replyPartial) || !strings.Contains(reply, done[0]) || strings.Contains(reply, "118.83") {
+	if !strings.HasPrefix(reply, replyPartial) || !strings.Contains(reply, "записан расход 1.00 ₽") || strings.Contains(reply, "118.83") {
 		t.Fatalf("ожидался список реально записанного, получили %q", reply)
 	}
 }
