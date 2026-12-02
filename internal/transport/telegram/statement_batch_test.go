@@ -7,7 +7,9 @@ import (
 	"image/png"
 	"testing"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"strings"
 )
 
 func onePixelPNGStatement(t *testing.T) []byte {
@@ -51,6 +53,48 @@ func TestImportStatementBatchCombinesImagesAndFinishes(t *testing.T) {
 	f.fake.mu.Unlock()
 	if processing != 1 {
 		t.Fatalf("сообщение о начале обработки %d, ожидалось 1", processing)
+	}
+	if _, err := f.h.receipts.ClaimStatementPhotoBatch(ctx); err != domain.ErrReceiptNotFound {
+		t.Fatalf("батч не завершён: %v", err)
+	}
+}
+
+func TestImportStatementBatchThreeImagesCombinedInOrder(t *testing.T) {
+	f := newPhotoBot(t)
+	f.vision.messages = []llm.Message{
+		{Role: "assistant", Content: "01.12, A, 1 GEL, списание"},
+		{Role: "assistant", Content: "28.11, B, 2 GEL, списание"},
+		{Role: "assistant", Content: "27.11, C, 3 GEL, списание"},
+	}
+	img := onePixelPNGStatement(t)
+	ctx := context.Background()
+	if err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{img, img, img}); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := f.h.receipts.ClaimStatementPhotoBatch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batch.Photos) != 3 {
+		t.Fatalf("в батче %d скринов, ожидалось 3", len(batch.Photos))
+	}
+	f.h.importStatementBatch(ctx, f.b, batch)
+	if f.vision.calls != 3 {
+		t.Fatalf("OCR-запросов %d, ожидалось 3", f.vision.calls)
+	}
+	var seenText string
+	for _, req := range f.chat.requests {
+		for _, m := range req {
+			if m.Role == "user" {
+				seenText = m.Content
+			}
+		}
+	}
+	iA := strings.Index(seenText, "A")
+	iB := strings.Index(seenText, "B")
+	iC := strings.Index(seenText, "C")
+	if iA < 0 || iB <= iA || iC <= iB {
+		t.Fatalf("3 скрина не объединены по порядку: %q", seenText)
 	}
 	if _, err := f.h.receipts.ClaimStatementPhotoBatch(ctx); err != domain.ErrReceiptNotFound {
 		t.Fatalf("батч не завершён: %v", err)
