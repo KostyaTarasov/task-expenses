@@ -118,14 +118,13 @@ func TestEvaluateStatementFixtureFilesRunsOCRAndAgentInMemory(t *testing.T) {
 		{Role: "assistant", Content: "28.11, H&M, 42 GEL, списание"},
 	}}
 	statement := &statementEvalClient{responses: []llm.Message{
-		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "add_expense", Arguments: `{"amount":118.83,"currency":"GEL","category":"фастфуд и перекусы","comment":"FLT*Glovoapp","spent_at":"2026-11-28"}`}}}},
-		{Role: "assistant", Content: "Готово"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: "statement_rows", Arguments: `{"operations":[{"tool":"add_expense","args":{"amount":118.83,"currency":"GEL","category":"фастфуд и перекусы","comment":"FLT*Glovoapp","spent_at":"2026-11-28"}}]}`}}}},
 	}}
 	var output bytes.Buffer
 	if err := evaluateStatementFixtureFiles(context.Background(), files, time.UTC, &statementEvalClient{}, statement, vision, statementEvalRates{}, &output); err != nil {
 		t.Fatal(err)
 	}
-	if len(vision.requests) != 3 || len(statement.requests) != 2 {
+	if len(vision.requests) != 3 || len(statement.requests) != 1 {
 		t.Fatalf("OCR-запросы=%d, запросы агента=%d", len(vision.requests), len(statement.requests))
 	}
 	var userText string

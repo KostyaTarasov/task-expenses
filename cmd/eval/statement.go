@@ -164,7 +164,7 @@ func evaluateStatementFixtureFiles(ctx context.Context, files []string, location
 		return errors.Join(append(ocrErrors, fmt.Errorf("ни один скриншот не дал пригодного текста"))...)
 	}
 	agentCtx, _ := llm.WithUsage(assistant.WithPhotoIntent(ctx, "statement"))
-	answer, _, agentErr := runner.HandleWithEffects(agentCtx, statementEvaluationUserID, combined)
+	answer, agentErr := runner.ProcessStatement(agentCtx, statementEvaluationUserID, combined, nil)
 	if err := writeStatementOutput(output, "\n--- Итог агента ---\n%s\n", answer); err != nil {
 		return err
 	}

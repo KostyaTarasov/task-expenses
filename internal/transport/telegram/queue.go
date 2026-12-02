@@ -6,21 +6,17 @@ import (
 	"sync"
 )
 
-// aiQueue пускает к ИИ не больше slots сообщений сразу, остальные ждут свободного места. Всего в очереди и
-// в работе не больше capacity сообщений: сверх этого бот сразу отвечает отказом, чтобы обработчики Telegram
-// оставались свободны для кнопок и меню. Сообщения одного человека идут по одному и, пока ждут его же
-// предыдущего, общего места не занимают; больше perUser сообщений от одного человека не ждут.
 type aiQueue struct {
-	slots    chan struct{}
-	capacity int
-	perUser  int
+	slots          chan struct{}
+	statementSlots chan struct{}
+	capacity       int
+	perUser        int
 
 	mu      sync.Mutex
 	entered int
 	users   map[int64]*aiTurn
 }
 
-// aiTurn — очередь сообщений одного человека: lock держит то, что сейчас у ИИ, pending — сколько всего ждут и в работе.
 type aiTurn struct {
 	lock    chan struct{}
 	pending int
@@ -34,22 +30,28 @@ var (
 )
 
 func newAIQueue(slots, waiting int) *aiQueue {
-	return &aiQueue{slots: make(chan struct{}, slots), capacity: slots + waiting, perUser: aiQueuePerUser, users: map[int64]*aiTurn{}}
+	return &aiQueue{slots: make(chan struct{}, slots), statementSlots: make(chan struct{}, 1), capacity: slots + waiting, perUser: aiQueuePerUser, users: map[int64]*aiTurn{}}
 }
 
-// enter ждёт, пока сообщение userID можно отдать ИИ; queued вызывается, если все места заняты и придётся
-// подождать. После успешного enter обязателен вызов release.
 func (q *aiQueue) enter(ctx context.Context, userID int64, queued func()) (release func(), err error) {
+	return q.enterSlots(ctx, userID, q.slots, queued)
+}
+
+func (q *aiQueue) enterStatement(ctx context.Context, userID int64, queued func()) (release func(), err error) {
+	return q.enterSlots(ctx, userID, q.statementSlots, queued)
+}
+
+func (q *aiQueue) enterSlots(ctx context.Context, userID int64, slots chan struct{}, queued func()) (release func(), err error) {
 	turn, err := q.join(userID)
 	if err != nil {
 		return nil, err
 	}
-	if err := q.take(ctx, turn, queued); err != nil {
+	if err := q.take(ctx, turn, slots, queued); err != nil {
 		q.leave(userID)
 		return nil, err
 	}
 	return func() {
-		<-q.slots
+		<-slots
 		<-turn.lock
 		q.leave(userID)
 	}, nil
@@ -74,21 +76,20 @@ func (q *aiQueue) join(userID int64) (*aiTurn, error) {
 	return turn, nil
 }
 
-// take занимает сначала очередь человека, потом общее место; при отмене ctx занятое возвращается.
-func (q *aiQueue) take(ctx context.Context, turn *aiTurn, queued func()) error {
+func (q *aiQueue) take(ctx context.Context, turn *aiTurn, slots chan struct{}, queued func()) error {
 	select {
 	case turn.lock <- struct{}{}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	select {
-	case q.slots <- struct{}{}:
+	case slots <- struct{}{}:
 		return nil
 	default:
 	}
 	queued()
 	select {
-	case q.slots <- struct{}{}:
+	case slots <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		<-turn.lock

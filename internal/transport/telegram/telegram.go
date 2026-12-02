@@ -29,6 +29,16 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
+const statementProcessingTimeout = 5 * time.Minute
+
+func formatWait(d time.Duration) string {
+	if d < time.Minute {
+		s := max(int(d.Round(time.Second).Seconds()), 1)
+		return fmt.Sprintf("%d с", s)
+	}
+	return fmt.Sprintf("%d мин", int((d+time.Minute-1)/time.Minute))
+}
+
 type Handler struct {
 	agent   *assistant.Agent
 	media   *assistant.Media
@@ -420,7 +430,12 @@ func (h *Handler) clearPendingState(userID int64, withReceiptPick bool) debtStep
 
 func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) {
 	caller := ctx
-	replyCtx, stopReply := context.WithTimeout(context.WithoutCancel(ctx), 2*h.timeout)
+	statement := assistant.IsStatement(ctx)
+	turnTimeout := h.timeout
+	if statement {
+		turnTimeout = statementProcessingTimeout
+	}
+	replyCtx, stopReply := context.WithTimeout(context.WithoutCancel(ctx), 2*turnTimeout)
 	defer stopReply()
 	ctx = replyCtx
 	var draft *startingBalancesDraft
@@ -437,11 +452,19 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	}()
 	release := func() {}
 	if h.queue != nil {
-		waitCtx, cancel := context.WithTimeout(caller, h.timeout)
+		waitCtx, cancel := context.WithTimeout(caller, turnTimeout)
 		waitStarted := time.Now()
-		enterRelease, err := h.queue.enter(waitCtx, m.From.ID, func() {
+		queueEnter := h.queue.enter
+		if statement {
+			queueEnter = h.queue.enterStatement
+		}
+		enterRelease, err := queueEnter(waitCtx, m.From.ID, func() {
 			h.logger.Info("сообщение ждёт очереди к ИИ", "user_id", m.From.ID)
-			h.send(ctx, b, m.Chat.ID, textAIQueued)
+			message := textAIQueued
+			if statement {
+				message = textStatementQueued
+			}
+			h.send(ctx, b, m.Chat.ID, message)
 		})
 		cancel()
 		waited = time.Since(waitStarted)
@@ -453,7 +476,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		}
 		release = enterRelease
 	}
-	requestCtx, cancel := context.WithTimeout(caller, h.timeout)
+	requestCtx, cancel := context.WithTimeout(caller, turnTimeout)
 	defer cancel()
 	requestCtx, usage := llm.WithUsage(requestCtx)
 	usageKind := domain.AIUsageText
@@ -516,7 +539,18 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	agentCtx, balanceChoice := assistant.WithBalanceChoice(agentCtx)
 	agentCtx, currencyChoice := assistant.WithCurrencyChoice(agentCtx)
 	agentStarted := time.Now()
-	answer, createdDebts, err := h.agent.HandleWithEffects(agentCtx, m.From.ID, text)
+	var answer string
+	var createdDebts []int64
+	var err error
+	if statement {
+		answer, err = h.agent.ProcessStatement(agentCtx, m.From.ID, text, func(wait time.Duration) {
+			if wait >= 30*time.Second {
+				h.send(ctx, b, m.Chat.ID, fmt.Sprintf(textStatementRetry, formatWait(wait)))
+			}
+		})
+	} else {
+		answer, createdDebts, err = h.agent.HandleWithEffects(agentCtx, m.From.ID, text)
+	}
 	thinking = time.Since(agentStarted)
 	release()
 	if err != nil {
