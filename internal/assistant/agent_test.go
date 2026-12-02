@@ -1144,7 +1144,7 @@ func TestFinalTextReplacesOverstatedWritesWithRecorded(t *testing.T) {
 	a := New(&scriptedLLM{}, nil, time.UTC)
 	done := []string{"записан расход 1.00 ₽ «продукты» за 2026-11-28"}
 	reply := a.finalText(7, "записано 118.83 GEL\nзаписано 42.00 GEL\nзаписано 5.00 GEL", done, 0)
-	if !strings.Contains(reply, done[0]) || strings.Contains(reply, "118.83") {
+	if !strings.HasPrefix(reply, replyPartial) || !strings.Contains(reply, done[0]) || strings.Contains(reply, "118.83") {
 		t.Fatalf("ожидался список реально записанного, получили %q", reply)
 	}
 }

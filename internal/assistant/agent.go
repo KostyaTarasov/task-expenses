@@ -213,12 +213,12 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 		}
 		if len(response.ToolCalls) == 0 {
 			if statementMode(ctx) && len(done) > 0 {
-				if !nudged && claimsWriteCount(response.Content) > len(done) {
-					nudged = true
-					messages = append(messages, response, llm.Message{Role: "user", Content: statementWriteNudge})
-					continue
+				intro := replyStatementSaved
+				cleaned, _ := withoutReasoning(normalizedReply(response.Content))
+				if failed > 0 || claimsWriteCount(cleaned) > len(done) {
+					intro = replyPartial
 				}
-				return a.finishWithSummary(userID, messages, replyDone, done, now), createdDebts, nil
+				return a.finishWithSummary(userID, messages, intro, done, now), createdDebts, nil
 			}
 			reply, nudge := a.answerWithoutTools(userID, security, messages, response, done, failed, nudged, now)
 			if !nudge {
@@ -373,19 +373,26 @@ func (a *Agent) chatOnce(ctx context.Context, messages []llm.Message, topic topi
 }
 
 func (a *Agent) finalText(userID int64, content string, done []string, failed int) string {
-	reply := withoutIDs(fixAmounts(humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(content)))))
+	reply := normalizedReply(content)
+	cleaned, leaked := withoutReasoning(reply)
 	if disclosesSelf(reply) {
 		a.logger.Warn("модель рассказала о себе или своих инструкциях", "user_id", userID)
 		if len(done) > 0 {
+			if claimsWriteCount(cleaned) > len(done) {
+				return doneList(replyPartial, done)
+			}
 			return doneList(replyDone, done)
 		}
 		return replyAboutSelf
 	}
-	cleaned, leaked := withoutReasoning(reply)
 	if leaked {
 		a.logger.Warn("в ответ модели попали её рассуждения", "user_id", userID)
 	}
-	if len(done) > 0 && (leaked || claimsWriteCount(reply) > len(done) || failed == 0 && looksBroken(reply)) {
+	if len(done) > 0 && claimsWriteCount(cleaned) > len(done) {
+		a.logger.Warn("модель заявила больше записей, чем было сохранено", "user_id", userID)
+		return doneList(replyPartial, done)
+	}
+	if len(done) > 0 && (leaked || failed == 0 && looksBroken(reply)) {
 		a.logger.Warn("модель ответила сбоем после успешного сохранения", "user_id", userID)
 		return doneList(replyDone, done)
 	}
@@ -393,6 +400,10 @@ func (a *Agent) finalText(userID int64, content string, done []string, failed in
 		return cleaned
 	}
 	return reply
+}
+
+func normalizedReply(content string) string {
+	return withoutIDs(fixAmounts(humanize(withoutRepeats(strings.NewReplacer("**", "", "__", "").Replace(content)))))
 }
 
 func writtenToday(calls []llm.ToolCall, results []llm.Message, now time.Time) []string {
