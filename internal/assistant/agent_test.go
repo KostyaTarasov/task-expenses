@@ -502,6 +502,27 @@ func TestDuplicateToolResultAsksUser(t *testing.T) {
 	}
 }
 
+func TestDescribeWriteShowsSourceRateWithoutRepeatingAmountInComment(t *testing.T) {
+	record := map[string]any{
+		"amount":   "777.75",
+		"category": "прочее и непредвиденное",
+		"comment":  "TSETSKHLI AINTO (24.50 GEL по курсу ЦБ 31.7449)",
+		"spent_at": "2026-11-28",
+		"source":   map[string]any{"amount": "24.50", "currency": "GEL", "rate": "31.7449"},
+	}
+	got := describeWrite("записан расход", record)
+	want := "записан расход 24.50 ₾ (777.75 ₽) «прочее и непредвиденное» — TSETSKHLI AINTO (по курсу ЦБ 31.7449) за 2026-11-28"
+	if got != want || strings.Count(got, "24.50") != 1 {
+		t.Fatalf("write description = %q, want %q", got, want)
+	}
+	record["comment"] = ""
+	got = describeWrite("записан расход", record)
+	want = "записан расход 24.50 ₾ (777.75 ₽) «прочее и непредвиденное» — по курсу ЦБ 31.7449 за 2026-11-28"
+	if got != want {
+		t.Fatalf("write description without merchant = %q, want %q", got, want)
+	}
+}
+
 type agentInvestRepo struct {
 	holdings []domain.Holding
 	openings []domain.Opening

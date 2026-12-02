@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { entryAmount, entryDate, entryFields, quickTemplates, rememberedCategory, type EntryForm } from './entryPatch'
+import { cleanEntryComment, entryAmount, entryDate, entryFields, quickTemplates, rememberedCategory, type EntryForm } from './entryPatch'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { api } from './api'
@@ -24,7 +24,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
   const dialog = useModalFocus(true, onClose)
   const [form, setForm] = useState<EntryForm & { user_id: string }>(() => (
     entry
-      ? { user_id: String(entry.user_id), amount: entryAmount(entry), currency: entry.source?.currency, category: entry.category as string, date: entryDate(entry), comment: entry.comment, account_id: entry.account_id ?? 0 }
+      ? { user_id: String(entry.user_id), amount: entryAmount(entry), currency: entry.source?.currency, category: entry.category as string, date: entryDate(entry), comment: cleanEntryComment(entry.comment), account_id: entry.account_id ?? 0 }
       : { user_id: users[0] ? String(users[0].telegram_id) : '', amount: '', category: config.defaultCategory, date: today, comment: '', account_id: 0 }
   ))
   const [accounts, setAccounts] = useState<AccountBalance[]>([])

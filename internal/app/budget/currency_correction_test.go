@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -111,7 +110,7 @@ func TestCurrencyCorrectionFailureDoesNotChangeExpenseOrItsAccount(t *testing.T)
 		t.Fatal("missing rate accepted")
 	}
 	current, err := s.Get(ctx, entry.ID, &user)
-	if err != nil || !reflect.DeepEqual(current, updated) || !strings.Contains(current.Comment, "500.00 GEL") {
+	if err != nil || !reflect.DeepEqual(current, updated) || current.Comment != "магазин" || current.Source == nil || current.Source.Amount != 50000 || current.Source.Currency != "GEL" {
 		t.Fatalf("partial change: %+v %v", current, err)
 	}
 }

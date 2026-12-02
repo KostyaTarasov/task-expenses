@@ -1,4 +1,4 @@
-import { entryDate } from './entryPatch'
+import { cleanEntryComment, entryDate, entryRateNote } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
@@ -708,12 +708,14 @@ type OperationProps = { entry: Entry; sign: string; income: boolean; account?: A
 
 function Operation({ entry, sign, income, account, currency, onClick }: OperationProps) {
   const { primary, secondary } = displayedOperationMoney(entry, currency)
+  const comment = cleanEntryComment(entry.comment)
+  const details = [comment && capitalize(entry.category), entryRateNote(entry)].filter(Boolean).join(' · ')
   const content = (
     <>
       <span className="op-icon" style={{ background: categoryColor(entry.category) }} aria-hidden="true">{entry.category.charAt(0).toUpperCase()}</span>
       <span className="op-text">
-        <strong>{entry.comment || capitalize(entry.category)}</strong>
-        <small>{entry.comment && capitalize(entry.category)}</small>
+        <strong>{comment || capitalize(entry.category)}</strong>
+        {details && <small>{details}</small>}
       </span>
       <span className="op-sum">
         <strong className={income ? 'profit' : ''}>{sign}{formatMoney(primary.amount, primary.currency)}</strong>

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
@@ -301,7 +302,23 @@ func describeWrite(action string, record map[string]any) string {
 		parts = append(parts, amount)
 		if category := text("category"); category != "" {
 			parts = append(parts, "«"+category+"»")
-			if comment := text("comment"); comment != "" {
+			comment := text("comment")
+			rateNote := budget.RateNote(comment)
+			comment, _, _ = budget.SplitRateNote(comment)
+			if source, ok := record["source"].(map[string]any); ok {
+				currency, rate := fmt.Sprint(source["currency"]), source["rate"]
+				if currency != "" && currency != "RUB" && rate != nil {
+					rateNote = "по курсу ЦБ " + fmt.Sprint(rate)
+				}
+			}
+			if rateNote != "" {
+				if comment == "" {
+					comment = rateNote
+				} else {
+					comment += " (" + rateNote + ")"
+				}
+			}
+			if comment != "" {
 				parts = append(parts, "— "+comment)
 			}
 		}

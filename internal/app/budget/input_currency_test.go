@@ -17,7 +17,7 @@ func (f fakeInputCurrencies) InputCurrency(_ context.Context, userID int64, _ bo
 	return f[userID], nil
 }
 
-func TestRepeatingForeignExpenseUsesNewDateAndReplacesRateNote(t *testing.T) {
+func TestRepeatingForeignExpenseUsesNewDateAndKeepsRateStructured(t *testing.T) {
 	ctx := context.Background()
 	s := New(memory.New(), time.UTC)
 	today := s.today()
@@ -32,9 +32,8 @@ func TestRepeatingForeignExpenseUsesNewDateAndReplacesRateNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comment, amount, currency := SplitRateNote(repeat.Comment)
-	if comment != "торт" || amount != 1000 || currency != "GEL" || repeat.Amount != 33000 || repeat.AccountID != nil {
-		t.Fatalf("repeat = %+v, rate note = %q %s %s", repeat, comment, amount, currency)
+	if repeat.Comment != "торт" || repeat.Source == nil || repeat.Source.Amount != 1000 || repeat.Source.Currency != "GEL" || repeat.Source.Rate != 3300000000 || repeat.Amount != 33000 || repeat.AccountID != nil {
+		t.Fatalf("repeat = %+v", repeat)
 	}
 }
 

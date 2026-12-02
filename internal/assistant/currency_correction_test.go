@@ -75,12 +75,12 @@ func TestSeparateCurrencyMessageUpdatesSameExpenseIncomeAndDebtWithoutModelCall(
 			switch kind {
 			case "expense":
 				list, err := expenses.List(ctx, domain.ExpenseFilter{UserID: &user})
-				if err != nil || list.TotalCount != 1 || list.Items[0].ID != 1 || list.TotalAmount != 45000 || !strings.Contains(list.Items[0].Comment, "5.00 USD") {
+				if err != nil || list.TotalCount != 1 || list.Items[0].ID != 1 || list.TotalAmount != 45000 || list.Items[0].Comment != "кофе" || list.Items[0].Source == nil || list.Items[0].Source.Amount != 500 || list.Items[0].Source.Currency != "USD" {
 					t.Fatalf("expenses=%+v %v", list, err)
 				}
 			case "income":
 				list, err := expenses.ListIncomes(ctx, domain.IncomeFilter{UserID: &user})
-				if err != nil || list.TotalCount != 1 || list.Items[0].ID != 1 || list.TotalAmount != 45000 || !strings.Contains(list.Items[0].Comment, "5.00 USD") {
+				if err != nil || list.TotalCount != 1 || list.Items[0].ID != 1 || list.TotalAmount != 45000 || list.Items[0].Comment != "премия" || list.Items[0].Source == nil || list.Items[0].Source.Amount != 500 || list.Items[0].Source.Currency != "USD" {
 					t.Fatalf("incomes=%+v %v", list, err)
 				}
 			case "debt":

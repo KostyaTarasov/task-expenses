@@ -101,7 +101,7 @@ func ValidCurrency(code string) bool { return currencyPattern.MatchString(code) 
 
 func (s *Service) Location() *time.Location { return s.location }
 
-var rateNotePattern = regexp.MustCompile(`\s*\(?([0-9]+\.[0-9]{2}) ([A-Z]{3}) по курсу ЦБ [0-9.]+\)?$`)
+var rateNotePattern = regexp.MustCompile(`\s*\(?([0-9]+\.[0-9]{2}) ([A-Z]{3}) по курсу ЦБ ([0-9.]+)\)?$`)
 
 func SplitRateNote(comment string) (string, domain.Money, string) {
 	match := rateNotePattern.FindStringSubmatch(comment)
@@ -115,6 +115,14 @@ func SplitRateNote(comment string) (string, domain.Money, string) {
 	return strings.TrimSpace(strings.TrimSuffix(comment, match[0])), amount, match[2]
 }
 
+func RateNote(comment string) string {
+	match := rateNotePattern.FindStringSubmatch(comment)
+	if match == nil {
+		return ""
+	}
+	return "по курсу ЦБ " + match[3]
+}
+
 func foreignOriginal(source *domain.OperationSource, comment string) (domain.Money, string) {
 	if source != nil {
 		if source.Currency != "" && source.Currency != "RUB" && source.Amount.Valid() {
@@ -126,30 +134,30 @@ func foreignOriginal(source *domain.OperationSource, comment string) (domain.Mon
 	return amount, currency
 }
 
-func (s *Service) toRubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, string, error) {
+func (s *Service) toRubles(ctx context.Context, amount domain.Money, currency string, date time.Time) (domain.Money, error) {
 	currency = strings.ToUpper(strings.TrimSpace(currency))
 	if currency == "" || currency == "RUB" {
-		return amount, "", nil
+		return amount, nil
 	}
 	if !currencyPattern.MatchString(currency) {
-		return 0, "", fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например USD", domain.ErrValidation)
+		return 0, fmt.Errorf("%w: код валюты должен состоять из трёх латинских букв, например USD", domain.ErrValidation)
 	}
 	if s.rates == nil {
-		return 0, "", fmt.Errorf("%w: суммы в валюте не поддерживаются, укажи сумму в рублях", domain.ErrValidation)
+		return 0, fmt.Errorf("%w: суммы в валюте не поддерживаются, укажи сумму в рублях", domain.ErrValidation)
 	}
 	rate, err := s.rates.Rate(ctx, currency, date)
 	if err != nil {
-		return 0, "", fmt.Errorf("%w: не удалось получить курс %s на %s, укажи сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
+		return 0, fmt.Errorf("%w: не удалось получить курс %s на %s, укажи сумму в рублях", domain.ErrValidation, currency, date.Format("2006-01-02"))
 	}
 	rubles := domain.ConvertAt(amount, rate)
 	if !rubles.Valid() {
-		return 0, "", fmt.Errorf("%w: сумма в рублях получилась нулевой", domain.ErrValidation)
+		return 0, fmt.Errorf("%w: сумма в рублях получилась нулевой", domain.ErrValidation)
 	}
-	return rubles, fmt.Sprintf("%s %s по курсу ЦБ %s", amount, currency, rate), nil
+	return rubles, nil
 }
 
 func (s *Service) convertUpdate(ctx context.Context, amount domain.Money, currency string, date time.Time, current string, requested *string) (domain.Money, *string, error) {
-	rubles, note, err := s.toRubles(ctx, amount, currency, date)
+	rubles, err := s.toRubles(ctx, amount, currency, date)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -157,7 +165,7 @@ func (s *Service) convertUpdate(ctx context.Context, amount domain.Money, curren
 	if requested != nil {
 		comment = *requested
 	}
-	updated := WithNote(strings.TrimSpace(rateNotePattern.ReplaceAllString(comment, "")), note)
+	updated, _, _ := SplitRateNote(strings.TrimSpace(comment))
 	if requested == nil && updated == current {
 		return rubles, nil, nil
 	}
@@ -227,7 +235,7 @@ func (s *Service) Create(ctx context.Context, in domain.CreateExpense) (domain.E
 		return domain.Expense{}, fmt.Errorf("%w: дата траты должна быть в формате YYYY-MM-DD", domain.ErrValidation)
 	}
 	in.SpentAt = DateOnly(in.SpentAt, s.location)
-	amount, note, err := s.toRubles(ctx, in.Amount, in.Currency, in.SpentAt)
+	amount, err := s.toRubles(ctx, in.Amount, in.Currency, in.SpentAt)
 	if err != nil {
 		return domain.Expense{}, err
 	}
@@ -238,7 +246,8 @@ func (s *Service) Create(ctx context.Context, in domain.CreateExpense) (domain.E
 	if err != nil {
 		return domain.Expense{}, err
 	}
-	in.Amount, in.Comment = amount, WithNote(in.Comment, note)
+	in.Amount = amount
+	in.Comment, _, _ = SplitRateNote(in.Comment)
 	if !in.AllowDuplicate {
 		recent, err := s.repo.ListExpenses(ctx, domain.ExpenseFilter{UserID: &in.UserID, Category: &in.Category, From: &in.SpentAt, To: &in.SpentAt, Order: "by_added", Limit: 20})
 		if err != nil {
@@ -379,7 +388,7 @@ func (s *Service) CreateIncome(ctx context.Context, in domain.CreateIncome) (dom
 		return domain.Income{}, fmt.Errorf("%w: дата дохода должна быть в формате YYYY-MM-DD", domain.ErrValidation)
 	}
 	in.ReceivedAt = DateOnly(in.ReceivedAt, s.location)
-	amount, note, err := s.toRubles(ctx, in.Amount, in.Currency, in.ReceivedAt)
+	amount, err := s.toRubles(ctx, in.Amount, in.Currency, in.ReceivedAt)
 	if err != nil {
 		return domain.Income{}, err
 	}
@@ -390,7 +399,8 @@ func (s *Service) CreateIncome(ctx context.Context, in domain.CreateIncome) (dom
 	if err != nil {
 		return domain.Income{}, err
 	}
-	in.Amount, in.Comment = amount, WithNote(in.Comment, note)
+	in.Amount = amount
+	in.Comment, _, _ = SplitRateNote(in.Comment)
 	if !in.AllowDuplicate {
 		recent, err := s.repo.ListIncomes(ctx, domain.IncomeFilter{UserID: &in.UserID, Category: &in.Category, From: &in.ReceivedAt, To: &in.ReceivedAt, Order: "by_added", Limit: 20})
 		if err != nil {

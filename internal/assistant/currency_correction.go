@@ -215,12 +215,16 @@ func (a *Agent) correctCurrency(ctx context.Context, userID int64, text string, 
 			switch record := value.(type) {
 			case domain.Expense:
 				amount = record.Amount
-				if _, original, code := budget.SplitRateNote(record.Comment); code != "" {
+				if record.Source != nil && record.Source.Currency != "RUB" && record.Source.Amount.Valid() {
+					amount = record.Source.Amount
+				} else if _, original, code := budget.SplitRateNote(record.Comment); code != "" {
 					amount = original
 				}
 			case domain.Income:
 				amount = record.Amount
-				if _, original, code := budget.SplitRateNote(record.Comment); code != "" {
+				if record.Source != nil && record.Source.Currency != "RUB" && record.Source.Amount.Valid() {
+					amount = record.Source.Amount
+				} else if _, original, code := budget.SplitRateNote(record.Comment); code != "" {
 					amount = original
 				}
 			case domain.Debt:

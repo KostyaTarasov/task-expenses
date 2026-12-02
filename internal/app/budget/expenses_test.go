@@ -3,12 +3,11 @@ package budget
 import (
 	"context"
 	"errors"
-	"strings"
+	"testing"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
-	"testing"
-	"time"
 )
 
 type fakeRepo struct {
@@ -136,7 +135,7 @@ func TestChangingForeignOperationDateRecalculatesRubles(t *testing.T) {
 		t.Fatal(err)
 	}
 	expense, err = s.Update(ctx, expense.ID, ptrInt64(1), domain.UpdateExpense{SpentAt: &second})
-	if err != nil || expense.Amount != 20000 || !strings.Contains(expense.Comment, "1.00 USD по курсу ЦБ 200") {
+	if err != nil || expense.Amount != 20000 || expense.Comment != "" || expense.Source == nil || expense.Source.Amount != 100 || expense.Source.Rate != 20000000000 {
 		t.Fatalf("expense = %+v, err = %v", expense, err)
 	}
 	income, err := s.CreateIncome(ctx, domain.CreateIncome{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Salary, ReceivedAt: first})
@@ -144,7 +143,7 @@ func TestChangingForeignOperationDateRecalculatesRubles(t *testing.T) {
 		t.Fatal(err)
 	}
 	income, err = s.UpdateIncome(ctx, income.ID, ptrInt64(1), domain.UpdateIncome{ReceivedAt: &second})
-	if err != nil || income.Amount != 20000 || !strings.Contains(income.Comment, "1.00 USD по курсу ЦБ 200") {
+	if err != nil || income.Amount != 20000 || income.Comment != "" || income.Source == nil || income.Source.Amount != 100 || income.Source.Rate != 20000000000 {
 		t.Fatalf("income = %+v, err = %v", income, err)
 	}
 	rubles, err := s.Create(ctx, domain.CreateExpense{UserID: 1, Amount: 50000, Currency: "RUB", Category: domain.Other, SpentAt: first, Comment: "книга 1.00 USD по курсу ЦБ 100"})
@@ -168,7 +167,7 @@ func TestCreateConvertsForeignCurrencyByDateRate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.created.Amount != 87780095 || r.created.Comment != "ноутбук (8500.00 USD по курсу ЦБ 103.2707)" {
+	if r.created.Amount != 87780095 || r.created.Comment != "ноутбук" || r.created.Source == nil || r.created.Source.Amount != 850000 || r.created.Source.Currency != "USD" || r.created.Source.Rate != 10327070000 {
 		t.Fatalf("created = %+v", r.created)
 	}
 	if _, err := s.Create(context.Background(), domain.CreateExpense{UserID: 1, Amount: 100, Currency: "USD", Category: domain.Other, SpentAt: date}); err != nil {
@@ -182,14 +181,14 @@ func TestCreateConvertsForeignCurrencyByDateRate(t *testing.T) {
 	}
 }
 
-func TestUpdateConvertsCurrencyAndReplacesRateNote(t *testing.T) {
+func TestUpdateConvertsCurrencyAndKeepsRateOutsideComment(t *testing.T) {
 	r := &fakeRepo{existing: domain.Expense{ID: 1, UserID: 1, Amount: 877801, SpentAt: domain.Date{Time: time.Date(2024, 12, 12, 0, 0, 0, 0, time.UTC)}, Source: &domain.OperationSource{Amount: 8500, Currency: "USD", Rate: 10327070000}, Comment: "подписка (85.00 USD по курсу ЦБ 103.2707)"}}
 	s := New(r, time.UTC).WithRates(&fixedRates{})
 	amount := domain.Money(9000)
 	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Amount: &amount, Currency: "USD"}); err != nil {
 		t.Fatal(err)
 	}
-	if *r.updated.Amount != 929436 || r.updated.Comment == nil || *r.updated.Comment != "подписка (90.00 USD по курсу ЦБ 103.2707)" {
+	if *r.updated.Amount != 929436 || r.updated.Comment == nil || *r.updated.Comment != "подписка" || r.updated.Source == nil || r.updated.Source.Amount != 9000 || r.updated.Source.Rate != 10327070000 {
 		t.Fatalf("updated = %+v comment = %v", r.updated, r.updated.Comment)
 	}
 	rubles := domain.Money(500000)
@@ -203,8 +202,16 @@ func TestUpdateConvertsCurrencyAndReplacesRateNote(t *testing.T) {
 	if _, err := s.Update(context.Background(), 1, nil, domain.UpdateExpense{Currency: "USD", Comment: &comment}); err != nil {
 		t.Fatalf("currency without amount err = %v", err)
 	}
-	if *r.updated.Amount != 877801 || r.updated.Comment == nil || *r.updated.Comment != "ок (85.00 USD по курсу ЦБ 103.2707)" {
+	if *r.updated.Amount != 877801 || r.updated.Comment == nil || *r.updated.Comment != "ок" || r.updated.Source == nil || r.updated.Source.Amount != 8500 || r.updated.Source.Rate != 10327070000 {
 		t.Fatalf("currency correction lost original amount: %+v", r.updated)
+	}
+}
+
+func TestRateNoteKeepsOnlyTheExchangeRateForDisplay(t *testing.T) {
+	comment := "TSETSKHLI AINTO (24.50 GEL по курсу ЦБ 31.7449)"
+	clean, amount, currency := SplitRateNote(comment)
+	if clean != "TSETSKHLI AINTO" || amount != 2450 || currency != "GEL" || RateNote(comment) != "по курсу ЦБ 31.7449" {
+		t.Fatalf("comment = %q, amount = %s, currency = %s, rate note = %q", clean, amount, currency, RateNote(comment))
 	}
 }
 
