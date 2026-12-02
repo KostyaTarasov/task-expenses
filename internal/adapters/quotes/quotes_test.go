@@ -248,6 +248,47 @@ func TestSearchBackoffDoublesAndCaps(t *testing.T) {
 	}
 }
 
+func TestCoinGeckoSimplePriceRetries429Once(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`{"eth":{"usd":1,"rub":80}}`))
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, time.Second)
+	body, err := client.simplePrice(context.Background(), "symbols", []string{"eth"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 2 {
+		t.Fatalf("requests = %d; want one retry", requests.Load())
+	}
+	if body["eth"]["usd"].String() != "1" || body["eth"]["rub"].String() != "80" {
+		t.Fatalf("body = %v", body)
+	}
+}
+
+func TestCoinGeckoSimplePrice429RetryLimit(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	client := New(server.URL, server.URL, time.Second)
+	_, err := client.simplePrice(context.Background(), "symbols", []string{"eth"})
+	if err == nil {
+		t.Fatal("persistent 429 succeeded")
+	}
+	if requests.Load() != maxCoinGecko429Retries+1 {
+		t.Fatalf("requests = %d; want %d", requests.Load(), maxCoinGecko429Retries+1)
+	}
+}
+
 func TestFetchKeepsPricesWhenSearchFails(t *testing.T) {
 	var searches atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

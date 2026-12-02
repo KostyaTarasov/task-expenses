@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,11 +22,14 @@ import (
 )
 
 const (
-	DefaultCoinGeckoURL = "https://api.coingecko.com/api/v3"
-	DefaultMOEXURL      = "https://" + moexISSHost + "/iss"
-	DefaultCBRURL       = "https://www.cbr-xml-daily.ru"
-	batchSize           = 50
-	cbrMinInterval      = 2 * time.Second
+	DefaultCoinGeckoURL      = "https://api.coingecko.com/api/v3"
+	DefaultMOEXURL           = "https://" + moexISSHost + "/iss"
+	DefaultCBRURL            = "https://www.cbr-xml-daily.ru"
+	batchSize                = 50
+	cbrMinInterval           = 2 * time.Second
+	maxCoinGecko429Retries   = 1
+	maxCoinGecko429RetryWait = 2 * time.Second
+	coinGecko429FallbackWait = time.Second
 )
 
 type Client struct {
@@ -549,9 +553,24 @@ func (c *Client) get(ctx context.Context, endpoint string, target any) error {
 			return errors.New("MOEX: не удалось прочитать корневой сертификат НУЦ")
 		}
 	}
-	response, err := client.Do(request)
-	if err != nil {
-		return err
+	var response *http.Response
+	for attempt := 0; ; attempt++ {
+		response, err = client.Do(request)
+		if err != nil {
+			return err
+		}
+		if response.StatusCode != http.StatusTooManyRequests || attempt >= maxCoinGecko429Retries || !isCoinGeckoSimplePrice(request) {
+			break
+		}
+		wait, ok := coinGecko429RetryWait(response.Header.Get("Retry-After"), time.Now(), attempt)
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
+		c.closeResponseBody(ctx, response.Body)
+		if !ok {
+			break
+		}
+		if err := sleepCoinGecko429(ctx, wait); err != nil {
+			return err
+		}
 	}
 	defer c.closeResponseBody(ctx, response.Body)
 	if response.StatusCode == http.StatusNotFound && strings.Contains(endpoint, "/archive/") {
@@ -564,6 +583,45 @@ func (c *Client) get(ctx context.Context, endpoint string, target any) error {
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
 	decoder.UseNumber()
 	return decoder.Decode(target)
+}
+
+func isCoinGeckoSimplePrice(request *http.Request) bool {
+	return strings.HasSuffix(request.URL.Path, "/simple/price")
+}
+
+func coinGecko429RetryWait(header string, now time.Time, attempt int) (time.Duration, bool) {
+	wait := coinGecko429FallbackWait << attempt
+	if header = strings.TrimSpace(header); header != "" {
+		if seconds, err := strconv.Atoi(header); err == nil {
+			if seconds > int(maxCoinGecko429RetryWait.Seconds()) {
+				return 0, false
+			}
+			wait = time.Duration(max(seconds, 0)) * time.Second
+		} else if at, err := http.ParseTime(header); err == nil {
+			wait = at.Sub(now)
+		}
+	}
+	if wait < 0 {
+		wait = 0
+	}
+	if wait > maxCoinGecko429RetryWait {
+		return 0, false
+	}
+	return wait, true
+}
+
+func sleepCoinGecko429(ctx context.Context, wait time.Duration) error {
+	if wait == 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (c *Client) closeResponseBody(ctx context.Context, body io.ReadCloser) {
