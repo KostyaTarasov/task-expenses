@@ -511,13 +511,13 @@ func TestDescribeWriteShowsSourceRateWithoutRepeatingAmountInComment(t *testing.
 		"source":   map[string]any{"amount": "24.50", "currency": "GEL", "rate": "31.7449"},
 	}
 	got := describeWrite("записан расход", record)
-	want := "записан расход 24.50 ₾ (777.75 ₽)\nTSETSKHLI AINTO - «прочее и непредвиденное» (по курсу ЦБ 31.7449) за 2026-11-28"
+	want := "записан расход 24.50 ₾ (777.75 ₽)\nTSETSKHLI AINTO - «прочее и непредвиденное» за 2026-11-28"
 	if got != want || strings.Count(got, "24.50") != 1 {
 		t.Fatalf("write description = %q, want %q", got, want)
 	}
 	record["comment"] = ""
 	got = describeWrite("записан расход", record)
-	want = "записан расход 24.50 ₾ (777.75 ₽)\n«прочее и непредвиденное» (по курсу ЦБ 31.7449) за 2026-11-28"
+	want = "записан расход 24.50 ₾ (777.75 ₽)\n«прочее и непредвиденное» за 2026-11-28"
 	if got != want {
 		t.Fatalf("write description without merchant = %q, want %q", got, want)
 	}

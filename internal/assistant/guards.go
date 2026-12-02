@@ -302,14 +302,7 @@ func describeWrite(action string, record map[string]any) string {
 		parts = append(parts, amount)
 		category := text("category")
 		comment := text("comment")
-		rateNote := budget.RateNote(comment)
 		comment, _, _ = budget.SplitRateNote(comment)
-		if source, ok := record["source"].(map[string]any); ok {
-			currency, rate := fmt.Sprint(source["currency"]), source["rate"]
-			if currency != "" && currency != "RUB" && rate != nil {
-				rateNote = "по курсу ЦБ " + fmt.Sprint(rate)
-			}
-		}
 		var spentOn string
 		for _, key := range []string{"spent_at", "received_at"} {
 			if d := day(key); d != "" {
@@ -329,9 +322,6 @@ func describeWrite(action string, record map[string]any) string {
 				}
 				second += "«" + category + "»"
 			}
-			if rateNote != "" {
-				second = strings.TrimSpace(second + " (" + rateNote + ")")
-			}
 			if second != "" {
 				line += "\n" + second
 			}
@@ -339,13 +329,6 @@ func describeWrite(action string, record map[string]any) string {
 				line += " за " + spentOn
 			}
 			return strings.TrimSpace(line)
-		}
-		if rateNote != "" {
-			if comment == "" {
-				comment = rateNote
-			} else {
-				comment += " (" + rateNote + ")"
-			}
 		}
 		if category != "" {
 			parts = append(parts, "«"+category+"»")
