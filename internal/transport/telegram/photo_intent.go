@@ -575,6 +575,7 @@ func (h *Handler) releasePhotoOffer(ctx context.Context, choice *photoChoice) (b
 func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string, started time.Time) {
 	m := choice.message
 	h.acknowledgeAI(ctx, b, &m)
+	h.send(ctx, b, m.Chat.ID, textStatementProcessing)
 	all := []*photoChoice{choice}
 	var others []*photoChoice
 	s := h.photoChoices
@@ -606,7 +607,7 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 	}
 	slices.SortFunc(all, func(a, b *photoChoice) int { return a.message.ID - b.message.ID })
 	previous := ""
-	produced := false
+	var parts []string
 	for _, c := range all {
 		captionFor := c.message.Caption
 		if c == choice {
@@ -622,14 +623,15 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 		if part == "" {
 			continue
 		}
-		produced = true
-		file, m := c.file, c.message
-		file.text = part
-		h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, &m, &file, started)
+		parts = append(parts, part)
 	}
-	if !produced {
+	if len(parts) == 0 {
 		h.runStatementFallback(ctx, b, choice, caption, started)
+		return
 	}
+	file := choice.file
+	file.text = strings.Join(parts, "\n")
+	h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, &m, &file, started)
 }
 
 func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string) (string, bool) {

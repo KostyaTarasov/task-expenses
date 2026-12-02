@@ -1,7 +1,7 @@
 import { OperationKey } from '../src/operationKey.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { entryAmount, entryFields } from '../src/entryPatch.ts'
+import { cleanEntryComment, entryAmount, entryCurrency, entryFields, entryRateNote } from '../src/entryPatch.ts'
 import { RequestGeneration } from '../src/requestGeneration.ts'
 
 test('foreign expense comment patch preserves money and currency', () => {
@@ -22,6 +22,16 @@ test('editing or repeating a foreign expense on the main account uses its origin
   assert.equal(repeat.amount, '10')
   assert.equal(repeat.currency, 'GEL')
   assert.equal(repeat.account_id, 0)
+})
+
+test('bulk edit separates the original currency and exchange note from the comment', () => {
+  const entry = { amount: 3772.25, source: { amount: 118.83, currency: 'GEL', rate: 31.7449 }, category: 'фастфуд и перекусы', spent_at: '2026-11-28', comment: 'FLT*Glovoapp (118.83 GEL по курсу ЦБ 31.7449)' }
+  assert.equal(entryCurrency(entry), 'GEL')
+  assert.equal(cleanEntryComment(entry.comment), 'FLT*Glovoapp')
+  assert.equal(entryRateNote(entry), '118.83 GEL по курсу ЦБ 31.7449')
+  const legacy = { ...entry, source: undefined }
+  assert.equal(entryCurrency(legacy), 'GEL')
+  assert.equal(entryRateNote(legacy), '118.83 GEL по курсу ЦБ 31.7449')
 })
 
 test('late response cannot replace current filter or change unmounted screen', async () => {

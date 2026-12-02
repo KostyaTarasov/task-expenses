@@ -36,12 +36,14 @@ type intentLLM struct {
 	err      error
 	wait     bool
 	messages []llm.Message
+	requests [][]llm.Message
 }
 
-func (f *intentLLM) Chat(ctx context.Context, _ []llm.Message, _ []llm.Tool) (llm.Message, error) {
+func (f *intentLLM) Chat(ctx context.Context, messages []llm.Message, _ []llm.Tool) (llm.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
+	f.requests = append(f.requests, append([]llm.Message(nil), messages...))
 	if f.wait {
 		<-ctx.Done()
 		return llm.Message{}, ctx.Err()
@@ -205,6 +207,7 @@ func TestStatementButtonReactsWithEyesBeforeLLM(t *testing.T) {
 	if !reactedToClickedButton {
 		t.Fatalf("нет отклика глазами на кликнутую кнопку выписки")
 	}
+	f.fake.find(t, "sendMessage", "42", "несколько минут")
 }
 
 func TestStatementProcessesAllOwnScreens(t *testing.T) {
@@ -228,6 +231,46 @@ func TestStatementProcessesAllOwnScreens(t *testing.T) {
 	}
 	if f.files.Load() != maxUserPhotoChoices || f.vision.calls != maxUserPhotoChoices || f.chat.calls != 1 {
 		t.Fatalf("загрузок %d, распознаваний %d, вызовов агента %d; ожидалось по %d и один вызов: одинаковые скрины перекрываются", f.files.Load(), f.vision.calls, f.chat.calls, maxUserPhotoChoices)
+	}
+}
+
+func TestStatementSendsDistinctScreensInOneAgentTurn(t *testing.T) {
+	f := newPhotoBot(t)
+	f.vision.messages = []llm.Message{
+		{Role: "assistant", Content: "01.12, SPAR, 1.15 GEL, списание"},
+		{Role: "assistant", Content: "28.11, FLT*Glovoapp, 118.83 GEL, списание"},
+		{Role: "assistant", Content: "28.11, H&M, 42.00 GEL, списание"},
+	}
+	for id := 1; id <= 3; id++ {
+		f.message(id, "", true)
+	}
+	f.h.Handle(context.Background(), f.b, &models.Update{Message: &models.Message{ID: 4, From: &models.User{ID: 42, FirstName: "Костя"}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonPhotoStatement}})
+	if f.vision.calls != 3 || f.chat.calls != 1 {
+		t.Fatalf("распознаваний %d, ходов агента %d; ожидалось 3 скрина и один общий ход", f.vision.calls, f.chat.calls)
+	}
+	f.chat.mu.Lock()
+	messages := f.chat.requests[0]
+	f.chat.mu.Unlock()
+	var text string
+	for _, message := range messages {
+		if message.Role == "user" {
+			text = message.Content
+		}
+	}
+	positions := []int{strings.Index(text, "SPAR"), strings.Index(text, "FLT*Glovoapp"), strings.Index(text, "H&M")}
+	if positions[0] < 0 || positions[1] <= positions[0] || positions[2] <= positions[1] {
+		t.Fatalf("OCR строка не содержит все экраны по порядку: %q", text)
+	}
+	var finalReplies int
+	f.fake.mu.Lock()
+	for _, call := range f.fake.calls {
+		if call.method == "sendMessage" && strings.Contains(call.form["text"], textPhotoNotice) {
+			finalReplies++
+		}
+	}
+	f.fake.mu.Unlock()
+	if finalReplies != 1 {
+		t.Fatalf("итоговых ответов = %d, ожидался один", finalReplies)
 	}
 }
 

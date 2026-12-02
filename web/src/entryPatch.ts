@@ -16,7 +16,7 @@ export function entryFields(form: EntryForm, entry: Entry | null, dateKey: strin
   return fields
 }
 
-const rateNotePattern = /\s*\(?[0-9]+\.[0-9]{2} [A-Z]{3} по курсу ЦБ [0-9.]+\)?$/
+const rateNotePattern = /\s*\(?([0-9]+\.[0-9]{2}) ([A-Z]{3}) по курсу ЦБ ([0-9.]+)\)?$/
 const generatedCommentPattern = /^(?:доля по чеку|по чеку:|🧾\s*чек №|чек №|плат[её]ж по кредиту:)/i
 const excludedTemplateCategories = new Set(['корректировка остатка', 'комиссии переводов', 'кредиты', 'выгода при обмене'])
 
@@ -107,8 +107,19 @@ const specificItemAliases: Record<string, string> = {
   парикмахерская: 'стрижка',
 }
 
-function cleanEntryComment(raw: string): string {
+export function cleanEntryComment(raw: string): string {
   return raw.replace(rateNotePattern, '').trim().replace(/\s+/g, ' ')
+}
+
+export function entryCurrency(entry: Entry) {
+  return entry.source?.currency || entry.comment.match(rateNotePattern)?.[2] || 'RUB'
+}
+
+export function entryRateNote(entry: Entry) {
+  const source = entry.source
+  if (source?.currency && source.currency !== 'RUB') return `${source.amount} ${source.currency} по курсу ЦБ ${source.rate}`
+  const [, amount, currency, rate] = entry.comment.match(rateNotePattern) ?? []
+  return amount ? `${amount} ${currency} по курсу ЦБ ${rate}` : ''
 }
 
 function normalizeQuickTitle(raw: string): string {

@@ -1119,3 +1119,5 @@ const (
 	textPersonPayTo   = "💳 Вернуть: %s"
 	textPersonPayToOr = "💳 или: %s"
 )
+
+const textStatementProcessing = "Начал разбирать историю банка. Это может занять несколько минут. После обработки пришлю общий список операций."

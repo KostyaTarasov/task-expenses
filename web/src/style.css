@@ -445,6 +445,7 @@ select.ops-currency { flex: none; width: auto; min-width: 0; padding: 6px 8px; f
 .bulk-edit-fields { display: grid; grid-template-columns: minmax(100px, .7fr) minmax(160px, 1.4fr) minmax(135px, 1fr) minmax(180px, 2fr); gap: 10px; }
 .bulk-edit-fields label { min-width: 0; gap: 5px; }
 .bulk-edit-fields input, .bulk-edit-fields select { width: 100%; min-width: 0; min-height: 44px; }
+.bulk-edit-rate { margin: -4px 0 0; color: var(--app-muted); font-size: 13px; overflow-wrap: anywhere; }
 .bulk-edit-session .bulk-edit-row .error { margin: 0; }
 .bulk-edit-session .bulk-edit-actions { position: sticky; bottom: calc(8px + var(--tg-safe-area-inset-bottom, 0px)); z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-surface); box-shadow: 0 4px 16px rgb(0 0 0 / .12); }
 .bulk-edit-actions > span { color: var(--app-muted); white-space: nowrap; }
