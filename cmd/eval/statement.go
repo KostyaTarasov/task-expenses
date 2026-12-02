@@ -17,6 +17,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
 	"github.com/KostyaTarasov/task-expenses/internal/config"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
+	"github.com/joho/godotenv"
 )
 
 const statementEvaluationUserID int64 = 1
@@ -27,7 +28,27 @@ var statementFixtureFiles = []string{
 	"testdata/statement/03.png",
 }
 
+var statementEnvironmentKeys = []string{
+	"LLM_BASE_URL",
+	"LLM_API_KEY",
+	"LLM_MODEL",
+	"LLM_FALLBACK_BASE_URL",
+	"LLM_FALLBACK_API_KEY",
+	"LLM_FALLBACK_MODELS",
+	"LLM_STATEMENT_MODELS",
+	"LLM_VISION_MODEL",
+	"LLM_TIMEOUT",
+	"LLM_TEMPERATURE",
+	"LLM_MAX_OUTPUT_TOKENS",
+	"TZ",
+}
+
+var errStatementEnvironment = errors.New(".env недоступен или содержит некорректный формат")
+
 func runStatementFixtures() error {
+	if err := loadStatementEnvironment(); err != nil {
+		return err
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -70,6 +91,31 @@ func runStatementFixtures() error {
 		}
 	}
 	return err
+}
+
+func loadStatementEnvironment() error {
+	values, err := godotenv.Read()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("прочитать LLM-настройки для eval: %w", errStatementEnvironment)
+	}
+	return applyStatementEnvironment(values)
+}
+
+func applyStatementEnvironment(values map[string]string) error {
+	for _, key := range statementEnvironmentKeys {
+		if _, exists := os.LookupEnv(key); exists {
+			continue
+		}
+		if value, exists := values[key]; exists {
+			if err := os.Setenv(key, value); err != nil {
+				return fmt.Errorf("установить переменную окружения %s: %w", key, err)
+			}
+		}
+	}
+	return nil
 }
 
 func evaluateStatementFixtureFiles(ctx context.Context, files []string, location *time.Location, regular, statement, vision llm.Client, rates budget.Rates, output io.Writer) error {
@@ -122,8 +168,15 @@ func evaluateStatementFixtureFiles(ctx context.Context, files []string, location
 	if err := writeStatementOutput(output, "\n--- Итог агента ---\n%s\n", answer); err != nil {
 		return err
 	}
-	if err := printStatementEntries(ctx, store, output); err != nil {
+	if incompleteStatementReply(answer) {
+		agentErr = errors.Join(agentErr, fmt.Errorf("агент не завершил обработку выписки"))
+	}
+	entries, err := printStatementEntries(ctx, store, output)
+	if err != nil {
 		agentErr = errors.Join(agentErr, err)
+	}
+	if err == nil && entries == 0 {
+		agentErr = errors.Join(agentErr, fmt.Errorf("агент не записал ни одной операции"))
 	}
 	if len(ocrErrors) > 0 {
 		agentErr = errors.Join(agentErr, fmt.Errorf("не распознано скриншотов: %d из %d", len(ocrErrors), len(files)))
@@ -131,18 +184,23 @@ func evaluateStatementFixtureFiles(ctx context.Context, files []string, location
 	return agentErr
 }
 
-func printStatementEntries(ctx context.Context, store *memory.Repository, output io.Writer) error {
+func incompleteStatementReply(answer string) bool {
+	answer = strings.ToLower(answer)
+	return strings.Contains(answer, "разбор не продолжится") || strings.Contains(answer, "записана только часть операций")
+}
+
+func printStatementEntries(ctx context.Context, store *memory.Repository, output io.Writer) (int, error) {
 	userID := statementEvaluationUserID
 	expenses, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &userID})
 	if err != nil {
-		return fmt.Errorf("прочитать тестовые расходы: %w", err)
+		return 0, fmt.Errorf("прочитать тестовые расходы: %w", err)
 	}
 	incomes, err := store.ListIncomes(ctx, domain.IncomeFilter{UserID: &userID})
 	if err != nil {
-		return fmt.Errorf("прочитать тестовые доходы: %w", err)
+		return 0, fmt.Errorf("прочитать тестовые доходы: %w", err)
 	}
 	if err := writeStatementOutput(output, "\n--- Временное хранилище: расходов %d, доходов %d ---\n", len(expenses.Items), len(incomes.Items)); err != nil {
-		return err
+		return 0, err
 	}
 	for _, entry := range expenses.Items {
 		amount, currency := entry.Amount, "RUB"
@@ -150,7 +208,7 @@ func printStatementEntries(ctx context.Context, store *memory.Repository, output
 			amount, currency = entry.Source.Amount, entry.Source.Currency
 		}
 		if err := writeStatementOutput(output, "Расход %s %s · %s · %s\n", amount, currency, entry.Category, entry.Comment); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	for _, entry := range incomes.Items {
@@ -159,10 +217,10 @@ func printStatementEntries(ctx context.Context, store *memory.Repository, output
 			amount, currency = entry.Source.Amount, entry.Source.Currency
 		}
 		if err := writeStatementOutput(output, "Доход %s %s · %s · %s\n", amount, currency, entry.Category, entry.Comment); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return len(expenses.Items) + len(incomes.Items), nil
 }
 
 func writeStatementOutput(output io.Writer, format string, args ...any) error {
