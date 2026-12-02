@@ -58,19 +58,24 @@ export function BulkEditSession({ token, onClose, onChanged }: { token: string; 
 
   const setRow = (key: string, patch: Partial<Row>) => setRows(current => current.map(item => item.key === key ? { ...item, ...patch } : item))
 
+  const fieldsFor = (item: Row) => {
+    const dateKey = item.kind === 'expense' ? 'spent_at' : 'received_at'
+    return entryFields({
+      amount: item.amount,
+      category: item.category,
+      date: item.date,
+      comment: item.comment,
+      account_id: item.original.account_id ?? 0,
+      currency: item.original.source?.currency,
+    }, item.original, dateKey, item.original.source?.currency ?? 'RUB')
+  }
+  const changedCount = rows.filter(item => Object.keys(fieldsFor(item)).length > 0).length
+
   const saveRow = async (item: Row): Promise<boolean> => {
+    const fields = fieldsFor(item)
+    if (Object.keys(fields).length === 0) return true
     setRow(item.key, { saving: true, error: '' })
     try {
-      const dateKey = item.kind === 'expense' ? 'spent_at' : 'received_at'
-      const currency = item.original.source?.currency ?? 'RUB'
-      const fields = entryFields({
-        amount: item.amount,
-        category: item.category,
-        date: item.date,
-        comment: item.comment,
-        account_id: item.original.account_id ?? 0,
-        currency: item.original.source?.currency,
-      }, item.original, dateKey, currency)
       const saved = item.kind === 'expense'
         ? await api.updateExpense(item.id, fields as never)
         : await api.updateIncome(item.id, fields as never)
@@ -83,7 +88,6 @@ export function BulkEditSession({ token, onClose, onChanged }: { token: string; 
         saving: false,
         error: '',
       })
-      onChanged?.()
       return true
     } catch (cause) {
       setRow(item.key, { saving: false, error: cause instanceof Error ? cause.message : 'Не удалось сохранить' })
@@ -104,40 +108,54 @@ export function BulkEditSession({ token, onClose, onChanged }: { token: string; 
   }
 
   const saveAll = async () => {
+    const pending = rows.filter(item => Object.keys(fieldsFor(item)).length > 0)
+    if (pending.length === 0) return
     setSavingAll(true)
+    let saved = false
     try {
-      for (const item of rows) await saveRow(item)
+      for (const item of pending) if (await saveRow(item)) saved = true
     } finally {
       setSavingAll(false)
+      if (saved) onChanged?.()
     }
   }
 
   return <section className="workspace section-workspace bulk-edit-session" aria-labelledby="page-title">
-    <h1 id="page-title">Массовое редактирование</h1>
-    <p>Отдельные операции из последнего разбора. Можно сохранить по строкам или всё сразу.</p>
+    <h1 id="page-title">Проверьте операции</h1>
+    <p>Сверьте распознанные суммы, категории, даты и комментарии. Исправления сохраняются одной кнопкой.</p>
     {error && <p className="error" role="alert">{error}</p>}
     {loading && <p>Загрузка…</p>}
     {!loading && rows.length === 0 && !error && <p>Нет операций в списке.</p>}
-    <form onSubmit={event => { event.preventDefault(); void saveAll() }}>
-      {rows.map(item => {
-        const categories = item.kind === 'expense' ? expenseCategories : incomeCategories
-        const options = categories.includes(item.category) ? categories : [item.category, ...categories]
-        return <div className="bulk-edit-row" key={item.key}>
-          <span className="bulk-edit-kind">{item.kind === 'expense' ? 'Расход' : 'Доход'}</span>
-          <label>Сумма<input value={item.amount} onChange={event => setRow(item.key, { amount: event.target.value })} inputMode="decimal" /></label>
-          <label>Категория<select value={item.category} onChange={event => setRow(item.key, { category: event.target.value })}>{options.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
-          <label>Дата<input type="date" value={item.date} onChange={event => setRow(item.key, { date: event.target.value })} /></label>
-          <label>Комментарий<input value={item.comment} onChange={event => setRow(item.key, { comment: event.target.value })} /></label>
-          <button type="button" onClick={() => void saveRow(item)} disabled={item.saving || savingAll}>Сохранить</button>
-          <button type="button" className="danger" onClick={() => void removeRow(item)} disabled={item.saving || savingAll} aria-label="Удалить операцию">✕</button>
-          {item.error && <p className="error" role="alert">{item.error}</p>}
+    {!loading && rows.length > 0 && <form onSubmit={event => { event.preventDefault(); void saveAll() }} aria-busy={savingAll}>
+      <div className="bulk-edit-list">
+        {rows.map(item => {
+          const categories = item.kind === 'expense' ? expenseCategories : incomeCategories
+          const options = categories.includes(item.category) ? categories : [item.category, ...categories]
+          const changed = Object.keys(fieldsFor(item)).length > 0
+          return <div className="bulk-edit-row" data-changed={changed ? 'true' : 'false'} key={item.key}>
+            <div className="bulk-edit-row-heading">
+              <span className="bulk-edit-kind">{item.kind === 'expense' ? 'Расход' : 'Доход'}</span>
+              {changed && <span className="bulk-edit-changed">Изменено</span>}
+              <button type="button" className="danger bulk-edit-delete" onClick={() => void removeRow(item)} disabled={item.saving || savingAll} aria-label="Удалить операцию" title="Удалить операцию">✕</button>
+            </div>
+            <div className="bulk-edit-fields">
+              <label>Сумма<input value={item.amount} onChange={event => setRow(item.key, { amount: event.target.value })} inputMode="decimal" disabled={item.saving || savingAll} /></label>
+              <label>Категория<select value={item.category} onChange={event => setRow(item.key, { category: event.target.value })} disabled={item.saving || savingAll}>{options.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
+              <label>Дата<input type="date" value={item.date} onChange={event => setRow(item.key, { date: event.target.value })} disabled={item.saving || savingAll} /></label>
+              <label>Комментарий<input value={item.comment} onChange={event => setRow(item.key, { comment: event.target.value })} disabled={item.saving || savingAll} /></label>
+            </div>
+            {item.error && <p className="error" role="alert">{item.error}</p>}
+          </div>
+        })}
+        <div className="bulk-edit-actions">
+          <span aria-live="polite">Изменено: <strong>{changedCount}</strong></span>
+          <div className="bulk-edit-buttons">
+            <button type="submit" className="bulk-edit-save" disabled={savingAll || changedCount === 0}>Сохранить изменения</button>
+            <button type="button" className="bulk-edit-close" onClick={onClose} disabled={savingAll}>Закрыть</button>
+          </div>
         </div>
-      })}
-      <div className="bulk-edit-actions">
-        <button type="submit" disabled={savingAll || rows.length === 0}>Сохранить всё</button>
-        <button type="button" onClick={onClose} disabled={savingAll}>Закрыть</button>
       </div>
-    </form>
+    </form>}
   </section>
 }
 
