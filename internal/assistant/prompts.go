@@ -21,6 +21,7 @@ var (
 	creditsPrompt           = mustRender("credits.tmpl")
 	accountsPrompt          = mustRender("accounts.tmpl")
 	falseClaimNudge         = mustRender("false_claim.tmpl")
+	statementWriteNudge     = mustRender("statement_write_nudge.tmpl")
 	duplicateInstruction    = mustRender("duplicate.tmpl")
 	deleteSharedInstruction = mustRender("confirm_delete.tmpl")
 	photoPrompt             = mustRender("photo.tmpl")

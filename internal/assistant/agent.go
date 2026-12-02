@@ -212,6 +212,14 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 			}
 		}
 		if len(response.ToolCalls) == 0 {
+			if statementMode(ctx) && len(done) > 0 {
+				if !nudged && claimsWriteCount(response.Content) > len(done) {
+					nudged = true
+					messages = append(messages, response, llm.Message{Role: "user", Content: statementWriteNudge})
+					continue
+				}
+				return a.finishWithSummary(userID, messages, replyDone, done, now), createdDebts, nil
+			}
 			reply, nudge := a.answerWithoutTools(userID, security, messages, response, done, failed, nudged, now)
 			if !nudge {
 				return reply, createdDebts, nil
