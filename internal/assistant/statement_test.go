@@ -188,7 +188,7 @@ func TestStatementReportsFailedWritesAsPartial(t *testing.T) {
 	a := New(fake, budget.New(store, time.UTC), time.UTC)
 	ctx := WithPhotoIntent(withUserText(context.Background(), "выписка"), "statement")
 	reply, _, err := a.HandleWithEffects(ctx, 7, "выписка")
-	if err != nil || !strings.HasPrefix(reply, replyPartial) || strings.Count(reply, "✅ записан расход ") != 1 {
+	if err != nil || !strings.HasPrefix(reply, replyPartial) || !strings.Contains(reply, "дождись ответов по ним") || strings.Count(reply, "✅ записан расход ") != 1 {
 		t.Fatalf("ответ = %q, err = %v", reply, err)
 	}
 }

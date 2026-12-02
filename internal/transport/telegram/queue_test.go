@@ -54,6 +54,22 @@ func TestAIQueueLimitsSlotsAndWaiting(t *testing.T) {
 	assertQueueEmpty(t, q)
 }
 
+func TestAIQueueRejectionsTellUserToWaitBeforeResending(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		wait string
+	}{{errAIQueueFull, "подожди"}, {errAIUserBusy, "дождись"}, {context.DeadlineExceeded, "дождись"}} {
+		text := aiQueueText(tc.err)
+		lower := strings.ToLower(text)
+		if !strings.Contains(lower, "не записано") || !strings.Contains(lower, tc.wait) || !strings.Contains(lower, "отправь") {
+			t.Errorf("сообщение об ошибке очереди не объясняет, когда отправлять повторно: %q", text)
+		}
+	}
+	if text := strings.ToLower(aiQueueText(context.DeadlineExceeded)); !strings.Contains(text, "не обработается") || !strings.Contains(text, "другие сообщения") || !strings.Contains(text, "несколько минут") {
+		t.Errorf("таймаут не объясняет судьбу сообщения и ожидание остальных: %q", text)
+	}
+}
+
 func TestAIQueueKeepsOneUserFromTakingSharedSlots(t *testing.T) {
 	ctx := context.Background()
 	q := newAIQueue(2, 10)

@@ -1161,6 +1161,19 @@ func TestChatFailedTooLargeAfterSave(t *testing.T) {
 	}
 }
 
+func TestChatFailedAfterSaveAdvisesWaitingForQueuedMessages(t *testing.T) {
+	a := New(&scriptedLLM{}, nil, time.UTC)
+	reply, _, err := a.chatFailed(7, nil, []string{"✅ записан расход 1.00 ₽"}, nil, time.Now(), llm.ErrRateLimited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"разбор не продолжится", "дождись ответов по ним", "только недостающее"} {
+		if !strings.Contains(reply, want) {
+			t.Errorf("ответ %q не содержит %q", reply, want)
+		}
+	}
+}
+
 func TestFinalTextReplacesOverstatedWritesWithRecorded(t *testing.T) {
 	a := New(&scriptedLLM{}, nil, time.UTC)
 	done := []string{"записан расход 1.00 ₽ «продукты» за 2026-11-28"}
