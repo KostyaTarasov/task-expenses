@@ -77,16 +77,20 @@ func (a *Agent) ProcessStatement(ctx context.Context, userID int64, text string,
 	}
 
 	done, failed := a.saveStatement(ctx, userID, rows.Operations, now)
+	ocrFailed := OCRFailed(ctx)
 
 	var b strings.Builder
 	if len(done) == 0 {
 		b.WriteString(replyStatementUnreadable)
 	} else {
 		intro := replyStatementSaved
-		if failed > 0 || len(done) < len(rows.Operations) {
+		if failed > 0 || len(done) < len(rows.Operations) || ocrFailed > 0 {
 			intro = replyPartial
 		}
 		b.WriteString(doneList(intro, done))
+	}
+	if ocrFailed > 0 {
+		fmt.Fprintf(&b, "\n⚠️ Не удалось распознать скриншотов: %d. Пришли их ещё раз.", ocrFailed)
 	}
 	for _, skipped := range rows.Skipped {
 		line := strings.TrimSpace(skipped.Line)

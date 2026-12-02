@@ -24,6 +24,17 @@ func statementMode(ctx context.Context) bool {
 
 func IsStatement(ctx context.Context) bool { return statementMode(ctx) }
 
+type ocrFailedKey struct{}
+
+func WithOCRFailed(ctx context.Context, n int) context.Context {
+	return context.WithValue(ctx, ocrFailedKey{}, n)
+}
+
+func OCRFailed(ctx context.Context) int {
+	n, _ := ctx.Value(ocrFailedKey{}).(int)
+	return n
+}
+
 func photoToolAllowed(ctx context.Context, name string) bool {
 	intent, _ := ctx.Value(photoIntentKey{}).(string)
 	if intent == "" {

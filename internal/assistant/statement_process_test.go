@@ -117,3 +117,29 @@ func (f *retryOnceLLM) Chat(_ context.Context, _ []llm.Message, _ []llm.Tool) (l
 	}
 	return f.then, nil
 }
+
+func TestProcessStatementOCRFailedMarksPartial(t *testing.T) {
+	store := memory.New()
+	args := `{"operations":[{"tool":"add_expense","args":{"amount":50,"category":"транспорт","comment":"Метро","spent_at":"2026-11-28"}}]}`
+	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: statementRowsToolName, Arguments: args}}}}}}
+	a := New(fake, budget.New(store, time.UTC), time.UTC)
+
+	ctx := WithOCRFailed(statementCtx("выписка"), 1)
+	reply, err := a.ProcessStatement(ctx, 7, "Запиши операции из выписки по фото."+photoMarker+"28.11, Метро, 50, списание", func(time.Duration) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(reply, replyPartial) {
+		t.Fatalf("ожидался replyPartial при отвале OCR, получено %q", reply)
+	}
+	if !strings.Contains(reply, "Не удалось распознать скриншотов: 1") {
+		t.Fatalf("не указано число нераспознанных скринов: %q", reply)
+	}
+	expenses, err := store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(7)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(expenses.Items) != 1 {
+		t.Fatalf("расходы = %d, ожидался 1", len(expenses.Items))
+	}
+}

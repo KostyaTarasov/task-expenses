@@ -607,6 +607,7 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 	}
 	slices.SortFunc(all, func(a, b *photoChoice) int { return a.message.ID - b.message.ID })
 	var photos []string
+	ocrFailed := 0
 	for _, c := range all {
 		captionFor := c.message.Caption
 		if c == choice {
@@ -614,6 +615,7 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 		}
 		text, ok := h.readStatement(ctx, b, c, captionFor)
 		if !ok {
+			ocrFailed++
 			photos = append(photos, "")
 			continue
 		}
@@ -626,7 +628,7 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 	}
 	file := choice.file
 	file.text = combined
-	h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, &m, &file, started)
+	h.askAgent(assistant.WithOCRFailed(assistant.WithPhotoIntent(ctx, "statement"), ocrFailed), b, &m, &file, started)
 }
 
 func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string) (string, bool) {
