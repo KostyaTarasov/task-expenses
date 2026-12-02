@@ -279,6 +279,12 @@ func (p *Store) CreateOperationEditSession(ctx context.Context, userID int64, ex
 	if err != nil {
 		return "", err
 	}
+	if expenseIDs == nil {
+		expenseIDs = []int64{}
+	}
+	if incomeIDs == nil {
+		incomeIDs = []int64{}
+	}
 	if _, err = p.db(ctx).Exec(ctx, `DELETE FROM operation_edit_sessions WHERE expires_at <= now()`); err != nil {
 		return "", err
 	}
