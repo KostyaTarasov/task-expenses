@@ -1,4 +1,4 @@
-.PHONY: test vet fmt lint build up down eval types
+.PHONY: test vet fmt lint build up down eval eval-statement types
 
 test:
 	go test ./...
@@ -23,6 +23,9 @@ down:
 
 eval:
 	go run ./cmd/eval
+
+eval-statement:
+	go run ./cmd/eval -statement-fixtures
 
 types:
 	go run ./cmd/tsgen

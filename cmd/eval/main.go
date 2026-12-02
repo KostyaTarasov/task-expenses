@@ -220,7 +220,15 @@ func main() {
 	filter := flag.String("filter", "", "Регулярное выражение для выбора сценариев")
 	limit := flag.Int("limit", 5, "Максимум сценариев за запуск; 0 — все")
 	pause := flag.Duration("pause", 0, "Пауза перед каждым сообщением, кроме первого, чтобы не упираться в лимит токенов в минуту")
+	statementFixtures := flag.Bool("statement-fixtures", false, "Вручную проверить три скриншота выписки реальными моделями; записи только в памяти")
 	flag.Parse()
+	if *statementFixtures {
+		if err := runStatementFixtures(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	matcher, err := regexp.Compile(*filter)
 	if err != nil || *limit < 0 {
 		panic("неверный filter или limit")

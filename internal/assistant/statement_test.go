@@ -90,6 +90,19 @@ func TestStatementWithoutOverlap(t *testing.T) {
 	}
 }
 
+func TestCombineStatementPhotosDeduplicatesAdjacentScreensAndResetsAfterFailure(t *testing.T) {
+	screen := func(lines ...string) string {
+		return "Запиши операции из выписки по фото." + photoMarker + strings.Join(lines, "\n")
+	}
+	first := screen("29.11, SPAR, 1.15 GEL, списание", "29.11, Метро, 1 GEL, списание")
+	second := screen("29.11, Метро, 1 GEL, списание", "28.11, Glovo, 118.83 GEL, списание")
+	afterFailure := screen("29.11, Метро, 1 GEL, списание")
+	want := strings.Join([]string{first, screen("28.11, Glovo, 118.83 GEL, списание"), afterFailure}, "\n")
+	if got := CombineStatementPhotos([]string{first, second, "", afterFailure}); got != want {
+		t.Fatalf("combined photos = %q, want %q", got, want)
+	}
+}
+
 func TestStatementRecordsIdenticalOperations(t *testing.T) {
 	store := memory.New()
 	a := New(&scriptedLLM{}, budget.New(store, time.UTC), time.UTC)

@@ -27,6 +27,23 @@ func StatementWithoutOverlap(previous, current string) string {
 	return head + photoMarker + strings.Join(after, "\n")
 }
 
+func CombineStatementPhotos(photos []string) string {
+	previous := ""
+	var parts []string
+	for _, photo := range photos {
+		if photo == "" {
+			previous = ""
+			continue
+		}
+		part := StatementWithoutOverlap(previous, photo)
+		previous = photo
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
 func statementLines(photo string) []string {
 	_, body, found := strings.Cut(photo, photoMarker)
 	if !found {

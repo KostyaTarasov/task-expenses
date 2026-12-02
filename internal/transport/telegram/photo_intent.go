@@ -606,8 +606,7 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 		all = append(all, other)
 	}
 	slices.SortFunc(all, func(a, b *photoChoice) int { return a.message.ID - b.message.ID })
-	previous := ""
-	var parts []string
+	var photos []string
 	for _, c := range all {
 		captionFor := c.message.Caption
 		if c == choice {
@@ -615,22 +614,18 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 		}
 		text, ok := h.readStatement(ctx, b, c, captionFor)
 		if !ok {
-			previous = ""
+			photos = append(photos, "")
 			continue
 		}
-		part := assistant.StatementWithoutOverlap(previous, text)
-		previous = text
-		if part == "" {
-			continue
-		}
-		parts = append(parts, part)
+		photos = append(photos, text)
 	}
-	if len(parts) == 0 {
+	combined := assistant.CombineStatementPhotos(photos)
+	if combined == "" {
 		h.runStatementFallback(ctx, b, choice, caption, started)
 		return
 	}
 	file := choice.file
-	file.text = strings.Join(parts, "\n")
+	file.text = combined
 	h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, &m, &file, started)
 }
 
