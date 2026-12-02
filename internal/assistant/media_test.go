@@ -71,6 +71,12 @@ func TestMediaPhotoReadsStatementWithStatementPrompt(t *testing.T) {
 	}
 }
 
+func TestPhotoPromptDoesNotBlockReadableStatementRows(t *testing.T) {
+	if !strings.Contains(photoPrompt, "пропусти только нечитаемые или неоднозначные строки") || !strings.Contains(photoPrompt, "остальные читаемые операции запиши") {
+		t.Fatal("photo prompt must allow saving readable statement rows when another row is unclear")
+	}
+}
+
 func TestMediaPhotoWithoutAnswerIsEmpty(t *testing.T) {
 	vision := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "<think>Не разобрать"}}}
 	got, _, err := NewMedia(nil, vision).Photo(context.Background(), []byte("jpeg"), "image/jpeg", "")
