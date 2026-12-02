@@ -67,7 +67,7 @@ func runStatementFixtures() error {
 		statementMetrics = newAgentClient(cfg.LLMStatementModels)
 		statement = statementMetrics
 	}
-	vision := &recordingClient{inner: llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMVisionModel, cfg.LLMTimeout, cfg.Temperature)}
+	vision := &recordingClient{inner: llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMVisionModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels)}
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.LLMTimeout*15)
 	defer cancel()

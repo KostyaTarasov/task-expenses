@@ -182,14 +182,27 @@ func TestOpenAIChatSwitchesProviderAfterDailyLimit(t *testing.T) {
 	}))
 	defer groq.Close()
 	var auth string
+	var imageFallback bool
 	openrouter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth = r.Header.Get("Authorization")
+		var body struct {
+			Messages []struct {
+				Content []struct {
+					Type string `json:"type"`
+				} `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode fallback image request: %v", err)
+		} else {
+			imageFallback = len(body.Messages) == 1 && len(body.Messages[0].Content) == 2 && body.Messages[0].Content[1].Type == "image_url"
+		}
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
 	}))
 	defer openrouter.Close()
 	client := NewOpenAI(groq.URL, "groq-key", "a,b", time.Second, 0).WithFallback(openrouter.URL, "or-key", "c:free")
-	message, err := client.Chat(context.Background(), nil, nil)
-	if err != nil || message.Content != "ok" || groqCalls != 2 || auth != "Bearer or-key" {
+	message, err := client.Chat(context.Background(), []Message{{Role: "user", Content: "Прочитай", Images: []string{"data:image/png;base64,AA=="}}}, nil)
+	if err != nil || message.Content != "ok" || groqCalls != 2 || auth != "Bearer or-key" || !imageFallback {
 		t.Fatalf("message = %+v, err = %v, groq calls = %d, auth = %q", message, err, groqCalls, auth)
 	}
 }
@@ -265,6 +278,57 @@ func TestOpenAIChatWaitsRetryAfterOnRateLimit(t *testing.T) {
 	}
 	if retryAfter("2.5") != 2500*time.Millisecond || retryAfter("") != 0 || retryAfter("abc") != 0 {
 		t.Fatal("retryAfter parsing is wrong")
+	}
+}
+
+func TestOpenAIChatDoesNotHoldQueueWhileWaitingForRateLimit(t *testing.T) {
+	var calls atomic.Int32
+	firstCall := make(chan struct{})
+	var once sync.Once
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			once.Do(func() { close(firstCall) })
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"Rate limit reached on tokens per minute (TPM)"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer server.Close()
+	client := NewOpenAI(server.URL, "", "a", 2*time.Second, 0)
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := client.Chat(context.Background(), nil, nil)
+		firstDone <- err
+	}()
+	<-firstCall
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	secondDone := make(chan error, 1)
+	started := time.Now()
+	go func() {
+		_, err := client.Chat(ctx, nil, nil)
+		secondDone <- err
+	}()
+	select {
+	case err := <-secondDone:
+		if !errors.Is(err, ErrRateLimited) {
+			t.Fatalf("второй запрос вернул %v; ожидался лимит охлаждающейся модели", err)
+		}
+		if time.Since(started) > 500*time.Millisecond {
+			t.Fatalf("второй запрос задержался на %v из-за чужого Retry-After", time.Since(started))
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("второй запрос ждал чужой Retry-After под общей блокировкой")
+	}
+	select {
+	case err := <-firstDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("первый запрос не завершился после Retry-After")
 	}
 }
 

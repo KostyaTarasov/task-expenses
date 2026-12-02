@@ -192,9 +192,12 @@ func (o *OpenAI) complete(ctx context.Context, call func(endpoint) (Message, err
 	if len(o.endpoints) == 0 {
 		return Message{}, fmt.Errorf("ошибка LLM: модель не задана")
 	}
-	o.queueMu.Lock()
-	defer o.queueMu.Unlock()
-	message, err := o.chatAny(ctx, call)
+	chat := func() (Message, error) {
+		o.queueMu.Lock()
+		defer o.queueMu.Unlock()
+		return o.chatAny(ctx, call)
+	}
+	message, err := chat()
 	waited := time.Duration(0)
 	retries := 0
 	for err != nil {
@@ -213,7 +216,7 @@ func (o *OpenAI) complete(ctx context.Context, call func(endpoint) (Message, err
 		}
 		waited += wait
 		retries++
-		message, err = o.chatAny(ctx, call)
+		message, err = chat()
 	}
 	return message, err
 }
