@@ -143,3 +143,15 @@ func TestProcessStatementOCRFailedMarksPartial(t *testing.T) {
 		t.Fatalf("расходы = %d, ожидался 1", len(expenses.Items))
 	}
 }
+
+func TestStatementPartial(t *testing.T) {
+	if !StatementPartial(replyPartial + "\n✅ ...") {
+		t.Fatal("частичный итог не распознан")
+	}
+	if StatementPartial(replyStatementSaved + "\n✅ ...") {
+		t.Fatal("полный итог ошибочно частичный")
+	}
+	if StatementPartial(replyStatementUnreadable) {
+		t.Fatal("нераспознанное ошибочно частичное")
+	}
+}

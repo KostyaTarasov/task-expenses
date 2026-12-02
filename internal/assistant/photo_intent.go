@@ -24,6 +24,8 @@ func statementMode(ctx context.Context) bool {
 
 func IsStatement(ctx context.Context) bool { return statementMode(ctx) }
 
+func StatementPartial(answer string) bool { return strings.HasPrefix(answer, replyPartial) }
+
 type ocrFailedKey struct{}
 
 func WithOCRFailed(ctx context.Context, n int) context.Context {

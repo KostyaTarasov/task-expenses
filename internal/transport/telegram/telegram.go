@@ -428,7 +428,7 @@ func (h *Handler) clearPendingState(userID int64, withReceiptPick bool) debtStep
 	return pending.step
 }
 
-func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) {
+func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, started time.Time) (result string) {
 	caller := ctx
 	statement := assistant.IsStatement(ctx)
 	turnTimeout := h.timeout
@@ -472,6 +472,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			failure = err
 			h.logger.Warn("сообщение не попало к ИИ из-за очереди", "user_id", m.From.ID, "error", err)
 			h.rejectAIQueue(ctx, b, m, err)
+			result = "failed"
 			return
 		}
 		release = enterRelease
@@ -507,6 +508,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			default:
 				h.send(ctx, b, m.Chat.ID, textPhotoUnreadable)
 			}
+			result = "failed"
 			return
 		}
 		if photo, ok := assistant.TradeJournalFromPhoto(text); !file.voice && ok {
@@ -557,6 +559,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		failure = err
 		h.logger.Error("не удалось обработать запрос пользователя", "error", err, "user_id", m.From.ID)
 		h.sendFailure(ctx, b, m, err)
+		result = "failed"
 		return
 	}
 	usageOK = true
@@ -570,6 +573,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			h.offerInvites(ctx, b, m.Chat.ID, m.From.ID, createdDebts)
 		}
 		h.offerBalanceChoice(ctx, b, m.Chat.ID, m.From.ID, *balanceChoice)
+		result = statementOutcome(answer)
 		return
 	}
 	if len(currencyChoice.Calls) > 0 {
@@ -582,6 +586,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			h.offerInvites(ctx, b, m.Chat.ID, m.From.ID, createdDebts)
 		}
 		h.offerCurrencyChoice(ctx, b, m.Chat.ID, m.From.ID, *currencyChoice)
+		result = statementOutcome(answer)
 		return
 	}
 	reply := quote + answer
@@ -600,6 +605,8 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		h.reofferChangedInvite(ctx, b, m.Chat.ID, m.From.ID, invite, terms)
 	}
 	h.offerInvites(ctx, b, m.Chat.ID, m.From.ID, createdDebts)
+	result = statementOutcome(answer)
+	return
 }
 
 func (h *Handler) reactToMessage(ctx context.Context, b *bot.Bot, m *models.Message, emoji string) bool {
@@ -735,4 +742,11 @@ func nextMessageChunk(text string) (string, string) {
 		end = lastNewline
 	}
 	return text[:end], text[end:]
+}
+
+func statementOutcome(answer string) string {
+	if assistant.StatementPartial(answer) {
+		return "partial"
+	}
+	return "ready"
 }

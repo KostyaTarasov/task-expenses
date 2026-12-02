@@ -992,11 +992,14 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 	}
 	file := &attachment{fileID: job.FileID, mime: job.MIME}
 	file.text = text
-	h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, m, file, time.Now())
+	result := h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, m, file, time.Now())
 	stop()
 	save, finish := context.WithTimeout(ctx, 10*time.Second)
 	defer finish()
-	if err := h.receipts.FinishStatementPhoto(save, job, "ready"); err != nil {
+	if result == "" {
+		result = "ready"
+	}
+	if err := h.receipts.FinishStatementPhoto(save, job, result); err != nil {
 		h.logger.Warn("не удалось завершить выписку", "error", err)
 	}
 }
