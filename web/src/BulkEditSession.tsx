@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { currencyCodes } from './format'
 import { cleanEntryComment, entryAmount, entryCurrency, entryDate, entryFields, entryRateNote } from './entryPatch'
 import type { Entry } from './types'
 
@@ -9,6 +10,7 @@ type Row = {
   kind: RowKind
   id: number
   amount: string
+  currency: string
   category: string
   date: string
   comment: string
@@ -66,8 +68,8 @@ export function BulkEditSession({ token, onClose, onChanged }: { token: string; 
       date: item.date,
       comment: item.comment,
       account_id: item.original.account_id ?? 0,
-      currency: item.original.source?.currency,
-    }, item.original, dateKey, item.original.source?.currency ?? 'RUB')
+      currency: item.currency,
+    }, item.original, dateKey, entryCurrency(item.original))
   }
   const changedCount = rows.filter(item => Object.keys(fieldsFor(item)).length > 0).length
 
@@ -82,6 +84,7 @@ export function BulkEditSession({ token, onClose, onChanged }: { token: string; 
       setRow(item.key, {
         original: saved,
         amount: entryAmount(saved),
+        currency: entryCurrency(saved),
         category: saved.category,
         date: entryDate(saved),
         comment: saved.comment,
@@ -140,12 +143,13 @@ export function BulkEditSession({ token, onClose, onChanged }: { token: string; 
               <button type="button" className="danger bulk-edit-delete" onClick={() => void removeRow(item)} disabled={item.saving || savingAll} aria-label="Удалить операцию" title="Удалить операцию">✕</button>
             </div>
             <div className="bulk-edit-fields">
-              <label>Сумма ({entryCurrency(item.original)})<input value={item.amount} onChange={event => setRow(item.key, { amount: event.target.value })} inputMode="decimal" disabled={item.saving || savingAll} /></label>
-              <label>Категория<select value={item.category} onChange={event => setRow(item.key, { category: event.target.value })} disabled={item.saving || savingAll}>{options.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
+              <label>Сумма<input value={item.amount} onChange={event => setRow(item.key, { amount: event.target.value })} inputMode="decimal" disabled={item.saving || savingAll} /></label>
+              <label>Валюта<select value={item.currency} onChange={event => setRow(item.key, { currency: event.target.value })} disabled={item.saving || savingAll}>{(currencyCodes.includes(item.currency) ? currencyCodes : [item.currency, ...currencyCodes]).map(code => <option key={code} value={code}>{code}</option>)}</select></label>
               <label>Дата<input type="date" value={item.date} onChange={event => setRow(item.key, { date: event.target.value })} disabled={item.saving || savingAll} /></label>
+              <label>Категория<select value={item.category} onChange={event => setRow(item.key, { category: event.target.value })} disabled={item.saving || savingAll}>{options.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
               <label>Комментарий<input value={cleanEntryComment(item.comment)} onChange={event => setRow(item.key, { comment: event.target.value })} disabled={item.saving || savingAll} /></label>
+              {rateNote && <span className="bulk-edit-rate">{rateNote}</span>}
             </div>
-            {rateNote && <p className="bulk-edit-rate">{rateNote}</p>}
             {item.error && <p className="error" role="alert">{item.error}</p>}
           </div>
         })}
@@ -167,6 +171,7 @@ function row(kind: RowKind, entry: Entry): Row {
     kind,
     id: entry.id,
     amount: entryAmount(entry),
+    currency: entryCurrency(entry),
     category: entry.category,
     date: entryDate(entry),
     comment: entry.comment,

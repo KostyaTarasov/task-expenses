@@ -13,6 +13,8 @@ export function entryFields(form: EntryForm, entry: Entry | null, dateKey: strin
   if (!entry || form.date !== entryDate(entry)) fields[dateKey] = form.date
   if (!entry || form.comment !== entry.comment) fields.comment = form.comment
   if (!entry || form.account_id !== (entry.account_id ?? 0)) fields.account_id = form.account_id
+  const baselineCurrency = entry ? entryCurrency(entry) : currency
+  if (form.currency && form.currency !== baselineCurrency) fields.currency = form.currency
   return fields
 }
 

@@ -10,6 +10,7 @@ test('foreign expense comment patch preserves money and currency', () => {
   assert.deepEqual(entryFields(form, entry, 'spent_at', 'GEL'), { comment: 'новый комментарий' })
   assert.deepEqual(entryFields({ ...form, account_id: 8 }, entry, 'spent_at', 'GEL'), { account_id: 8, comment: 'новый комментарий' })
   assert.deepEqual(entryFields({ ...form, amount: '11' }, entry, 'spent_at', 'GEL'), { amount: '11', currency: 'GEL', comment: 'новый комментарий' })
+  assert.deepEqual(entryFields({ ...form, comment: entry.comment, currency: 'USD' }, entry, 'spent_at', 'GEL'), { currency: 'USD' })
 })
 
 test('editing or repeating a foreign expense on the main account uses its original amount', () => {
