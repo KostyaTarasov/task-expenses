@@ -92,6 +92,19 @@ type ReceiptPhotoRequest struct {
 	ClaimedAt time.Time
 }
 
+type StatementPhoto struct {
+	MIME  string
+	Image []byte
+}
+
+type StatementPhotoBatch struct {
+	ID         string
+	Owner      int64
+	Photos     []StatementPhoto
+	UploadedAt time.Time
+	ClaimedAt  time.Time
+}
+
 type ReceiptResult struct {
 	Expense *Expense `json:"expense,omitempty"`
 	Debts   []Debt   `json:"debts"`

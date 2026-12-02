@@ -15,6 +15,7 @@ import (
 type Repository struct {
 	receipts            map[string]domain.ReceiptDraft
 	receiptImages       map[string]receiptImage
+	statementBatches    map[string]memoryStatementBatch
 	nextFeedbackID      int64
 	nextFeedbackImageID int64
 	feedback            map[int64]memoryFeedback
@@ -88,6 +89,7 @@ func New() *Repository {
 		names:            make(map[int64]string),
 		reminded:         make(map[string]map[int64]bool),
 		limits:           make(map[limitKey]domain.CategoryLimit),
+		statementBatches: make(map[string]memoryStatementBatch),
 		editSessions:     make(map[string]editSessionRecord),
 	}
 }

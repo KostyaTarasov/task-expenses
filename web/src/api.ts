@@ -133,6 +133,11 @@ export const api = {
     request<void>(`/receipts/photo?id=${encodeURIComponent(id)}`, { method: 'POST', body: photo, signal, headers: { 'Content-Type': photo.type } }),
   uploadStatementPhoto: (photo: Blob, signal: AbortSignal) =>
     request<void>('/statements/photo', { method: 'POST', body: photo, signal, headers: { 'Content-Type': photo.type } }),
+  uploadStatementPhotos: (photos: Blob[], signal: AbortSignal) => {
+    const form = new FormData()
+    for (const photo of photos) form.append('images', photo)
+    return request<void>('/statements/photos', { method: 'POST', body: form, signal })
+  },
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
   requestReceiptPhoto: (id: string, signal: AbortSignal) =>

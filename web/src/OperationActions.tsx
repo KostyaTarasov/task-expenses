@@ -68,27 +68,26 @@ export function OperationActions({ period, onAddToHome }: Props) {
     setUploading(true)
     setError('')
     setHint('')
-    let ok = 0
     try {
+      const photos: Blob[] = []
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/')) {
           setError('Можно загружать только изображения из галереи.')
           continue
         }
-        try {
-          const photo = await prepareReceiptPhoto(file)
-          const controller = new AbortController()
-          await api.uploadStatementPhoto(photo, controller.signal)
-          ok++
-        } catch (cause) {
-          setError(cause instanceof Error ? cause.message : 'Не удалось загрузить фото выписки.')
-        }
+        photos.push(await prepareReceiptPhoto(file))
       }
+      if (photos.length > 0) {
+        const controller = new AbortController()
+        await api.uploadStatementPhotos(photos, controller.signal)
+        setHint(photos.length === 1 ? 'Фото отправлено. Обработка может занять несколько минут; результат появится в чате с ботом.' : `Отправлено фото: ${photos.length}. Обработка может занять несколько минут; результат появится в чате с ботом.`)
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось загрузить фото выписки.')
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
-    if (ok > 0) setHint(ok === 1 ? 'Фото отправлено. Обработка может занять несколько минут; результат появится в чате с ботом.' : `Отправлено фото: ${ok}. Обработка может занять несколько минут; результат появится в чате с ботом.`)
   }
 
   const home = onAddToHome && <button type="button" className="workspace-icon-button workspace-home-button" aria-label="На экран «Домой»" title="На экран «Домой»" onClick={onAddToHome}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7" /></svg></button>

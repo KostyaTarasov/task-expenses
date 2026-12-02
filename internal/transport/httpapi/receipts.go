@@ -136,6 +136,49 @@ func (a *API) uploadStatementPhoto(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (a *API) uploadStatementPhotos(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, receipt.MaxStatementUploadBytes+(1<<20))
+	if err := r.ParseMultipartForm(receipt.MaxStatementUploadBytes); err != nil {
+		a.error(w, fmt.Errorf("%w: не удалось прочитать скриншоты выписки", domain.ErrValidation))
+		return
+	}
+	headers := r.MultipartForm.File["images"]
+	if len(headers) == 0 {
+		a.error(w, fmt.Errorf("%w: выбери хотя бы один скриншот выписки", domain.ErrValidation))
+		return
+	}
+	if len(headers) > receipt.MaxStatementPhotos {
+		a.error(w, fmt.Errorf("%w: выбери от 1 до %d скриншотов выписки", domain.ErrValidation, receipt.MaxStatementPhotos))
+		return
+	}
+	images := make([][]byte, 0, len(headers))
+	for _, header := range headers {
+		file, err := header.Open()
+		if err != nil {
+			a.error(w, fmt.Errorf("%w: не удалось прочитать скриншот выписки", domain.ErrValidation))
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(file, receipt.MaxImageBytes+1))
+		closeErr := file.Close()
+		if err != nil || closeErr != nil {
+			a.error(w, fmt.Errorf("%w: не удалось прочитать скриншот выписки", domain.ErrValidation))
+			return
+		}
+		images = append(images, data)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := a.receipts.UploadStatementPhotos(ctx, owner, images); err != nil {
+		a.error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *API) updateReceipt(w http.ResponseWriter, r *http.Request) {
 	userID, ok := a.receiptOwner(w, r)
 	if !ok {

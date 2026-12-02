@@ -924,6 +924,22 @@ func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
 			defer func() { <-active }()
 			h.importReceiptPhoto(ctx, b, job)
 		})
+		if len(active) == cap(active) {
+			continue
+		}
+		batchCtx, stopBatch := context.WithTimeout(ctx, 5*time.Second)
+		batch, err := h.receipts.ClaimStatementPhotoBatch(batchCtx)
+		stopBatch()
+		if err != nil && !errors.Is(err, domain.ErrReceiptNotFound) {
+			h.logger.Warn("не удалось получить выписку из очереди", "error", err)
+		}
+		if err == nil {
+			active <- struct{}{}
+			jobs.Go(func() {
+				defer func() { <-active }()
+				h.importStatementBatch(ctx, b, batch)
+			})
+		}
 	}
 }
 
@@ -948,6 +964,44 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 	defer finish()
 	if err := h.receipts.FinishPhoto(save, job, input, job.MIME, photo, manual); err != nil {
 		h.logger.Warn("не удалось сохранить чек с фото", "error", err)
+	}
+}
+
+func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch domain.StatementPhotoBatch) {
+	m := &models.Message{From: &models.User{ID: batch.Owner}, Chat: models.Chat{ID: batch.Owner, Type: models.ChatTypePrivate}}
+	h.send(ctx, b, m.Chat.ID, textStatementProcessing)
+	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
+	defer stop()
+	var photos []string
+	ocrFailed := 0
+	for _, photo := range batch.Photos {
+		ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(request, "statement"))
+		text, _, ocrErr := h.media.Photo(ocrCtx, photo.Image, photo.MIME, "Запиши операции из выписки по фото.")
+		h.recordAIUsage(ctx, batch.Owner, domain.AIUsagePhoto, usage, ocrErr == nil && text != "")
+		if ocrErr != nil || strings.TrimSpace(text) == "" {
+			ocrFailed++
+			photos = append(photos, "")
+			continue
+		}
+		photos = append(photos, text)
+	}
+	combined := assistant.CombineStatementPhotos(photos)
+	save, finish := context.WithTimeout(ctx, 10*time.Second)
+	defer finish()
+	if combined == "" {
+		h.logger.Warn("не удалось распознать выписку", "user_id", batch.Owner)
+		_ = h.receipts.FinishStatementPhotoBatch(save, batch, "failed")
+		h.send(ctx, b, m.Chat.ID, textPhotoUnreadable)
+		return
+	}
+	file := &attachment{mime: "image/jpeg"}
+	file.text = combined
+	result := h.askAgent(assistant.WithOCRFailed(assistant.WithPhotoIntent(ctx, "statement"), ocrFailed), b, m, file, time.Now())
+	if result == "" {
+		result = "ready"
+	}
+	if err := h.receipts.FinishStatementPhotoBatch(save, batch, result); err != nil {
+		h.logger.Warn("не удалось завершить выписку", "error", err)
 	}
 }
 
