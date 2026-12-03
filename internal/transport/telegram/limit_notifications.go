@@ -14,9 +14,10 @@ func (n *Notifier) NotifyCategoryLimit(ctx context.Context, notice domain.Catego
 	if notice.UserID <= 0 || notice.Limit <= 0 || !notice.Category.Valid() || notice.Level != 80 && notice.Level != 100 {
 		return domain.ErrValidation
 	}
-	title := textLimitAlmostTitle
+	lang := n.userLang(ctx, notice.UserID)
+	title := langText(textLimitAlmostTitle, textLimitAlmostTitleEN, lang)
 	if notice.Level == 100 {
-		title = textLimitExhaustedTitle
+		title = langText(textLimitExhaustedTitle, textLimitExhaustedTitleEN, lang)
 	}
 	currency := notice.Currency
 	if currency == "" {
@@ -24,16 +25,16 @@ func (n *Notifier) NotifyCategoryLimit(ctx context.Context, notice domain.Catego
 	}
 	spent := shortMoney(notice.Spent, currency)
 	if currency != "RUB" {
-		spent += fmt.Sprintf(textLimitSpentRUB, shortRubles(notice.SpentRUB))
+		spent += fmt.Sprintf(langText(textLimitSpentRUB, textLimitSpentRUBEN, lang), shortRubles(notice.SpentRUB))
 	}
-	text := fmt.Sprintf(textLimitNotice, title, html.EscapeString(string(notice.Category)), notice.Month.Format("01.2006"), spent, shortMoney(notice.Limit, currency))
+	text := fmt.Sprintf(langText(textLimitNotice, textLimitNoticeEN, lang), title, html.EscapeString(string(notice.Category)), notice.Month.Format("01.2006"), spent, shortMoney(notice.Limit, currency))
 	left := notice.Limit - notice.Spent
 	if left > 0 {
-		text += textLimitLeft + shortMoney(left, currency) + "."
+		text += langText(textLimitLeft, textLimitLeftEN, lang) + shortMoney(left, currency) + "."
 	} else if left < 0 {
-		text += textLimitOver + shortMoney(-left, currency) + "."
+		text += langText(textLimitOver, textLimitOverEN, lang) + shortMoney(-left, currency) + "."
 	}
-	text += textLimitPersonal
+	text += langText(textLimitPersonal, textLimitPersonalEN, lang)
 	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: notice.UserID, Text: text, ParseMode: models.ParseModeHTML}); err != nil {
 		return deliveryError(err)
 	}

@@ -77,7 +77,7 @@ func main() {
 			return err
 		}))
 		if cfg.TelegramBotUsername != "" {
-			debts.WithNotifier(telegramadapter.NewNotifier(telegram, logger))
+			debts.WithNotifier(telegramadapter.NewNotifier(telegram, logger).WithLanguage(func(ctx context.Context, userID int64) string { lang, _ := expenses.Language(ctx, userID); return lang }))
 			receiptBot := telegramadapter.New(nil, expenses, logger).
 				WithPanel(auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.PanelURL).
 				WithReceipts(receipts).WithDebts(debts).WithBotUsername(cfg.TelegramBotUsername)

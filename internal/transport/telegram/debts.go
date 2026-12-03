@@ -435,15 +435,15 @@ func (h *Handler) userError(err error, userID int64) string {
 	return textUnavailable
 }
 
-func (h *Handler) creditUserError(err error) string {
+func (h *Handler) creditUserError(err error, lang string) string {
 	if errors.Is(err, domain.ErrCreditPaymentNotFound) {
-		return textCreditPaymentUnavailable
+		return langText(textCreditPaymentUnavailable, textCreditPaymentUnavailableEN, lang)
 	}
 	if errors.Is(err, domain.ErrValidation) {
 		return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
 	}
 	h.logger.Error("не удалось записать платёж по кредиту", "error", err)
-	return textUnavailable
+	return langText(textUnavailable, textUnavailableEN, lang)
 }
 
 const (

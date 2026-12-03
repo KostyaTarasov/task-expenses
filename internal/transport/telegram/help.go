@@ -283,7 +283,7 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		}
 		h.clearPending(userID)
 		h.rememberHelpTopic(userID, true)
-		h.sendHelpMessage(ctx, b, userID, textHelpSettingsHeader, h.settingsKeyboard())
+		h.sendHelpMessage(ctx, b, userID, langText(textHelpSettingsHeader, textHelpSettingsHeaderEN, lang), h.settingsKeyboard())
 		return true
 	case buttonHelpWidgets, buttonHelpWidgetsEN:
 		if h.widgets == nil || !h.auth.IsAdmin(userID) {
@@ -294,7 +294,7 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 			h.logger.Warn("не удалось загрузить режим карточек", "user_id", userID, "error", err)
 			return true
 		}
-		h.sendWidgetSettings(ctx, b, userID, settings)
+		h.sendWidgetSettings(ctx, b, userID, settings, lang)
 		return true
 	case buttonLanguage, buttonLanguageEN:
 		current := h.language(ctx, userID)

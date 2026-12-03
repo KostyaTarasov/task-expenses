@@ -85,7 +85,7 @@ func main() {
 		logger.Error("не удалось создать Telegram-бота", "error", err)
 		os.Exit(1)
 	}
-	notifier := telegramadapter.NewNotifier(b, logger)
+	notifier := telegramadapter.NewNotifier(b, logger).WithLanguage(func(ctx context.Context, userID int64) string { lang, _ := expenses.Language(ctx, userID); return lang })
 	expenses.WithLimitNotifications(repo, notifier).WithWeeklyDigest(repo, notifier, receipts, credits)
 	debts.WithNotifier(notifier)
 	credits.WithNotifier(notifier)

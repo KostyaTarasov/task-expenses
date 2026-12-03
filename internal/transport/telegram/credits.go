@@ -18,17 +18,18 @@ func (h *Handler) creditsScreen(ctx context.Context, userID int64) (string, [][]
 	if err != nil {
 		return "", nil, err
 	}
+	lang := h.language(ctx, userID)
 	var rows [][]models.InlineKeyboardButton
 	for _, payment := range payments {
 		label := fitName(payment.CreditName, func(name string) string {
-			return fmt.Sprintf(buttonCreditPayFromList, payment.DueAt.Format("02.01"), rubles(payment.Amount), name)
+			return fmt.Sprintf(langText(buttonCreditPayFromList, buttonCreditPayFromListEN, lang), payment.DueAt.Format("02.01"), rubles(payment.Amount), name)
 		})
 		rows = append(rows, []models.InlineKeyboardButton{{
 			Text:         label,
 			CallbackData: callback(cbCreditPaid, payment.ID, true),
 		}})
 	}
-	return formatCredits(credits, h.service.Today(), h.language(ctx, userID)), rows, nil
+	return formatCredits(credits, h.service.Today(), lang), rows, nil
 }
 
 func (h *Handler) sendCredits(ctx context.Context, b *bot.Bot, chatID, userID int64) {
@@ -36,14 +37,15 @@ func (h *Handler) sendCredits(ctx context.Context, b *bot.Bot, chatID, userID in
 		h.send(ctx, b, chatID, textSectionUnavailable)
 		return
 	}
+	lang := h.language(ctx, userID)
 	text, rows, err := h.creditsScreen(ctx, userID)
 	if err != nil {
 		h.logger.Error("не удалось загрузить раздел кредитов", "error", err, "user_id", userID)
-		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuFailed, textMenuFailedEN, lang))
 		return
 	}
 	if len(rows) == 0 {
-		h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, wealthKeyboard(h.language(ctx, userID)))
+		h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, wealthKeyboard(lang))
 		return
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{
@@ -61,18 +63,19 @@ func (h *Handler) confirmCreditPayment(ctx context.Context, b *bot.Bot, q *model
 	}
 	payment, expense, err := confirm(ctx, paymentID, q.From.ID)
 	message := q.Message.Message
+	lang := h.language(ctx, q.From.ID)
 	if err != nil {
-		h.answer(ctx, b, q.ID, h.creditUserError(err), true)
+		h.answer(ctx, b, q.ID, h.creditUserError(err, lang), true)
 		if !fromList && message != nil {
 			h.dropButtons(ctx, b, message)
 		}
 		return
 	}
-	h.answer(ctx, b, q.ID, textCreditPaymentSaved, false)
+	h.answer(ctx, b, q.ID, langText(textCreditPaymentSaved, textCreditPaymentSavedEN, lang), false)
 	if message == nil {
 		return
 	}
-	receipt := fmt.Sprintf(textCreditPaymentSavedCard, html.EscapeString(payment.CreditName), rubles(expense.Amount), expense.SpentAt.Format("02.01.2006"))
+	receipt := fmt.Sprintf(langText(textCreditPaymentSavedCard, textCreditPaymentSavedCardEN, lang), html.EscapeString(payment.CreditName), rubles(expense.Amount), expense.SpentAt.Format("02.01.2006"))
 	if fromList {
 		text, rows, err := h.creditsScreen(ctx, q.From.ID)
 		if err == nil {

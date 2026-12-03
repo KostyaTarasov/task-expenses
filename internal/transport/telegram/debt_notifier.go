@@ -16,10 +16,26 @@ import (
 type Notifier struct {
 	bot    *bot.Bot
 	logger *slog.Logger
+	lang   func(context.Context, int64) string
 }
 
 func NewNotifier(b *bot.Bot, logger *slog.Logger) *Notifier {
 	return &Notifier{bot: b, logger: logger}
+}
+
+func (n *Notifier) WithLanguage(fn func(context.Context, int64) string) *Notifier {
+	n.lang = fn
+	return n
+}
+
+func (n *Notifier) userLang(ctx context.Context, userID int64) string {
+	if n.lang == nil {
+		return domain.DefaultLanguage()
+	}
+	if lang := n.lang(ctx, userID); domain.ValidLanguage(lang) {
+		return lang
+	}
+	return domain.DefaultLanguage()
 }
 
 func (n *Notifier) NotifyDebt(ctx context.Context, recipientID int64, event domain.DebtEvent) error {
@@ -58,13 +74,14 @@ func (n *Notifier) NotifyCreditReminders(ctx context.Context, recipientID int64,
 	if len(payments) == 0 {
 		return nil
 	}
-	lines := []string{"💳 Платежи по кредитам:"}
+	lang := n.userLang(ctx, recipientID)
+	lines := []string{langText(textCreditRemindersTitle, textCreditRemindersTitleEN, lang)}
 	rows := make([][]models.InlineKeyboardButton, 0, len(payments))
 	for _, payment := range payments {
-		lines = append(lines, fmt.Sprintf("• <b>%s</b> — %s, до %s.",
+		lines = append(lines, fmt.Sprintf(langText(textCreditReminderLine, textCreditReminderLineEN, lang),
 			html.EscapeString(payment.CreditName), rubles(payment.Amount), payment.DueAt.Format("02.01.2006")))
 		rows = append(rows, []models.InlineKeyboardButton{{
-			Text:         "✅ Оплатил — " + payment.DueAt.Format("02.01"),
+			Text:         langText(buttonCreditPaidRemind, buttonCreditPaidRemindEN, lang) + payment.DueAt.Format("02.01"),
 			CallbackData: callback(cbCreditPaid, payment.ID, false),
 		}})
 	}
