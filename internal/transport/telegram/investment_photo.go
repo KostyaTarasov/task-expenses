@@ -112,9 +112,12 @@ func investmentPhotoText(photo assistant.InvestmentPhoto, confirmable, pickAccou
 			}
 		}
 		asset := textPhotoCoins
-		if _, currency, ok := strings.Cut(photo.UnitPrice, " "); ok {
-			if base, found := strings.CutSuffix(photo.Contract, currency); found && base != "" {
-				asset = base
+		for _, amount := range []string{photo.UnitPrice, photo.CashFlow} {
+			if _, currency, ok := strings.Cut(amount, " "); ok {
+				if base, found := investmentPhotoContractBase(photo.Contract, currency); found {
+					asset = base
+					break
+				}
 			}
 		}
 		return strings.Join(append(lines, "", fmt.Sprintf(textPhotoTradeJournalCheck, asset)), "\n")
@@ -207,7 +210,10 @@ func (p investmentPhotoPurchase) accountCurrency() string {
 }
 
 func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPhotoPurchase, bool) {
-	if photo.Kind != "buy" || photo.Status == "closed" || photo.Received == "" {
+	if photo.Kind != "buy" || photo.Status == "closed" {
+		return investmentPhotoPurchase{}, false
+	}
+	if photo.Received == "" && (photo.Status != "filled" || photo.Paid == "" || photo.UnitPrice == "" || photo.Contract == "") {
 		return investmentPhotoPurchase{}, false
 	}
 	var cost domain.Money
@@ -264,21 +270,44 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 	default:
 		return investmentPhotoPurchase{}, false
 	}
-	recvRaw, recvTicker, ok := strings.Cut(photo.Received, " ")
-	if !ok {
-		return investmentPhotoPurchase{}, false
-	}
-	rawTicker := strings.TrimSpace(recvTicker)
-	ticker := strings.ToUpper(rawTicker)
-	if !investPhotoTickerPattern.MatchString(ticker) || investPhotoFiatCurrencies[ticker] {
-		return investmentPhotoPurchase{}, false
-	}
-	recvDec, err := domain.ParseDecimal(recvRaw)
-	if err != nil || recvDec <= 0 {
-		return investmentPhotoPurchase{}, false
+	var rawTicker string
+	var qty domain.Quantity
+	if photo.Received != "" {
+		recvRaw, recvTicker, ok := strings.Cut(photo.Received, " ")
+		if !ok {
+			return investmentPhotoPurchase{}, false
+		}
+		rawTicker = strings.TrimSpace(recvTicker)
+		ticker := strings.ToUpper(rawTicker)
+		if !investPhotoTickerPattern.MatchString(ticker) || investPhotoFiatCurrencies[ticker] {
+			return investmentPhotoPurchase{}, false
+		}
+		recvDec, err := domain.ParseDecimal(recvRaw)
+		if err != nil || recvDec <= 0 {
+			return investmentPhotoPurchase{}, false
+		}
+		qty = domain.Quantity(recvDec)
+	} else {
+		priceRaw, priceUnit, ok := strings.Cut(photo.UnitPrice, " ")
+		if !ok || !strings.EqualFold(strings.TrimSpace(priceUnit), upperPaid) {
+			return investmentPhotoPurchase{}, false
+		}
+		rawTicker, ok = investmentPhotoContractBase(photo.Contract, priceUnit)
+		if !ok {
+			return investmentPhotoPurchase{}, false
+		}
+		paidRat, okPaid := investmentPhotoDecimal(paidRaw)
+		priceRat, okPrice := investmentPhotoDecimal(priceRaw)
+		if !okPaid || !okPrice {
+			return investmentPhotoPurchase{}, false
+		}
+		qty, ok = investmentPhotoQuantity(paidRat, priceRat)
+		if !ok {
+			return investmentPhotoPurchase{}, false
+		}
 	}
 	if priceDec > 0 {
-		cost = domain.Value(domain.Quantity(recvDec), domain.Price(priceDec))
+		cost = domain.Value(qty, domain.Price(priceDec))
 		if cost <= 0 || !cost.Valid() {
 			return investmentPhotoPurchase{}, false
 		}
@@ -295,7 +324,7 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 	}
 	return investmentPhotoPurchase{
 		rawTicker:    rawTicker,
-		quantity:     domain.Quantity(recvDec),
+		quantity:     qty,
 		cost:         cost,
 		costCurrency: costCurrency,
 		paidUnit:     upperPaid,
@@ -304,16 +333,14 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 }
 
 func parseInvestmentPhotoSale(photo assistant.InvestmentPhoto) (*investmentPhotoSale, bool) {
-	if photo.Kind != "sell" || photo.Status != "filled" || photo.Paid == "" || photo.Received == "" && photo.UnitPrice == "" {
+	if photo.Kind != "sell" || photo.Status != "filled" {
 		return nil, false
 	}
-	quantityRaw, tickerRaw, ok := strings.Cut(photo.Paid, " ")
-	ticker := strings.ToUpper(strings.TrimSpace(tickerRaw))
-	if !ok || !investPhotoTickerPattern.MatchString(ticker) || investPhotoFiatCurrencies[ticker] {
-		return nil, false
-	}
-	quantity, err := domain.ParseDecimal(quantityRaw)
-	if err != nil || quantity <= 0 {
+	if photo.Paid == "" {
+		if photo.Received == "" || photo.UnitPrice == "" || photo.Contract == "" {
+			return nil, false
+		}
+	} else if photo.Received == "" && photo.UnitPrice == "" {
 		return nil, false
 	}
 	received := photo.Received
@@ -332,12 +359,44 @@ func parseInvestmentPhotoSale(photo assistant.InvestmentPhoto) (*investmentPhoto
 	if !ok {
 		return nil, false
 	}
-	if photo.Received == "" {
-		quantityRat, valid := investmentPhotoDecimal(quantityRaw)
+	var rawTicker string
+	var qty domain.Quantity
+	if photo.Paid != "" {
+		quantityRaw, tickerRaw, found := strings.Cut(photo.Paid, " ")
+		ticker := strings.ToUpper(strings.TrimSpace(tickerRaw))
+		if !found || !investPhotoTickerPattern.MatchString(ticker) || investPhotoFiatCurrencies[ticker] {
+			return nil, false
+		}
+		parsedQty, err := domain.ParseDecimal(quantityRaw)
+		if err != nil || parsedQty <= 0 {
+			return nil, false
+		}
+		rawTicker = strings.TrimSpace(tickerRaw)
+		qty = domain.Quantity(parsedQty)
+		if photo.Received == "" {
+			quantityRat, valid := investmentPhotoDecimal(quantityRaw)
+			if !valid {
+				return nil, false
+			}
+			proceeds.Mul(proceeds, quantityRat)
+		}
+	} else {
+		priceRaw, priceUnit, found := strings.Cut(photo.UnitPrice, " ")
+		if !found || !strings.EqualFold(strings.TrimSpace(priceUnit), strings.TrimSpace(proceedsUnit)) {
+			return nil, false
+		}
+		rawTicker, ok = investmentPhotoContractBase(photo.Contract, priceUnit)
+		if !ok {
+			return nil, false
+		}
+		priceRat, valid := investmentPhotoDecimal(priceRaw)
 		if !valid {
 			return nil, false
 		}
-		proceeds.Mul(proceeds, quantityRat)
+		qty, ok = investmentPhotoQuantity(proceeds, priceRat)
+		if !ok {
+			return nil, false
+		}
 	}
 	var comment string
 	if photo.Fee != "" {
@@ -357,13 +416,52 @@ func parseInvestmentPhotoSale(photo assistant.InvestmentPhoto) (*investmentPhoto
 		return nil, false
 	}
 	return &investmentPhotoSale{
-		rawTicker:       strings.TrimSpace(tickerRaw),
-		quantity:        domain.Quantity(quantity),
+		rawTicker:       rawTicker,
+		quantity:        qty,
 		proceeds:        proceedsMoney,
 		currency:        currency,
 		accountCurrency: accountCurrency,
 		comment:         comment,
 	}, true
+}
+
+func investmentPhotoContractBase(contract, quoteUnit string) (string, bool) {
+	contract = strings.ToUpper(strings.TrimSpace(contract))
+	quote := strings.ToUpper(strings.TrimSpace(quoteUnit))
+	switch quote {
+	case "$":
+		quote = "USD"
+	case "₽", "RUR":
+		quote = "RUB"
+	}
+	if contract == "" || quote == "" {
+		return "", false
+	}
+	base, found := strings.CutSuffix(contract, quote)
+	if !found {
+		return "", false
+	}
+	base = strings.TrimRight(base, "/-_")
+	if base == "" || base == quote || !investPhotoTickerPattern.MatchString(base) || investPhotoFiatCurrencies[base] {
+		return "", false
+	}
+	return base, true
+}
+
+func investmentPhotoQuantity(amount, unitPrice *big.Rat) (domain.Quantity, bool) {
+	if amount == nil || unitPrice == nil || amount.Sign() <= 0 || unitPrice.Sign() <= 0 {
+		return 0, false
+	}
+	scaled := new(big.Rat).Quo(amount, unitPrice)
+	scaled.Mul(scaled, big.NewRat(int64(moneyDecimalUnit), 1))
+	whole, remainder := new(big.Int).QuoRem(scaled.Num(), scaled.Denom(), new(big.Int))
+	if new(big.Int).Lsh(remainder, 1).Cmp(scaled.Denom()) >= 0 {
+		whole.Add(whole, big.NewInt(1))
+	}
+	if whole.Sign() <= 0 || !whole.IsInt64() {
+		return 0, false
+	}
+	return domain.Quantity(whole.Int64()), true
 }
 
 func investmentPhotoCurrency(unit string) (domain.Currency, string, bool) {
@@ -479,7 +577,15 @@ func (h *Handler) sendInvestmentPhoto(ctx context.Context, b *bot.Bot, m models.
 			choices = accounts
 		}
 	}
-	text := investmentPhotoText(photo, confirmable, len(choices) > 0)
+	displayPhoto := photo
+	if confirmable {
+		if sale != nil && displayPhoto.Paid == "" {
+			displayPhoto.Paid = "≈ " + sale.quantity.String() + " " + sale.rawTicker
+		} else if sale == nil && displayPhoto.Received == "" {
+			displayPhoto.Received = "≈ " + purchase.quantity.String() + " " + purchase.rawTicker
+		}
+	}
+	text := investmentPhotoText(displayPhoto, confirmable, len(choices) > 0)
 	if strings.TrimSpace(text) == "" {
 		text = textPhotoUnreadable
 		confirmable = false

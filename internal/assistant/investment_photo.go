@@ -38,6 +38,9 @@ var (
 	photoCashFlowPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + ` ` + photoTicker + `$`)
 	photoPositionPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + `$`)
 	photoJournalKind          = regexp.MustCompile(`"kind"\s*:\s*"journal"`)
+	photoCommaThousands       = regexp.MustCompile(`^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)$|^[+-]?[0-9]{1,3}(,[0-9]{3}){2,}$`)
+	photoDotThousands         = regexp.MustCompile(`^[+-]?[0-9]{1,3}(\.[0-9]{3})+(,[0-9]+)$|^[+-]?[0-9]{1,3}(\.[0-9]{3}){2,}$`)
+	photoSpaceThousands       = regexp.MustCompile(`^[+-]?[0-9]{1,3}([ \x{00a0}\x{202f}][0-9]{3})+([.,][0-9]+)?$`)
 )
 
 func (m *Media) InvestmentPhoto(ctx context.Context, image []byte, mime string) (InvestmentPhoto, error) {
@@ -72,26 +75,29 @@ func parseInvestmentPhoto(text string) InvestmentPhoto {
 	if text == "" || uniqueJSONKeys(text) != nil || json.Unmarshal([]byte(text), &photo) != nil {
 		return InvestmentPhoto{}
 	}
-	photo.UnitPrice = investmentPhotoField(photo.UnitPrice, photoAmountPattern)
+	photo.UnitPrice = investmentPhotoAmount(photo.UnitPrice, photoAmountPattern)
+	photo.Contract = investmentPhotoField(photo.Contract, photoTickerPattern)
 	if photo.Kind == "journal" {
-		photo.Contract = investmentPhotoField(photo.Contract, photoTickerPattern)
 		photo.Direction = strings.ToLower(strings.TrimSpace(photo.Direction))
-		photo.CashFlow = investmentPhotoField(photo.CashFlow, photoCashFlowPattern)
-		photo.Position = investmentPhotoField(photo.Position, photoPositionPattern)
+		photo.CashFlow = investmentPhotoAmount(photo.CashFlow, photoCashFlowPattern)
+		photo.Position = investmentPhotoField(normalizePhotoDecimal(photo.Position), photoPositionPattern)
 		return photo
 	}
-	photo.Paid = investmentPhotoField(photo.Paid, photoAmountPattern)
-	photo.Received = investmentPhotoField(photo.Received, photoAmountPattern)
+	photo.Paid = investmentPhotoAmount(photo.Paid, photoAmountPattern)
+	photo.Received = investmentPhotoAmount(photo.Received, photoAmountPattern)
 	photo.Paid = strings.TrimPrefix(photo.Paid, "+")
 	photo.Received = strings.TrimPrefix(photo.Received, "+")
 	photo.Date = investmentPhotoField(photo.Date, photoDatePattern)
-	photo.Fee = investmentPhotoField(photo.Fee, photoAmountPattern)
+	photo.Fee = investmentPhotoAmount(photo.Fee, photoAmountPattern)
+	if isZeroPhotoAmount(photo.Fee) {
+		photo.Fee = ""
+	}
 	photo.Balances = photo.Balances[:min(len(photo.Balances), 20)]
 	for i := range photo.Balances {
 		item := &photo.Balances[i]
 		item.Ticker = investmentPhotoField(item.Ticker, photoTickerPattern)
-		item.Quantity = investmentPhotoField(item.Quantity, photoQuantityPattern)
-		item.Value = investmentPhotoField(item.Value, photoAmountPattern)
+		item.Quantity = investmentPhotoField(normalizePhotoDecimal(item.Quantity), photoQuantityPattern)
+		item.Value = investmentPhotoAmount(item.Value, photoAmountPattern)
 	}
 	return photo
 }
@@ -129,4 +135,37 @@ func investmentPhotoField(value string, pattern *regexp.Regexp) string {
 		return ""
 	}
 	return value
+}
+
+func normalizePhotoDecimal(value string) string {
+	value = strings.TrimSpace(value)
+	switch {
+	case photoCommaThousands.MatchString(value):
+		return strings.ReplaceAll(value, ",", "")
+	case photoDotThousands.MatchString(value):
+		return strings.ReplaceAll(value, ".", "")
+	case photoSpaceThousands.MatchString(value):
+		return strings.NewReplacer(" ", "", "\u00a0", "", "\u202f", "").Replace(value)
+	default:
+		return value
+	}
+}
+
+func investmentPhotoAmount(value string, pattern *regexp.Regexp) string {
+	value = strings.TrimSpace(value)
+	if idx := strings.LastIndexAny(value, " \u00a0\u202f"); idx > 0 {
+		num := normalizePhotoDecimal(value[:idx])
+		unit := strings.TrimSpace(value[idx+1:])
+		value = num + " " + unit
+	}
+	return investmentPhotoField(value, pattern)
+}
+
+func isZeroPhotoAmount(value string) bool {
+	num, _, ok := strings.Cut(value, " ")
+	if !ok {
+		return false
+	}
+	num = strings.TrimLeft(num, "+-")
+	return num != "" && strings.Trim(num, "0.,") == ""
 }

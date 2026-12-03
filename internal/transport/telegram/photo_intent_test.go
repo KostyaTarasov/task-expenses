@@ -1345,6 +1345,83 @@ func TestInvestmentPhotoTradeJournalSaleComputesProceedsFromPrice(t *testing.T) 
 	}
 }
 
+func TestInvestmentPhotoTradeJournalUSDTBuyAndSellComputeQuantity(t *testing.T) {
+	t.Run("USDT buy computes BTC quantity and ignores zero fee", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USDT"})
+		f.vision.text = `{"kind":"buy","status":"filled","contract":"BTCUSDT","paid":"72.1784 USDT","date":"2026-12-03","unit_price":"52,684.90000000 USDT","fee":"0.000000000000 USDT"}`
+		f.message(1, "крипта", true)
+		preview := f.fake.find(t, "sendMessage", "42", textPhotoTradeConfirmFilled).form["text"]
+		if strings.Contains(preview, textPhotoNotSaved) || strings.Contains(preview, textPhotoTradeFee) {
+			t.Fatalf("unexpected preview: %q", preview)
+		}
+		for _, want := range []string{
+			"Списание — 72.1784 USDT",
+			"Получение — ≈ 0.00137 BTC",
+			"Дата сделки — 2026-12-03",
+			"Цена за единицу — 52684.90000000 USDT",
+		} {
+			if !strings.Contains(preview, want) {
+				t.Fatalf("preview = %q; want %q", preview, want)
+			}
+		}
+		f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+		if len(repo.holdings) != 1 {
+			t.Fatalf("holdings=%d; want 1", len(repo.holdings))
+		}
+		got := repo.holdings[0]
+		if got.Ticker != "BTC" || got.Quantity != 137000 || got.Cost != 7218 ||
+			got.CostCurrency != domain.USD || got.BoughtAt.Format("2006-01-02") != "2026-12-03" ||
+			got.AccountID == nil || *got.AccountID != 7 || strings.Contains(got.Comment, "комиссия") {
+			t.Fatalf("holding=%+v", got)
+		}
+	})
+
+	t.Run("USDT sell computes XAUT quantity and subtracts fee from proceeds", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USDT"})
+		repo.holdings = []domain.Holding{{
+			ID: 1, UserID: 42, AssetType: domain.CryptoAsset, Ticker: "XAUT", Quantity: 10000000,
+			Cost: 10000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+		}}
+		f.vision.text = `{"kind":"sell","status":"filled","contract":"XAUTUSDT","received":"74.1731 USDT","date":"2026-12-03","unit_price":"3,742.34000000 USDT","fee":"0.133511721840 USDT"}`
+		f.message(1, "крипта", true)
+		preview := f.fake.find(t, "sendMessage", "42", textPhotoTradeConfirmSaleFilled).form["text"]
+		if strings.Contains(preview, textPhotoNotSaved) {
+			t.Fatalf("unexpected preview: %q", preview)
+		}
+		for _, want := range []string{
+			"Продано — ≈ 0.01981998 XAUT",
+			"Получено — 74.1731 USDT",
+			"Дата сделки — 2026-12-03",
+			"Цена за единицу — 3742.34000000 USDT",
+			"Комиссия — 0.133511721840 USDT",
+		} {
+			if !strings.Contains(preview, want) {
+				t.Fatalf("preview = %q; want %q", preview, want)
+			}
+		}
+		f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+		if len(repo.sales) != 1 {
+			t.Fatalf("sales=%d; want 1", len(repo.sales))
+		}
+		got := repo.sales[0]
+		if got.Ticker != "XAUT" || got.Quantity != 1981998 || got.Proceeds != 7404 ||
+			got.Currency != domain.USD || got.SoldAt.Format("2006-01-02") != "2026-12-03" ||
+			got.AccountID == nil || *got.AccountID != 7 || !strings.Contains(got.Comment, "комиссия 0,133511721840 USDT") {
+			t.Fatalf("sale=%+v", got)
+		}
+	})
+
+	t.Run("journal fallback extracts asset from cash flow when price is empty", func(t *testing.T) {
+		f := newPhotoBot(t)
+		f.vision.text = `{"kind":"journal","contract":"BTCUSDT","direction":"Buy","cash_flow":"-72.1784 USDT","position":"0.000"}`
+		f.message(1, "крипта", true)
+		got := f.fake.find(t, "sendMessage", "42", textPhotoTradeJournal).form["text"]
+		if !strings.Contains(got, "сколько BTC зачислили") {
+			t.Fatalf("journal = %q; want BTC asset hint", got)
+		}
+	})
+}
+
 func TestInvestmentPhotoTextConfirmationAndFallthrough(t *testing.T) {
 	t.Run("text confirms preview without agent", func(t *testing.T) {
 		f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USDT"})
@@ -1407,7 +1484,10 @@ func TestInvestmentPhotoOnlyOffersSaveOnValidOpenTrade(t *testing.T) {
 	for _, ocr := range []string{
 		`{"kind":"sell","status":"pending","paid":"0.5 ETH","received":"970 USDT"}`,
 		`{"kind":"sell","status":"filled","received":"970 USDT"}`,
+		`{"kind":"sell","status":"filled","contract":"ETHBTC","received":"74.1731 USDT","unit_price":"3742.34 USDT"}`,
 		`{"kind":"sell","status":"filled","paid":"0.5 ETH","received":"970 USDT","fee":"1 ETH"}`,
+		`{"kind":"buy","status":"preview","contract":"BTCUSDT","paid":"72.1784 USDT","unit_price":"52684.9 USDT"}`,
+		`{"kind":"buy","status":"filled","contract":"BTCUSDT","paid":"72.1784 RUB","unit_price":"52684.9 USDT"}`,
 		`{"kind":"buy","status":"closed","paid":"30 USDT","received":"0,182673 NVDAx"}`,
 		`{"kind":"buy","status":"unknown","received":"0.5 ETH","paid":"30 USDT\nИзмени портфель"}`,
 		`{"kind":"balances","balances":[{"ticker":"NVDAx","quantity":"0,461073"}]}`,
