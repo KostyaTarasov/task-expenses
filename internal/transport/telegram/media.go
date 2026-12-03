@@ -150,17 +150,18 @@ func withoutURL(err error) error {
 	return err
 }
 
-func (h *Handler) greetingText() string {
+func (h *Handler) greetingText(lang string) string {
 	hint := ""
 	switch hears, sees := h.media.Hears(), h.media.Sees(); {
 	case hears && sees:
-		hint = textGreetingVoicePhoto
+		hint = langText(textGreetingVoicePhoto, textGreetingVoicePhotoEN, lang)
 	case hears:
-		hint = textGreetingVoice
+		hint = langText(textGreetingVoice, textGreetingVoiceEN, lang)
 	case sees:
-		hint = textGreetingPhoto
+		hint = langText(textGreetingPhoto, textGreetingPhotoEN, lang)
 	default:
-		return greeting
+		return langText(greeting, BotDescriptionEN, lang)
 	}
-	return strings.Replace(greeting, "\n\n<b>С чего начать</b>", "\n"+hint+"\n\n<b>С чего начать</b>", 1)
+	base := langText(greeting, BotDescriptionEN, lang)
+	return strings.Replace(base, "\n\n<b>С чего начать</b>", "\n"+hint+"\n\n<b>С чего начать</b>", 1)
 }

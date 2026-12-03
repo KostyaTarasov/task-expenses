@@ -43,7 +43,7 @@ func (h *Handler) sendCredits(ctx context.Context, b *bot.Bot, chatID, userID in
 		return
 	}
 	if len(rows) == 0 {
-		h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, wealthKeyboard())
+		h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, wealthKeyboard(h.language(ctx, userID)))
 		return
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{

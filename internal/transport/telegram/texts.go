@@ -53,11 +53,21 @@ const (
 	buttonDebts          = "🤝 Долги и чеки"
 	buttonDebtsOld       = "🤝 Долги"
 	buttonCredits        = "💳 Кредиты"
+	buttonCreditsEN      = "💳 Credits"
 	buttonHelp           = "❔ Помощь"
 	buttonFeedback       = "💡 Предложения"
 	buttonFeedbackInvite = "Предложить идею"
 	buttonFeedbackAdmin  = "Предложения"
 	buttonReceipts       = "🧾 Чеки"
+
+	buttonBudgetEN   = "🕒 History"
+	buttonCapitalEN  = "💰 Total"
+	buttonWealthEN   = "💼 Finances"
+	buttonDepositsEN = "🏦 Deposits"
+	buttonStocksEN   = "📈 Stocks"
+	buttonCryptoEN   = "💎 Crypto"
+	buttonDebtsEN    = "🤝 Debts & receipts"
+	buttonHelpEN     = "❔ Help"
 )
 
 const (
@@ -66,12 +76,24 @@ const (
 	textGreetingPhoto      = "📷 Чек или скрин — фото: распознаю и спрошу, что записать.\n" + textGreetingSplit
 	textGreetingSplit      = "🧾 Чтобы разделить чек с друзьями, пришли его фото."
 
+	textGreetingVoicePhotoEN = "🎙 You can send voice, and a receipt or screenshot as a photo: I will recognize and ask what to record.\n" + textGreetingSplitEN
+	textGreetingVoiceEN      = "🎙 You can send voice: «coffee three hundred fifty»."
+	textGreetingPhotoEN      = "📷 Receipt or screenshot as a photo: I will recognize and ask what to record.\n" + textGreetingSplitEN
+	textGreetingSplitEN      = "🧾 To split a receipt with friends, send its photo."
+
 	BotDescription = "🐱 Куда уходят деньги?\nТратКот посчитает\n\n" +
 		"✍️ Пиши расходы и доходы\n" +
 		"🎙 Или голосом: «кофе 350»\n" +
 		"📊 Бюджет, счета и долги\n" +
 		"🧾 Дели чеки с друзьями по фото"
-	BotShortDescription = "Учёт расходов и доходов текстом или голосом. Можно разделить чек с друзьями."
+	BotDescriptionEN = "🐱 Where does the money go?\nTaratKot counts\n\n" +
+		"✍️ Write expenses and income\n" +
+		"🎙 Or by voice: «coffee 350»\n" +
+		"📊 Budget, accounts and debts\n" +
+		"🧾 Split receipts with friends by photo"
+
+	BotShortDescription   = "Учёт расходов и доходов текстом или голосом. Можно разделить чек с друзьями."
+	BotShortDescriptionEN = "Expense and income tracking by text or voice. Split receipts with friends."
 )
 
 var BotCommands = []models.BotCommand{
@@ -170,6 +192,7 @@ const (
 	textInputCurrencySaved       = "Валюта ввода — %s. Она применяется к новым суммам без валюты. Старые операции остаются на своих счетах."
 	textInputCurrencyPickAccount = "Валюта ввода — %s. Выбери карту или счёт по умолчанию в разделе «Капитал → Счета» или кнопкой ниже:"
 	textDefaultAccountSaved      = "По умолчанию для новых записей выбран счёт «%s» (%s). Поменять его можно в разделе «Капитал → Счета» или командой /currency."
+	textDefaultAccountSavedEN    = "Default account for new entries is «%s» (%s). It can be changed in the section «Capital → Accounts» or with the command /currency."
 	textInputCurrencyFailed      = "Не удалось изменить валюту ввода. Попробуй ещё раз."
 	textCurrencyChoiceFirst      = "В какой валюте сумма? Запомню её по умолчанию для новых записей.\n\nПоменять валюту или счёт по умолчанию можно в разделе «Капитал → Счета» или командой /currency."
 	textCurrencyChoicePrompt     = "В какой валюте сумма?\n\nВалюту и счёт по умолчанию можно закрепить в разделе «Капитал → Счета» или командой /currency."
@@ -179,6 +202,19 @@ const (
 	textCurrencyChoiceExpired    = "Этот выбор валюты уже неактуален. Повтори сообщение или используй /currency."
 	buttonCurrencyOther          = "Другая"
 	buttonCurrencyBack           = "Назад"
+
+	textInputCurrencyHelpEN        = "Specify the currency for the following expenses or choose it with the button below /currency.\n\nYou can also change the currency or default account in the section «Capital → Accounts»."
+	textInputCurrencySavedEN       = "Input currency — %s. It applies to new amounts without a currency. Old operations remain on their accounts."
+	textInputCurrencyPickAccountEN = "Input currency — %s. Choose a card or default account in the section «Capital → Accounts» or with the button below:"
+	textInputCurrencyFailedEN      = "Failed to change the input currency. Try again."
+	textCurrencyChoiceFirstEN      = "What currency is the amount? I will remember it by default for new records.\n\nYou can change the currency or default account in the section «Capital → Accounts» or with the command /currency."
+	textCurrencyChoicePromptEN     = "What currency is the amount?\n\nYou can set the currency and default account in the section «Capital → Accounts» or with the command /currency."
+	textCurrencyAccountPromptEN    = "To which account in %s record the amount?%s\n\nYou can change the default account in the section «Capital → Accounts» or with the command /currency."
+	textCurrencyAccountRememberEN  = " The selected account becomes the default account."
+	textCurrencyChoiceInvalidEN    = "Incorrect currency selection button."
+	textCurrencyChoiceExpiredEN    = "This currency choice is no longer valid. Repeat the message or use /currency."
+	buttonCurrencyOtherEN          = "Other"
+	buttonCurrencyBackEN           = "Back"
 )
 
 var legacyButtons = map[string]menuAction{
@@ -234,6 +270,11 @@ const (
 	textSectionUnavailable = "Раздел пока недоступен."
 	textWealthMenu         = "💼 <b>Финансы</b>\nВыбери раздел 👇"
 	textWarning            = "⚠️ "
+
+	textMenuFailedEN         = "Failed to get data, try again later."
+	textMenuRestoredEN       = "Choose the section you need on the keyboard below 👇"
+	textSectionUnavailableEN = "Section is not available yet."
+	textWealthMenuEN         = "💼 <b>Finances</b>\nChoose a section 👇"
 
 	textPanelNotConfigured = "Веб-панель не настроена."
 	textPanelOpenFailed    = "Не удалось открыть панель. Попробуй /panel ещё раз."
@@ -387,6 +428,7 @@ const (
 	textRecentPartnerHint   = "\n\nИмя открывает профиль. Кнопка внизу отправляет запрос."
 	textInviteStepExpired   = "Этот выбор устарел. Запиши долг ещё раз, чтобы отправить его."
 	buttonBack              = "⬅️ Назад"
+	buttonBackEN            = "⬅️ Back"
 	buttonSkipInvite        = "⏭ Пропустить"
 	textInviteBatch         = "👥 <b>Долг %d из %d</b> — после отправки сразу предложу следующий.\n"
 	textInviteSkipped       = "Пропустил: этот долг никому не отправлен, отменить его можно в разделе «🤝 Долги и чеки»."
@@ -409,6 +451,7 @@ const (
 	buttonCardPayAccept     = "✅ Подтвердить"
 	buttonCardPayReject     = "✖️ Не было"
 	textBack                = "Меню на месте 👇"
+	textBackEN              = "Menu is below 👇"
 	textInviteHowNoPick     = "🔗 <b>Отправить долг: %s — %s</b>"
 	textInviteQuick         = "🔗 <b>Отправить долг: %s — %s</b>\nЧастые — одним нажатием, 📤 — приглашением в любой чат:"
 	textInviteQuickDone     = "🔗 <b>Отправить долг: %s — %s</b>\n✅ Отправлено: %s"
@@ -519,8 +562,11 @@ const (
 	buttonDigestOn                  = "🔔 Включить уведомления"
 	textDigestTurnedOff             = "Автоматические уведомления отключены"
 	textDigestTurnedOn              = "Уведомления включены"
+	textDigestTurnedOffEN           = "Automatic notifications turned off"
+	textDigestTurnedOnEN            = "Notifications turned on"
 	textDigestPrivateOnly           = "Управление уведомлениями доступно только в личном чате с ботом."
 	textDigestUpdateFailed          = "Не удалось обновить настройку уведомлений. Попробуй ещё раз."
+	textDigestUpdateFailedEN        = "Failed to update the notification setting. Try again."
 	textNotificationsTitle          = "🔔 <b>Уведомления</b>"
 	textNotificationsOn             = "Автоматические уведомления <b>включены</b>."
 	textNotificationsEnabledList    = "Сейчас тебе приходят:\n• ежедневные напоминания записать траты — если за день нет записей;\n• еженедельный итог расходов за 7 дней;\n• напоминания о долгах, кредитах, вкладах и подписках;\n• уведомления по общим чекам и лимитам категорий."
@@ -801,6 +847,24 @@ const (
 	buttonHelpSettings      = "⚙️ Настройки"
 	buttonHelpWidgets       = "🧩 Живые карточки"
 	buttonHelpPrivacyPolicy = "📄 Политика конфиденциальности"
+	buttonLanguage          = "🌐 Язык"
+
+	textHelpTopicsFooterEN    = "\n\n📖 <b>More by topic</b>\u00a0👇\u200b"
+	textHelpFeedbackUserEN    = "💡 <b>Have an idea to make the bot better, or found a bug?</b>"
+	textHelpFeedbackAdminEN   = "💡 <b>User messages</b>"
+	textHelpPrivateOnlyEN     = "Open help in a private chat with the bot."
+	textHelpCommandHintEN     = "Open help with the /help command."
+	buttonHelpBudgetEN        = "Expenses / income"
+	buttonHelpDebtsEN         = "Debts & receipts"
+	buttonHelpAccountsEN      = "Accounts & credits"
+	buttonHelpInvestEN        = "Investments"
+	buttonHelpPrivacyEN       = "Privacy"
+	buttonHelpNotificationsEN = "🔔 Notifications"
+	buttonNotificationsOffEN  = "🔕 Notifications"
+	buttonHelpSettingsEN      = "⚙️ Settings"
+	buttonHelpWidgetsEN       = "🧩 Live cards"
+	buttonHelpPrivacyPolicyEN = "📄 Privacy policy"
+	buttonLanguageEN          = "🌐 Language"
 
 	textHelpHome = `❔ <b>Как пользоваться ботом</b>
 
@@ -814,7 +878,21 @@ const (
 📷 Чек или скрин — фото, бот предложит действие
 🌐 Панель — слева от поля ввода`
 
+	textHelpHomeEN = `❔ <b>How to use the bot</b>
+
+Write:
+• «coffee 350» — expense
+• «salary 150000» — income
+• «Ivan owes me 5 rubles» — debt
+• «Vasya returned 2000» — debt repayment
+
+🎙 You can send voice
+📷 Receipt or screenshot — photo, the bot will suggest an action
+🌐 Panel — to the left of the input field`
+
 	textHelpBudget = "📊 <b>Расходы и доходы</b>\n\n«вчера продукты 85 лари»\n«зарплата 150 000»\n«сколько потратил за месяц»\n\nУкажи сумму, дату и валюту по желанию\nОшибку отмени «↩️ Отменить» или «✏️ Исправить» под ответом, или\u00a0👎\u200b\nИтог недели — «🕒 История» или /digest\nПодписки и лимиты — в панели"
+
+	textHelpBudgetEN = "📊 <b>Expenses and income</b>\n\n«groceries yesterday 85 lari»\n«salary 150000»\n«how much spent this month»\n\nSpecify amount, date and currency if needed\nCancel a mistake with «↩️ Undo» or «✏️ Edit» under the reply, or\u00a0👎\u200b\nWeekly summary — «🕒 History» or /digest\nSubscriptions and limits — in the panel"
 
 	textHelpDebts = `🤝 <b>Долги и совместные чеки</b>
 
@@ -833,6 +911,23 @@ const (
 Ручной ввод — /split
 Сборы на подарки — в «🤝 Долги и чеки»`
 
+	textHelpDebtsEN = `🤝 <b>Debts and shared receipts</b>
+
+«Ivan owes me 5 rubles»
+«Volodya returned 3 lari»
+
+In «🤝 Debts & receipts»: «Add debt» or «Return»
+Repayment details — button under the debts list
+Choose a recipient from recent or contacts, they will confirm the debt
+
+Shared receipt: photo → «Split receipt» → choose people
+The caption «evenly» splits evenly right away
+«For 5 people» opens the split method choice
+Each marks their own, the payer checks the total
+Unfinished receipts — «🧾 Receipts» or /receipts
+Manual entry — /split
+Gift collections — in «🤝 Debts & receipts»`
+
 	textHelpAccounts = `💳 <b>Счета и кредиты</b>
 
 «стартовые накопления 250 000» — начальный остаток
@@ -845,6 +940,18 @@ const (
 Кредиты — «✅ Оплатил» в /credits или под напоминанием
 Проверь сумму перед подтверждением`
 
+	textHelpAccountsEN = `💳 <b>Accounts and credits</b>
+
+«starting savings 250000» — opening balance
+«opened TBC account in lari, 3200 on it»
+«spent 20 lari from TBC account»
+«mortgage, payment 35000 by the 15th»
+
+If there are several accounts, specify the needed one
+Input currency — /currency or panel Capital → Accounts
+Credits — «✅ Paid» in /credits or under a reminder
+Check the amount before confirming`
+
 	textHelpInvest = `📈 <b>Инвестиции и вклады</b>
 
 «купил 0,05 ETH за 580 долларов»
@@ -854,6 +961,16 @@ const (
 Укажи количество, цену и валюту
 Для вклада — сумму, ставку и срок
 Сводки — в «💼 Финансы»`
+
+	textHelpInvestEN = `📈 <b>Investments and deposits</b>
+
+«bought 0.05 ETH for 580 dollars»
+«bought 10 SBER shares for 300 rubles»
+«opened a deposit of 300000 at 16% for six months»
+
+Specify quantity, price and currency
+For a deposit — amount, rate and term
+Summaries — in «💼 Finances»`
 
 	textHelpPrivacy = `🔒 <b>Приватность, выгрузка и удаление</b>
 
@@ -870,6 +987,22 @@ const (
 Экспорт в Excel — в панели
 Удалить профиль — /delete_me и подтвердить кнопкой
 Подтверждённые общие долги останутся у второй стороны без твоего имени`
+
+	textHelpPrivacyEN = `🔒 <b>Privacy, export and deletion</b>
+
+Who sees what
+Personal expenses, income and accounts are visible only to you
+In a shared receipt, items and shares are visible; in a debt — amount, comment and details
+Bank passwords and keys are not requested
+
+AI and retention
+Text, voice and photos are processed by third-party AI services
+Receipt photos are stored for 30 days
+
+Export and deletion
+Excel export — in the panel
+Delete profile — /delete_me and confirm with the button
+Confirmed shared debts remain with the other party without your name`
 )
 
 const ()
@@ -1128,3 +1261,11 @@ const (
 	textStatementQueued = "⏳ Выписка в очереди на разбор. Отвечу, как только дойдёт очередь."
 	textStatementRetry  = "⏳ Модели сейчас перегружены лимитами. Жду %s и продолжаю разбор; уже сохранённое не повторяю."
 )
+
+// langText возвращает английский вариант текста для пользователей с языком en, иначе русский.
+func langText(ru, en string, lang string) string {
+	if lang == domain.LanguageEnglish {
+		return en
+	}
+	return ru
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/assistant"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
@@ -197,14 +198,14 @@ func TestDownloadErrorHidesBotToken(t *testing.T) {
 
 func TestGreetingMentionsOnlyEnabledMedia(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if got := New(nil, nil, logger).greetingText(); got != greeting {
+	if got := New(nil, nil, logger).greetingText(domain.LanguageRussian); got != greeting {
 		t.Fatal("greeting changed without voice and photos")
 	}
-	voiceOnly := New(nil, nil, logger).WithMedia(assistant.NewMedia(&fakeSpeech{}, nil)).greetingText()
+	voiceOnly := New(nil, nil, logger).WithMedia(assistant.NewMedia(&fakeSpeech{}, nil)).greetingText(domain.LanguageRussian)
 	if !strings.Contains(voiceOnly, textGreetingVoice+"\n\n<b>С чего начать</b>") || strings.Contains(voiceOnly, "фото") {
 		t.Fatalf("greeting = %q", voiceOnly)
 	}
-	photoOnly := New(nil, nil, logger).WithMedia(assistant.NewMedia(nil, &intentLLM{})).greetingText()
+	photoOnly := New(nil, nil, logger).WithMedia(assistant.NewMedia(nil, &intentLLM{})).greetingText(domain.LanguageRussian)
 	if !strings.Contains(photoOnly, textGreetingSplit) {
 		t.Fatalf("нет подсказки о разделении чека: %q", photoOnly)
 	}

@@ -1326,7 +1326,7 @@ func (h *Handler) sendReceiptPick(ctx context.Context, b *bot.Bot, chatID int64,
 
 func (h *Handler) sendPickExit(ctx context.Context, b *bot.Bot, chatID int64, text string) {
 	h.setMainMenuButton(ctx, b, chatID)
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: menuKeyboard()}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: menuKeyboard(h.language(ctx, chatID))}); err != nil {
 		h.logger.Warn("не удалось вернуть меню после выбора участников чека", "error", err)
 	}
 }

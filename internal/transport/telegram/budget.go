@@ -63,7 +63,7 @@ func (h *Handler) sendBudget(ctx context.Context, b *bot.Bot, chatID, userID int
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
 	}
-	h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, menuKeyboard())
+	h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, menuKeyboard(h.language(ctx, userID)))
 	h.syncDashboard(ctx, b, chatID, userID, true)
 }
 

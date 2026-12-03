@@ -213,7 +213,7 @@ func TestReceiptDeleteFromMiniAppRestoresMenu(t *testing.T) {
 	apiHandler := New(nil, f.h.service, f.h.logger).WithPanel(f.h.auth, f.h.panel)
 	apiHandler.ReceiptDeletedNotifier(f.b)(ctx, 42)
 
-	wantKeyboard, err := json.Marshal(menuKeyboard())
+	wantKeyboard, err := json.Marshal(menuKeyboard(domain.LanguageRussian))
 	if err != nil {
 		t.Fatal(err)
 	}

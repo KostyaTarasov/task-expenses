@@ -42,7 +42,7 @@ func TestKeyboardMessageRetriesGoAwayInSameChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	handler.sendKeyboardMessage(context.Background(), client, 42, "Всего", "", wealthKeyboard())
+	handler.sendKeyboardMessage(context.Background(), client, 42, "Всего", "", wealthKeyboard(domain.LanguageRussian))
 	if !reflect.DeepEqual(chats, []string{"42", "42"}) {
 		t.Fatalf("отправки в чаты %v, ожидался повтор в том же чате", chats)
 	}
@@ -231,7 +231,7 @@ func TestMenuButtonIsAnsweredWithoutAI(t *testing.T) {
 
 func TestMenuKeyboardLayout(t *testing.T) {
 	var got [][]string
-	for _, row := range menuKeyboard().Keyboard {
+	for _, row := range menuKeyboard(domain.LanguageRussian).Keyboard {
 		var texts []string
 		for _, button := range row {
 			texts = append(texts, button.Text)
@@ -246,7 +246,7 @@ func TestMenuKeyboardLayout(t *testing.T) {
 		t.Fatalf("keyboard = %q; want %q", got, want)
 	}
 	got = nil
-	for _, row := range wealthKeyboard().Keyboard {
+	for _, row := range wealthKeyboard(domain.LanguageRussian).Keyboard {
 		var texts []string
 		for _, button := range row {
 			texts = append(texts, button.Text)

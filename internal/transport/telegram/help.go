@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
@@ -87,17 +88,18 @@ func (h *Handler) leavingHelpTopic(userID int64) bool {
 }
 
 func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page string) {
-	text, ok := helpPages[page]
+	lang := h.language(ctx, chatID)
+	text, ok := helpText(page, lang)
 	if !ok {
 		return
 	}
 	h.rememberHelpTopic(chatID, page != "home")
 	if page == "home" {
-		text += textHelpTopicsFooter
+		text += langText(textHelpTopicsFooter, textHelpTopicsFooterEN, lang)
 		if h.botUsername != "" && h.feedback != nil {
-			invite := textHelpFeedbackUser
+			invite := langText(textHelpFeedbackUser, textHelpFeedbackUserEN, lang)
 			if h.auth.IsAdmin(chatID) {
-				invite = textHelpFeedbackAdmin
+				invite = langText(textHelpFeedbackAdmin, textHelpFeedbackAdminEN, lang)
 			}
 			target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=feedback"
 			text += "\n\n" + invite + "\n<a href=\"" + html.EscapeString(target) + "\">" + h.feedbackLabel(ctx, chatID) + "</a>"
@@ -105,9 +107,27 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 	}
 	if page == "privacy" && strings.TrimSpace(h.panel) != "" {
 		link := strings.TrimRight(strings.TrimSpace(h.panel), "/") + "/privacy"
-		text += "\n\n<a href=\"" + html.EscapeString(link) + "\">" + buttonHelpPrivacyPolicy + "</a>"
+		text += "\n\n<a href=\"" + html.EscapeString(link) + "\">" + langText(buttonHelpPrivacyPolicy, buttonHelpPrivacyPolicyEN, lang) + "</a>"
 	}
 	h.sendHelpMessage(ctx, b, chatID, text, h.helpKeyboard(ctx, page, chatID))
+}
+
+func helpText(page, lang string) (string, bool) {
+	switch page {
+	case "home":
+		return langText(textHelpHome, textHelpHomeEN, lang), true
+	case "budget":
+		return langText(textHelpBudget, textHelpBudgetEN, lang), true
+	case "debts":
+		return langText(textHelpDebts, textHelpDebtsEN, lang), true
+	case "accounts":
+		return langText(textHelpAccounts, textHelpAccountsEN, lang), true
+	case "invest":
+		return langText(textHelpInvest, textHelpInvestEN, lang), true
+	case "privacy":
+		return langText(textHelpPrivacy, textHelpPrivacyEN, lang), true
+	}
+	return "", false
 }
 
 func (h *Handler) sendHelpMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, keyboard models.ReplyKeyboardMarkup) bool {
@@ -140,28 +160,30 @@ func (h *Handler) handleHelpCallback(ctx context.Context, b *bot.Bot, q *models.
 }
 
 func (h *Handler) helpKeyboard(ctx context.Context, page string, chatID int64) models.ReplyKeyboardMarkup {
+	lang := h.language(ctx, chatID)
 	var rows [][]models.KeyboardButton
 	if page == "home" {
-		notifButton := buttonHelpNotifications
+		notifButton := langText(buttonHelpNotifications, buttonHelpNotificationsEN, lang)
 		if h.service != nil {
 			if enabled, err := h.service.NotificationsEnabled(ctx, chatID); err == nil && !enabled {
-				notifButton = buttonNotificationsOff
+				notifButton = langText(buttonNotificationsOff, buttonNotificationsOffEN, lang)
 			}
 		}
 		rows = [][]models.KeyboardButton{
-			{{Text: buttonHelpBudget}, {Text: buttonHelpDebts}},
-			{{Text: buttonHelpAccounts}, {Text: buttonHelpInvest}},
-			{{Text: buttonHelpPrivacy}, {Text: notifButton}},
+			{{Text: langText(buttonHelpBudget, buttonHelpBudgetEN, lang)}, {Text: langText(buttonHelpDebts, buttonHelpDebtsEN, lang)}},
+			{{Text: langText(buttonHelpAccounts, buttonHelpAccountsEN, lang)}, {Text: langText(buttonHelpInvest, buttonHelpInvestEN, lang)}},
+			{{Text: langText(buttonHelpPrivacy, buttonHelpPrivacyEN, lang)}, {Text: notifButton}},
 		}
 		if h.auth.IsAdmin(chatID) {
-			rows = append(rows, []models.KeyboardButton{{Text: buttonHelpSettings}})
+			rows = append(rows, []models.KeyboardButton{{Text: langText(buttonHelpSettings, buttonHelpSettingsEN, lang)}})
 		}
-		rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
+		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonLanguage, buttonLanguageEN, lang)}})
+		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}})
 	} else {
 		if page == "accounts" && h.startingBalancesEnabled() {
 			rows = append(rows, []models.KeyboardButton{{Text: buttonStartingBalances}})
 		}
-		rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
+		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}})
 	}
 	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
 }
@@ -228,14 +250,15 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		return false
 	}
 	userID := m.From.ID
+	lang := h.language(ctx, userID)
 	switch m.Text {
-	case buttonBack:
+	case buttonBack, buttonBackEN:
 		if !h.leavingHelpTopic(userID) {
 			return false
 		}
 		h.sendHelp(ctx, b, userID, "home")
 		return true
-	case buttonHelpNotifications, buttonNotificationsOff:
+	case buttonHelpNotifications, buttonNotificationsOff, buttonHelpNotificationsEN, buttonNotificationsOffEN:
 		if h.service == nil {
 			return false
 		}
@@ -245,12 +268,12 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		enabled, err := h.toggleNotifications(requestCtx, userID, fullName(m.From.FirstName, m.From.LastName))
 		if err != nil {
 			h.logger.Warn("не удалось переключить уведомления", "user_id", userID, "error", err)
-			h.send(requestCtx, b, userID, textDigestUpdateFailed)
+			h.send(requestCtx, b, userID, langText(textDigestUpdateFailed, textDigestUpdateFailedEN, lang))
 			return true
 		}
-		text := textDigestTurnedOff
+		text := langText(textDigestTurnedOff, textDigestTurnedOffEN, lang)
 		if enabled {
-			text = textDigestTurnedOn
+			text = langText(textDigestTurnedOn, textDigestTurnedOnEN, lang)
 		}
 		h.sendHelpMessage(requestCtx, b, userID, text, h.helpKeyboard(requestCtx, "home", userID))
 		return true
@@ -262,7 +285,7 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		h.rememberHelpTopic(userID, true)
 		h.sendHelpMessage(ctx, b, userID, textHelpSettingsHeader, h.settingsKeyboard())
 		return true
-	case buttonHelpWidgets:
+	case buttonHelpWidgets, buttonHelpWidgetsEN:
 		if h.widgets == nil || !h.auth.IsAdmin(userID) {
 			return false
 		}
@@ -272,6 +295,17 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 			return true
 		}
 		h.sendWidgetSettings(ctx, b, userID, settings)
+		return true
+	case buttonLanguage, buttonLanguageEN:
+		current := h.language(ctx, userID)
+		newLang := domain.LanguageRussian
+		if current != domain.LanguageEnglish {
+			newLang = domain.LanguageEnglish
+		}
+		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		h.setLanguageAndCurrency(requestCtx, userID, newLang)
+		h.sendHelp(ctx, b, userID, "home")
 		return true
 	case buttonStartingBalances:
 		if !h.startingBalancesEnabled() {

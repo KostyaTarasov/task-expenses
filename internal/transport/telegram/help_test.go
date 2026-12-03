@@ -11,6 +11,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/feedback"
 	"github.com/KostyaTarasov/task-expenses/internal/app/widget"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
 	"github.com/go-telegram/bot/models"
 )
 
@@ -136,4 +137,37 @@ func TestHelpKeyboardOpensNotificationsAndAdminSettings(t *testing.T) {
 	}
 	f.message(5, 7, buttonHelpWidgets, false)
 	f.fake.find(t, "sendMessage", "7", "Живые карточки")
+}
+
+func TestHelpLanguageSwitchSavesAndShowsEnglish(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.handler.service = budget.New(f.store, time.UTC).WithLanguage(f.store)
+	f.handler.WithBotUsername("family_bot")
+	f.message(1, 7, buttonHelp, false)
+	f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
+	f.message(2, 7, buttonLanguage, false)
+	home := f.fake.find(t, "sendMessage", "7", "How to use the bot")
+	if !strings.Contains(home.form["reply_markup"], buttonLanguageEN) ||
+		!strings.Contains(home.form["reply_markup"], buttonBackEN) ||
+		strings.Contains(home.form["reply_markup"], buttonLanguage) ||
+		strings.Contains(home.form["reply_markup"], buttonBack) {
+		t.Fatalf("help keyboard should be in English: %+v", home.form)
+	}
+	f.message(3, 7, buttonLanguageEN, false)
+	home = f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
+	if strings.Contains(home.form["reply_markup"], buttonLanguageEN) ||
+		strings.Contains(home.form["reply_markup"], buttonBackEN) {
+		t.Fatalf("help keyboard should be back in Russian: %+v", home.form)
+	}
+}
+
+func TestStartWithLanguageDeepLink(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.handler.service = budget.New(f.store, time.UTC).WithLanguage(f.store)
+	f.message(1, 7, "/start en", false)
+	f.fake.find(t, "sendMessage", "7", "Where does the money go?")
+	lang, err := f.handler.service.Language(context.Background(), 7)
+	if err != nil || lang != domain.LanguageEnglish {
+		t.Fatalf("language = %q err=%v; want en nil", lang, err)
+	}
 }

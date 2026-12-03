@@ -88,17 +88,17 @@ func currencyChoiceButton(token, code, flag string) models.InlineKeyboardButton 
 	return models.InlineKeyboardButton{Text: currencyButtonLabel(code), CallbackData: "cur:" + token + ":" + code + ":" + flag}
 }
 
-func currencyChoiceKeyboard(token string, makeDefault bool) models.InlineKeyboardMarkup {
+func currencyChoiceKeyboard(token string, makeDefault bool, lang string) models.InlineKeyboardMarkup {
 	flag := currencyChoiceFlag(makeDefault)
 	row := make([]models.InlineKeyboardButton, 0, len(quickCurrencyCodes)+1)
 	for _, code := range quickCurrencyCodes {
 		row = append(row, currencyChoiceButton(token, code, flag))
 	}
-	row = append(row, models.InlineKeyboardButton{Text: buttonCurrencyOther, CallbackData: "curmore:" + token + ":" + flag})
+	row = append(row, models.InlineKeyboardButton{Text: langText(buttonCurrencyOther, buttonCurrencyOtherEN, lang), CallbackData: "curmore:" + token + ":" + flag})
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{row}}
 }
 
-func allCurrenciesKeyboard(token string, currencies []string, makeDefault bool) models.InlineKeyboardMarkup {
+func allCurrenciesKeyboard(token string, currencies []string, makeDefault bool, lang string) models.InlineKeyboardMarkup {
 	flag := currencyChoiceFlag(makeDefault)
 	codes := append([]string(nil), currencyOrder...)
 	for _, code := range currencies {
@@ -114,7 +114,7 @@ func allCurrenciesKeyboard(token string, currencies []string, makeDefault bool) 
 		}
 		rows = append(rows, row)
 	}
-	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonCurrencyBack, CallbackData: "curback:" + token + ":" + flag}})
+	rows = append(rows, []models.InlineKeyboardButton{{Text: langText(buttonCurrencyBack, buttonCurrencyBackEN, lang), CallbackData: "curback:" + token + ":" + flag}})
 	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
@@ -129,15 +129,16 @@ func accountChoiceKeyboard(token string, accounts []domain.Account) models.Inlin
 	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
-func currencyAccountPromptText(currency string, remember bool) string {
+func currencyAccountPromptText(currency string, remember bool, lang string) string {
 	note := ""
 	if remember {
-		note = textCurrencyAccountRemember
+		note = langText(textCurrencyAccountRemember, textCurrencyAccountRememberEN, lang)
 	}
-	return fmt.Sprintf(textCurrencyAccountPrompt, currency, note)
+	return fmt.Sprintf(langText(textCurrencyAccountPrompt, textCurrencyAccountPromptEN, lang), currency, note)
 }
 
 func (h *Handler) offerCurrencyChoice(ctx context.Context, b *bot.Bot, chatID, userID int64, choice assistant.CurrencyChoice) {
+	lang := h.language(ctx, userID)
 	token, err := newChoiceToken()
 	if err != nil {
 		h.logger.Error("не удалось подготовить выбор валюты", "error", err)
@@ -153,7 +154,7 @@ func (h *Handler) offerCurrencyChoice(ctx context.Context, b *bot.Bot, chatID, u
 		accounts:       choice.Accounts,
 	}
 	if choice.Currency != "" && len(choice.Accounts) > 1 {
-		text = currencyAccountPromptText(choice.Currency, choice.Remember)
+		text = currencyAccountPromptText(choice.Currency, choice.Remember, lang)
 		keyboard = accountChoiceKeyboard(token, choice.Accounts)
 	} else {
 		currencies := choice.Currencies
@@ -161,11 +162,11 @@ func (h *Handler) offerCurrencyChoice(ctx context.Context, b *bot.Bot, chatID, u
 			currencies = []string{"RUB", "GEL", "USD", "EUR"}
 		}
 		pending.currencies = currencies
-		text = textCurrencyChoicePrompt
+		text = langText(textCurrencyChoicePrompt, textCurrencyChoicePromptEN, lang)
 		if choice.Remember {
-			text = textCurrencyChoiceFirst
+			text = langText(textCurrencyChoiceFirst, textCurrencyChoiceFirstEN, lang)
 		}
-		keyboard = currencyChoiceKeyboard(token, choice.Remember)
+		keyboard = currencyChoiceKeyboard(token, choice.Remember, lang)
 	}
 	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: keyboard})
 	if err != nil {
@@ -177,38 +178,40 @@ func (h *Handler) offerCurrencyChoice(ctx context.Context, b *bot.Bot, chatID, u
 }
 
 func (h *Handler) offerCurrencyMenu(ctx context.Context, b *bot.Bot, chatID, userID int64) {
+	lang := h.language(ctx, userID)
 	if h.service == nil {
-		h.send(ctx, b, chatID, textInputCurrencyHelp)
+		h.send(ctx, b, chatID, langText(textInputCurrencyHelp, textInputCurrencyHelpEN, lang))
 		return
 	}
 	currencies := h.service.CurrencyChoices(ctx, userID, true)
 	token, err := newChoiceToken()
 	if err != nil {
-		h.send(ctx, b, chatID, textInputCurrencyHelp)
+		h.send(ctx, b, chatID, langText(textInputCurrencyHelp, textInputCurrencyHelpEN, lang))
 		return
 	}
-	keyboard := currencyChoiceKeyboard(token, true)
-	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: textInputCurrencyHelp, ReplyMarkup: keyboard})
+	keyboard := currencyChoiceKeyboard(token, true, lang)
+	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: langText(textInputCurrencyHelp, textInputCurrencyHelpEN, lang), ReplyMarkup: keyboard})
 	if err != nil {
 		h.logger.Error("не удалось отправить выбор валюты по команде", "error", err)
-		h.send(ctx, b, chatID, textInputCurrencyHelp)
+		h.send(ctx, b, chatID, langText(textInputCurrencyHelp, textInputCurrencyHelpEN, lang))
 		return
 	}
 	h.saveCurrencyChoice(userID, chatID, sent.ID, &pendingCurrencyChoice{currencies: currencies, defaultOnly: true, makeDefault: true}, token)
 }
 
 func (h *Handler) offerDefaultAccountChoice(ctx context.Context, b *bot.Bot, chatID, userID int64, code string, accounts []domain.Account) {
+	lang := h.language(ctx, userID)
 	token, err := newChoiceToken()
 	if err != nil {
-		h.send(ctx, b, chatID, fmt.Sprintf(textInputCurrencySaved, code))
+		h.send(ctx, b, chatID, fmt.Sprintf(langText(textInputCurrencySaved, textInputCurrencySavedEN, lang), code))
 		return
 	}
-	text := fmt.Sprintf(textInputCurrencyPickAccount, code)
+	text := fmt.Sprintf(langText(textInputCurrencyPickAccount, textInputCurrencyPickAccountEN, lang), code)
 	keyboard := accountChoiceKeyboard(token, accounts)
 	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: keyboard})
 	if err != nil {
 		h.logger.Error("не удалось отправить выбор счёта по умолчанию", "error", err)
-		h.send(ctx, b, chatID, fmt.Sprintf(textInputCurrencySaved, code))
+		h.send(ctx, b, chatID, fmt.Sprintf(langText(textInputCurrencySaved, textInputCurrencySavedEN, lang), code))
 		return
 	}
 	h.saveCurrencyChoice(userID, chatID, sent.ID, &pendingCurrencyChoice{
@@ -233,6 +236,7 @@ func (h *Handler) handleCurrencyChoice(ctx context.Context, b *bot.Bot, q *model
 }
 
 func (h *Handler) claimCurrencyChoice(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, token string, check func(*pendingCurrencyChoice) bool) (*pendingCurrencyChoice, bool) {
+	lang := h.language(ctx, q.From.ID)
 	h.currencyMu.Lock()
 	pending := h.currencyChoices[token]
 	valid := pending != nil && q.Message.Message != nil && q.Message.Message.Chat.Type == models.ChatTypePrivate &&
@@ -240,7 +244,7 @@ func (h *Handler) claimCurrencyChoice(ctx context.Context, b *bot.Bot, q *models
 		time.Now().Before(pending.until) && check(pending)
 	if !valid || pending.processing {
 		h.currencyMu.Unlock()
-		h.answer(ctx, b, q.ID, textCurrencyChoiceExpired, true)
+		h.answer(ctx, b, q.ID, langText(textCurrencyChoiceExpired, textCurrencyChoiceExpiredEN, lang), true)
 		return nil, false
 	}
 	pending.processing = true
@@ -249,9 +253,10 @@ func (h *Handler) claimCurrencyChoice(ctx context.Context, b *bot.Bot, q *models
 }
 
 func (h *Handler) handleCurrencyListCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	lang := h.language(ctx, q.From.ID)
 	parts := strings.Split(q.Data, ":")
 	if len(parts) != 3 || (parts[2] != "0" && parts[2] != "1") {
-		h.answer(ctx, b, q.ID, textCurrencyChoiceInvalid, true)
+		h.answer(ctx, b, q.ID, langText(textCurrencyChoiceInvalid, textCurrencyChoiceInvalidEN, lang), true)
 		return true
 	}
 	pending, ok := h.claimCurrencyChoice(ctx, b, q, parts[1], func(p *pendingCurrencyChoice) bool {
@@ -263,9 +268,9 @@ func (h *Handler) handleCurrencyListCallback(ctx context.Context, b *bot.Bot, q 
 	h.answer(ctx, b, q.ID, "", false)
 	var keyboard models.InlineKeyboardMarkup
 	if parts[0] == "curmore" {
-		keyboard = allCurrenciesKeyboard(parts[1], pending.currencies, parts[2] == "1")
+		keyboard = allCurrenciesKeyboard(parts[1], pending.currencies, parts[2] == "1", lang)
 	} else {
-		keyboard = currencyChoiceKeyboard(parts[1], parts[2] == "1")
+		keyboard = currencyChoiceKeyboard(parts[1], parts[2] == "1", lang)
 	}
 	if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{
 		ChatID:      pending.chatID,
@@ -279,9 +284,11 @@ func (h *Handler) handleCurrencyListCallback(ctx context.Context, b *bot.Bot, q 
 }
 
 func (h *Handler) handleCurrencyCodeCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	lang := h.language(ctx, q.From.ID)
 	parts := strings.Split(q.Data, ":")
 	if len(parts) != 4 || (!budget.ValidCurrency(parts[2]) && parts[2] != "USDT") || (parts[3] != "0" && parts[3] != "1") {
-		h.answer(ctx, b, q.ID, textCurrencyChoiceInvalid, true)
+		lang := h.language(ctx, q.From.ID)
+		h.answer(ctx, b, q.ID, langText(textCurrencyChoiceInvalid, textCurrencyChoiceInvalidEN, lang), true)
 		return true
 	}
 	code := parts[2]
@@ -316,9 +323,9 @@ func (h *Handler) handleCurrencyCodeCallback(ctx context.Context, b *bot.Bot, q 
 	}
 	needAccountPicker := len(candidates) > 1 && (pending.defaultOnly || code != "RUB" || makeDefault)
 	if needAccountPicker {
-		text := currencyAccountPromptText(code, makeDefault)
+		text := currencyAccountPromptText(code, makeDefault, lang)
 		if pending.defaultOnly {
-			text = fmt.Sprintf(textInputCurrencyPickAccount, code)
+			text = fmt.Sprintf(langText(textInputCurrencyPickAccount, textInputCurrencyPickAccountEN, lang), code)
 		}
 		keyboard := accountChoiceKeyboard(parts[1], candidates)
 		edited, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{
@@ -354,9 +361,10 @@ func (h *Handler) handleCurrencyCodeCallback(ctx context.Context, b *bot.Bot, q 
 }
 
 func (h *Handler) handleCurrencyAccountCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
+	lang := h.language(ctx, q.From.ID)
 	parts := strings.Split(q.Data, ":")
 	if len(parts) != 3 {
-		h.answer(ctx, b, q.ID, textCurrencyChoiceInvalid, true)
+		h.answer(ctx, b, q.ID, langText(textCurrencyChoiceInvalid, textCurrencyChoiceInvalidEN, lang), true)
 		return true
 	}
 	accountID, err := strconv.ParseInt(parts[2], 10, 64)
@@ -389,21 +397,22 @@ func (h *Handler) handleCurrencyAccountCallback(ctx context.Context, b *bot.Bot,
 }
 
 func (h *Handler) finishCurrencySelection(ctx, requestCtx context.Context, b *bot.Bot, pending *pendingCurrencyChoice, token, code string, makeDefault bool, account *domain.Account) {
+	lang := h.language(ctx, pending.userID)
 	if pending.defaultOnly {
 		if h.service == nil {
 			h.resetCurrencyChoiceProcessing(pending, token, true)
-			h.send(ctx, b, pending.chatID, textInputCurrencyFailed)
+			h.send(ctx, b, pending.chatID, langText(textInputCurrencyFailed, textInputCurrencyFailedEN, lang))
 			return
 		}
 		var reply string
 		var err error
 		if account != nil {
 			_, err = h.service.SetDefaultAccount(requestCtx, pending.userID, account.ID)
-			reply = fmt.Sprintf(textDefaultAccountSaved, account.Name, account.Currency)
+			reply = fmt.Sprintf(langText(textDefaultAccountSaved, textDefaultAccountSavedEN, lang), account.Name, account.Currency)
 		} else {
 			var setting domain.InputCurrency
 			setting, err = h.service.SetInputCurrency(requestCtx, pending.userID, code, false)
-			reply = fmt.Sprintf(textInputCurrencySaved, setting.Code)
+			reply = fmt.Sprintf(langText(textInputCurrencySaved, textInputCurrencySavedEN, lang), setting.Code)
 		}
 		if err != nil {
 			h.resetCurrencyChoiceProcessing(pending, token, false)
@@ -411,7 +420,7 @@ func (h *Handler) finishCurrencySelection(ctx, requestCtx context.Context, b *bo
 				h.send(ctx, b, pending.chatID, err.Error())
 			} else {
 				h.logger.Error("не удалось сохранить выбор валюты", "error", err, "user_id", pending.userID)
-				h.send(ctx, b, pending.chatID, textInputCurrencyFailed)
+				h.send(ctx, b, pending.chatID, langText(textInputCurrencyFailed, textInputCurrencyFailedEN, lang))
 			}
 			return
 		}

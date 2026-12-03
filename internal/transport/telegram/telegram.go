@@ -163,6 +163,56 @@ func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text,
 	}
 }
 
+// language — язык пользователя, по умолчанию русский.
+func (h *Handler) language(ctx context.Context, userID int64) string {
+	if h.service == nil {
+		return domain.DefaultLanguage()
+	}
+	lang, err := h.service.Language(ctx, userID)
+	if err != nil {
+		h.logger.Warn("не удалось прочитать язык пользователя", "user_id", userID, "error", err)
+		return domain.DefaultLanguage()
+	}
+	return lang
+}
+
+// startLanguage распознаёт глубокую ссылку /start en|ru и возвращает код языка.
+func startLanguage(text string) (string, bool) {
+	fields := strings.Fields(text)
+	if len(fields) != 2 {
+		return "", false
+	}
+	code := strings.ToLower(strings.SplitN(fields[1], "@", 2)[0])
+	if code == domain.LanguageEnglish || code == domain.LanguageRussian {
+		return code, true
+	}
+	return "", false
+}
+
+func (h *Handler) setLanguageAndCurrency(ctx context.Context, userID int64, lang string) {
+	if h.service == nil {
+		return
+	}
+	if _, err := h.service.SetLanguage(ctx, userID, lang); err != nil {
+		h.logger.Warn("не удалось сохранить язык пользователя", "user_id", userID, "error", err)
+		return
+	}
+	code := "RUB"
+	if lang == domain.LanguageEnglish {
+		code = "USD"
+	}
+	setting, err := h.service.InputCurrency(ctx, userID)
+	if err != nil {
+		h.logger.Warn("не удалось прочитать валюту ввода", "user_id", userID, "error", err)
+		return
+	}
+	if setting.Code == "" || setting.Pending {
+		if _, err := h.service.SetInputCurrency(ctx, userID, code, true); err != nil {
+			h.logger.Warn("не удалось установить валюту по умолчанию", "user_id", userID, "currency", code, "error", err)
+		}
+	}
+}
+
 func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update) {
 	started := time.Now()
 	var menuUserID int64
@@ -356,6 +406,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if action := actionFor(m.Text); action != actionNone {
 		step := h.clearPending(m.From.ID)
 		h.forgetInvite(m.From.ID)
+		if lang, ok := startLanguage(m.Text); ok {
+			h.setLanguageAndCurrency(requestCtx, m.From.ID, lang)
+		}
 		if !h.debtMenu(requestCtx, b, m, action, step) {
 			h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
 			if action == actionStart {
@@ -665,14 +718,14 @@ func (h *Handler) sendFailure(ctx context.Context, b *bot.Bot, m *models.Message
 }
 
 func (h *Handler) sendWithMenu(ctx context.Context, b *bot.Bot, chatID int64, text string) []int {
-	return h.sendMenuMessage(ctx, b, chatID, text, "")
+	return h.sendMenuMessage(ctx, b, chatID, h.language(ctx, chatID), text, "")
 }
 
-func (h *Handler) sendMenuMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode) []int {
+func (h *Handler) sendMenuMessage(ctx context.Context, b *bot.Bot, chatID int64, lang string, text string, mode models.ParseMode) []int {
 	if h.investments == nil && mode == "" {
 		return h.send(ctx, b, chatID, text)
 	}
-	return h.sendKeyboardMessage(ctx, b, chatID, text, mode, menuKeyboard())
+	return h.sendKeyboardMessage(ctx, b, chatID, text, mode, menuKeyboard(lang))
 }
 
 func (h *Handler) sendKeyboardMessage(ctx context.Context, b *bot.Bot, chatID int64, text string, mode models.ParseMode, keyboard models.ReplyKeyboardMarkup) []int {

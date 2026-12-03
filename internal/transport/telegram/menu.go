@@ -60,11 +60,11 @@ func (h *Handler) WithCredits(credits *credit.Service) *Handler {
 	return h
 }
 
-func menuKeyboard() models.ReplyKeyboardMarkup {
+func menuKeyboard(lang string) models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonBudget}, {Text: buttonWealth}},
-			{{Text: buttonDebts}, {Text: buttonHelp}},
+			{{Text: langText(buttonBudget, buttonBudgetEN, lang)}, {Text: langText(buttonWealth, buttonWealthEN, lang)}},
+			{{Text: langText(buttonDebts, buttonDebtsEN, lang)}, {Text: langText(buttonHelp, buttonHelpEN, lang)}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -86,12 +86,12 @@ func (h *Handler) feedbackLabel(ctx context.Context, userID int64) string {
 }
 
 // wealthKeyboard — раздел «Капитал»: остаётся на экране, пока не нажата «Назад».
-func wealthKeyboard() models.ReplyKeyboardMarkup {
+func wealthKeyboard(lang string) models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonCapital}, {Text: buttonDeposits}},
-			{{Text: buttonStocks}, {Text: buttonCrypto}},
-			{{Text: buttonBack}, {Text: buttonCredits}},
+			{{Text: langText(buttonCapital, buttonCapitalEN, lang)}, {Text: langText(buttonDeposits, buttonDepositsEN, lang)}},
+			{{Text: langText(buttonStocks, buttonStocksEN, lang)}, {Text: langText(buttonCrypto, buttonCryptoEN, lang)}},
+			{{Text: langText(buttonBack, buttonBackEN, lang)}, {Text: langText(buttonCredits, buttonCreditsEN, lang)}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -105,29 +105,29 @@ func actionFor(text string) menuAction {
 		}
 	}
 	switch strings.TrimSpace(text) {
-	case buttonBudget:
+	case buttonBudget, buttonBudgetEN:
 		return actionBudget
-	case buttonCapital:
+	case buttonCapital, buttonCapitalEN:
 		return actionCapital
-	case buttonWealth:
+	case buttonWealth, buttonWealthEN:
 		return actionWealth
-	case buttonDeposits:
+	case buttonDeposits, buttonDepositsEN:
 		return actionDeposits
-	case buttonStocks:
+	case buttonStocks, buttonStocksEN:
 		return actionStocks
-	case buttonCrypto:
+	case buttonCrypto, buttonCryptoEN:
 		return actionCrypto
 	case buttonPanel:
 		return actionPanel
-	case buttonDebts, buttonDebtsOld:
+	case buttonDebts, buttonDebtsOld, buttonDebtsEN:
 		return actionDebts
-	case buttonCredits:
+	case buttonCredits, buttonCreditsEN:
 		return actionCredits
 	case buttonFeedback:
 		return actionFeedback
-	case buttonHelp:
+	case buttonHelp, buttonHelpEN:
 		return actionStart
-	case buttonBack:
+	case buttonBack, buttonBackEN:
 		return actionBack
 	case buttonDebtNew:
 		return actionDebtNew
@@ -200,6 +200,7 @@ func actionFor(text string) menuAction {
 }
 
 func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, action menuAction) {
+	lang := h.language(ctx, userID)
 	if (action == actionStart || action == actionMenu) && h.panelApp() != "" {
 		h.setMainMenuButton(ctx, b, chatID)
 	}
@@ -220,7 +221,7 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		return
 	}
 	if action == actionBack {
-		h.sendWithMenu(ctx, b, chatID, textBack)
+		h.sendWithMenu(ctx, b, chatID, langText(textBack, textBackEN, lang))
 		return
 	}
 	if action == actionBudget && h.investments != nil {
@@ -229,7 +230,7 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	}
 	if action == actionWealth {
 		if h.investments == nil {
-			h.send(ctx, b, chatID, textSectionUnavailable)
+			h.send(ctx, b, chatID, langText(textSectionUnavailable, textSectionUnavailableEN, lang))
 			return
 		}
 		go func() {
@@ -239,11 +240,11 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 				h.logger.Warn("не удалось заранее посчитать капитал", "user_id", userID, "error", err)
 			}
 		}()
-		h.sendKeyboardMessage(ctx, b, chatID, textWealthMenu, models.ParseModeHTML, wealthKeyboard())
+		h.sendKeyboardMessage(ctx, b, chatID, langText(textWealthMenu, textWealthMenuEN, lang), models.ParseModeHTML, wealthKeyboard(lang))
 		return
 	}
 	if action == actionMenu {
-		h.sendWithMenu(ctx, b, chatID, textMenuRestored)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuRestored, textMenuRestoredEN, lang))
 		return
 	}
 	started := time.Now()
@@ -251,7 +252,7 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	h.logger.Info("экран меню", "user_id", userID, "action", action, "ms", time.Since(started).Milliseconds(), "error", errText(err))
 	if err != nil {
 		h.logger.Error("не удалось подготовить ответ меню", "error", err, "user_id", userID, "action", action)
-		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuFailed, textMenuFailedEN, lang))
 		return
 	}
 	mode := models.ParseMode("")
@@ -259,10 +260,10 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 		mode = models.ParseModeHTML
 	}
 	if h.investments != nil && inWealth(action) {
-		h.sendKeyboardMessage(ctx, b, chatID, text, mode, wealthKeyboard())
+		h.sendKeyboardMessage(ctx, b, chatID, text, mode, wealthKeyboard(lang))
 		return
 	}
-	h.sendMenuMessage(ctx, b, chatID, text, mode)
+	h.sendMenuMessage(ctx, b, chatID, lang, text, mode)
 }
 
 // inWealth — разделы «Капитала»: после ответа остаётся его клавиатура.
@@ -271,8 +272,9 @@ func inWealth(action menuAction) bool {
 }
 
 func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction) (string, error) {
+	lang := h.language(ctx, userID)
 	if action == actionStart {
-		return h.greetingText(), nil
+		return h.greetingText(lang), nil
 	}
 	if action == actionRecent {
 		return h.recentText(ctx, userID, true)
@@ -306,5 +308,5 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		}
 		return formatDeposits(deposits), nil
 	}
-	return h.greetingText(), nil
+	return h.greetingText(lang), nil
 }

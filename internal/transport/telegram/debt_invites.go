@@ -182,17 +182,17 @@ func (h *Handler) reportInvite(ctx context.Context, b *bot.Bot, chatID int64, to
 	defer h.askPaymentDetails(ctx, b, chatID, d)
 	name := who(d, textEventAccount)
 	if delivered {
-		h.sendMenuMessage(ctx, b, chatID, fmt.Sprintf(textInviteSent, name), models.ParseModeHTML)
+		h.sendMenuMessage(ctx, b, chatID, h.language(ctx, chatID), fmt.Sprintf(textInviteSent, name), models.ParseModeHTML)
 		return
 	}
 	text := fmt.Sprintf(textInviteNotSent, name)
 	link := h.inviteLink(token)
 	if link == "" {
-		h.sendMenuMessage(ctx, b, chatID, text+textInviteNoLink, models.ParseModeHTML)
+		h.sendMenuMessage(ctx, b, chatID, h.language(ctx, chatID), text+textInviteNoLink, models.ParseModeHTML)
 		return
 	}
 	// Первое сообщение возвращает основное меню, второе несёт кнопку: у одного сообщения не может быть обеих клавиатур.
-	h.sendMenuMessage(ctx, b, chatID, text, models.ParseModeHTML)
+	h.sendMenuMessage(ctx, b, chatID, h.language(ctx, chatID), text, models.ParseModeHTML)
 	params := &bot.SendMessageParams{ChatID: chatID, Text: textInviteShare, ReplyMarkup: models.InlineKeyboardMarkup{
 		InlineKeyboard: [][]models.InlineKeyboardButton{{shareButton(buttonInviteShare, invitePrefix+token)}},
 	}}
