@@ -1161,11 +1161,11 @@ func TestLongReminderDigestIsSplit(t *testing.T) {
 
 func TestShareTextFromSenderSide(t *testing.T) {
 	due := domain.Date{Time: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)}
-	got := shareText(domain.Debt{Direction: domain.OwedToMe, Remaining: 500000, Currency: "RUB", DueAt: &due})
+	got := shareText(domain.Debt{Direction: domain.OwedToMe, Remaining: 500000, Currency: "RUB", DueAt: &due}, domain.LanguageRussian)
 	if got != "Привет! Записываю наши долги в боте учёта расходов: с тебя 5 000 ₽, вернуть до 15.11.2026. Подтверди, пожалуйста, по ссылке." {
 		t.Fatalf("got %q", got)
 	}
-	if got := shareText(domain.Debt{Direction: domain.IOwe, Remaining: 30000, Currency: "GEL"}); !strings.Contains(got, "с меня 300") || strings.Contains(got, "вернуть до") {
+	if got := shareText(domain.Debt{Direction: domain.IOwe, Remaining: 30000, Currency: "GEL"}, domain.LanguageRussian); !strings.Contains(got, "с меня 300") || strings.Contains(got, "вернуть до") {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -1358,7 +1358,7 @@ func TestRecentPartnersAreChosenFromBottomKeyboard(t *testing.T) {
 }
 
 func TestRecentPartnersWithSameNameGetDistinctButtons(t *testing.T) {
-	invite := newPendingInvite(1, "Самвел — 11 ₽", "", []domain.DebtPartner{{UserID: 10, Name: "Саша"}, {UserID: 11, Name: "Саша"}, {UserID: 12, Name: "Саша · 2"}})
+	invite := newPendingInvite(1, "Самвел — 11 ₽", "", domain.LanguageRussian, []domain.DebtPartner{{UserID: 10, Name: "Саша"}, {UserID: 11, Name: "Саша"}, {UserID: 12, Name: "Саша · 2"}})
 	if invite.labels[0] == invite.labels[1] || invite.labels[1] == invite.labels[2] || invite.labels[0] != "📨 Саша" || invite.labels[1] != "📨 Саша · 2" {
 		t.Fatalf("labels = %q", invite.labels)
 	}
@@ -1366,11 +1366,11 @@ func TestRecentPartnersWithSameNameGetDistinctButtons(t *testing.T) {
 
 func TestInviteStepIsTakenOnce(t *testing.T) {
 	d := newDebtBot(t)
-	d.handler.rememberInvite(1, newPendingInvite(7, "", "", nil))
+	d.handler.rememberInvite(1, newPendingInvite(7, "", "", domain.LanguageRussian, nil))
 	if !d.handler.takeInvite(1, 7) || d.handler.takeInvite(1, 7) {
 		t.Fatal("invite step must be taken exactly once")
 	}
-	d.handler.rememberInvite(1, newPendingInvite(8, "", "", nil))
+	d.handler.rememberInvite(1, newPendingInvite(8, "", "", domain.LanguageRussian, nil))
 	if d.handler.takeInvite(1, 7) {
 		t.Fatal("step of another debt must not be taken")
 	}
@@ -1703,7 +1703,7 @@ func TestIncreaseRequestHasItsOwnButtons(t *testing.T) {
 }
 
 func TestRecentPartnerProfilesMatchUniqueButtons(t *testing.T) {
-	invite := newPendingInvite(1, "Долг", "Выбери", []domain.DebtPartner{{UserID: 7, Name: "Самвел"}, {UserID: 8, Name: "Самвел"}, {UserID: 9, Name: "<Иван>"}})
+	invite := newPendingInvite(1, "Долг", "Выбери", domain.LanguageRussian, []domain.DebtPartner{{UserID: 7, Name: "Самвел"}, {UserID: 8, Name: "Самвел"}, {UserID: 9, Name: "<Иван>"}})
 	text := recentPartnerChoicesText(invite)
 	for i, partner := range invite.partners {
 		want := fmt.Sprintf("href=\"tg://user?id=%d\">%s</a>", partner.UserID, html.EscapeString(invite.labels[i]))

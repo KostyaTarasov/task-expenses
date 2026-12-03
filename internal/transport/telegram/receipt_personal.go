@@ -200,5 +200,5 @@ func (h *Handler) receiptDebtShareCard(ctx context.Context, owner int64, payload
 		}
 		text = receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date, fmt.Sprintf(textReceiptForwardShare, debtSum(d, domain.LanguageRussian)))
 	}
-	return inviteArticle(receiptDebtSharePrefix+token, textCardReceiptTitle, textCardReceiptSend, html.EscapeString(text), h.inviteLink(token))
+	return inviteArticle(receiptDebtSharePrefix+token, textCardReceiptTitle, textCardReceiptSend, html.EscapeString(text), h.inviteLink(token), domain.LanguageRussian)
 }

@@ -22,14 +22,14 @@ func inviteToken(text string) (string, bool) {
 }
 
 func (h *Handler) claimInvite(ctx context.Context, b *bot.Bot, m *models.Message, token string) {
+	lang := h.language(ctx, m.From.ID)
 	if h.debts == nil {
-		h.send(ctx, b, m.Chat.ID, textSectionUnavailable)
+		h.send(ctx, b, m.Chat.ID, langText(textSectionUnavailable, textSectionUnavailableEN, lang))
 		return
 	}
-	lang := h.language(ctx, m.From.ID)
 	if err := h.service.UpsertUser(ctx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
-		h.send(ctx, b, m.Chat.ID, textUnavailable)
+		h.send(ctx, b, m.Chat.ID, langText(textUnavailable, textUnavailableEN, lang))
 		return
 	}
 	d, err := h.debts.Claim(ctx, token, m.From.ID)
@@ -82,29 +82,29 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 	partners = fresh
 	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d, lang))
 	if debtID > math.MaxInt32 {
-		h.offerInline(ctx, b, chatID, d, token, partners)
+		h.offerInline(ctx, b, chatID, d, token, partners, lang)
 		h.continueBatch(ctx, b, chatID, userID, batch, 0)
 		return
 	}
 	prefix := ""
 	if batch.total > 1 {
-		prefix = fmt.Sprintf(textInviteBatch, batch.number, batch.total)
+		prefix = fmt.Sprintf(langText(textInviteBatch, textInviteBatchEN, lang), batch.number, batch.total)
 	}
 	note := ""
 	if d.Comment != "" {
-		note = "\n" + fmt.Sprintf(textInviteCardNote, html.EscapeString(d.Comment))
+		note = "\n" + fmt.Sprintf(langText(textInviteCardNote, textInviteCardNoteEN, lang), html.EscapeString(d.Comment))
 	}
-	prompt := prefix + fmt.Sprintf(textInviteChoose, name, sum) + note
-	recentPrompt := prefix + fmt.Sprintf(textRecentPartners, sum) + note
+	prompt := prefix + fmt.Sprintf(langText(textInviteChoose, textInviteChooseEN, lang), name, sum) + note
+	recentPrompt := prefix + fmt.Sprintf(langText(textRecentPartners, textRecentPartnersEN, lang), sum) + note
 	if len(partners) > 0 {
-		prompt += textInviteChooseRecent
+		prompt += langText(textInviteChooseRecent, textInviteChooseRecentEN, lang)
 	}
-	prompt += textInviteChooseContact
+	prompt += langText(textInviteChooseContact, textInviteChooseContactEN, lang)
 	if hasComments(d) {
-		prompt += textInviteComments
-		recentPrompt += textInviteComments
+		prompt += langText(textInviteComments, textInviteCommentsEN, lang)
+		recentPrompt += langText(textInviteComments, textInviteCommentsEN, lang)
 	}
-	invite := newPendingInvite(debtID, recentPrompt, prompt, partners)
+	invite := newPendingInvite(debtID, recentPrompt, prompt, lang, partners)
 	invite.batch = batch
 	invite.listing = showRecent
 	h.rememberInvite(userID, invite)
@@ -113,26 +113,26 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 
 // offerInline — запасной путь для долгов, чей id не помещается в кнопку контактов: недавние и ссылка
 // приходят кнопками в сообщении, поэтому несколько таких долгов друг другу не мешают.
-func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d domain.Debt, token string, partners []domain.DebtPartner) {
+func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d domain.Debt, token string, partners []domain.DebtPartner, lang string) {
 	link := h.inviteLink(token)
-	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d, h.language(ctx, chatID)))
+	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d, lang))
 	if link == "" && len(partners) == 0 {
-		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuFailed, textMenuFailedEN, lang))
 		return
 	}
 	debtID := d.ID
-	text := fmt.Sprintf(textInviteHowNoPick, name, sum)
+	text := fmt.Sprintf(langText(textInviteHowNoPick, textInviteHowNoPickEN, lang), name, sum)
 	rows := make([][]models.InlineKeyboardButton, 0, len(partners)+1)
 	for _, partner := range partners {
 		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonQuickSend, partnerTitle(partner)), CallbackData: sendCallback(debtID, partner.UserID)}})
 	}
 	if link != "" {
-		rows = append(rows, []models.InlineKeyboardButton{shareButton(buttonInviteShare, invitePrefix+token)})
+		rows = append(rows, []models.InlineKeyboardButton{shareButton(langText(buttonInviteShare, buttonInviteShareEN, lang), invitePrefix+token)})
 	}
 	if len(rows) > 0 {
-		header := fmt.Sprintf(textInviteShareTitle, name, sum)
+		header := fmt.Sprintf(langText(textInviteShareTitle, textInviteShareTitleEN, lang), name, sum)
 		if len(partners) > 0 {
-			header = fmt.Sprintf(textInviteQuick, name, sum)
+			header = fmt.Sprintf(langText(textInviteQuick, textInviteQuickEN, lang), name, sum)
 		}
 		if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: header, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 			h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
@@ -141,7 +141,7 @@ func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d d
 		text = ""
 	}
 	if hasComments(d) {
-		text += textInviteComments
+		text += langText(textInviteComments, textInviteCommentsEN, lang)
 	}
 	text = strings.TrimLeft(text, "\n")
 	if text == "" {
@@ -166,7 +166,7 @@ func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Messag
 	h.forgetInvite(m.From.ID)
 	shared := m.UsersShared
 	if h.debts == nil || len(shared.Users) == 0 {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textBack)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textBack, textBackEN, lang))
 		return
 	}
 	debtID, inviteeID := int64(shared.RequestID), shared.Users[0].UserID
@@ -183,21 +183,22 @@ func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Messag
 
 func (h *Handler) reportInvite(ctx context.Context, b *bot.Bot, chatID int64, token string, d domain.Debt, delivered bool) {
 	defer h.askPaymentDetails(ctx, b, chatID, d)
-	name := who(d, textEventAccount)
+	lang := h.language(ctx, chatID)
+	name := who(d, accountFormat(lang))
 	if delivered {
-		h.sendMenuMessage(ctx, b, chatID, h.language(ctx, chatID), fmt.Sprintf(textInviteSent, name), models.ParseModeHTML)
+		h.sendMenuMessage(ctx, b, chatID, lang, fmt.Sprintf(langText(textInviteSent, textInviteSentEN, lang), name), models.ParseModeHTML)
 		return
 	}
-	text := fmt.Sprintf(textInviteNotSent, name)
+	text := fmt.Sprintf(langText(textInviteNotSent, textInviteNotSentEN, lang), name)
 	link := h.inviteLink(token)
 	if link == "" {
-		h.sendMenuMessage(ctx, b, chatID, h.language(ctx, chatID), text+textInviteNoLink, models.ParseModeHTML)
+		h.sendMenuMessage(ctx, b, chatID, lang, text+langText(textInviteNoLink, textInviteNoLinkEN, lang), models.ParseModeHTML)
 		return
 	}
 	// Первое сообщение возвращает основное меню, второе несёт кнопку: у одного сообщения не может быть обеих клавиатур.
-	h.sendMenuMessage(ctx, b, chatID, h.language(ctx, chatID), text, models.ParseModeHTML)
-	params := &bot.SendMessageParams{ChatID: chatID, Text: textInviteShare, ReplyMarkup: models.InlineKeyboardMarkup{
-		InlineKeyboard: [][]models.InlineKeyboardButton{{shareButton(buttonInviteShare, invitePrefix+token)}},
+	h.sendMenuMessage(ctx, b, chatID, lang, text, models.ParseModeHTML)
+	params := &bot.SendMessageParams{ChatID: chatID, Text: langText(textInviteShare, textInviteShareEN, lang), ReplyMarkup: models.InlineKeyboardMarkup{
+		InlineKeyboard: [][]models.InlineKeyboardButton{{shareButton(langText(buttonInviteShare, buttonInviteShareEN, lang), invitePrefix+token)}},
 	}}
 	if _, err := b.SendMessage(ctx, params); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
@@ -205,14 +206,14 @@ func (h *Handler) reportInvite(ctx context.Context, b *bot.Bot, chatID int64, to
 }
 
 // shareText — сообщение от имени отправителя второму человеку: без рода, чтобы подходило любому.
-func shareText(d domain.Debt) string {
+func shareText(d domain.Debt, lang string) string {
 	due := ""
 	if d.DueAt != nil {
-		due = fmt.Sprintf(textShareDue, d.DueAt.Format("02.01.2006"))
+		due = fmt.Sprintf(langText(textShareDue, textShareDueEN, lang), d.DueAt.Format("02.01.2006"))
 	}
-	format := textShareOwedToMe
+	format := langText(textShareOwedToMe, textShareOwedToMeEN, lang)
 	if d.Direction == domain.IOwe {
-		format = textShareIOwe
+		format = langText(textShareIOwe, textShareIOweEN, lang)
 	}
 	return fmt.Sprintf(format, debtAmount(d.Remaining, d.Currency), due)
 }
@@ -234,7 +235,7 @@ func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQ
 		if account == "" {
 			account = d.Counterparty
 		}
-		h.editCard(ctx, b, message, fmt.Sprintf(textInviteQuickDone, html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d, lang)), html.EscapeString(account)))
+		h.editCard(ctx, b, message, fmt.Sprintf(langText(textInviteQuickDone, textInviteQuickDoneEN, lang), html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d, lang)), html.EscapeString(account)))
 	}
 	h.reportInvite(ctx, b, chatID, token, d, delivered)
 }

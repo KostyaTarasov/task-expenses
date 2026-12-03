@@ -75,7 +75,7 @@ func (h *Handler) debtShareCard(ctx context.Context, b *bot.Bot, userID int64, p
 		}
 		return nil
 	}
-	return debtInviteArticle(d, invitePrefix+token, h.inviteLink(token))
+	return debtInviteArticle(d, invitePrefix+token, h.inviteLink(token), h.language(ctx, userID))
 }
 
 func (h *Handler) inviteCard(ctx context.Context, userID int64, query string) *models.InlineQueryResultArticle {
@@ -83,13 +83,14 @@ func (h *Handler) inviteCard(ctx context.Context, userID int64, query string) *m
 		return nil
 	}
 	link := "https://t.me/" + h.botUsername + "?start=" + query
+	lang := h.language(ctx, userID)
 	switch {
 	case strings.HasPrefix(query, invitePrefix) && h.debts != nil:
 		d, err := h.debts.OwnInvite(ctx, strings.TrimPrefix(query, invitePrefix), userID)
 		if err != nil {
 			return nil
 		}
-		return debtInviteArticle(d, query, link)
+		return debtInviteArticle(d, query, link, lang)
 	case strings.HasPrefix(query, receiptInvitePrefix) && h.receipts != nil:
 		id := strings.TrimPrefix(query, receiptInvitePrefix)
 		target, generation, slot, personalized := parseReceiptInviteTarget(id)
@@ -104,20 +105,20 @@ func (h *Handler) inviteCard(ctx context.Context, userID int64, query string) *m
 		if personalized && (view.State != domain.ReceiptStateCollecting || slot >= len(view.Participants) || view.Participants[slot].Status != domain.ReceiptParticipantPending) {
 			return nil
 		}
-		return inviteArticle(query, textCardReceiptTitle, textCardReceiptSend, html.EscapeString(forwardedReceiptText(view, slot)), link)
+		return inviteArticle(query, langText(textCardReceiptTitle, textCardReceiptTitleEN, lang), langText(textCardReceiptSend, textCardReceiptSendEN, lang), html.EscapeString(forwardedReceiptText(view, slot)), link, lang)
 	}
 	return nil
 }
 
-func debtInviteArticle(d domain.Debt, id, link string) *models.InlineQueryResultArticle {
-	text := shareText(d)
-	return inviteArticle(id, textCardDebtTitle, text, textCardDebt+html.EscapeString(text), link)
+func debtInviteArticle(d domain.Debt, id, link, lang string) *models.InlineQueryResultArticle {
+	text := shareText(d, lang)
+	return inviteArticle(id, langText(textCardDebtTitle, textCardDebtTitleEN, lang), text, langText(textCardDebt, textCardDebtEN, lang)+html.EscapeString(text), link, lang)
 }
 
-func inviteArticle(id, title, description, text, link string) *models.InlineQueryResultArticle {
+func inviteArticle(id, title, description, text, link, lang string) *models.InlineQueryResultArticle {
 	return &models.InlineQueryResultArticle{
 		ID: id, Title: title, Description: description,
 		InputMessageContent: &models.InputTextMessageContent{MessageText: text, ParseMode: models.ParseModeHTML},
-		ReplyMarkup:         models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: textCardOpen, URL: link}}}},
+		ReplyMarkup:         models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Text: langText(textCardOpen, textCardOpenEN, lang), URL: link}}}},
 	}
 }

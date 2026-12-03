@@ -24,6 +24,7 @@ type pendingInvite struct {
 	listing      bool
 	batch        inviteBatch
 	until        time.Time
+	lang         string
 }
 
 // inviteBatch — долги из одного сообщения (например, доли поделённого счёта): клавиатура внизу одна, поэтому
@@ -56,13 +57,13 @@ func (q inviteBatch) excludes(userID int64) bool {
 	return false
 }
 
-func newPendingInvite(debtID int64, recentPrompt, prompt string, partners []domain.DebtPartner) pendingInvite {
+func newPendingInvite(debtID int64, recentPrompt, prompt, lang string, partners []domain.DebtPartner) pendingInvite {
 	titles := partnerTitles(partners)
 	labels := make([]string, len(titles))
 	for i, title := range titles {
 		labels[i] = fmt.Sprintf(buttonQuickSend, title)
 	}
-	return pendingInvite{debtID: debtID, recentPrompt: recentPrompt, prompt: prompt, partners: partners, labels: labels}
+	return pendingInvite{debtID: debtID, recentPrompt: recentPrompt, prompt: prompt, partners: partners, labels: labels, lang: lang}
 }
 
 func (h *Handler) rememberInvite(userID int64, invite pendingInvite) {
@@ -165,22 +166,22 @@ func chooseKeyboard(invite pendingInvite) models.ReplyKeyboardMarkup {
 		for _, label := range invite.labels {
 			rows = append(rows, []models.KeyboardButton{{Text: label}})
 		}
-		rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
+		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, invite.lang)}})
 		return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
 	}
 	row := []models.KeyboardButton{}
 	if len(invite.partners) > 0 {
-		row = append(row, models.KeyboardButton{Text: buttonRecentPartners})
+		row = append(row, models.KeyboardButton{Text: langText(buttonRecentPartners, buttonRecentPartnersEN, invite.lang)})
 	}
-	row = append(row, models.KeyboardButton{Text: buttonPickContact, RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: int32(invite.debtID), MaxQuantity: 1, RequestName: true}})
-	last := []models.KeyboardButton{{Text: buttonBack}}
+	row = append(row, models.KeyboardButton{Text: langText(buttonPickContact, buttonPickContactEN, invite.lang), RequestUsers: &models.KeyboardButtonRequestUsers{RequestID: int32(invite.debtID), MaxQuantity: 1, RequestName: true}})
+	last := []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, invite.lang)}}
 	return models.ReplyKeyboardMarkup{Keyboard: append(rows, row, last), ResizeKeyboard: true, IsPersistent: true}
 }
 
 func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {
 	userID := m.From.ID
 	text := strings.TrimSpace(m.Text)
-	if h.peekDebtStep(userID) == receiptContactsStep && text != buttonBack && actionFor(text) == actionNone {
+	if h.peekDebtStep(userID) == receiptContactsStep && text != buttonBack && text != buttonBackEN && actionFor(text) == actionNone {
 		h.takeDebtStep(userID)
 		h.sendMenu(ctx, b, m.Chat.ID)
 		return true
@@ -190,26 +191,26 @@ func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message)
 	invite, ok := h.pendingInvite(userID)
 	if !ok {
 		// Кнопка от шага, который бот уже забыл (прошло 30 минут или бот перезапускался): не отдаём её ИИ.
-		if text == buttonRecentPartners || text == buttonSkipInvite || strings.HasPrefix(text, strings.TrimSuffix(buttonQuickSend, "%s")) {
-			h.sendWithMenu(ctx, b, m.Chat.ID, textInviteStepExpired)
+		if text == buttonRecentPartners || text == buttonRecentPartnersEN || text == buttonSkipInvite || text == buttonSkipInviteEN || strings.HasPrefix(text, strings.TrimSuffix(buttonQuickSend, "%s")) {
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textInviteStepExpired, textInviteStepExpiredEN, h.language(ctx, userID)))
 			return true
 		}
 		return false
 	}
 	switch {
-	case text == buttonRecentPartners && len(invite.partners) > 0:
+	case (text == buttonRecentPartners || text == buttonRecentPartnersEN) && len(invite.partners) > 0:
 		invite.listing = true
 		h.rememberInvite(userID, invite)
 		h.sendInviteStep(ctx, b, m.Chat.ID, invite)
 		return true
-	case text == buttonBack && invite.listing:
+	case (text == buttonBack || text == buttonBackEN) && invite.listing:
 		invite.listing = false
 		h.rememberInvite(userID, invite)
 		h.sendInviteStep(ctx, b, m.Chat.ID, invite)
 		return true
-	case text == buttonSkipInvite && !invite.listing && len(invite.batch.next) > 0:
+	case (text == buttonSkipInvite || text == buttonSkipInviteEN) && !invite.listing && len(invite.batch.next) > 0:
 		h.forgetInvite(userID)
-		h.sendWithMenu(ctx, b, m.Chat.ID, textInviteSkipped)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textInviteSkipped, textInviteSkippedEN, invite.lang))
 		h.continueBatch(ctx, b, m.Chat.ID, userID, invite.batch, 0)
 		return true
 	case invite.listing:
@@ -223,7 +224,7 @@ func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message)
 			token, d, delivered, err := h.debts.SendToPartner(ctx, invite.debtID, userID, partner.UserID)
 			h.logger.Info("выбор недавнего для долга", "user_id", userID, "id", invite.debtID, "partner_id", partner.UserID, "delivered", delivered, "error", errText(err))
 			if err != nil {
-				h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, userID, h.language(ctx, userID)))
+				h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, userID, invite.lang))
 				h.retryInBatch(ctx, b, m.Chat.ID, userID, invite.debtID, invite.batch)
 				return true
 			}
@@ -259,7 +260,7 @@ func (h *Handler) reofferChangedInvite(ctx context.Context, b *bot.Bot, chatID, 
 	d, err := h.debts.Get(ctx, invite.debtID, userID)
 	if err != nil || d.Status != domain.DebtPersonal || debtTerms(d) == terms {
 		h.forgetInvite(userID)
-		h.sendWithMenu(ctx, b, chatID, textMenuRestored)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuRestored, textMenuRestoredEN, invite.lang))
 		return
 	}
 	h.offerInvite(ctx, b, chatID, userID, invite.debtID, invite.batch)
@@ -297,5 +298,5 @@ func recentPartnerChoicesText(invite pendingInvite) string {
 		}
 		text += fmt.Sprintf("\n<a href=\"tg://user?id=%d\">%s</a>", partner.UserID, html.EscapeString(label))
 	}
-	return text + textRecentPartnerHint
+	return text + langText(textRecentPartnerHint, textRecentPartnerHintEN, invite.lang)
 }

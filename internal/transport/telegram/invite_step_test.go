@@ -4,7 +4,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -30,7 +32,7 @@ func TestReofferChangedInviteRestoresMenu(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			invite := newPendingInvite(created.ID, "", "", nil)
+			invite := newPendingInvite(created.ID, "", "", domain.LanguageRussian, nil)
 			d.handler.rememberInvite(1, invite)
 			d.fake.reset()
 
@@ -55,7 +57,7 @@ func TestReofferChangedInviteKeepsUpdatedOffer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invite := newPendingInvite(created.ID, "", "", nil)
+	invite := newPendingInvite(created.ID, "", "", domain.LanguageRussian, nil)
 	d.handler.rememberInvite(1, invite)
 	amount := domain.Money(900)
 	if _, err := d.debts.Update(ctx, created.ID, 1, domain.UpdateDebt{Amount: &amount}); err != nil {
@@ -74,6 +76,28 @@ func TestReofferChangedInviteKeepsUpdatedOffer(t *testing.T) {
 	for _, call := range d.fake.calls {
 		if strings.Contains(call.form["text"], textMenuRestored) {
 			t.Fatalf("menu restored instead of reoffering invite: %+v", call)
+		}
+	}
+}
+
+func TestEnglishInviteStepUsesEnglishButtons(t *testing.T) {
+	d := newDebtBot(t)
+	d.handler.investments = &invest.Service{}
+	d.handler.service = budget.New(d.store, time.UTC).WithLanguage(d.store)
+	ctx := context.Background()
+	if err := d.store.SetLanguage(ctx, 1, domain.LanguageEnglish); err != nil {
+		t.Fatal(err)
+	}
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Bob", Amount: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.fake.reset()
+	d.handler.offerInvites(ctx, d.client, 1, 1, []int64{created.ID})
+	step := d.fake.find(t, "sendMessage", "1", "To whom? Choose below")
+	for _, want := range []string{buttonPickContactEN, buttonBackEN} {
+		if !strings.Contains(step.form["reply_markup"], want) {
+			t.Fatalf("keyboard %s lacks %q", step.form["reply_markup"], want)
 		}
 	}
 }
