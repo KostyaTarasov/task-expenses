@@ -586,7 +586,7 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		release()
 		usageOK = err == nil
 		if err != nil {
-			h.send(ctx, b, m.Chat.ID, startingBalancesError(err))
+			h.send(ctx, b, m.Chat.ID, startingBalancesError(err, h.language(ctx, m.From.ID)))
 		}
 		return
 	}

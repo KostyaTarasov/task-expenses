@@ -181,7 +181,7 @@ func (h *Handler) helpKeyboard(ctx context.Context, page string, chatID int64) m
 		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}})
 	} else {
 		if page == "accounts" && h.startingBalancesEnabled() {
-			rows = append(rows, []models.KeyboardButton{{Text: buttonStartingBalances}})
+			rows = append(rows, []models.KeyboardButton{{Text: langText(buttonStartingBalances, buttonStartingBalancesEN, lang)}})
 		}
 		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}})
 	}
@@ -307,7 +307,7 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		h.setLanguageAndCurrency(requestCtx, userID, newLang)
 		h.sendHelp(ctx, b, userID, "home")
 		return true
-	case buttonStartingBalances:
+	case buttonStartingBalances, buttonStartingBalancesEN:
 		if !h.startingBalancesEnabled() {
 			return false
 		}

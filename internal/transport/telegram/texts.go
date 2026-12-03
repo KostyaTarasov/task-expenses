@@ -1500,6 +1500,24 @@ const (
 	textStartingNoCapitalization   = ", без капитализации"
 	textStartingCapitalization     = ", с капитализацией"
 	textStartingBalancesConfirm    = "\n\nЧтобы сохранить список, нажми «Подтвердить». Если нужно исправить данные, пришли новое голосовое сообщение."
+
+	buttonStartingBalancesEN         = "Set balances by voice"
+	buttonStartingBalancesSaveEN     = "Confirm"
+	buttonStartingBalancesCancelEN   = "Cancel"
+	textStartingBalancesAskEN        = "In one voice message, tell me your account balances and any deposits you already have. For each deposit, name the bank, amount, annual rate, when interest is paid and whether it stays on the deposit. I'll show the list before saving."
+	textStartingBalancesExpiredEN    = "Setup is finished or has expired. Start again from the accounts help."
+	textStartingBalancesCanceledEN   = "Setup canceled. Balances and deposits were not saved."
+	textStartingBalancesSavedEN      = "Starting balances and deposits saved."
+	textStartingBalancesValidationEN = "%s. Check the details and start again from the accounts help."
+	textStartingBalancesUnclearEN    = "Couldn't make out the balances or deposit terms. Try saying them again."
+	textStartingBalancesFailedEN     = "Couldn't finish the setup. Check accounts and deposits in the panel or start again from the help."
+	textStartingBalancesPreviewEN    = "Check your starting balances and deposits"
+	textStartingBalanceAccountEN     = "\n• %s — %s as of %s"
+	textStartingBalanceDepositEN     = "\n• Deposit at «%s» — %s at %d.%02d%% a year, %s, from %s"
+	textStartingBalanceMaturityEN    = ", until %s"
+	textStartingNoCapitalizationEN   = ", no compounding"
+	textStartingCapitalizationEN     = ", compounding"
+	textStartingBalancesConfirmEN    = "\n\nTo save the list, tap «Confirm». To fix something, send a new voice message."
 )
 
 var startingPayoutLabels = map[domain.Payout]string{
@@ -1508,6 +1526,14 @@ var startingPayoutLabels = map[domain.Payout]string{
 	domain.PayoutQuarterly: "ежеквартально",
 	domain.PayoutYearly:    "ежегодно",
 	domain.PayoutAtEnd:     "в конце срока",
+}
+
+var startingPayoutLabelsEN = map[domain.Payout]string{
+	domain.PayoutDaily:     "daily",
+	domain.PayoutMonthly:   "monthly",
+	domain.PayoutQuarterly: "quarterly",
+	domain.PayoutYearly:    "yearly",
+	domain.PayoutAtEnd:     "at maturity",
 }
 
 const (

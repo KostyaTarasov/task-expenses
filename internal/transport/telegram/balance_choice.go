@@ -49,7 +49,7 @@ func (h *Handler) offerBalanceChoice(ctx context.Context, b *bot.Bot, chatID, us
 			keyboard.InlineKeyboard = [][]models.InlineKeyboardButton{{{Text: buttonBalanceFirstCorrection, CallbackData: "balance:" + token + ":operation"}}}
 		}
 		if h.startingBalancesEnabled() {
-			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, []models.InlineKeyboardButton{startingBalancesButton()})
+			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, []models.InlineKeyboardButton{startingBalancesButton(h.language(ctx, chatID))})
 		}
 	}
 	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ReplyMarkup: keyboard})

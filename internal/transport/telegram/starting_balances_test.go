@@ -166,3 +166,14 @@ func TestVoiceStartingBalances(t *testing.T) {
 		})
 	}
 }
+
+func TestStartingBalancesPreviewInEnglish(t *testing.T) {
+	text := startingBalancesPreview(domain.StartingBalances{Deposits: []domain.CreateDeposit{{
+		Bank: "Chase", Principal: 100000, RateBP: 425, OpenedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), Payout: domain.PayoutMonthly, Capitalization: true, Currency: "USD",
+	}}}, domain.LanguageEnglish)
+	for _, want := range []string{"Check your starting balances", "Deposit at «Chase»", "at 4.25% a year, monthly, compounding, from 2026-01-02", "tap «Confirm»"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+}

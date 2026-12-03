@@ -29,8 +29,8 @@ func (h *Handler) startingBalancesEnabled() bool {
 	return h.media.Hears() && h.agent.CanSetStartingBalances()
 }
 
-func startingBalancesButton() models.InlineKeyboardButton {
-	return models.InlineKeyboardButton{Text: buttonStartingBalances, CallbackData: startingBalancesCallback + "start"}
+func startingBalancesButton(lang string) models.InlineKeyboardButton {
+	return models.InlineKeyboardButton{Text: langText(buttonStartingBalances, buttonStartingBalancesEN, lang), CallbackData: startingBalancesCallback + "start"}
 }
 
 func (h *Handler) handleStartingBalancesCallback(ctx context.Context, b *bot.Bot, q *models.CallbackQuery) bool {
@@ -38,9 +38,10 @@ func (h *Handler) handleStartingBalancesCallback(ctx context.Context, b *bot.Bot
 	if !ok {
 		return false
 	}
+	lang := h.language(ctx, q.From.ID)
 	m := q.Message.Message
 	if !h.startingBalancesEnabled() || m == nil || m.Chat.Type != models.ChatTypePrivate || m.Chat.ID != q.From.ID || q.From.ID <= 0 {
-		h.answer(ctx, b, q.ID, textStartingBalancesExpired, true)
+		h.answer(ctx, b, q.ID, langText(textStartingBalancesExpired, textStartingBalancesExpiredEN, lang), true)
 		return true
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.timeout)
@@ -62,16 +63,16 @@ func (h *Handler) handleStartingBalancesCallback(ctx context.Context, b *bot.Bot
 	}
 	h.startingBalancesMu.Unlock()
 	if !valid {
-		h.answer(ctx, b, q.ID, textStartingBalancesExpired, true)
+		h.answer(ctx, b, q.ID, langText(textStartingBalancesExpired, textStartingBalancesExpiredEN, lang), true)
 		return true
 	}
 
 	h.answer(ctx, b, q.ID, "", false)
-	result := textStartingBalancesCanceled
+	result := langText(textStartingBalancesCanceled, textStartingBalancesCanceledEN, lang)
 	if action == "save" {
-		result = textStartingBalancesSaved
+		result = langText(textStartingBalancesSaved, textStartingBalancesSavedEN, lang)
 		if err := h.agent.SaveStartingBalances(ctx, userID, draft.plan); err != nil {
-			result = startingBalancesError(err)
+			result = startingBalancesError(err, lang)
 		}
 	}
 	if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: userID, MessageID: m.ID}); err != nil {
@@ -94,7 +95,7 @@ func (h *Handler) startStartingBalances(ctx context.Context, b *bot.Bot, userID 
 	}
 	h.startingBalances[userID] = &startingBalancesDraft{until: now.Add(startingBalancesTTL)}
 	h.startingBalancesMu.Unlock()
-	h.send(ctx, b, userID, textStartingBalancesAsk)
+	h.send(ctx, b, userID, langText(textStartingBalancesAsk, textStartingBalancesAskEN, h.language(ctx, userID)))
 }
 
 func (h *Handler) startingBalancesInput(userID int64, voiceID int) *startingBalancesDraft {
@@ -112,8 +113,9 @@ func (h *Handler) startingBalancesInput(userID int64, voiceID int) *startingBala
 
 func (h *Handler) previewStartingBalances(ctx context.Context, b *bot.Bot, m *models.Message, draft *startingBalancesDraft, text string) error {
 	userID := m.From.ID
+	lang := h.language(ctx, userID)
 	if !time.Now().Before(draft.until) {
-		h.send(ctx, b, userID, textStartingBalancesExpired)
+		h.send(ctx, b, userID, langText(textStartingBalancesExpired, textStartingBalancesExpiredEN, lang))
 		return nil
 	}
 	if draft.voiceID != m.ID || draft.previewID > 0 {
@@ -124,10 +126,10 @@ func (h *Handler) previewStartingBalances(ctx context.Context, b *bot.Bot, m *mo
 		return fmt.Errorf("подготовить предпросмотр стартовых остатков: %w", err)
 	}
 	keyboard := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-		{Text: buttonStartingBalancesSave, CallbackData: startingBalancesCallback + "save"},
-		{Text: buttonStartingBalancesCancel, CallbackData: startingBalancesCallback + "cancel"},
+		{Text: langText(buttonStartingBalancesSave, buttonStartingBalancesSaveEN, lang), CallbackData: startingBalancesCallback + "save"},
+		{Text: langText(buttonStartingBalancesCancel, buttonStartingBalancesCancelEN, lang), CallbackData: startingBalancesCallback + "cancel"},
 	}}}
-	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: startingBalancesPreview(plan), ReplyMarkup: keyboard})
+	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: startingBalancesPreview(plan, lang), ReplyMarkup: keyboard})
 	if err != nil {
 		return fmt.Errorf("отправить предпросмотр стартовых остатков: %w", err)
 	}
@@ -141,40 +143,44 @@ func (h *Handler) previewStartingBalances(ctx context.Context, b *bot.Bot, m *mo
 	return nil
 }
 
-func startingBalancesError(err error) string {
+func startingBalancesError(err error, lang string) string {
 	if errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrDuplicate) {
-		return fmt.Sprintf(textStartingBalancesValidation, err)
+		return fmt.Sprintf(langText(textStartingBalancesValidation, textStartingBalancesValidationEN, lang), err)
 	}
 	if errors.Is(err, assistant.ErrStartingBalances) {
-		return textStartingBalancesUnclear
+		return langText(textStartingBalancesUnclear, textStartingBalancesUnclearEN, lang)
 	}
-	return textStartingBalancesFailed
+	return langText(textStartingBalancesFailed, textStartingBalancesFailedEN, lang)
 }
 
-func startingBalancesPreview(plan domain.StartingBalances) string {
+func startingBalancesPreview(plan domain.StartingBalances, lang string) string {
+	accountLine, payouts := langText(textStartingBalanceAccount, textStartingBalanceAccountEN, lang), startingPayoutLabels
+	if lang == domain.LanguageEnglish {
+		payouts = startingPayoutLabelsEN
+	}
 	var text strings.Builder
-	text.WriteString(textStartingBalancesPreview)
+	text.WriteString(langText(textStartingBalancesPreview, textStartingBalancesPreviewEN, lang))
 	if opening := plan.Opening; opening != nil {
-		fmt.Fprintf(&text, textStartingBalanceAccount, domain.MainAccountName, money(opening.Cash, "RUB"), opening.StartedAt.String())
+		fmt.Fprintf(&text, accountLine, domain.MainAccountName, money(opening.Cash, "RUB"), opening.StartedAt.String())
 	}
 	for _, account := range plan.Accounts {
-		fmt.Fprintf(&text, textStartingBalanceAccount, account.Name, money(account.OpeningBalance, account.Currency), account.OpenedAt.Format(domain.DateLayout))
+		fmt.Fprintf(&text, accountLine, account.Name, money(account.OpeningBalance, account.Currency), account.OpenedAt.Format(domain.DateLayout))
 	}
 	for _, deposit := range plan.Deposits {
-		capitalization := textStartingNoCapitalization
+		capitalization := langText(textStartingNoCapitalization, textStartingNoCapitalizationEN, lang)
 		if deposit.Capitalization {
-			capitalization = textStartingCapitalization
+			capitalization = langText(textStartingCapitalization, textStartingCapitalizationEN, lang)
 		}
-		payout := startingPayoutLabels[deposit.Payout] + capitalization
-		fmt.Fprintf(&text, textStartingBalanceDeposit, deposit.Bank, money(deposit.Principal, deposit.Currency), deposit.RateBP/100, deposit.RateBP%100, payout, deposit.OpenedAt.Format(domain.DateLayout))
+		payout := payouts[deposit.Payout] + capitalization
+		fmt.Fprintf(&text, langText(textStartingBalanceDeposit, textStartingBalanceDepositEN, lang), deposit.Bank, money(deposit.Principal, deposit.Currency), deposit.RateBP/100, deposit.RateBP%100, payout, deposit.OpenedAt.Format(domain.DateLayout))
 		term := domain.Deposit{OpenedAt: domain.Date{Time: deposit.OpenedAt}, TermDays: deposit.TermDays, TermMonths: deposit.TermMonths}
 		if end := term.MaturityAt(); end != nil {
-			fmt.Fprintf(&text, textStartingBalanceMaturity, end.Format(domain.DateLayout))
+			fmt.Fprintf(&text, langText(textStartingBalanceMaturity, textStartingBalanceMaturityEN, lang), end.Format(domain.DateLayout))
 		}
 		if deposit.Comment != "" {
 			fmt.Fprintf(&text, "\n  %s", deposit.Comment)
 		}
 	}
-	text.WriteString(textStartingBalancesConfirm)
+	text.WriteString(langText(textStartingBalancesConfirm, textStartingBalancesConfirmEN, lang))
 	return text.String()
 }
