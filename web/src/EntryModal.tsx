@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useEffect, useState, type FormEvent } from 'react'
 import { cleanEntryComment, entryAmount, entryDate, entryFields, quickTemplates, rememberedCategory, type EntryForm } from './entryPatch'
 import { useModalFocus } from './useModalFocus'
@@ -49,7 +50,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
           setForm(previous => ({ ...previous, account_id: initialEntryAccountID(response.items, setting) }))
         }
         setAccountOwner(form.user_id)
-      }).catch(() => { if (active) setAccountError('Не удалось загрузить счета. Закрой форму и попробуй ещё раз.') })
+      }).catch(() => { if (active) setAccountError(t('Не удалось загрузить счета. Закрой форму и попробуй ещё раз.')) })
     }
     return () => { active = false }
   }, [entry, form.user_id])
@@ -100,13 +101,13 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
 
   return (
     <div className="overlay">
-      <form className="modal" role="dialog" aria-modal="true" aria-label={entry ? `Изменить ${config.one}` : config.add} {...dialog} onSubmit={submit}>
-        <ModalHeading title={entry ? `Изменить ${config.one}` : config.add} onClose={onClose} />
+      <form className="modal" role="dialog" aria-modal="true" aria-label={entry ? t('Изменить {one}', { one: t(config.one) }) : t(config.add)} {...dialog} onSubmit={submit}>
+        <ModalHeading title={entry ? t('Изменить {one}', { one: t(config.one) }) : t(config.add)} onClose={onClose} />
         {accountError && <p className="error">{accountError}</p>}
         {saveError && <p className="error" role="alert">{saveError}</p>}
-        {!ready && !accountError && <p>Загрузка счетов…</p>}
+        {!ready && !accountError && <p>{t('Загрузка счетов…')}</p>}
         {templates.length > 0 && (
-          <div className="quick-templates" role="group" aria-label="Частые операции">
+          <div className="quick-templates" role="group" aria-label={t('Частые операции')}>
             {templates.map(item => (
               <button key={item.id} type="button" className="text" onClick={() => applyTemplate(item)}>
                 {item.comment || item.category} · {entryAmount(item)}{item.source && ` ${item.source.currency}`}
@@ -116,14 +117,14 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
         )}
         {options.length > 1 && (
           <label>
-            Счёт
+            {t('Счёт')}
             <select value={form.account_id} onChange={event => changeAccount(event.target.value)}>
               {options.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
             </select>
           </label>
         )}
         <label>
-          Сумма{currency && `, ${currency}`}
+          {t('Сумма')}{currency && `, ${currency}`}
           <input
             required
             inputMode="decimal"
@@ -133,25 +134,25 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
             placeholder="350.00"
           />
         </label>
-        {ready && selectedCurrency !== currency && <p className="hint">На счёте учитывается эквивалент в {selectedCurrency} по курсу на дату операции.</p>}
+        {ready && selectedCurrency !== currency && <p className="hint">{t('На счёте учитывается эквивалент в {currency} по курсу на дату операции.', { currency: selectedCurrency })}</p>}
         <label>
-          Категория
+          {t('Категория')}
           <select value={form.category} onChange={event => { setCategoryTouched(true); setForm({ ...form, category: event.target.value }) }}>
             {categories.map(category => <option key={category}>{category}</option>)}
           </select>
         </label>
         <label>
-          Дата
+          {t('Дата')}
           <input required type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} />
         </label>
         <label>
-          Комментарий
+          {t('Комментарий')}
           <input value={form.comment} onChange={event => changeComment(event.target.value)} />
         </label>
         <div className="actions">
-          {entry && <button className="text danger" type="button" onClick={() => onRemove(entry)}>Удалить</button>}
-          {entry && <button className="text" type="button" disabled={!ready || saving} onClick={repeatToday}>Повторить сегодня</button>}
-          <button type="submit" disabled={!ready || saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+          {entry && <button className="text danger" type="button" onClick={() => onRemove(entry)}>{t('Удалить')}</button>}
+          {entry && <button className="text" type="button" disabled={!ready || saving} onClick={repeatToday}>{t('Повторить сегодня')}</button>}
+          <button type="submit" disabled={!ready || saving}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
         </div>
       </form>
     </div>

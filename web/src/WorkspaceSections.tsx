@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type TouchEvent } from 'react'
 import { NavigationIcon } from './BottomNavigation'
 import { hapticSelection } from './telegram'
@@ -126,7 +127,7 @@ export function WorkspaceShortcuts<ID extends string>({ group, items, isOpen, on
 
   return <div className="workspace-shortcuts" ref={anchor}>
     <nav ref={nav} className="workspace-section-nav" data-visible={visible} aria-label={label}>
-      {items.map(item => <button type="button" key={item.id} aria-expanded={isOpen(item.id)} aria-controls={`${group}-${item.id}-content`} className={(chosen ?? active) === item.id ? 'active' : ''} onTouchStart={touchStart} onTouchEnd={event => touchEnd(event, item.id)} onClick={() => select(item.id)}><NavigationIcon name={item.icon} /><span>{item.title}</span></button>)}
+      {items.map(item => <button type="button" key={item.id} aria-expanded={isOpen(item.id)} aria-controls={`${group}-${item.id}-content`} className={(chosen ?? active) === item.id ? 'active' : ''} onTouchStart={touchStart} onTouchEnd={event => touchEnd(event, item.id)} onClick={() => select(item.id)}><NavigationIcon name={item.icon} /><span>{t(item.title)}</span></button>)}
     </nav>
   </div>
 }
@@ -186,5 +187,5 @@ export function WorkspaceSection<ID extends string>({ group, id, title, descript
 }
 
 export function SummaryPlaceholder() {
-  return <span className="workspace-summary-pending" role="img" aria-label="Загружается" />
+  return <span className="workspace-summary-pending" role="img" aria-label={t('Загружается')} />
 }

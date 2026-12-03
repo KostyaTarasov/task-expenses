@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import type { CategoryAmount, Entry, ExpenseList, Filters } from './types'
 
 type SubscriptionFilters = Pick<Filters, 'user_id' | 'from' | 'to' | 'display_currency'>
@@ -12,12 +13,12 @@ export async function loadSubscriptionEntries(
   while (!signal.aborted) {
     const page = await list({ user_id, from, to, display_currency, category: 'подписки', limit: '100', offset: String(offset) }, signal)
     if (page.display?.currency !== display_currency || page.items.some(item => !item.display)) {
-      throw new Error('Не удалось получить суммы подписок в выбранной валюте.')
+      throw new Error(t('Не удалось получить суммы подписок в выбранной валюте.'))
     }
     for (const item of page.items) entries.set(item.id, item)
     offset += page.items.length
     if (offset >= page.total_count) break
-    if (!page.items.length) throw new Error('Список подписок изменился во время загрузки.')
+    if (!page.items.length) throw new Error(t('Список подписок изменился во время загрузки.'))
   }
   return [...entries.values()]
 }
@@ -49,7 +50,7 @@ function entryShownAmount(entry: Entry): number {
 function cleanSubscriptionTitle(comment: string): string {
   const withoutRate = comment.replace(/\s*\((?:\d[\d\s.,]*\s*[A-Z]{3}\s+)?по курсу[^)]*\)\s*$/i, '')
   const normalized = withoutRate.trim().replace(/\s+/g, ' ')
-  return normalized || 'Подписка без названия'
+  return normalized || t('Подписка без названия')
 }
 
 export function buildSubscriptionsSummary(

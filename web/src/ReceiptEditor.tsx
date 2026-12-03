@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
 import { api, HttpError } from './api'
 import { closeTelegramApp, confirmAction, onTelegramActivated, openReceiptInBot, requestReceiptContacts } from './telegram'
@@ -30,7 +31,7 @@ function clearLocalDraft(key: string) {
 
 const moneyText = (value: number | undefined) => value ? value.toFixed(2) : ''
 const moneyPlaceholder = '0,00'
-const displayMoney = (value: number, currency: string) => `${value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
+const displayMoney = (value: number, currency: string) => `${value.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
 
 function chargeForm(charge: ReceiptInput['service']): ReceiptChargePayload {
   const method = charge.method
@@ -94,16 +95,16 @@ function ChargeEditor<T extends ReceiptChargePayload>({ title, value, participan
   return <fieldset className="receipt-charge">
     <legend>{title}</legend>
     <div className="receipt-charge-fields">
-      <label>Сумма<input inputMode="decimal" placeholder={moneyPlaceholder} value={value.amount} onChange={event => onChange({ ...value, amount: event.target.value })} /></label>
-      {!fixedDistribution && <label>Как разделить<select value={value.method} onChange={event => onChange({ ...value, method: event.target.value as T['method'] })}>
-        <option value="equal">Поровну на всех</option><option value="proportional">По сумме блюд</option>
-        {!discount && <><option value="payer">Плачу я</option>{(allowCustom || value.method === 'custom') && <option value="custom" disabled={!allowCustom}>Свои суммы</option>}</>}
+      <label>{t('Сумма')}<input inputMode="decimal" placeholder={moneyPlaceholder} value={value.amount} onChange={event => onChange({ ...value, amount: event.target.value })} /></label>
+      {!fixedDistribution && <label>{t('Как разделить')}<select value={value.method} onChange={event => onChange({ ...value, method: event.target.value as T['method'] })}>
+        <option value="equal">{t('Поровну на всех')}</option><option value="proportional">{t('По сумме блюд')}</option>
+        {!discount && <><option value="payer">{t('Плачу я')}</option>{(allowCustom || value.method === 'custom') && <option value="custom" disabled={!allowCustom}>{t('Свои суммы')}</option>}</>}
       </select></label>}
     </div>
-    <label className="check"><input type="checkbox" checked={value.included} onChange={event => onChange({ ...value, included: event.target.checked })} />{discount ? 'Уже вычтена из напечатанного итога' : 'Уже входит в напечатанный итог'}</label>
-    {!value.included && <p className="hint">{discount ? 'Эта сумма будет вычтена из итога чека.' : 'Эта сумма будет прибавлена к итогу чека.'}</p>}
+    <label className="check"><input type="checkbox" checked={value.included} onChange={event => onChange({ ...value, included: event.target.checked })} />{discount ? t('Уже вычтена из напечатанного итога') : t('Уже входит в напечатанный итог')}</label>
+    {!value.included && <p className="hint">{discount ? t('Эта сумма будет вычтена из итога чека.') : t('Эта сумма будет прибавлена к итогу чека.')}</p>}
     {!fixedDistribution && allowCustom && value.method === 'custom' && <div className="receipt-custom-shares">
-      {participants.map((name, index) => <label key={index}>{index === 0 ? 'Я' : name || `Участник ${index + 1}`}
+      {participants.map((name, index) => <label key={index}>{index === 0 ? t('Я') : name || t('Участник {n}', { n: index + 1 })}
         <input inputMode="decimal" placeholder={moneyPlaceholder} value={value.custom?.[index] ?? ''} onChange={event => {
           const custom = participants.map((_, i) => i === index ? event.target.value : value.custom?.[i] ?? '')
           onChange({ ...value, custom })
@@ -153,7 +154,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
 
   useEffect(() => {
     if (!/^[a-f0-9]{32}$/.test(id)) {
-      setError('Ссылка на чек некорректна. Открой чек ещё раз из бота.')
+      setError(t('Ссылка на чек некорректна. Открой чек ещё раз из бота.'))
       setLoading(false)
       return
     }
@@ -273,11 +274,11 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     return response
   }
 
-  useReceiptNavigationGuard(dirty, 'Есть несохранённые изменения чека. Покинуть страницу без сохранения?', async () => {
+  useReceiptNavigationGuard(dirty, t('Есть несохранённые изменения чека. Покинуть страницу без сохранения?'), async () => {
     try {
       return Boolean(await remember())
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Не удалось сохранить черновик.')
+      setError(cause instanceof Error ? cause.message : t('Не удалось сохранить черновик.'))
       return false
     }
   }, savedLocally)
@@ -294,7 +295,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
         if (cause.status === 401) setNeedLogin(true)
         setConflict(cause.status === 409)
       }
-      setError(cause instanceof Error ? cause.message : 'Не удалось выполнить действие. Попробуй ещё раз.')
+      setError(cause instanceof Error ? cause.message : t('Не удалось выполнить действие. Попробуй ещё раз.'))
     } finally {
       running.current = false
       setBusy(false)
@@ -318,10 +319,10 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       const hasNames = form.participants.slice(1).some(name => !linked.has(name))
       const resetsShares = hasDistribution(form) || form.service.method === 'custom' || form.tip.method === 'custom'
       const consequences = [
-        hasNames && 'Участники, добавленные по имени, будут убраны из чека.',
-        resetsShares && 'Ручные доли и назначения сбросятся.',
+        hasNames && t('Участники, добавленные по имени, будут убраны из чека.'),
+        resetsShares && t('Ручные доли и назначения сбросятся.'),
       ].filter(Boolean)
-      if (consequences.length && !await confirmAction(`${consequences.join(' ')} Сменить режим?`)) return
+      if (consequences.length && !await confirmAction(consequences.join(' ') + ' ' + t('Сменить режим?'))) return
     }
     let account = form.account_id
     let selected: SharedReceiptView
@@ -362,7 +363,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
 
   const refreshContactList = async (next: SharedReceiptView) => {
     const fresh = await api.receipt(id)
-    if (fresh.revision !== next.revision) throw new HttpError('Чек изменился. Обнови черновик.', 409)
+    if (fresh.revision !== next.revision) throw new HttpError(t('Чек изменился. Обнови черновик.'), 409)
     setDraft(fresh)
     setView(next)
     setForm(formFrom(fresh.input))
@@ -428,7 +429,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       await refreshContactList(fresh)
       return
     }
-    setError('Список участников пока не изменился. Проверь, добавился ли контакт, или выбери его через бота.')
+    setError(t('Список участников пока не изменился. Проверь, добавился ли контакт, или выбери его через бота.'))
   }
 
   const sendManual = async () => {
@@ -438,14 +439,14 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       const response = await api.sendSharedReceiptInvitations(id, current.revision)
       setView(response.view)
     } catch (cause) {
-      setDeliveryIssue(cause instanceof Error ? cause.message : 'Не удалось отправить запросы')
+      setDeliveryIssue(cause instanceof Error ? cause.message : t('Не удалось отправить запросы'))
       setView(await api.sharedReceipt(id))
     }
   }
 
   const send = () => run(async () => {
     if (sharedSetup) {
-      if (!view || view.revision !== draft?.revision) throw new HttpError('Чек изменился. Обнови черновик.', 409)
+      if (!view || view.revision !== draft?.revision) throw new HttpError(t('Чек изменился. Обнови черновик.'), 409)
       const response = await api.sendSharedReceiptInvitations(id, view.revision)
       onPublished(response.view)
       return
@@ -461,7 +462,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     const name = newName.trim().replace(/\s+/g, ' ')
     if (!name) return
     if (form.participants.some(person => person.toLowerCase() === name.toLowerCase())) {
-      setNameError('Такое имя уже есть. Добавь фамилию или прозвище.')
+      setNameError(t('Такое имя уже есть. Добавь фамилию или прозвище.'))
       return
     }
     edit(current => ({
@@ -487,12 +488,12 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     })
   }
 
-  if (needLogin) return <section className="section-title"><p className="error">Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.</p></section>
-  if (loading) return <p className="notice" role="status">Загружаю чек…</p>
-  if (!draft || !form) return <section className="section-title"><p className="error" role="alert">{error || 'Чек недоступен.'}</p><button onClick={() => setReload(current => current + 1)}>Повторить</button></section>
+  if (needLogin) return <section className="section-title"><p className="error">{t('Сессия завершилась. Закрой панель и снова открой чек из сообщения бота.')}</p></section>
+  if (loading) return <p className="notice" role="status">{t('Загружаю чек…')}</p>
+  if (!draft || !form) return <section className="section-title"><p className="error" role="alert">{error || t('Чек недоступен.')}</p><button onClick={() => setReload(current => current + 1)}>{t('Повторить')}</button></section>
 
   const removeReceipt = () => run(async () => {
-    if (!await confirmAction('Удалить чек? Черновик и его позиции будут удалены без возможности восстановить.')) return
+    if (!await confirmAction(t('Удалить чек? Черновик и его позиции будут удалены без возможности восстановить.'))) return
     try {
       await api.deleteReceipt(id, draft.revision)
     } catch (cause) {
@@ -505,42 +506,52 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     setDeleted(true)
   })
 
-  if (deleted) return <p role="status">Чек удалён.</p>
+  if (deleted) return <p role="status">{t('Чек удалён.')}</p>
 
   if (result) {
-    const status = (name: string) => {
+    const statusKey = (name: string) => {
       const person = view?.participants.find(person => person.name === name && person.slot > 0)
-      if (!person) return 'Нужно выбрать получателя в чате'
-      if (person.status === 'submitted') return 'Долг подтверждён'
-      if (person.status === 'declined') return 'Запрос отклонён'
-      if (person.status === 'removed') return 'Долг удалён'
-      if (person.invitation_delivery === 'failed') return 'Не доставлено · передай личное приглашение'
-      if (person.invitation_delivery === 'sent') return 'Запрос отправлен · ждём подтверждения'
-      return 'Запрос ещё не отправлен'
+      if (!person) return 'needs-recipient'
+      if (person.status === 'submitted') return 'confirmed'
+      if (person.status === 'declined') return 'declined'
+      if (person.status === 'removed') return 'removed'
+      if (person.invitation_delivery === 'failed') return 'not-delivered'
+      if (person.invitation_delivery === 'sent') return 'sent'
+      return 'not-sent'
     }
+    const statusText: Record<string, string> = {
+      'needs-recipient': 'Нужно выбрать получателя в чате',
+      'confirmed': 'Долг подтверждён',
+      'declined': 'Запрос отклонён',
+      'removed': 'Долг удалён',
+      'not-delivered': 'Не доставлено · передай личное приглашение',
+      'sent': 'Запрос отправлен · ждём подтверждения',
+      'not-sent': 'Запрос ещё не отправлен',
+    }
+    const status = (name: string) => t(statusText[statusKey(name)])
     const unsent = view?.participants.some(person => person.slot > 0 && !person.invitation_delivery && person.status === 'pending' &&
       result.debts.some(debt => debt.counterparty === person.name))
     return <section className="receipt-editor section-title" aria-busy={busy}>
       <ReceiptSteps mode="manual" stage="review" />
-      <h1 ref={successHeading} tabIndex={-1}>Расчёт сохранён</h1>
+      <h1 ref={successHeading} tabIndex={-1}>{t('Расчёт сохранён')}</h1>
       <ReceiptPhoto id={id} />
-      {result.expense ? <p>Твой расход: <strong>{displayMoney(result.expense.amount, 'RUB')}</strong></p> : <p>Твоей доли нет.</p>}
+      {result.expense ? <p>{t('Твой расход:')} <strong>{displayMoney(result.expense.amount, 'RUB')}</strong></p> : <p>{t('Твоей доли нет.')}</p>}
       {result.debts.length > 0 && <>
-        <h2>Запросы по долям</h2>
+        <h2>{t('Запросы по долям')}</h2>
         <ul className="receipt-result-list">{result.debts.map(debt => <li key={debt.id}><strong>{debt.counterparty} · {displayMoney(debt.amount, debt.currency)}</strong><p className="hint">{status(debt.counterparty)}</p></li>)}</ul>
-        {unsent && <button type="button" disabled={busy} onClick={() => run(async () => { setDeliveryIssue(''); await sendManual() })}>Отправить оставшиеся запросы</button>}
-        {result.debts.some(debt => status(debt.counterparty) === 'Нужно выбрать получателя в чате' || status(debt.counterparty).startsWith('Не доставлено')) &&
-          <button type="button" className="text" disabled={busy} onClick={() => openReceiptInBot(id)}>Открыть личные приглашения в чате</button>}
+        {unsent && <button type="button" disabled={busy} onClick={() => run(async () => { setDeliveryIssue(''); await sendManual() })}>{t('Отправить оставшиеся запросы')}</button>}
+        {result.debts.some(debt => statusKey(debt.counterparty) === 'needs-recipient' || statusKey(debt.counterparty) === 'not-delivered') &&
+          <button type="button" className="text" disabled={busy} onClick={() => openReceiptInBot(id)}>{t('Открыть личные приглашения в чате')}</button>}
       </>}
       {(deliveryIssue || error) && <p role="alert" className="error">{deliveryIssue || error}</p>}
     </section>
   }
 
   const editorError = error && <div className="error receipt-edit-error" role="alert">{error}{conflict && <button className="text" disabled={busy} onClick={async () => {
-    if (dirty && !await confirmAction('Заменить изменения последней сохранённой версией?')) return
+    if (dirty && !await confirmAction(t('Заменить изменения последней сохранённой версией?'))) return
     forgetLocal()
     onReload()
-  }}>Загрузить сохранённую версию</button>}</div>
+  }}>{t('Загрузить сохранённую версию')}</button>}</div>
 
   const returnToStage = (next: ReceiptStage) => {
     setError('')
@@ -558,7 +569,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
     <div className="receipt-dock">
       <div className="receipt-dock-actions">
         <div />
-        <button type="button" className="receipt-delete" disabled={busy} aria-label="Удалить чек" title="Удалить чек" onClick={removeReceipt}><TrashIcon /></button>
+        <button type="button" className="receipt-delete" disabled={busy} aria-label={t('Удалить чек')} title={t('Удалить чек')} onClick={removeReceipt}><TrashIcon /></button>
       </div>
     </div>
   </section>
@@ -572,7 +583,7 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       if (!saved) return
       if (sharedSetup) {
         const next = await api.sharedReceipt(id)
-        if (next.revision !== saved.revision) throw new HttpError('Чек изменился. Обнови черновик.', 409)
+        if (next.revision !== saved.revision) throw new HttpError(t('Чек изменился. Обнови черновик.'), 409)
         setView(next)
         if (next.setup_issue) throw new Error(next.setup_issue)
       } else {
@@ -589,59 +600,59 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
   const showingDetails = stage === 'details' || (stage === 'people' && collaborationMode === 'equal')
   const assignPositions = !sharedSetup && mode === 'items'
   const positions = <>
-    <p className="hint">Укажи стоимость за всё количество. Если две порции по 250, введи 500.{assignPositions && ' Эту сумму поделят отмеченные участники.'}</p>
+    <p className="hint">{t('Укажи стоимость за всё количество. Если две порции по 250, введи 500.')}{assignPositions && t(' Эту сумму поделят отмеченные участники.')}</p>
     <div className="receipt-lines">
       {form.items.map((item, index) => <div className="receipt-line" key={item.id}>
         <div className="receipt-line-fields">
-          <label className="receipt-line-name">Позиция {index + 1}<input value={item.name} maxLength={120} placeholder="Название" onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, name: event.target.value } : line) }))} /></label>
-          <label>Кол-во<input inputMode="numeric" maxLength={3} placeholder="1" value={item.quantity ?? ''} onChange={event => { const quantity = Number(event.target.value.replace(/\D/g, '')); edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, quantity: quantity || undefined } : line) })) }} /></label>
-          <label>Стоимость<input inputMode="decimal" placeholder={moneyPlaceholder} value={item.amount} onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, amount: event.target.value } : line) }))} /></label>
-          <button type="button" className="receipt-delete-line" aria-label={`Убрать позицию ${index + 1}`} onClick={() => edit(current => {
+          <label className="receipt-line-name">{t('Позиция {n}', { n: index + 1 })}<input value={item.name} maxLength={120} placeholder={t('Название')} onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, name: event.target.value } : line) }))} /></label>
+          <label>{t('Кол-во')}<input inputMode="numeric" maxLength={3} placeholder="1" value={item.quantity ?? ''} onChange={event => { const quantity = Number(event.target.value.replace(/\D/g, '')); edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, quantity: quantity || undefined } : line) })) }} /></label>
+          <label>{t('Стоимость')}<input inputMode="decimal" placeholder={moneyPlaceholder} value={item.amount} onChange={event => edit(current => ({ ...current, items: current.items.map(line => line.id === item.id ? { ...line, amount: event.target.value } : line) }))} /></label>
+          <button type="button" className="receipt-delete-line" aria-label={t('Убрать позицию {n}', { n: index + 1 })} onClick={() => edit(current => {
             const allocations = { ...current.allocations }
             delete allocations[item.id]
             return { ...current, items: current.items.filter(line => line.id !== item.id), allocations }
           })}><TrashIcon /></button>
         </div>
-        {item.original_name && <p className="hint" style={{ overflowWrap: 'anywhere' }}>В чеке: <span lang="und">{item.original_name}</span></p>}
+        {item.original_name && <p className="hint" style={{ overflowWrap: 'anywhere' }}>{t('В чеке:')} <span lang="und">{item.original_name}</span></p>}
         {assignPositions && <div className="receipt-assignees">
           {form.participants.map((name, person) => <label className="check" key={person}>
-            <input type="checkbox" checked={(form.allocations[item.id] ?? []).includes(person)} onChange={event => edit(current => ({ ...current, allocations: { ...current.allocations, [item.id]: event.target.checked ? [...(current.allocations[item.id] ?? []), person] : (current.allocations[item.id] ?? []).filter(value => value !== person) } }))} />{person === 0 ? 'Я' : name || `Участник ${person + 1}`}
+            <input type="checkbox" checked={(form.allocations[item.id] ?? []).includes(person)} onChange={event => edit(current => ({ ...current, allocations: { ...current.allocations, [item.id]: event.target.checked ? [...(current.allocations[item.id] ?? []), person] : (current.allocations[item.id] ?? []).filter(value => value !== person) } }))} />{person === 0 ? t('Я') : name || t('Участник {n}', { n: person + 1 })}
           </label>)}
         </div>}
-        {assignPositions && !(form.allocations[item.id] ?? []).length && <p className="hint receipt-warning">Выбери, кому относится эта позиция.</p>}
+        {assignPositions && !(form.allocations[item.id] ?? []).length && <p className="hint receipt-warning">{t('Выбери, кому относится эта позиция.')}</p>}
       </div>)}
     </div>
-    <button className="receipt-add" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, blankItem()] }))}>+ Добавить позицию</button>
+    <button className="receipt-add" disabled={form.items.length >= 60} onClick={() => edit(current => ({ ...current, items: [...current.items, blankItem()] }))}>+ {t('Добавить позицию')}</button>
   </>
   const fixedDistribution = mode === 'shares' || (sharedSetup && collaborationMode !== 'items')
   return <section ref={editor} className={`receipt-editor section-title receipt-edit${keyboardOpen ? ' receipt-keyboard-open' : ''}`} aria-busy={busy}>
     <ReceiptSteps mode={collaborationMode} stage={stage} onStep={busy ? undefined : returnToStage} />
-    <h1 ref={stageHeading} tabIndex={-1}>{stage === 'people' ? collaborationMode === 'equal' ? 'Люди и сумма' : 'Добавь участников' : stage === 'details' ? collaborationMode === 'items' ? 'Проверь позиции' : collaborationMode === 'amounts' ? 'Проверь итог' : 'Распредели чек' : 'Проверка и отправка'}</h1>
+    <h1 ref={stageHeading} tabIndex={-1}>{stage === 'people' ? collaborationMode === 'equal' ? t('Люди и сумма') : t('Добавь участников') : stage === 'details' ? collaborationMode === 'items' ? t('Проверь позиции') : collaborationMode === 'amounts' ? t('Проверь итог') : t('Распредели чек') : t('Проверка и отправка')}</h1>
     <p className="hint receipt-intro">{receiptModes[collaborationMode].label}</p>
     <fieldset className="receipt-form" disabled={busy}>
       {showingDetails && <div className="receipt-paper">
         <div className="receipt-total-fields">
-          <label>Итог в чеке<input inputMode="decimal" placeholder={moneyPlaceholder} value={form.total} onChange={event => edit(current => ({ ...current, total: event.target.value }))} /></label>
-          <label>Валюта<select value={form.currency} onChange={event => edit(current => ({ ...current, currency: event.target.value }))}>
+          <label>{t('Итог в чеке')}<input inputMode="decimal" placeholder={moneyPlaceholder} value={form.total} onChange={event => edit(current => ({ ...current, total: event.target.value }))} /></label>
+          <label>{t('Валюта')}<select value={form.currency} onChange={event => edit(current => ({ ...current, currency: event.target.value }))}>
             {receiptCurrencies(form.currency).map(code => <option key={code} value={code}>{receiptCurrencyFlags[code] ?? ''} {code}</option>)}
           </select></label>
         </div>
         <ReceiptPhoto id={id} compact />
       </div>}
-      {showingPeople && <><h3>Участники</h3>
-      {sharedSetup && form.participants.length === 1 && <p className="hint">Добавь хотя бы одного участника.</p>}
+      {showingPeople && <><h3>{t('Участники')}</h3>
+      {sharedSetup && form.participants.length === 1 && <p className="hint">{t('Добавь хотя бы одного участника.')}</p>}
       <div className="receipt-participants">
-        <strong>Я — плательщик</strong>
+        <strong>{t('Я — плательщик')}</strong>
         {form.participants.slice(1).map((name, slot) => <div className="receipt-person" key={slot}>
-          {sharedSetup || view?.participants.some(person => person.slot > 0 && person.name === name) ? <strong>{name}</strong> : <label>Имя
+          {sharedSetup || view?.participants.some(person => person.slot > 0 && person.name === name) ? <strong>{name}</strong> : <label>{t('Имя')}
             <input value={name} maxLength={64} onChange={event => edit(current => ({ ...current, participants: current.participants.map((person, i) => i === slot + 1 ? event.target.value : person) }))} />
           </label>}
-          <button type="button" className="text danger" onClick={() => removeParticipant(slot + 1)} aria-label={`Убрать участника ${name}`}>Убрать</button>
+          <button type="button" className="text danger" onClick={() => removeParticipant(slot + 1)} aria-label={t('Убрать участника {name}', { name })}>{t('Убрать')}</button>
         </div>)}
       </div>
       {newName !== null && <div className="receipt-person">
         <div className="receipt-person-name">
-          <label htmlFor="receipt-new-name">Имя</label>
+          <label htmlFor="receipt-new-name">{t('Имя')}</label>
           <input id="receipt-new-name" autoFocus maxLength={64} value={newName} aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? 'receipt-name-error' : undefined} onChange={event => {
             setNewName(event.target.value)
             setNameError('')
@@ -649,15 +660,15 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
             if (event.key === 'Enter') { event.preventDefault(); addParticipant() }
           }} />
         </div>
-        <button type="button" disabled={!newName.trim()} onClick={addParticipant}>Добавить</button>
-        <button type="button" className="text" onClick={() => setNewName(null)}>Отмена</button>
+        <button type="button" disabled={!newName.trim()} onClick={addParticipant}>{t('Добавить')}</button>
+        <button type="button" className="text" onClick={() => setNewName(null)}>{t('Отмена')}</button>
       </div>}
       {newName !== null && nameError && <p className="hint receipt-warning" id="receipt-name-error" role="alert">{nameError}</p>}
       <div className="receipt-sources">
         <RecentReceiptContacts id={id} revision={draft.revision} free={10 - form.participants.length} busy={busy || newName !== null} onAdd={recent => changeContacts({ recent: [recent] })} onRemove={slot => changeContacts({ remove: slot })} />
-        {closeTelegramApp && requestReceiptContacts && <AddRow icon="contacts" end="window" title="Контакты Telegram" hint="Откроется окно выбора" disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants} />}
-        {closeTelegramApp && <AddRow icon="bot" end="leave" title="Через бота" hint="Откроется чат" disabled={form.participants.length >= 10 || newName !== null} onClick={pickInChat} />}
-        {!sharedSetup && newName === null && <AddRow icon="name" end="plus" title="По имени" hint="Без Telegram" disabled={form.participants.length >= 10} onClick={() => {
+        {closeTelegramApp && requestReceiptContacts && <AddRow icon="contacts" end="window" title={t('Контакты Telegram')} hint={t('Откроется окно выбора')} disabled={form.participants.length >= 10 || newName !== null} onClick={pickParticipants} />}
+        {closeTelegramApp && <AddRow icon="bot" end="leave" title={t('Через бота')} hint={t('Откроется чат')} disabled={form.participants.length >= 10 || newName !== null} onClick={pickInChat} />}
+        {!sharedSetup && newName === null && <AddRow icon="name" end="plus" title={t('По имени')} hint={t('Без Telegram')} disabled={form.participants.length >= 10} onClick={() => {
           setNameError('')
           setNewName('')
         }} />}
@@ -665,67 +676,67 @@ export function ReceiptEditor({ id, initial, resumePeople, onPublished, onReload
       </>}
 
       {showingDetails && <>
-      {!sharedSetup && <><h3>Как разделить</h3>
-      {needsDistribution && <p className="notice">Состав изменился. Проверь, кому назначены позиции или суммы.</p>}
+      {!sharedSetup && <><h3>{t('Как разделить')}</h3>
+      {needsDistribution && <p className="notice">{t('Состав изменился. Проверь, кому назначены позиции или суммы.')}</p>}
       <div className="receipt-split-options">
-        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'items'} onChange={() => edit(current => current, 'items')} />По позициям</label>
-        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'shares'} onChange={() => edit(current => current, 'shares')} />Указать суммы</label>
+        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'items'} onChange={() => edit(current => current, 'items')} />{t('По позициям')}</label>
+        <label className="check"><input type="radio" name="receipt-mode" checked={mode === 'shares'} onChange={() => edit(current => current, 'shares')} />{t('Указать суммы')}</label>
       </div>
       </>}
       {collaborationMode === 'items' || assignPositions
-        ? <><h3>Позиции чека</h3>{positions}</>
-        : <details className="receipt-extra"><summary>Позиции чека · необязательно</summary>
-          <p className="hint">{sharedSetup ? 'Для отправки достаточно сверить итог к оплате.' : 'Для этого расчёта используются введённые доли.'}</p>
+        ? <><h3>{t('Позиции чека')}</h3>{positions}</>
+        : <details className="receipt-extra"><summary>{t('Позиции чека · необязательно')}</summary>
+          <p className="hint">{sharedSetup ? t('Для отправки достаточно сверить итог к оплате.') : t('Для этого расчёта используются введённые доли.')}</p>
           {positions}
         </details>}
       {!sharedSetup && mode === 'shares' && <>
-        <p className="hint">Укажи окончательную сумму на каждого: уже с его долей чаевых, сервиса и скидки. Их сумма должна совпасть с оплатой. Твоя доля может быть нулевой.</p>
-        <div className="receipt-custom-shares">{form.participants.map((name, index) => <label key={index}>{index === 0 ? 'Моя доля' : name || `Участник ${index + 1}`}<input inputMode="decimal" placeholder={moneyPlaceholder} value={form.manualShares[index] ?? ''} onChange={event => edit(current => ({ ...current, manualShares: current.participants.map((_, i) => i === index ? event.target.value : current.manualShares[i] ?? '') }))} /></label>)}</div>
+        <p className="hint">{t('Укажи окончательную сумму на каждого: уже с его долей чаевых, сервиса и скидки. Их сумма должна совпасть с оплатой. Твоя доля может быть нулевой.')}</p>
+        <div className="receipt-custom-shares">{form.participants.map((name, index) => <label key={index}>{index === 0 ? t('Моя доля') : name || t('Участник {n}', { n: index + 1 })}<input inputMode="decimal" placeholder={moneyPlaceholder} value={form.manualShares[index] ?? ''} onChange={event => edit(current => ({ ...current, manualShares: current.participants.map((_, i) => i === index ? event.target.value : current.manualShares[i] ?? '') }))} /></label>)}</div>
       </>}
 
       <details className="receipt-extra">
-        <summary>Сервис, чаевые и скидка</summary>
-      {sharedSetup && collaborationMode === 'equal' && <p className="hint">Весь итог к оплате, включая сервис, чаевые и скидку, делится поровну между всеми участниками.</p>}
-      {sharedSetup && collaborationMode === 'amounts' && <p className="hint">Каждый укажет окончательную сумму уже с учётом сервиса, чаевых и скидки. Эти сборы не будут прибавляться повторно.</p>}
-      {mode === 'shares' && <p className="hint">Эти поля определяют общую оплату. Они не прибавляются повторно к указанным выше итоговым долям.</p>}
+        <summary>{t('Сервис, чаевые и скидка')}</summary>
+      {sharedSetup && collaborationMode === 'equal' && <p className="hint">{t('Весь итог к оплате, включая сервис, чаевые и скидку, делится поровну между всеми участниками.')}</p>}
+      {sharedSetup && collaborationMode === 'amounts' && <p className="hint">{t('Каждый укажет окончательную сумму уже с учётом сервиса, чаевых и скидки. Эти сборы не будут прибавляться повторно.')}</p>}
+      {mode === 'shares' && <p className="hint">{t('Эти поля определяют общую оплату. Они не прибавляются повторно к указанным выше итоговым долям.')}</p>}
       <div className="receipt-charges">
-        <ChargeEditor title="Сервис" value={form.service} participants={form.participants} fixedDistribution={fixedDistribution} allowCustom={!sharedSetup} onChange={value => edit(current => ({ ...current, service: value }))} />
-        <ChargeEditor title="Чаевые" value={form.tip} participants={form.participants} fixedDistribution={fixedDistribution} allowCustom={!sharedSetup} onChange={value => edit(current => ({ ...current, tip: value }))} />
-        <ChargeEditor title="Скидка" value={form.discount} participants={form.participants} fixedDistribution={fixedDistribution} discount onChange={value => edit(current => ({ ...current, discount: value }))} />
+        <ChargeEditor title={t('Сервис')} value={form.service} participants={form.participants} fixedDistribution={fixedDistribution} allowCustom={!sharedSetup} onChange={value => edit(current => ({ ...current, service: value }))} />
+        <ChargeEditor title={t('Чаевые')} value={form.tip} participants={form.participants} fixedDistribution={fixedDistribution} allowCustom={!sharedSetup} onChange={value => edit(current => ({ ...current, tip: value }))} />
+        <ChargeEditor title={t('Скидка')} value={form.discount} participants={form.participants} fixedDistribution={fixedDistribution} discount onChange={value => edit(current => ({ ...current, discount: value }))} />
       </div>
       </details>
       <div className="receipt-fields receipt-details">
-        <label>Заведение или магазин<input maxLength={120} value={form.place ?? ''} onChange={event => edit(current => ({ ...current, place: event.target.value }))} /></label>
-        <label>Дата<input type="date" value={form.date} onChange={event => edit(current => ({ ...current, date: event.target.value }))} /></label>
+        <label>{t('Заведение или магазин')}<input maxLength={120} value={form.place ?? ''} onChange={event => edit(current => ({ ...current, place: event.target.value }))} /></label>
+        <label>{t('Дата')}<input type="date" value={form.date} onChange={event => edit(current => ({ ...current, date: event.target.value }))} /></label>
       </div>
       </>}
     </fieldset>
 
     {stage === 'review' && sharedSetup && view && <section className="receipt-review">
-      <h2>К оплате · {displayMoney(view.total, form.currency)}</h2>
-      <p className="hint">{collaborationMode === 'equal' ? 'Каждому придёт личный запрос на подтверждение доли.' : `${receiptModes[collaborationMode].hint}. Каждому придёт личное приглашение.`}</p>
+      <h2>{t('К оплате')} · {displayMoney(view.total, form.currency)}</h2>
+      <p className="hint">{collaborationMode === 'equal' ? t('Каждому придёт личный запрос на подтверждение доли.') : `${t(receiptModes[collaborationMode].hint)}. ${t('Каждому придёт личное приглашение.')}`}</p>
       {collaborationMode === 'equal' && <ul className="receipt-result-list">{view.participants.map(person => <li key={person.slot}>
-        <strong>{person.slot ? person.name : 'Моя доля'}</strong>
+        <strong>{person.slot ? person.name : t('Моя доля')}</strong>
         {person.amount != null && <span> · {displayMoney(person.amount, form.currency)}</span>}
       </li>)}</ul>}
     </section>}
     {stage === 'review' && preview && <section className="receipt-preview" aria-live="polite">
-      <h3 ref={previewHeading} tabIndex={-1}>Проверь итог</h3>
-      <p>Всего к оплате: <strong>{displayMoney(preview.value.total, form.currency)}</strong></p>
+      <h3 ref={previewHeading} tabIndex={-1}>{t('Проверь итог')}</h3>
+      <p>{t('Всего к оплате:')} <strong>{displayMoney(preview.value.total, form.currency)}</strong></p>
       <ul className="receipt-result-list">{preview.value.shares.map((share, index) => <li key={index}>
-        <strong>{index === 0 ? 'Моя доля' : share.name} · {displayMoney(share.amount, form.currency)}</strong>
+        <strong>{index === 0 ? t('Моя доля') : share.name} · {displayMoney(share.amount, form.currency)}</strong>
         {share.comment && <p className="hint">{share.comment}</p>}
-        {index > 0 && share.amount > 0 && <p className="hint">{view?.participants.some(person => person.slot > 0 && person.name === share.name) ? 'Личный запрос в Telegram' : 'Получателя можно выбрать позже в чате'}</p>}
+        {index > 0 && share.amount > 0 && <p className="hint">{view?.participants.some(person => person.slot > 0 && person.name === share.name) ? t('Личный запрос в Telegram') : t('Получателя можно выбрать позже в чате')}</p>}
       </li>)}</ul>
     </section>}
     <div className="receipt-dock">
       {editorError}
       <div className="receipt-dock-actions">
         <button type="button" className="receipt-primary" disabled={busy || (sharedSetup && collaborationMode === 'equal' && form.participants.length < 2) || (sharedSetup && stage === 'review' && form.participants.length < 2)} onClick={stage === 'review' ? send : advance}>
-          {busy ? 'Подожди…' : stage === 'review' ? sharedSetup ? 'Отправить приглашения' : view?.participants.some(person => person.slot > 0 && preview?.value.shares.some(share => share.name === person.name && share.amount > 0)) ? 'Сохранить и отправить запросы' : 'Сохранить расход и долги'
-            : stage === 'people' && !sharedSetup ? 'К распределению' : stage === 'details' && sharedSetup ? 'К участникам' : 'Проверить доли'}
+          {busy ? t('Подожди…') : stage === 'review' ? sharedSetup ? t('Отправить приглашения') : view?.participants.some(person => person.slot > 0 && preview?.value.shares.some(share => share.name === person.name && share.amount > 0)) ? t('Сохранить и отправить запросы') : t('Сохранить расход и долги')
+            : stage === 'people' && !sharedSetup ? t('К распределению') : stage === 'details' && sharedSetup ? t('К участникам') : t('Проверить доли')}
         </button>
-        <button type="button" className="receipt-delete" disabled={busy} aria-label="Удалить чек" title="Удалить чек" onClick={removeReceipt}><TrashIcon /></button>
+        <button type="button" className="receipt-delete" disabled={busy} aria-label={t('Удалить чек')} title={t('Удалить чек')} onClick={removeReceipt}><TrashIcon /></button>
       </div>
     </div>
   </section>
@@ -743,7 +754,7 @@ function RecentReceiptContacts({ id, revision, free, busy, onAdd, onRemove }: { 
 
   if (!items.length) return null
   return <div className="receipt-recent">
-    <span className="receipt-recent-title"><AddIcon name="recent" />Недавние</span>
+    <span className="receipt-recent-title"><AddIcon name="recent" />{t('Недавние')}</span>
     <div className="receipt-recent-list">
       {items.map(person => {
         const added = person.slot > 0

@@ -16,6 +16,7 @@ import { setupAppUpdate } from './appUpdate'
 import { loadInitialData } from './initialLoad'
 import { onTelegramActivated } from './telegram'
 import { canLeaveReceipt } from './receiptNavigation'
+import { language, setLanguage, t } from './i18n.ts'
 
 const Finances = lazy(() => import('./FinancialWorkspace').then(module => ({ default: module.Finances })))
 const Settlements = lazy(() => import('./FinancialWorkspace').then(module => ({ default: module.Settlements })))
@@ -56,11 +57,11 @@ function TelegramEntry({ expired = false }: { expired?: boolean }) {
     <main>
       <section className="login">
         <h1>ТратКот</h1>
-        <p>{expired ? 'Сессия завершилась. Открой панель заново из чата с ботом.' : 'Панель открывается внутри Telegram.'}</p>
+        <p>{expired ? t('Сессия завершилась. Открой панель заново из чата с ботом.') : t('Панель открывается внутри Telegram.')}</p>
         {unavailable
-          ? <p className="error">Не удалось открыть бота. Попробуй позже.</p>
-          : <a className="login-button" href="/api/auth/telegram">Открыть бота в Telegram</a>}
-        <p><a href="/">На главную</a></p>
+          ? <p className="error">{t('Не удалось открыть бота. Попробуй позже.')}</p>
+          : <a className="login-button" href="/api/auth/telegram">{t('Открыть бота в Telegram')}</a>}
+        <p><a href="/">{t('На главную')}</a></p>
       </section>
     </main>
   )
@@ -77,6 +78,7 @@ function App({ initData }: { initData: string }) {
   const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set([initialTab]))
   const [canAddToHome, setCanAddToHome] = useState(false)
   const [limitsRevision, setLimitsRevision] = useState(0)
+  const [lang, setLang] = useState(language())
   const [addingExpense, setAddingExpense] = useState(false)
 
   useEffect(() => {
@@ -172,6 +174,8 @@ function App({ initData }: { initData: string }) {
   useEffect(() => {
     loadInitialData(initData, api, telegramClient, panelToken)
       .then(([me, userResponse, metaResponse]) => {
+        setLanguage(me.language)
+        setLang(language())
         setViewer(me)
         setUsers(userResponse.items)
         setToday(metaResponse.today)
@@ -186,27 +190,27 @@ function App({ initData }: { initData: string }) {
   if (needLogin) return <TelegramEntry expired />
 
   return (
-    <main className={`app-shell${receiptID ? '' : ' has-bottom-nav'}`}>
+    <main key={lang} className={`app-shell${receiptID ? '' : ' has-bottom-nav'}`}>
       {!receiptID && <header className="app-header">
-        <h1 id="page-title">{tab === 'feedback' ? 'Предложения' : primaryTabs.find(item => item.id === tab)?.title}</h1>
+        <h1 id="page-title">{t(tab === 'feedback' ? 'Предложения' : primaryTabs.find(item => item.id === tab)?.title ?? '')}</h1>
         {viewer && (
           <div className="header-tools">
-            {viewer.admin && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} title="Предложения" aria-label={newFeedback ? `Предложения, новых: ${newFeedback}` : 'Предложения'} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
+            {viewer.admin && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} title={t('Предложения')} aria-label={newFeedback ? t('Предложения, новых: {n}', { n: newFeedback }) : t('Предложения')} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
               <NavigationIcon name="feedback" />
-              {newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={`Новых предложений: ${newFeedback}`}>{newFeedback}</span>}
+              {newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={t('Новых предложений: {n}', { n: newFeedback })}>{newFeedback}</span>}
             </button>}
           </div>
         )}
       </header>}
 
       {error && <p className="error">{error}</p>}
-      {!loaded && <p role="status">Загрузка…</p>}
+      {!loaded && <p role="status">{t('Загрузка…')}</p>}
       {loaded && viewer && !receiptID && !users.length && (
-        <p className="notice">Пока нет данных. Отправь первое сообщение боту.</p>
+        <p className="notice">{t('Пока нет данных. Отправь первое сообщение боту.')}</p>
       )}
 
-      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? '← Закрыть чек' : '← К чекам'}</button>{receiptID === 'new' ? <NewReceipt today={today} onCancel={closeReceipt} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
-      {!receiptID && viewer && <Suspense fallback={<p role="status">Загрузка…</p>}>
+      {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? t('← Закрыть чек') : t('← К чекам')}</button>{receiptID === 'new' ? <NewReceipt today={today} onCancel={closeReceipt} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
+      {!receiptID && viewer && <Suspense fallback={<p role="status">{t('Загрузка…')}</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={launchEditSession ?? undefined} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} localToday={localToday} /></div>}

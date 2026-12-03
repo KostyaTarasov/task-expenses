@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 export function canShareFile(file: File): boolean {
   try {
     return typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] }) === true
@@ -13,7 +14,7 @@ export async function saveFile(file: File): Promise<'shared' | 'downloaded' | 'c
       return 'shared'
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return 'cancelled'
-      throw new Error('Не удалось открыть сохранение. Открой панель в Safari или Chrome и скачай файл там.')
+      throw new Error(t('Не удалось открыть сохранение. Открой панель в Safari или Chrome и скачай файл там.'))
     }
   }
   const url = URL.createObjectURL(file)

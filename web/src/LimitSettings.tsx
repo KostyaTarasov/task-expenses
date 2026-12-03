@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import { capitalize } from './date'
@@ -40,14 +41,14 @@ export function LimitSettings({ userID, currencies, onChanged }: { userID: strin
   const selected = data?.statuses.items.find(item => item.category === category)
   return <div className="limits-settings">
     {loadError && <p className="error" role="alert">
-      Не удалось загрузить лимиты. <button className="text" onClick={refresh}>Повторить</button>
+      {t('Не удалось загрузить лимиты.')} <button className="text" onClick={refresh}>{t('Повторить')}</button>
     </p>}
-    {!data && !loadError && <p role="status">Загрузка…</p>}
+    {!data && !loadError && <p role="status">{t('Загрузка…')}</p>}
     {saveError && <p className="error" role="alert">{saveError}</p>}
     {data && <>
-      <label>{data.statuses.items.length ? 'Категория' : 'Задай первый лимит на категорию трат'}
+      <label>{data.statuses.items.length ? t('Категория') : t('Задай первый лимит на категорию трат')}
         <select value={category} onChange={event => { setCategory(event.target.value); setSaveError('') }}>
-          <option value="">Выбери категорию</option>
+          <option value="">{t('Выбери категорию')}</option>
           {data.categories.map(item => <option key={item} value={item}>{capitalize(item)}</option>)}
         </select>
       </label>

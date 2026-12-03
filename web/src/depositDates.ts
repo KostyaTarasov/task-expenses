@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { daysBetween } from './date.ts'
 import type { Deposit } from './types'
 
@@ -27,9 +28,9 @@ export function upcomingDepositEvents(deposits: Deposit[], today: string): Upcom
 }
 
 export function depositEventTitle(event: UpcomingDepositEvent) {
-  const action = event.kind === 'maturity' ? 'заканчивается вклад' : 'выплата процентов'
-  if (event.days < 0) return 'Срок вклада закончился — что сделал банк?'
-  if (event.days === 0) return `Сегодня ${action}`
-  if (event.days === 1) return `Завтра ${action}`
-  return `Через ${event.days} дн. ${action}`
+  const action = event.kind === 'maturity' ? t('заканчивается вклад') : t('выплата процентов')
+  if (event.days < 0) return t('Срок вклада закончился — что сделал банк?')
+  if (event.days === 0) return `${t('Сегодня')} ${action}`
+  if (event.days === 1) return `${t('Завтра')} ${action}`
+  return `${t('Через {n} дн.', { n: event.days })} ${action}`
 }

@@ -120,8 +120,16 @@ func (a *API) webAppLogin(w http.ResponseWriter, r *http.Request) {
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	viewer, ok := r.Context().Value(viewerKey{}).(domain.Viewer)
 	if !ok {
-		writeJSON(w, http.StatusOK, domain.Viewer{Admin: true})
+		writeJSON(w, http.StatusOK, domain.Viewer{Admin: true, Language: domain.DefaultLanguage()})
 		return
+	}
+	if a.service != nil {
+		if lang, err := a.service.Language(r.Context(), viewer.UserID); err == nil {
+			viewer.Language = lang
+		}
+	}
+	if viewer.Language == "" {
+		viewer.Language = domain.DefaultLanguage()
 	}
 	writeJSON(w, http.StatusOK, viewer)
 }

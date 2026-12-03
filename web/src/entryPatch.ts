@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import type { Entry } from './types'
 
 export type EntryForm = { amount: string; category: string; date: string; comment: string; account_id: number; currency?: string }
@@ -121,9 +122,9 @@ export function entryCurrency(entry: Entry) {
 
 export function entryRateNote(entry: Entry) {
   const source = entry.source
-  if (source?.currency && source.currency !== 'RUB') return `ЦБ ${source.rate}`
+  if (source?.currency && source.currency !== 'RUB') return t('ЦБ {rate}', { rate: source.rate })
   const [, , , rate] = entry.comment.match(rateNotePattern) ?? []
-  return rate ? `ЦБ ${rate}` : ''
+  return rate ? t('ЦБ {rate}', { rate }) : ''
 }
 
 function normalizeQuickTitle(raw: string): string {

@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { currencyCodes, formatLimitMoney } from './format.ts'
 import { validDisplayCurrency } from './operationDisplay.ts'
 import type { ReportLimit } from './types'
@@ -22,8 +23,8 @@ export function describeChipLimit(limit: Pick<ReportLimit, 'amount' | 'spent' | 
   const shown = validDisplayCurrency(displayCurrency) ? displayCurrency : 'RUB'
   const over = limit.spent > limit.amount
   const text = code === shown
-    ? `из ${formatLimitMoney(limit.amount, code)}`
-    : `${formatLimitMoney(limit.spent, code)} из ${formatLimitMoney(limit.amount, code)}`
+    ? t('из {amount}', { amount: formatLimitMoney(limit.amount, code) })
+    : t('{spent} из {amount}', { spent: formatLimitMoney(limit.spent, code), amount: formatLimitMoney(limit.amount, code) })
   return { text, over }
 }
 

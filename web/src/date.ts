@@ -1,3 +1,5 @@
+import { locale, t } from './i18n.ts'
+
 export function localDateString(date: Date): string {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -20,16 +22,16 @@ const addDays = (date: string, days: number) => {
   return localDateString(new Date(value.getFullYear(), value.getMonth(), value.getDate() + days))
 }
 
-export const shownDate = (date: string) => chartDay(date).toLocaleDateString('ru-RU')
+export const shownDate = (date: string) => chartDay(date).toLocaleDateString(locale())
 
 export const daysBetween = (from: string, to: string) => Math.round((chartDay(to).getTime() - chartDay(from).getTime()) / 86400000)
 
 export function relativeDay(date: string, today: string) {
   const days = daysBetween(today, date)
-  if (days < 0) return `просрочено на ${-days} дн.`
-  if (days === 0) return 'сегодня'
-  if (days === 1) return 'завтра'
-  return `через ${days} дн.`
+  if (days < 0) return t('просрочено на {n} дн.', { n: -days })
+  if (days === 0) return t('сегодня')
+  if (days === 1) return t('завтра')
+  return t('через {n} дн.', { n: days })
 }
 
 export function periodAt(unit: Unit, date: string): Period {
@@ -72,15 +74,15 @@ export function comparablePeriod(period: Period, today: string): Period {
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 export function periodTitle(period: Period, today: string) {
-  if (period.unit === 'all') return 'За всё время'
+  if (period.unit === 'all') return t('За всё время')
   const from = chartDay(period.from)
   const year = from.getFullYear()
   if (period.unit === 'year') return String(year)
   if (period.unit === 'month') {
-    const month = capitalize(from.toLocaleDateString('ru-RU', { month: 'long' }))
+    const month = capitalize(from.toLocaleDateString(locale(), { month: 'long' }))
     return year === Number(today.slice(0, 4)) ? month : `${month} ${year}`
   }
   const sameYear = year === chartDay(period.to).getFullYear() && year === Number(today.slice(0, 4))
-  const short = (date: string) => chartDay(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })
+  const short = (date: string) => chartDay(date).toLocaleDateString(locale(), { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })
   return period.from === period.to ? short(period.from) : `${short(period.from)} – ${short(period.to)}`
 }

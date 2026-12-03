@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.ts'
 import { useEffect, useMemo, useState } from 'react'
 import { useRequestGuard } from './useRequestGuard'
 import { api } from './api'
@@ -96,13 +97,13 @@ export function PortfolioChart({
   const controls = <>
     {assetType === 'crypto' && (
       <div className="segmented">
-        <button type="button" className={usd ? 'active' : ''} aria-pressed={usd} aria-label="Цены в долларах" onClick={() => setUSD(true)}>$</button>
-        <button type="button" className={usd ? '' : 'active'} aria-pressed={!usd} aria-label="Цены в рублях" onClick={() => setUSD(false)}>₽</button>
+        <button type="button" className={usd ? 'active' : ''} aria-pressed={usd} aria-label={t('Цены в долларах')} onClick={() => setUSD(true)}>$</button>
+        <button type="button" className={usd ? '' : 'active'} aria-pressed={!usd} aria-label={t('Цены в рублях')} onClick={() => setUSD(false)}>₽</button>
       </div>
     )}
-    {onEdit && <button type="button" className="text portfolio-chart-edit" onClick={onEdit}>Изменить</button>}
+    {onEdit && <button type="button" className="text portfolio-chart-edit" onClick={onEdit}>{t('Изменить')}</button>}
   </>
-  if (error || !history) return <section className="chart"><div className="chart-controls">{controls}</div><p className={error ? 'error' : undefined} role={error ? 'alert' : 'status'}>{error || 'Загрузка графика…'}</p></section>
+  if (error || !history) return <section className="chart"><div className="chart-controls">{controls}</div><p className={error ? 'error' : undefined} role={error ? 'alert' : 'status'}>{error || t('Загрузка графика…')}</p></section>
 
   const first = shown[0]
   const metric = (point: PortfolioPoint) => (total ? point.value : point.price ?? 0)
@@ -123,11 +124,11 @@ export function PortfolioChart({
           <div className="chart-head">
             <strong className="chart-head-value">{show(metric(selected))}</strong>
             <div className="chart-head-row">
-              {total && <span>Доходность {periodTitles[range]}</span>}
+              {total && <span>{t('Доходность')} {t(periodTitles[range])}</span>}
               <span className={`chart-head-result ${change >= 0 ? 'profit' : 'loss'}`}>
                 <Badge part={change} whole={base} />
                 <strong className="chart-head-number">{signed(change, show)}</strong>
-                {!total && <small className="chart-period">{periodTitles[range]}</small>}
+                {!total && <small className="chart-period">{t(periodTitles[range])}</small>}
               </span>
             </div>
           </div>
@@ -138,14 +139,14 @@ export function PortfolioChart({
             ]}
             active={active}
             onActive={handleActive}
-            legend={total ? '▮ стоимость · - - вложено' : '— цена · - - средняя покупка'}
+            legend={total ? t('▮ стоимость · - - вложено') : t('— цена · - - средняя покупка')}
             dates={shown.map(p => p.date)}
             markers={markers}
             onMarkerClick={handleMarkerClick}
             markerSelected={selectedMarkerID !== null}
             pointDescription={index => {
               const point = shown[index]
-              return `${chartDay(point.date).toLocaleDateString('ru-RU')}: ${totals[key] ?? `Цена ${ticker}`} ${show(metric(point))}`
+              return `${chartDay(point.date).toLocaleDateString(locale())}: ${totals[key] ? t(totals[key]!) : t('Цена {ticker}', { ticker: ticker ?? '' })} ${show(metric(point))}`
             }}
           />
         </>
@@ -154,13 +155,13 @@ export function PortfolioChart({
       {breakdown && selected && (
         <div className="portfolio-summary">
           <div className="portfolio-summary-row">
-            <span>Вложено</span>
+            <span>{t('Вложено')}</span>
             <span className="portfolio-summary-number">{formatMoney(selected.invested, currency)}</span>
           </div>
           <div className="portfolio-summary-row">
             <div className="portfolio-summary-label">
-              <span>Результат с начала учёта</span>
-              <small>включая прибыль от продаж</small>
+              <span>{t('Результат с начала учёта')}</span>
+              <small>{t('включая прибыль от продаж')}</small>
             </div>
             <span className={`portfolio-summary-value ${breakdown.profit >= 0 ? 'profit' : 'loss'}`}>
               <strong>{signed(breakdown.profit)}</strong>
@@ -168,14 +169,14 @@ export function PortfolioChart({
             </span>
           </div>
           <div className="portfolio-breakdown">
-            <p className="hint">Состав доходности за период</p>
+            <p className="hint">{t('Состав доходности за период')}</p>
             <table className="compact">
               <tbody>
-                {!!breakdown.bought && <tr><td>Докуплено</td><td className="num">{signed(breakdown.bought)}</td></tr>}
-                {!!breakdown.sold && <tr><td>Получено от продаж</td><td className="num">{formatMoney(breakdown.sold, currency)}</td></tr>}
-                {!!breakdown.realized && <tr><td>Прибыль от продаж</td><td className={`num ${breakdown.realized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.realized)}</td></tr>}
-                {!!breakdown.unrealized && <tr><td>Изменение стоимости оставшихся активов</td><td className={`num ${breakdown.unrealized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.unrealized)}</td></tr>}
-                {!breakdown.bought && !breakdown.sold && !breakdown.realized && !breakdown.unrealized && <tr><td colSpan={2} className="hint">За этот период изменений нет.</td></tr>}
+                {!!breakdown.bought && <tr><td>{t('Докуплено')}</td><td className="num">{signed(breakdown.bought)}</td></tr>}
+                {!!breakdown.sold && <tr><td>{t('Получено от продаж')}</td><td className="num">{formatMoney(breakdown.sold, currency)}</td></tr>}
+                {!!breakdown.realized && <tr><td>{t('Прибыль от продаж')}</td><td className={`num ${breakdown.realized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.realized)}</td></tr>}
+                {!!breakdown.unrealized && <tr><td>{t('Изменение стоимости оставшихся активов')}</td><td className={`num ${breakdown.unrealized >= 0 ? 'profit' : 'loss'}`}>{signed(breakdown.unrealized)}</td></tr>}
+                {!breakdown.bought && !breakdown.sold && !breakdown.realized && !breakdown.unrealized && <tr><td colSpan={2} className="hint">{t('За этот период изменений нет.')}</td></tr>}
               </tbody>
             </table>
           </div>

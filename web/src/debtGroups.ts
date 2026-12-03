@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import type { Debt } from './types'
 
 export type Person = {
@@ -53,7 +54,7 @@ export function overdue(debt: Debt, today: string) {
 }
 
 export function personNetText(person: Person, format: (value: number) => string) {
-  if (person.net === 0) return person.unknown ? 'нет курса' : '0 ₽'
+  if (person.net === 0) return person.unknown ? t('нет курса') : '0 ₽'
   return format(Math.abs(person.net) / 100)
 }
 

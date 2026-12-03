@@ -1,4 +1,5 @@
 import { formatMoney } from './format'
+import { t } from './i18n.ts'
 import type { Slice } from './Entries'
 
 const radius = 80
@@ -8,7 +9,7 @@ export function Donut({ slices, total, active, onSelect, currency }: { slices: S
   const gap = slices.length > 1 ? 2 : 0
   let start = 0
   return (
-    <svg className="donut" viewBox="-125 -125 250 250" role="img" aria-label={slices.map(slice => `${slice.label}: ${formatMoney(slice.amount, currency)}`).join(', ') || 'Нет операций'}>
+    <svg className="donut" viewBox="-125 -125 250 250" role="img" aria-label={slices.map(slice => `${slice.label}: ${formatMoney(slice.amount, currency)}`).join(', ') || t('Нет операций')}>
       {!slices.length && <circle className="donut-empty" r={radius} />}
       {slices.map(slice => {
         const share = total ? slice.amount / total : 0

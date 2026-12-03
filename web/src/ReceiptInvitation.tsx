@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useRef, useState } from 'react'
 import { api, HttpError } from './api'
 import { closeTelegramApp, openPrivateInlineQuery, sharePreparedMessage, telegramClient } from './telegram'
@@ -23,7 +24,7 @@ export function ReceiptInvitation({ query, initData }: { query: string; initData
       }
       if (sharePreparedMessage) {
         const id = await api.prepareReceiptInvitation(query)
-        if (!id) throw new Error('Не удалось подготовить приглашение')
+        if (!id) throw new Error(t('Не удалось подготовить приглашение'))
         if (!await sharePreparedMessage(id)) return
         setOutcome('sent')
       } else {
@@ -34,7 +35,7 @@ export function ReceiptInvitation({ query, initData }: { query: string; initData
     } catch (cause) {
       const unavailable = cause instanceof HttpError && (cause.status === 404 || cause.status === 401)
       setExpired(unavailable)
-      setError(unavailable ? 'Открой приглашение заново из чата с ботом.' : 'Не удалось подготовить приглашение. Попробуй ещё раз.')
+      setError(unavailable ? t('Открой приглашение заново из чата с ботом.') : t('Не удалось подготовить приглашение. Попробуй ещё раз.'))
     } finally {
       running.current = false
       setBusy(false)
@@ -43,11 +44,11 @@ export function ReceiptInvitation({ query, initData }: { query: string; initData
 
   return <main className="app-shell">
     <section className="section-title receipt-editor">
-      <h1>Приглашение в чек</h1>
-      {outcome ? <p role="status">{outcome === 'sent' ? 'Приглашение отправлено' : 'Кнопка пересылки в чате с ботом'}</p> : <>
-        {!sharePreparedMessage && <p className="hint">В личном чате нажми на карточку над полем ввода.</p>}
+      <h1>{t('Приглашение в чек')}</h1>
+      {outcome ? <p role="status">{outcome === 'sent' ? t('Приглашение отправлено') : t('Кнопка пересылки в чате с ботом')}</p> : <>
+        {!sharePreparedMessage && <p className="hint">{t('В личном чате нажми на карточку над полем ввода.')}</p>}
         {error && <p className="error" role="alert">{error}</p>}
-        {!expired && <button type="button" disabled={busy} onClick={send}>{busy ? 'Подожди…' : 'Отправить приглашение'}</button>}
+        {!expired && <button type="button" disabled={busy} onClick={send}>{busy ? t('Подожди…') : t('Отправить приглашение')}</button>}
       </>}
     </section>
   </main>

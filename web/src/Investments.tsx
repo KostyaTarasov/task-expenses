@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.ts'
 import { useRequestGuard } from './useRequestGuard'
 import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
@@ -99,23 +100,23 @@ export function Investments({ users, today, localToday, userID, revision, active
 
   const removeLot = async (position: Position) => {
     const lot = position.lots[position.lots.length - 1]
-    const hint = position.lots.length > 1 ? ` (последняя из ${position.lots.length} покупок)` : ''
-    if (!await confirmAction(`Удалить покупку ${position.ticker} от ${shownDate(lot.bought_at)}${hint}?`)) return
+    const hint = position.lots.length > 1 ? ` (${t('последняя из {n} покупок', { n: position.lots.length })})` : ''
+    if (!await confirmAction(t('Удалить покупку {ticker} от {date}{hint}?', { ticker: position.ticker, date: shownDate(lot.bought_at), hint }))) return
     api.removeHolding(lot.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   const removeSale = async (id: number) => {
-    if (!await confirmAction('Удалить продажу? Деньги от неё уйдут из свободных, а проданное вернётся в портфель.')) return
+    if (!await confirmAction(t('Удалить продажу? Деньги от неё уйдут из свободных, а проданное вернётся в портфель.'))) return
     api.removeSale(id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
   const closeDeposit = async (deposit: Deposit) => {
     const accountID = deposit.account_id ?? 0
     const account = accounts.find(item => item.id === accountID && item.user_id === deposit.user_id)
-    const destination = account ? accountLabel(account) : accountID === 0 ? 'Основной · RUB' : 'не удалось загрузить'
+    const destination = account ? accountLabel(account) : accountID === 0 ? t('Основной · RUB') : t('не удалось загрузить')
     const currency = account?.currency ?? (accountID === 0 ? 'RUB' : '')
-    const rateHint = currency && currency !== deposit.currency ? '\nДля зачисления на счёт в другой валюте нужен курс на дату закрытия.' : ''
-    if (!await confirmAction(`Закрыть вклад «${deposit.bank || formatMoney(deposit.principal, deposit.currency)}»?\nПривязанный счёт: ${destination}${rateHint}`)) return
+    const rateHint = currency && currency !== deposit.currency ? '\n' + t('Для зачисления на счёт в другой валюте нужен курс на дату закрытия.') : ''
+    if (!await confirmAction(t('Закрыть вклад «{name}»?\nПривязанный счёт: {dest}{hint}', { name: deposit.bank || formatMoney(deposit.principal, deposit.currency), dest: destination, hint: rateHint }))) return
     api.closeDeposit(deposit.id).then(onRefresh).catch((cause: Error) => setError(cause.message))
   }
 
@@ -124,7 +125,7 @@ export function Investments({ users, today, localToday, userID, revision, active
     api.moveHoldings(position.lots.map(lot => lot.id), accountID)
       .then(() => {
         setEditingPosition(current => current && { ...current, lots: current.lots.map(lot => ({ ...lot, account_id: accountID })) })
-        setPositionStatus({ text: `Перенесено на счёт «${accounts.find(account => account.id === accountID)?.name ?? ''}».`, failed: false })
+        setPositionStatus({ text: t('Перенесено на счёт «{name}».', { name: accounts.find(account => account.id === accountID)?.name ?? '' }), failed: false })
         onRefresh()
       })
       .catch((cause: Error) => setPositionStatus({ text: cause.message, failed: true }))
@@ -139,39 +140,39 @@ export function Investments({ users, today, localToday, userID, revision, active
   const depositEvents = upcomingDepositEvents(currentDeposits, localToday)
   const depositTotal = depositRubles(deposits)
   const depositSummary = !summariesVisible || !isSummarySettled('deposits') ? <SummaryPlaceholder />
-    : loadErrors.deposits || depositTotal === undefined ? '—' : deposits.length ? formatMoney(depositTotal) : <small className="hint">Пока нет</small>
+    : loadErrors.deposits || depositTotal === undefined ? '—' : deposits.length ? formatMoney(depositTotal) : <small className="hint">{t('Пока нет')}</small>
 
   return (
     <>
       {error && <p className="error">{error}</p>}
-      {loadErrors.portfolio && <p className="error" role="alert">Не удалось загрузить портфель: {loadErrors.portfolio} <button type="button" className="text" onClick={load}>Повторить</button></p>}
-      {loadErrors.deposits && <p className="error" role="alert">Не удалось загрузить вклады: {loadErrors.deposits} <button type="button" className="text" onClick={load}>Повторить</button></p>}
-      {loadErrors.accounts && <p className="error" role="alert">Не удалось загрузить счета: {loadErrors.accounts} <button type="button" className="text" onClick={load}>Повторить</button></p>}
+      {loadErrors.portfolio && <p className="error" role="alert">{t('Не удалось загрузить портфель:')} {loadErrors.portfolio} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
+      {loadErrors.deposits && <p className="error" role="alert">{t('Не удалось загрузить вклады:')} {loadErrors.deposits} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
+      {loadErrors.accounts && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {loadErrors.accounts} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
       {portfolio?.warning && !portfolio.stale_prices && <p className="error">{portfolio.warning}</p>}
-      <WorkspaceSection group="capital" id="deposits" title="Вклады" description="Сроки, проценты и накопительные счета" icon={<NavigationIcon name="credits" />} amount={depositSummary} open={isOpen('deposits')} onToggle={onSectionToggle}>
-      {loading && !portfolio && <p role="status">Загрузка…</p>}
-      {depositEvents.length > 1 && <section className="deposit-events" aria-label="Ближайшие события по вкладам">
-        <h2>Ближайшее по вкладам</h2>
+      <WorkspaceSection group="capital" id="deposits" title={t('Вклады')} description={t('Сроки, проценты и накопительные счета')} icon={<NavigationIcon name="credits" />} amount={depositSummary} open={isOpen('deposits')} onToggle={onSectionToggle}>
+      {loading && !portfolio && <p role="status">{t('Загрузка…')}</p>}
+      {depositEvents.length > 1 && <section className="deposit-events" aria-label={t('Ближайшие события по вкладам')}>
+        <h2>{t('Ближайшее по вкладам')}</h2>
         {depositEvents.map(event => <button type="button" className={`deposit-notice${event.days <= 1 ? ' urgent' : ''}`} key={`${event.deposit.id}-${event.kind}`} onClick={() => { setNotice(''); setEditing(event.deposit) }}>
           <span>
             <strong>{depositEventTitle(event)}</strong>
-            <small>{event.deposit.bank || 'Вклад'} · {formatMoney(event.deposit.balance, event.deposit.currency)}</small>
+            <small>{event.deposit.bank || t('Вклад')} · {formatMoney(event.deposit.balance, event.deposit.currency)}</small>
             <small>{shownDate(event.date)}</small>
           </span>
           <span aria-hidden="true">›</span>
         </button>)}
       </section>}
           <section>
-            {!loadErrors.deposits && <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ Вклад</button></p>}
+            {!loadErrors.deposits && <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ {t('Вклад')}</button></p>}
             {deposits.length > 0 && (
-              ([['', deposits.filter(deposit => deposit.maturity_at)], ['Накопительные счета · снять можно в любой день', deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
+              ([['', deposits.filter(deposit => deposit.maturity_at)], [t('Накопительные счета · снять можно в любой день'), deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
                 return !!list.length && (
                   <div key={title || 'term'}>
                     {title && <p className="hint group-title deposit-group-title"><span>{title}</span></p>}
                     <ul className="deposit-list">
                       {list.map(deposit => <li key={deposit.id}><button type="button" className="deposit-row" onClick={() => { setNotice(''); setEditing(deposit) }}>
-                        <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || 'Вклад'}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString('ru-RU')}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(localToday, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, localToday)}</small></span>
-                        <span className="deposit-amount"><strong className="capital-list-value">{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="capital-list-detail profit">{signedMoney(deposit.expected_interest, deposit.currency)} за срок</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
+                        <span className="deposit-info"><strong className="capital-list-name">{deposit.bank || t('Вклад')}</strong><small className="capital-list-detail">{(deposit.current_rate_bp / 100).toLocaleString(locale())}%</small><small className={`capital-list-detail deposit-term${deposit.maturity_at && daysBetween(localToday, deposit.maturity_at) <= 7 ? ' due' : ''}`}>{term(deposit, localToday)}</small></span>
+                        <span className="deposit-amount"><strong className="capital-list-value">{formatMoney(deposit.balance, deposit.currency)}</strong>{deposit.expected_interest !== null && <small className="capital-list-detail profit">{signedMoney(deposit.expected_interest, deposit.currency)} {t('за срок')}</small>}</span><span className="deposit-chevron" aria-hidden="true">›</span>
                       </button></li>)}
                     </ul>
                   </div>
@@ -184,16 +185,16 @@ export function Investments({ users, today, localToday, userID, revision, active
         const allPositions = [...positions, ...closed]
         const allLots = allPositions.flatMap(position => position.lots)
         const allSales = allPositions.flatMap(position => position.sales)
-        const title = type === 'crypto' ? 'Крипта' : 'Акции'
+        const title = type === 'crypto' ? t('Крипта') : t('Акции')
         const amount = !summariesVisible || !isSummarySettled('portfolio')
           ? <SummaryPlaceholder />
           : !portfolio || loadErrors.portfolio || portfolio.warning || value === undefined ? '—'
-            : positions.length || closed.length ? formatMoney(value) : <small className="hint">Пока нет</small>
+            : positions.length || closed.length ? formatMoney(value) : <small className="hint">{t('Пока нет')}</small>
         const chartTicker = chartSelection[type]
-        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? 'Криптовалюта и доходность' : 'Акции и доходность'} icon={<NavigationIcon name="investments" />} amount={amount} open={isOpen(type)} onToggle={onSectionToggle}>
-          {loading && !portfolio ? <p role="status">Загрузка…</p> : <>
+        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? t('Криптовалюта и доходность') : t('Акции и доходность')} icon={<NavigationIcon name="investments" />} amount={amount} open={isOpen(type)} onToggle={onSectionToggle}>
+          {loading && !portfolio ? <p role="status">{t('Загрузка…')}</p> : <>
             {!positions.length && !closed.length && !loadErrors.portfolio ? (
-              <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ Покупка</button></p>
+              <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ {t('Покупка')}</button></p>
             ) : !!positions.length && (
               <>
                 <div className="portfolio-chart-controls">
@@ -203,7 +204,7 @@ export function Investments({ users, today, localToday, userID, revision, active
                     aria-pressed={chartTicker === null}
                     onClick={() => setChartSelection(current => ({ ...current, [type]: current[type] === null ? undefined : null }))}
                   >
-                    Весь портфель
+                    {t('Весь портфель')}
                     <span className="portfolio-position-chevron" aria-hidden="true">›</span>
                   </button>
                 </div>
@@ -216,7 +217,7 @@ export function Investments({ users, today, localToday, userID, revision, active
                     sales={allSales}
                   />
                 )}
-                <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ Покупка</button></p>
+                <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ {t('Покупка')}</button></p>
                 <div className="portfolio-position-list">
                   {positions.map(position => {
                     const selected = chartTicker === position.ticker
@@ -230,7 +231,7 @@ export function Investments({ users, today, localToday, userID, revision, active
                         >
                           <span className="portfolio-position-identity">
                             <strong className="capital-list-name">{position.ticker}</strong>
-                            <small className="sub capital-list-detail" title={position.price_updated_at ? `цена обновлена ${new Date(position.price_updated_at).toLocaleString('ru-RU')}` : ''}>
+                            <small className="sub capital-list-detail" title={position.price_updated_at ? t('цена обновлена {date}', { date: new Date(position.price_updated_at).toLocaleString(locale()) }) : ''}>
                               {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
                             </small>
                           </span>
@@ -263,8 +264,8 @@ export function Investments({ users, today, localToday, userID, revision, active
             {!!closed.length && (
               <div>
                 <h3 className="subgroup sold">
-                  <span>Продано</span>
-                  <span>прибыль от продаж</span>
+                  <span>{t('Продано')}</span>
+                  <span>{t('прибыль от продаж')}</span>
                 </h3>
                 <div className="table-wrap">
                   <table className="compact">
@@ -272,7 +273,7 @@ export function Investments({ users, today, localToday, userID, revision, active
                       {closed.map(position => (
                         <tr className="clickable" key={`${position.user_id}-${position.asset_type}-${position.ticker}-${position.cost_currency}`} onClick={() => { setPositionStatus(undefined); setEditingPosition(position) }}>
                           <td>
-                            <button type="button" className="row-action" aria-label={`Открыть ${position.ticker}`} onClick={event => { event.stopPropagation(); { setPositionStatus(undefined); setEditingPosition(position) } }}>
+                            <button type="button" className="row-action" aria-label={t('Открыть {ticker}', { ticker: position.ticker })} onClick={event => { event.stopPropagation(); { setPositionStatus(undefined); setEditingPosition(position) } }}>
                             <strong>{position.ticker}</strong>
                             </button>
                           </td>
@@ -296,16 +297,16 @@ export function Investments({ users, today, localToday, userID, revision, active
           <div className="modal" role="dialog" aria-modal="true" aria-label={editingPosition.ticker} {...positionDialog}>
             <ModalHeading title={editingPosition.ticker} onClose={() => setEditingPosition(undefined)} />
             <Details rows={[
-              ['Цена за 1 шт.', editingPosition.price === null ? '—' : formatPrice(editingPosition.price, editingPosition.cost_currency)],
-              ['Количество', editingPosition.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })],
-              ['Вложено', formatMoney(editingPosition.cost, editingPosition.cost_currency)],
-              ['Стоимость', editingPosition.value === null ? '—' : formatMoney(editingPosition.value, editingPosition.cost_currency)],
-              ...(editingPosition.cost_currency !== 'RUB' && editingPosition.value_rub !== null ? [['В рублях', formatMoney(editingPosition.value_rub, 'RUB')] as [string, string]] : []),
-              ['Покупок', String(editingPosition.lots.length)],
-              ...(editingPosition.sales.length ? [['Прибыль от продаж', signedMoney(editingPosition.realized, editingPosition.cost_currency)] as [string, string]] : []),
+              [t('Цена за 1 шт.'), editingPosition.price === null ? '—' : formatPrice(editingPosition.price, editingPosition.cost_currency)],
+              [t('Количество'), editingPosition.quantity.toLocaleString(locale(), { maximumFractionDigits: 8 })],
+              [t('Вложено'), formatMoney(editingPosition.cost, editingPosition.cost_currency)],
+              [t('Стоимость'), editingPosition.value === null ? '—' : formatMoney(editingPosition.value, editingPosition.cost_currency)],
+              ...(editingPosition.cost_currency !== 'RUB' && editingPosition.value_rub !== null ? [[t('В рублях'), formatMoney(editingPosition.value_rub, 'RUB')] as [string, string]] : []),
+              [t('Покупок'), String(editingPosition.lots.length)],
+              ...(editingPosition.sales.length ? [[t('Прибыль от продаж'), signedMoney(editingPosition.realized, editingPosition.cost_currency)] as [string, string]] : []),
             ]} />
             <label>
-              Счёт
+              {t('Счёт')}
               <AccountSelect accounts={accounts} userID={editingPosition.user_id} value={positionAccount(editingPosition)} onChange={id => movePosition(editingPosition, id)} />
             </label>
             {positionStatus && <p className={positionStatus.failed ? 'error' : 'hint'} role="status">{positionStatus.text}</p>}
@@ -314,14 +315,14 @@ export function Investments({ users, today, localToday, userID, revision, active
             )}
             {!!editingPosition.sales.length && (
               <details className="capital-secondary">
-                <summary>Продажи · {editingPosition.sales.length}</summary>
+                <summary>{t('Продажи')} · {editingPosition.sales.length}</summary>
                 {editingPosition.sales.map(sale => (
                   <div className="actions" key={sale.id}>
                     <span>
-                      {shownDate(sale.sold_at)} · {sale.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} шт. за {formatMoney(sale.proceeds, sale.currency)} ·{' '}
+                      {shownDate(sale.sold_at)} · {sale.quantity.toLocaleString(locale(), { maximumFractionDigits: 8 })} {t('шт. за')} {formatMoney(sale.proceeds, sale.currency)} ·{' '}
                       <span className={sale.profit >= 0 ? 'profit' : 'loss'}>{signedMoney(sale.profit, sale.currency)}</span>
                     </span>
-                    <button className="text danger" onClick={() => { setEditingPosition(undefined); removeSale(sale.id) }}>Удалить</button>
+                    <button className="text danger" onClick={() => { setEditingPosition(undefined); removeSale(sale.id) }}>{t('Удалить')}</button>
                   </div>
                 ))}
               </details>
@@ -329,10 +330,10 @@ export function Investments({ users, today, localToday, userID, revision, active
             <div className="actions">
               {!!editingPosition.lots.length && (
                 <button className="text danger" onClick={() => { setEditingPosition(undefined); removeLot(editingPosition) }}>
-                  {editingPosition.lots.length > 1 ? 'Удалить последнюю покупку' : 'Удалить'}
+                  {editingPosition.lots.length > 1 ? t('Удалить последнюю покупку') : t('Удалить')}
                 </button>
               )}
-              <button className="text" type="button" onClick={() => { setEditingPosition(undefined); setAdding({ kind: editingPosition.asset_type, ticker: editingPosition.ticker, currency: editingPosition.cost_currency, userID: editingPosition.user_id }) }}>＋ Докупить</button>
+              <button className="text" type="button" onClick={() => { setEditingPosition(undefined); setAdding({ kind: editingPosition.asset_type, ticker: editingPosition.ticker, currency: editingPosition.cost_currency, userID: editingPosition.user_id }) }}>＋ {t('Докупить')}</button>
             </div>
           </div>
         </div>
@@ -381,8 +382,8 @@ const signedMoney = (value: number, currency: string) => `${value > 0 ? '+' : va
 const signedPercent = (value: number, base: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs((value / base) * 100).toFixed(1).replace('.', ',')}%`
 
 const term = (deposit: Deposit, today: string) => {
-  if (!deposit.maturity_at) return 'без срока'
+  if (!deposit.maturity_at) return t('без срока')
   const days = daysBetween(today, deposit.maturity_at)
-  if (days <= 0) return `срок закончился ${shownDate(deposit.maturity_at)}`
-  return `до ${shownDate(deposit.maturity_at)}\n${relativeDay(deposit.maturity_at, today)}`
+  if (days <= 0) return t('срок закончился {date}', { date: shownDate(deposit.maturity_at) })
+  return `${t('до')} ${shownDate(deposit.maturity_at)}\n${relativeDay(deposit.maturity_at, today)}`
 }

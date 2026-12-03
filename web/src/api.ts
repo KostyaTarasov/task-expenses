@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import type {
   Viewer,
   Account,
@@ -68,7 +69,7 @@ const authHeaders = (): Record<string, string> => ({
 export async function receiptImage(id: string, signal?: AbortSignal): Promise<Blob | null> {
   const response = await fetch(`/api/receipts/${encodeURIComponent(id)}/image`, { headers: authHeaders(), signal })
   if (response.status === 404) return null
-  if (!response.ok) throw new HttpError(`Ошибка ${response.status}`, response.status)
+  if (!response.ok) throw new HttpError(`${t('Ошибка')} ${response.status}`, response.status)
   const blob = await response.blob()
   return blob.type.startsWith('image/') && blob.size > 0 ? blob : null
 }
@@ -77,12 +78,12 @@ export async function downloadMonth(month: string) {
   const response = await fetch(`/api/export?month=${encodeURIComponent(month)}`, { headers: authHeaders() })
   if (!response.ok) {
     const body: ApiError = await response.json().catch(() => ({}))
-    throw new HttpError(body.error?.message ?? `Ошибка ${response.status}`, response.status)
+    throw new HttpError(body.error?.message ?? `${t('Ошибка')} ${response.status}`, response.status)
   }
   const blob = await response.blob()
   const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   if (blob.type.split(';')[0] !== type || blob.size === 0) {
-    throw new Error('Сервер не вернул Excel. Обнови панель и попробуй ещё раз.')
+    throw new Error(t('Сервер не вернул Excel. Обнови панель и попробуй ещё раз.'))
   }
   return new File([blob], `budget-${month}.xlsx`, { type })
 }
@@ -95,7 +96,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body: ApiError = await response.json().catch(() => ({}))
-    throw new HttpError(body.error?.message ?? `Ошибка ${response.status}`, response.status)
+    throw new HttpError(body.error?.message ?? `${t('Ошибка')} ${response.status}`, response.status)
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
@@ -111,7 +112,7 @@ export const api = {
     }),
   feedbackImage: async (feedbackID: number, imageID: number, signal: AbortSignal) => {
     const response = await fetch(`/api/feedback/${feedbackID}/attachments/${imageID}`, { headers: authHeaders(), signal })
-    if (!response.ok) throw new HttpError(`Ошибка ${response.status}`, response.status)
+    if (!response.ok) throw new HttpError(`${t('Ошибка')} ${response.status}`, response.status)
     return response.blob()
   },
   feedback: (status: string, limit: number, offset: number, signal?: AbortSignal) => {

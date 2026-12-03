@@ -52,6 +52,7 @@ export type User = {
 export type Viewer = {
   user_id: number
   admin: boolean
+  language: string
 }
 export type FeedbackAttachment = {
   id: number

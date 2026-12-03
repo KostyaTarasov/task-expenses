@@ -1,14 +1,15 @@
+import { t } from './i18n.ts'
 const maxPhotoBytes = 2 * 1024 * 1024
 const maxPhotoSide = 2560
 
 export async function prepareReceiptPhoto(file: File): Promise<Blob> {
-  if (!file.size) throw new Error('Файл пуст. Выбери другое фото чека.')
+  if (!file.size) throw new Error(t('Файл пуст. Выбери другое фото чека.'))
   const url = URL.createObjectURL(file)
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image()
       img.onload = () => resolve(img)
-      img.onerror = () => reject(new Error('Не удалось открыть фото. Выбери JPEG или PNG либо пришли фото боту.'))
+      img.onerror = () => reject(new Error(t('Не удалось открыть фото. Выбери JPEG или PNG либо пришли фото боту.')))
       img.src = url
     })
     const { naturalWidth: width, naturalHeight: height } = image
@@ -19,7 +20,7 @@ export async function prepareReceiptPhoto(file: File): Promise<Blob> {
     canvas.width = Math.max(1, Math.round(width * scale))
     canvas.height = Math.max(1, Math.round(height * scale))
     const context = canvas.getContext('2d', { alpha: false })
-    if (!context) throw new Error('Не удалось подготовить фото. Пришли его боту.')
+    if (!context) throw new Error(t('Не удалось подготовить фото. Пришли его боту.'))
     context.fillStyle = '#fff'
     context.fillRect(0, 0, canvas.width, canvas.height)
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
@@ -27,7 +28,7 @@ export async function prepareReceiptPhoto(file: File): Promise<Blob> {
       const photo = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
       if (photo && photo.size <= maxPhotoBytes) return photo
     }
-    throw new Error('Фото слишком большое. Обрежь лишние края или пришли фото боту.')
+    throw new Error(t('Фото слишком большое. Обрежь лишние края или пришли фото боту.'))
   } finally {
     URL.revokeObjectURL(url)
   }

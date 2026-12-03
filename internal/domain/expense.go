@@ -246,6 +246,7 @@ type ExpenseList struct {
 }
 
 type Viewer struct {
-	UserID int64 `json:"user_id"`
-	Admin  bool  `json:"admin"`
+	UserID   int64  `json:"user_id"`
+	Admin    bool   `json:"admin"`
+	Language string `json:"language"`
 }

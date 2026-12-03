@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.ts'
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { chartDay } from './date'
 import { hapticSelection } from './telegram'
@@ -20,7 +21,7 @@ export const periodTitles: Record<Range, string> = { 7: 'за неделю', 30:
 
 export function Badge({ part, whole }: { part: number; whole: number }) {
   if (!whole) return null
-  return <span className={`chart-badge ${part >= 0 ? 'profit' : 'loss'}`}>{part >= 0 ? '↑' : '↓'}{Math.abs((part / whole) * 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</span>
+  return <span className={`chart-badge ${part >= 0 ? 'profit' : 'loss'}`}>{part >= 0 ? '↑' : '↓'}{Math.abs((part / whole) * 100).toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</span>
 }
 
 export function useRange<T>(points: T[] | undefined, bars: boolean) {
@@ -42,7 +43,7 @@ export function useRange<T>(points: T[] | undefined, bars: boolean) {
 export function RangeSwitch({ range, onChange }: { range: Range; onChange: (range: Range) => void }) {
   return (
     <div className="segmented chart-ranges">
-      {ranges.map(item => <button key={item.days} className={range === item.days ? 'active' : ''} onClick={() => onChange(item.days)}>{item.title}</button>)}
+      {ranges.map(item => <button key={item.days} className={range === item.days ? 'active' : ''} onClick={() => onChange(item.days)}>{t(item.title)}</button>)}
     </div>
   )
 }
@@ -182,7 +183,7 @@ export function Plot({
           viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
           role={count ? 'slider' : undefined}
-          aria-label={count ? `График: ${legend}` : undefined}
+          aria-label={count ? t('График: {legend}', { legend }) : undefined}
           aria-valuemin={count ? 1 : undefined}
           aria-valuemax={count || undefined}
           aria-valuenow={count ? point + 1 : undefined}
@@ -226,7 +227,7 @@ export function Plot({
                 className={`chart-dot-date${dateBelow ? ' below' : ''}`}
                 style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%`, ...(dateOffset ? { transform: dateOffset } : {}) }}
               >
-                {chartDay(dates[point]).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
+                {chartDay(dates[point]).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })}
               </span>
             )}
           </>
@@ -260,9 +261,9 @@ export function Plot({
         )}
       </div>
       <div className="chart-axis hint">
-        <span>{count ? chartDay(dates[0]).toLocaleDateString('ru-RU') : ''}</span>
+        <span>{count ? chartDay(dates[0]).toLocaleDateString(locale()) : ''}</span>
         <span>{legend}</span>
-        <span>{count ? chartDay(dates[count - 1]).toLocaleDateString('ru-RU') : ''}</span>
+        <span>{count ? chartDay(dates[count - 1]).toLocaleDateString(locale()) : ''}</span>
       </div>
     </>
   )

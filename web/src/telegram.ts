@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { api } from './api'
 import { backStack } from './backStack'
 
@@ -149,7 +150,7 @@ function watchMainButton(app: WebApp) {
       app.MainButton.hideProgress()
       return
     }
-    app.MainButton.setText(submit.textContent || 'Сохранить')
+    app.MainButton.setText(submit.textContent || t('Сохранить'))
     const styles = getComputedStyle(document.documentElement)
     const buttonColor = styles.getPropertyValue('--app-button').trim() || '#332553'
     const textColor = styles.getPropertyValue('--app-button-text').trim() || '#FFFDF9'
@@ -235,5 +236,5 @@ export function openReceiptInBot(id: string): Promise<void> {
       webApp.openTelegramLink(link)
       if (closeTelegramApp) closeTelegramApp()
     })
-    .catch(() => window.alert('Не удалось открыть карточку чека. Попробуй ещё раз.'))
+    .catch(() => window.alert(t('Не удалось открыть карточку чека. Попробуй ещё раз.')))
 }

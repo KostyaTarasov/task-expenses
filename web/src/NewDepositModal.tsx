@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useState, type FormEvent } from 'react'
 import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
@@ -36,7 +37,7 @@ export function NewDepositModal({ owner: userID, accounts, today, onClose, onSav
     if (saving) return
     const length = Number(term)
     if (term && (!Number.isSafeInteger(length) || length < 1)) {
-      setError('Введите целое положительное число для срока вклада.')
+      setError(t('Введите целое положительное число для срока вклада.'))
       return
     }
     const termDays = term && (termUnit === 'days' || termUnit === 'weeks')
@@ -47,7 +48,7 @@ export function NewDepositModal({ owner: userID, accounts, today, onClose, onSav
     setError('')
     try {
       const deposit = await api.createDeposit({ user_id: userID, bank, principal: amount, currency, rate, opened_at: date, term_months: termMonths, term_days: termDays, payout, capitalization, account_id: accountID })
-      onSaved(`Вклад «${deposit.bank || 'Вклад'}» открыт: ${formatMoney(deposit.principal, deposit.currency)} под ${rate}%.`)
+      onSaved(t('Вклад «{name}» открыт: {amount} под {rate}%.', { name: deposit.bank || t('Вклад'), amount: formatMoney(deposit.principal, deposit.currency), rate }))
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
@@ -57,62 +58,62 @@ export function NewDepositModal({ owner: userID, accounts, today, onClose, onSav
 
   return (
     <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
-      <form className="modal" role="dialog" aria-modal="true" aria-label="Новый вклад" {...dialog} onSubmit={submit}>
-        <ModalHeading title="Новый вклад" onClose={onClose} />
+      <form className="modal" role="dialog" aria-modal="true" aria-label={t('Новый вклад')} {...dialog} onSubmit={submit}>
+        <ModalHeading title={t('Новый вклад')} onClose={onClose} />
         <label>
-          Банк
-          <input value={bank} placeholder="Например, Альфа-Банк" onChange={event => setBank(event.target.value)} />
+          {t('Банк')}
+          <input value={bank} placeholder={t('Например, Альфа-Банк')} onChange={event => setBank(event.target.value)} />
         </label>
         <label>
-          Сумма, {currency}
+          {t('Сумма,')} {currency}
           <input required inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} />
         </label>
         <label>
-          Ставка, %
+          {t('Ставка, %')}
           <input required inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} />
         </label>
         <div className="deposit-term-fields">
           <label>
-            Срок
-            <input inputMode="numeric" pattern="[0-9]*" placeholder="Без срока" value={term} onChange={event => {
+            {t('Срок')}
+            <input inputMode="numeric" pattern="[0-9]*" placeholder={t('Без срока')} value={term} onChange={event => {
               if (/^[0-9]*$/.test(event.target.value)) setTerm(event.target.value)
             }} />
           </label>
           <label>
-            Единица срока
+            {t('Единица срока')}
             <select value={termUnit} onChange={event => setTermUnit(event.target.value as TermUnit)}>
-              <option value="days">Дни</option>
-              <option value="weeks">Недели</option>
-              <option value="months">Месяцы</option>
-              <option value="years">Годы</option>
+              <option value="days">{t('Дни')}</option>
+              <option value="weeks">{t('Недели')}</option>
+              <option value="months">{t('Месяцы')}</option>
+              <option value="years">{t('Годы')}</option>
             </select>
           </label>
         </div>
         <label>
-          Выплата процентов
+          {t('Выплата процентов')}
           <select value={payout} onChange={event => setPayout(event.target.value as Deposit['payout'])}>
-            <option value="monthly">Ежемесячно</option>
-            <option value="daily">Ежедневно</option>
-            <option value="quarterly">Ежеквартально</option>
-            <option value="yearly">Ежегодно</option>
-            <option value="end">В конце срока</option>
+            <option value="monthly">{t('Ежемесячно')}</option>
+            <option value="daily">{t('Ежедневно')}</option>
+            <option value="quarterly">{t('Ежеквартально')}</option>
+            <option value="yearly">{t('Ежегодно')}</option>
+            <option value="end">{t('В конце срока')}</option>
           </select>
         </label>
         <label className="check">
           <input type="checkbox" checked={capitalization} onChange={event => setCapitalization(event.target.checked)} />
-          Проценты прибавляются к вкладу
+          {t('Проценты прибавляются к вкладу')}
         </label>
         <label>
-          Дата открытия
+          {t('Дата открытия')}
           <input required type="date" max={today} value={date} onChange={event => setDate(event.target.value)} />
         </label>
         <label>
-          Счёт, с которого внесены деньги
+          {t('Счёт, с которого внесены деньги')}
           <AccountSelect accounts={accounts} userID={userID} value={accountID} onChange={setAccountID} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
-          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+          <button type="submit" disabled={saving}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
         </div>
       </form>
     </div>

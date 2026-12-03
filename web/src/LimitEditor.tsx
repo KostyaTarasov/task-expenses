@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { api } from './api'
 import { formatLimitMoney, formatRubles } from './format'
@@ -58,20 +59,20 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
     const code = currencyState.code
     return (
       <form className="ops-limit-form" onSubmit={event => { event.preventDefault(); const amount = inputRef.current?.value.trim() ?? ''; if (amount) save(amount) }}>
-        <input ref={inputRef} defaultValue={limit ? String(limit) : ''} inputMode="decimal" placeholder="Лимит на месяц" aria-label={`Лимит на месяц в ${code}`} onFocus={liftAboveKeyboard} onInput={liftAboveKeyboard} />
-        <select aria-label="Валюта лимита" value={code} onChange={event => updateCurrency({ code: event.target.value, resolved: true, touched: true })}>
+        <input ref={inputRef} defaultValue={limit ? String(limit) : ''} inputMode="decimal" placeholder={t('Лимит на месяц')} aria-label={t('Лимит на месяц в {code}', { code })} onFocus={liftAboveKeyboard} onInput={liftAboveKeyboard} />
+        <select aria-label={t('Валюта лимита')} value={code} onChange={event => updateCurrency({ code: event.target.value, resolved: true, touched: true })}>
           {limitCurrencyOptions(code, currencies).map(item => <option key={item} value={item}>{item}</option>)}
         </select>
-        <button type="submit" disabled={saving}>Сохранить</button>
-        {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>Убрать</button>}
-        <button type="button" className="text" onClick={() => setEditing(false)}>Отмена</button>
+        <button type="submit" disabled={saving}>{t('Сохранить')}</button>
+        {limit > 0 && <button type="button" className="text danger" disabled={saving} onClick={() => save('0')}>{t('Убрать')}</button>}
+        <button type="button" className="text" onClick={() => setEditing(false)}>{t('Отмена')}</button>
       </form>
     )
   }
   if (!limit) {
     return canEdit
-      ? <button className="text ops-limit-add" onClick={start}>+ Лимит на месяц</button>
-      : <span className="hint">Лимит можно поставить только себе.</span>
+      ? <button className="text ops-limit-add" onClick={start}>+ {t('Лимит на месяц')}</button>
+      : <span className="hint">{t('Лимит можно поставить только себе.')}</span>
   }
   const limitCurrency = currency || 'RUB'
   const money = (amount: number) => formatLimitMoney(amount, limitCurrency)
@@ -82,10 +83,10 @@ export function LimitEditor({ spent, spentRub, limit, currency, defaultCurrency,
         <span className={left < 0 ? 'over' : ''} style={{ width: `${Math.min(100, (spent / limit) * 100)}%` }} />
       </div>
       <span className={left < 0 ? 'loss' : 'hint'}>
-        {left >= 0 ? `Осталось ${money(left)} из ${money(limit)}` : `Лимит ${money(limit)} превышен на ${money(-left)}`}
-        {limitCurrency !== 'RUB' && spentRub > 0 && ` · потрачено ≈ ${formatRubles(spentRub)}`}
+        {left >= 0 ? t('Осталось {left} из {limit}', { left: money(left), limit: money(limit) }) : t('Лимит {limit} превышен на {over}', { limit: money(limit), over: money(-left) })}
+        {limitCurrency !== 'RUB' && spentRub > 0 && t(' · потрачено ≈ {amount}', { amount: formatRubles(spentRub) })}
       </span>
-      {canEdit && <button className="text" onClick={start}>Изменить</button>}
+      {canEdit && <button className="text" onClick={start}>{t('Изменить')}</button>}
     </div>
   )
 }

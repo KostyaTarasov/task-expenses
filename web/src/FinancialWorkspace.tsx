@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import { useRequestGuard } from './useRequestGuard'
@@ -61,23 +62,23 @@ export function Finances({ users, today, localToday, active }: Props & { active:
   const nextEvent = upcomingDepositEvents(deposits, localToday)[0]
   return (
     <section className="workspace section-workspace capital-workspace" aria-labelledby="page-title">
-      <WorkspaceShortcuts group="capital" items={capitalSections} isOpen={isOpen} onSelect={showSection} label="Разделы капитала" />
-      <WorkspaceToolbar label="Капитал">
+      <WorkspaceShortcuts group="capital" items={capitalSections} isOpen={isOpen} onSelect={showSection} label={t('Разделы капитала')} />
+      <WorkspaceToolbar label={t('Капитал')}>
         <div className="capital-total" aria-busy={worthLoading || undefined}>
-          <span>Итого</span>
+          <span>{t('Итого')}</span>
           {!summariesVisible || !summarySettled('netWorth') ? <strong key="pending"><SummaryPlaceholder /></strong> : <strong key="value">{worth && !worth.warning && !error ? formatMoney(worth.total) : '—'}</strong>}
-          <span className="capital-total-detail">Счета, вклады и инвестиции с учётом долгов</span>
+          <span className="capital-total-detail">{t('Счета, вклады и инвестиции с учётом долгов')}</span>
         </div>
       </WorkspaceToolbar>
       {error && <p className="error">{error}</p>}
-      {worth?.warning && <p className="error">{worth.warning}{worth.stale_prices && <> <button type="button" className="text" onClick={refresh} disabled={worthLoading}>Повторить</button></>}</p>}
-      {nextEvent && <section className="capital-upcoming" aria-label="Ближайшее событие по вкладам">
+      {worth?.warning && <p className="error">{worth.warning}{worth.stale_prices && <> <button type="button" className="text" onClick={refresh} disabled={worthLoading}>{t('Повторить')}</button></>}</p>}
+      {nextEvent && <section className="capital-upcoming" aria-label={t('Ближайшее событие по вкладам')}>
         <button type="button" className={`deposit-notice${nextEvent.days <= 1 ? ' urgent' : ''}`} onClick={() => setRequestedDeposit(nextEvent.deposit)}>
-          <span><strong>{depositEventTitle(nextEvent)}</strong><small>{nextEvent.deposit.bank || 'Вклад'} · {formatMoney(nextEvent.deposit.balance, nextEvent.deposit.currency)}</small></span><span aria-hidden="true">›</span>
+          <span><strong>{depositEventTitle(nextEvent)}</strong><small>{nextEvent.deposit.bank || t('Вклад')} · {formatMoney(nextEvent.deposit.balance, nextEvent.deposit.currency)}</small></span><span aria-hidden="true">›</span>
         </button>
       </section>}
       <div className="workspace-sections" key={`sections-${userID}`}>
-        <WorkspaceSection group="capital" id="accounts" title="На счетах" description="Карты, наличные и переводы" icon={<NavigationIcon name="finances" />} amount={!summariesVisible || !summarySettled('accounts') ? <SummaryPlaceholder /> : accounts && !accounts.warning ? formatMoney(accounts.total_rub) : '—'} open={isOpen('accounts')} onToggle={toggleSection}>
+        <WorkspaceSection group="capital" id="accounts" title={t('На счетах')} description={t('Карты, наличные и переводы')} icon={<NavigationIcon name="finances" />} amount={!summariesVisible || !summarySettled('accounts') ? <SummaryPlaceholder /> : accounts && !accounts.warning ? formatMoney(accounts.total_rub) : '—'} open={isOpen('accounts')} onToggle={toggleSection}>
           <Accounts users={users} today={today} userID={userID} revision={revision} screenActive={active} onRefresh={refresh} onLoaded={setAccounts} onSummarySettled={settleAccountsSummary} />
         </WorkspaceSection>
         <Investments users={users} today={today} localToday={localToday} userID={userID} revision={revision} active={active} onRefresh={refresh} isOpen={isOpen} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />
@@ -100,19 +101,19 @@ export function Settlements({ users, today, localToday, initialSection }: Props 
   const { isOpen, toggleSection, showSection } = useWorkspaceSections<SettlementSectionID>('settlement', initialSection)
   const activeCredits = credits?.filter(item => item.active) ?? []
   const nextPayment = activeCredits.map(item => item.next_due_at).filter(date => date >= localToday).sort()[0]
-  const paymentHint = nextPayment && daysBetween(localToday, nextPayment) <= 7 ? <span className="due">Платёж {relativeDay(nextPayment, localToday)}</span> : undefined
+  const paymentHint = nextPayment && daysBetween(localToday, nextPayment) <= 7 ? <span className="due">{t('Платёж')} {relativeDay(nextPayment, localToday)}</span> : undefined
   const debtTotals = debts ? summaryTotals(groupByPerson(debts.items, localToday)) : undefined
   return (
     <section className="workspace section-workspace settlements-workspace" aria-labelledby="page-title">
-      <WorkspaceShortcuts group="settlement" items={settlementSections} isOpen={isOpen} onSelect={showSection} label="Разделы долгов" />
+      <WorkspaceShortcuts group="settlement" items={settlementSections} isOpen={isOpen} onSelect={showSection} label={t('Разделы долгов')} />
       <div className="workspace-sections">
-        <WorkspaceSection group="settlement" id="debts" title="Долги" description="Мне должны и я должен" icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debtTotals?.owed ? 'profit' : undefined}>Мне {formatMoney(debtTotals?.owed ?? 0)}</span><span className={debtTotals?.owe ? 'loss' : undefined}>Я {formatMoney(debtTotals?.owe ?? 0)}</span></span> : '—'} open={isOpen('debts')} onToggle={toggleSection}>
+        <WorkspaceSection group="settlement" id="debts" title={t('Долги')} description={t('Мне должны и я должен')} icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debtTotals?.owed ? 'profit' : undefined}>{t('Мне')} {formatMoney(debtTotals?.owed ?? 0)}</span><span className={debtTotals?.owe ? 'loss' : undefined}>{t('Я')} {formatMoney(debtTotals?.owe ?? 0)}</span></span> : '—'} open={isOpen('debts')} onToggle={toggleSection}>
           <Debts key={`debts-${userID}`} today={localToday} userID={userID} active={isOpen('debts')} onLoaded={setDebts} onFailed={() => setDebts(null)} onPersonOpen={() => showSection('debts')} />
         </WorkspaceSection>
-        <WorkspaceSection group="settlement" id="receipts" title="Чеки" description="Разделение покупок" icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? `В работе: ${receipts.length}` : '—'} open={isOpen('receipts')} onToggle={toggleSection}>
+        <WorkspaceSection group="settlement" id="receipts" title={t('Чеки')} description={t('Разделение покупок')} icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? t('В работе: {n}', { n: receipts.length }) : '—'} open={isOpen('receipts')} onToggle={toggleSection}>
           <Receipts onLoaded={setReceipts} onFailed={() => setReceipts(null)} />
         </WorkspaceSection>
-        <WorkspaceSection group="settlement" id="credits" title="Кредиты" description="Графики платежей и напоминания" icon={<NavigationIcon name="credits" />} amount={credits === undefined ? <SummaryPlaceholder /> : credits ? paymentHint || `Активных: ${activeCredits.length}` : '—'} open={isOpen('credits')} onToggle={toggleSection}>
+        <WorkspaceSection group="settlement" id="credits" title={t('Кредиты')} description={t('Графики платежей и напоминания')} icon={<NavigationIcon name="credits" />} amount={credits === undefined ? <SummaryPlaceholder /> : credits ? paymentHint || t('Активных: {n}', { n: activeCredits.length }) : '—'} open={isOpen('credits')} onToggle={toggleSection}>
           <Credits key={`credits-${userID}`} users={users} today={today} localToday={localToday} userID={userID} onLoaded={setCredits} onFailed={() => setCredits(null)} />
         </WorkspaceSection>
       </div>

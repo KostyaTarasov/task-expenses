@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.ts'
 import { useState, type FormEvent } from 'react'
 import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
@@ -28,7 +29,7 @@ export function PurchaseModal({ type, ticker: fixedTicker, currency: fixedCurren
   const [accountID, setAccountID] = useState<number>()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const title = fixedTicker ? `Докупить ${fixedTicker}` : type === 'crypto' ? 'Покупка крипты' : 'Покупка акций'
+  const title = fixedTicker ? t('Докупить {ticker}', { ticker: fixedTicker }) : type === 'crypto' ? t('Покупка крипты') : t('Покупка акций')
   const shownAccount = accountID ?? accounts.find(account => account.user_id === userID && account.currency === currency && !account.archived)?.id ?? 0
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -38,7 +39,7 @@ export function PurchaseModal({ type, ticker: fixedTicker, currency: fixedCurren
     setError('')
     try {
       const holding = await api.createHolding({ user_id: userID, asset_type: type, ticker: ticker.trim().toUpperCase(), quantity: quantity.trim() || undefined, cost: cost.trim() || undefined, cost_currency: currency, bought_at: date, account_id: accountID, fee_percent: fee.trim() || undefined })
-      onSaved(`Записана покупка ${holding.ticker}: ${holding.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 8 })} шт. за ${formatMoney(holding.cost, holding.cost_currency)}.`)
+      onSaved(t('Записана покупка {ticker}: {qty} шт. за {amount}.', { ticker: holding.ticker, qty: holding.quantity.toLocaleString(locale(), { maximumFractionDigits: 8 }), amount: formatMoney(holding.cost, holding.cost_currency) }))
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
@@ -52,18 +53,18 @@ export function PurchaseModal({ type, ticker: fixedTicker, currency: fixedCurren
         <ModalHeading title={title} onClose={onClose} />
         {!fixedTicker && (
           <label>
-            Тикер
+            {t('Тикер')}
             <input required autoCapitalize="characters" placeholder={type === 'crypto' ? 'BTC' : 'SBER'} value={ticker} onChange={event => setTicker(event.target.value)} />
           </label>
         )}
         <label>
-          Количество, шт.
-          <input inputMode="decimal" placeholder="или по сумме" value={quantity} onChange={event => setQuantity(event.target.value)} />
+          {t('Количество, шт.')}
+          <input inputMode="decimal" placeholder={t('или по сумме')} value={quantity} onChange={event => setQuantity(event.target.value)} />
         </label>
         <label>
-          Сколько заплачено, {currency}
+          {t('Сколько заплачено,')} {currency}
           <span className="actions">
-            <input inputMode="decimal" placeholder="по текущей цене" value={cost} onChange={event => setCost(event.target.value)} />
+            <input inputMode="decimal" placeholder={t('по текущей цене')} value={cost} onChange={event => setCost(event.target.value)} />
             {type === 'crypto' && !fixedCurrency && (
               <select value={currency} onChange={event => { setCurrency(event.target.value); setAccountID(undefined) }}>
                 <option value="USD">USD</option>
@@ -73,20 +74,20 @@ export function PurchaseModal({ type, ticker: fixedTicker, currency: fixedCurren
           </span>
         </label>
         <label>
-          Дата покупки
+          {t('Дата покупки')}
           <input required type="date" max={today} value={date} onChange={event => setDate(event.target.value)} />
         </label>
         <label>
-          Комиссия брокера или биржи, %
+          {t('Комиссия брокера или биржи, %')}
           <input inputMode="decimal" placeholder="0" value={fee} onChange={event => setFee(event.target.value)} />
         </label>
         <label>
-          Счёт, с которого заплачено
+          {t('Счёт, с которого заплачено')}
           <AccountSelect accounts={accounts} userID={userID} value={shownAccount} onChange={setAccountID} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
-          <button type="submit" disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+          <button type="submit" disabled={saving}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
         </div>
       </form>
     </div>

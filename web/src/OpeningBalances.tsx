@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
 import { useRequestGuard } from './useRequestGuard'
@@ -5,7 +6,7 @@ import { useRequestGuard } from './useRequestGuard'
 export function OpeningBalances({ userID, today, onSaved, onError }: EditorProps) {
   const [open, setOpen] = useState(false)
   return <details className="capital-secondary account-opening" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Стартовые накопления</summary>
+    <summary>{t('Стартовые накопления')}</summary>
     {open && <OpeningEditor userID={userID} today={today} onSaved={onSaved} onError={onError} />}
   </details>
 }
@@ -51,25 +52,21 @@ function OpeningEditor({ userID, today, onSaved, onError }: EditorProps) {
     <section className="opening">
       <form className="filters" onSubmit={submit}>
         <label>
-          Деньги на руках к началу учёта
+          {t('Деньги на руках к началу учёта')}
           <input inputMode="decimal" placeholder="1000000" disabled={!ready || saving} value={form.cash} onChange={event => setForm({ ...form, cash: event.target.value })} />
         </label>
         <label>
-          Начало учёта
+          {t('Начало учёта')}
           <input type="date" required max={today} disabled={!ready || saving} value={form.started_at} onChange={event => setForm({ ...form, started_at: event.target.value })} />
         </label>
         <div className="actions push">
-          <button type="submit" disabled={!ready || saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+          <button type="submit" disabled={!ready || saving}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
         </div>
       </form>
       <details className="capital-secondary opening-help">
-        <summary>Как учитываются стартовые деньги</summary>
+        <summary>{t('Как учитываются стартовые деньги')}</summary>
         <p className="hint">
-          Деньги на картах и наличные, которые были к началу учёта, — они не считаются доходом месяца. Если часть из них
-          лежит на отдельном счёте (например, в лари), добавь его в разделе «Счета»: остаток перенесётся с основного
-          счёта и не задвоится. Вклады и
-          крипту, которые уже были, добавь как обычно, но с их настоящей датой до начала учёта: тогда они войдут в
-          капитал, но не будут вычитаться из денег на руках и не попадут во «вложено» за месяц.
+          {t('Деньги на картах и наличные, которые были к началу учёта, — они не считаются доходом месяца. Если часть из них лежит на отдельном счёте (например, в лари), добавь его в разделе «Счета»: остаток перенесётся с основного счёта и не задвоится. Вклады и крипту, которые уже были, добавь как обычно, но с их настоящей датой до начала учёта: тогда они войдут в капитал, но не будут вычитаться из денег на руках и не попадут во «вложено» за месяц.')}
         </p>
       </details>
     </section>

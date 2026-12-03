@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { primaryTabs, type PrimaryTab, type Tab } from './navigation'
 import { hapticSelection } from './telegram'
+import { t } from './i18n.ts'
 
 const paths = {
   operations: 'M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4',
@@ -144,7 +145,7 @@ export function BottomNavigation({ tab, onSelect }: { tab: Tab; onSelect: (tab: 
   }
 
   return (
-    <nav ref={nav} className="bottom-nav" aria-label="Основные разделы" data-active={preview !== null || index >= 0} data-dragging={preview !== null} style={{ '--nav-index': preview ?? Math.max(index, 0), '--nav-count': primaryTabs.length } as CSSProperties}
+    <nav ref={nav} className="bottom-nav" aria-label={t('Основные разделы')} data-active={preview !== null || index >= 0} data-dragging={preview !== null} style={{ '--nav-index': preview ?? Math.max(index, 0), '--nav-count': primaryTabs.length } as CSSProperties}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
       onPointerCancel={event => {
         if (gesture.current?.pointer !== event.pointerId) return
@@ -172,7 +173,7 @@ export function BottomNavigation({ tab, onSelect }: { tab: Tab; onSelect: (tab: 
       {primaryTabs.map((item, candidate) => (
         <button type="button" key={item.id} className={(preview ?? index) === candidate ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => onSelect(item.id)}>
           <NavigationIcon name={item.id} filled={(preview ?? index) === candidate} />
-          <span>{item.title}</span>
+          <span>{t(item.title)}</span>
         </button>
       ))}
     </nav>

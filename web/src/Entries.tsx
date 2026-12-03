@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.ts'
 import { cleanEntryComment, entryDate, entryRateNote } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
@@ -188,22 +189,22 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
     />
   }
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
-    <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label="Разделы операций" />
-    <WorkspaceToolbar label="Период и валюта операций">
+    <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label={t('Разделы операций')} />
+    <WorkspaceToolbar label={t('Период и валюта операций')}>
       <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       <OperationActions period={period} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
-    {accountsError && <p className="error" role="alert">Не удалось загрузить счета: {accountsError} <button type="button" className="text" onClick={() => setAccountsRevision(value => value + 1)}>Повторить</button></p>}
-    {picking && <section className="filters ops-range" aria-label="Выбор периода">
-      <div className="segmented" role="group" aria-label="Быстрый период">
-        {units.map(unit => <button key={unit.id} type="button" className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} onClick={() => chooseUnit(unit.id)}>{unit.full}</button>)}
+    {accountsError && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {accountsError} <button type="button" className="text" onClick={() => setAccountsRevision(value => value + 1)}>{t('Повторить')}</button></p>}
+    {picking && <section className="filters ops-range" aria-label={t('Выбор периода')}>
+      <div className="segmented" role="group" aria-label={t('Быстрый период')}>
+        {units.map(unit => <button key={unit.id} type="button" className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} onClick={() => chooseUnit(unit.id)}>{t(unit.full)}</button>)}
       </div>
-      <label>Месяц<select className="workspace-month" aria-label="Месяц операций" value={period.unit === 'month' ? period.from.slice(5, 7) : ''} onChange={event => { if (event.target.value) { const year = period.unit === 'month' ? period.from.slice(0, 4) : today.slice(0, 4); setPeriod(periodAt('month', `${year}-${event.target.value}-01`)); setPicking(false) } }}><option value="">Месяц</option>{Array.from({ length: 12 }, (_, index) => { const n = String(index + 1).padStart(2, '0'); return <option key={n} value={n}>{new Date(Date.UTC(Number(today.slice(0, 4)), index)).toLocaleDateString('ru-RU', { month: 'long' })}</option> })}</select></label>
-      <label>Год<select aria-label="Год операций" value={period.unit === 'year' ? period.from.slice(0, 4) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('year', `${event.target.value}-01-01`)); setPicking(false) } }}><option value="">Выбери год</option>{Array.from({ length: Number(today.slice(0, 4)) - 1999 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map(year => <option key={year} value={year}>{year}</option>)}</select></label>
-      <label>С даты<input type="date" min="2000-01-01" max={today} value={rangeFrom} onChange={event => setRangeFrom(event.target.value)} /></label>
-      <label>По дату<input type="date" min="2000-01-01" max={today} value={rangeTo} onChange={event => setRangeTo(event.target.value)} /></label>
-      <button type="button" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo || rangeFrom < '2000-01-01' || rangeTo > today} onClick={() => { setPeriod({ unit: null, from: rangeFrom, to: rangeTo }); setPicking(false) }}>Показать диапазон</button>
+      <label>{t('Месяц')}<select className="workspace-month" aria-label={t('Месяц операций')} value={period.unit === 'month' ? period.from.slice(5, 7) : ''} onChange={event => { if (event.target.value) { const year = period.unit === 'month' ? period.from.slice(0, 4) : today.slice(0, 4); setPeriod(periodAt('month', `${year}-${event.target.value}-01`)); setPicking(false) } }}><option value="">{t('Месяц')}</option>{Array.from({ length: 12 }, (_, index) => { const n = String(index + 1).padStart(2, '0'); return <option key={n} value={n}>{new Date(Date.UTC(Number(today.slice(0, 4)), index)).toLocaleDateString(locale(), { month: 'long' })}</option> })}</select></label>
+      <label>{t('Год')}<select aria-label={t('Год операций')} value={period.unit === 'year' ? period.from.slice(0, 4) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('year', `${event.target.value}-01-01`)); setPicking(false) } }}><option value="">{t('Выбери год')}</option>{Array.from({ length: Number(today.slice(0, 4)) - 1999 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map(year => <option key={year} value={year}>{year}</option>)}</select></label>
+      <label>{t('С даты')}<input type="date" min="2000-01-01" max={today} value={rangeFrom} onChange={event => setRangeFrom(event.target.value)} /></label>
+      <label>{t('По дату')}<input type="date" min="2000-01-01" max={today} value={rangeTo} onChange={event => setRangeTo(event.target.value)} /></label>
+      <button type="button" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo || rangeFrom < '2000-01-01' || rangeTo > today} onClick={() => { setPeriod({ unit: null, from: rangeFrom, to: rangeTo }); setPicking(false) }}>{t('Показать диапазон')}</button>
     </section>}
     {!isOpen('budget') && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} active={active} onMonth={openMonth} />}
     <div className="workspace-sections">
@@ -284,14 +285,14 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
       if (controller.signal.aborted) return
       openedInitial.current = true
       if (entry.user_id !== viewerID) {
-        setLaunchError('Эта операция недоступна.')
+        setLaunchError(t('Эта операция недоступна.'))
         return
       }
       setEditing(entry)
     }).catch(() => {
       if (controller.signal.aborted) return
       openedInitial.current = true
-      setLaunchError('Не удалось открыть операцию. Возможно, её уже удалили.')
+      setLaunchError(t('Не удалось открыть операцию. Возможно, её уже удалили.'))
     })
     return () => controller.abort()
   }, [screenActive, initialID, kind, viewerID, addingExpense])
@@ -325,7 +326,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
     config.list({ ...filters, limit: String(perPage), offset: String(offset) }, controller.signal)
       .then(response => {
         if (!current()) return
-        if (response.display?.currency !== currency || response.items.some(entry => !entry.display)) throw new Error('Не удалось получить суммы в выбранной валюте. Повтори загрузку.')
+        if (response.display?.currency !== currency || response.items.some(entry => !entry.display)) throw new Error(t('Не удалось получить суммы в выбранной валюте. Повтори загрузку.'))
         setData(previous => ({ ...response, key: listKey, items: offset && previous?.key === listKey ? [...previous.items, ...response.items] : response.items }))
       })
       .catch((cause: Error) => { if (current() && cause.name !== 'AbortError') setListError({ key: listKey, message: cause.message }) })
@@ -348,7 +349,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
     Promise.all(requests)
       .then(([current, previous]) => {
         if (!active) return
-        if (current.currency !== currency || previous && previous.currency !== currency) throw new Error('Не удалось получить итоги в выбранной валюте. Повтори загрузку.')
+        if (current.currency !== currency || previous && previous.currency !== currency) throw new Error(t('Не удалось получить итоги в выбранной валюте. Повтори загрузку.'))
         setReport({ current, previous, compared, key: reportKey })
       })
       .catch((cause: Error) => { if (active) setReportError({ key: reportKey, message: cause.message }) })
@@ -382,7 +383,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const ownLimits = viewerID > 0 && (userID ? Number(userID) : users.length === 1 ? users[0].telegram_id : 0) === viewerID
 
   const slices = category
-    ? topSlices((current?.places ?? []).map(item => ({ key: item.place, label: item.place || noComment, amount: item.amount })), (_, index) => categoryShade(category, index))
+    ? topSlices((current?.places ?? []).map(item => ({ key: item.place, label: item.place || t(noComment), amount: item.amount })), (_, index) => categoryShade(category, index))
     : topSlices((current?.categories ?? []).map(item => ({ key: item.category, label: capitalize(item.category), amount: item.amount })), key => categoryColor(key))
   const ringTotal = category ? shownTotal : current?.total ?? 0
   const selected = category ? search.trim().toLowerCase() : ''
@@ -445,7 +446,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   }
 
   const remove = async (entry: Entry) => {
-    if (!await confirmAction(`Удалить ${config.one} «${entry.comment || entry.category}»?`)) return
+    if (!await confirmAction(t('Удалить {one} «{name}»?', { one: t(config.one), name: entry.comment || entry.category }))) return
     setEditing(undefined)
     config.remove(entry.id).then(() => { onRefresh(); if (kind === 'expenses') onChanged?.() }).catch((cause: Error) => setError(cause.message))
   }
@@ -478,12 +479,12 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   return (
     <>
       {launchError && <p className="error" role="alert">{launchError}</p>}
-      <WorkspaceSection group="operations" id={kind} title={config.title} description={kind === 'expenses' ? 'Покупки, категории и лимиты' : 'Поступления, источники и история'} icon={<NavigationIcon name={kind} />} amount={!summariesVisible || !isSummarySettled(kind) ? <SummaryPlaceholder /> : report ? money(report.current.total) : '—'} open={open} onToggle={onToggle}>
+      <WorkspaceSection group="operations" id={kind} title={t(config.title)} description={kind === 'expenses' ? t('Покупки, категории и лимиты') : t('Поступления, источники и история')} icon={<NavigationIcon name={kind} />} amount={!summariesVisible || !isSummarySettled(kind) ? <SummaryPlaceholder /> : report ? money(report.current.total) : '—'} open={open} onToggle={onToggle}>
         <section className="ops-filters">
-          {kind === 'incomes' && <button className="text section-add" onClick={() => setEditing(null)} disabled={!users.length}>+ Доход</button>}
-          {kind === 'expenses' && <button id="add-expense" className="text section-add" onClick={() => setAddingExpense(true)} disabled={!users.length}>+ Расход</button>}
+          {kind === 'incomes' && <button className="text section-add" onClick={() => setEditing(null)} disabled={!users.length}>+ {t('Доход')}</button>}
+          {kind === 'expenses' && <button id="add-expense" className="text section-add" onClick={() => setAddingExpense(true)} disabled={!users.length}>+ {t('Расход')}</button>}
           {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(category)}</Chip>}
-          <input className="ops-search" type="search" placeholder="Поиск" aria-label="Поиск по комментарию" value={search} onChange={event => setSearch(event.target.value)} />
+          <input className="ops-search" type="search" placeholder={t('Поиск')} aria-label={t('Поиск по комментарию')} value={search} onChange={event => setSearch(event.target.value)} />
         </section>
 
         {error && <p className="error">{error}</p>}
@@ -492,8 +493,8 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
           {category && <div className="ops-total"><strong>{report ? money(shownTotal) : <SummaryPlaceholder />}</strong></div>}
           {report?.compared && Math.abs(change) >= 0.01 ? (
             <span className="hint">
-              На <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>{change > 0 ? '↑' : '↓'} {money(Math.abs(change))}</span>
-              {change > 0 ? ' больше' : ' меньше'}, чем за {periodTitle(report.compared, today).toLowerCase()}
+              {t('На')} <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>{change > 0 ? '↑' : '↓'} {money(Math.abs(change))}</span>
+              {change > 0 ? t(' больше') : t(' меньше')}, {t('чем за')} {periodTitle(report.compared, today).toLowerCase()}
             </span>
           ) : <span className="hint">{category ? capitalize(category) : config.title}</span>}
           {monthly && category && !automaticCategories.includes(category) && report && (
@@ -501,10 +502,10 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
           )}
         </section>}
 
-        {reportError?.key === reportKey && <p className="error" role="alert">{reportError.message} <button className="text" onClick={() => onRefresh()}>Повторить</button></p>}
-        {!report && reportError?.key !== reportKey && <p role="status">Загрузка итогов…</p>}
+        {reportError?.key === reportKey && <p className="error" role="alert">{reportError.message} <button className="text" onClick={() => onRefresh()}>{t('Повторить')}</button></p>}
+        {!report && reportError?.key !== reportKey && <p role="status">{t('Загрузка итогов…')}</p>}
         {report && <section className={`ops-chart${chart === 'bars' ? ' wide' : ''}`}>
-          <button className="text ops-arrow" aria-label="Предыдущий период" disabled={period.unit === 'all' || period.unit === 'year' && period.from.slice(0, 4) <= '2000'} onClick={() => move(-1)}>‹</button>
+          <button className="text ops-arrow" aria-label={t('Предыдущий период')} disabled={period.unit === 'all' || period.unit === 'year' && period.from.slice(0, 4) <= '2000'} onClick={() => move(-1)}>‹</button>
           {chart === 'ring' ? (
             <div
               className="donut-wrap"
@@ -521,35 +522,35 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
             </div>
           ) : (
             <div className="ops-bars" style={category ? { '--bar': categoryColor(category) } as CSSProperties : undefined}>
-              <span className="hint">{bar ? `${bucketTitle(bar.date, current?.step ?? 'day', today)}: ${money(bar.amount)}` : 'Нажми на столбик, чтобы увидеть сумму'}</span>
+              <span className="hint">{bar ? `${bucketTitle(bar.date, current?.step ?? 'day', today)}: ${money(bar.amount)}` : t('Нажми на столбик, чтобы увидеть сумму')}</span>
               {series.length > 0 && (
                 <Plot
                   series={[{ values: series.map(item => item.amount), className: 'chart-bar', bars: true }]}
                   active={activeBar}
                   onActive={setActiveBar}
-                  legend={`${current?.step === 'month' ? 'по месяцам' : 'по дням'} · ${currency}`}
+                  legend={`${current?.step === 'month' ? t('по месяцам') : t('по дням')} · ${currency}`}
                   dates={series.map(item => item.date)}
-                  pointDescription={index => `${chartDay(series[index].date).toLocaleDateString('ru-RU')}: ${money(series[index].amount)} ${currency}`}
+                  pointDescription={index => `${chartDay(series[index].date).toLocaleDateString(locale())}: ${money(series[index].amount)} ${currency}`}
                 />
               )}
             </div>
           )}
-          <button className="text ops-arrow" aria-label="Следующий период" disabled={period.unit === 'all' || shiftPeriod(period, 1).from > today} onClick={() => move(1)}>›</button>
+          <button className="text ops-arrow" aria-label={t('Следующий период')} disabled={period.unit === 'all' || shiftPeriod(period, 1).from > today} onClick={() => move(1)}>›</button>
         </section>}
 
         <div className="ops-controls">
-          <div className="segmented" role="group" aria-label="Период">
+          <div className="segmented" role="group" aria-label={t('Период')}>
             {units.map(unit => (
               <button key={unit.id} className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} disabled={unit.id === 'year' && period.to.slice(0, 4) < '2000'} onClick={() => onUnitChange(unit.id)}>
-                {unit.title}
+                {t(unit.title)}
               </button>
             ))}
           </div>
-          <div className="segmented" role="group" aria-label="Вид графика">
-            <button className={chart === 'ring' ? 'active' : ''} aria-pressed={chart === 'ring'} aria-label="Кольцо" title="Кольцо" onClick={() => setChart('ring')}>
+          <div className="segmented" role="group" aria-label={t('Вид графика')}>
+            <button className={chart === 'ring' ? 'active' : ''} aria-pressed={chart === 'ring'} aria-label={t('Кольцо')} title={t('Кольцо')} onClick={() => setChart('ring')}>
               <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="3" /></svg>
             </button>
-            <button className={chart === 'bars' ? 'active' : ''} aria-pressed={chart === 'bars'} aria-label="Столбики" title="Столбики" onClick={() => setChart('bars')}>
+            <button className={chart === 'bars' ? 'active' : ''} aria-pressed={chart === 'bars'} aria-label={t('Столбики')} title={t('Столбики')} onClick={() => setChart('bars')}>
               <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 17V11M8 17V6M13 17V9M18 17V3" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
             </button>
           </div>
@@ -571,7 +572,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
           {slices.length > 5 && (
             <button type="button" className="legend-chip legend-more" onClick={() => setLegendExpanded(value => !value)}>
               <span className="legend-dot" aria-hidden="true" />
-              <span className="legend-label">{legendExpanded ? 'Свернуть' : `Остальное (${slices.length - 5})`}</span>
+              <span className="legend-label">{legendExpanded ? t('Свернуть') : t('Остальное ({n})', { n: slices.length - 5 })}</span>
             </button>
           )}
         </div>
@@ -579,13 +580,13 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
         {subscriptions && (
           <details className="ops-months ops-subs" open={category === 'подписки'}>
             <summary>
-              Подписки за период · {money(subscriptions.totalAmount)}
+              {t('Подписки за период')} · {money(subscriptions.totalAmount)}
               {subscriptions.sharePercent > 0 ? ` (${subscriptions.sharePercent}%)` : ''}
             </summary>
             <div className="ops-subs-body">
-              <p className="hint">Собрано по твоим записям в категории «подписки». Автоматического списания нет — нажми на сервис, чтобы проверить или повторить запись вручную.</p>
-              {!subscriptionData ? <p role="status">Загрузка подписок…</p> : subscriptionData.error ? (
-                <p className="error" role="alert">{subscriptionData.error} <button className="text" onClick={() => setSubscriptionRetry(retry => retry + 1)}>Повторить</button></p>
+              <p className="hint">{t('Собрано по твоим записям в категории «подписки». Автоматического списания нет — нажми на сервис, чтобы проверить или повторить запись вручную.')}</p>
+              {!subscriptionData ? <p role="status">{t('Загрузка подписок…')}</p> : subscriptionData.error ? (
+                <p className="error" role="alert">{subscriptionData.error} <button className="text" onClick={() => setSubscriptionRetry(retry => retry + 1)}>{t('Повторить')}</button></p>
               ) : subscriptions.services.length > 0 ? (
                 <div className="ops-month-list ops-subs-list">
                   {subscriptions.services.map(service => (
@@ -593,12 +594,12 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
                       <span>
                         <strong>{service.title}</strong>
                         <small>
-                          Последняя запись {chartDay(service.lastDate).toLocaleDateString('ru-RU')}
-                          {service.count > 1 ? ` · записей: ${service.count}` : ''}
+                          {t('Последняя запись')} {chartDay(service.lastDate).toLocaleDateString(locale())}
+                          {service.count > 1 ? ` · ${t('записей:')} ${service.count}` : ''}
                         </small>
                       </span>
                       <span>
-                        <small>Повторить / изменить</small>
+                        <small>{t('Повторить / изменить')}</small>
                         <strong>{money(service.lastAmount)}</strong>
                       </span>
                       <span aria-hidden="true">›</span>
@@ -607,26 +608,26 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
                 </div>
               ) : (
                 <button type="button" className="text" onClick={() => choose('подписки')}>
-                  Показать записи категории «Подписки»
+                  {t('Показать записи категории «Подписки»')}
                 </button>
               )}
             </div>
           </details>
         )}
 
-        {query && data && <p className="hint">Найдено: {data.total_count} на {money(data.display!.total)}</p>}
-        {listError?.key === listKey && <p className="error" role="alert">{listError.message} <button className="text" onClick={() => load(0)}>Повторить</button></p>}
+        {query && data && <p className="hint">{t('Найдено:')} {data.total_count} {t('на')} {money(data.display!.total)}</p>}
+        {listError?.key === listKey && <p className="error" role="alert">{listError.message} <button className="text" onClick={() => load(0)}>{t('Повторить')}</button></p>}
         {listError?.key === listKey && !data ? null : !data ? (
-          <p role="status">Загрузка операций…</p>
+          <p role="status">{t('Загрузка операций…')}</p>
         ) : !data?.items.length ? (
-          <p className="empty">{automaticCategories.includes(category) ? 'Эти суммы бот считает сам: проценты — по условиям вкладов, прибыль и убыток — по продажам акций и крипты. Подробности — в «Капитал».' : config.empty}</p>
+          <p className="empty">{automaticCategories.includes(category) ? t('Эти суммы бот считает сам: проценты — по условиям вкладов, прибыль и убыток — по продажам акций и крипты. Подробности — в «Капитал».') : t(config.empty)}</p>
         ) : (
           <>
             {days.map(group => (
               <section key={group.date} className="ops-day">
                 <h3>
                   <span>{dayTitle(group.date, today)}</span>
-                  <span className="hint">Итого · {config.sign}{money(group.total)}</span>
+                  <span className="hint">{t('Итого')} · {config.sign}{money(group.total)}</span>
                 </h3>
                 <ul className="ops-list">
                   {group.items.map(entry => (
@@ -646,7 +647,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
             ))}
             {data.items.length < data.total_count && (
               <button className="text ops-more" disabled={loading} onClick={() => load(data.items.length)}>
-                {loading ? 'Загрузка…' : `Показать ещё ${Math.min(perPage, data.total_count - data.items.length)}`}
+                {loading ? t('Загрузка…') : t('Показать ещё {n}', { n: Math.min(perPage, data.total_count - data.items.length) })}
               </button>
             )}
           </>
@@ -676,8 +677,8 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
 }
 
 const dayTitle = (date: string, today: string) => date === today
-  ? 'Сегодня'
-  : chartDay(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) })
+  ? t('Сегодня')
+  : chartDay(date).toLocaleDateString(locale(), { day: 'numeric', month: 'long', ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) })
 
 const bucketTitle = (date: string, step: string, today: string) => step === 'month'
   ? periodTitle(periodAt('month', date), today)
@@ -687,7 +688,7 @@ function Chip({ active, onClick, onClear, children }: { active: boolean; onClick
   return (
     <span className={`chip${active ? ' active' : ''}`}>
       <button onClick={onClick}>{children}</button>
-      {onClear && <button aria-label="Сбросить фильтр" onClick={onClear}>✕</button>}
+      {onClear && <button aria-label={t('Сбросить фильтр')} onClick={onClear}>✕</button>}
     </span>
   )
 }
@@ -720,11 +721,11 @@ function Operation({ entry, sign, income, account, currency, onClick }: Operatio
       <span className="op-sum">
         <strong className={income ? 'profit' : ''}>{sign}{formatMoney(primary.amount, primary.currency)}</strong>
         {secondary && <small>{secondary.approximate ? '≈ ' : ''}{formatMoney(secondary.amount, secondary.currency)}</small>}
-        {entry.transfer_id ? <small>из перевода</small> : <EntryAccount entry={entry} account={account} shownMoney={secondary ? [primary, secondary] : [primary]} />}
+        {entry.transfer_id ? <small>{t('из перевода')}</small> : <EntryAccount entry={entry} account={account} shownMoney={secondary ? [primary, secondary] : [primary]} />}
       </span>
     </>
   )
-  if (entry.transfer_id) return <div className="op" title="Курсовая разница меняется вместе с переводом во вкладке «Счета»">{content}</div>
+  if (entry.transfer_id) return <div className="op" title={t('Курсовая разница меняется вместе с переводом во вкладке «Счета»')}>{content}</div>
   return <button className="op" onClick={onClick}>{content}</button>
 }
 
@@ -734,7 +735,7 @@ function EntryAccount({ entry, account, shownMoney }: { entry: Entry; account?: 
   return (
     <small className="entry-account">
       {currency && !shownMoney.some(money => money.currency === currency && money.amount === entry.account_amount) && `${formatMoney(entry.account_amount, currency)} · `}
-      {account?.name ?? 'другой счёт'}
+      {account?.name ?? t('другой счёт')}
     </small>
   )
 }

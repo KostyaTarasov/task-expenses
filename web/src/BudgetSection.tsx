@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useEffect } from 'react'
 import { BudgetChart } from './BudgetChart'
 import { NavigationIcon } from './BottomNavigation'
@@ -29,9 +30,9 @@ export function BudgetSection({ today, userID, period, currency, revision, activ
   const amount = !summariesVisible || !isSummarySettled
     ? <SummaryPlaceholder />
     : budget ? <span className={budget.saved < 0 ? 'loss' : budget.saved > 0 ? 'profit' : undefined}>{formatMoney(budget.saved, currency)}</span> : '—'
-  return <WorkspaceSection group="operations" id="budget" title="Итоги" description={`По записанным операциям · ${currency}`} icon={<NavigationIcon name="operations" />} amount={amount} open={open} onToggle={onToggle}>
+  return <WorkspaceSection group="operations" id="budget" title={t('Итоги')} description={t('По записанным операциям · {currency}', { currency })} icon={<NavigationIcon name="operations" />} amount={amount} open={open} onToggle={onToggle}>
     {error && <p className="error">{error}</p>}
-    {loading && !budget && <p role="status">Загрузка…</p>}
+    {loading && !budget && <p role="status">{t('Загрузка…')}</p>}
     {budget && open && <BudgetChart userID={userID} budget={budget} allTime={period.unit === 'all'} />}
   </WorkspaceSection>
 }

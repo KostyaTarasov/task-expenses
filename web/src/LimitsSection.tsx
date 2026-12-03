@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import { LimitSettings } from './LimitSettings'
@@ -30,9 +31,9 @@ export function LimitsSection({ userID, currencies, open, onToggle, onChanged }:
   const amount = statuses === undefined ? <SummaryPlaceholder />
     : statuses === null ? '—'
     : count ? count
-    : <span role="img" aria-label="Лимиты не заданы" title="Лимиты не заданы">∞</span>
+    : <span role="img" aria-label={t('Лимиты не заданы')} title={t('Лимиты не заданы')}>∞</span>
 
-  return <WorkspaceSection group="operations" id="limits" title="Лимиты" description="Месячные лимиты по категориям" icon={<NavigationIcon name="limits" />} amount={amount} open={open} onToggle={onToggle}>
+  return <WorkspaceSection group="operations" id="limits" title={t('Лимиты')} description={t('Месячные лимиты по категориям')} icon={<NavigationIcon name="limits" />} amount={amount} open={open} onToggle={onToggle}>
     {open && <LimitSettings userID={userID} currencies={currencies} onChanged={() => { setRevision(value => value + 1); onChanged() }} />}
   </WorkspaceSection>
 }

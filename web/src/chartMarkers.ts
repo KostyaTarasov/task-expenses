@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.ts'
 import { shownDate } from './date.ts'
 import { formatMoney, formatPrice } from './format.ts'
 import type { Holding, HoldingSale } from './types'
@@ -96,7 +97,7 @@ export function mapTradeMarkers(dates: string[], lots: Holding[], sales: Holding
   return markers
 }
 
-const formatQty = (value: number) => value.toLocaleString('ru-RU')
+const formatQty = (value: number) => value.toLocaleString(locale())
 
 const formatTickers = (tickers: string[]) => (tickers.length <= 3 ? tickers.join(', ') : `${tickers.slice(0, 3).join(', ')} +${tickers.length - 3}`)
 
@@ -133,7 +134,7 @@ export function summarizeTradeMarker(marker: TradeMarker, total: boolean): Trade
     ? formatMoney(byCurrency[0][1], byCurrency[0][0])
     : byCurrency.map(([currency, amount]) => formatMoney(amount, currency)).join(' + ')
 
-  const title = `${isBuy ? 'Покупка' : 'Продажа'}${total && singleTicker ? ` ${tickers[0]}` : ''}`
+  const title = `${isBuy ? t('Покупка') : t('Продажа')}${total && singleTicker ? ` ${tickers[0]}` : ''}`
   const ariaLabel = `${title} ${dateLabel}: ${primary}`
 
   if (byCurrency.length !== 1) {
@@ -145,8 +146,8 @@ export function summarizeTradeMarker(marker: TradeMarker, total: boolean): Trade
   const canShowQty = (!total || singleTicker) && Number.isInteger(quantity) && quantity > 0
   const canShowPrice = (!total || singleTicker) && quantity > 0
   const countSuffix = items.length > 1 ? ` (×${items.length})` : ''
-  const qtyLabel = canShowQty ? `${isBuy ? '+' : '−'}${formatQty(quantity)} шт.${countSuffix}` : undefined
-  const priceLabel = canShowPrice ? `${items.length > 1 ? 'ср. по ' : 'по '}${formatPrice(amount / quantity, currency)}` : undefined
+  const qtyLabel = canShowQty ? `${isBuy ? '+' : '−'}${formatQty(quantity)} ${t('шт.')}${countSuffix}` : undefined
+  const priceLabel = canShowPrice ? `${items.length > 1 ? t('ср. по ') : t('по ')}${formatPrice(amount / quantity, currency)}` : undefined
 
   if (isBuy) {
     return { kind: 'buy', ariaLabel, tickerLabel, qtyLabel, priceLabel, dateLabel, primary }
