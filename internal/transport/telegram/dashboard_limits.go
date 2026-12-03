@@ -58,20 +58,21 @@ func (h *Handler) handleDashboardLimitsQuery(ctx context.Context, b *bot.Bot, q 
 		return true
 	}
 	userID := q.From.ID
+	lang := h.language(ctx, userID)
 	if userID <= 0 || q.Chat == nil || q.Chat.Type != models.ChatTypePrivate || q.Chat.ID != userID || q.MessageID <= 0 {
-		return fail(textInvalidButton)
+		return fail(langText(textInvalidButton, textInvalidButtonEN, lang))
 	}
 	verb, value, _ := strings.Cut(action, ":")
 	if verb == "page" {
 		page, err := strconv.Atoi(value)
 		pages := (len(domain.Categories) + dashboardLimitsPageSize - 1) / dashboardLimitsPageSize
 		if err != nil || page < 0 || page >= pages {
-			return fail(textInvalidButton)
+			return fail(langText(textInvalidButton, textInvalidButtonEN, lang))
 		}
 		statuses, err := h.service.CategoryLimitStatuses(ctx, userID)
 		if err != nil {
 			h.logger.Warn("не удалось загрузить личные лимиты", "user_id", userID, "error", err)
-			return fail(textWidgetActionFailed)
+			return fail(langText(textWidgetActionFailed, textWidgetActionFailedEN, lang))
 		}
 		defaultCurrency := "RUB"
 		if setting, err := h.service.InputCurrency(ctx, userID); err == nil && budget.ValidCurrency(setting.Code) {
@@ -104,7 +105,7 @@ func (h *Handler) handleDashboardLimitsQuery(ctx context.Context, b *bot.Bot, q 
 		}
 		raw, err := json.Marshal(result)
 		if err != nil || len(raw) > maxWidgetChatData {
-			return fail(textWidgetActionFailed)
+			return fail(langText(textWidgetActionFailed, textWidgetActionFailedEN, lang))
 		}
 		h.answerDashboardWidgetQuery(ctx, b, q, string(raw))
 		return true
@@ -112,7 +113,7 @@ func (h *Handler) handleDashboardLimitsQuery(ctx context.Context, b *bot.Bot, q 
 	key, input, hasAmount := strings.Cut(value, ":")
 	category := expenseCategoryByKey(key)
 	if category == "" {
-		return fail(textInvalidButton)
+		return fail(langText(textInvalidButton, textInvalidButtonEN, lang))
 	}
 	var amount domain.Money
 	var currency string
@@ -121,29 +122,29 @@ func (h *Handler) handleDashboardLimitsQuery(ctx context.Context, b *bot.Bot, q 
 	case "set":
 		amountInput, rawCurrency, _ := strings.Cut(input, ":")
 		if strings.Contains(rawCurrency, ":") {
-			return fail(textInvalidButton)
+			return fail(langText(textInvalidButton, textInvalidButtonEN, lang))
 		}
 		var err error
 		amount, err = domain.ParseMoney(amountInput)
 		if err != nil {
-			return fail(textDashboardLimitInvalid)
+			return fail(langText(textDashboardLimitInvalid, textDashboardLimitInvalidEN, lang))
 		}
 		currency = rawCurrency
-		toast = textDashboardLimitSaved
+		toast = langText(textDashboardLimitSaved, textDashboardLimitSavedEN, lang)
 	case "remove":
 		if hasAmount {
-			return fail(textInvalidButton)
+			return fail(langText(textInvalidButton, textInvalidButtonEN, lang))
 		}
-		toast = textDashboardLimitRemoved
+		toast = langText(textDashboardLimitRemoved, textDashboardLimitRemovedEN, lang)
 	default:
-		return fail(textInvalidButton)
+		return fail(langText(textInvalidButton, textInvalidButtonEN, lang))
 	}
 	if err := h.service.SetCategoryLimit(ctx, domain.CategoryLimit{UserID: userID, Category: category, Amount: amount, Currency: currency}); err != nil {
 		if errors.Is(err, domain.ErrValidation) && currency != "" && !strings.EqualFold(currency, "RUB") {
-			return fail(textDashboardLimitRateFailed)
+			return fail(langText(textDashboardLimitRateFailed, textDashboardLimitRateFailedEN, lang))
 		}
 		h.logger.Warn("не удалось изменить личный лимит", "user_id", userID, "error", err)
-		return fail(textWidgetActionFailed)
+		return fail(langText(textWidgetActionFailed, textWidgetActionFailedEN, lang))
 	}
 	raw, err := json.Marshal(map[string]string{"ok": toast})
 	if err != nil {

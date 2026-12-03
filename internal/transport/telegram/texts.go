@@ -35,12 +35,34 @@ const (
 	textDepositRenewedCard   = "✅ Вклад «%s» продлён: <b>%s</b> под %s до %s."
 	textDepositSnoozed       = "Напомню завтра"
 	textDepositSnoozedCard   = "⏰ Вклад «%s»: напомню завтра в 15:00."
+
+	buttonDepositPaidEN        = "💸 Money arrived to account"
+	buttonDepositRenewEN       = "🔁 Deposit renewed"
+	buttonDepositLaterEN       = "Later"
+	buttonDepositBackEN        = "← Back"
+	buttonDepositSameEN        = "🔁 Same terms · "
+	textDepositTitlePrefixEN   = "for "
+	textDepositMaturityCardEN  = "⏰ Deposit «%s» term ended %s.\nWith interest: <b>%s</b>\n\nWhat did the bank do?"
+	textDepositAlreadyClosedEN = "This deposit is already closed or renewed."
+	textDepositClosedEN        = "Deposit closed"
+	textDepositClosedCardEN    = "✅ Deposit «%s» closed.\nDeposit amount: <b>%s</b>\nLinked account: %s"
+	textDepositAccountLabelEN  = "«%s» · %s"
+	textDepositLinkedAccountEN = "failed to load"
+	textDepositRateMissingEN   = "\nCredit to this account is not reflected yet. Failed to get the rate on the closing date."
+	textDepositRenewQuestionEN = "🔁 What rate and term was deposit «%s» renewed for?\nWrite, for example: <i>15%% for 3 months</i>"
+	textDepositRenewContextEN  = "Bank renewed deposit «%s» (id %d), term ended %s"
+	textDepositRenewReplyEN    = "What rate and term was deposit «%s» renewed for? Write, for example: 15%% for 3 months"
+	textDepositRenewedEN       = "Deposit renewed"
+	textDepositRenewedCardEN   = "✅ Deposit «%s» renewed: <b>%s</b> at %s until %s."
+	textDepositSnoozedEN       = "I'll remind tomorrow"
+	textDepositSnoozedCardEN   = "⏰ Deposit «%s»: I'll remind tomorrow at 15:00."
 )
 
 var (
-	textMonthForms = [3]string{"месяц", "месяца", "месяцев"}
-	textDayForms   = [3]string{"день", "дня", "дней"}
-	textDayFormsEN = [3]string{"day", "days", "days"}
+	textMonthForms   = [3]string{"месяц", "месяца", "месяцев"}
+	textMonthFormsEN = [3]string{"month", "months", "months"}
+	textDayForms     = [3]string{"день", "дня", "дней"}
+	textDayFormsEN   = [3]string{"day", "days", "days"}
 )
 
 const (
@@ -207,6 +229,17 @@ const (
 	textSubscriptionRemoved     = "Напоминание удалено."
 	textSubscriptionStale       = "Напоминание изменилось или удалено. Открой /subscription."
 	textSubscriptionFailed      = "Не удалось обработать напоминание о подписке. Попробуй позже."
+
+	buttonSubscriptionDeleteEN    = "Remove: %s"
+	textSubscriptionHelpEN        = "To set a subscription reminder, send /subscription YYYY-MM-DD Name. Specify the next charge date. To change the date, repeat the command with the same name. Reminder comes the day before at 10:00 in your time zone if notifications are enabled in /digest. After the charge, set the next date manually."
+	textSubscriptionInvalidEN     = "Check that the date is in YYYY-MM-DD format, is not in the past, and the name is no longer than 80 characters."
+	textSubscriptionSavedEN       = "Saved «%s» for %s (%s)."
+	textSubscriptionAlreadySentEN = "Reminder for this date was already processed."
+	textSubscriptionRowEN         = "«%s» · %s (%s)"
+	textSubscriptionReminderEN    = "🔔 Tomorrow, %s, subscription charge «%s»."
+	textSubscriptionRemovedEN     = "Reminder removed."
+	textSubscriptionStaleEN       = "Reminder changed or removed. Open /subscription."
+	textSubscriptionFailedEN      = "Failed to process subscription reminder. Try again later."
 )
 
 const (

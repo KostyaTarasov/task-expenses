@@ -49,7 +49,7 @@ func TestDigestSubscriptionsAndAdvanceWarningsFormatting(t *testing.T) {
 		TermDays:  &days,
 		Payout:    domain.PayoutAtEnd,
 	}
-	adv := advanceMaturityCard(dep)
+	adv := advanceMaturityCard(dep, domain.DefaultLanguage())
 	if !strings.Contains(adv, "Скоро заканчивается вклад «Яндекс Банк» — 19.10.2026") || !strings.Contains(adv, "100 536,98 ₽") {
 		t.Fatalf("unexpected advance maturity card:\n%s", adv)
 	}
