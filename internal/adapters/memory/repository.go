@@ -42,6 +42,7 @@ type Repository struct {
 	creditPaymentKey    map[string]int64
 	creditsDone         time.Time
 	inviteHashes        map[int64]string
+	languages           map[int64]string
 	names               map[int64]string
 	paymentDetails      map[int64][]domain.PaymentDetails
 	paymentPrompted     map[int64]bool
@@ -86,6 +87,7 @@ func New() *Repository {
 		creditPayments:   make(map[int64]domain.CreditPayment),
 		creditPaymentKey: make(map[string]int64),
 		inviteHashes:     make(map[int64]string),
+		languages:        make(map[int64]string),
 		names:            make(map[int64]string),
 		reminded:         make(map[string]map[int64]bool),
 		limits:           make(map[limitKey]domain.CategoryLimit),
@@ -98,6 +100,22 @@ func (r *Repository) UpsertUser(_ context.Context, id int64, name string) error 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.names[id] = name
+	if _, ok := r.languages[id]; !ok {
+		r.languages[id] = domain.LanguageRussian
+	}
+	return nil
+}
+
+func (r *Repository) Language(_ context.Context, id int64) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.languages[id], nil
+}
+
+func (r *Repository) SetLanguage(_ context.Context, id int64, lang string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.languages[id] = lang
 	return nil
 }
 

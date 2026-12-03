@@ -55,7 +55,7 @@ func main() {
 	defer repo.Close()
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second).WithLogger(logger)
 	rates := budget.SharedRates(quoteClient, cfg.Location).WithHistory(repo, quoteClient)
-	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo).WithInputCurrency(repo)
+	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo).WithInputCurrency(repo).WithLanguage(repo)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()
 	chat := llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, cfg.LLMTimeout, cfg.Temperature).WithOutputLimit(cfg.LLMMaxOutputTokens).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels).WithLogger(logger)
 	investments := invest.New(repo, quoteClient, cfg.PriceTTL, cfg.Location).WithRates(rates).WithAccounts(expenses).WithLogger(logger).WithPriceHistory(repo, quoteClient)

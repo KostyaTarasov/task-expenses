@@ -48,6 +48,7 @@ type Service struct {
 	digestReceipts WeeklyDigestReceiptSource
 	digestCredits  WeeklyDigestCreditSource
 	inputCurrency  InputCurrencyStore
+	language       LanguageStore
 }
 
 type InvestmentResults interface {
