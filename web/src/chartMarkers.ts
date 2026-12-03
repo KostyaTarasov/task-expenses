@@ -96,11 +96,7 @@ export function mapTradeMarkers(dates: string[], lots: Holding[], sales: Holding
   return markers
 }
 
-const formatQty = (value: number, ticker?: string) => {
-  if (ticker === 'BTC' && Math.abs(value) < 0.01) return `${Math.round(value * 1e8).toLocaleString('ru-RU')} сат`
-  if (Math.abs(value) < 1) return value.toLocaleString('ru-RU', { maximumSignificantDigits: 4 })
-  return value.toLocaleString('ru-RU', { maximumFractionDigits: 2 })
-}
+const formatQty = (value: number) => value.toLocaleString('ru-RU')
 
 const formatTickers = (tickers: string[]) => (tickers.length <= 3 ? tickers.join(', ') : `${tickers.slice(0, 3).join(', ')} +${tickers.length - 3}`)
 
@@ -146,10 +142,11 @@ export function summarizeTradeMarker(marker: TradeMarker, total: boolean): Trade
 
   const [currency, amount] = byCurrency[0]
   const quantity = items.reduce((sum, item) => sum + item.quantity, 0)
-  const canShowQty = (!total || singleTicker) && quantity > 0
+  const canShowQty = (!total || singleTicker) && Number.isInteger(quantity) && quantity > 0
+  const canShowPrice = (!total || singleTicker) && quantity > 0
   const countSuffix = items.length > 1 ? ` (×${items.length})` : ''
-  const qtyLabel = canShowQty ? `${isBuy ? '+' : '−'}${formatQty(quantity, singleTicker ? tickers[0] : undefined)} шт.${countSuffix}` : undefined
-  const priceLabel = canShowQty ? `${items.length > 1 ? 'ср. по ' : 'по '}${formatPrice(amount / quantity, currency)}` : undefined
+  const qtyLabel = canShowQty ? `${isBuy ? '+' : '−'}${formatQty(quantity)} шт.${countSuffix}` : undefined
+  const priceLabel = canShowPrice ? `${items.length > 1 ? 'ср. по ' : 'по '}${formatPrice(amount / quantity, currency)}` : undefined
 
   if (isBuy) {
     return { kind: 'buy', ariaLabel, tickerLabel, qtyLabel, priceLabel, dateLabel, primary }

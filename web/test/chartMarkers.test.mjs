@@ -97,7 +97,7 @@ test('summarizeTradeMarker formats single-asset buy and sell summaries', () => {
     kind: 'buy',
     ariaLabel: `Покупка 10.05.2026: ${formatMoney(500, 'USD')}`,
     tickerLabel: undefined,
-    qtyLabel: '+0,5 шт.',
+    qtyLabel: undefined,
     priceLabel: `по ${formatPrice(1000, 'USD')}`,
     dateLabel: '10.05.2026',
     primary: formatMoney(500, 'USD'),
@@ -107,7 +107,7 @@ test('summarizeTradeMarker formats single-asset buy and sell summaries', () => {
     kind: 'sell',
     ariaLabel: `Продажа 12.05.2026: ${formatMoney(300, 'USD')}`,
     tickerLabel: undefined,
-    qtyLabel: '−0,25 шт.',
+    qtyLabel: undefined,
     priceLabel: `по ${formatPrice(1200, 'USD')}`,
     dateLabel: '12.05.2026',
     primary: formatMoney(300, 'USD'),
@@ -142,7 +142,7 @@ test('summarizeTradeMarker lists tickers on whole-portfolio buckets and aggregat
     kind: 'sell',
     ariaLabel: `Продажа BTC 04.05.2026: ${formatMoney(620, 'USD')}`,
     tickerLabel: 'BTC',
-    qtyLabel: '−0,5 шт.',
+    qtyLabel: undefined,
     priceLabel: `по ${formatPrice(1240, 'USD')}`,
     dateLabel: '04.05.2026',
     primary: formatMoney(620, 'USD'),
@@ -150,15 +150,16 @@ test('summarizeTradeMarker lists tickers on whole-portfolio buckets and aggregat
   })
 })
 
-test('summarizeTradeMarker rounds quantity to at most 2 fraction digits', () => {
-  const [buyMarker, sellMarker] = mapTradeMarkers(
-    ['2026-05-10', '2026-05-12'],
-    [lot({ quantity: 1.23656789, cost: 500, cost_currency: 'USD', bought_at: '2026-05-10' })],
+test('summarizeTradeMarker hides quantity for fractional amounts and shows integer counts', () => {
+  const [fractionalBuy, integerBuy, fractionalSell] = mapTradeMarkers(
+    ['2026-05-10', '2026-05-11', '2026-05-12'],
+    [lot({ quantity: 1.23656789, cost: 500, cost_currency: 'USD', bought_at: '2026-05-10' }), lot({ id: 2, quantity: 3, cost: 300, cost_currency: 'USD', bought_at: '2026-05-11' })],
     [sale({ quantity: 0.03245678, proceeds: 100, profit: 10, currency: 'USD', sold_at: '2026-05-12' })],
   )
 
-  assert.equal(summarizeTradeMarker(buyMarker, false).qtyLabel, '+1,24 шт.')
-  assert.equal(summarizeTradeMarker(sellMarker, false).qtyLabel, '−0,03246 шт.')
+  assert.equal(summarizeTradeMarker(fractionalBuy, false).qtyLabel, undefined)
+  assert.equal(summarizeTradeMarker(fractionalSell, false).qtyLabel, undefined)
+  assert.equal(summarizeTradeMarker(integerBuy, false).qtyLabel, '+3 шт.')
 })
 
 test('markerPopoverStyle places popover adjacent to marker within chart bounds', () => {
