@@ -35,22 +35,23 @@ func (h *Handler) handleProfileDeletion(ctx context.Context, b *bot.Bot, m *mode
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	lang := h.language(reqCtx, m.From.ID)
 	if h.profile == nil {
-		h.send(reqCtx, b, m.Chat.ID, textProfileDeleteFailed)
+		h.send(reqCtx, b, m.Chat.ID, langText(textProfileDeleteFailed, textProfileDeleteFailedEN, lang))
 		return true
 	}
 	token, err := h.profile.RequestDeletion(m.From.ID)
 	if err != nil {
 		h.logger.Warn("не удалось подготовить удаление профиля", "user_id", m.From.ID, "error", err)
-		h.send(reqCtx, b, m.Chat.ID, textProfileDeleteFailed)
+		h.send(reqCtx, b, m.Chat.ID, langText(textProfileDeleteFailed, textProfileDeleteFailedEN, lang))
 		return true
 	}
 	_, err = b.SendMessage(reqCtx, &bot.SendMessageParams{
 		ChatID: m.Chat.ID,
-		Text:   textProfileDeleteConfirm,
+		Text:   langText(textProfileDeleteConfirm, textProfileDeleteConfirmEN, lang),
 		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-			{Text: buttonProfileDelete, CallbackData: profileDeletePrefix + token},
-			{Text: buttonProfileCancel, CallbackData: profileCancelPrefix + token},
+			{Text: langText(buttonProfileDelete, buttonProfileDeleteEN, lang), CallbackData: profileDeletePrefix + token},
+			{Text: langText(buttonProfileCancel, buttonProfileCancelEN, lang), CallbackData: profileCancelPrefix + token},
 		}}},
 	})
 	if err != nil {
@@ -71,33 +72,34 @@ func (h *Handler) handleProfileDeletionCallback(ctx context.Context, b *bot.Bot,
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	lang := h.language(reqCtx, q.From.ID)
 	m := q.Message.Message
 	if h.profile == nil || m == nil || m.Chat.Type != models.ChatTypePrivate || m.Chat.ID != q.From.ID {
-		h.answer(reqCtx, b, q.ID, textProfileDeleteExpired, true)
+		h.answer(reqCtx, b, q.ID, langText(textProfileDeleteExpired, textProfileDeleteExpiredEN, lang), true)
 		return true
 	}
 	if !confirm {
 		if h.profile.TakeConfirmation(q.From.ID, token) {
-			h.answer(reqCtx, b, q.ID, textProfileDeleteCancelled, false)
+			h.answer(reqCtx, b, q.ID, langText(textProfileDeleteCancelled, textProfileDeleteCancelledEN, lang), false)
 			h.dropButtons(reqCtx, b, m)
 		} else {
-			h.answer(reqCtx, b, q.ID, textProfileDeleteExpired, true)
+			h.answer(reqCtx, b, q.ID, langText(textProfileDeleteExpired, textProfileDeleteExpiredEN, lang), true)
 		}
 		return true
 	}
 	if err := h.profile.Delete(reqCtx, q.From.ID, token); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			h.answer(reqCtx, b, q.ID, textProfileDeleteExpired, true)
+			h.answer(reqCtx, b, q.ID, langText(textProfileDeleteExpired, textProfileDeleteExpiredEN, lang), true)
 		} else {
 			h.logger.Warn("не удалось удалить профиль", "user_id", q.From.ID, "error", err)
-			h.answer(reqCtx, b, q.ID, textProfileDeleteFailed, true)
+			h.answer(reqCtx, b, q.ID, langText(textProfileDeleteFailed, textProfileDeleteFailedEN, lang), true)
 		}
 		return true
 	}
 	h.clearProfileDrafts(q.From.ID)
 	h.answer(reqCtx, b, q.ID, "", false)
 	h.dropButtons(reqCtx, b, m)
-	h.send(reqCtx, b, q.From.ID, textProfileDeleted)
+	h.send(reqCtx, b, q.From.ID, langText(textProfileDeleted, textProfileDeletedEN, lang))
 	return true
 }
 

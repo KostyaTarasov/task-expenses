@@ -129,7 +129,7 @@ func TestFormatDepositsShowsCurrencyAndRubles(t *testing.T) {
 		Deposit:  domain.Deposit{Bank: "Bank of Georgia", Principal: 300000, Currency: "GEL", RateBP: 885},
 		State:    domain.DepositState{Balance: 300000, AccruedInterest: 4800, MaturityAt: &domain.Date{Time: maturity}},
 		ValueRUB: &value,
-	}})
+	}}, domain.DefaultLanguage())
 	for _, part := range []string{"Банк         Сумма ₾   %      До\n", "Bank of Geo…  3 048  8,85% 15.11.26", "Всего с процентами: <b>97 193,40 ₽</b>"} {
 		if !strings.Contains(text, part) {
 			t.Fatalf("text = %q; missing %q", text, part)
@@ -146,7 +146,7 @@ func TestFormatDepositsGroupsByCurrencyAndSortsByMaturity(t *testing.T) {
 		return view
 	}
 	soon, later := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
-	text := formatDeposits([]domain.DepositView{deposit("Поздний", "RUB", &later), deposit("Тбилиси", "GEL", &soon), deposit("Бессрочный", "RUB", nil), deposit("Скорый", "RUB", &soon)})
+	text := formatDeposits([]domain.DepositView{deposit("Поздний", "RUB", &later), deposit("Тбилиси", "GEL", &soon), deposit("Бессрочный", "RUB", nil), deposit("Скорый", "RUB", &soon)}, domain.DefaultLanguage())
 	want := "🏦 <b>Вклады</b>\n<pre>Банк       Сумма ₽  %     До\n" +
 		"-------------------------------\n" +
 		"Скорый     100 000 13% 01.11.26\n" +
@@ -167,7 +167,7 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 		{Name: "Автокредит на машину жены", Amount: 1250050, DueDay: 31, Active: true},
 		{Name: "Рассрочка", Amount: 500000, DueDay: 23, Active: true},
 		{Name: "Кредитка", Amount: 100000, DueDay: 1},
-	}, today)
+	}, today, domain.DefaultLanguage())
 	for _, part := range []string{
 		"Рассрочка        5 000 ₽  сегодня",
 		"Автокредит на…  12 500 ₽    31.10",
@@ -182,13 +182,13 @@ func TestFormatCreditsSortsByNextPayment(t *testing.T) {
 	if strings.Index(text, "Рассрочка") > strings.Index(text, "Ипотека") {
 		t.Fatalf("credits are not sorted by the next payment: %q", text)
 	}
-	if formatCredits(nil, today) != textCreditsEmpty {
+	if formatCredits(nil, today, domain.DefaultLanguage()) != textCreditsEmpty {
 		t.Fatal("empty list must show the hint")
 	}
 }
 
 func TestFormatBudgetShowsAllLines(t *testing.T) {
-	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, InvestedInCrypto: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasStocks: true, HasDeposits: true})
+	text := formatBudget(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), domain.Budget{IncomeAmount: 15000000, ExpenseAmount: 5000000, Saved: 10000000, InvestedInAssets: 1000000, InvestedInCrypto: 1000000, DepositPaidOut: 50050, FreeCash: 9050050, HasStocks: true, HasDeposits: true}, domain.DefaultLanguage())
 	if want := "За октябрь: +100 000,00 ₽\n💰 Получено: 150 000,00 ₽\n💸 Потрачено: 50 000,00 ₽"; text != want {
 		t.Fatalf("text = %q", text)
 	}
@@ -373,7 +373,7 @@ func testPortfolio() domain.Portfolio {
 }
 
 func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
-	text := formatPortfolio(testPortfolio(), actionPortfolio, time.FixedZone("MSK", 3*60*60))
+	text := formatPortfolio(testPortfolio(), actionPortfolio, time.FixedZone("MSK", 3*60*60), domain.DefaultLanguage())
 	want := []string{
 		"<b>Крипта</b>\n<pre>" +
 			"Монета  Сумма $ Прибыль $   %\n" +
@@ -414,21 +414,21 @@ func TestFormatPortfolioSplitsCryptoAndStocks(t *testing.T) {
 
 func TestFormatPortfolioSeparateButtons(t *testing.T) {
 	msk := time.FixedZone("MSK", 3*60*60)
-	crypto := formatPortfolio(testPortfolio(), actionCrypto, msk)
+	crypto := formatPortfolio(testPortfolio(), actionCrypto, msk, domain.DefaultLanguage())
 	if !strings.HasPrefix(crypto, "💎 <b>Крипта</b>\n<pre>Монета") || strings.Contains(crypto, "SBER") || !strings.Contains(crypto, "Всего в рублях: <b>17 046,45 ₽</b>") {
 		t.Fatalf("crypto:\n%s", crypto)
 	}
-	stocks := formatPortfolio(testPortfolio(), actionStocks, msk)
+	stocks := formatPortfolio(testPortfolio(), actionStocks, msk, domain.DefaultLanguage())
 	if !strings.HasPrefix(stocks, "📈 <b>Акции</b>\n<pre>Акция") || strings.Contains(stocks, "BTC") || strings.Contains(stocks, "Всего в рублях") {
 		t.Fatalf("stocks:\n%s", stocks)
 	}
-	if empty := formatPortfolio(domain.Portfolio{Positions: testPortfolio().Positions[1:]}, actionStocks, msk); !strings.HasPrefix(empty, "📈 Акций пока нет") {
+	if empty := formatPortfolio(domain.Portfolio{Positions: testPortfolio().Positions[1:]}, actionStocks, msk, domain.DefaultLanguage()); !strings.HasPrefix(empty, "📈 Акций пока нет") {
 		t.Fatalf("empty stocks: %s", empty)
 	}
 }
 
 func TestFormatNetWorthSplitsCryptoAndStocks(t *testing.T) {
-	text := formatNetWorth(domain.NetWorth{Total: 1000000, FreeCash: 500000, AssetsValue: 300000, CryptoValue: 300000, DepositsValue: 200000}, nil)
+	text := formatNetWorth(domain.NetWorth{Total: 1000000, FreeCash: 500000, AssetsValue: 300000, CryptoValue: 300000, DepositsValue: 200000}, nil, domain.DefaultLanguage())
 	if !strings.Contains(text, "Крипта: 3 000,00 ₽") || strings.Contains(text, "Акции:") || !strings.Contains(text, "Вклады: 2 000,00 ₽") {
 		t.Fatalf("text = %q", text)
 	}
@@ -442,7 +442,7 @@ func TestFormatNetWorthListsAccounts(t *testing.T) {
 		{Account: domain.Account{ID: 5, Name: "TBC", Currency: "GEL"}, Balance: 130000, ValueRUB: &value},
 		{Account: domain.Account{ID: 6, Name: "Старый", Currency: "USD", Archived: true}},
 	}
-	text := formatNetWorth(domain.NetWorth{Total: 24440000, FreeCash: 24440000, Revaluation: 390000}, accounts)
+	text := formatNetWorth(domain.NetWorth{Total: 24440000, FreeCash: 24440000, Revaluation: 390000}, accounts, domain.DefaultLanguage())
 	for _, want := range []string{
 		"Деньги на руках: 244 400,00 ₽\n  • Основной: 201 500,00 ₽\n  • TBC: 1 300,00 ₾ ≈ 42 900,00 ₽\n\nВклады: 0,00 ₽",
 	} {
@@ -456,7 +456,7 @@ func TestFormatNetWorthListsAccounts(t *testing.T) {
 	if strings.Contains(text, "Старый") {
 		t.Fatalf("text = %q; archived empty account must be hidden", text)
 	}
-	if only := formatNetWorth(domain.NetWorth{FreeCash: 20150000}, accounts[:1]); strings.Contains(only, "Основной") {
+	if only := formatNetWorth(domain.NetWorth{FreeCash: 20150000}, accounts[:1], domain.DefaultLanguage()); strings.Contains(only, "Основной") {
 		t.Fatalf("text = %q; without other accounts the screen must stay as before", only)
 	}
 }

@@ -31,17 +31,23 @@ type monthlyHighlightsSlide struct {
 	Share   *int     `json:"share,omitempty"`
 }
 
-func makeMonthlyHighlightsCard(report domain.MonthlyHighlights) monthlyHighlightsCard {
-	card := monthlyHighlightsCard{Month: fmt.Sprintf("%s %d", capitalizeFirst(months[report.Month.Month()-1]), report.Month.Year())}
+func makeMonthlyHighlightsCard(report domain.MonthlyHighlights, lang string) monthlyHighlightsCard {
+	monthNames := months
+	genitive := monthsGenitive
+	if lang == domain.LanguageEnglish {
+		monthNames = monthsEN
+		genitive = monthsGenitiveEN
+	}
+	card := monthlyHighlightsCard{Month: fmt.Sprintf("%s %d", capitalizeFirst(monthNames[report.Month.Month()-1]), report.Month.Year())}
 	if report.Expense == 0 && report.Income == 0 {
 		return card
 	}
 	card.Slides = []monthlyHighlightsSlide{{
-		Label: textMonthlyHighlightsBalance,
+		Label: langText(textMonthlyHighlightsBalance, textMonthlyHighlightsBalanceEN, lang),
 		Value: shortRubles(report.Income - report.Expense),
 		Details: []string{
-			fmt.Sprintf(textMonthlyHighlightsIncome, shortRubles(report.Income)),
-			fmt.Sprintf(textMonthlyHighlightsExpense, shortRubles(report.Expense)),
+			fmt.Sprintf(langText(textMonthlyHighlightsIncome, textMonthlyHighlightsIncomeEN, lang), shortRubles(report.Income)),
+			fmt.Sprintf(langText(textMonthlyHighlightsExpense, textMonthlyHighlightsExpenseEN, lang), shortRubles(report.Expense)),
 		},
 	}}
 	if report.Expense == 0 {
@@ -49,25 +55,25 @@ func makeMonthlyHighlightsCard(report domain.MonthlyHighlights) monthlyHighlight
 	}
 	share := fmt.Sprintf("%d%%", report.TopShare)
 	if report.TopShare == 0 {
-		share = textMonthlyHighlightsUnderOne
+		share = langText(textMonthlyHighlightsUnderOne, textMonthlyHighlightsUnderOneEN, lang)
 	}
 	card.Slides = append(card.Slides, monthlyHighlightsSlide{
-		Label:   textMonthlyHighlightsCategory,
+		Label:   langText(textMonthlyHighlightsCategory, textMonthlyHighlightsCategoryEN, lang),
 		Value:   capitalizeFirst(report.TopCategory.Category),
-		Details: []string{fmt.Sprintf(textMonthlyHighlightsCategoryDetails, shortRubles(report.TopCategory.Amount), share)},
+		Details: []string{fmt.Sprintf(langText(textMonthlyHighlightsCategoryDetails, textMonthlyHighlightsCategoryDetailsEN, lang), shortRubles(report.TopCategory.Amount), share)},
 		Share:   &report.TopShare,
 	}, monthlyHighlightsSlide{
-		Label:   textMonthlyHighlightsPeak,
-		Value:   fmt.Sprintf("%d %s", report.PeakDay.Date.Day(), monthsGenitive[report.PeakDay.Date.Month()-1]),
+		Label:   langText(textMonthlyHighlightsPeak, textMonthlyHighlightsPeakEN, lang),
+		Value:   fmt.Sprintf("%d %s", report.PeakDay.Date.Day(), genitive[report.PeakDay.Date.Month()-1]),
 		Details: []string{shortRubles(report.PeakDay.Amount)},
 	})
 	return card
 }
 
-func (card monthlyHighlightsCard) text() string {
-	header := fmt.Sprintf(textMonthlyHighlightsTitle, card.Month)
+func (card monthlyHighlightsCard) text(lang string) string {
+	header := fmt.Sprintf(langText(textMonthlyHighlightsTitle, textMonthlyHighlightsTitleEN, lang), card.Month)
 	if len(card.Slides) == 0 {
-		return header + "\n\n" + textMonthlyHighlightsEmpty
+		return header + "\n\n" + langText(textMonthlyHighlightsEmpty, textMonthlyHighlightsEmptyEN, lang)
 	}
 	lines := []string{header, ""}
 	for _, slide := range card.Slides {
@@ -90,32 +96,33 @@ func (h *Handler) handleMonthlyHighlights(ctx context.Context, b *bot.Bot, m *mo
 	}
 	request, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	lang := h.language(request, m.From.ID)
 	textOnly := len(args) == 2 && strings.EqualFold(args[1], "text")
 	if len(args) > 1 && !textOnly {
-		h.send(request, b, m.Chat.ID, textMonthlyHighlightsUsage)
+		h.send(request, b, m.Chat.ID, langText(textMonthlyHighlightsUsage, textMonthlyHighlightsUsageEN, lang))
 		return true
 	}
 	h.clearPending(m.From.ID)
 	if h.service == nil {
-		h.send(request, b, m.Chat.ID, textMonthlyHighlightsFailed)
+		h.send(request, b, m.Chat.ID, langText(textMonthlyHighlightsFailed, textMonthlyHighlightsFailedEN, lang))
 		return true
 	}
 	report, err := h.service.MonthlyHighlights(request, m.From.ID)
 	if err != nil {
 		h.logger.Error("не удалось собрать итоги месяца", "user_id", m.From.ID, "error", err)
-		h.send(request, b, m.Chat.ID, textMonthlyHighlightsFailed)
+		h.send(request, b, m.Chat.ID, langText(textMonthlyHighlightsFailed, textMonthlyHighlightsFailedEN, lang))
 		return true
 	}
-	card := makeMonthlyHighlightsCard(report)
-	caption := card.text()
-	if !textOnly && len(card.Slides) > 0 && h.tryMonthlyHighlightsWidget(request, b, m.Chat.ID, card, caption) {
+	card := makeMonthlyHighlightsCard(report, lang)
+	caption := card.text(lang)
+	if !textOnly && len(card.Slides) > 0 && h.tryMonthlyHighlightsWidget(request, b, m.Chat.ID, card, caption, lang) {
 		return true
 	}
 	h.send(request, b, m.Chat.ID, caption)
 	return true
 }
 
-func (h *Handler) tryMonthlyHighlightsWidget(ctx context.Context, b *bot.Bot, chatID int64, card monthlyHighlightsCard, caption string) bool {
+func (h *Handler) tryMonthlyHighlightsWidget(ctx context.Context, b *bot.Bot, chatID int64, card monthlyHighlightsCard, caption string, lang string) bool {
 	if h.widgets == nil || utf8.RuneCountInString(caption) > 1024 {
 		return false
 	}
@@ -132,7 +139,7 @@ func (h *Handler) tryMonthlyHighlightsWidget(ctx context.Context, b *bot.Bot, ch
 	_, err = h.sendWidget(widgetCtx, b, sendWidgetParams{
 		ChatID: chatID, HTML: monthlyHighlightsWidgetHTML, ChatData: string(data), Caption: caption,
 		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-			{Text: buttonMonthlyHighlightsText, CallbackData: monthlyHighlightsTextCallback},
+			{Text: langText(buttonMonthlyHighlightsText, buttonMonthlyHighlightsTextEN, lang), CallbackData: monthlyHighlightsTextCallback},
 		}}},
 	})
 	if err != nil {
@@ -148,7 +155,7 @@ func (h *Handler) handleMonthlyHighlightsCallback(ctx context.Context, b *bot.Bo
 	}
 	message := q.Message.Message
 	if message == nil || message.Chat.Type != models.ChatTypePrivate || message.Chat.ID != q.From.ID || message.Caption == "" {
-		h.answer(ctx, b, q.ID, textMonthlyHighlightsUsage, true)
+		h.answer(ctx, b, q.ID, langText(textMonthlyHighlightsUsage, textMonthlyHighlightsUsageEN, h.language(ctx, q.From.ID)), true)
 		return true
 	}
 	h.answer(ctx, b, q.ID, "", false)

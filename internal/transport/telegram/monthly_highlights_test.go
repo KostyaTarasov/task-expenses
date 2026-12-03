@@ -93,7 +93,7 @@ func TestMonthlyHighlightsUsesPrivateWidgetAndFullTextFallback(t *testing.T) {
 				if err := json.Unmarshal([]byte(form["chat_data"]), &card); err != nil {
 					t.Fatal(err)
 				}
-				if len(card.Slides) != 3 || card.text() != summary || form["public_data"] != "" || form["allow_queries"] != "" || form["chat_id"] != "7" {
+				if len(card.Slides) != 3 || card.text(domain.DefaultLanguage()) != summary || form["public_data"] != "" || form["allow_queries"] != "" || form["chat_id"] != "7" {
 					t.Fatalf("invalid widget payload: %+v", form)
 				}
 				if !strings.Contains(form["reply_markup"], monthlyHighlightsTextCallback) {

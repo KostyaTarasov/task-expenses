@@ -22,6 +22,7 @@ func isBudgetCallback(data string) bool {
 }
 
 func (h *Handler) budgetScreen(ctx context.Context, userID int64) (string, error) {
+	lang := h.language(ctx, userID)
 	today := h.service.Today()
 	from := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, today.Location())
 	to := from.AddDate(0, 1, -1)
@@ -37,21 +38,21 @@ func (h *Handler) budgetScreen(ctx context.Context, userID int64) (string, error
 	if err != nil {
 		return "", err
 	}
-	title, lines, _ := strings.Cut(html.EscapeString(formatBudget(from, budget)), "\n")
+	title, lines, _ := strings.Cut(html.EscapeString(formatBudget(from, budget, lang)), "\n")
 	text := "<b>" + title + "</b>\n" + lines
 	if recent != "" {
-		text += "\n\n" + textRecentEntries + "\n<blockquote expandable>" + recent + "</blockquote>"
+		text += "\n\n" + langText(textRecentEntries, textRecentEntriesEN, lang) + "\n<blockquote expandable>" + recent + "</blockquote>"
 	} else {
-		text += "\n\n" + textRecentEmpty
+		text += "\n\n" + langText(textRecentEmpty, textRecentEmptyEN, lang)
 	}
 	digest, hasDigest, err := h.service.WeeklyDigest(ctx, userID)
 	if err != nil {
 		return "", err
 	}
 	if hasDigest {
-		text += "\n\n<blockquote expandable>" + formatWeeklyDigest(digest, true, false) + "</blockquote>"
+		text += "\n\n<blockquote expandable>" + formatWeeklyDigest(digest, true, false, lang) + "</blockquote>"
 	} else if totalEntries > 0 {
-		text += "\n\n" + fmt.Sprintf(textBudgetDigestNone, digest.From.Format("02.01"), digest.To.Format("02.01"))
+		text += "\n\n" + fmt.Sprintf(langText(textBudgetDigestNone, textBudgetDigestNoneEN, lang), digest.From.Format("02.01"), digest.To.Format("02.01"))
 	}
 	return text, nil
 }
@@ -60,7 +61,7 @@ func (h *Handler) sendBudget(ctx context.Context, b *bot.Bot, chatID, userID int
 	text, err := h.budgetScreen(ctx, userID)
 	if err != nil {
 		h.logger.Error("не удалось подготовить бюджет", "error", err, "user_id", userID)
-		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuFailed, textMenuFailedEN, h.language(ctx, chatID)))
 		return
 	}
 	h.sendKeyboardMessage(ctx, b, chatID, text, models.ParseModeHTML, menuKeyboard(h.language(ctx, userID)))

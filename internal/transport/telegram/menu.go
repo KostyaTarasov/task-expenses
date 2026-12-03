@@ -294,19 +294,19 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		if err != nil {
 			return "", err
 		}
-		return formatNetWorth(worth, accounts.Items), nil
+		return formatNetWorth(worth, accounts.Items, lang), nil
 	case actionPortfolio, actionStocks, actionCrypto:
 		portfolio, err := h.investments.Portfolio(ctx, &userID)
 		if err != nil {
 			return "", err
 		}
-		return formatPortfolio(portfolio, action, h.service.Today().Location()), nil
+		return formatPortfolio(portfolio, action, h.service.Today().Location(), lang), nil
 	case actionDeposits:
 		deposits, err := h.investments.ListDeposits(ctx, &userID)
 		if err != nil {
 			return "", err
 		}
-		return formatDeposits(deposits), nil
+		return formatDeposits(deposits, lang), nil
 	}
 	return h.greetingText(lang), nil
 }

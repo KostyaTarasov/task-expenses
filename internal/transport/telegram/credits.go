@@ -28,7 +28,7 @@ func (h *Handler) creditsScreen(ctx context.Context, userID int64) (string, [][]
 			CallbackData: callback(cbCreditPaid, payment.ID, true),
 		}})
 	}
-	return formatCredits(credits, h.service.Today()), rows, nil
+	return formatCredits(credits, h.service.Today(), h.language(ctx, userID)), rows, nil
 }
 
 func (h *Handler) sendCredits(ctx context.Context, b *bot.Bot, chatID, userID int64) {

@@ -26,7 +26,7 @@ func TestDigestSubscriptionsAndAdvanceWarningsFormatting(t *testing.T) {
 		ActionText:         "Скоро платёж по кредиту «Ипотека» — 35000.00 ₽ (18.11, через 3 дн.).",
 		Enabled:            true,
 		Zone:               "Asia/Tbilisi",
-	}, true, true)
+	}, true, true, domain.DefaultLanguage())
 	if !strings.Contains(text, "Подписки в этом месяце: <b>699 ₽</b> (2 записи).") {
 		t.Fatalf("expected monthly subscriptions in digest text, got:\n%s", text)
 	}
@@ -56,7 +56,7 @@ func TestDigestSubscriptionsAndAdvanceWarningsFormatting(t *testing.T) {
 
 	creditsText := formatCredits([]domain.Credit{
 		{ID: 1, UserID: 7, Name: "Ипотека", Amount: 35000_00, DueDay: 18, Active: true},
-	}, time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC))
+	}, time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC), domain.DefaultLanguage())
 	if !strings.Contains(creditsText, "Ближайший платёж через 3 дня: <b>Ипотека</b>") {
 		t.Fatalf("expected 3-day advance credit warning in formatCredits, got:\n%s", creditsText)
 	}
@@ -130,7 +130,7 @@ func TestFormatWeeklyDigestUsesSelectedCurrency(t *testing.T) {
 		Currency: "GEL", Spent: 10_00, ExpenseCount: 2, DailyAverage: 143, PrevWeekSpent: 550,
 		Categories: []domain.CategoryAmount{{Category: "еда", Amount: 10_00}}, SubscriptionsSpent: 220, SubscriptionsCount: 1,
 	}
-	text := formatWeeklyDigest(digest, true, false)
+	text := formatWeeklyDigest(digest, true, false, domain.DefaultLanguage())
 	if strings.Count(text, "₾") != 5 || strings.Contains(text, "₽") {
 		t.Fatalf("digest = %s", text)
 	}

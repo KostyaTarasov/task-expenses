@@ -11,14 +11,14 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-func formatBudget(month time.Time, b domain.Budget) string {
+func formatBudget(month time.Time, b domain.Budget, lang string) string {
 	lines := []string{
-		fmt.Sprintf(textBudgetTitle, months[month.Month()-1]) + " " + budgetIncome(b.Saved),
-		textBudgetEarned + budgetMoney(b.IncomeAmount),
-		textBudgetSpent + budgetMoney(b.ExpenseAmount),
+		fmt.Sprintf(langText(textBudgetTitle, textBudgetTitleEN, lang), months[month.Month()-1]) + " " + budgetIncome(b.Saved),
+		langText(textBudgetEarned, textBudgetEarnedEN, lang) + budgetMoney(b.IncomeAmount),
+		langText(textBudgetSpent, textBudgetSpentEN, lang) + budgetMoney(b.ExpenseAmount),
 	}
 	if b.Warning != "" {
-		lines = append(lines, "", textWarning+b.Warning)
+		lines = append(lines, "", langText(textWarning, textWarningEN, lang)+b.Warning)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -40,53 +40,52 @@ func budgetIncome(m domain.Money) string {
 }
 
 // formatNetWorth — капитал; если кроме основного есть другие счета, деньги на руках расписаны по ним.
-func formatNetWorth(w domain.NetWorth, accounts []domain.AccountBalance) string {
+func formatNetWorth(w domain.NetWorth, accounts []domain.AccountBalance, lang string) string {
 	lines := []string{
-		textWorthTitle + money(w.Total, "RUB"),
+		langText(textWorthTitle, textWorthTitleEN, lang) + money(w.Total, "RUB"),
 		"",
-		textWorthCash + money(w.FreeCash, "RUB"),
+		langText(textWorthCash, textWorthCashEN, lang) + money(w.FreeCash, "RUB"),
 	}
 	shown := slices.DeleteFunc(slices.Clone(accounts), func(a domain.AccountBalance) bool { return a.Archived && a.Balance == 0 })
 	if len(shown) > 1 {
 		for _, account := range shown {
-			line := textWorthAccount + account.Name + ": " + money(account.Balance, account.Currency)
+			line := langText(textWorthAccount, textWorthAccountEN, lang) + account.Name + ": " + money(account.Balance, account.Currency)
 			if account.Currency != "RUB" && account.ValueRUB != nil {
 				line += " ≈ " + money(*account.ValueRUB, "RUB")
 			}
 			lines = append(lines, line)
 		}
-		// Пустая строка отделяет список счетов от крипты, акций и вкладов.
 		lines = append(lines, "")
 	}
 	if w.CryptoValue != 0 {
-		lines = append(lines, textWorthCrypto+money(w.CryptoValue, "RUB"))
+		lines = append(lines, langText(textWorthCrypto, textWorthCryptoEN, lang)+money(w.CryptoValue, "RUB"))
 	}
 	if w.StocksValue != 0 {
-		lines = append(lines, textWorthStocks+money(w.StocksValue, "RUB"))
+		lines = append(lines, langText(textWorthStocks, textWorthStocksEN, lang)+money(w.StocksValue, "RUB"))
 	}
-	lines = append(lines, textWorthDeposits+money(w.DepositsValue, "RUB"))
+	lines = append(lines, langText(textWorthDeposits, textWorthDepositsEN, lang)+money(w.DepositsValue, "RUB"))
 	if w.DebtsOwedToMe != 0 {
-		lines = append(lines, textWorthOwedToMe+money(w.DebtsOwedToMe, "RUB"))
+		lines = append(lines, langText(textWorthOwedToMe, textWorthOwedToMeEN, lang)+money(w.DebtsOwedToMe, "RUB"))
 	}
 	if w.DebtsIOwe != 0 {
-		lines = append(lines, textWorthIOwe+money(-w.DebtsIOwe, "RUB"))
+		lines = append(lines, langText(textWorthIOwe, textWorthIOweEN, lang)+money(-w.DebtsIOwe, "RUB"))
 	}
 	if w.Warning != "" {
-		lines = append(lines, "", textWarning+w.Warning)
+		lines = append(lines, "", langText(textWarning, textWarningEN, lang)+w.Warning)
 	}
 	return strings.Join(lines, "\n")
 }
 
-func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Location) string {
+func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Location, lang string) string {
 	types := []domain.AssetType{domain.CryptoAsset, domain.StockAsset}
-	title, empty := textAssetsTitle, textAssetsEmpty
+	title, empty := langText(textAssetsTitle, textAssetsTitleEN, lang), langText(textAssetsEmpty, textAssetsEmptyEN, lang)
 	switch action {
 	case actionCrypto:
 		types = types[:1]
-		title, empty = textCryptoTitle, textCryptoEmpty
+		title, empty = langText(textCryptoTitle, textCryptoTitleEN, lang), langText(textCryptoEmpty, textCryptoEmptyEN, lang)
 	case actionStocks:
 		types = types[1:]
-		title, empty = textStocksTitle, textStocksEmpty
+		title, empty = langText(textStocksTitle, textStocksTitleEN, lang), langText(textStocksEmpty, textStocksEmptyEN, lang)
 	}
 	type group struct {
 		assetType domain.AssetType
@@ -125,16 +124,16 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 	}
 	lines := []string{title}
 	for _, g := range groups {
-		title, first := textCryptoGroup, textCryptoColumn
+		title, first := langText(textCryptoGroup, textCryptoGroupEN, lang), langText(textCryptoColumn, textCryptoColumnEN, lang)
 		if g.assetType == domain.StockAsset {
-			title, first = textStocksGroup, textStocksColumn
+			title, first = langText(textStocksGroup, textStocksGroupEN, lang), langText(textStocksColumn, textStocksColumnEN, lang)
 		}
 		sign := currencySigns[string(g.currency)]
 		if sign == "" {
 			sign = string(g.currency)
 		}
 		crypto := g.assetType == domain.CryptoAsset
-		rows := [][]string{{first, textAssetPrice, textAssetValue + " " + sign, textAssetProfit + " " + sign, textAssetPercent}}
+		rows := [][]string{{first, langText(textAssetPrice, textAssetPriceEN, lang), langText(textAssetValue, textAssetValueEN, lang) + " " + sign, langText(textAssetProfit, textAssetProfitEN, lang) + " " + sign, langText(textAssetPercent, textAssetPercentEN, lang)}}
 		var value, profit, cost domain.Money
 		for _, position := range g.positions {
 			row := []string{position.Ticker, "—", "—", "—", "—"}
@@ -154,7 +153,7 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 			rows = append(rows, row)
 		}
 		if len(g.positions) > 1 {
-			rows = append(rows, []string{textTotal, "", tableMoney(value, false), tableMoney(profit, true), tablePercent(profit, cost)})
+			rows = append(rows, []string{langText(textTotal, textTotalEN, lang), "", tableMoney(value, false), tableMoney(profit, true), tablePercent(profit, cost)})
 		}
 		if crypto {
 			for i, row := range rows {
@@ -174,19 +173,19 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 	}
 	lines = append(lines, "")
 	if len(groups) > 1 || groups[0].currency != domain.RUB {
-		lines = append(lines, textTotalRUB+"<b>"+html.EscapeString(money(totalRUB, "RUB"))+"</b>")
+		lines = append(lines, langText(textTotalRUB, textTotalRUBEN, lang)+"<b>"+html.EscapeString(money(totalRUB, "RUB"))+"</b>")
 	}
 	if oldest != nil {
-		lines = append(lines, textPricesAt+oldest.In(location).Format("02.01 15:04"))
+		lines = append(lines, langText(textPricesAt, textPricesAtEN, lang)+oldest.In(location).Format("02.01 15:04"))
 	}
 	if p.Warning != "" {
-		lines = append(lines, textWarning+html.EscapeString(p.Warning))
+		lines = append(lines, langText(textWarning, textWarningEN, lang)+html.EscapeString(p.Warning))
 	}
 	return strings.Join(lines, "\n")
 }
 
 // formatCredits показывает действующие графики по дате ближайшего платежа и отдельно — поставленные на паузу.
-func formatCredits(credits []domain.Credit, today time.Time) string {
+func formatCredits(credits []domain.Credit, today time.Time, lang string) string {
 	var active []domain.Credit
 	var paused []string
 	for _, c := range credits {
@@ -197,12 +196,12 @@ func formatCredits(credits []domain.Credit, today time.Time) string {
 		}
 	}
 	if len(active) == 0 && len(paused) == 0 {
-		return textCreditsEmpty
+		return langText(textCreditsEmpty, textCreditsEmptyEN, lang)
 	}
 	slices.SortStableFunc(active, func(a, b domain.Credit) int { return a.NextDueAt(today).Compare(b.NextDueAt(today)) })
-	lines := []string{textCreditsTitle}
+	lines := []string{langText(textCreditsTitle, textCreditsTitleEN, lang)}
 	if len(active) > 0 {
-		rows := [][]string{{textCreditName, textCreditAmount, textCreditNext}}
+		rows := [][]string{{langText(textCreditName, textCreditNameEN, lang), langText(textCreditAmount, textCreditAmountEN, lang), langText(textCreditNext, textCreditNextEN, lang)}}
 		var total domain.Money
 		for _, c := range active {
 			name := []rune(c.Name)
@@ -212,23 +211,27 @@ func formatCredits(credits []domain.Credit, today time.Time) string {
 			due := c.NextDueAt(today)
 			when := due.Format("02.01")
 			if due.Equal(today) {
-				when = textCreditToday
+				when = langText(textCreditToday, textCreditTodayEN, lang)
 			}
 			rows = append(rows, []string{string(name), groupDigits(int64(c.Amount)/100) + " ₽", when})
 			total += c.Amount
 		}
-		lines = append(lines, table(rows, false), textCreditsTotal+"<b>"+html.EscapeString(money(total, "RUB"))+"</b>")
+		lines = append(lines, table(rows, false), langText(textCreditsTotal, textCreditsTotalEN, lang)+"<b>"+html.EscapeString(money(total, "RUB"))+"</b>")
 		first := active[0]
 		firstDue := first.NextDueAt(today)
 		if days := int(firstDue.Sub(today) / (24 * time.Hour)); days >= 1 && days <= 3 {
-			lines = append(lines, fmt.Sprintf(textCreditAdvanceWarning, plural(days, textDayForms), html.EscapeString(first.Name), money(first.Amount, "RUB"), firstDue.Format("02.01")))
+			forms := textDayForms
+			if lang == domain.LanguageEnglish {
+				forms = textDayFormsEN
+			}
+			lines = append(lines, fmt.Sprintf(langText(textCreditAdvanceWarning, textCreditAdvanceWarningEN, lang), plural(days, forms), html.EscapeString(first.Name), money(first.Amount, "RUB"), firstDue.Format("02.01")))
 		}
 	}
 	if len(paused) > 0 {
-		lines = append(lines, textCreditsPaused+html.EscapeString(strings.Join(paused, ", ")))
+		lines = append(lines, langText(textCreditsPaused, textCreditsPausedEN, lang)+html.EscapeString(strings.Join(paused, ", ")))
 	}
 	if len(active) > 0 {
-		lines = append(lines, textCreditsHint)
+		lines = append(lines, langText(textCreditsHint, textCreditsHintEN, lang))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -236,7 +239,7 @@ func formatCredits(credits []domain.Credit, today time.Time) string {
 // formatDeposits — вклады таблицами по валютам, как крипта и акции: рубли первыми, валюта в шапке колонки
 // суммы, а не в каждой строке, чтобы таблица влезала в экран телефона. Внутри таблицы вклады идут
 // по дате окончания: ближайшие сверху, бессрочные внизу.
-func formatDeposits(deposits []domain.DepositView) string {
+func formatDeposits(deposits []domain.DepositView, lang string) string {
 	sorted := make([]domain.DepositView, 0, len(deposits))
 	for _, deposit := range deposits {
 		if deposit.ClosedAt == nil {
@@ -244,7 +247,7 @@ func formatDeposits(deposits []domain.DepositView) string {
 		}
 	}
 	if len(sorted) == 0 {
-		return textDepositsEmpty
+		return langText(textDepositsEmpty, textDepositsEmptyEN, lang)
 	}
 	slices.SortStableFunc(sorted, func(a, b domain.DepositView) int {
 		switch {
@@ -270,14 +273,14 @@ func formatDeposits(deposits []domain.DepositView) string {
 	for _, d := range sorted {
 		bank := []rune(d.Bank)
 		if len(bank) == 0 {
-			bank = []rune(textDepositUnnamed)
+			bank = []rune(langText(textDepositUnnamed, textDepositUnnamedEN, lang))
 		}
 		if len(bank) > 12 {
 			bank = append(bank[:11], '…')
 		}
 		until := "—"
 		if d.State.Matured {
-			until = textDepositMatured
+			until = langText(textDepositMatured, textDepositMaturedEN, lang)
 		} else if d.State.MaturityAt != nil {
 			until = d.State.MaturityAt.Format("02.01.06")
 		}
@@ -287,14 +290,14 @@ func formatDeposits(deposits []domain.DepositView) string {
 				sign = d.Currency
 			}
 			currencies = append(currencies, d.Currency)
-			groups[d.Currency] = [][]string{{textDepositBank, textDepositAmount + " " + sign, textDepositRate, textDepositUntil}}
+			groups[d.Currency] = [][]string{{langText(textDepositBank, textDepositBankEN, lang), langText(textDepositAmount, textDepositAmountEN, lang) + " " + sign, langText(textDepositRate, textDepositRateEN, lang), langText(textDepositUntil, textDepositUntilEN, lang)}}
 		}
 		groups[d.Currency] = append(groups[d.Currency], []string{string(bank), groupDigits(int64(d.State.Balance+d.State.AccruedInterest) / 100), rate(d.CurrentRateBP()), until})
 		if d.ValueRUB != nil {
 			total += *d.ValueRUB
 		}
 	}
-	lines := []string{textDepositsTitle}
+	lines := []string{langText(textDepositsTitle, textDepositsTitleEN, lang)}
 	for i, currency := range currencies {
 		rows := groups[currency]
 		centerColumns(rows)
@@ -310,6 +313,6 @@ func formatDeposits(deposits []domain.DepositView) string {
 		}
 		lines = append(lines, tableWithSeparator(rows, false, " "))
 	}
-	lines = append(lines, "", textDepositsTotal+"<b>"+html.EscapeString(money(total, "RUB"))+"</b>")
+	lines = append(lines, "", langText(textDepositsTotal, textDepositsTotalEN, lang)+"<b>"+html.EscapeString(money(total, "RUB"))+"</b>")
 	return strings.Join(lines, "\n")
 }

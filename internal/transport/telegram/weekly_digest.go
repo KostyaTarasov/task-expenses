@@ -27,8 +27,8 @@ func (n *Notifier) NotifyWeeklyDigest(ctx context.Context, digest domain.WeeklyD
 	if digest.UserID <= 0 || digest.ExpenseCount <= 0 || digest.Spent < 0 {
 		return nil
 	}
-	text := formatWeeklyDigest(digest, true, false)
-	markup := weeklyDigestMarkup(true)
+	text := formatWeeklyDigest(digest, true, false, domain.DefaultLanguage())
+	markup := weeklyDigestMarkup(true, domain.DefaultLanguage())
 	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{
 		ChatID:      digest.UserID,
 		Text:        text,
@@ -42,46 +42,50 @@ func (n *Notifier) NotifyWeeklyDigest(ctx context.Context, digest domain.WeeklyD
 
 func (n *Notifier) NotifyEntryReminder(ctx context.Context, userID int64) error {
 	if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{
-		ChatID: userID, Text: textEntryReminder, ReplyMarkup: notificationOffMarkup(),
+		ChatID: userID, Text: langText(textEntryReminder, textEntryReminderEN, domain.DefaultLanguage()), ReplyMarkup: notificationOffMarkup(domain.DefaultLanguage()),
 	}); err != nil {
 		return deliveryError(err)
 	}
 	return nil
 }
 
-func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus bool) string {
-	statusLine := textDigestStatusOff
+func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus bool, lang string) string {
+	statusLine := langText(textDigestStatusOff, textDigestStatusOffEN, lang)
 	if digest.Enabled {
-		statusLine = textDigestStatusOn
+		statusLine = langText(textDigestStatusOn, textDigestStatusOnEN, lang)
 	}
 	if !hasExpenses {
-		return textDigestEmpty + "\n\n" + statusLine
+		return langText(textDigestEmpty, textDigestEmptyEN, lang) + "\n\n" + statusLine
 	}
 	money := func(amount domain.Money) string {
 		return debtAmount(amount, digest.Currency)
 	}
+	forms := textExpenseForms
+	if lang == domain.LanguageEnglish {
+		forms = textExpenseFormsEN
+	}
 	lines := []string{
-		fmt.Sprintf(textDigestTitle, digest.From.Format("02.01"), digest.To.Format("02.01")),
-		fmt.Sprintf(textDigestSpent, money(digest.Spent), plural(digest.ExpenseCount, textExpenseForms)),
+		fmt.Sprintf(langText(textDigestTitle, textDigestTitleEN, lang), digest.From.Format("02.01"), digest.To.Format("02.01")),
+		fmt.Sprintf(langText(textDigestSpent, textDigestSpentEN, lang), money(digest.Spent), plural(digest.ExpenseCount, forms)),
 	}
 	if len(digest.Categories) > 0 {
 		for _, item := range digest.Categories {
-			lines = append(lines, fmt.Sprintf(textDigestCategoryLine, html.EscapeString(item.Category), money(item.Amount)))
+			lines = append(lines, fmt.Sprintf(langText(textDigestCategoryLine, textDigestCategoryLineEN, lang), html.EscapeString(item.Category), money(item.Amount)))
 		}
 	} else if digest.TopCategory.Valid() && digest.TopAmount.Valid() {
-		lines = append(lines, fmt.Sprintf(textDigestTopCategory, html.EscapeString(string(digest.TopCategory)), money(digest.TopAmount)))
+		lines = append(lines, fmt.Sprintf(langText(textDigestTopCategory, textDigestTopCategoryEN, lang), html.EscapeString(string(digest.TopCategory)), money(digest.TopAmount)))
 	}
 	if digest.DailyAverage.Valid() {
-		lines = append(lines, fmt.Sprintf(textDigestDailyAverage, money(digest.DailyAverage)))
+		lines = append(lines, fmt.Sprintf(langText(textDigestDailyAverage, textDigestDailyAverageEN, lang), money(digest.DailyAverage)))
 	}
 	if digest.PrevWeekSpent.Valid() {
-		lines = append(lines, fmt.Sprintf(textDigestPrevWeek, money(digest.PrevWeekSpent)))
+		lines = append(lines, fmt.Sprintf(langText(textDigestPrevWeek, textDigestPrevWeekEN, lang), money(digest.PrevWeekSpent)))
 	}
 	if digest.SubscriptionsCount > 0 && digest.SubscriptionsSpent.Valid() {
-		lines = append(lines, fmt.Sprintf(textDigestSubscriptionsMonth, money(digest.SubscriptionsSpent), plural(digest.SubscriptionsCount, textExpenseForms)))
+		lines = append(lines, fmt.Sprintf(langText(textDigestSubscriptionsMonth, textDigestSubscriptionsMonthEN, lang), money(digest.SubscriptionsSpent), plural(digest.SubscriptionsCount, forms)))
 	}
 	if strings.TrimSpace(digest.ActionText) != "" {
-		lines = append(lines, "", textDigestActionPrefix+html.EscapeString(digest.ActionText))
+		lines = append(lines, "", langText(textDigestActionPrefix, textDigestActionPrefixEN, lang)+html.EscapeString(digest.ActionText))
 	}
 	if includeStatus {
 		lines = append(lines, "", statusLine)
@@ -89,44 +93,48 @@ func formatWeeklyDigest(digest domain.WeeklyDigest, hasExpenses, includeStatus b
 	return strings.Join(lines, "\n")
 }
 
-func formatNotificationsScreen(enabled bool) string {
+func formatNotificationsScreen(enabled bool, lang string) string {
 	if !enabled {
-		return strings.Join([]string{textNotificationsTitle, "", textNotificationsOff, textNotificationsDisabledList}, "\n")
+		return strings.Join([]string{langText(textNotificationsTitle, textNotificationsTitleEN, lang), "", langText(textNotificationsOff, textNotificationsOffEN, lang), langText(textNotificationsDisabledList, textNotificationsDisabledListEN, lang)}, "\n")
 	}
-	return strings.Join([]string{textNotificationsTitle, "", textNotificationsOn, textNotificationsEnabledList}, "\n")
+	return strings.Join([]string{langText(textNotificationsTitle, textNotificationsTitleEN, lang), "", langText(textNotificationsOn, textNotificationsOnEN, lang), langText(textNotificationsEnabledList, textNotificationsEnabledListEN, lang)}, "\n")
 }
 
-func weeklyDigestMarkup(enabled bool) models.InlineKeyboardMarkup {
-	return notificationMarkup(digestPrefix, enabled)
+func weeklyDigestMarkup(enabled bool, lang string) models.InlineKeyboardMarkup {
+	return notificationMarkup(digestPrefix, enabled, lang)
 }
 
-func notificationMarkup(prefix string, enabled bool) models.InlineKeyboardMarkup {
+func notificationMarkup(prefix string, enabled bool, lang string) models.InlineKeyboardMarkup {
 	if !enabled {
 		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{
-			Text: buttonDigestOn, CallbackData: prefix + "on",
+			Text:         langText(buttonDigestOn, buttonDigestOnEN, lang),
+			CallbackData: prefix + "on",
 		}}}}
 	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{
-		Text: buttonDigestOff, CallbackData: prefix + "off",
+		Text:         langText(buttonDigestOff, buttonDigestOffEN, lang),
+		CallbackData: prefix + "off",
 	}}}}
 }
 
-func notificationOffMarkup() models.InlineKeyboardMarkup {
+func notificationOffMarkup(lang string) models.InlineKeyboardMarkup {
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{
-		Text: buttonDigestOff, CallbackData: notificationOffCallback,
+		Text:         langText(buttonDigestOff, buttonDigestOffEN, lang),
+		CallbackData: notificationOffCallback,
 	}}}}
 }
 
 func (h *Handler) notificationScreen(ctx context.Context, userID int64, prefix string) (string, models.InlineKeyboardMarkup, error) {
+	lang := h.language(ctx, userID)
 	digest, ok, err := h.service.WeeklyDigest(ctx, userID)
 	if err != nil {
 		return "", models.InlineKeyboardMarkup{}, err
 	}
-	text := formatWeeklyDigest(digest, ok, true)
+	text := formatWeeklyDigest(digest, ok, true, lang)
 	if prefix == notifPrefix {
-		text = formatNotificationsScreen(digest.Enabled)
+		text = formatNotificationsScreen(digest.Enabled, lang)
 	}
-	return text, notificationMarkup(prefix, digest.Enabled), nil
+	return text, notificationMarkup(prefix, digest.Enabled, lang), nil
 }
 
 func (h *Handler) sendWeeklyDigest(ctx context.Context, b *bot.Bot, chatID, userID int64) {
@@ -135,13 +143,13 @@ func (h *Handler) sendWeeklyDigest(ctx context.Context, b *bot.Bot, chatID, user
 
 func (h *Handler) sendNotificationView(ctx context.Context, b *bot.Bot, chatID, userID int64, prefix string) {
 	if h.service == nil {
-		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuFailed, textMenuFailedEN, h.language(ctx, chatID)))
 		return
 	}
 	text, markup, err := h.notificationScreen(ctx, userID, prefix)
 	if err != nil {
 		h.logger.Error("не удалось подготовить экран уведомлений", "error", err, "user_id", userID)
-		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuFailed, textMenuFailedEN, h.language(ctx, chatID)))
 		return
 	}
 	params := &bot.SendMessageParams{
@@ -173,19 +181,20 @@ func (h *Handler) editNotificationView(ctx context.Context, b *bot.Bot, userID i
 }
 
 func (h *Handler) enableNotificationsWithZone(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, messageID int, prefix, zone string) {
+	lang := h.language(ctx, q.From.ID)
 	if err := h.service.UpsertUser(ctx, q.From.ID, fullName(q.From.FirstName, q.From.LastName)); err != nil {
 		h.logger.Warn("не удалось сохранить пользователя для уведомлений", "user_id", q.From.ID, "error", err)
-		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
+		h.answer(ctx, b, q.ID, langText(textDigestUpdateFailed, textDigestUpdateFailedEN, lang), true)
 		return
 	}
 	if err := h.service.SetNotificationZone(ctx, q.From.ID, zone); err != nil {
 		h.logger.Warn("не удалось включить уведомления", "user_id", q.From.ID, "error", err)
-		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
+		h.answer(ctx, b, q.ID, langText(textDigestUpdateFailed, textDigestUpdateFailedEN, lang), true)
 		return
 	}
-	h.answer(ctx, b, q.ID, textDigestTurnedOn, false)
+	h.answer(ctx, b, q.ID, langText(textDigestTurnedOn, textDigestTurnedOnEN, lang), false)
 	if prefix == notifPrefix {
-		h.sendHelpNotifications(ctx, b, q.From.ID)
+		h.sendHelpNotifications(ctx, b, q.From.ID, lang)
 		return
 	}
 	h.editNotificationView(ctx, b, q.From.ID, messageID, prefix)
@@ -208,9 +217,11 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 	}
 	message := q.Message.Message
 	if h.service == nil || message == nil || message.Chat.Type != models.ChatTypePrivate || message.Chat.ID != q.From.ID {
-		h.answer(ctx, b, q.ID, textDigestPrivateOnly, true)
+		lang := h.language(ctx, q.From.ID)
+		h.answer(ctx, b, q.ID, langText(textDigestPrivateOnly, textDigestPrivateOnlyEN, lang), true)
 		return true
 	}
+	lang := h.language(ctx, q.From.ID)
 	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	action := strings.TrimPrefix(q.Data, prefix)
@@ -218,7 +229,7 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 	case "show":
 		h.answer(ctx, b, q.ID, "", false)
 		if prefix == notifPrefix {
-			h.sendHelpNotifications(requestCtx, b, q.From.ID)
+			h.sendHelpNotifications(requestCtx, b, q.From.ID, lang)
 			return true
 		}
 		h.sendNotificationView(requestCtx, b, q.From.ID, q.From.ID, prefix)
@@ -227,32 +238,34 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 		zone, err := h.service.EffectiveNotificationZone(requestCtx, q.From.ID)
 		if err != nil {
 			h.logger.Warn("не удалось прочитать часовой пояс уведомлений", "user_id", q.From.ID, "error", err)
-			h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
+			h.answer(ctx, b, q.ID, langText(textDigestUpdateFailed, textDigestUpdateFailedEN, lang), true)
 			return true
 		}
 		h.enableNotificationsWithZone(requestCtx, b, q, message.ID, prefix, zone)
 		return true
 	case "off", "off-notification":
 	default:
-		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
+		h.answer(ctx, b, q.ID, langText(textDigestUpdateFailed, textDigestUpdateFailedEN, lang), true)
 		return true
 	}
 	if err := h.service.SetNotificationZone(requestCtx, q.From.ID, ""); err != nil {
 		h.logger.Warn("не удалось отключить уведомления", "user_id", q.From.ID, "error", err)
-		h.answer(ctx, b, q.ID, textDigestUpdateFailed, true)
+		h.answer(ctx, b, q.ID, langText(textDigestUpdateFailed, textDigestUpdateFailedEN, lang), true)
 		return true
 	}
-	h.answer(requestCtx, b, q.ID, textDigestTurnedOff, false)
+	h.answer(requestCtx, b, q.ID, langText(textDigestTurnedOff, textDigestTurnedOffEN, lang), false)
 	if q.Data == notificationOffCallback {
 		if _, err := b.EditMessageReplyMarkup(requestCtx, &bot.EditMessageReplyMarkupParams{
-			ChatID: q.From.ID, MessageID: message.ID, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{}},
+			ChatID:      q.From.ID,
+			MessageID:   message.ID,
+			ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{}},
 		}); err != nil {
 			h.logger.Warn("не удалось убрать кнопку отключения уведомлений", "user_id", q.From.ID, "error", err)
 		}
 		return true
 	}
 	if prefix == notifPrefix {
-		h.sendHelpNotifications(requestCtx, b, q.From.ID)
+		h.sendHelpNotifications(requestCtx, b, q.From.ID, lang)
 		return true
 	}
 	h.editNotificationView(requestCtx, b, q.From.ID, message.ID, prefix)
