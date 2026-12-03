@@ -126,15 +126,18 @@ func notificationOffMarkup(lang string) models.InlineKeyboardMarkup {
 
 func (h *Handler) notificationScreen(ctx context.Context, userID int64, prefix string) (string, models.InlineKeyboardMarkup, error) {
 	lang := h.language(ctx, userID)
+	if prefix == notifPrefix {
+		enabled, err := h.service.NotificationsEnabled(ctx, userID)
+		if err != nil {
+			return "", models.InlineKeyboardMarkup{}, err
+		}
+		return formatNotificationsScreen(enabled, lang), notificationMarkup(prefix, enabled, lang), nil
+	}
 	digest, ok, err := h.service.WeeklyDigest(ctx, userID)
 	if err != nil {
 		return "", models.InlineKeyboardMarkup{}, err
 	}
-	text := formatWeeklyDigest(digest, ok, true, lang)
-	if prefix == notifPrefix {
-		text = formatNotificationsScreen(digest.Enabled, lang)
-	}
-	return text, notificationMarkup(prefix, digest.Enabled, lang), nil
+	return formatWeeklyDigest(digest, ok, true, lang), notificationMarkup(prefix, digest.Enabled, lang), nil
 }
 
 func (h *Handler) sendWeeklyDigest(ctx context.Context, b *bot.Bot, chatID, userID int64) {
