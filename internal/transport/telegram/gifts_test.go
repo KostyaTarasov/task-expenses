@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"github.com/KostyaTarasov/task-expenses/internal/app/debt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/gift"
 	"github.com/KostyaTarasov/task-expenses/internal/app/invest"
@@ -398,4 +399,29 @@ func TestGiftSendMenuWithoutInvestmentsHasNoKeyboard(t *testing.T) {
 	if call.form["reply_markup"] != "" {
 		t.Fatalf("menu keyboard attached without investments: %s", call.form["reply_markup"])
 	}
+}
+
+func TestEnglishGuestClaimsGiftAndRussianOrganizerIsNotified(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.handler.service = budget.New(f.store, time.UTC).WithLanguage(f.store)
+	repo := &giftFlowRepo{collection: domain.GiftCollection{Token: strings.Repeat("A", 22), Title: "Gift", Currency: "USD"}}
+	f.handler.WithBotUsername("synthetic_gifts_bot").WithGifts(gift.New(repo))
+	if err := f.store.SetLanguage(t.Context(), 8, domain.LanguageEnglish); err != nil {
+		t.Fatal(err)
+	}
+	feedbackAdminClick(f, 8, 8, models.ChatTypePrivate, giftCallbackPrefix+"amount:"+repo.collection.Token)
+	prompt := f.fake.find(t, "sendMessage", "8", textGiftAmountPromptEN)
+	message := &models.Message{
+		ID: 4, From: &models.User{ID: 8, FirstName: "Guest"}, Chat: models.Chat{ID: 8, Type: models.ChatTypePrivate}, Text: "500.25",
+		ReplyToMessage: &models.Message{From: &models.User{ID: f.client.ID()}, Text: prompt.form["text"]},
+	}
+	if err := json.Unmarshal([]byte(prompt.form["entities"]), &message.ReplyToMessage.Entities); err != nil {
+		t.Fatal(err)
+	}
+	f.handler.Handle(t.Context(), f.client, &models.Update{Message: message})
+	if repo.contribution.Amount != 500_25 {
+		t.Fatalf("contribution = %+v", repo.contribution)
+	}
+	f.fake.find(t, "sendMessage", "7", "отметил перевод")
+	f.fake.find(t, "sendMessage", "8", "is waiting for the organizer")
 }

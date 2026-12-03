@@ -74,7 +74,7 @@ func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]mo
 		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: receiptListCallback}})
 	}
 	if h.gifts != nil && h.botUsername != "" {
-		rows = append(rows, []models.InlineKeyboardButton{{Text: buttonGiftCollections, CallbackData: giftCallbackPrefix + "owner"}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: langText(buttonGiftCollections, buttonGiftCollectionsEN, lang), CallbackData: giftCallbackPrefix + "owner"}})
 	}
 	if row := h.paymentRow(ctx, userID, lang); row != nil {
 		rows = append(rows, row)
