@@ -53,8 +53,9 @@ func (h *Handler) sendReceiptReminder(ctx context.Context, b *bot.Bot, view doma
 	if err != nil {
 		return err
 	}
-	button.Text = buttonReceiptExpiryReminder
-	_, err = b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: textReceiptExpiryReminder,
+	lang := h.language(ctx, person.UserID)
+	button.Text = langText(buttonReceiptExpiryReminder, buttonReceiptExpiryReminderEN, lang)
+	_, err = b.SendMessage(ctx, &bot.SendMessageParams{ChatID: person.UserID, Text: langText(textReceiptExpiryReminder, textReceiptExpiryReminderEN, lang),
 		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{button}}}})
 	return err
 }

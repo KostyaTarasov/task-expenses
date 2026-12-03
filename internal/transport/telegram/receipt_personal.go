@@ -26,9 +26,9 @@ type undeliveredReceiptInvite struct {
 	query    string
 }
 
-func receiptInviteFor(view domain.ReceiptCollaborationView, person domain.ReceiptRecipient) undeliveredReceiptInvite {
+func receiptInviteFor(view domain.ReceiptCollaborationView, person domain.ReceiptRecipient, lang string) undeliveredReceiptInvite {
 	start := fmt.Sprintf("%s%s_%s_%s", receiptInvitePrefix, view.ReceiptID, strconv.FormatInt(view.CallbackVersion, 36), strconv.FormatInt(int64(person.Slot), 36))
-	return undeliveredReceiptInvite{name: person.Name, username: person.Username, start: start, text: forwardedReceiptText(view, person.Slot)}
+	return undeliveredReceiptInvite{name: person.Name, username: person.Username, start: start, text: forwardedReceiptText(view, person.Slot, lang)}
 }
 
 func parseReceiptInviteTarget(payload string) (string, int64, int, bool) {
@@ -41,36 +41,36 @@ func parseReceiptInviteTarget(payload string) (string, int64, int, bool) {
 	return parts[0], generation, int(slot), genErr == nil && slotErr == nil && slot > 0
 }
 
-func receiptDebtInviteFor(draft domain.ReceiptDraft, person domain.ReceiptRecipient, token string, debt domain.Debt) undeliveredReceiptInvite {
+func receiptDebtInviteFor(draft domain.ReceiptDraft, person domain.ReceiptRecipient, token string, debt domain.Debt, lang string) undeliveredReceiptInvite {
 	return undeliveredReceiptInvite{name: person.Name, username: person.Username, start: invitePrefix + token,
 		query: receiptDebtSharePrefix + token + ":" + draft.ID,
 		text: receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date,
-			fmt.Sprintf(textReceiptForwardShare, debtSum(debt, domain.LanguageRussian))),
+			fmt.Sprintf(langText(textReceiptForwardShare, textReceiptForwardShareEN, lang), debtSum(debt, lang)), lang),
 	}
 }
 
-func forwardedReceiptText(view domain.ReceiptCollaborationView, slot int) string {
-	action := textCardReceiptHint
+func forwardedReceiptText(view domain.ReceiptCollaborationView, slot int, lang string) string {
+	action := langText(textCardReceiptHint, textCardReceiptHintEN, lang)
 	switch view.Mode {
 	case domain.ReceiptModeEqual:
 		if slot > 0 && slot < len(view.Participants) && view.Participants[slot].Amount != nil {
-			action = fmt.Sprintf(textReceiptForwardShare, domain.MoneyText(*view.Participants[slot].Amount, view.Input.Currency))
+			action = fmt.Sprintf(langText(textReceiptForwardShare, textReceiptForwardShareEN, lang), domain.MoneyText(*view.Participants[slot].Amount, view.Input.Currency))
 		}
 	case domain.ReceiptModeItems:
-		action = textReceiptForwardItems
+		action = langText(textReceiptForwardItems, textReceiptForwardItemsEN, lang)
 	case domain.ReceiptModeAmounts:
-		action = textReceiptForwardAmounts
+		action = langText(textReceiptForwardAmounts, textReceiptForwardAmountsEN, lang)
 	}
-	return receiptForwardText(view.PayerName, view.Input.Place, view.Input.Date, action)
+	return receiptForwardText(view.PayerName, view.Input.Place, view.Input.Date, action, lang)
 }
 
-func receiptForwardText(payer, place string, date domain.Date, action string) string {
-	title := fmt.Sprintf(textReceiptForwardDate, date.Format("02.01.2006"))
+func receiptForwardText(payer, place string, date domain.Date, action, lang string) string {
+	title := fmt.Sprintf(langText(textReceiptForwardDate, textReceiptForwardDateEN, lang), date.Format(langText(textReceiptDateLayout, textReceiptDateLayoutEN, lang)))
 	if place != "" {
 		title = fmt.Sprintf(textReceiptForwardPlace, title, place)
 	}
 	if payer != "" {
-		title += fmt.Sprintf(textReceiptForwardPayer, payer)
+		title += fmt.Sprintf(langText(textReceiptForwardPayer, textReceiptForwardPayerEN, lang), payer)
 	}
 	return title + "\n\n" + action
 }
@@ -113,6 +113,7 @@ func receiptInlineForwardButton(query, label string) models.InlineKeyboardButton
 
 func (h *Handler) ReceiptInvitationPreparer(b *bot.Bot) func(context.Context, int64, string, bool) (string, error) {
 	return func(ctx context.Context, owner int64, query string, legacy bool) (string, error) {
+		lang := h.language(ctx, owner)
 		var card *models.InlineQueryResultArticle
 		start := query
 		if payload, ok := strings.CutPrefix(query, receiptDebtSharePrefix); ok {
@@ -130,9 +131,9 @@ func (h *Handler) ReceiptInvitationPreparer(b *bot.Bot) func(context.Context, in
 			return "", domain.ErrReceiptNotFound
 		}
 		if legacy {
-			button := receiptInlineForwardButton(query, textReceiptInviteShare)
+			button := receiptInlineForwardButton(query, langText(textReceiptInviteShare, textReceiptInviteShareEN, lang))
 			link := url.URL{Scheme: "https", Host: "t.me", Path: "/" + h.botUsername, RawQuery: url.Values{"start": {start}}.Encode()}
-			text := fmt.Sprintf(textReceiptForwardLegacyLink, link.String())
+			text := fmt.Sprintf(langText(textReceiptForwardLegacyLink, textReceiptForwardLegacyLinkEN, lang), link.String())
 			if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{button}}}}); err != nil {
 				return "", fmt.Errorf("не удалось показать кнопку пересылки: %w", withoutURL(err))
 			}
@@ -157,11 +158,12 @@ func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, 
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	lang := h.language(ctx, owner)
 	var lines []string
 	var rows [][]models.InlineKeyboardButton
 	needsCardTap := false
 	for i, invite := range failed {
-		label := textReceiptInviteShare
+		label := langText(textReceiptInviteShare, textReceiptInviteShareEN, lang)
 		line := invite.name
 		if len(failed) > 1 {
 			label = fmt.Sprintf("%d. %s", i+1, truncateRunes(invite.name, 25))
@@ -172,9 +174,9 @@ func (h *Handler) showFailedReceiptInvitations(ctx context.Context, b *bot.Bot, 
 		needsCardTap = needsCardTap || button.SwitchInlineQueryChosenChat != nil
 		rows = append(rows, []models.InlineKeyboardButton{button})
 	}
-	text := textReceiptPersonalList + strings.Join(lines, "\n")
+	text := langText(textReceiptPersonalList, textReceiptPersonalListEN, lang) + strings.Join(lines, "\n")
 	if needsCardTap {
-		text += textReceiptForwardTap
+		text += langText(textReceiptForwardTap, textReceiptForwardTapEN, lang)
 	}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: owner, Text: text, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Warn("не удалось показать недоставленные приглашения по чеку", "error", withoutURL(err))
@@ -187,18 +189,19 @@ func (h *Handler) receiptDebtShareCard(ctx context.Context, owner int64, payload
 	if h.debts == nil || h.botUsername == "" {
 		return nil
 	}
+	lang := h.language(ctx, owner)
 	token, receiptID, _ := strings.Cut(payload, ":")
 	d, err := h.debts.OwnInvite(ctx, token, owner)
 	if err != nil || d.InviteeID == nil {
 		return nil
 	}
-	text := receiptForwardText(d.CreatorName, "", d.LentAt, fmt.Sprintf(textReceiptForwardShare, debtSum(d, domain.LanguageRussian)))
+	text := receiptForwardText(d.CreatorName, "", d.LentAt, fmt.Sprintf(langText(textReceiptForwardShare, textReceiptForwardShareEN, lang), debtSum(d, lang)), lang)
 	if h.receipts != nil && receipt.ValidID(receiptID) {
 		draft, err := h.receipts.Get(ctx, receiptID, owner)
 		if err != nil || draft.Result == nil || draft.Collaboration == nil || !slices.ContainsFunc(draft.Result.Debts, func(saved domain.Debt) bool { return saved.ID == d.ID }) {
 			return nil
 		}
-		text = receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date, fmt.Sprintf(textReceiptForwardShare, debtSum(d, domain.LanguageRussian)))
+		text = receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date, fmt.Sprintf(langText(textReceiptForwardShare, textReceiptForwardShareEN, lang), debtSum(d, lang)), lang)
 	}
-	return inviteArticle(receiptDebtSharePrefix+token, textCardReceiptTitle, textCardReceiptSend, html.EscapeString(text), h.inviteLink(token), domain.LanguageRussian)
+	return inviteArticle(receiptDebtSharePrefix+token, langText(textCardReceiptTitle, textCardReceiptTitleEN, lang), langText(textCardReceiptSend, textCardReceiptSendEN, lang), html.EscapeString(text), h.inviteLink(token), lang)
 }

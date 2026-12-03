@@ -86,7 +86,7 @@ func TestPlainStartRecoversPendingReceiptAfterFailedDelivery(t *testing.T) {
 		t.Fatalf("в списке должны быть только два чека для выбора: %s", markup)
 	}
 
-	start("/start " + receiptInviteFor(first, domain.ReceiptRecipient{Slot: 1}).start)
+	start("/start " + receiptInviteFor(first, domain.ReceiptRecipient{Slot: 1}, domain.LanguageRussian).start)
 	f.fake.find(t, "sendMessage", "7", collectionCallback(first, "eqyes"))
 	if f.fake.sentTo("7") != 1 {
 		t.Fatal("личная ссылка должна открыть только выбранный чек")

@@ -57,7 +57,7 @@ func main() {
 	}
 	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second).WithLogger(logger)
 	rates := budget.SharedRates(quoteClient, cfg.Location).WithHistory(repo, quoteClient)
-	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo).WithInputCurrency(repo)
+	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo).WithInputCurrency(repo).WithLanguage(repo)
 	expenses.WithSavingsGoals(repo).WithWeeklyDigest(repo, nil, nil, nil)
 	debts := debt.New(repo, cfg.Location).WithRates(rates).WithAccounts(expenses)
 	credits := credit.New(repo, cfg.Location)
@@ -77,7 +77,8 @@ func main() {
 			return err
 		}))
 		if cfg.TelegramBotUsername != "" {
-			debts.WithNotifier(telegramadapter.NewNotifier(telegram, logger).WithLanguage(func(ctx context.Context, userID int64) string { lang, _ := expenses.Language(ctx, userID); return lang }))
+			language := func(ctx context.Context, userID int64) string { lang, _ := expenses.Language(ctx, userID); return lang }
+			debts.WithNotifier(telegramadapter.NewNotifier(telegram, logger).WithLanguage(language))
 			receiptBot := telegramadapter.New(nil, expenses, logger).
 				WithPanel(auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.PanelURL).
 				WithReceipts(receipts).WithDebts(debts).WithBotUsername(cfg.TelegramBotUsername)
@@ -87,7 +88,7 @@ func main() {
 				httpapi.WithReceiptContactPreparer(receiptBot.ReceiptContactPreparer(telegram)),
 				httpapi.WithReceiptDeleted(receiptBot.ReceiptDeletedNotifier(telegram)),
 			)
-			receipts.WithShareChanged(telegramadapter.ReceiptShareNotifier(telegram, cfg.TelegramBotUsername, logger))
+			receipts.WithShareChanged(telegramadapter.ReceiptShareNotifier(telegram, cfg.TelegramBotUsername, logger, language))
 			receipts.WithOwnerUpdated(receiptBot.ReceiptOwnerUpdater(telegram))
 		}
 	}

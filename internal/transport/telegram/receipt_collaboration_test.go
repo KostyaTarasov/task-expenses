@@ -449,7 +449,7 @@ func TestForwardedEqualReceiptShowsTheSelectedShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invite := receiptInviteFor(view, domain.ReceiptRecipient{Slot: 2, UserID: 8, Name: "Анна", Username: "anna_example"})
+	invite := receiptInviteFor(view, domain.ReceiptRecipient{Slot: 2, UserID: 8, Name: "Анна", Username: "anna_example"}, domain.LanguageRussian)
 	button := (&Handler{botUsername: f.h.botUsername}).receiptPersonalButton(invite, "Анна")
 	chat, err := url.Parse(button.URL)
 	if err != nil || !strings.Contains(chat.Query().Get("text"), "Твоя доля — 1,66 ₽") || !strings.Contains(chat.Query().Get("text"), invite.start) {
@@ -1281,4 +1281,40 @@ func TestMiniAppManualReceiptSendsPersonalRequestsOnlyOnce(t *testing.T) {
 	if err != nil || again.Sent != 0 || again.Failed != 0 || f.fake.sentTo("7") != 1 {
 		t.Fatalf("delivery replay: %+v, %v", again, err)
 	}
+}
+
+func TestEqualReceiptSpeaksEachParticipantsLanguage(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	f.h.service.WithLanguage(f.store)
+	for user, name := range map[int64]string{42: "Костя", 7: "Sam"} {
+		if err := f.store.UpsertUser(ctx, user, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.store.SetLanguage(ctx, 7, domain.LanguageEnglish); err != nil {
+		t.Fatal(err)
+	}
+	f.h.receipts.WithShareDebts(f.h.debts)
+	draft, err := f.h.receipts.Create(ctx, 42, domain.ReceiptInput{Currency: "RUB", Total: 2000, Items: []domain.ReceiptItem{{ID: "a", Name: "Такси", Amount: 2000}}, Participants: []string{"Я"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.h.receipts.StartCollaboration(ctx, draft.ID, 42, draft.Revision, "equal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view, err = f.h.receipts.AddCollaborationParticipant(ctx, view.ReceiptID, 42, view.Revision, 7, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	sharedCallback(f, 42, collectionCallback(view, "send"))
+	invitation := f.fake.find(t, "sendMessage", "7", "Your share is ")
+	for _, want := range []string{buttonReceiptEqualAcceptEN, buttonReceiptEqualDeclineEN, textReceiptInviteOpenEN} {
+		if !strings.Contains(invitation.form["reply_markup"], want) {
+			t.Fatalf("invitation lacks %q: %s", want, invitation.form["reply_markup"])
+		}
+	}
+	sharedCallback(f, 7, collectionCallback(view, "eqyes"))
+	f.fake.find(t, "sendMessage", "7", "You confirmed a share of")
+	f.fake.find(t, "sendMessage", "42", "Sam подтвердил(а) долю")
 }
