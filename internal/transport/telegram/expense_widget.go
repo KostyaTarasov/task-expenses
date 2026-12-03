@@ -291,8 +291,9 @@ func (h *Handler) handleExpenseCategoryCallback(ctx context.Context, b *bot.Bot,
 }
 
 func (h *Handler) refreshExpenseReply(ctx context.Context, b *bot.Bot, userID int64, messageID int, payload expenseWidgetPayload, isWidget bool) {
-	markup, _ := h.undoReplyKeyboard([]int64{payload.ID}, nil, true, "")
-	text := fmt.Sprintf(textExpenseWidgetUpdated, payload.What, payload.Amount, payload.Category)
+	lang := h.language(ctx, userID)
+	markup, _ := h.undoReplyKeyboard([]int64{payload.ID}, nil, true, "", lang)
+	text := fmt.Sprintf(langText(textExpenseWidgetUpdated, textExpenseWidgetUpdatedEN, lang), payload.What, payload.Amount, payload.Category)
 	if isWidget {
 		data, err := marshalExpenseWidgetPayload(payload)
 		if err == nil {
@@ -318,6 +319,7 @@ func (h *Handler) refreshExpenseReply(ctx context.Context, b *bot.Bot, userID in
 
 func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, q *WidgetQuery) {
 	userID := q.From.ID
+	lang := h.language(ctx, userID)
 	answer := func(data string) {
 		if err := h.answerWidgetQuery(ctx, b, q.ID, data); err != nil {
 			h.logger.Warn("не удалось ответить на отмену расхода", "user_id", userID, "error", err)
@@ -330,11 +332,11 @@ func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, 
 	}
 	exp, err := h.service.UndoExpense(ctx, expenseID, userID)
 	if errors.Is(err, domain.ErrNotFound) {
-		answer(widgetErrorPayload(textExpenseWidgetUndoMissing))
+		answer(widgetErrorPayload(langText(textExpenseWidgetUndoMissing, textExpenseWidgetUndoMissingEN, lang)))
 		return
 	}
 	if errors.Is(err, budget.ErrUndoExpired) {
-		answer(widgetErrorPayload(textUndoTooOld))
+		answer(widgetErrorPayload(langText(textUndoTooOld, textUndoTooOldEN, lang)))
 		return
 	}
 	if err != nil {
@@ -357,7 +359,7 @@ func (h *Handler) handleExpenseWidgetUndoQuery(ctx context.Context, b *bot.Bot, 
 				h.logger.Warn("не удалось обновить виджет отменённого расхода", "user_id", userID, "error", err)
 			}
 		}
-		caption := textUndoDone + "\n" + undoLine(textUndoExpense, exp.Comment, string(exp.Category), exp.Amount)
+		caption := langText(textUndoDone, textUndoDoneEN, lang) + "\n" + undoLine(langText(textUndoExpense, textUndoExpenseEN, lang), exp.Comment, string(exp.Category), exp.Amount)
 		if _, err := b.EditMessageCaption(ctx, &bot.EditMessageCaptionParams{
 			ChatID:    userID,
 			MessageID: q.MessageID,

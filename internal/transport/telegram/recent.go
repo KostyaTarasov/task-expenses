@@ -33,6 +33,17 @@ var textMoveLabels = map[domain.CapitalMoveKind]string{
 	domain.MoveLoss:     "📉 убыток",
 }
 
+var textMoveLabelsEN = map[domain.CapitalMoveKind]string{
+	domain.MoveStocks:   "📈 buy",
+	domain.MoveCrypto:   "💎 buy",
+	domain.MoveSold:     "💱 sale",
+	domain.MoveDeposit:  "🏦 deposit",
+	domain.MoveInterest: "💹 interest",
+	domain.MoveReturned: "↩️ returned",
+	domain.MoveProfit:   "💰 profit",
+	domain.MoveLoss:     "📉 loss",
+}
+
 type recentEntry struct {
 	date          time.Time
 	added         time.Time
@@ -46,22 +57,24 @@ type recentEntry struct {
 }
 
 func (h *Handler) recentText(ctx context.Context, userID int64, table bool) (string, error) {
-	entries, summary, today, more, _, err := h.loadRecent(ctx, userID, recentLimit, true)
+	lang := h.language(ctx, userID)
+	entries, summary, today, more, _, err := h.loadRecent(ctx, userID, recentLimit, true, lang)
 	if err != nil {
 		return "", err
 	}
-	return formatRecent(entries, today, summary, more, table), nil
+	return formatRecent(entries, today, summary, more, table, lang), nil
 }
 
 func (h *Handler) recentQuote(ctx context.Context, userID int64, limit int) (string, int, error) {
-	entries, _, today, more, totalEntries, err := h.loadRecent(ctx, userID, limit, false)
+	lang := h.language(ctx, userID)
+	entries, _, today, more, totalEntries, err := h.loadRecent(ctx, userID, limit, false, lang)
 	if err != nil {
 		return "", 0, err
 	}
-	return formatRecentQuote(entries, today, more), totalEntries, nil
+	return formatRecentQuote(entries, today, more, lang), totalEntries, nil
 }
 
-func (h *Handler) loadRecent(ctx context.Context, userID int64, limit int, keepWholeToday bool) ([]recentEntry, domain.Summary, time.Time, int, int, error) {
+func (h *Handler) loadRecent(ctx context.Context, userID int64, limit int, keepWholeToday bool, lang string) ([]recentEntry, domain.Summary, time.Time, int, int, error) {
 	today := h.service.Today()
 	summary, err := h.service.Summary(ctx, domain.SummaryFilter{UserID: &userID, From: &today, To: &today})
 	if err != nil {
@@ -82,14 +95,14 @@ func (h *Handler) loadRecent(ctx context.Context, userID int64, limit int, keepW
 	var entries []recentEntry
 	for _, e := range expenses.Items {
 		what, original, currency := recentOperationParts(e.Comment, string(e.Category), e.Source)
-		if label, ok := transferLabel(e.Comment, false); ok && e.Category == domain.TransferFees {
+		if label, ok := transferLabel(e.Comment, false, lang); ok && e.Category == domain.TransferFees {
 			what = label
 		}
 		entries = append(entries, recentEntry{date: e.SpentAt.Time, added: e.CreatedAt, id: e.ID, amount: -e.Amount, original: original, originalFirst: original != "" && currency == setting.Code, what: what})
 	}
 	for _, i := range incomes.Items {
 		what, original, currency := recentOperationParts(i.Comment, string(i.Category), i.Source)
-		if label, ok := transferLabel(i.Comment, true); ok {
+		if label, ok := transferLabel(i.Comment, true, lang); ok {
 			what = label
 		}
 		entries = append(entries, recentEntry{date: i.ReceivedAt.Time, added: i.CreatedAt, id: i.ID, amount: i.Amount, original: original, originalFirst: original != "" && currency == setting.Code, what: what})
@@ -99,7 +112,7 @@ func (h *Handler) loadRecent(ctx context.Context, userID int64, limit int, keepW
 		return nil, domain.Summary{}, time.Time{}, 0, 0, err
 	}
 	for _, m := range moves {
-		entry := moveEntry(m)
+		entry := moveEntry(m, lang)
 		entry.originalFirst = entry.original != "" && string(m.OriginalCurrency) == setting.Code
 		entries = append(entries, entry)
 	}
@@ -149,7 +162,11 @@ func (h *Handler) capitalMoves(ctx context.Context, userID int64) ([]domain.Capi
 	return all.Moves, err
 }
 
-func moveEntry(m domain.CapitalMove) recentEntry {
+func moveEntry(m domain.CapitalMove, lang string) recentEntry {
+	labels := textMoveLabels
+	if lang == domain.LanguageEnglish {
+		labels = textMoveLabelsEN
+	}
 	amount := m.Amount
 	if m.Kind == domain.MoveStocks || m.Kind == domain.MoveCrypto || m.Kind == domain.MoveDeposit || m.Kind == domain.MoveLoss {
 		amount = -amount
@@ -162,7 +179,7 @@ func moveEntry(m domain.CapitalMove) recentEntry {
 		date:     m.Date,
 		amount:   amount,
 		original: original,
-		what:     strings.TrimSpace(textMoveLabels[m.Kind] + " " + strings.ReplaceAll(m.Title, " ", "\u00a0")),
+		what:     strings.TrimSpace(labels[m.Kind] + " " + strings.ReplaceAll(m.Title, " ", "\u00a0")),
 		capital:  true,
 		plain:    m.Kind != domain.MoveInterest && m.Kind != domain.MoveProfit && m.Kind != domain.MoveLoss,
 	}
@@ -221,17 +238,17 @@ func pickRecent(entries []recentEntry, today time.Time) []recentEntry {
 	return entries[:min(len(entries), count, recentMax)]
 }
 
-func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary, more int, withTable bool) string {
+func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary, more int, withTable bool, lang string) string {
 	if len(entries) == 0 {
-		return textRecentEmpty
+		return langText(textRecentEmpty, textRecentEmptyEN, lang)
 	}
-	lines := []string{textRecentTitle}
-	lines = append(lines, textRecentReceived+rubles(summary.IncomeAmount))
+	lines := []string{langText(textRecentTitle, textRecentTitleEN, lang)}
+	lines = append(lines, langText(textRecentReceived, textRecentReceivedEN, lang)+rubles(summary.IncomeAmount))
 	spent := rubles(summary.ExpenseAmount)
 	if summary.ExpenseAmount > 0 {
 		spent = "−" + spent
 	}
-	lines = append(lines, textRecentSpent+spent)
+	lines = append(lines, langText(textRecentSpent, textRecentSpentEN, lang)+spent)
 	if !withTable {
 		return strings.Join(lines, "\n")
 	}
@@ -263,12 +280,12 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 			if i > 0 {
 				table = append(table, "")
 			}
-			title, _ := dayName(entry.date, today)
+			title := dayName(entry.date, today, lang)
 			table = append(table, title)
 		}
 		mark := ""
 		if entry.amount > 0 && !entry.capital {
-			mark = textRecentIncomeMark
+			mark = langText(textRecentIncomeMark, textRecentIncomeMarkEN, lang)
 		}
 		lines := wrapCells(entry.what, room)
 		if last := lines[len(lines)-1]; cells(last)+cells(mark) > room {
@@ -298,7 +315,7 @@ func formatRecent(entries []recentEntry, today time.Time, summary domain.Summary
 	return strings.Join(lines, "\n")
 }
 
-func formatRecentQuote(entries []recentEntry, today time.Time, more int) string {
+func formatRecentQuote(entries []recentEntry, today time.Time, more int, lang string) string {
 	if len(entries) == 0 {
 		return ""
 	}
@@ -308,7 +325,7 @@ func formatRecentQuote(entries []recentEntry, today time.Time, more int) string 
 			if i > 0 {
 				lines = append(lines, "")
 			}
-			title, _ := dayName(entry.date, today)
+			title := dayName(entry.date, today, lang)
 			lines = append(lines, "<b>"+html.EscapeString(title)+"</b>")
 		}
 		amount, equivalent := entry.amountColumns(" ₽")
@@ -318,7 +335,7 @@ func formatRecentQuote(entries []recentEntry, today time.Time, more int) string 
 		}
 		mark := ""
 		if entry.amount > 0 && !entry.capital {
-			mark = textRecentIncomeMark
+			mark = langText(textRecentIncomeMark, textRecentIncomeMarkEN, lang)
 		}
 		lines = append(lines, amount+" · "+html.EscapeString(strings.ReplaceAll(entry.what, "\u00a0", " "))+mark)
 	}
@@ -391,18 +408,18 @@ func wrapCells(text string, room int) []string {
 	return append(lines[:recentMaxLines-1], strings.TrimRight(string(last), " ")+"…")
 }
 
-func transferLabel(comment string, income bool) (string, bool) {
+func transferLabel(comment string, income bool, lang string) (string, bool) {
 	kind, rest, ok := strings.Cut(comment, " ")
 	if !ok || !strings.Contains(rest, " → ") || !strings.Contains(rest, ": ") {
 		return "", false
 	}
 	switch {
 	case kind == "Обмен" && income:
-		return textRecentExchangeGain, true
+		return langText(textRecentExchangeGain, textRecentExchangeGainEN, lang), true
 	case kind == "Обмен":
-		return textRecentExchangeFee, true
+		return langText(textRecentExchangeFee, textRecentExchangeFeeEN, lang), true
 	case kind == "Перевод" && !income:
-		return textRecentTransferFee, true
+		return langText(textRecentTransferFee, textRecentTransferFeeEN, lang), true
 	}
 	return "", false
 }
@@ -411,18 +428,21 @@ func dayKey(t time.Time) string {
 	return t.Format("2006-01-02")
 }
 
-func dayName(date, today time.Time) (string, string) {
+func dayName(date, today time.Time, lang string) string {
 	switch dayKey(date) {
 	case dayKey(today):
-		return textRecentToday, strings.ToLower(textRecentToday)
+		return langText(textRecentToday, textRecentTodayEN, lang)
 	case dayKey(today.AddDate(0, 0, -1)):
-		return textRecentYesterday, strings.ToLower(textRecentYesterday)
+		return langText(textRecentYesterday, textRecentYesterdayEN, lang)
 	}
-	day := fmt.Sprintf("%d %s", date.Day(), monthsGenitive[date.Month()-1])
+	day, names := fmt.Sprintf("%d %s", date.Day(), monthsGenitive[date.Month()-1]), weekdays
+	if lang == domain.LanguageEnglish {
+		day, names = fmt.Sprintf("%s %d", monthsGenitiveEN[date.Month()-1], date.Day()), weekdaysEN
+	}
 	if date.Year() != today.Year() {
 		day += fmt.Sprintf(" %d", date.Year())
 	}
-	return weekdays[date.Weekday()] + ", " + day, day
+	return names[date.Weekday()] + ", " + day
 }
 
 func rubles(m domain.Money) string {

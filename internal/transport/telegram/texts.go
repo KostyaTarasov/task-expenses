@@ -379,17 +379,17 @@ const (
 	buttonEditInPanel = "✏️ Исправить"
 	PanelButton       = "Веб-панель"
 
-	textUndoAskEN       = "Cancel entries from this message?"
-	textUndoFailedEN    = "Failed to cancel the entry. Check if it's in the panel and try again."
-	textUndoDoneEN      = "↩️ Cancelled:"
+	textUndoAskEN       = "Undo the entries from this message?"
+	textUndoFailedEN    = "Couldn't undo the entry. Check whether it's in the panel and try again."
+	textUndoDoneEN      = "↩️ Undone:"
 	textUndoKeptEN      = "Kept as is."
-	textUndoExpiredEN   = "Cancellation is no longer possible: the entry was deleted or the bot restarted. Delete it in the web panel."
-	textUndoTooOldEN    = "Cancellation is possible within two days. Delete the entry in the panel."
+	textUndoExpiredEN   = "It can't be undone anymore: the entry was deleted or the bot restarted. Delete it in the web panel."
+	textUndoTooOldEN    = "Entries can be undone within two days. Delete it in the panel."
 	textUndoExpenseEN   = "expense"
 	textUndoIncomeEN    = "income"
 	buttonUndoDeleteEN  = "🗑 Delete"
 	buttonUndoKeepEN    = "Keep"
-	buttonUndoReplyEN   = "↩️ Cancel"
+	buttonUndoReplyEN   = "↩️ Undo"
 	buttonEditInPanelEN = "✏️ Edit"
 	PanelButtonEN       = "Web panel"
 
@@ -1012,6 +1012,8 @@ var monthsGenitive = []string{"января", "февраля", "марта", "�
 var monthsGenitiveEN = []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
 
 var weekdays = []string{"Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"}
+
+var weekdaysEN = []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 
 var (
 	textSecondForms  = [3]string{"секунду", "секунды", "секунд"}

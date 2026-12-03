@@ -35,8 +35,9 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 	if len(expenses)+len(incomes) == 0 {
 		return h.sendWithMenu(ctx, b, chatID, text)
 	}
+	lang := h.language(ctx, chatID)
 	editToken := h.editSessionToken(ctx, chatID, expenses, incomes)
-	markup, ok := h.undoReplyKeyboard(expenses, incomes, !assistant.IsStatement(ctx), editToken)
+	markup, ok := h.undoReplyKeyboard(expenses, incomes, !assistant.IsStatement(ctx), editToken, lang)
 	if !ok {
 		ids := h.sendWithMenu(ctx, b, chatID, text)
 		h.rememberUndo(chatID, ids, expenses, incomes)
@@ -76,11 +77,11 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 		text = rest
 	}
 	h.rememberUndo(chatID, ids, expenses, incomes)
-	h.addUndoFallback(ctx, b, chatID, ids, expenses, incomes, markup)
+	h.addUndoFallback(ctx, b, chatID, ids, expenses, incomes, markup, lang)
 	return ids
 }
 
-func (h *Handler) addUndoFallback(ctx context.Context, b *bot.Bot, chatID int64, ids []int, expenses, incomes []int64, markup models.InlineKeyboardMarkup) {
+func (h *Handler) addUndoFallback(ctx context.Context, b *bot.Bot, chatID int64, ids []int, expenses, incomes []int64, markup models.InlineKeyboardMarkup, lang string) {
 	if len(ids) == 0 {
 		return
 	}
@@ -91,7 +92,7 @@ func (h *Handler) addUndoFallback(ctx context.Context, b *bot.Bot, chatID int64,
 	if _, ok := h.undoEntry(chatID, messageID); !ok {
 		return
 	}
-	undo := models.InlineKeyboardButton{Text: buttonUndoReply, CallbackData: undoPrefix + strconv.Itoa(messageID)}
+	undo := models.InlineKeyboardButton{Text: langText(buttonUndoReply, buttonUndoReplyEN, lang), CallbackData: undoPrefix + strconv.Itoa(messageID)}
 	row := []models.InlineKeyboardButton{undo}
 	if len(markup.InlineKeyboard) > 0 {
 		row = append(row, markup.InlineKeyboard[0]...)
@@ -106,13 +107,13 @@ func (h *Handler) addUndoFallback(ctx context.Context, b *bot.Bot, chatID int64,
 	}
 }
 
-func (h *Handler) undoReplyKeyboard(expenses, incomes []int64, one bool, editToken string) (models.InlineKeyboardMarkup, bool) {
+func (h *Handler) undoReplyKeyboard(expenses, incomes []int64, one bool, editToken string, lang string) (models.InlineKeyboardMarkup, bool) {
 	total := len(expenses) + len(incomes)
 	data, undoOK := encodeUndoDirect(expenses, incomes)
 	row := []models.InlineKeyboardButton{}
 	if undoOK {
 		row = append(row, models.InlineKeyboardButton{
-			Text:         buttonUndoReply,
+			Text:         langText(buttonUndoReply, buttonUndoReplyEN, lang),
 			CallbackData: data,
 		})
 	}
@@ -125,7 +126,7 @@ func (h *Handler) undoReplyKeyboard(expenses, incomes []int64, one bool, editTok
 			path += "&edit-session=" + editToken
 		}
 		row = append(row, models.InlineKeyboardButton{
-			Text:   buttonEditInPanel,
+			Text:   langText(buttonEditInPanel, buttonEditInPanelEN, lang),
 			WebApp: &models.WebAppInfo{URL: app + path},
 		})
 	}
@@ -270,17 +271,18 @@ func (h *Handler) handleReaction(ctx context.Context, b *bot.Bot, update *models
 	if !ok {
 		return
 	}
-	lines := h.undoLines(ctx, update.User.ID, entry)
+	lang := h.language(ctx, update.User.ID)
+	lines := h.undoLines(ctx, update.User.ID, entry, lang)
 	if len(lines) == 0 {
 		return
 	}
 	_, err := b.SendMessage(ctx, &bot.SendMessageParams{
 		ChatID:          update.Chat.ID,
-		Text:            textUndoAsk + "\n" + strings.Join(lines, "\n"),
+		Text:            langText(textUndoAsk, textUndoAskEN, lang) + "\n" + strings.Join(lines, "\n"),
 		ReplyParameters: &models.ReplyParameters{MessageID: update.MessageID, AllowSendingWithoutReply: true},
 		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-			{Style: "danger", Text: buttonUndoDelete, CallbackData: undoPrefix + strconv.Itoa(update.MessageID)},
-			{Text: buttonUndoKeep, CallbackData: undoKeep},
+			{Style: "danger", Text: langText(buttonUndoDelete, buttonUndoDeleteEN, lang), CallbackData: undoPrefix + strconv.Itoa(update.MessageID)},
+			{Text: langText(buttonUndoKeep, buttonUndoKeepEN, lang), CallbackData: undoKeep},
 		}}},
 	})
 	if err != nil {
@@ -288,16 +290,16 @@ func (h *Handler) handleReaction(ctx context.Context, b *bot.Bot, update *models
 	}
 }
 
-func (h *Handler) undoLines(ctx context.Context, userID int64, entry undoEntry) []string {
+func (h *Handler) undoLines(ctx context.Context, userID int64, entry undoEntry, lang string) []string {
 	var lines []string
 	for _, id := range entry.expenses {
 		if e, err := h.service.Get(ctx, id, &userID); err == nil {
-			lines = append(lines, undoLine(textUndoExpense, e.Comment, string(e.Category), e.Amount))
+			lines = append(lines, undoLine(langText(textUndoExpense, textUndoExpenseEN, lang), e.Comment, string(e.Category), e.Amount))
 		}
 	}
 	for _, id := range entry.incomes {
 		if i, err := h.service.GetIncome(ctx, id, &userID); err == nil {
-			lines = append(lines, undoLine(textUndoIncome, i.Comment, string(i.Category), i.Amount))
+			lines = append(lines, undoLine(langText(textUndoIncome, textUndoIncomeEN, lang), i.Comment, string(i.Category), i.Amount))
 		}
 	}
 	return lines
@@ -311,18 +313,18 @@ func undoLine(kind, comment, category string, amount interface{ String() string 
 	return "• " + kind + " «" + what + "» — " + original
 }
 
-func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry undoEntry) (lines []string, lastExpense domain.Expense, failure string) {
-	failure = textUndoFailed
+func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry undoEntry, lang string) (lines []string, lastExpense domain.Expense, failure string) {
+	failure = langText(textUndoFailed, textUndoFailedEN, lang)
 	undoneExpense := false
 	for _, id := range entry.expenses {
 		if expense, err := h.service.UndoExpense(ctx, id, userID); errors.Is(err, budget.ErrUndoExpired) {
-			failure = textUndoTooOld
+			failure = langText(textUndoTooOld, textUndoTooOldEN, lang)
 		} else if err != nil {
 			h.logger.Warn("не удалось отменить расход", "error", err, "id", id)
 		} else {
 			undoneExpense = true
 			lastExpense = expense
-			lines = append(lines, undoLine(textUndoExpense, expense.Comment, string(expense.Category), expense.Amount))
+			lines = append(lines, undoLine(langText(textUndoExpense, textUndoExpenseEN, lang), expense.Comment, string(expense.Category), expense.Amount))
 		}
 	}
 	if undoneExpense {
@@ -330,11 +332,11 @@ func (h *Handler) deleteUndoRecords(ctx context.Context, userID int64, entry und
 	}
 	for _, id := range entry.incomes {
 		if income, err := h.service.UndoIncome(ctx, id, userID); errors.Is(err, budget.ErrUndoExpired) {
-			failure = textUndoTooOld
+			failure = langText(textUndoTooOld, textUndoTooOldEN, lang)
 		} else if err != nil {
 			h.logger.Warn("не удалось отменить доход", "error", err, "id", id)
 		} else {
-			lines = append(lines, undoLine(textUndoIncome, income.Comment, string(income.Category), income.Amount))
+			lines = append(lines, undoLine(langText(textUndoIncome, textUndoIncomeEN, lang), income.Comment, string(income.Category), income.Amount))
 		}
 	}
 	return lines, lastExpense, failure
@@ -349,14 +351,15 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 		h.answer(ctx, b, q.ID, "", false)
 		return true
 	}
+	lang := h.language(ctx, q.From.ID)
 	if strings.HasPrefix(q.Data, undoDirectPrefix) {
 		entry, ok := parseUndoDirect(q.Data)
 		if !ok || h.service == nil {
-			h.answer(ctx, b, q.ID, textUndoExpired, true)
+			h.answer(ctx, b, q.ID, langText(textUndoExpired, textUndoExpiredEN, lang), true)
 			return true
 		}
 		isCaptionMsg := strings.TrimSpace(message.Text) == "" && strings.TrimSpace(message.Caption) != ""
-		lines, expense, failure := h.deleteUndoRecords(ctx, q.From.ID, entry)
+		lines, expense, failure := h.deleteUndoRecords(ctx, q.From.ID, entry, lang)
 		if len(lines) == 0 {
 			h.answer(ctx, b, q.ID, failure, true)
 			return true
@@ -364,7 +367,7 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 		h.forgetUndoByIDs(message.Chat.ID, entry)
 		h.syncDashboard(ctx, b, message.Chat.ID, q.From.ID, false)
 		h.answer(ctx, b, q.ID, "", false)
-		text := textUndoDone + "\n" + strings.Join(lines, "\n")
+		text := langText(textUndoDone, textUndoDoneEN, lang) + "\n" + strings.Join(lines, "\n")
 		if isCaptionMsg {
 			if len(entry.expenses) == 1 && len(entry.incomes) == 0 {
 				if undoneData, err := undoneExpenseWidgetData(expense); err == nil {
@@ -389,15 +392,15 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 		}
 		return true
 	}
-	text := textUndoKept
+	text := langText(textUndoKept, textUndoKeptEN, lang)
 	if q.Data != undoKeep {
 		messageID, err := strconv.Atoi(strings.TrimPrefix(q.Data, undoPrefix))
 		entry, ok := h.undoEntry(message.Chat.ID, messageID)
 		if err != nil || !ok {
-			h.answer(ctx, b, q.ID, textUndoExpired, true)
+			h.answer(ctx, b, q.ID, langText(textUndoExpired, textUndoExpiredEN, lang), true)
 			return true
 		}
-		lines, _, failure := h.deleteUndoRecords(ctx, q.From.ID, entry)
+		lines, _, failure := h.deleteUndoRecords(ctx, q.From.ID, entry, lang)
 		if len(lines) == 0 {
 			h.answer(ctx, b, q.ID, failure, true)
 			return true
@@ -406,7 +409,7 @@ func (h *Handler) handleUndoCallback(ctx context.Context, b *bot.Bot, q *models.
 		if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: message.Chat.ID, MessageID: messageID}); err != nil {
 			h.logger.Warn("не удалось убрать кнопки отмены", "error", err)
 		}
-		text = textUndoDone + "\n" + strings.Join(lines, "\n")
+		text = langText(textUndoDone, textUndoDoneEN, lang) + "\n" + strings.Join(lines, "\n")
 		h.syncDashboard(ctx, b, message.Chat.ID, q.From.ID, false)
 	}
 	h.answer(ctx, b, q.ID, "", false)

@@ -473,7 +473,7 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 		entry(day(22, 0), day(22, 8), 3, 15000000, "зарплата за октябрь и премия", "зарплата"),
 		entry(day(19, 0), day(22, 10), 1, 120000, "<возврат>", "возврат"),
 	}, day(22, 0))
-	text := formatRecent(entries, day(22, 0), domain.Summary{ExpenseAmount: 125050, IncomeAmount: 15000000}, 3, true)
+	text := formatRecent(entries, day(22, 0), domain.Summary{ExpenseAmount: 125050, IncomeAmount: 15000000}, 3, true, domain.LanguageRussian)
 	want := "<b>Сегодня:</b>\n" +
 		"💰 Получено: 150 000 ₽\n" +
 		"💸 Потрачено: −1 250,50 ₽\n<pre>" +
@@ -492,10 +492,10 @@ func TestFormatRecentGroupsByDay(t *testing.T) {
 	if text != want {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
-	if formatRecent(nil, day(22, 0), domain.Summary{}, 0, true) != "🕒 Записей пока нет. Напиши, например: «кофе 350»." {
+	if formatRecent(nil, day(22, 0), domain.Summary{}, 0, true, domain.LanguageRussian) != "🕒 Записей пока нет. Напиши, например: «кофе 350»." {
 		t.Fatal("empty recent")
 	}
-	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0, true); !strings.HasPrefix(text, "<b>Сегодня:</b>\n💰 Получено: 0 ₽\n💸 Потрачено: 0 ₽\n<pre>Вчера") {
+	if text := formatRecent(entries[2:], day(22, 0), domain.Summary{}, 0, true, domain.LanguageRussian); !strings.HasPrefix(text, "<b>Сегодня:</b>\n💰 Получено: 0 ₽\n💸 Потрачено: 0 ₽\n<pre>Вчера") {
 		t.Fatalf("no spending text = %q", text)
 	}
 }
@@ -544,7 +544,7 @@ func TestFormatRecentShowsOriginalCurrencyColumn(t *testing.T) {
 		"-771,68     1,63₾  еда\n" +
 		"-771,68            кофе\n" +
 		"-771,68  1234,50$  ноутбук</pre>"
-	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0, true); !strings.Contains(text, want) {
+	if text := formatRecent(entries, day, domain.Summary{ExpenseAmount: 308672}, 0, true, domain.LanguageRussian); !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
 	}
 }
@@ -782,11 +782,11 @@ func TestStartPinsWebPanelButtonInChat(t *testing.T) {
 func TestCapitalMovesInRecentEntries(t *testing.T) {
 	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
 	entries := []recentEntry{
-		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 2912805, Title: "SBER"}),
-		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveInterest, Amount: 123000}),
-		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveSold, Amount: 500000, Title: "BTC"}),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 2912805, Title: "SBER"}, domain.LanguageRussian),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveInterest, Amount: 123000}, domain.LanguageRussian),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveSold, Amount: 500000, Title: "BTC"}, domain.LanguageRussian),
 	}
-	text := formatRecent(entries, day, domain.Summary{}, 0, true)
+	text := formatRecent(entries, day, domain.Summary{}, 0, true, domain.LanguageRussian)
 	for _, want := range []string{"29 128,05  📈 покупка SBER", "+1230,00  💹 проценты\n", "5000,00  💱 продажа BTC"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
@@ -797,15 +797,29 @@ func TestCapitalMovesInRecentEntries(t *testing.T) {
 	}
 }
 
+func TestRecentEntriesInEnglish(t *testing.T) {
+	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+	entries := []recentEntry{
+		moveEntry(domain.CapitalMove{Date: day.AddDate(0, 0, -1), Kind: domain.MoveStocks, Amount: 100000, Title: "SBER"}, domain.LanguageEnglish),
+		moveEntry(domain.CapitalMove{Date: day.AddDate(0, 0, -3), Kind: domain.MoveDeposit, Amount: 100000, Title: "Bank"}, domain.LanguageEnglish),
+	}
+	text := formatRecent(entries, day, domain.Summary{}, 0, true, domain.LanguageEnglish)
+	for _, want := range []string{"<b>Today:</b>", "💸 Spent: 0 ₽", "Yesterday\n", "📈 buy SBER", "Tue, November 3\n", "🏦 deposit Bank"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text = %q; want %q", text, want)
+		}
+	}
+}
+
 func TestRecentLinesFitNarrowPhones(t *testing.T) {
 	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
 	entries := []recentEntry{
-		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveReturned, Amount: 123456789, Title: "Bank of Georgia"}),
-		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveDeposit, Amount: 1500000, Title: "Яндекс Банк"}),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveReturned, Amount: 123456789, Title: "Bank of Georgia"}, domain.LanguageRussian),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveDeposit, Amount: 1500000, Title: "Яндекс Банк"}, domain.LanguageRussian),
 		{date: day, amount: -36004, what: "продукты в супермаркете у дома", original: "11,45₾"},
 		{date: day, amount: 1500000, what: "зарплата за октябрь и премия"},
 	}
-	text := formatRecent(entries, day, domain.Summary{}, 0, true)
+	text := formatRecent(entries, day, domain.Summary{}, 0, true, domain.LanguageRussian)
 	table := text[strings.Index(text, "<pre>")+len("<pre>") : strings.Index(text, "</pre>")]
 	for _, line := range strings.Split(html.UnescapeString(table), "\n") {
 		if cells(line) > recentWidth {
@@ -830,11 +844,11 @@ func TestRecentShortensTransferNotesAndLongLabels(t *testing.T) {
 		{"Перевод Основной → Т-Банк: 1000.00 RUB → 1000.00 RUB, комиссия 30.00 RUB", false, "комиссия перевода"},
 	}
 	for _, c := range cases {
-		if got, ok := transferLabel(c.comment, c.income); !ok || got != c.want {
-			t.Fatalf("transferLabel(%q) = %q, %v; want %q", c.comment, got, ok, c.want)
+		if got, ok := transferLabel(c.comment, c.income, domain.LanguageRussian); !ok || got != c.want {
+			t.Fatalf("transferLabel(%q, domain.LanguageRussian) = %q, %v; want %q", c.comment, got, ok, c.want)
 		}
 	}
-	if _, ok := transferLabel("Обмен валюты в обменнике", false); ok {
+	if _, ok := transferLabel("Обмен валюты в обменнике", false, domain.LanguageRussian); ok {
 		t.Fatal("a plain comment must stay as is")
 	}
 	lines := wrapCells("продукты в пятёрочке на неделю для всей семьи", 12)
@@ -846,9 +860,9 @@ func TestRecentShortensTransferNotesAndLongLabels(t *testing.T) {
 func TestRecentMovesForeignAmountBelowWhenColumnsDoNotFit(t *testing.T) {
 	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
 	text := formatRecent([]recentEntry{
-		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveReturned, Amount: 123456789, Title: "Яндекс Банк"}),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveReturned, Amount: 123456789, Title: "Яндекс Банк"}, domain.LanguageRussian),
 		{date: day, amount: -36004, what: "продукты", original: "11,45₾"},
-	}, day, domain.Summary{}, 0, true)
+	}, day, domain.Summary{}, 0, true, domain.LanguageRussian)
 	want := "<pre>Сегодня\n1 234 567,89  ↩️ со вклада\n              Яндекс Банк\n     -360,04  продукты\n      11,45₾</pre>"
 	if !strings.Contains(text, want) {
 		t.Fatalf("text:\n%s\nwant:\n%s", text, want)
@@ -860,7 +874,7 @@ func TestRecentSurvivesHugeAmounts(t *testing.T) {
 	text := formatRecent([]recentEntry{
 		{date: day, amount: 9_000_000_000_000_000, what: "огромный доход"},
 		{date: day, amount: -36004, what: "продукты", original: "11,45₾"},
-	}, day, domain.Summary{}, 0, true)
+	}, day, domain.Summary{}, 0, true, domain.LanguageRussian)
 	if !strings.Contains(text, "огромный") || !strings.Contains(text, "🟢") {
 		t.Fatalf("text = %q", text)
 	}
@@ -872,9 +886,9 @@ func TestRecentSurvivesHugeAmounts(t *testing.T) {
 func TestSaleResultsShowWithSign(t *testing.T) {
 	day := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
 	text := formatRecent([]recentEntry{
-		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveProfit, Amount: 120000, Title: "SBER"}),
-		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveLoss, Amount: 80000, Title: "BTC"}),
-	}, day, domain.Summary{}, 0, true)
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveProfit, Amount: 120000, Title: "SBER"}, domain.LanguageRussian),
+		moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveLoss, Amount: 80000, Title: "BTC"}, domain.LanguageRussian),
+	}, day, domain.Summary{}, 0, true, domain.LanguageRussian)
 	for _, want := range []string{"+1200,00  💰 прибыль SBER", "-800,00  📉 убыток BTC"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text = %q; want %q", text, want)
@@ -896,9 +910,9 @@ func TestCapitalMovesOriginalCurrencyInRecent(t *testing.T) {
 		{
 			name: "usd crypto purchase shows dollar amount and aligns with rub entries",
 			entries: []recentEntry{
-				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveCrypto, Amount: 240000, OriginalAmount: 3000, OriginalCurrency: domain.USD, Title: "NVDAX"}),
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveCrypto, Amount: 240000, OriginalAmount: 3000, OriginalCurrency: domain.USD, Title: "NVDAX"}, domain.LanguageRussian),
 				{date: day, amount: -35000, what: "кофе"},
-				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 100000, Title: "SBER"}),
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 100000, Title: "SBER"}, domain.LanguageRussian),
 			},
 			wantRows: []string{
 				"2400,00  30,00$  💎 покупка",
@@ -911,7 +925,7 @@ func TestCapitalMovesOriginalCurrencyInRecent(t *testing.T) {
 		{
 			name: "usd sale shows dollar amount in second column",
 			entries: []recentEntry{
-				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveSold, Amount: 320000, OriginalAmount: 4000, OriginalCurrency: domain.USD, Title: "NVDAX"}),
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveSold, Amount: 320000, OriginalAmount: 4000, OriginalCurrency: domain.USD, Title: "NVDAX"}, domain.LanguageRussian),
 				{date: day, amount: -35000, what: "кофе"},
 			},
 			wantRows: []string{
@@ -923,8 +937,8 @@ func TestCapitalMovesOriginalCurrencyInRecent(t *testing.T) {
 		{
 			name: "rub move without original currency keeps second column empty",
 			entries: []recentEntry{
-				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 100000, OriginalAmount: 100000, OriginalCurrency: domain.RUB, Title: "SBER"}),
-				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveCrypto, Amount: 240000, Title: "BTC"}),
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveStocks, Amount: 100000, OriginalAmount: 100000, OriginalCurrency: domain.RUB, Title: "SBER"}, domain.LanguageRussian),
+				moveEntry(domain.CapitalMove{Date: day, Kind: domain.MoveCrypto, Amount: 240000, Title: "BTC"}, domain.LanguageRussian),
 			},
 			wantRows: []string{
 				"1000,00  📈 покупка SBER",
@@ -935,7 +949,7 @@ func TestCapitalMovesOriginalCurrencyInRecent(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			text := formatRecent(tc.entries, day, domain.Summary{}, 0, true)
+			text := formatRecent(tc.entries, day, domain.Summary{}, 0, true, domain.LanguageRussian)
 			table := html.UnescapeString(text[strings.Index(text, "<pre>")+len("<pre>") : strings.Index(text, "</pre>")])
 			for _, line := range strings.Split(table, "\n") {
 				if cells(line) > recentWidth {
