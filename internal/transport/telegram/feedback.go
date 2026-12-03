@@ -16,25 +16,10 @@ import (
 )
 
 const (
-	buttonFeedbackSend   = "Отправить предложение"
-	buttonFeedbackCancel = "Отмена"
-	feedbackTTL          = 15 * time.Minute
-	maxFeedbackDrafts    = 128
-	maxFeedbackMetadata  = 1024
-	maxFeedbackMemory    = 12 << 20
-	textFeedbackStart    = `💡 <b>Предложения и ошибки</b>
-
-<b>Опиши идею или проблему</b>: что делаешь, чего ждёшь и что получается.
-Можно приложить <b>до 3 скриншотов JPEG/PNG по 1 МБ</b>, по одному или альбомом, и дописать текст отдельными сообщениями.
-<b>Не прикладывай пароли и другие секретные данные.</b>
-
-Когда всё готово, нажми <b>«Отправить предложение»</b>.
-Его увидит <b>только администратор</b> в веб-панели. Расходы и долги из этих сообщений не создаются.
-
-Черновик хранится <b>15 минут</b>; до отправки он может потеряться при перезапуске бота.
-<b>«Отмена»</b> возвращает к обычному учёту.`
-	textFeedbackExpired = "Режим предложения завершился, это сообщение не записано и не отправлено на распознавание. Открой «❔ Помощь» → «Предложить идею», чтобы начать заново, или любую кнопку меню, чтобы вернуться к учёту."
-	textFeedbackBusy    = "Сейчас слишком много черновиков. Попробуй отправить предложение чуть позже."
+	feedbackTTL         = 15 * time.Minute
+	maxFeedbackDrafts   = 128
+	maxFeedbackMetadata = 1024
+	maxFeedbackMemory   = 12 << 20
 )
 
 type feedbackDraft struct {
@@ -71,9 +56,9 @@ func (h *Handler) WithFeedback(service *feedback.Service) *Handler {
 	return h
 }
 
-func feedbackKeyboard() models.ReplyKeyboardMarkup {
+func feedbackKeyboard(lang string) models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
-		Keyboard:       [][]models.KeyboardButton{{{Text: buttonFeedbackSend}, {Text: buttonFeedbackCancel}}},
+		Keyboard:       [][]models.KeyboardButton{{{Text: langText(buttonFeedbackSend, buttonFeedbackSendEN, lang)}, {Text: langText(buttonFeedbackCancel, buttonFeedbackCancelEN, lang)}}},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	}
@@ -118,8 +103,8 @@ func (s *feedbackState) boundary(userID int64, messageID int) {
 	s.receipts[userID] = previous
 }
 
-func (h *Handler) feedbackReply(ctx context.Context, b *bot.Bot, chatID int64, text string) {
-	h.sendKeyboardMessage(ctx, b, chatID, text, "", feedbackKeyboard())
+func (h *Handler) feedbackReply(ctx context.Context, b *bot.Bot, chatID int64, text, lang string) {
+	h.sendKeyboardMessage(ctx, b, chatID, text, "", feedbackKeyboard(lang))
 }
 
 func (h *Handler) handleFeedback(ctx context.Context, b *bot.Bot, m *models.Message) bool {
@@ -127,7 +112,7 @@ func (h *Handler) handleFeedback(ctx context.Context, b *bot.Bot, m *models.Mess
 	start := actionFor(text) == actionFeedback
 	if h.feedback == nil || h.feedbackDrafts == nil {
 		if start {
-			h.sendWithMenu(ctx, b, m.Chat.ID, textSectionUnavailable)
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textSectionUnavailable, textSectionUnavailableEN, h.language(ctx, m.From.ID)))
 		}
 		return start
 	}
@@ -148,22 +133,24 @@ func (h *Handler) handleFeedback(ctx context.Context, b *bot.Bot, m *models.Mess
 	if !active && !expired && h.restoreFeedbackIntake(t) {
 		return true
 	}
+	send := text == buttonFeedbackSend || text == buttonFeedbackSendEN
+	if !start && !t.active && !t.expired && !send {
+		return false
+	}
+	t.lang = h.language(ctx, m.From.ID)
 	switch {
 	case start:
 		return h.startFeedback(t)
-	case (t.active || t.expired) && (text == buttonFeedbackCancel || text == "/cancel"):
+	case (t.active || t.expired) && (text == buttonFeedbackCancel || text == buttonFeedbackCancelEN || text == "/cancel"):
 		return h.cancelFeedback(t)
 	case (t.active || t.expired) && actionFor(text) != actionNone:
 		return h.leaveFeedback(t)
 	case t.expired:
-		h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackExpired, textFeedbackExpiredEN, t.lang))
 		return true
 	case !active:
-		if text == buttonFeedbackSend {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Черновика нет. Открой «❔ Помощь» → «Предложить идею», чтобы написать новое предложение.")
-			return true
-		}
-		return false
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackNoDraft, textFeedbackNoDraftEN, t.lang))
+		return true
 	}
 	return h.collectFeedback(t)
 }
@@ -179,6 +166,7 @@ type feedbackTurn struct {
 	entry   feedbackEntry
 	active  bool
 	expired bool
+	lang    string
 }
 
 func (s *feedbackState) used() int { return len(s.drafts) + len(s.expired) + len(s.receipts) }
@@ -187,7 +175,7 @@ func (h *Handler) restoreFeedbackIntake(t *feedbackTurn) bool {
 	ctx, b, m, s, now, requestCtx := t.ctx, t.b, t.m, t.store, t.now, t.request
 	intake, err := h.feedback.Intake(requestCtx, m.From.ID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось проверить режим предложения. Сообщение не обработано, попробуй позже.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackCheckFailed, textFeedbackCheckFailedEN, h.language(ctx, m.From.ID)))
 		return true
 	}
 	if intake.BoundaryID > 0 {
@@ -218,7 +206,7 @@ func (h *Handler) startFeedback(t *feedbackTurn) bool {
 				defer entry.draft.mu.Unlock()
 			}
 			if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
-				h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось закрыть черновик предложения. Попробуй ещё раз.")
+				h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackDraftCloseFailed, textFeedbackDraftCloseFailedEN, t.lang), t.lang)
 				return true
 			}
 			s.mu.Lock()
@@ -226,7 +214,7 @@ func (h *Handler) startFeedback(t *feedbackTurn) bool {
 			delete(s.expired, m.From.ID)
 			s.boundary(m.From.ID, m.ID)
 			s.mu.Unlock()
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Режим отправки закрыт. Открываю обращения пользователей.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackAdminClosed, textFeedbackAdminClosedEN, t.lang))
 		}
 		h.sendAdminFeedbackList(requestCtx, b, m.From.ID, 0)
 		return true
@@ -235,7 +223,7 @@ func (h *Handler) startFeedback(t *feedbackTurn) bool {
 	full := !active && (len(s.drafts) >= maxFeedbackDrafts || s.used() >= maxFeedbackMetadata)
 	s.mu.Unlock()
 	if full {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackBusy)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackBusy, textFeedbackBusyEN, t.lang))
 		return true
 	}
 	err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName))
@@ -252,7 +240,7 @@ func (h *Handler) startFeedback(t *feedbackTurn) bool {
 			s.expired[m.From.ID] = now.Add(24 * time.Hour)
 		}
 		s.mu.Unlock()
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Не удалось открыть режим предложения. Сообщения не будут обработаны как расходы; попробуй ещё раз или выйди кнопкой меню.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackOpenFailed, textFeedbackOpenFailedEN, t.lang))
 		return true
 	}
 	if !intake.Active || intake.BoundaryID > int64(m.ID) {
@@ -263,14 +251,14 @@ func (h *Handler) startFeedback(t *feedbackTurn) bool {
 	if _, ok := s.drafts[m.From.ID]; !ok {
 		if len(s.drafts) >= maxFeedbackDrafts || s.used() >= maxFeedbackMetadata {
 			s.mu.Unlock()
-			h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackBusy+" Нажми любую кнопку меню для обычного учёта.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackBusy, textFeedbackBusyEN, t.lang)+langText(textFeedbackBusyMenu, textFeedbackBusyMenuEN, t.lang))
 			return true
 		}
 		s.drafts[m.From.ID] = feedbackEntry{draft: &feedbackDraft{seen: make(map[int]bool)}, until: now.Add(feedbackTTL)}
 	}
 	s.boundary(m.From.ID, m.ID)
 	s.mu.Unlock()
-	h.sendKeyboardMessage(ctx, b, m.Chat.ID, textFeedbackStart, models.ParseModeHTML, feedbackKeyboard())
+	h.sendKeyboardMessage(ctx, b, m.Chat.ID, langText(textFeedbackStart, textFeedbackStartEN, t.lang), models.ParseModeHTML, feedbackKeyboard(t.lang))
 	return true
 
 }
@@ -300,16 +288,16 @@ func (h *Handler) cancelFeedback(t *feedbackTurn) bool {
 	}
 	cancelled, err := h.closeFeedbackIntake(t)
 	if err != nil {
-		h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось закрыть режим предложения. Попробуй ещё раз; сообщение не передано в учёт.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackCloseFailed, textFeedbackCloseFailedEN, t.lang), t.lang)
 		return true
 	}
 	uncertain := t.active && t.entry.draft.submissionID != 0
 	if uncertain {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Режим закрыт. Если отправка уже началась, предложение могло сохраниться у администратора; закрытие режима его не удаляет.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackClosedUncertain, textFeedbackClosedUncertainEN, t.lang))
 	} else if cancelled {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Предложение отменено. Можно снова вести учёт.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackCanceled, textFeedbackCanceledEN, t.lang))
 	} else {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Режим предложения завершён. Уже отправленные предложения сохраняются у администратора.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackClosed, textFeedbackClosedEN, t.lang))
 	}
 	return true
 }
@@ -320,7 +308,7 @@ func (h *Handler) leaveFeedback(t *feedbackTurn) bool {
 		defer t.entry.draft.mu.Unlock()
 	}
 	if _, err := h.closeFeedbackIntake(t); err != nil {
-		h.feedbackReply(t.ctx, t.b, t.m.Chat.ID, "Не удалось закрыть режим предложения. Попробуй ещё раз; сообщение не передано в учёт.")
+		h.feedbackReply(t.ctx, t.b, t.m.Chat.ID, langText(textFeedbackCloseFailed, textFeedbackCloseFailedEN, t.lang), t.lang)
 		return true
 	}
 	return false
@@ -336,21 +324,21 @@ func (h *Handler) collectFeedback(t *feedbackTurn) bool {
 	valid := ok && current.draft == draft && time.Now().Before(current.until)
 	s.mu.Unlock()
 	if !valid {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackExpired, textFeedbackExpiredEN, t.lang))
 		return true
 	}
 	if m.ID > 0 && draft.seen[m.ID] {
 		return true
 	}
-	if text == buttonFeedbackSend {
+	if text == buttonFeedbackSend || text == buttonFeedbackSendEN {
 		return h.submitFeedback(t, draft)
 	}
 	if draft.submissionID != 0 {
-		h.feedbackReply(ctx, b, m.Chat.ID, "Отправка уже начата. Нажми «Отправить предложение» для повторной попытки или «Отмена». Содержимое этого черновика больше не меняется.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackSending, textFeedbackSendingEN, t.lang), t.lang)
 		return true
 	}
 	if len(draft.seen) >= 64 {
-		h.feedbackReply(ctx, b, m.Chat.ID, "В черновике уже много сообщений. Отправь его или отмени и начни заново.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackTooManyMessages, textFeedbackTooManyMessagesEN, t.lang), t.lang)
 		return true
 	}
 	addition := strings.TrimSpace(m.Text)
@@ -365,35 +353,35 @@ func (h *Handler) collectFeedback(t *feedbackTurn) bool {
 		nextText += addition
 	}
 	if utf8.RuneCountInString(nextText) > feedback.MaxTextRunes {
-		h.feedbackReply(ctx, b, m.Chat.ID, "В предложении может быть не больше 4000 символов. Последнее сообщение не добавлено.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackTooLong, textFeedbackTooLongEN, t.lang), t.lang)
 		return true
 	}
 	fileID, hasImage := feedbackFile(m)
 	if !hasImage && (m.Document != nil || len(m.Photo) > 0 || m.Voice != nil || m.Video != nil || m.VideoNote != nil || m.Sticker != nil || addition == "") {
-		h.feedbackReply(ctx, b, m.Chat.ID, "Для предложения подходят текст и скриншоты JPEG/PNG до 1 МБ. Голосовые и другие файлы не распознаются.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackUnsupported, textFeedbackUnsupportedEN, t.lang), t.lang)
 		return true
 	}
 	var data []byte
 	if hasImage {
 		if len(draft.uploads) >= feedback.MaxImages {
-			h.feedbackReply(ctx, b, m.Chat.ID, "К предложению можно приложить до 3 скриншотов. Последний не добавлен.")
+			h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackTooManyScreenshots, textFeedbackTooManyScreenshotsEN, t.lang), t.lang)
 			return true
 		}
 		select {
 		case h.feedbackDownloads <- struct{}{}:
 		case <-requestCtx.Done():
-			h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось загрузить скриншот. Отправь его ещё раз.")
+			h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackScreenshotFailed, textFeedbackScreenshotFailedEN, t.lang), t.lang)
 			return true
 		}
 		var err error
 		data, err = download(requestCtx, b, fileID, feedback.MaxImageBytes)
 		<-h.feedbackDownloads
 		if err != nil {
-			h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось загрузить скриншот. Пришли JPEG/PNG до 1 МБ ещё раз.")
+			h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackScreenshotRetry, textFeedbackScreenshotRetryEN, t.lang), t.lang)
 			return true
 		}
 		if _, err := feedback.ValidateImage(data); err != nil {
-			h.feedbackReply(ctx, b, m.Chat.ID, "Нужен скриншот JPEG/PNG до 1 МБ и 16 мегапикселей. Последний файл не добавлен.")
+			h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackScreenshotInvalid, textFeedbackScreenshotInvalidEN, t.lang), t.lang)
 			return true
 		}
 	}
@@ -401,12 +389,12 @@ func (h *Handler) collectFeedback(t *feedbackTurn) bool {
 	current, ok = s.drafts[m.From.ID]
 	if !ok || current.draft != draft || !time.Now().Before(current.until) {
 		s.mu.Unlock()
-		h.sendWithMenu(ctx, b, m.Chat.ID, textFeedbackExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackExpired, textFeedbackExpiredEN, t.lang))
 		return true
 	}
 	if s.bytes+len(data) > maxFeedbackMemory {
 		s.mu.Unlock()
-		h.feedbackReply(ctx, b, m.Chat.ID, "Сейчас недостаточно места для скриншота. Отправь предложение текстом или попробуй позже. Последнее сообщение не добавлено.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackNoSpace, textFeedbackNoSpaceEN, t.lang), t.lang)
 		return true
 	}
 	current.bytes += len(data)
@@ -420,18 +408,18 @@ func (h *Handler) collectFeedback(t *feedbackTurn) bool {
 	if m.ID > 0 {
 		draft.seen[m.ID] = true
 	}
-	h.feedbackReply(ctx, b, m.Chat.ID, fmt.Sprintf("Добавлено в черновик: %d символов, скриншотов %d из 3. Можно дописать текст, приложить ещё скриншот или нажать «Отправить предложение».", utf8.RuneCountInString(draft.text), len(draft.uploads)))
+	h.feedbackReply(ctx, b, m.Chat.ID, fmt.Sprintf(langText(textFeedbackAdded, textFeedbackAddedEN, t.lang), utf8.RuneCountInString(draft.text), len(draft.uploads)), t.lang)
 	return true
 }
 
 func (h *Handler) submitFeedback(t *feedbackTurn, draft *feedbackDraft) bool {
 	ctx, b, m, s, requestCtx := t.ctx, t.b, t.m, t.store, t.request
 	if draft.text == "" && len(draft.uploads) == 0 {
-		h.feedbackReply(ctx, b, m.Chat.ID, "Сначала напиши предложение или приложи скриншот.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackEmpty, textFeedbackEmptyEN, t.lang), t.lang)
 		return true
 	}
 	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
-		h.feedbackReply(ctx, b, m.Chat.ID, "Не удалось отправить предложение. Черновик сохранён, попробуй ещё раз.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackSendFailed, textFeedbackSendFailedEN, t.lang), t.lang)
 		return true
 	}
 	if draft.submissionID == 0 {
@@ -439,15 +427,15 @@ func (h *Handler) submitFeedback(t *feedbackTurn, draft *feedbackDraft) bool {
 	}
 	_, err := h.feedback.SubmitMessage(requestCtx, m.From.ID, int64(draft.submissionID), draft.text, draft.uploads)
 	if err != nil {
-		message := "Не удалось отправить предложение. Черновик сохранён, попробуй ещё раз."
+		message := langText(textFeedbackSendFailed, textFeedbackSendFailedEN, t.lang)
 		if errors.Is(err, domain.ErrFeedbackRateLimit) {
-			message = "Можно отправить не больше 5 предложений в час. Черновик сохранён до окончания его 15 минут."
+			message = langText(textFeedbackRateLimit, textFeedbackRateLimitEN, t.lang)
 		}
-		h.feedbackReply(ctx, b, m.Chat.ID, message)
+		h.feedbackReply(ctx, b, m.Chat.ID, message, t.lang)
 		return true
 	}
 	if err := h.feedback.SetIntake(requestCtx, m.From.ID, false, int64(m.ID)); err != nil {
-		h.feedbackReply(ctx, b, m.Chat.ID, "Предложение могло сохраниться, но режим отправки не удалось закрыть. Нажми «Отправить предложение» ещё раз: повторная запись не создастся.")
+		h.feedbackReply(ctx, b, m.Chat.ID, langText(textFeedbackSubmitUncertain, textFeedbackSubmitUncertainEN, t.lang), t.lang)
 		return true
 	}
 	s.mu.Lock()
@@ -456,7 +444,7 @@ func (h *Handler) submitFeedback(t *feedbackTurn, draft *feedbackDraft) bool {
 	}
 	s.boundary(m.From.ID, m.ID)
 	s.mu.Unlock()
-	h.sendWithMenu(ctx, b, m.Chat.ID, "Спасибо! Предложение сохранено для администратора. Можно снова вести учёт.")
+	h.sendWithMenu(ctx, b, m.Chat.ID, langText(textFeedbackSaved, textFeedbackSavedEN, t.lang))
 	return true
 
 }

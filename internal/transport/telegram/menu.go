@@ -71,9 +71,9 @@ func menuKeyboard(lang string) models.ReplyKeyboardMarkup {
 	}
 }
 
-func (h *Handler) feedbackLabel(ctx context.Context, userID int64) string {
+func (h *Handler) feedbackLabel(ctx context.Context, userID int64, lang string) string {
 	if !h.auth.IsAdmin(userID) || h.feedback == nil {
-		return buttonFeedbackInvite
+		return langText(buttonFeedbackInvite, buttonFeedbackInviteEN, lang)
 	}
 	countCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()

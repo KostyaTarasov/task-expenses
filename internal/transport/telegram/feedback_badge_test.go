@@ -36,7 +36,7 @@ func TestFeedbackBadgeIsAdminOnlyAndKeepsButtonWorking(t *testing.T) {
 	if _, err = f.service.Submit(ctx, 8, "Ошибка", nil); err != nil {
 		t.Fatal(err)
 	}
-	label := func(userID int64) string { return f.handler.feedbackLabel(ctx, userID) }
+	label := func(userID int64) string { return f.handler.feedbackLabel(ctx, userID, "ru") }
 	if got := label(7); got != buttonFeedbackInvite || repo.queries != 0 {
 		t.Fatalf("member label=%s queries=%d", got, repo.queries)
 	}

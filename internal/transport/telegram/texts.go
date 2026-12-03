@@ -83,14 +83,15 @@ const (
 	buttonFeedbackAdmin  = "Предложения"
 	buttonReceipts       = "🧾 Чеки"
 
-	buttonBudgetEN   = "🕒 History"
-	buttonCapitalEN  = "💰 Total"
-	buttonWealthEN   = "💼 Finances"
-	buttonDepositsEN = "🏦 Deposits"
-	buttonStocksEN   = "📈 Stocks"
-	buttonCryptoEN   = "💎 Crypto"
-	buttonDebtsEN    = "🤝 Debts & receipts"
-	buttonHelpEN     = "❔ Help"
+	buttonBudgetEN         = "🕒 History"
+	buttonCapitalEN        = "💰 Total"
+	buttonWealthEN         = "💼 Finances"
+	buttonDepositsEN       = "🏦 Deposits"
+	buttonStocksEN         = "📈 Stocks"
+	buttonCryptoEN         = "💎 Crypto"
+	buttonDebtsEN          = "🤝 Debts & receipts"
+	buttonHelpEN           = "❔ Help"
+	buttonFeedbackInviteEN = "Suggest an idea"
 )
 
 const (
@@ -1773,3 +1774,89 @@ func langText(ru, en string, lang string) string {
 	}
 	return ru
 }
+
+const (
+	textFeedbackNoDraft              = "Черновика нет. Открой «❔ Помощь» → «Предложить идею», чтобы написать новое предложение."
+	textFeedbackNoDraftEN            = "There's no draft. Open «❔ Help» → «Suggest an idea» to write a new suggestion."
+	textFeedbackCheckFailed          = "Не удалось проверить режим предложения. Сообщение не обработано, попробуй позже."
+	textFeedbackCheckFailedEN        = "Couldn't check suggestion mode. The message wasn't processed, try again later."
+	textFeedbackDraftCloseFailed     = "Не удалось закрыть черновик предложения. Попробуй ещё раз."
+	textFeedbackDraftCloseFailedEN   = "Couldn't close the suggestion draft. Try again."
+	textFeedbackAdminClosed          = "Режим отправки закрыт. Открываю обращения пользователей."
+	textFeedbackAdminClosedEN        = "Suggestion mode closed. Opening user requests."
+	textFeedbackOpenFailed           = "Не удалось открыть режим предложения. Сообщения не будут обработаны как расходы; попробуй ещё раз или выйди кнопкой меню."
+	textFeedbackOpenFailedEN         = "Couldn't open suggestion mode. Messages won't be recorded as expenses; try again or leave with a menu button."
+	textFeedbackBusyMenu             = " Нажми любую кнопку меню для обычного учёта."
+	textFeedbackBusyMenuEN           = " Tap any menu button to keep tracking as usual."
+	textFeedbackCloseFailed          = "Не удалось закрыть режим предложения. Попробуй ещё раз; сообщение не передано в учёт."
+	textFeedbackCloseFailedEN        = "Couldn't close suggestion mode. Try again; the message wasn't recorded."
+	textFeedbackClosedUncertain      = "Режим закрыт. Если отправка уже началась, предложение могло сохраниться у администратора; закрытие режима его не удаляет."
+	textFeedbackClosedUncertainEN    = "Mode closed. If sending had already started, the suggestion may have reached the admin; closing the mode doesn't delete it."
+	textFeedbackCanceled             = "Предложение отменено. Можно снова вести учёт."
+	textFeedbackCanceledEN           = "Suggestion canceled. You can keep tracking again."
+	textFeedbackClosed               = "Режим предложения завершён. Уже отправленные предложения сохраняются у администратора."
+	textFeedbackClosedEN             = "Suggestion mode closed. Suggestions you already sent stay with the admin."
+	textFeedbackSending              = "Отправка уже начата. Нажми «Отправить предложение» для повторной попытки или «Отмена». Содержимое этого черновика больше не меняется."
+	textFeedbackSendingEN            = "Sending has already started. Tap «Send suggestion» to retry or «Cancel». This draft can no longer change."
+	textFeedbackTooManyMessages      = "В черновике уже много сообщений. Отправь его или отмени и начни заново."
+	textFeedbackTooManyMessagesEN    = "The draft already has many messages. Send it, or cancel and start over."
+	textFeedbackTooLong              = "В предложении может быть не больше 4000 символов. Последнее сообщение не добавлено."
+	textFeedbackTooLongEN            = "A suggestion can be up to 4000 characters. The last message wasn't added."
+	textFeedbackUnsupported          = "Для предложения подходят текст и скриншоты JPEG/PNG до 1 МБ. Голосовые и другие файлы не распознаются."
+	textFeedbackUnsupportedEN        = "Suggestions accept text and JPEG/PNG screenshots up to 1 MB. Voice messages and other files aren't supported."
+	textFeedbackTooManyScreenshots   = "К предложению можно приложить до 3 скриншотов. Последний не добавлен."
+	textFeedbackTooManyScreenshotsEN = "You can attach up to 3 screenshots. The last one wasn't added."
+	textFeedbackScreenshotFailed     = "Не удалось загрузить скриншот. Отправь его ещё раз."
+	textFeedbackScreenshotFailedEN   = "Couldn't upload the screenshot. Send it again."
+	textFeedbackScreenshotRetry      = "Не удалось загрузить скриншот. Пришли JPEG/PNG до 1 МБ ещё раз."
+	textFeedbackScreenshotRetryEN    = "Couldn't upload the screenshot. Send a JPEG/PNG up to 1 MB again."
+	textFeedbackScreenshotInvalid    = "Нужен скриншот JPEG/PNG до 1 МБ и 16 мегапикселей. Последний файл не добавлен."
+	textFeedbackScreenshotInvalidEN  = "A screenshot must be a JPEG/PNG up to 1 MB and 16 megapixels. The last file wasn't added."
+	textFeedbackNoSpace              = "Сейчас недостаточно места для скриншота. Отправь предложение текстом или попробуй позже. Последнее сообщение не добавлено."
+	textFeedbackNoSpaceEN            = "There's no room for the screenshot right now. Send the suggestion as text or try later. The last message wasn't added."
+	textFeedbackAdded                = "Добавлено в черновик: %d символов, скриншотов %d из 3. Можно дописать текст, приложить ещё скриншот или нажать «Отправить предложение»."
+	textFeedbackAddedEN              = "Added to the draft: %d characters, %d of 3 screenshots. You can add text, attach another screenshot or tap «Send suggestion»."
+	textFeedbackEmpty                = "Сначала напиши предложение или приложи скриншот."
+	textFeedbackEmptyEN              = "Write a suggestion or attach a screenshot first."
+	textFeedbackSendFailed           = "Не удалось отправить предложение. Черновик сохранён, попробуй ещё раз."
+	textFeedbackSendFailedEN         = "Couldn't send the suggestion. The draft is saved, try again."
+	textFeedbackRateLimit            = "Можно отправить не больше 5 предложений в час. Черновик сохранён до окончания его 15 минут."
+	textFeedbackRateLimitEN          = "You can send up to 5 suggestions an hour. The draft is kept until its 15 minutes run out."
+	textFeedbackSubmitUncertain      = "Предложение могло сохраниться, но режим отправки не удалось закрыть. Нажми «Отправить предложение» ещё раз: повторная запись не создастся."
+	textFeedbackSubmitUncertainEN    = "The suggestion may have been saved, but the mode couldn't be closed. Tap «Send suggestion» again: it won't be saved twice."
+	textFeedbackSaved                = "Спасибо! Предложение сохранено для администратора. Можно снова вести учёт."
+	textFeedbackSavedEN              = "Thanks! The suggestion is saved for the admin. You can keep tracking again."
+)
+
+const (
+	buttonFeedbackSend   = "Отправить предложение"
+	buttonFeedbackCancel = "Отмена"
+	textFeedbackStart    = `💡 <b>Предложения и ошибки</b>
+
+<b>Опиши идею или проблему</b>: что делаешь, чего ждёшь и что получается.
+Можно приложить <b>до 3 скриншотов JPEG/PNG по 1 МБ</b>, по одному или альбомом, и дописать текст отдельными сообщениями.
+<b>Не прикладывай пароли и другие секретные данные.</b>
+
+Когда всё готово, нажми <b>«Отправить предложение»</b>.
+Его увидит <b>только администратор</b> в веб-панели. Расходы и долги из этих сообщений не создаются.
+
+Черновик хранится <b>15 минут</b>; до отправки он может потеряться при перезапуске бота.
+<b>«Отмена»</b> возвращает к обычному учёту.`
+	textFeedbackExpired    = "Режим предложения завершился, это сообщение не записано и не отправлено на распознавание. Открой «❔ Помощь» → «Предложить идею», чтобы начать заново, или любую кнопку меню, чтобы вернуться к учёту."
+	textFeedbackBusy       = "Сейчас слишком много черновиков. Попробуй отправить предложение чуть позже."
+	buttonFeedbackSendEN   = "Send suggestion"
+	buttonFeedbackCancelEN = "Cancel"
+	textFeedbackStartEN    = `💡 <b>Ideas and bugs</b>
+
+<b>Describe the idea or problem</b>: what you do, what you expect and what happens.
+You can attach <b>up to 3 JPEG/PNG screenshots, 1 MB each</b>, one by one or as an album, and add text in separate messages.
+<b>Don't attach passwords or other secrets.</b>
+
+When you're done, tap <b>«Send suggestion»</b>.
+<b>Only the admin</b> will see it in the web panel. No expenses or debts are created from these messages.
+
+The draft is kept for <b>15 minutes</b>; before sending it may be lost if the bot restarts.
+<b>«Cancel»</b> takes you back to regular tracking.`
+	textFeedbackExpiredEN = "Suggestion mode has ended; this message wasn't saved or sent for recognition. Open «❔ Help» → «Suggest an idea» to start again, or tap any menu button to go back to tracking."
+	textFeedbackBusyEN    = "There are too many drafts right now. Try sending your suggestion a bit later."
+)

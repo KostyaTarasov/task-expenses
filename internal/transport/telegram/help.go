@@ -102,7 +102,7 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 				invite = langText(textHelpFeedbackAdmin, textHelpFeedbackAdminEN, lang)
 			}
 			target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=feedback"
-			text += "\n\n" + invite + "\n<a href=\"" + html.EscapeString(target) + "\">" + h.feedbackLabel(ctx, chatID) + "</a>"
+			text += "\n\n" + invite + "\n<a href=\"" + html.EscapeString(target) + "\">" + h.feedbackLabel(ctx, chatID, lang) + "</a>"
 		}
 	}
 	if page == "privacy" && strings.TrimSpace(h.panel) != "" {

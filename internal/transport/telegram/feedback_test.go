@@ -359,3 +359,23 @@ func TestFeedbackCancelAfterUncertainSaveDoesNotClaimDeletedSubmission(t *testin
 		t.Fatalf("uncertain save lost: %+v err=%v", list, err)
 	}
 }
+
+func TestEnglishFeedbackButtonsWork(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.handler.service = budget.New(f.store, time.UTC).WithLanguage(f.store)
+	if err := f.store.SetLanguage(context.Background(), 7, domain.LanguageEnglish); err != nil {
+		t.Fatal(err)
+	}
+	f.message(1, 7, buttonFeedback, false)
+	f.fake.find(t, "sendMessage", "7", "Send suggestion")
+	f.message(2, 7, "Dark theme please", false)
+	f.message(3, 7, buttonFeedbackCancelEN, false)
+	f.fake.find(t, "sendMessage", "7", "Suggestion canceled")
+	f.message(4, 7, buttonFeedback, false)
+	f.message(5, 7, "Dark theme please", false)
+	f.message(6, 7, buttonFeedbackSendEN, false)
+	f.fake.find(t, "sendMessage", "7", "The suggestion is saved for the admin")
+	if list, err := f.service.List(context.Background(), 25, 0, ""); err != nil || len(list.Items) != 1 {
+		t.Fatalf("list = %+v err=%v", list, err)
+	}
+}
