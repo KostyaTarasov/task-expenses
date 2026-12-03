@@ -131,40 +131,40 @@ func (h *Handler) newPhotoChoice(m *models.Message) (*photoChoice, bool, error) 
 	return choice, true, nil
 }
 
-func photoIntentReplyKeyboard() models.ReplyKeyboardMarkup {
+func photoIntentReplyKeyboard(lang string) models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonPhotoSplit}},
-			{{Text: buttonPhotoStatement}},
-			{{Text: buttonPhotoInvestments}},
-			{{Text: buttonPhotoCancel}},
+			{{Text: langText(buttonPhotoSplit, buttonPhotoSplitEN, lang)}},
+			{{Text: langText(buttonPhotoStatement, buttonPhotoStatementEN, lang)}},
+			{{Text: langText(buttonPhotoInvestments, buttonPhotoInvestmentsEN, lang)}},
+			{{Text: langText(buttonPhotoCancel, buttonPhotoCancelEN, lang)}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	}
 }
 
-func photoDebtKeyboard() models.ReplyKeyboardMarkup {
-	return models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: buttonPhotoCancel}}}, ResizeKeyboard: true, IsPersistent: true}
+func photoDebtKeyboard(lang string) models.ReplyKeyboardMarkup {
+	return models.ReplyKeyboardMarkup{Keyboard: [][]models.KeyboardButton{{{Text: langText(buttonPhotoCancel, buttonPhotoCancelEN, lang)}}}, ResizeKeyboard: true, IsPersistent: true}
 }
 
 func photoIntentFromText(text string) string {
 	switch strings.TrimSpace(text) {
-	case buttonPhotoSplit, "Разделить чек", "разделить чек":
+	case buttonPhotoSplit, buttonPhotoSplitEN, "Разделить чек", "разделить чек":
 		return "split"
-	case buttonPhotoExpense:
+	case buttonPhotoExpense, buttonPhotoExpenseEN:
 		return "expense"
-	case buttonPhotoIncome:
+	case buttonPhotoIncome, buttonPhotoIncomeEN:
 		return "income"
-	case buttonPhotoStatement:
+	case buttonPhotoStatement, buttonPhotoStatementEN:
 		return "statement"
-	case buttonPhotoInvestments:
+	case buttonPhotoInvestments, buttonPhotoInvestmentsEN:
 		return "investments"
-	case buttonPhotoInspect:
+	case buttonPhotoInspect, buttonPhotoInspectEN:
 		return "inspect"
-	case buttonPhotoDebt:
+	case buttonPhotoDebt, buttonPhotoDebtEN:
 		return "debt"
-	case buttonPhotoCancel, "/cancel":
+	case buttonPhotoCancel, buttonPhotoCancelEN, "/cancel":
 		return "cancel"
 	}
 	return ""
@@ -255,7 +255,7 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 		reply := m.ReplyToMessage
 		if reply == nil || reply.From == nil || reply.From.ID != m.From.ID || reply.Chat.ID != m.Chat.ID || !isPhotoMessage(reply) {
 			h.clearPending(m.From.ID)
-			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoReplyToImage)
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoReplyToImage, textPhotoReplyToImageEN, h.language(ctx, m.From.ID)))
 			return true
 		}
 		copy := *m
@@ -264,12 +264,12 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	}
 	if isPhotoMessage(m) {
 		if m.Document != nil && m.Document.FileSize > maxPhotoBytes {
-			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoTooLarge)
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoTooLarge, textPhotoTooLargeEN, h.language(ctx, m.From.ID)))
 			return true
 		}
 		choice, fresh, err := h.newPhotoChoice(m)
 		if err != nil {
-			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoTooMany)
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoTooMany, textPhotoTooManyEN, h.language(ctx, m.From.ID)))
 			return true
 		}
 		if !fresh {
@@ -285,11 +285,11 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 			return true
 		}
 		if !alreadyWaiting {
-			keyboard := photoIntentReplyKeyboard()
+			keyboard := photoIntentReplyKeyboard(h.language(ctx, m.From.ID))
 			if app := h.offerPhotoEditor(ctx, m, choice); app != "" {
 				keyboard.Keyboard[0][0].WebApp = &models.WebAppInfo{URL: app}
 			}
-			text := textPhotoChoose
+			text := langText(textPhotoChoose, textPhotoChooseEN, h.language(ctx, m.From.ID))
 			if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: text, ReplyMarkup: keyboard}); err != nil {
 				h.logger.Warn("не удалось предложить действие для фото", "error", err)
 				h.discardPhotoChoice(choice)
@@ -310,18 +310,18 @@ func (h *Handler) handlePhotoMessage(ctx context.Context, b *bot.Bot, m *models.
 	if actionFor(text) != actionNone {
 		return false
 	}
-	if text == buttonPhotoCancel || text == "/cancel" || strings.EqualFold(text, "Отмена") {
+	if text == buttonPhotoCancel || text == buttonPhotoCancelEN || text == "/cancel" || strings.EqualFold(text, "Отмена") || strings.EqualFold(text, "Cancel") {
 		h.discardPhotoChoice(choice)
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceCanceled)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoChoiceCanceled, textPhotoChoiceCanceledEN, h.language(ctx, m.From.ID)))
 		return true
 	}
 	if !time.Now().Before(choice.until) {
 		h.discardPhotoChoice(choice)
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, h.language(ctx, m.From.ID)))
 		return true
 	}
 	if !photoDebtReady(text) {
-		h.sendDebtKeyboard(ctx, b, m.Chat.ID, textPhotoDebtDetails, photoDebtKeyboard())
+		h.sendDebtKeyboard(ctx, b, m.Chat.ID, langText(textPhotoDebtDetails, textPhotoDebtDetailsEN, h.language(ctx, m.From.ID)), photoDebtKeyboard(h.language(ctx, m.From.ID)))
 		return true
 	}
 	h.usePhotoChoice(ctx, b, choice, "debt", text, started)
@@ -414,9 +414,10 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 	if !strings.HasPrefix(q.Data, photoCallbackPrefix) {
 		return false
 	}
+	lang := h.language(ctx, q.From.ID)
 	parts := strings.Split(q.Data, ":")
 	if len(parts) != 3 {
-		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
+		h.answer(ctx, b, q.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, lang), true)
 		return true
 	}
 	s := h.photoChoices
@@ -424,7 +425,7 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 	choice := s.choices[parts[1]]
 	s.mu.Unlock()
 	if choice == nil {
-		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
+		h.answer(ctx, b, q.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, lang), true)
 		return true
 	}
 	choice.mu.Lock()
@@ -432,21 +433,21 @@ func (h *Handler) handlePhotoCallback(ctx context.Context, b *bot.Bot, q *models
 	finished, expired := choice.finished, !time.Now().Before(choice.until)
 	choice.mu.Unlock()
 	if !valid {
-		h.answer(ctx, b, q.ID, textPhotoAuthorOnly, true)
+		h.answer(ctx, b, q.ID, langText(textPhotoAuthorOnly, textPhotoAuthorOnlyEN, lang), true)
 		return true
 	}
 	if finished || expired {
-		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
+		h.answer(ctx, b, q.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, lang), true)
 		return true
 	}
 	if h.feedbackActive(ctx, q.From.ID) {
-		h.answer(ctx, b, q.ID, textPhotoFinishFeedback, true)
+		h.answer(ctx, b, q.ID, langText(textPhotoFinishFeedback, textPhotoFinishFeedbackEN, lang), true)
 		return true
 	}
 	switch parts[2] {
 	case "expense", "income", "statement", "split", "investments", "inspect":
 	default:
-		h.answer(ctx, b, q.ID, textPhotoChoiceExpired, true)
+		h.answer(ctx, b, q.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, lang), true)
 		return true
 	}
 	h.answer(ctx, b, q.ID, "", false)
@@ -460,12 +461,12 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 	}
 	intent := photoIntentFromText(m.Text)
 	pending := h.peekDebtPending(m.From.ID)
-	if intent == "" && pending.step == debtStepPhotoIntent && strings.EqualFold(strings.TrimSpace(m.Text), "Отмена") {
+	if intent == "" && pending.step == debtStepPhotoIntent && (strings.EqualFold(strings.TrimSpace(m.Text), "Отмена") || strings.EqualFold(strings.TrimSpace(m.Text), "Cancel")) {
 		intent = "cancel"
 	}
 	if intent == "" {
 		if pending.step == debtStepPhotoIntent {
-			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, h.language(ctx, m.From.ID)))
 			return true
 		}
 		return false
@@ -474,7 +475,7 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 		return false
 	}
 	if pending.step != debtStepPhotoIntent {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, h.language(ctx, m.From.ID)))
 		return true
 	}
 	h.photoChoices.mu.Lock()
@@ -482,7 +483,7 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 	h.photoChoices.mu.Unlock()
 	if choice == nil {
 		h.takeDebtPending(m.From.ID)
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, h.language(ctx, m.From.ID)))
 		return true
 	}
 	choice.mu.Lock()
@@ -490,16 +491,16 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 	fresh := !choice.finished && time.Now().Before(choice.until)
 	choice.mu.Unlock()
 	if !author {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoAuthorOnly)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoAuthorOnly, textPhotoAuthorOnlyEN, h.language(ctx, m.From.ID)))
 		return true
 	}
 	if !fresh {
 		h.takeDebtPending(m.From.ID)
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoChoiceExpired)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoChoiceExpired, textPhotoChoiceExpiredEN, h.language(ctx, m.From.ID)))
 		return true
 	}
 	if intent != "cancel" && h.feedbackActive(ctx, m.From.ID) {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoFinishFeedback)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoFinishFeedback, textPhotoFinishFeedbackEN, h.language(ctx, m.From.ID)))
 		return true
 	}
 	h.debtStepsMu.Lock()
@@ -517,6 +518,7 @@ func (h *Handler) photoIntentInput(ctx context.Context, b *bot.Bot, m *models.Me
 }
 
 func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoChoice, intent, caption string, started time.Time) {
+	lang := h.language(ctx, choice.message.From.ID)
 	choice.mu.Lock()
 	if choice.finished || !time.Now().Before(choice.until) {
 		choice.mu.Unlock()
@@ -526,12 +528,12 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	if err != nil {
 		choice.mu.Unlock()
 		h.logger.Warn("не удалось обновить выбор действия с фото", "error", err)
-		h.send(ctx, b, choice.message.Chat.ID, textUnavailable)
+		h.send(ctx, b, choice.message.Chat.ID, langText(textUnavailable, textUnavailableEN, lang))
 		return
 	}
 	if !released {
 		choice.mu.Unlock()
-		h.send(ctx, b, choice.message.Chat.ID, textReceiptPhotoOpenInPanel)
+		h.send(ctx, b, choice.message.Chat.ID, langText(textReceiptPhotoOpenInPanel, textReceiptPhotoOpenInPanelEN, lang))
 		return
 	}
 	if intent == "debt" && !photoDebtReady(caption) {
@@ -539,7 +541,7 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 		h.photoChoices.awaiting[choice.message.From.ID] = choice
 		h.photoChoices.mu.Unlock()
 		choice.mu.Unlock()
-		h.sendDebtKeyboard(ctx, b, choice.message.Chat.ID, textPhotoDebtDetails, photoDebtKeyboard())
+		h.sendDebtKeyboard(ctx, b, choice.message.Chat.ID, langText(textPhotoDebtDetails, textPhotoDebtDetailsEN, lang), photoDebtKeyboard(lang))
 		return
 	}
 	choice.finished = true
@@ -547,7 +549,7 @@ func (h *Handler) usePhotoChoice(ctx context.Context, b *bot.Bot, choice *photoC
 	h.clearPhotoAwaiting(choice)
 	choice.mu.Unlock()
 	if intent == "cancel" {
-		h.sendWithMenu(ctx, b, choice.message.Chat.ID, textPhotoChoiceCanceled)
+		h.sendWithMenu(ctx, b, choice.message.Chat.ID, langText(textPhotoChoiceCanceled, textPhotoChoiceCanceledEN, lang))
 		return
 	}
 	h.recordPhotoIntent(ctx, choice.token, intent)
@@ -632,6 +634,7 @@ func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photo
 }
 
 func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string) (string, bool) {
+	lang := h.language(ctx, choice.message.From.ID)
 	m := choice.message
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
@@ -643,7 +646,7 @@ func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoCh
 	defer release()
 	data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoDownloadFailed, textPhotoDownloadFailedEN, lang))
 		return "", false
 	}
 	request := "Запиши операции из выписки по фото."
@@ -661,19 +664,20 @@ func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoCh
 		return "", false
 	}
 	if truncated {
-		h.send(ctx, b, m.Chat.ID, textPhotoTruncated)
+		h.send(ctx, b, m.Chat.ID, langText(textPhotoTruncated, textPhotoTruncatedEN, lang))
 	}
 	return text, true
 }
 
 func (h *Handler) runStatementFallback(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string, started time.Time) {
+	lang := h.language(ctx, choice.message.From.ID)
 	m := choice.message
 	h.acknowledgeAI(ctx, b, &m)
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoDownloadFailed, textPhotoDownloadFailedEN, lang))
 		return
 	}
 	ocrCtx, usage := llm.WithUsage(requestCtx)
@@ -684,11 +688,11 @@ func (h *Handler) runStatementFallback(ctx context.Context, b *bot.Bot, choice *
 		return
 	}
 	if strings.TrimSpace(text) == "" {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoUnreadable)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoUnreadable, textPhotoUnreadableEN, lang))
 		return
 	}
 	if truncated {
-		h.send(ctx, b, m.Chat.ID, textPhotoTruncated)
+		h.send(ctx, b, m.Chat.ID, langText(textPhotoTruncated, textPhotoTruncatedEN, lang))
 	}
 	file := choice.file
 	file.text = text
@@ -704,15 +708,16 @@ func (h *Handler) recordPhotoIntent(ctx context.Context, token, intent string) {
 }
 
 func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoChoice, intent, caption string, started time.Time) {
+	lang := h.language(ctx, choice.message.From.ID)
 	m := choice.message
 	if !h.media.Sees() {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoUnavailable)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoUnavailable, textPhotoUnavailableEN, lang))
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textUnavailable)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textUnavailable, textUnavailableEN, lang))
 		return
 	}
 	if intent == "inspect" || intent == "investments" {
@@ -725,7 +730,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		defer release()
 		data, err := download(requestCtx, b, choice.file.fileID, maxPhotoBytes)
 		if err != nil {
-			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoDownloadFailed)
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoDownloadFailed, textPhotoDownloadFailedEN, lang))
 			return
 		}
 		ocrCtx, usage := llm.WithUsage(requestCtx)
@@ -750,9 +755,9 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 			return
 		}
 		if strings.TrimSpace(text) == "" {
-			text = textPhotoUnreadable
+			text = langText(textPhotoUnreadable, textPhotoUnreadableEN, lang)
 		}
-		h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoNotSaved+"\n"+strings.TrimSpace(text))
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoNotSaved, textPhotoNotSavedEN, lang)+"\n"+strings.TrimSpace(text))
 		return
 	}
 	if intent == "statement" {
@@ -771,12 +776,13 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 }
 
 func (h *Handler) photoSlot(ctx context.Context, b *bot.Bot, m *models.Message) (func(), error) {
+	lang := h.language(ctx, m.From.ID)
 	if h.queue == nil {
 		return func() {}, nil
 	}
 	return h.queue.enter(ctx, m.From.ID, func() {
 		if m.ID > 0 {
-			h.send(ctx, b, m.Chat.ID, textAIQueued)
+			h.send(ctx, b, m.Chat.ID, langText(textAIQueued, textAIQueuedEN, lang))
 		}
 	})
 }
@@ -786,14 +792,15 @@ func (h *Handler) emptyReceiptInput() domain.ReceiptInput {
 }
 
 func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.Message, file *attachment, promptID int, replyModes bool) {
+	lang := h.language(ctx, m.From.ID)
 	if h.receipts == nil || h.auth == nil || h.panelApp() == "" {
-		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textReceiptDraftUnavailable, nil)
+		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, langText(textReceiptDraftUnavailable, textReceiptDraftUnavailableEN, lang), nil)
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
-		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, textUnavailable, nil)
+		h.sendReceiptDraftMessage(ctx, b, m.Chat.ID, promptID, langText(textUnavailable, textUnavailableEN, lang), nil)
 		return
 	}
 	if file != nil && h.media.Sees() {
@@ -802,7 +809,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		} else {
 			progressCtx, stopProgress := context.WithTimeout(ctx, 3*time.Second)
 			_, err := b.EditMessageText(progressCtx, &bot.EditMessageTextParams{
-				ChatID: m.Chat.ID, MessageID: promptID, Text: textReceiptDraftReading,
+				ChatID: m.Chat.ID, MessageID: promptID, Text: langText(textReceiptDraftReading, textReceiptDraftReadingEN, lang),
 				ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{}},
 			})
 			stopProgress()
@@ -824,7 +831,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 			h.sendReceiptDraftMessage(saveCtx, b, m.Chat.ID, promptID, err.Error(), nil)
 			return
 		}
-		h.sendReceiptDraftMessage(saveCtx, b, m.Chat.ID, promptID, textReceiptDraftFailed, nil)
+		h.sendReceiptDraftMessage(saveCtx, b, m.Chat.ID, promptID, langText(textReceiptDraftFailed, textReceiptDraftFailedEN, lang), nil)
 		return
 	}
 	if file != nil && photo == nil {
@@ -837,9 +844,9 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 			h.logger.Warn("не удалось сохранить фото чека", "receipt_id", draft.ID, "error", err)
 		}
 	}
-	text := textReceiptDraftReady
+	text := langText(textReceiptDraftReady, textReceiptDraftReadyEN, lang)
 	if fallback {
-		text = textReceiptDraftManual
+		text = langText(textReceiptDraftManual, textReceiptDraftManualEN, lang)
 	}
 	if file != nil && explicitPhotoIntent(m.Caption) == "split" && wantsEqualReceipt(m.Caption) {
 		view, err := h.receipts.StartCollaboration(saveCtx, draft.ID, m.From.ID, draft.Revision, domain.ReceiptModeEqual)
@@ -850,7 +857,7 @@ func (h *Handler) createReceiptDraft(ctx context.Context, b *bot.Bot, m *models.
 		h.logger.Warn("не удалось выбрать режим чека по подписи", "error", err)
 	}
 	if replyModes {
-		prompt := textReceiptModePrompt
+		prompt := langText(textReceiptModePrompt, textReceiptModePromptEN, lang)
 		if fallback {
 			prompt = text + "\n\n" + prompt
 		}
@@ -968,6 +975,7 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 }
 
 func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch domain.StatementPhotoBatch) {
+	lang := h.language(ctx, batch.Owner)
 	m := &models.Message{From: &models.User{ID: batch.Owner}, Chat: models.Chat{ID: batch.Owner, Type: models.ChatTypePrivate}}
 	h.send(ctx, b, m.Chat.ID, textStatementProcessing)
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
@@ -991,7 +999,7 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 	if combined == "" {
 		h.logger.Warn("не удалось распознать выписку", "user_id", batch.Owner)
 		_ = h.receipts.FinishStatementPhotoBatch(save, batch, "failed")
-		h.send(ctx, b, m.Chat.ID, textPhotoUnreadable)
+		h.send(ctx, b, m.Chat.ID, langText(textPhotoUnreadable, textPhotoUnreadableEN, lang))
 		return
 	}
 	file := &attachment{mime: "image/jpeg"}
@@ -1071,13 +1079,14 @@ func (h *Handler) sendReceiptEditor(ctx context.Context, b *bot.Bot, m *models.M
 }
 
 func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Message, id string) {
+	lang := h.language(ctx, m.From.ID)
 	slot := 0
 	if target, generation, participant, ok := parseReceiptInviteTarget(id); ok && m.Chat.Type == models.ChatTypePrivate && m.Chat.ID == m.From.ID {
 		id, slot = target, participant
 		ctx = receipt.WithCollaborationGeneration(ctx, generation)
 	}
 	if h.receipts == nil || !receipt.ValidID(id) {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек не найден или недоступен.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textReceiptNotFound, textReceiptNotFoundEN, lang))
 		return
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
@@ -1086,23 +1095,22 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 		return
 	}
 	if slot != 0 {
-		h.sendWithMenu(ctx, b, m.Chat.ID, textReceiptForwardAccess)
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textReceiptForwardAccess, textReceiptForwardAccessEN, lang))
 		return
 	}
 	draft, err := h.receipts.Get(requestCtx, id, m.From.ID)
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек не найден, истёк или принадлежит другому пользователю.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textReceiptNotYours, textReceiptNotYoursEN, lang))
 		return
 	}
 	if draft.Status != domain.ReceiptStatusCommitted || draft.Result == nil {
 		if h.auth == nil || h.panelApp() == "" {
-			h.sendWithMenu(ctx, b, m.Chat.ID, "Чек ещё не подтверждён. Заверши его в редакторе.")
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textReceiptUnconfirmed, textReceiptUnconfirmedEN, lang))
 			return
 		}
-		h.sendReceiptEditor(ctx, b, m, id, "Чек ещё не подтверждён. Проверь доли в редакторе.")
+		h.sendReceiptEditor(ctx, b, m, id, langText(textReceiptCheckShares, textReceiptCheckSharesEN, lang))
 		return
 	}
-	lang := h.language(ctx, m.From.ID)
 	var ids []int64
 	var lines []string
 	for _, d := range draft.Result.Debts {
@@ -1110,10 +1118,10 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 		lines = append(lines, d.Counterparty+" — "+debtSum(d, lang))
 	}
 	if len(ids) == 0 {
-		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Долгов для отправки нет.")
+		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textReceiptSavedNoDebts, textReceiptSavedNoDebtsEN, lang))
 		return
 	}
-	h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Подготовлены отдельные долги:\n"+strings.Join(lines, "\n")+"\nВыбери получателя для каждой суммы. Старые долги не объединяются.")
+	h.sendWithMenu(ctx, b, m.Chat.ID, fmt.Sprintf(langText(textReceiptSeparateDebts, textReceiptSeparateDebtsEN, lang), strings.Join(lines, "\n")))
 	h.offerInvites(requestCtx, b, m.Chat.ID, m.From.ID, ids)
 }
 

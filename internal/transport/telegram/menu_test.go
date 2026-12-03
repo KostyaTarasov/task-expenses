@@ -986,4 +986,13 @@ func TestEnglishButtonsRouteLikeRussian(t *testing.T) {
 			t.Errorf("helpPageFor(%q) = %q; want %q", en, got, want)
 		}
 	}
+	for ru, en := range map[string]string{
+		buttonPhotoSplit: buttonPhotoSplitEN, buttonPhotoExpense: buttonPhotoExpenseEN, buttonPhotoIncome: buttonPhotoIncomeEN,
+		buttonPhotoStatement: buttonPhotoStatementEN, buttonPhotoInvestments: buttonPhotoInvestmentsEN, buttonPhotoInspect: buttonPhotoInspectEN,
+		buttonPhotoDebt: buttonPhotoDebtEN, buttonPhotoCancel: buttonPhotoCancelEN,
+	} {
+		if got, want := photoIntentFromText(en), photoIntentFromText(ru); got != want || want == "" {
+			t.Errorf("photoIntentFromText(%q) = %q; want %q", en, got, want)
+		}
+	}
 }
