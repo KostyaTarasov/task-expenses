@@ -100,3 +100,24 @@ func TestImportStatementBatchThreeImagesCombinedInOrder(t *testing.T) {
 		t.Fatalf("батч не завершён: %v", err)
 	}
 }
+
+func TestImportStatementBatchUsesEnglishProcessingNotice(t *testing.T) {
+	f := newPhotoBot(t)
+	ctx := context.Background()
+	if err := f.store.UpsertUser(ctx, 42, "User"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SetLanguage(ctx, 42, domain.LanguageEnglish); err != nil {
+		t.Fatal(err)
+	}
+	f.vision.text = "28.11, SPAR, 1.15 GEL, debit"
+	if err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{onePixelPNGStatement(t)}); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := f.h.receipts.ClaimStatementPhotoBatch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.importStatementBatch(ctx, f.b, batch)
+	f.fake.find(t, "sendMessage", "42", textStatementProcessingEN)
+}

@@ -101,7 +101,7 @@ func newPhotoBot(t *testing.T) *photoBot {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expenses := budget.New(f.store, time.UTC)
+	expenses := budget.New(f.store, time.UTC).WithLanguage(f.store)
 	f.h = New(assistant.New(f.chat, expenses, time.UTC).WithDebts(debt.New(f.store, time.UTC)), expenses, slog.New(slog.NewTextHandler(io.Discard, nil))).
 		WithDebts(debt.New(f.store, time.UTC)).WithBotUsername("family_bot").WithMedia(assistant.NewMedia(nil, f.vision)).WithPanel(auth.New(nil, nil).WithBotToken("123:test"), "https://panel.example").WithReceipts(receipt.New(f.store).WithAccounts(expenses))
 	return f

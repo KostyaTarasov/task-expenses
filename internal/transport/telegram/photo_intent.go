@@ -576,8 +576,9 @@ func (h *Handler) releasePhotoOffer(ctx context.Context, choice *photoChoice) (b
 
 func (h *Handler) runStatementAll(ctx context.Context, b *bot.Bot, choice *photoChoice, caption string, started time.Time) {
 	m := choice.message
+	lang := h.language(ctx, m.From.ID)
 	h.acknowledgeAI(ctx, b, &m)
-	h.send(ctx, b, m.Chat.ID, textStatementProcessing)
+	h.send(ctx, b, m.Chat.ID, langText(textStatementProcessing, textStatementProcessingEN, lang))
 	all := []*photoChoice{choice}
 	var others []*photoChoice
 	s := h.photoChoices
@@ -977,7 +978,7 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch domain.StatementPhotoBatch) {
 	lang := h.language(ctx, batch.Owner)
 	m := &models.Message{From: &models.User{ID: batch.Owner}, Chat: models.Chat{ID: batch.Owner, Type: models.ChatTypePrivate}}
-	h.send(ctx, b, m.Chat.ID, textStatementProcessing)
+	h.send(ctx, b, m.Chat.ID, langText(textStatementProcessing, textStatementProcessingEN, lang))
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
 	defer stop()
 	var photos []string
@@ -1014,8 +1015,9 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 }
 
 func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
+	lang := h.language(ctx, job.Owner)
 	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
-	h.send(ctx, b, m.Chat.ID, textStatementProcessing)
+	h.send(ctx, b, m.Chat.ID, langText(textStatementProcessing, textStatementProcessingEN, lang))
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
 	var data []byte
 	var err error

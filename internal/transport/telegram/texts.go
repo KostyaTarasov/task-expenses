@@ -1790,7 +1790,10 @@ const (
 		"Specify card number or phone for SBP. Friends will see them in the debts list"
 )
 
-const textStatementProcessing = "Начал разбирать историю банка. Это может занять несколько минут. Результат пришлю в этот чат."
+const (
+	textStatementProcessing   = "Начал разбирать историю банка. Это может занять несколько минут. Результат пришлю в этот чат."
+	textStatementProcessingEN = "Started parsing your bank history. This may take a few minutes. I'll send the result to this chat."
+)
 
 const (
 	textStatementQueued = "⏳ Выписка в очереди на разбор. Отвечу, как только дойдёт очередь."
