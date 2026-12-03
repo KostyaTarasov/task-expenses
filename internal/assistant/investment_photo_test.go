@@ -56,4 +56,14 @@ func TestParseInvestmentPhotoNormalizesThousandsAndDropsZeroFee(t *testing.T) {
 	if euro.Paid != "1234567 USDT" || euro.Received != "1,500 BTC" || euro.UnitPrice != "3742,34 USDT" {
 		t.Fatalf("euro = %+v", euro)
 	}
+
+	signedBuy := parseInvestmentPhoto(`{"kind":"buy","status":"filled","contract":"BTCUSDT","paid":"-72.1784 USDT","received":"-0.001 BTC","unit_price":"-52684.9 USDT"}`)
+	if signedBuy.Paid != "72.1784 USDT" || signedBuy.Received != "" || signedBuy.UnitPrice != "" {
+		t.Fatalf("signedBuy = %+v", signedBuy)
+	}
+
+	unicodeMinus := parseInvestmentPhoto(`{"kind":"sell","status":"filled","paid":"−1,234.50 BTC","unit_price":"52497.5 USDT"}`)
+	if unicodeMinus.Paid != "1234.50 BTC" {
+		t.Fatalf("unicodeMinus = %+v", unicodeMinus)
+	}
 }

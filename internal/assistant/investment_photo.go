@@ -34,13 +34,14 @@ var (
 	photoQuantityPattern      = regexp.MustCompile(`^` + photoDecimal + `$`)
 	photoTickerPattern        = regexp.MustCompile(`^` + photoTicker + `$`)
 	photoAmountPattern        = regexp.MustCompile(`^\+?` + photoDecimal + ` (` + photoTicker + `|[₽$€₾£¥])$`)
+	photoPaidPattern          = regexp.MustCompile(`^[+−-]?` + photoDecimal + ` (` + photoTicker + `|[₽$€₾£¥])$`)
 	photoDatePattern          = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	photoCashFlowPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + ` ` + photoTicker + `$`)
 	photoPositionPattern      = regexp.MustCompile(`^[+-]?` + photoDecimal + `$`)
 	photoJournalKind          = regexp.MustCompile(`"kind"\s*:\s*"journal"`)
-	photoCommaThousands       = regexp.MustCompile(`^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)$|^[+-]?[0-9]{1,3}(,[0-9]{3}){2,}$`)
-	photoDotThousands         = regexp.MustCompile(`^[+-]?[0-9]{1,3}(\.[0-9]{3})+(,[0-9]+)$|^[+-]?[0-9]{1,3}(\.[0-9]{3}){2,}$`)
-	photoSpaceThousands       = regexp.MustCompile(`^[+-]?[0-9]{1,3}([ \x{00a0}\x{202f}][0-9]{3})+([.,][0-9]+)?$`)
+	photoCommaThousands       = regexp.MustCompile(`^[+−-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)$|^[+−-]?[0-9]{1,3}(,[0-9]{3}){2,}$`)
+	photoDotThousands         = regexp.MustCompile(`^[+−-]?[0-9]{1,3}(\.[0-9]{3})+(,[0-9]+)$|^[+−-]?[0-9]{1,3}(\.[0-9]{3}){2,}$`)
+	photoSpaceThousands       = regexp.MustCompile(`^[+−-]?[0-9]{1,3}([ \x{00a0}\x{202f}][0-9]{3})+([.,][0-9]+)?$`)
 )
 
 func (m *Media) InvestmentPhoto(ctx context.Context, image []byte, mime string) (InvestmentPhoto, error) {
@@ -83,9 +84,9 @@ func parseInvestmentPhoto(text string) InvestmentPhoto {
 		photo.Position = investmentPhotoField(normalizePhotoDecimal(photo.Position), photoPositionPattern)
 		return photo
 	}
-	photo.Paid = investmentPhotoAmount(photo.Paid, photoAmountPattern)
+	photo.Paid = investmentPhotoAmount(photo.Paid, photoPaidPattern)
 	photo.Received = investmentPhotoAmount(photo.Received, photoAmountPattern)
-	photo.Paid = strings.TrimPrefix(photo.Paid, "+")
+	photo.Paid = strings.TrimLeft(photo.Paid, "+-−")
 	photo.Received = strings.TrimPrefix(photo.Received, "+")
 	photo.Date = investmentPhotoField(photo.Date, photoDatePattern)
 	photo.Fee = investmentPhotoAmount(photo.Fee, photoAmountPattern)

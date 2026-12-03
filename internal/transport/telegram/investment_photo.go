@@ -289,7 +289,9 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 		qty = domain.Quantity(recvDec)
 	} else {
 		priceRaw, priceUnit, ok := strings.Cut(photo.UnitPrice, " ")
-		if !ok || !strings.EqualFold(strings.TrimSpace(priceUnit), upperPaid) {
+		_, paidAccountCurrency, okPaidUnit := investmentPhotoCurrency(upperPaid)
+		_, priceAccountCurrency, okPriceUnit := investmentPhotoCurrency(priceUnit)
+		if !ok || !okPaidUnit || !okPriceUnit || priceAccountCurrency != paidAccountCurrency {
 			return investmentPhotoPurchase{}, false
 		}
 		rawTicker, ok = investmentPhotoContractBase(photo.Contract, priceUnit)
@@ -382,7 +384,8 @@ func parseInvestmentPhotoSale(photo assistant.InvestmentPhoto) (*investmentPhoto
 		}
 	} else {
 		priceRaw, priceUnit, found := strings.Cut(photo.UnitPrice, " ")
-		if !found || !strings.EqualFold(strings.TrimSpace(priceUnit), strings.TrimSpace(proceedsUnit)) {
+		_, priceAccountCurrency, validUnit := investmentPhotoCurrency(priceUnit)
+		if !found || !validUnit || priceAccountCurrency != accountCurrency {
 			return nil, false
 		}
 		rawTicker, ok = investmentPhotoContractBase(photo.Contract, priceUnit)
@@ -401,7 +404,8 @@ func parseInvestmentPhotoSale(photo assistant.InvestmentPhoto) (*investmentPhoto
 	var comment string
 	if photo.Fee != "" {
 		feeRaw, feeUnit, found := strings.Cut(photo.Fee, " ")
-		if !found || !strings.EqualFold(strings.TrimSpace(feeUnit), strings.TrimSpace(proceedsUnit)) {
+		_, feeAccountCurrency, validFee := investmentPhotoCurrency(feeUnit)
+		if !found || !validFee || feeAccountCurrency != accountCurrency {
 			return nil, false
 		}
 		fee, valid := investmentPhotoDecimal(feeRaw)

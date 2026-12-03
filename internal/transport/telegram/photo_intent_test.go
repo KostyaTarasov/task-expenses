@@ -1420,6 +1420,59 @@ func TestInvestmentPhotoTradeJournalUSDTBuyAndSellComputeQuantity(t *testing.T) 
 			t.Fatalf("journal = %q; want BTC asset hint", got)
 		}
 	})
+
+	t.Run("several USDT accounts offer Bybit and Walt on buy and sell", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t,
+			domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USDT"},
+			domain.Account{ID: 8, UserID: 42, Name: "Walt", Currency: "USDT"},
+		)
+		repo.holdings = []domain.Holding{{
+			ID: 1, UserID: 42, AssetType: domain.CryptoAsset, Ticker: "XAUT", Quantity: 10000000,
+			Cost: 10000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+		}}
+
+		f.vision.text = `{"kind":"buy","status":"filled","contract":"BTCUSDT","paid":"-72.1784 USDT","date":"2026-12-03","unit_price":"52,684.90000000 USDT"}`
+		f.message(1, "крипта", true)
+		buyPreview := f.fake.find(t, "sendMessage", "42", textPhotoTradePickAccountFilled)
+		if !strings.Contains(buyPreview.form["reply_markup"], "✅ Bybit") || !strings.Contains(buyPreview.form["reply_markup"], "✅ Walt") || strings.Contains(buyPreview.form["reply_markup"], buttonPhotoTradeSave) {
+			t.Fatalf("buy markup = %s", buyPreview.form["reply_markup"])
+		}
+		f.clickInvest(f.pendingInvest(t), "save:7", 42, 42)
+		if len(repo.holdings) != 2 || repo.holdings[1].Ticker != "BTC" || repo.holdings[1].AccountID == nil || *repo.holdings[1].AccountID != 7 {
+			t.Fatalf("holdings=%+v", repo.holdings)
+		}
+
+		f.vision.text = `{"kind":"sell","status":"filled","contract":"XAUTUSDT","received":"74.1731 USDT","date":"2026-12-03","unit_price":"3,742.34000000 USDT","fee":"0.133511721840 USDT"}`
+		f.message(2, "крипта", true)
+		sellPreview := f.fake.find(t, "sendMessage", "42", textPhotoTradePickSaleAccount)
+		if !strings.Contains(sellPreview.form["reply_markup"], "✅ Bybit") || !strings.Contains(sellPreview.form["reply_markup"], "✅ Walt") || strings.Contains(sellPreview.form["reply_markup"], buttonPhotoTradeSave) {
+			t.Fatalf("sell markup = %s", sellPreview.form["reply_markup"])
+		}
+		f.clickInvest(f.pendingInvest(t), "save:8", 42, 42)
+		if len(repo.sales) != 1 || repo.sales[0].Ticker != "XAUT" || repo.sales[0].AccountID == nil || *repo.sales[0].AccountID != 8 {
+			t.Fatalf("sales=%+v", repo.sales)
+		}
+	})
+
+	t.Run("currency synonyms match on contract buy and sell", func(t *testing.T) {
+		f, repo := newInvestPhotoBot(t)
+		repo.holdings = []domain.Holding{{
+			ID: 1, UserID: 42, AssetType: domain.CryptoAsset, Ticker: "BTC", Quantity: 100000000,
+			Cost: 10000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+		}}
+		f.vision.text = `{"kind":"buy","status":"filled","contract":"BTCUSD","paid":"100 $","date":"2026-12-03","unit_price":"50000 USD"}`
+		f.message(1, "крипта", true)
+		f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+		if len(repo.holdings) != 2 || repo.holdings[1].Ticker != "BTC" || repo.holdings[1].Quantity != 200000 || repo.holdings[1].Cost != 10000 {
+			t.Fatalf("holdings=%+v", repo.holdings)
+		}
+		f.vision.text = `{"kind":"sell","status":"filled","contract":"BTCUSD","received":"100 $","date":"2026-12-03","unit_price":"50000 USD","fee":"1 USD"}`
+		f.message(2, "крипта", true)
+		f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+		if len(repo.sales) != 1 || repo.sales[0].Ticker != "BTC" || repo.sales[0].Quantity != 200000 || repo.sales[0].Proceeds != 9900 {
+			t.Fatalf("sales=%+v", repo.sales)
+		}
+	})
 }
 
 func TestInvestmentPhotoTextConfirmationAndFallthrough(t *testing.T) {
