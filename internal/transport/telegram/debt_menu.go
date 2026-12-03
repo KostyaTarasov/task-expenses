@@ -56,7 +56,7 @@ type pendingDebtStep struct {
 	paymentNumber string
 }
 
-func (h *Handler) debtsMenuKeyboard(userID int64) models.ReplyKeyboardMarkup {
+func (h *Handler) debtsMenuKeyboard(userID int64, lang string) models.ReplyKeyboardMarkup {
 	newReceipt := models.KeyboardButton{Text: buttonNewReceipt}
 	if app := h.receiptAppToken(userID, "new"); app != "" && h.receipts != nil && h.auth != nil {
 		newReceipt.WebApp = &models.WebAppInfo{URL: app}
@@ -71,23 +71,23 @@ func (h *Handler) debtsMenuKeyboard(userID int64) models.ReplyKeyboardMarkup {
 	}
 }
 
-func (h *Handler) showRepaymentMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, text string) {
+func (h *Handler) showRepaymentMenu(ctx context.Context, b *bot.Bot, chatID, userID int64, text string, lang string) {
 	h.setDebtStep(userID, debtStepRepay)
 	h.sendDebtKeyboard(ctx, b, chatID, text, models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonDebtRepaidMe}, {Text: buttonDebtRepaidI}},
-			{{Text: buttonBack}},
+			{{Text: langText(buttonDebtRepaidMe, buttonDebtRepaidMeEN, lang)}, {Text: langText(buttonDebtRepaidI, buttonDebtRepaidIEN, lang)}},
+			{{Text: langText(buttonBack, buttonBackEN, lang)}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	})
 }
 
-func newDebtKeyboard() models.ReplyKeyboardMarkup {
+func newDebtKeyboard(lang string) models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonDebtOwed}, {Text: buttonDebtOwe}},
-			{{Text: buttonBack}},
+			{{Text: langText(buttonDebtOwed, buttonDebtOwedEN, lang)}, {Text: langText(buttonDebtOwe, buttonDebtOweEN, lang)}},
+			{{Text: langText(buttonBack, buttonBackEN, lang)}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
@@ -167,15 +167,16 @@ func (h *Handler) takeDebtStep(userID int64) debtStep {
 
 func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, action menuAction, step debtStep) bool {
 	chatID, userID := m.Chat.ID, m.From.ID
+	lang := h.language(ctx, userID)
 	if action == actionBack {
 		switch step {
 		case debtStepOwed, debtStepOwe:
 			h.setDebtStep(userID, debtStepNew)
-			h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
+			h.sendDebtKeyboard(ctx, b, chatID, langText(textNewDebtMenu, textNewDebtMenuEN, lang), newDebtKeyboard(lang))
 		case debtStepRepaidMe, debtStepRepaidI:
-			h.showRepaymentMenu(ctx, b, chatID, userID, textDebtRepayMenu)
+			h.showRepaymentMenu(ctx, b, chatID, userID, langText(textDebtRepayMenu, textDebtRepayMenuEN, lang), lang)
 		case debtStepNew, debtStepRepay:
-			h.sendDebtKeyboard(ctx, b, chatID, buttonDebts, h.debtsMenuKeyboard(userID))
+			h.sendDebtKeyboard(ctx, b, chatID, langText(buttonDebts, buttonDebtsEN, lang), h.debtsMenuKeyboard(userID, lang))
 		default:
 			return false
 		}
@@ -193,19 +194,19 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 	switch action {
 	case actionDebtNew:
 		h.setDebtStep(userID, debtStepNew)
-		h.sendDebtKeyboard(ctx, b, chatID, textNewDebtMenu, newDebtKeyboard())
+		h.sendDebtKeyboard(ctx, b, chatID, langText(textNewDebtMenu, textNewDebtMenuEN, lang), newDebtKeyboard(lang))
 	case actionDebtItems:
 		h.createReceiptDraft(ctx, b, m, nil, 0, true)
 	case actionDebtRepay:
-		h.showRepaymentMenu(ctx, b, chatID, userID, textDebtRepayMenu)
+		h.showRepaymentMenu(ctx, b, chatID, userID, langText(textDebtRepayMenu, textDebtRepayMenuEN, lang), lang)
 	case actionDebtRepaidMe:
-		h.offerRepayment(ctx, b, chatID, userID, domain.OwedToMe)
+		h.offerRepayment(ctx, b, chatID, userID, domain.OwedToMe, lang)
 	case actionDebtRepaidI:
-		h.offerRepayment(ctx, b, chatID, userID, domain.IOwe)
+		h.offerRepayment(ctx, b, chatID, userID, domain.IOwe, lang)
 	case actionDebtOwed:
-		h.askDebt(ctx, b, chatID, userID, debtStepOwed, textDebtOwedPrompt)
+		h.askDebt(ctx, b, chatID, userID, debtStepOwed, langText(textDebtOwedPrompt, textDebtOwedPromptEN, lang))
 	case actionDebtOwe:
-		h.askDebt(ctx, b, chatID, userID, debtStepOwe, textDebtOwePrompt)
+		h.askDebt(ctx, b, chatID, userID, debtStepOwe, langText(textDebtOwePrompt, textDebtOwePromptEN, lang))
 	case actionDebtSplit:
 		h.startEqualReceipt(ctx, b, m)
 	}
@@ -271,11 +272,11 @@ func repaymentNets(list domain.DebtList, userID int64, direction domain.DebtDire
 	return result
 }
 
-func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID int64, direction domain.DebtDirection) {
+func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID int64, direction domain.DebtDirection, lang string) {
 	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID})
 	if err != nil {
 		h.logger.Error("не удалось получить долги для возврата", "error", err, "user_id", userID)
-		h.showRepaymentMenu(ctx, b, chatID, userID, textMenuFailed)
+		h.showRepaymentMenu(ctx, b, chatID, userID, langText(textMenuFailed, textMenuFailedEN, lang), lang)
 		return
 	}
 	var labels []string
@@ -287,12 +288,12 @@ func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID
 			break
 		}
 	}
-	step, prompt, none := debtStepRepaidMe, textDebtRepaidMePrompt, textDebtRepaidMeNone
+	step, prompt, none := debtStepRepaidMe, langText(textDebtRepaidMePrompt, textDebtRepaidMePromptEN, lang), langText(textDebtRepaidMeNone, textDebtRepaidMeNoneEN, lang)
 	if direction == domain.IOwe {
-		step, prompt, none = debtStepRepaidI, textDebtRepaidIPrompt, textDebtRepaidINone
+		step, prompt, none = debtStepRepaidI, langText(textDebtRepaidIPrompt, textDebtRepaidIPromptEN, lang), langText(textDebtRepaidINone, textDebtRepaidINoneEN, lang)
 	}
 	if len(labels) == 0 {
-		h.showRepaymentMenu(ctx, b, chatID, userID, none)
+		h.showRepaymentMenu(ctx, b, chatID, userID, none, lang)
 		return
 	}
 	h.setDebtStep(userID, step)
@@ -337,7 +338,7 @@ func payToLines(details []domain.PaymentDetails) []string {
 	return lines
 }
 
-func (h *Handler) paymentRow(ctx context.Context, userID int64) []models.InlineKeyboardButton {
+func (h *Handler) paymentRow(ctx context.Context, userID int64, lang string) []models.InlineKeyboardButton {
 	details, err := h.debts.PaymentDetails(ctx, userID)
 	if err != nil {
 		if !errors.Is(err, domain.ErrValidation) {
@@ -347,46 +348,51 @@ func (h *Handler) paymentRow(ctx context.Context, userID int64) []models.InlineK
 	}
 	switch {
 	case len(details) == 1:
-		return []models.InlineKeyboardButton{{Text: fitName(details[0].Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentMine, bank) }), CallbackData: paymentCallback}}
+		return []models.InlineKeyboardButton{{Text: fitName(details[0].Bank, func(bank string) string {
+			return fmt.Sprintf(langText(buttonPaymentMine, buttonPaymentMineEN, lang), bank)
+		}), CallbackData: paymentCallback}}
 	case len(details) > 1:
-		return []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonPaymentMany, len(details)), CallbackData: paymentCallback}}
+		return []models.InlineKeyboardButton{{Text: fmt.Sprintf(langText(buttonPaymentMany, buttonPaymentManyEN, lang), len(details)), CallbackData: paymentCallback}}
 	default:
-		return []models.InlineKeyboardButton{{Text: buttonPaymentSet, CallbackData: paymentCallback}}
+		return []models.InlineKeyboardButton{{Text: langText(buttonPaymentSet, buttonPaymentSetEN, lang), CallbackData: paymentCallback}}
 	}
 }
 
-func paymentScreen(details []domain.PaymentDetails) (string, [][]models.InlineKeyboardButton) {
+func paymentScreen(details []domain.PaymentDetails, lang string) (string, [][]models.InlineKeyboardButton) {
 	if len(details) == 0 {
-		return textPaymentEmpty, [][]models.InlineKeyboardButton{{{Style: "primary", Text: buttonPaymentMore, CallbackData: paymentAddCallback}}}
+		return langText(textPaymentEmpty, textPaymentEmptyEN, lang), [][]models.InlineKeyboardButton{{{Style: "primary", Text: langText(buttonPaymentMore, buttonPaymentMoreEN, lang), CallbackData: paymentAddCallback}}}
 	}
-	text := fmt.Sprintf(textPaymentList, paymentList(details))
+	text := fmt.Sprintf(langText(textPaymentList, textPaymentListEN, lang), paymentList(details))
 	if len(details) < debt.MaxPaymentDetails {
-		text += textPaymentMore
+		text += langText(textPaymentMore, textPaymentMoreEN, lang)
 	} else {
-		text += textPaymentFull
+		text += langText(textPaymentFull, textPaymentFullEN, lang)
 	}
 	rows := make([][]models.InlineKeyboardButton, len(details))
 	for i, d := range details {
 		tail := string([]rune(d.Number)[max(0, len([]rune(d.Number))-4):])
-		rows[i] = []models.InlineKeyboardButton{{Style: "danger", Text: fitName(d.Bank, func(bank string) string { return fmt.Sprintf(buttonPaymentDelete, bank, tail) }), CallbackData: paymentDelCallback + strconv.FormatInt(d.ID, 10)}}
+		rows[i] = []models.InlineKeyboardButton{{Style: "danger", Text: fitName(d.Bank, func(bank string) string {
+			return fmt.Sprintf(langText(buttonPaymentDelete, buttonPaymentDeleteEN, lang), bank, tail)
+		}), CallbackData: paymentDelCallback + strconv.FormatInt(d.ID, 10)}}
 	}
 	if len(details) < debt.MaxPaymentDetails {
-		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentMore, CallbackData: paymentAddCallback}})
+		rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: langText(buttonPaymentMore, buttonPaymentMoreEN, lang), CallbackData: paymentAddCallback}})
 	}
-	return text + textPaymentSeen, rows
+	return text + langText(textPaymentSeen, textPaymentSeenEN, lang), rows
 }
 
 func (h *Handler) showPayment(ctx context.Context, b *bot.Bot, userID int64) {
+	lang := h.language(ctx, userID)
 	details, err := h.debts.PaymentDetails(ctx, userID)
 	if err != nil {
-		h.send(ctx, b, userID, h.userError(err, userID))
+		h.send(ctx, b, userID, h.userError(err, userID, lang))
 		return
 	}
 	if len(details) == 0 {
 		h.startPaymentEntry(ctx, b, userID)
 		return
 	}
-	text, rows := paymentScreen(details)
+	text, rows := paymentScreen(details, lang)
 	params := &bot.SendMessageParams{ChatID: userID, Text: text, ParseMode: models.ParseModeHTML}
 	if len(rows) > 0 {
 		params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: rows}
@@ -397,6 +403,7 @@ func (h *Handler) showPayment(ctx context.Context, b *bot.Bot, userID int64) {
 }
 
 func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Message) bool {
+	lang := h.language(ctx, m.From.ID)
 	pending := h.peekDebtPending(m.From.ID)
 	if pending.step != debtStepPayment && pending.step != debtStepPaymentBank {
 		return false
@@ -408,19 +415,19 @@ func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Messag
 	case debtStepPayment:
 		number, err := debt.ParsePaymentNumber(m.Text)
 		if err != nil {
-			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID, lang))
 			return true
 		}
 		h.storeDebtStep(m.From.ID, pendingDebtStep{step: debtStepPaymentBank, paymentNumber: number})
-		h.send(ctx, b, m.Chat.ID, textPaymentBankAsk)
+		h.send(ctx, b, m.Chat.ID, langText(textPaymentBankAsk, textPaymentBankAskEN, lang))
 	case debtStepPaymentBank:
 		details, err := debt.ParsePaymentDetails(strings.TrimSpace(m.Text) + " " + pending.paymentNumber)
 		if err != nil {
-			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID, lang))
 			return true
 		}
 		if details.Number != pending.paymentNumber {
-			h.send(ctx, b, m.Chat.ID, textPaymentBankInvalid)
+			h.send(ctx, b, m.Chat.ID, langText(textPaymentBankInvalid, textPaymentBankInvalidEN, lang))
 			return true
 		}
 		if h.takeDebtStep(m.From.ID) != debtStepPaymentBank {
@@ -429,43 +436,44 @@ func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Messag
 		saved, err := h.debts.AddPaymentDetails(ctx, m.From.ID, details.Bank+" "+details.Number)
 		if err != nil {
 			h.storeDebtStep(m.From.ID, pending)
-			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID, lang))
 			return true
 		}
 		params := &bot.SendMessageParams{ChatID: m.Chat.ID, Text: fmt.Sprintf(textPaymentSaved, paymentLine(details)), ParseMode: models.ParseModeHTML}
 		if len(saved) < debt.MaxPaymentDetails {
-			params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "primary", Text: buttonPaymentMore, CallbackData: paymentAddCallback}}}}
+			params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "primary", Text: langText(buttonPaymentMore, buttonPaymentMoreEN, lang), CallbackData: paymentAddCallback}}}}
 		}
 		if _, err := b.SendMessage(ctx, params); err != nil {
 			h.logger.Error("не удалось отправить подтверждение реквизитов", "error", err)
 		}
-		h.sendDebtKeyboard(ctx, b, m.From.ID, buttonDebts, h.debtsMenuKeyboard(m.From.ID))
+		h.sendDebtKeyboard(ctx, b, m.From.ID, langText(buttonDebts, buttonDebtsEN, lang), h.debtsMenuKeyboard(m.From.ID, lang))
 	}
 	return true
 }
 
 func (h *Handler) startPaymentEntry(ctx context.Context, b *bot.Bot, userID int64) {
+	lang := h.language(ctx, userID)
 	details, err := h.debts.PaymentDetails(ctx, userID)
 	if err != nil {
-		h.send(ctx, b, userID, h.userError(err, userID))
+		h.send(ctx, b, userID, h.userError(err, userID, lang))
 		return
 	}
 	if len(details) >= debt.MaxPaymentDetails {
-		h.send(ctx, b, userID, textPaymentFull)
+		h.send(ctx, b, userID, langText(textPaymentFull, textPaymentFullEN, lang))
 		return
 	}
 	h.setDebtStep(userID, debtStepPayment)
-	h.send(ctx, b, userID, textPaymentAsk)
+	h.send(ctx, b, userID, langText(textPaymentAsk, textPaymentAskEN, lang))
 }
 
 func (h *Handler) askPaymentDetails(ctx context.Context, b *bot.Bot, chatID int64, d domain.Debt) {
 	if !d.Creditor(chatID) {
 		return
 	}
-	h.askPaymentDetailsForUser(ctx, b, chatID)
+	h.askPaymentDetailsForUser(ctx, b, chatID, h.language(ctx, chatID))
 }
 
-func (h *Handler) askPaymentDetailsForUser(ctx context.Context, b *bot.Bot, userID int64) {
+func (h *Handler) askPaymentDetailsForUser(ctx context.Context, b *bot.Bot, userID int64, lang string) {
 	if h.debts == nil {
 		return
 	}
@@ -478,7 +486,7 @@ func (h *Handler) askPaymentDetailsForUser(ctx context.Context, b *bot.Bot, user
 		return
 	}
 	markup := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}}}}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: textPaymentPrompt, ParseMode: models.ParseModeHTML, ReplyMarkup: markup}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: langText(textPaymentPrompt, textPaymentPromptEN, lang), ParseMode: models.ParseModeHTML, ReplyMarkup: markup}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
 }
@@ -493,6 +501,7 @@ func (h *Handler) handlePaymentCallback(ctx context.Context, b *bot.Bot, q *mode
 		return true
 	}
 	userID := q.From.ID
+	lang := h.language(ctx, userID)
 	switch q.Data {
 	case paymentCallback:
 		h.showPayment(ctx, b, userID)
@@ -508,10 +517,10 @@ func (h *Handler) handlePaymentCallback(ctx context.Context, b *bot.Bot, q *mode
 	}
 	details, err := h.debts.DeletePaymentDetails(ctx, q.From.ID, id)
 	if err != nil {
-		h.send(ctx, b, q.From.ID, h.userError(err, q.From.ID))
+		h.send(ctx, b, q.From.ID, h.userError(err, q.From.ID, lang))
 		return true
 	}
-	text, rows := paymentScreen(details)
+	text, rows := paymentScreen(details, lang)
 	h.editMarkup(ctx, b, q.Message.Message, text, rows)
 	return true
 }

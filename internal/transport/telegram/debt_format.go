@@ -11,19 +11,19 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
-func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
+func formatDebts(list domain.DebtList, userID int64, lang string, today time.Time) string {
 	if len(list.Items) == 0 && len(list.Invites) == 0 && len(list.Outgoing) == 0 && len(list.Unsent) == 0 && len(list.SettlementRequests) == 0 {
-		return textDebtsEmpty
+		return langText(textDebtsEmpty, textDebtsEmptyEN, lang)
 	}
 	var lines []string
 	if len(list.Invites) > 0 {
-		lines = append(lines, "", "<b>"+textDebtsInvites+"</b>")
+		lines = append(lines, "", "<b>"+langText(textDebtsInvites, textDebtsInvitesEN, lang)+"</b>")
 		for _, d := range list.Invites {
-			owed := textDebtsInviteOwe
+			owed := langText(textDebtsInviteOwe, textDebtsInviteOweEN, lang)
 			if d.Direction == domain.OwedToMe {
-				owed = textDebtsInviteOwed
+				owed = langText(textDebtsInviteOwed, textDebtsInviteOwedEN, lang)
 			}
-			lines = append(lines, "• "+html.EscapeString(d.Counterparty)+owed+html.EscapeString(debtSum(d)))
+			lines = append(lines, "• "+html.EscapeString(d.Counterparty)+owed+html.EscapeString(debtSum(d, lang)))
 		}
 	}
 	if len(list.Items) > 0 {
@@ -34,15 +34,15 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 			title     string
 			total     domain.Money
 		}{
-			{domain.OwedToMe, textDebtsOwedToMe, owedTotal},
-			{domain.IOwe, textDebtsIOwe, oweTotal},
+			{domain.OwedToMe, langText(textDebtsOwedToMe, textDebtsOwedToMeEN, lang), owedTotal},
+			{domain.IOwe, langText(textDebtsIOwe, textDebtsIOweEN, lang), oweTotal},
 		} {
 			approx, present := "", false
 			for _, d := range list.Items {
 				if d.Direction == side.direction {
 					present = true
 					if foreign(d.Currency) {
-						approx = textDebtsApprox
+						approx = langText(textDebtsApprox, textDebtsApproxEN, lang)
 					}
 				}
 			}
@@ -50,53 +50,53 @@ func formatDebts(list domain.DebtList, userID int64, today time.Time) string {
 				lines = append(lines, "<b>"+side.title+approx+rubles(side.total)+"</b>")
 			}
 		}
-		lines = append(lines, personGroups(list, userID, today)...)
+		lines = append(lines, personGroups(list, userID, lang, today)...)
 	}
 	if list.Warning != "" {
-		lines = append(lines, "", textWarning+html.EscapeString(list.Warning))
+		lines = append(lines, "", langText(textWarning, textWarningEN, lang)+html.EscapeString(list.Warning))
 	}
 	if len(list.SettlementRequests) > 0 {
-		lines = append(lines, "", textSettlementRequests)
+		lines = append(lines, "", langText(textSettlementRequests, textSettlementRequestsEN, lang))
 		for _, request := range list.SettlementRequests {
 			name := html.EscapeString(request.Counterparty)
 			if request.Kind == domain.SettlementIncrease {
 				amount := html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))
 				if request.Incoming {
-					lines = append(lines, fmt.Sprintf(textSettlementIncreaseIncoming, name, amount))
+					lines = append(lines, fmt.Sprintf(langText(textSettlementIncreaseIncoming, textSettlementIncreaseIncomingEN, lang), name, amount))
 				} else {
-					lines = append(lines, fmt.Sprintf(textSettlementIncreaseOutgoing, amount, name))
+					lines = append(lines, fmt.Sprintf(langText(textSettlementIncreaseOutgoing, textSettlementIncreaseOutgoingEN, lang), amount, name))
 				}
 			} else if request.Incoming {
-				lines = append(lines, fmt.Sprintf(textSettlementIncoming, name, settlementOutcome(request)))
+				lines = append(lines, fmt.Sprintf(langText(textSettlementIncoming, textSettlementIncomingEN, lang), name, settlementOutcome(request, lang)))
 			} else {
-				lines = append(lines, fmt.Sprintf(textSettlementPendingLine, name, settlementOutcome(request)))
+				lines = append(lines, fmt.Sprintf(langText(textSettlementPendingLine, textSettlementPendingLineEN, lang), name, settlementOutcome(request, lang)))
 			}
 		}
 	}
 	if len(list.Unsent) > 0 {
-		lines = append(lines, "", textDebtsUnsent)
+		lines = append(lines, "", langText(textDebtsUnsent, textDebtsUnsentEN, lang))
 	}
 	if len(list.Outgoing) > 0 {
-		lines = append(lines, "", textDebtsOutgoing)
+		lines = append(lines, "", langText(textDebtsOutgoing, textDebtsOutgoingEN, lang))
 		link := false
 		for _, d := range list.Outgoing {
-			line := fmt.Sprintf(textDebtsOutgoingLine, html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency)))
+			line := fmt.Sprintf(langText(textDebtsOutgoingLine, textDebtsOutgoingLineEN, lang), html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency)))
 			if linkOnly(d) {
-				line += textDebtsOutgoingLinkMark
+				line += langText(textDebtsOutgoingLinkMark, textDebtsOutgoingLinkMarkEN, lang)
 				if d.InviteExpired {
-					line += textDebtsOutgoingLinkExpired
+					line += langText(textDebtsOutgoingLinkExpired, textDebtsOutgoingLinkExpiredEN, lang)
 				}
 				link = true
 			}
 			lines = append(lines, line)
 		}
 		if link {
-			lines = append(lines, textDebtsOutgoingLink)
+			lines = append(lines, langText(textDebtsOutgoingLink, textDebtsOutgoingLinkEN, lang))
 		}
 	}
-	hint := textDebtsHint
+	hint := langText(textDebtsHint, textDebtsHintEN, lang)
 	if len(list.Items) > 0 {
-		hint = textDebtsHintFolded
+		hint = langText(textDebtsHintFolded, textDebtsHintFoldedEN, lang)
 	}
 	lines = append(lines, "", hint)
 	return strings.TrimPrefix(strings.Join(lines, "\n"), "\n")
@@ -239,7 +239,7 @@ func debtAmounts(debts []domain.Debt) string {
 }
 
 // settlementParts — что именно объединится, глазами получателя предложения; пусто, если долги не переданы.
-func settlementParts(request domain.DebtSettlementRequest) string {
+func settlementParts(request domain.DebtSettlementRequest, lang string) string {
 	var owed, owe []domain.Debt
 	for _, d := range request.Debts {
 		if d.Direction == domain.OwedToMe {
@@ -259,10 +259,10 @@ func settlementParts(request domain.DebtSettlementRequest) string {
 	}
 	text := ""
 	if owedText != "" {
-		text += fmt.Sprintf(textSettlementOwedPart, owedText)
+		text += fmt.Sprintf(langText(textSettlementOwedPart, textSettlementOwedPartEN, lang), owedText)
 	}
 	if oweText != "" {
-		text += fmt.Sprintf(textSettlementOwePart, oweText)
+		text += fmt.Sprintf(langText(textSettlementOwePart, textSettlementOwePartEN, lang), oweText)
 	}
 	return text
 }
@@ -274,24 +274,24 @@ func absMoney(m domain.Money) domain.Money {
 	return m
 }
 
-func settlementOutcome(request domain.DebtSettlementRequest) string {
+func settlementOutcome(request domain.DebtSettlementRequest, lang string) string {
 	if request.Kind == domain.SettlementBalance || request.ResidualCurrency != "" {
 		if request.ResidualAmount == 0 {
-			return textSettlementOutcomeEven
+			return langText(textSettlementOutcomeEven, textSettlementOutcomeEvenEN, lang)
 		}
 		amount := html.EscapeString(debtAmount(request.ResidualAmount, request.ResidualCurrency))
 		if request.ResidualDirection == domain.OwedToMe {
-			return textSettlementOutcomeOwed + amount
+			return langText(textSettlementOutcomeOwed, textSettlementOutcomeOwedEN, lang) + amount
 		}
-		return textSettlementOutcomeOwe + amount
+		return langText(textSettlementOutcomeOwe, textSettlementOutcomeOweEN, lang) + amount
 	}
 	if request.NetRUB > 0 {
-		return textSettlementOutcomeOwed + rubles(request.NetRUB)
+		return langText(textSettlementOutcomeOwed, textSettlementOutcomeOwedEN, lang) + rubles(request.NetRUB)
 	}
 	if request.NetRUB < 0 {
-		return textSettlementOutcomeOwe + rubles(-request.NetRUB)
+		return langText(textSettlementOutcomeOwe, textSettlementOutcomeOweEN, lang) + rubles(-request.NetRUB)
 	}
-	return textSettlementOutcomeEven
+	return langText(textSettlementOutcomeEven, textSettlementOutcomeEvenEN, lang)
 }
 
 func who(d domain.Debt, format string) string {
@@ -303,7 +303,7 @@ func who(d domain.Debt, format string) string {
 	return name
 }
 
-func personGroups(list domain.DebtList, userID int64, today time.Time) []string {
+func personGroups(list domain.DebtList, userID int64, lang string, today time.Time) []string {
 	var order []string
 	groups := map[string][]domain.Debt{}
 	for _, d := range list.Items {
@@ -337,9 +337,9 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 		mixed := len(owed) > 0 && len(owe) > 0
 		lines = append(lines, "", "👤 <b>"+html.EscapeString(name)+"</b>")
 		for _, d := range visible {
-			lines = append(lines, personLine(d, mixed, today))
+			lines = append(lines, personLine(d, mixed, lang, today))
 		}
-		lines = append(lines, personTotal(owed, owe))
+		lines = append(lines, personTotal(owed, owe, lang))
 		for _, d := range owe {
 			if len(d.PayTo) > 0 {
 				lines = append(lines, payToLines(d.PayTo)...)
@@ -350,16 +350,16 @@ func personGroups(list domain.DebtList, userID int64, today time.Time) []string 
 	return lines
 }
 
-func personLine(d domain.Debt, mixed bool, today time.Time) string {
+func personLine(d domain.Debt, mixed bool, lang string, today time.Time) string {
 	line := "• "
 	if mixed {
 		if d.Direction == domain.OwedToMe {
-			line += textPersonLineOwed
+			line += langText(textPersonLineOwed, textPersonLineOwedEN, lang)
 		} else {
-			line += textPersonLineOwe
+			line += langText(textPersonLineOwe, textPersonLineOweEN, lang)
 		}
 	}
-	return line + debtDetails(d, today)
+	return line + debtDetails(d, lang, today)
 }
 
 func netDetailAmount(d domain.Debt, settlements map[int64]bool) domain.Money {
@@ -379,13 +379,13 @@ func netDetailAmount(d domain.Debt, settlements map[int64]bool) domain.Money {
 	return settled
 }
 
-func personTotal(owed, owe []domain.Debt) string {
+func personTotal(owed, owe []domain.Debt, lang string) string {
 	if len(owed) == 0 || len(owe) == 0 {
 		native, rubleText := moneyTotal(append(owed, owe...))
 		if len(owed) > 0 {
-			return fmt.Sprintf(textPersonTotalOwed, native) + rubleText
+			return fmt.Sprintf(langText(textPersonTotalOwed, textPersonTotalOwedEN, lang), native) + rubleText
 		}
-		return fmt.Sprintf(textPersonTotalOwe, native) + rubleText
+		return fmt.Sprintf(langText(textPersonTotalOwe, textPersonTotalOweEN, lang), native) + rubleText
 	}
 	amount, rubleText, detail := "", "", ""
 	var net domain.Money
@@ -414,22 +414,22 @@ func personTotal(owed, owe []domain.Debt) string {
 			if net < 0 {
 				larger, smaller = oweSum, owedSum
 			}
-			detail = fmt.Sprintf(textPersonTotalNet, html.EscapeString(debtAmount(larger, currency)), html.EscapeString(debtAmount(smaller, currency)))
+			detail = fmt.Sprintf(langText(textPersonTotalNet, textPersonTotalNetEN, lang), html.EscapeString(debtAmount(larger, currency)), html.EscapeString(debtAmount(smaller, currency)))
 		}
 	} else {
 		value, known := netRubles(owed, owe)
 		if !known {
-			return textPersonTotalUnknown
+			return langText(textPersonTotalUnknown, textPersonTotalUnknownEN, lang)
 		}
 		net = value
 		amount = "≈ " + rubles(absMoney(net))
 	}
-	total := textPersonTotalEven
+	total := langText(textPersonTotalEven, textPersonTotalEvenEN, lang)
 	switch {
 	case net > 0:
-		total = fmt.Sprintf(textPersonTotalOwed, amount) + rubleText
+		total = fmt.Sprintf(langText(textPersonTotalOwed, textPersonTotalOwedEN, lang), amount) + rubleText
 	case net < 0:
-		total = fmt.Sprintf(textPersonTotalOwe, amount) + rubleText
+		total = fmt.Sprintf(langText(textPersonTotalOwe, textPersonTotalOweEN, lang), amount) + rubleText
 	}
 	if detail != "" && net != 0 {
 		return detail + "\n" + total
@@ -444,20 +444,20 @@ func signed(d domain.Debt, amount domain.Money) domain.Money {
 	return amount
 }
 
-func debtDetails(d domain.Debt, today time.Time) string {
-	line := html.EscapeString(debtSum(d))
+func debtDetails(d domain.Debt, lang string, today time.Time) string {
+	line := html.EscapeString(debtSum(d, lang))
 	if d.DueAt != nil {
 		layout := "02.01"
 		if d.DueAt.Year() != today.Year() {
 			layout = "02.01.06"
 		}
-		line += fmt.Sprintf(textDebtsDue, d.DueAt.Format(layout))
+		line += fmt.Sprintf(langText(textDebtsDue, textDebtsDueEN, lang), d.DueAt.Format(layout))
 		if dayKey(d.DueAt.Time) < dayKey(today) {
-			line += textDebtsOverdue
+			line += langText(textDebtsOverdue, textDebtsOverdueEN, lang)
 		}
 	}
 	if d.Unconfirmed > 0 {
-		line += fmt.Sprintf(textDebtsUnconfirmed, debtAmount(d.Unconfirmed, d.Currency))
+		line += fmt.Sprintf(langText(textDebtsUnconfirmed, textDebtsUnconfirmedEN, lang), debtAmount(d.Unconfirmed, d.Currency))
 	}
 	if comment := domain.SettlementCommentLines(d.Comment); comment != "" {
 		line += " · " + html.EscapeString(comment)
@@ -478,10 +478,10 @@ func debtAmount(m domain.Money, currency string) string {
 	return strings.TrimSuffix(rubles(m), " ₽") + " " + sign
 }
 
-func debtSum(d domain.Debt) string {
+func debtSum(d domain.Debt, lang string) string {
 	text := debtAmount(d.Remaining, d.Currency)
 	if d.Repaid > 0 {
-		text += fmt.Sprintf(textDebtsOf, debtAmount(d.Amount, d.Currency))
+		text += fmt.Sprintf(langText(textDebtsOf, textDebtsOfEN, lang), debtAmount(d.Amount, d.Currency))
 	}
 	if foreign(d.Currency) && d.RemainingRUB != nil {
 		text += " (" + rubles(*d.RemainingRUB) + ")"
@@ -489,103 +489,110 @@ func debtSum(d domain.Debt) string {
 	return text
 }
 
-func inviteCard(d domain.Debt) string {
-	owed := textInviteCardOwe
+func inviteCard(d domain.Debt, lang string) string {
+	owed := langText(textInviteCardOwe, textInviteCardOweEN, lang)
 	if d.Direction == domain.OwedToMe {
-		owed = textInviteCardOwed
+		owed = langText(textInviteCardOwed, textInviteCardOwedEN, lang)
 	}
-	lines := []string{fmt.Sprintf(textInviteCard, html.EscapeString(d.Counterparty)), owed + html.EscapeString(debtSum(d))}
+	lines := []string{fmt.Sprintf(langText(textInviteCard, textInviteCardEN, lang), html.EscapeString(d.Counterparty)), owed + html.EscapeString(debtSum(d, lang))}
 	if d.DueAt != nil {
-		lines = append(lines, fmt.Sprintf(textInviteCardDue, d.DueAt.Format("02.01.2006")))
+		lines = append(lines, fmt.Sprintf(langText(textInviteCardDue, textInviteCardDueEN, lang), d.DueAt.Format("02.01.2006")))
 	}
 	if d.Comment != "" {
-		lines = append(lines, fmt.Sprintf(textInviteCardNote, html.EscapeString(d.Comment)))
+		lines = append(lines, fmt.Sprintf(langText(textInviteCardNote, textInviteCardNoteEN, lang), html.EscapeString(d.Comment)))
 	}
-	hint := textInviteCardHint
+	hint := langText(textInviteCardHint, textInviteCardHintEN, lang)
 	if d.Direction == domain.IOwe {
-		hint = textInviteCardHintOwe
+		hint = langText(textInviteCardHintOwe, textInviteCardHintOweEN, lang)
 	}
 	return strings.Join(append(lines, "", hint), "\n")
 }
 
-func paymentCard(d domain.Debt, payment domain.DebtPayment) string {
-	return fmt.Sprintf(textPaymentCard, who(d, textEventAccount), html.EscapeString(debtAmount(payment.Amount, d.Currency)), html.EscapeString(debtAmount(d.Amount, d.Currency)))
+func paymentCard(d domain.Debt, payment domain.DebtPayment, lang string) string {
+	return fmt.Sprintf(langText(textPaymentCard, textPaymentCardEN, lang), who(d, accountFormat(lang)), html.EscapeString(debtAmount(payment.Amount, d.Currency)), html.EscapeString(debtAmount(d.Amount, d.Currency)))
 }
 
-func debtEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
+func accountFormat(lang string) string {
+	if lang == domain.LanguageEnglish {
+		return textEventAccountEN
+	}
+	return textEventAccount
+}
+
+func debtEvent(event domain.DebtEvent, lang string) (string, models.ReplyMarkup) {
 	if event.Settlement != nil {
 		request := event.Settlement
 		name := html.EscapeString(request.Counterparty)
 		switch event.Kind {
 		case domain.SettlementProposed:
 			if request.Kind == domain.SettlementIncrease {
-				return fmt.Sprintf(textSettlementIncreaseProposed, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), inlineRow(settlementButtons(*request, false))
+				return fmt.Sprintf(langText(textSettlementIncreaseProposed, textSettlementIncreaseProposedEN, lang), name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), inlineRow(settlementButtons(*request, lang, false))
 			}
-			return fmt.Sprintf(textSettlementProposed, name, settlementParts(*request), settlementOutcome(*request)), inlineRow(settlementButtons(*request, false))
+			return fmt.Sprintf(langText(textSettlementProposed, textSettlementProposedEN, lang), name, settlementParts(*request, lang), settlementOutcome(*request, lang)), inlineRow(settlementButtons(*request, lang, false))
 		case domain.SettlementAccepted:
 			if request.Kind == domain.SettlementIncrease {
-				return fmt.Sprintf(textSettlementIncreaseAccepted, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), nil
+				return fmt.Sprintf(langText(textSettlementIncreaseAccepted, textSettlementIncreaseAcceptedEN, lang), name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), nil
 			}
-			return fmt.Sprintf(textSettlementAccepted, name), nil
+			return fmt.Sprintf(langText(textSettlementAccepted, textSettlementAcceptedEN, lang), name), nil
 		case domain.SettlementRejected:
 			if request.Kind == domain.SettlementIncrease {
-				return fmt.Sprintf(textSettlementIncreaseRejected, name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), nil
+				return fmt.Sprintf(langText(textSettlementIncreaseRejected, textSettlementIncreaseRejectedEN, lang), name, html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), nil
 			}
-			return fmt.Sprintf(textSettlementRejected, name), nil
+			return fmt.Sprintf(langText(textSettlementRejected, textSettlementRejectedEN, lang), name), nil
 		}
 	}
 	if len(event.Parts) > 1 {
-		return paymentsEvent(event)
+		return paymentsEvent(event, lang)
 	}
 	d := event.Debt
-	name, sum := who(d, textEventAccount), html.EscapeString(debtSum(d))
+	name, sum := who(d, accountFormat(lang)), html.EscapeString(debtSum(d, lang))
 	paid := ""
 	if event.Payment != nil {
 		paid = html.EscapeString(debtAmount(event.Payment.Amount, d.Currency))
 	}
-	rest := textEventClosed
+	rest := langText(textEventClosed, textEventClosedEN, lang)
 	if d.Remaining > 0 {
-		rest = fmt.Sprintf(textEventLeft, sum)
+		rest = fmt.Sprintf(langText(textEventLeft, textEventLeftEN, lang), sum)
 	}
 	switch event.Kind {
 	case domain.DebtInvited:
-		return inviteCard(d), inviteButtons(d)
+		return inviteCard(d, lang), inviteButtons(d, lang)
 	case domain.PaymentProposed:
 		if event.Payment != nil {
-			return paymentCard(d, *event.Payment), paymentButtons(event.Payment.ID)
+			return paymentCard(d, *event.Payment, lang), paymentButtons(event.Payment.ID, lang)
 		}
 	case domain.DebtAccepted:
 		var markup models.ReplyMarkup
 		if event.NeedsPaymentDetails {
 			markup = inlineRow([]models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}})
 		}
-		return fmt.Sprintf(textEventAccepted, name, sum), markup
+		return fmt.Sprintf(langText(textEventAccepted, textEventAcceptedEN, lang), name, sum), markup
 	case domain.DebtRejected:
-		return fmt.Sprintf(textEventRejected, name, sum), nil
+		return fmt.Sprintf(langText(textEventRejected, textEventRejectedEN, lang), name, sum), nil
 	case domain.DebtChanged:
-		text := fmt.Sprintf(textEventChanged, name, sum)
+		text := fmt.Sprintf(langText(textEventChanged, textEventChangedEN, lang), name, sum)
 		if d.DueAt != nil {
-			text += fmt.Sprintf(textDebtsDue, d.DueAt.Format("02.01.2006"))
+			text += fmt.Sprintf(langText(textDebtsDue, textDebtsDueEN, lang), d.DueAt.Format("02.01.2006"))
 		}
 		return text, nil
 	case domain.DebtForgiven:
-		return fmt.Sprintf(textEventForgiven, name, sum), nil
+		return fmt.Sprintf(langText(textEventForgiven, textEventForgivenEN, lang), name, sum), nil
 	case domain.PaymentAdded:
-		return fmt.Sprintf(textEventPayment, name, paid, rest), nil
+		return fmt.Sprintf(langText(textEventPayment, textEventPaymentEN, lang), name, paid, rest), nil
 	case domain.PaymentConfirmed:
-		return fmt.Sprintf(textEventPayOK, name, paid, rest), nil
+		return fmt.Sprintf(langText(textEventPayOK, textEventPayOKEN, lang), name, paid, rest), nil
 	case domain.PaymentRejected:
-		return fmt.Sprintf(textEventPayNo, name, paid), nil
+		return fmt.Sprintf(langText(textEventPayNo, textEventPayNoEN, lang), name, paid), nil
 	case domain.PaymentRemoved:
-		return fmt.Sprintf(textEventPayRemoved, name, paid, rest), nil
+		return fmt.Sprintf(langText(textEventPayRemoved, textEventPayRemovedEN, lang), name, paid, rest), nil
 	}
 	return "", nil
 }
 
 // paymentsEvent — один возврат сразу по нескольким долгам: что закрыто и сколько осталось по каждому.
-func paymentsEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
+func paymentsEvent(event domain.DebtEvent, lang string) (string, models.ReplyMarkup) {
 	first := event.Parts[0].Debt
-	name := who(first, textEventAccount)
+	name := who(first, accountFormat(lang))
 	var total domain.Money
 	var payments []domain.DebtPayment
 	lines := make([]string, 0, len(event.Parts))
@@ -601,27 +608,27 @@ func paymentsEvent(event domain.DebtEvent) (string, models.ReplyMarkup) {
 		if !payment.Confirmed {
 			rest -= d.Unconfirmed
 		}
-		state := textPaymentsClosed
+		state := langText(textPaymentsClosed, textPaymentsClosedEN, lang)
 		if rest > 0 {
-			state = fmt.Sprintf(textPaymentsLeft, debtAmount(rest, d.Currency))
+			state = fmt.Sprintf(langText(textPaymentsLeft, textPaymentsLeftEN, lang), debtAmount(rest, d.Currency))
 		}
 		comment := ""
 		if d.Comment != "" {
 			comment = " · " + d.Comment
 		}
-		lines = append(lines, html.EscapeString(fmt.Sprintf(textPaymentsPart, debtAmount(payment.Amount, d.Currency), debtAmount(d.Amount, d.Currency), comment, state)))
+		lines = append(lines, html.EscapeString(fmt.Sprintf(langText(textPaymentsPart, textPaymentsPartEN, lang), debtAmount(payment.Amount, d.Currency), debtAmount(d.Amount, d.Currency), comment, state)))
 	}
 	amount := debtAmount(total, first.Currency)
 	list := strings.Join(lines, "\n")
 	switch event.Kind {
 	case domain.PaymentProposed:
-		return fmt.Sprintf(textPaymentsCard, name, html.EscapeString(amount), list), paymentsButtons(payments, amount)
+		return fmt.Sprintf(langText(textPaymentsCard, textPaymentsCardEN, lang), name, html.EscapeString(amount), list), paymentsButtons(payments, amount, lang)
 	case domain.PaymentConfirmed:
-		return fmt.Sprintf(textEventPaymentsOK, name, html.EscapeString(amount), list), nil
+		return fmt.Sprintf(langText(textEventPaymentsOK, textEventPaymentsOKEN, lang), name, html.EscapeString(amount), list), nil
 	case domain.PaymentRejected:
-		return fmt.Sprintf(textEventPaymentsNo, name, html.EscapeString(amount)), nil
+		return fmt.Sprintf(langText(textEventPaymentsNo, textEventPaymentsNoEN, lang), name, html.EscapeString(amount)), nil
 	}
-	return fmt.Sprintf(textEventPayments, name, html.EscapeString(amount), list), nil
+	return fmt.Sprintf(langText(textEventPayments, textEventPaymentsEN, lang), name, html.EscapeString(amount), list), nil
 }
 
 func hasComments(d domain.Debt) bool {

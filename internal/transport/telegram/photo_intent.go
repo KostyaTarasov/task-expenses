@@ -1102,11 +1102,12 @@ func (h *Handler) receiptResult(ctx context.Context, b *bot.Bot, m *models.Messa
 		h.sendReceiptEditor(ctx, b, m, id, "Чек ещё не подтверждён. Проверь доли в редакторе.")
 		return
 	}
+	lang := h.language(ctx, m.From.ID)
 	var ids []int64
 	var lines []string
 	for _, d := range draft.Result.Debts {
 		ids = append(ids, d.ID)
-		lines = append(lines, d.Counterparty+" — "+debtSum(d))
+		lines = append(lines, d.Counterparty+" — "+debtSum(d, lang))
 	}
 	if len(ids) == 0 {
 		h.sendWithMenu(ctx, b, m.Chat.ID, "Чек сохранён. Долгов для отправки нет.")

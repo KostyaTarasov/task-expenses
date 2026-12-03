@@ -363,14 +363,14 @@ func TestPaymentRowAlwaysVisibleAndAcceptedCardPromptsWhenEmpty(t *testing.T) {
 		Debt:                domain.Debt{Direction: domain.OwedToMe, Counterparty: "Вася", Remaining: 50000, Currency: "RUB"},
 		NeedsPaymentDetails: true,
 	}
-	_, markup := debtEvent(acceptedWithPrompt)
+	_, markup := debtEvent(acceptedWithPrompt, domain.LanguageRussian)
 	inline, ok := markup.(models.InlineKeyboardMarkup)
 	if !ok || len(inline.InlineKeyboard) != 1 || inline.InlineKeyboard[0][0].Text != buttonPaymentSet || inline.InlineKeyboard[0][0].CallbackData != paymentCallback {
 		t.Fatalf("accepted notification should offer setting payment details: %+v", markup)
 	}
 	acceptedWithDetails := acceptedWithPrompt
 	acceptedWithDetails.NeedsPaymentDetails = false
-	if _, noMarkup := debtEvent(acceptedWithDetails); noMarkup != nil {
+	if _, noMarkup := debtEvent(acceptedWithDetails, domain.LanguageRussian); noMarkup != nil {
 		t.Fatalf("accepted notification should have no markup when details exist: %+v", noMarkup)
 	}
 }

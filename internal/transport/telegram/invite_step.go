@@ -223,7 +223,7 @@ func (h *Handler) inviteStep(ctx context.Context, b *bot.Bot, m *models.Message)
 			token, d, delivered, err := h.debts.SendToPartner(ctx, invite.debtID, userID, partner.UserID)
 			h.logger.Info("выбор недавнего для долга", "user_id", userID, "id", invite.debtID, "partner_id", partner.UserID, "delivered", delivered, "error", errText(err))
 			if err != nil {
-				h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, userID))
+				h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, userID, h.language(ctx, userID)))
 				h.retryInBatch(ctx, b, m.Chat.ID, userID, invite.debtID, invite.batch)
 				return true
 			}

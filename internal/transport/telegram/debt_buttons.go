@@ -39,17 +39,19 @@ func callback(action string, id int64, fromList bool) string {
 	return data
 }
 
-func inviteButtons(d domain.Debt) models.InlineKeyboardMarkup {
+func inviteButtons(d domain.Debt, lang string) models.InlineKeyboardMarkup {
+	accept, reject := langText(buttonCardAccept, buttonCardAcceptEN, lang), langText(buttonCardReject, buttonCardRejectEN, lang)
+	borrowed, paidFor, notOwe := langText(buttonCardBorrowed, buttonCardBorrowedEN, lang), langText(buttonCardPaidFor, buttonCardPaidForEN, lang), langText(buttonCardNotOwe, buttonCardNotOweEN, lang)
 	if d.Direction == domain.IOwe {
 		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-			{{Style: "success", Text: buttonCardBorrowed, CallbackData: callback(cbDebtAccept, d.ID, false)}},
-			{{Style: "success", Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, false)}},
-			{{Style: "danger", Text: buttonCardNotOwe, CallbackData: callback(cbDebtReject, d.ID, false)}},
+			{{Style: "success", Text: borrowed, CallbackData: callback(cbDebtAccept, d.ID, false)}},
+			{{Style: "success", Text: paidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, false)}},
+			{{Style: "danger", Text: notOwe, CallbackData: callback(cbDebtReject, d.ID, false)}},
 		}}
 	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-		{Style: "success", Text: buttonCardAccept, CallbackData: callback(cbDebtAccept, d.ID, false)},
-		{Style: "danger", Text: buttonCardReject, CallbackData: callback(cbDebtReject, d.ID, false)},
+		{Style: "success", Text: accept, CallbackData: callback(cbDebtAccept, d.ID, false)},
+		{Style: "danger", Text: reject, CallbackData: callback(cbDebtReject, d.ID, false)},
 	}}}
 }
 
@@ -86,7 +88,7 @@ func parseBatchCallback(data string) (string, []int64, bool, bool) {
 }
 
 // paymentsButtons — одна пара кнопок на все возвраты; если id не влезают в кнопку, у каждого возврата своя пара.
-func paymentsButtons(payments []domain.DebtPayment, total string) models.InlineKeyboardMarkup {
+func paymentsButtons(payments []domain.DebtPayment, total string, lang string) models.InlineKeyboardMarkup {
 	ids := make([]int64, 0, len(payments))
 	for _, payment := range payments {
 		ids = append(ids, payment.ID)
@@ -94,13 +96,13 @@ func paymentsButtons(payments []domain.DebtPayment, total string) models.InlineK
 	accept, reject := batchCallback(cbPaymentsAccept, ids, false), batchCallback(cbPaymentsReject, ids, false)
 	if accept != "" && reject != "" {
 		return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-			{Style: "success", Text: fmt.Sprintf(buttonPaymentsAccept, total), CallbackData: accept},
-			{Style: "danger", Text: buttonCardPayReject, CallbackData: reject},
+			{Style: "success", Text: fmt.Sprintf(langText(buttonPaymentsAccept, buttonPaymentsAcceptEN, lang), total), CallbackData: accept},
+			{Style: "danger", Text: langText(buttonCardPayReject, buttonCardPayRejectEN, lang), CallbackData: reject},
 		}}}
 	}
 	var rows [][]models.InlineKeyboardButton
 	for _, payment := range payments {
-		rows = append(rows, paymentButtons(payment.ID).InlineKeyboard...)
+		rows = append(rows, paymentButtons(payment.ID, lang).InlineKeyboard...)
 	}
 	return models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
@@ -109,6 +111,7 @@ func (h *Handler) paymentsCallback(ctx context.Context, b *bot.Bot, q *models.Ca
 	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	userID := q.From.ID
+	lang := h.language(ctx, userID)
 	message := q.Message.Message
 	var payments []domain.DebtPayment
 	var err error
@@ -119,7 +122,7 @@ func (h *Handler) paymentsCallback(ctx context.Context, b *bot.Bot, q *models.Ca
 	}
 	h.logger.Info("нажатие кнопки долга", "user_id", userID, "action", action, "ids", ids, "from_list", fromList, "error", errText(err))
 	if err != nil {
-		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
+		h.answer(ctx, b, q.ID, h.userError(err, userID, lang), true)
 		if message != nil && !fromList && (errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrPaymentNotFound)) {
 			h.dropButtons(requestCtx, b, message)
 		}
@@ -145,18 +148,18 @@ func (h *Handler) paymentsCallback(ctx context.Context, b *bot.Bot, q *models.Ca
 	h.editCard(requestCtx, b, message, note)
 }
 
-func paymentButtons(id int64) models.InlineKeyboardMarkup {
+func paymentButtons(id int64, lang string) models.InlineKeyboardMarkup {
 	return models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-		{Style: "success", Text: buttonCardPayAccept, CallbackData: callback(cbPaymentAccept, id, false)},
-		{Style: "danger", Text: buttonCardPayReject, CallbackData: callback(cbPaymentReject, id, false)},
+		{Style: "success", Text: langText(buttonCardPayAccept, buttonCardPayAcceptEN, lang), CallbackData: callback(cbPaymentAccept, id, false)},
+		{Style: "danger", Text: langText(buttonCardPayReject, buttonCardPayRejectEN, lang), CallbackData: callback(cbPaymentReject, id, false)},
 	}}}
 }
 
 // settlementButtons — ответ на предложение: объединить встречные долги или добавить сумму к долгу.
-func settlementButtons(request domain.DebtSettlementRequest, fromList bool) []models.InlineKeyboardButton {
-	accept, reject := buttonSettlementAccept, buttonSettlementReject
+func settlementButtons(request domain.DebtSettlementRequest, lang string, fromList bool) []models.InlineKeyboardButton {
+	accept, reject := langText(buttonSettlementAccept, buttonSettlementAcceptEN, lang), langText(buttonSettlementReject, buttonSettlementRejectEN, lang)
 	if request.Kind == domain.SettlementIncrease {
-		accept, reject = fmt.Sprintf(buttonIncreaseAccept, debtAmount(request.AdditionalAmount, request.Currency)), buttonIncreaseReject
+		accept, reject = fmt.Sprintf(langText(buttonIncreaseAccept, buttonIncreaseAcceptEN, lang), debtAmount(request.AdditionalAmount, request.Currency)), langText(buttonIncreaseReject, buttonIncreaseRejectEN, lang)
 	}
 	return []models.InlineKeyboardButton{
 		{Style: "success", Text: accept, CallbackData: callback(cbSettlementAccept, request.ID, fromList)},
@@ -179,26 +182,30 @@ func classicDebtsKeyboard(rows [][]models.InlineKeyboardButton) models.InlineKey
 	return models.InlineKeyboardMarkup{InlineKeyboard: classic}
 }
 
-func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboardButton {
+func debtsKeyboard(list domain.DebtList, userID int64, lang string) [][]models.InlineKeyboardButton {
 	var rows [][]models.InlineKeyboardButton
 	for _, request := range list.SettlementRequests {
 		if request.Incoming {
-			rows = append(rows, settlementButtons(request, true))
+			rows = append(rows, settlementButtons(request, lang, true))
 		}
 	}
 	for _, d := range list.Invites {
 		if d.Direction == domain.IOwe {
 			rows = append(rows,
-				[]models.InlineKeyboardButton{{Style: "success", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtBorrowed, name, debtSum(d)) }), CallbackData: callback(cbDebtAccept, d.ID, true)}},
+				[]models.InlineKeyboardButton{{Style: "success", Text: fitName(d.Counterparty, func(name string) string {
+					return fmt.Sprintf(langText(buttonDebtBorrowed, buttonDebtBorrowedEN, lang), name, debtSum(d, lang))
+				}), CallbackData: callback(cbDebtAccept, d.ID, true)}},
 				[]models.InlineKeyboardButton{
-					{Style: "success", Text: buttonCardPaidFor, CallbackData: callback(cbDebtAcceptPaid, d.ID, true)},
-					{Style: "danger", Text: buttonCardNotOwe, CallbackData: callback(cbDebtReject, d.ID, true)},
+					{Style: "success", Text: langText(buttonCardPaidFor, buttonCardPaidForEN, lang), CallbackData: callback(cbDebtAcceptPaid, d.ID, true)},
+					{Style: "danger", Text: langText(buttonCardNotOwe, buttonCardNotOweEN, lang), CallbackData: callback(cbDebtReject, d.ID, true)},
 				})
 			continue
 		}
 		rows = append(rows, []models.InlineKeyboardButton{
-			{Style: "success", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDebtAccept, name, debtSum(d)) }), CallbackData: callback(cbDebtAccept, d.ID, true)},
-			{Style: "danger", Text: buttonDebtReject, CallbackData: callback(cbDebtReject, d.ID, true)},
+			{Style: "success", Text: fitName(d.Counterparty, func(name string) string {
+				return fmt.Sprintf(langText(buttonDebtAccept, buttonDebtAcceptEN, lang), name, debtSum(d, lang))
+			}), CallbackData: callback(cbDebtAccept, d.ID, true)},
+			{Style: "danger", Text: langText(buttonDebtReject, buttonDebtRejectEN, lang), CallbackData: callback(cbDebtReject, d.ID, true)},
 		})
 	}
 	type pendingPayments struct {
@@ -228,9 +235,9 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 			group.total += payment.Amount
 			group.rows = append(group.rows, []models.InlineKeyboardButton{
 				{Style: "success", Text: fitName(d.Counterparty, func(name string) string {
-					return fmt.Sprintf(buttonPaymentAccept, name, debtAmount(payment.Amount, d.Currency))
+					return fmt.Sprintf(langText(buttonPaymentAccept, buttonPaymentAcceptEN, lang), name, debtAmount(payment.Amount, d.Currency))
 				}), CallbackData: callback(cbPaymentAccept, payment.ID, true)},
-				{Style: "danger", Text: buttonPaymentReject, CallbackData: callback(cbPaymentReject, payment.ID, true)},
+				{Style: "danger", Text: langText(buttonPaymentReject, buttonPaymentRejectEN, lang), CallbackData: callback(cbPaymentReject, payment.ID, true)},
 			})
 		}
 	}
@@ -243,17 +250,17 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 		}
 		rows = append(rows, []models.InlineKeyboardButton{
 			{Style: "success", Text: fitName(group.name, func(name string) string {
-				return fmt.Sprintf(buttonPaymentsListOK, name, debtAmount(group.total, group.currency))
+				return fmt.Sprintf(langText(buttonPaymentsListOK, buttonPaymentsListOKEN, lang), name, debtAmount(group.total, group.currency))
 			}), CallbackData: accept},
-			{Style: "danger", Text: buttonPaymentReject, CallbackData: reject},
+			{Style: "danger", Text: langText(buttonPaymentReject, buttonPaymentRejectEN, lang), CallbackData: reject},
 		})
 	}
 	for _, d := range list.Unsent {
 		rows = append(rows, []models.InlineKeyboardButton{
 			{Text: fitName(d.Counterparty, func(name string) string {
-				return fmt.Sprintf(buttonDebtSendUnsent, name, debtAmount(d.Remaining, d.Currency))
+				return fmt.Sprintf(langText(buttonDebtSendUnsent, buttonDebtSendUnsentEN, lang), name, debtAmount(d.Remaining, d.Currency))
 			}), CallbackData: callback(cbDebtLink, d.ID, true)},
-			{Text: buttonDebtCancelSmall, CallbackData: callback(cbDebtUnsentRemove, d.ID, true)},
+			{Text: langText(buttonDebtCancelSmall, buttonDebtCancelSmallEN, lang), CallbackData: callback(cbDebtUnsentRemove, d.ID, true)},
 		})
 	}
 	switch len(list.Outgoing) {
@@ -262,12 +269,12 @@ func debtsKeyboard(list domain.DebtList, userID int64) [][]models.InlineKeyboard
 		d := list.Outgoing[0]
 		rows = append(rows, []models.InlineKeyboardButton{
 			{Text: fitName(d.Counterparty, func(name string) string {
-				return fmt.Sprintf(buttonSentOne, name, debtAmount(d.Remaining, d.Currency))
+				return fmt.Sprintf(langText(buttonSentOne, buttonSentOneEN, lang), name, debtAmount(d.Remaining, d.Currency))
 			}), CallbackData: callback(cbDebtSent, d.ID, true)},
-			{Text: buttonDebtCancelSmall, CallbackData: callback(cbDebtCancel, d.ID, true)},
+			{Text: langText(buttonDebtCancelSmall, buttonDebtCancelSmallEN, lang), CallbackData: callback(cbDebtCancel, d.ID, true)},
 		})
 	default:
-		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(buttonSentMany, len(list.Outgoing)), CallbackData: sentListCallback}})
+		rows = append(rows, []models.InlineKeyboardButton{{Text: fmt.Sprintf(langText(buttonSentMany, buttonSentManyEN, lang), len(list.Outgoing)), CallbackData: sentListCallback}})
 	}
 	return rows[:min(len(rows), maxDebtButtons)]
 }

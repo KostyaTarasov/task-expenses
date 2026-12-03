@@ -39,7 +39,8 @@ func (n *Notifier) userLang(ctx context.Context, userID int64) string {
 }
 
 func (n *Notifier) NotifyDebt(ctx context.Context, recipientID int64, event domain.DebtEvent) error {
-	text, markup := debtEvent(event)
+	lang := n.userLang(ctx, recipientID)
+	text, markup := debtEvent(event, lang)
 	if text == "" {
 		return nil
 	}
@@ -58,7 +59,8 @@ func (n *Notifier) NotifyReminders(ctx context.Context, recipientID int64, remin
 	if len(reminders) == 0 {
 		return nil
 	}
-	for i, part := range screenParts(reminderDigest(reminders)) {
+	lang := n.userLang(ctx, recipientID)
+	for i, part := range screenParts(reminderDigest(reminders, lang)) {
 		if _, err := n.bot.SendMessage(ctx, &bot.SendMessageParams{ChatID: recipientID, Text: part, ParseMode: models.ParseModeHTML}); err != nil {
 			n.logger.Warn("не удалось отправить напоминание о долгах", "error", err, "user_id", recipientID, "part", i+1)
 			if i > 0 {
@@ -102,20 +104,20 @@ func deliveryError(err error) error {
 	return err
 }
 
-func reminderDigest(reminders []domain.DebtEvent) string {
-	lines := []string{textRemindersTitle}
+func reminderDigest(reminders []domain.DebtEvent, lang string) string {
+	lines := []string{langText(textRemindersTitle, textRemindersTitleEN, lang)}
 	for _, event := range reminders {
 		d := event.Debt
-		owed := textInviteCardOwe
+		owed := langText(textInviteCardOwe, textInviteCardOweEN, lang)
 		if d.Direction == domain.OwedToMe {
-			owed = textInviteCardOwed
+			owed = langText(textInviteCardOwed, textInviteCardOwedEN, lang)
 		}
-		name, sum := who(d, textEventAccount), html.EscapeString(debtSum(d))
+		name, sum := who(d, accountFormat(lang)), html.EscapeString(debtSum(d, lang))
 		if event.Kind == domain.DebtOverdue && d.DueAt != nil {
-			lines = append(lines, fmt.Sprintf(textReminderOverdue, d.DueAt.Format("02.01.2006"), owed, name, sum))
+			lines = append(lines, fmt.Sprintf(langText(textReminderOverdue, textReminderOverdueEN, lang), d.DueAt.Format("02.01.2006"), owed, name, sum))
 			continue
 		}
-		lines = append(lines, fmt.Sprintf(textReminderDue, owed, name, sum))
+		lines = append(lines, fmt.Sprintf(langText(textReminderDue, textReminderDueEN, lang), owed, name, sum))
 	}
 	return strings.Join(lines, "\n")
 }

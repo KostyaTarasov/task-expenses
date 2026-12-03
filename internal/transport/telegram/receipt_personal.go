@@ -45,7 +45,7 @@ func receiptDebtInviteFor(draft domain.ReceiptDraft, person domain.ReceiptRecipi
 	return undeliveredReceiptInvite{name: person.Name, username: person.Username, start: invitePrefix + token,
 		query: receiptDebtSharePrefix + token + ":" + draft.ID,
 		text: receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date,
-			fmt.Sprintf(textReceiptForwardShare, debtSum(debt))),
+			fmt.Sprintf(textReceiptForwardShare, debtSum(debt, domain.LanguageRussian))),
 	}
 }
 
@@ -192,13 +192,13 @@ func (h *Handler) receiptDebtShareCard(ctx context.Context, owner int64, payload
 	if err != nil || d.InviteeID == nil {
 		return nil
 	}
-	text := receiptForwardText(d.CreatorName, "", d.LentAt, fmt.Sprintf(textReceiptForwardShare, debtSum(d)))
+	text := receiptForwardText(d.CreatorName, "", d.LentAt, fmt.Sprintf(textReceiptForwardShare, debtSum(d, domain.LanguageRussian)))
 	if h.receipts != nil && receipt.ValidID(receiptID) {
 		draft, err := h.receipts.Get(ctx, receiptID, owner)
 		if err != nil || draft.Result == nil || draft.Collaboration == nil || !slices.ContainsFunc(draft.Result.Debts, func(saved domain.Debt) bool { return saved.ID == d.ID }) {
 			return nil
 		}
-		text = receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date, fmt.Sprintf(textReceiptForwardShare, debtSum(d)))
+		text = receiptForwardText(draft.Collaboration.OwnerName, draft.Input.Place, draft.Input.Date, fmt.Sprintf(textReceiptForwardShare, debtSum(d, domain.LanguageRussian)))
 	}
 	return inviteArticle(receiptDebtSharePrefix+token, textCardReceiptTitle, textCardReceiptSend, html.EscapeString(text), h.inviteLink(token))
 }

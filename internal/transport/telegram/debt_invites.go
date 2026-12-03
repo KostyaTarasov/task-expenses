@@ -26,6 +26,7 @@ func (h *Handler) claimInvite(ctx context.Context, b *bot.Bot, m *models.Message
 		h.send(ctx, b, m.Chat.ID, textSectionUnavailable)
 		return
 	}
+	lang := h.language(ctx, m.From.ID)
 	if err := h.service.UpsertUser(ctx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
 		h.send(ctx, b, m.Chat.ID, textUnavailable)
@@ -33,10 +34,10 @@ func (h *Handler) claimInvite(ctx context.Context, b *bot.Bot, m *models.Message
 	}
 	d, err := h.debts.Claim(ctx, token, m.From.ID)
 	if err != nil {
-		h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID, lang))
 		return
 	}
-	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: inviteCard(d), ParseMode: models.ParseModeHTML, ReplyMarkup: inviteButtons(d)}); err != nil {
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: m.Chat.ID, Text: inviteCard(d, lang), ParseMode: models.ParseModeHTML, ReplyMarkup: inviteButtons(d, lang)}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}
 }
@@ -55,13 +56,14 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 	var token string
 	var d domain.Debt
 	var err error
+	lang := h.language(ctx, userID)
 	if debtID > math.MaxInt32 && h.botUsername != "" {
 		token, d, err = h.debts.CreateInvite(ctx, debtID, userID)
 	} else {
 		d, err = h.debts.DebtForInvite(ctx, debtID, userID)
 	}
 	if err != nil {
-		h.sendWithMenu(ctx, b, chatID, h.userError(err, userID))
+		h.sendWithMenu(ctx, b, chatID, h.userError(err, userID, lang))
 		h.continueBatch(ctx, b, chatID, userID, batch, 0)
 		return
 	}
@@ -78,7 +80,7 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 		}
 	}
 	partners = fresh
-	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
+	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d, lang))
 	if debtID > math.MaxInt32 {
 		h.offerInline(ctx, b, chatID, d, token, partners)
 		h.continueBatch(ctx, b, chatID, userID, batch, 0)
@@ -113,7 +115,7 @@ func (h *Handler) offerInvite(ctx context.Context, b *bot.Bot, chatID, userID, d
 // приходят кнопками в сообщении, поэтому несколько таких долгов друг другу не мешают.
 func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d domain.Debt, token string, partners []domain.DebtPartner) {
 	link := h.inviteLink(token)
-	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d))
+	name, sum := html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d, h.language(ctx, chatID)))
 	if link == "" && len(partners) == 0 {
 		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
 		return
@@ -155,6 +157,7 @@ func (h *Handler) offerInline(ctx context.Context, b *bot.Bot, chatID int64, d d
 func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Message) {
 	release := h.inviteLock(m.From.ID)
 	defer release()
+	lang := h.language(ctx, m.From.ID)
 	// Очередь продолжается, только если контакт выбран для того долга, который бот сейчас предлагал.
 	var batch inviteBatch
 	if invite, ok := h.pendingInvite(m.From.ID); ok && m.UsersShared != nil && invite.debtID == int64(m.UsersShared.RequestID) {
@@ -170,7 +173,7 @@ func (h *Handler) inviteShared(ctx context.Context, b *bot.Bot, m *models.Messag
 	token, d, delivered, err := h.debts.InviteUser(ctx, debtID, m.From.ID, inviteeID)
 	h.logger.Info("выбор контакта для долга", "user_id", m.From.ID, "id", debtID, "partner_id", inviteeID, "delivered", delivered, "error", errText(err))
 	if err != nil {
-		h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, m.From.ID))
+		h.sendWithMenu(ctx, b, m.Chat.ID, h.userError(err, m.From.ID, lang))
 		h.retryInBatch(ctx, b, m.Chat.ID, m.From.ID, debtID, batch)
 		return
 	}
@@ -216,10 +219,11 @@ func shareText(d domain.Debt) string {
 
 func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQuery, message *models.Message, debtID, partnerID int64) {
 	userID := q.From.ID
+	lang := h.language(ctx, userID)
 	token, d, delivered, err := h.debts.SendToPartner(ctx, debtID, userID, partnerID)
 	h.logger.Info("нажатие кнопки долга", "user_id", userID, "action", cbDebtSend, "id", debtID, "partner_id", partnerID, "delivered", delivered, "error", errText(err))
 	if err != nil {
-		h.answer(ctx, b, q.ID, h.userError(err, userID), true)
+		h.answer(ctx, b, q.ID, h.userError(err, userID, lang), true)
 		return
 	}
 	h.answer(ctx, b, q.ID, "", false)
@@ -230,7 +234,7 @@ func (h *Handler) quickSend(ctx context.Context, b *bot.Bot, q *models.CallbackQ
 		if account == "" {
 			account = d.Counterparty
 		}
-		h.editCard(ctx, b, message, fmt.Sprintf(textInviteQuickDone, html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d)), html.EscapeString(account)))
+		h.editCard(ctx, b, message, fmt.Sprintf(textInviteQuickDone, html.EscapeString(d.Counterparty), html.EscapeString(debtSum(d, lang)), html.EscapeString(account)))
 	}
 	h.reportInvite(ctx, b, chatID, token, d, delivered)
 }

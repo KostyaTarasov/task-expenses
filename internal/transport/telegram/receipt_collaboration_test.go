@@ -1227,7 +1227,7 @@ func TestSharedReceiptDebtsPromptPaymentDetailsOnce(t *testing.T) {
 	f.fake.find(t, "sendMessage", "42", textPaymentPrompt)
 
 	f.fake.reset()
-	f.h.askPaymentDetailsForUser(ctx, f.b, 42)
+	f.h.askPaymentDetailsForUser(ctx, f.b, 42, domain.LanguageRussian)
 	for _, call := range f.fake.calls {
 		if strings.Contains(call.form["text"], textPaymentPrompt) {
 			t.Fatal("payment details prompt sent twice after receipt debt delivery")
