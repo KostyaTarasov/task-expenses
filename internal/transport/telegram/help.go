@@ -15,19 +15,19 @@ import (
 func helpRequest(text string) bool { _, ok := helpPageFor(text); return ok }
 func helpPageFor(text string) (string, bool) {
 	text = strings.TrimSpace(text)
-	if text == buttonHelp || text == "❔" || text == buttonHelpAlt {
+	if text == buttonHelp || text == buttonHelpEN || text == "❔" || text == buttonHelpAlt {
 		return "home", true
 	}
 	switch text {
-	case buttonHelpBudget:
+	case buttonHelpBudget, buttonHelpBudgetEN:
 		return "budget", true
-	case buttonHelpDebts:
+	case buttonHelpDebts, buttonHelpDebtsEN:
 		return "debts", true
-	case buttonHelpAccounts:
+	case buttonHelpAccounts, buttonHelpAccountsEN:
 		return "accounts", true
-	case buttonHelpInvest:
+	case buttonHelpInvest, buttonHelpInvestEN:
 		return "invest", true
-	case buttonHelpPrivacy:
+	case buttonHelpPrivacy, buttonHelpPrivacyEN:
 		return "privacy", true
 	}
 	fields := strings.Fields(text)
@@ -277,7 +277,7 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		}
 		h.sendHelpMessage(requestCtx, b, userID, text, h.helpKeyboard(requestCtx, "home", userID))
 		return true
-	case buttonHelpSettings:
+	case buttonHelpSettings, buttonHelpSettingsEN:
 		if !h.auth.IsAdmin(userID) {
 			return false
 		}

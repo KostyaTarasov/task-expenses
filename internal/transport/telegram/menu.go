@@ -129,21 +129,21 @@ func actionFor(text string) menuAction {
 		return actionStart
 	case buttonBack, buttonBackEN:
 		return actionBack
-	case buttonDebtNew:
+	case buttonDebtNew, buttonDebtNewEN:
 		return actionDebtNew
-	case buttonDebtOwed:
+	case buttonDebtOwed, buttonDebtOwedEN:
 		return actionDebtOwed
-	case buttonDebtOwe:
+	case buttonDebtOwe, buttonDebtOweEN:
 		return actionDebtOwe
 	case buttonDebtSplit:
 		return actionDebtSplit
-	case buttonDebtItems, buttonNewReceipt:
+	case buttonDebtItems, buttonNewReceipt, buttonNewReceiptEN:
 		return actionDebtItems
-	case buttonDebtRepay:
+	case buttonDebtRepay, buttonDebtRepayEN:
 		return actionDebtRepay
-	case buttonDebtRepaidMe:
+	case buttonDebtRepaidMe, buttonDebtRepaidMeEN:
 		return actionDebtRepaidMe
-	case buttonDebtRepaidI:
+	case buttonDebtRepaidI, buttonDebtRepaidIEN:
 		return actionDebtRepaidI
 	}
 	if action, ok := legacyButtons[strings.TrimSpace(text)]; ok {

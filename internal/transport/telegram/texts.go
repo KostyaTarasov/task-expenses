@@ -1744,12 +1744,13 @@ const (
 
 const (
 	buttonDebtNewEN        = "➕ Add debt"
-	buttonDebtRepayEN      = "💸 Return"
+	buttonNewReceiptEN     = "🧾 New receipt"
+	buttonDebtRepayEN      = "💸 Repay"
 	buttonDuplicateKeepEN  = "Keep both"
 	buttonUnsentDebtSendEN = "📤 Choose recipient"
 	buttonDebtRemoveEN     = "🗑 Delete debt"
-	buttonDebtRepaidMeEN   = "📥 They returned to me"
-	buttonDebtRepaidIEN    = "📤 I returned"
+	buttonDebtRepaidMeEN   = "📥 Got it back"
+	buttonDebtRepaidIEN    = "📤 I paid back"
 	buttonDebtOwedEN       = "📥 They owe me"
 	buttonDebtOweEN        = "📤 I owe"
 	buttonRepayNetEN       = "%s · %s"

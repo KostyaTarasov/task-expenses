@@ -967,3 +967,23 @@ func TestCapitalMovesOriginalCurrencyInRecent(t *testing.T) {
 		})
 	}
 }
+
+func TestEnglishButtonsRouteLikeRussian(t *testing.T) {
+	for ru, en := range map[string]string{
+		buttonDebtNew: buttonDebtNewEN, buttonDebtOwed: buttonDebtOwedEN, buttonDebtOwe: buttonDebtOweEN, buttonNewReceipt: buttonNewReceiptEN,
+		buttonDebtRepay: buttonDebtRepayEN, buttonDebtRepaidMe: buttonDebtRepaidMeEN, buttonDebtRepaidI: buttonDebtRepaidIEN,
+	} {
+		if got, want := actionFor(en), actionFor(ru); got != want || want == actionNone {
+			t.Errorf("actionFor(%q) = %q; want %q", en, got, want)
+		}
+	}
+	for ru, en := range map[string]string{
+		buttonHelp: buttonHelpEN, buttonHelpBudget: buttonHelpBudgetEN, buttonHelpDebts: buttonHelpDebtsEN,
+		buttonHelpAccounts: buttonHelpAccountsEN, buttonHelpInvest: buttonHelpInvestEN, buttonHelpPrivacy: buttonHelpPrivacyEN,
+	} {
+		want, _ := helpPageFor(ru)
+		if got, ok := helpPageFor(en); !ok || got != want {
+			t.Errorf("helpPageFor(%q) = %q; want %q", en, got, want)
+		}
+	}
+}

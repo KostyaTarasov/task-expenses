@@ -57,14 +57,14 @@ type pendingDebtStep struct {
 }
 
 func (h *Handler) debtsMenuKeyboard(userID int64, lang string) models.ReplyKeyboardMarkup {
-	newReceipt := models.KeyboardButton{Text: buttonNewReceipt}
+	newReceipt := models.KeyboardButton{Text: langText(buttonNewReceipt, buttonNewReceiptEN, lang)}
 	if app := h.receiptAppToken(userID, "new"); app != "" && h.receipts != nil && h.auth != nil {
 		newReceipt.WebApp = &models.WebAppInfo{URL: app}
 	}
 	return models.ReplyKeyboardMarkup{
 		Keyboard: [][]models.KeyboardButton{
-			{{Text: buttonDebtNew}, newReceipt},
-			{{Text: buttonBack}, {Text: buttonDebtRepay}},
+			{{Text: langText(buttonDebtNew, buttonDebtNewEN, lang)}, newReceipt},
+			{{Text: langText(buttonBack, buttonBackEN, lang)}, {Text: langText(buttonDebtRepay, buttonDebtRepayEN, lang)}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
