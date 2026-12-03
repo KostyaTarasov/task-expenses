@@ -744,7 +744,7 @@ const (
 	textEventPaymentsEN       = "💸 Return marked: %s — %s for several debts:\n%s"
 	textEventPaymentsOKEN     = "✅ Return confirmed: %s — %s for several debts:\n%s"
 	textEventPaymentsNoEN     = "✖️ Return not confirmed: %s — %s for several debts. Check with the other party."
-	textCardPaysAcceptedEN    = "✅ Return %s confirmed by %d debts."
+	textCardPaysAcceptedEN    = "✅ Repayment of %s across %d debts confirmed."
 	textCardPaysRejectedEN    = "✖️ Return %s rejected."
 	buttonCardPayAcceptEN     = "✅ Confirm"
 	buttonCardPayRejectEN     = "✖️ No"
@@ -1896,4 +1896,21 @@ The draft is kept for <b>15 minutes</b>; before sending it may be lost if the bo
 <b>«Cancel»</b> takes you back to regular tracking.`
 	textFeedbackExpiredEN = "Suggestion mode has ended; this message wasn't saved or sent for recognition. Open «❔ Help» → «Suggest an idea» to start again, or tap any menu button to go back to tracking."
 	textFeedbackBusyEN    = "There are too many drafts right now. Try sending your suggestion a bit later."
+)
+
+const (
+	buttonDuplicateDropEN                = "🗑 Delete my entry: %s"
+	buttonOpenReceiptsEN                 = "🧾 Open receipts"
+	buttonOpenReceiptsWithNumEN          = "🧾 Open receipts · unfinished: %d"
+	textDuplicateDroppedEN               = "🗑 Your separate entry was deleted; the shared debt remains."
+	textDuplicateKeptEN                  = "OK, both entries stay."
+	textSettlementAcceptedCardEN         = "✅ The debts were combined into one."
+	textSettlementAcceptedNoteEN         = "Debts combined."
+	textSettlementIncreaseAcceptedCardEN = "✅ The addition to the existing debt is confirmed."
+	textSettlementIncreaseAcceptedNoteEN = "Debt change confirmed."
+	textSettlementProposalSentEN         = "Offer to combine the debts sent."
+	textSettlementRejectedCardEN         = "✖️ The offer to combine debts was declined. The debts are unchanged."
+	textSettlementRejectedNoteEN         = "Offer declined."
+	textTimeLayout                       = "02.01 в 15:04"
+	textTimeLayoutEN                     = "Jan 2 at 15:04"
 )

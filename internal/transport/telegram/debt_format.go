@@ -342,7 +342,7 @@ func personGroups(list domain.DebtList, userID int64, lang string, today time.Ti
 		lines = append(lines, personTotal(owed, owe, lang))
 		for _, d := range owe {
 			if len(d.PayTo) > 0 {
-				lines = append(lines, payToLines(d.PayTo)...)
+				lines = append(lines, payToLines(d.PayTo, lang)...)
 				break
 			}
 		}
@@ -564,7 +564,7 @@ func debtEvent(event domain.DebtEvent, lang string) (string, models.ReplyMarkup)
 	case domain.DebtAccepted:
 		var markup models.ReplyMarkup
 		if event.NeedsPaymentDetails {
-			markup = inlineRow([]models.InlineKeyboardButton{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}})
+			markup = inlineRow([]models.InlineKeyboardButton{{Style: "primary", Text: langText(buttonPaymentSet, buttonPaymentSetEN, lang), CallbackData: paymentCallback}})
 		}
 		return fmt.Sprintf(langText(textEventAccepted, textEventAcceptedEN, lang), name, sum), markup
 	case domain.DebtRejected:

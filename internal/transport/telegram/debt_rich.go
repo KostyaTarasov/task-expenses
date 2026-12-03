@@ -27,7 +27,7 @@ func richDebtsHTML(text string, rows [][]models.InlineKeyboardButton) string {
 
 func richDebtButton(btn models.InlineKeyboardButton) string {
 	style := btn.Style
-	if btn.Text == buttonDebtCancelSmall {
+	if btn.Text == buttonDebtCancelSmall || btn.Text == buttonDebtCancelSmallEN {
 		style = "link"
 	}
 	styleAttr := ""

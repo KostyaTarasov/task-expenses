@@ -57,19 +57,19 @@ func (h *Handler) inviteLink(token string) string {
 }
 
 func (h *Handler) debtsScreen(ctx context.Context, userID int64) (string, [][]models.InlineKeyboardButton, error) {
-	if h.debts == nil {
-		return textSectionUnavailable, nil, nil
-	}
 	lang := h.language(ctx, userID)
+	if h.debts == nil {
+		return langText(textSectionUnavailable, textSectionUnavailableEN, lang), nil, nil
+	}
 	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: userID, IncludeSettled: true})
 	if err != nil {
 		return "", nil, err
 	}
 	var rows [][]models.InlineKeyboardButton
 	if h.receipts != nil {
-		label := buttonOpenReceipts
+		label := langText(buttonOpenReceipts, buttonOpenReceiptsEN, lang)
 		if open, err := h.receipts.ListCollaborations(ctx, userID); err == nil && len(open) > 0 {
-			label = fmt.Sprintf(buttonOpenReceiptsWithNum, len(open))
+			label = fmt.Sprintf(langText(buttonOpenReceiptsWithNum, buttonOpenReceiptsWithNumEN, lang), len(open))
 		}
 		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: receiptListCallback}})
 	}
@@ -88,7 +88,7 @@ func (h *Handler) sendDebts(ctx context.Context, b *bot.Bot, chatID, userID int6
 	text, rows, err := h.debtsScreen(ctx, userID)
 	if err != nil {
 		h.logger.Error("не удалось подготовить ответ меню", "error", err, "user_id", userID, "action", actionDebts)
-		h.sendWithMenu(ctx, b, chatID, textMenuFailed)
+		h.sendWithMenu(ctx, b, chatID, langText(textMenuFailed, textMenuFailedEN, lang))
 		return
 	}
 	if h.debts == nil {
@@ -226,19 +226,19 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	}
 	if action == cbDebtPrepareInvite {
 		if message == nil || h.botUsername == "" {
-			h.answer(ctx, b, q.ID, textUnavailable, true)
+			h.answer(ctx, b, q.ID, langText(textUnavailable, textUnavailableEN, lang), true)
 			return
 		}
 		_, value, _ := strings.Cut(strings.TrimPrefix(q.Data, cbDebtPrepareInvite+":"), ":")
 		revision, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
-			h.answer(ctx, b, q.ID, textSentCardStale, true)
+			h.answer(ctx, b, q.ID, langText(textSentCardStale, textSentCardStaleEN, lang), true)
 			return
 		}
 		token := debtShareToken(b.Token(), userID, id, revision)
 		_, err = h.debts.ShareUnaddressedInvite(requestCtx, id, userID, revision, token)
 		if errors.Is(err, domain.ErrDebtChanged) || errors.Is(err, domain.ErrInviteNotFound) {
-			h.answer(ctx, b, q.ID, textSentCardStale, true)
+			h.answer(ctx, b, q.ID, langText(textSentCardStale, textSentCardStaleEN, lang), true)
 			return
 		}
 		if err != nil {
@@ -254,9 +254,9 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		return
 	}
 	if action == cbDebtKeep {
-		h.answer(ctx, b, q.ID, textDuplicateKept, false)
+		h.answer(ctx, b, q.ID, langText(textDuplicateKept, textDuplicateKeptEN, lang), false)
 		if message != nil {
-			h.editCard(requestCtx, b, message, textDuplicateKept)
+			h.editCard(requestCtx, b, message, langText(textDuplicateKept, textDuplicateKeptEN, lang))
 		}
 		return
 	}
@@ -267,8 +267,8 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		var request domain.DebtSettlementRequest
 		request, err = h.debts.RequestSettlement(requestCtx, id, userID)
 		if err == nil {
-			card = fmt.Sprintf(textSettlementOutgoing, html.EscapeString(request.Counterparty))
-			note = textSettlementProposalSent
+			card = fmt.Sprintf(langText(textSettlementOutgoing, textSettlementOutgoingEN, lang), html.EscapeString(request.Counterparty))
+			note = langText(textSettlementProposalSent, textSettlementProposalSentEN, lang)
 		}
 	case cbSettlementAccept, cbSettlementReject:
 		accept := action == cbSettlementAccept
@@ -276,49 +276,49 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 		request, err = h.debts.RespondSettlement(requestCtx, id, userID, accept)
 		if err == nil {
 			if request.Kind == domain.SettlementIncrease && accept {
-				card, note = textSettlementIncreaseAcceptedCard, textSettlementIncreaseAcceptedNote
+				card, note = langText(textSettlementIncreaseAcceptedCard, textSettlementIncreaseAcceptedCardEN, lang), langText(textSettlementIncreaseAcceptedNote, textSettlementIncreaseAcceptedNoteEN, lang)
 			} else if request.Kind == domain.SettlementIncrease {
-				card, note = fmt.Sprintf(textSettlementIncreaseRejected, html.EscapeString(request.Counterparty), html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), textSettlementRejectedNote
+				card, note = fmt.Sprintf(langText(textSettlementIncreaseRejected, textSettlementIncreaseRejectedEN, lang), html.EscapeString(request.Counterparty), html.EscapeString(debtAmount(request.AdditionalAmount, request.Currency))), langText(textSettlementRejectedNote, textSettlementRejectedNoteEN, lang)
 			} else if accept {
-				card, note = textSettlementAcceptedCard, textSettlementAcceptedNote
+				card, note = langText(textSettlementAcceptedCard, textSettlementAcceptedCardEN, lang), langText(textSettlementAcceptedNote, textSettlementAcceptedNoteEN, lang)
 			} else {
-				card, note = textSettlementRejectedCard, textSettlementRejectedNote
+				card, note = langText(textSettlementRejectedCard, textSettlementRejectedCardEN, lang), langText(textSettlementRejectedNote, textSettlementRejectedNoteEN, lang)
 			}
 		}
 	case cbDebtAccept, cbDebtAcceptPaid:
 		var d domain.Debt
 		d, err = h.debts.Accept(requestCtx, id, userID, action == cbDebtAcceptPaid)
-		card, note = inviteCard(d, lang)+"\n\n"+textCardAccepted, textCardAccepted
+		card, note = inviteCard(d, lang)+"\n\n"+langText(textCardAccepted, textCardAcceptedEN, lang), langText(textCardAccepted, textCardAcceptedEN, lang)
 		if err == nil && message != nil {
 			defer h.offerDuplicates(requestCtx, b, message.Chat.ID, userID, id, lang)
 		}
 	case cbDebtCancel:
 		var d domain.Debt
 		d, err = h.debts.CancelInvite(requestCtx, id, userID)
-		card, note = fmt.Sprintf(textDebtWithdrawn, html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency))), textDebtWithdrawnNote
+		card, note = fmt.Sprintf(langText(textDebtWithdrawn, textDebtWithdrawnEN, lang), html.EscapeString(d.Counterparty), html.EscapeString(debtAmount(d.Remaining, d.Currency))), langText(textDebtWithdrawnNote, textDebtWithdrawnNoteEN, lang)
 	case cbDebtUnsentRemove:
 		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
-		card, note = textDebtUnsentRemoved, textDebtUnsentRemoved
+		card, note = langText(textDebtUnsentRemoved, textDebtUnsentRemovedEN, lang), langText(textDebtUnsentRemoved, textDebtUnsentRemovedEN, lang)
 	case cbDebtInvitedRemove:
 		err = h.debts.DeleteInvitedDebt(requestCtx, id, userID)
-		card, note = textDebtInvitedRemoved, textDebtInvitedRemoved
+		card, note = langText(textDebtInvitedRemoved, textDebtInvitedRemovedEN, lang), langText(textDebtInvitedRemoved, textDebtInvitedRemovedEN, lang)
 	case cbDebtDrop:
 		_, err = h.debts.DropDuplicate(requestCtx, id, userID)
-		card, note = textDuplicateDropped, textDuplicateDropped
+		card, note = langText(textDuplicateDropped, textDuplicateDroppedEN, lang), langText(textDuplicateDropped, textDuplicateDroppedEN, lang)
 	case cbDebtReject:
 		var d domain.Debt
 		d, err = h.debts.Reject(requestCtx, id, userID)
-		card, note = inviteCard(d, lang)+"\n\n"+textCardRejected, textCardRejected
+		card, note = inviteCard(d, lang)+"\n\n"+langText(textCardRejected, textCardRejectedEN, lang), langText(textCardRejected, textCardRejectedEN, lang)
 	case cbPaymentAccept:
 		var d domain.Debt
 		var payment domain.DebtPayment
 		payment, d, err = h.debts.ConfirmPayment(requestCtx, id, userID)
-		card, note = paymentCard(d, payment, lang)+"\n\n"+textCardPayAccepted, textCardPayAccepted
+		card, note = paymentCard(d, payment, lang)+"\n\n"+langText(textCardPayAccepted, textCardPayAcceptedEN, lang), langText(textCardPayAccepted, textCardPayAcceptedEN, lang)
 	case cbPaymentReject:
 		var d domain.Debt
 		var payment domain.DebtPayment
 		payment, d, err = h.debts.RejectPayment(requestCtx, id, userID)
-		card, note = paymentCard(d, payment, lang)+"\n\n"+textCardPayRejected, textCardPayRejected
+		card, note = paymentCard(d, payment, lang)+"\n\n"+langText(textCardPayRejected, textCardPayRejectedEN, lang), langText(textCardPayRejected, textCardPayRejectedEN, lang)
 	}
 	h.logger.Info("нажатие кнопки долга", "user_id", userID, "action", action, "id", id, "from_list", fromList, "error", errText(err))
 	if err != nil {
@@ -327,7 +327,7 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 			h.refreshDebts(requestCtx, b, message, userID)
 		} else if message != nil && !fromList && (errors.Is(err, domain.ErrInviteNotFound) || errors.Is(err, domain.ErrPaymentNotFound) || errors.Is(err, domain.ErrSettlementNotFound) || errors.Is(err, domain.ErrSettlementStale)) {
 			if errors.Is(err, domain.ErrSettlementStale) {
-				h.editCard(requestCtx, b, message, textSettlementStale)
+				h.editCard(requestCtx, b, message, langText(textSettlementStale, textSettlementStaleEN, lang))
 			}
 			h.dropButtons(requestCtx, b, message)
 		}
@@ -363,9 +363,11 @@ func (h *Handler) offerDuplicates(ctx context.Context, b *bot.Bot, chatID, userI
 	rows := make([][]models.InlineKeyboardButton, 0, len(similar)+1)
 	for _, d := range similar {
 		names = append(names, "«"+html.EscapeString(d.Counterparty)+" — "+html.EscapeString(debtSum(d, lang))+"»")
-		rows = append(rows, []models.InlineKeyboardButton{{Style: "danger", Text: fitName(d.Counterparty, func(name string) string { return fmt.Sprintf(buttonDuplicateDrop, name+" — "+debtSum(d, lang)) }), CallbackData: callback(cbDebtDrop, d.ID, false)}})
+		rows = append(rows, []models.InlineKeyboardButton{{Style: "danger", Text: fitName(d.Counterparty, func(name string) string {
+			return fmt.Sprintf(langText(buttonDuplicateDrop, buttonDuplicateDropEN, lang), name+" — "+debtSum(d, lang))
+		}), CallbackData: callback(cbDebtDrop, d.ID, false)}})
 	}
-	rows = append(rows, []models.InlineKeyboardButton{{Text: buttonDuplicateKeep, CallbackData: callback(cbDebtKeep, id, false)}})
+	rows = append(rows, []models.InlineKeyboardButton{{Text: langText(buttonDuplicateKeep, buttonDuplicateKeepEN, lang), CallbackData: callback(cbDebtKeep, id, false)}})
 	text := fmt.Sprintf(langText(textDuplicateFound, textDuplicateFoundEN, lang), strings.Join(names, ", "))
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: rows}}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
@@ -426,7 +428,7 @@ func (h *Handler) userError(err error, userID int64, lang string) string {
 	case errors.Is(err, domain.ErrSettlementNotFound):
 		return langText(textSettlementNotFound, textSettlementNotFoundEN, lang)
 	case errors.Is(err, domain.ErrSettlementStale):
-		return textSettlementStale
+		return langText(textSettlementStale, textSettlementStaleEN, lang)
 	case errors.Is(err, domain.ErrSettlementPending):
 		return langText(textSettlementPending, textSettlementPendingEN, lang)
 	case errors.Is(err, domain.ErrDebtNotFound), errors.Is(err, domain.ErrDebtOverpaid), errors.Is(err, domain.ErrDebtBelowRepaid), errors.Is(err, domain.ErrAlreadyInvited):
@@ -468,10 +470,10 @@ func (h *Handler) handleSentListCallback(ctx context.Context, b *bot.Bot, q *mod
 		h.sendWithMenu(ctx, b, q.From.ID, h.userError(err, q.From.ID, lang))
 		return true
 	}
-	text, rows := textSentChoose, make([][]models.InlineKeyboardButton, 0, len(list.Outgoing))
+	text, rows := langText(textSentChoose, textSentChooseEN, lang), make([][]models.InlineKeyboardButton, 0, len(list.Outgoing))
 	for _, d := range list.Outgoing {
 		label := fitName(d.Counterparty, func(name string) string {
-			return fmt.Sprintf(buttonSentItem, name, debtAmount(d.Remaining, d.Currency))
+			return fmt.Sprintf(langText(buttonSentItem, buttonSentItemEN, lang), name, debtAmount(d.Remaining, d.Currency))
 		})
 		if comment := strings.TrimSpace(d.Comment); comment != "" {
 			label = truncateRunes(label+" · "+comment, 40)
@@ -482,7 +484,7 @@ func (h *Handler) handleSentListCallback(ctx context.Context, b *bot.Bot, q *mod
 		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: callback(cbDebtSent, d.ID, false)}})
 	}
 	if len(rows) == 0 {
-		text = textSentNone
+		text = langText(textSentNone, textSentNoneEN, lang)
 	}
 	h.showCard(ctx, b, q.Message.Message, q.Data == sentListEditCallback, text, rows[:min(len(rows), maxDebtButtons)])
 	return true
@@ -503,7 +505,7 @@ func (h *Handler) showUnsentDebt(ctx context.Context, b *bot.Bot, message *model
 	}
 	h.showCard(ctx, b, message, false, text, [][]models.InlineKeyboardButton{
 		{{Text: langText(buttonUnsentDebtSend, buttonUnsentDebtSendEN, lang), CallbackData: callback(cbDebtLink, id, false)}},
-		{{Text: buttonDebtRemove, Style: "danger", CallbackData: callback(cbDebtUnsentRemove, id, false)}},
+		{{Text: langText(buttonDebtRemove, buttonDebtRemoveEN, lang), Style: "danger", CallbackData: callback(cbDebtUnsentRemove, id, false)}},
 	})
 }
 
@@ -533,7 +535,7 @@ func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Mess
 		text += fmt.Sprintf(langText(textSentFor, textSentForEN, lang), html.EscapeString(comment))
 	}
 	if at, ok := debt.SentAt(d); ok {
-		text += fmt.Sprintf(timestamp, at.In(h.service.Location()).Format("02.01 в 15:04"))
+		text += fmt.Sprintf(timestamp, at.In(h.service.Location()).Format(langText(textTimeLayout, textTimeLayoutEN, lang)))
 	}
 	var rows [][]models.InlineKeyboardButton
 	if onlyLink {
@@ -548,10 +550,10 @@ func (h *Handler) showSent(ctx context.Context, b *bot.Bot, message *models.Mess
 			rows = append(rows, []models.InlineKeyboardButton{button})
 		} else {
 			text += langText(textSentLinkChoose, textSentLinkChooseEN, lang)
-			rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: buttonUnsentDebtSend, CallbackData: callback(cbDebtLink, d.ID, false)}})
+			rows = append(rows, []models.InlineKeyboardButton{{Style: "primary", Text: langText(buttonUnsentDebtSend, buttonUnsentDebtSendEN, lang), CallbackData: callback(cbDebtLink, d.ID, false)}})
 			if h.botUsername != "" {
 				text += langText(textSentLinkShare, textSentLinkShareEN, lang)
-				rows = append(rows, []models.InlineKeyboardButton{shareButton(buttonInviteShare, debtShareQuery(d))})
+				rows = append(rows, []models.InlineKeyboardButton{shareButton(langText(buttonInviteShare, buttonInviteShareEN, lang), debtShareQuery(d))})
 			}
 		}
 	} else {
@@ -604,7 +606,7 @@ func (h *Handler) remindSent(ctx context.Context, b *bot.Bot, q *models.Callback
 	h.logger.Info("напоминание о долге", "user_id", userID, "id", id, "error", errText(err))
 	switch {
 	case errors.Is(err, debt.ErrReminderTooSoon):
-		h.answer(ctx, b, q.ID, fmt.Sprintf(langText(textSentTooSoon, textSentTooSoonEN, lang), d.Counterparty, next.In(h.service.Location()).Format("02.01 в 15:04")), true)
+		h.answer(ctx, b, q.ID, fmt.Sprintf(langText(textSentTooSoon, textSentTooSoonEN, lang), d.Counterparty, next.In(h.service.Location()).Format(langText(textTimeLayout, textTimeLayoutEN, lang))), true)
 	case err != nil:
 		h.answer(ctx, b, q.ID, h.userError(err, userID, lang), true)
 		h.showSent(ctx, b, message, userID, id, true, "", lang)

@@ -188,7 +188,7 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 		return false
 	}
 	if h.debts == nil {
-		h.sendWithMenu(ctx, b, chatID, textSectionUnavailable)
+		h.sendWithMenu(ctx, b, chatID, langText(textSectionUnavailable, textSectionUnavailableEN, h.language(ctx, chatID)))
 		return true
 	}
 	switch action {
@@ -326,12 +326,12 @@ func paymentList(details []domain.PaymentDetails) string {
 	return strings.Join(lines, "\n")
 }
 
-func payToLines(details []domain.PaymentDetails) []string {
+func payToLines(details []domain.PaymentDetails, lang string) []string {
 	lines := make([]string, len(details))
 	for i, d := range details {
-		format := textPersonPayToOr
+		format := langText(textPersonPayToOr, textPersonPayToOrEN, lang)
 		if i == 0 {
-			format = textPersonPayTo
+			format = langText(textPersonPayTo, textPersonPayToEN, lang)
 		}
 		lines[i] = fmt.Sprintf(format, paymentCopyableLine(d))
 	}
@@ -439,7 +439,7 @@ func (h *Handler) paymentInput(ctx context.Context, b *bot.Bot, m *models.Messag
 			h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID, lang))
 			return true
 		}
-		params := &bot.SendMessageParams{ChatID: m.Chat.ID, Text: fmt.Sprintf(textPaymentSaved, paymentLine(details)), ParseMode: models.ParseModeHTML}
+		params := &bot.SendMessageParams{ChatID: m.Chat.ID, Text: fmt.Sprintf(langText(textPaymentSaved, textPaymentSavedEN, lang), paymentLine(details)), ParseMode: models.ParseModeHTML}
 		if len(saved) < debt.MaxPaymentDetails {
 			params.ReplyMarkup = models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "primary", Text: langText(buttonPaymentMore, buttonPaymentMoreEN, lang), CallbackData: paymentAddCallback}}}}
 		}

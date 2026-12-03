@@ -133,9 +133,9 @@ func (h *Handler) paymentsCallback(ctx context.Context, b *bot.Bot, q *models.Ca
 		total += payment.Amount
 	}
 	amount := html.EscapeString(debtAmount(total, payments[0].Currency))
-	note := fmt.Sprintf(textCardPaysAccepted, amount, len(payments))
+	note := fmt.Sprintf(langText(textCardPaysAccepted, textCardPaysAcceptedEN, lang), amount, len(payments))
 	if action == cbPaymentsReject {
-		note = fmt.Sprintf(textCardPaysRejected, amount)
+		note = fmt.Sprintf(langText(textCardPaysRejected, textCardPaysRejectedEN, lang), amount)
 	}
 	h.answer(ctx, b, q.ID, html.UnescapeString(note), false)
 	if message == nil {
@@ -174,7 +174,7 @@ func inlineRow(row []models.InlineKeyboardButton) models.InlineKeyboardMarkup {
 func classicDebtsKeyboard(rows [][]models.InlineKeyboardButton) models.InlineKeyboardMarkup {
 	classic := make([][]models.InlineKeyboardButton, len(rows))
 	for i, row := range rows {
-		if len(row) == 2 && row[1].Text == buttonDebtCancelSmall {
+		if len(row) == 2 && (row[1].Text == buttonDebtCancelSmall || row[1].Text == buttonDebtCancelSmallEN) {
 			row = row[:1]
 		}
 		classic[i] = row
