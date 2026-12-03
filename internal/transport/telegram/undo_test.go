@@ -134,3 +134,24 @@ func TestDirectUndoButtonSurvivesRestartAndIncludesEditLink(t *testing.T) {
 	})
 	f.fake.find(t, "answerCallbackQuery", "", textUndoFailed)
 }
+
+func TestLongStatementUndoUsesShortMessageCallback(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.service = nil
+	expenses := make([]int64, 30)
+	for i := range expenses {
+		expenses[i] = int64(i + 1)
+	}
+	ids := f.h.sendEntryReply(context.Background(), f.b, 42, "Сохранённые операции из выписки", expenses, nil)
+	if len(ids) != 1 {
+		t.Fatalf("expected one message, got %v", ids)
+	}
+	edited := f.fake.find(t, "editMessageReplyMarkup", "42", "undo:")
+	markup := edited.form["reply_markup"]
+	if !strings.Contains(markup, buttonUndoReply) || strings.Contains(markup, undoDirectPrefix) {
+		t.Fatalf("missing short undo fallback: %s", markup)
+	}
+	if _, ok := f.h.undoEntry(42, ids[0]); !ok {
+		t.Fatal("undo entry was not remembered")
+	}
+}

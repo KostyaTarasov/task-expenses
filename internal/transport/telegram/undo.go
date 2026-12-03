@@ -76,7 +76,34 @@ func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, 
 		text = rest
 	}
 	h.rememberUndo(chatID, ids, expenses, incomes)
+	h.addUndoFallback(ctx, b, chatID, ids, expenses, incomes, markup)
 	return ids
+}
+
+func (h *Handler) addUndoFallback(ctx context.Context, b *bot.Bot, chatID int64, ids []int, expenses, incomes []int64, markup models.InlineKeyboardMarkup) {
+	if len(ids) == 0 {
+		return
+	}
+	if _, ok := encodeUndoDirect(expenses, incomes); ok {
+		return
+	}
+	messageID := ids[len(ids)-1]
+	if _, ok := h.undoEntry(chatID, messageID); !ok {
+		return
+	}
+	undo := models.InlineKeyboardButton{Text: buttonUndoReply, CallbackData: undoPrefix + strconv.Itoa(messageID)}
+	row := []models.InlineKeyboardButton{undo}
+	if len(markup.InlineKeyboard) > 0 {
+		row = append(row, markup.InlineKeyboard[0]...)
+	}
+	_, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{
+		ChatID:      chatID,
+		MessageID:   messageID,
+		ReplyMarkup: models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{row}},
+	})
+	if err != nil {
+		h.logger.Warn("не удалось добавить кнопку отмены", "error", err)
+	}
 }
 
 func (h *Handler) undoReplyKeyboard(expenses, incomes []int64, one bool, editToken string) (models.InlineKeyboardMarkup, bool) {
