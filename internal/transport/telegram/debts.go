@@ -199,7 +199,7 @@ func (h *Handler) handleCallback(ctx context.Context, b *bot.Bot, q *models.Call
 	message := q.Message.Message
 	if err := h.service.UpsertUser(requestCtx, userID, fullName(q.From.FirstName, q.From.LastName)); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
-		h.answer(ctx, b, q.ID, textUnavailable, true)
+		h.answer(ctx, b, q.ID, langText(textUnavailable, textUnavailableEN, lang), true)
 		return
 	}
 	if creditAction {

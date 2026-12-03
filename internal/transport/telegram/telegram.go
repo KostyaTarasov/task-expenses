@@ -134,7 +134,7 @@ func (h *Handler) setMainMenuButton(ctx context.Context, b *bot.Bot, chatID int6
 }
 
 func (h *Handler) setReceiptMenuButton(ctx context.Context, b *bot.Bot, chatID int64, receiptID string) {
-	h.setMenuButton(ctx, b, chatID, buttonReceiptCardEdit, h.receiptApp(receiptID))
+	h.setMenuButton(ctx, b, chatID, langText(buttonReceiptCardEdit, buttonReceiptCardEditEN, h.language(ctx, chatID)), h.receiptApp(receiptID))
 }
 
 func (h *Handler) setMenuButton(ctx context.Context, b *bot.Bot, chatID int64, text, app string) {
@@ -391,8 +391,8 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		h.askAgent(ctx, b, m, &file, started)
 		return
 	}
-	if draft := h.startingBalancesInput(m.From.ID, 0); draft != nil && strings.EqualFold(strings.TrimSpace(m.Text), buttonStartingBalancesCancel) {
-		h.send(requestCtx, b, m.Chat.ID, textStartingBalancesCanceled)
+	if draft := h.startingBalancesInput(m.From.ID, 0); draft != nil && (strings.EqualFold(strings.TrimSpace(m.Text), buttonStartingBalancesCancel) || strings.EqualFold(strings.TrimSpace(m.Text), buttonStartingBalancesCancelEN)) {
+		h.send(requestCtx, b, m.Chat.ID, langText(textStartingBalancesCanceled, textStartingBalancesCanceledEN, h.language(requestCtx, m.From.ID)))
 		return
 	}
 	if h.receipts != nil && h.receiptPickStep(requestCtx, b, m) {

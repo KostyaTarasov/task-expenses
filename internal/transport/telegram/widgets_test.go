@@ -30,7 +30,7 @@ func TestWidgetModeSwitchIsAdminOnly(t *testing.T) {
 	if board := f.handler.helpKeyboard(context.Background(), "home", 42); board.Keyboard[len(board.Keyboard)-3][0].Text != buttonHelpSettings {
 		t.Fatalf("admin has no settings button: %+v", board.Keyboard)
 	}
-	if settings := f.handler.settingsKeyboard(); len(settings.Keyboard) < 1 || settings.Keyboard[0][0].Text != buttonHelpWidgets {
+	if settings := f.handler.settingsKeyboard(domain.LanguageRussian); len(settings.Keyboard) < 1 || settings.Keyboard[0][0].Text != buttonHelpWidgets {
 		t.Fatalf("admin has no widget button inside settings: %+v", settings.Keyboard)
 	}
 

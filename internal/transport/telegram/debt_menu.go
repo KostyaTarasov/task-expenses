@@ -94,12 +94,12 @@ func newDebtKeyboard(lang string) models.ReplyKeyboardMarkup {
 	}
 }
 
-func backKeyboard(labels []string) models.ReplyKeyboardMarkup {
+func backKeyboard(labels []string, lang string) models.ReplyKeyboardMarkup {
 	rows := make([][]models.KeyboardButton, 0, len(labels)+1)
 	for _, label := range labels {
 		rows = append(rows, []models.KeyboardButton{{Text: label}})
 	}
-	return models.ReplyKeyboardMarkup{Keyboard: append(rows, []models.KeyboardButton{{Text: buttonBack}}), ResizeKeyboard: true, IsPersistent: true}
+	return models.ReplyKeyboardMarkup{Keyboard: append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}}), ResizeKeyboard: true, IsPersistent: true}
 }
 
 func (h *Handler) setDebtStep(userID int64, step debtStep) {
@@ -204,18 +204,18 @@ func (h *Handler) debtMenu(ctx context.Context, b *bot.Bot, m *models.Message, a
 	case actionDebtRepaidI:
 		h.offerRepayment(ctx, b, chatID, userID, domain.IOwe, lang)
 	case actionDebtOwed:
-		h.askDebt(ctx, b, chatID, userID, debtStepOwed, langText(textDebtOwedPrompt, textDebtOwedPromptEN, lang))
+		h.askDebt(ctx, b, chatID, userID, debtStepOwed, langText(textDebtOwedPrompt, textDebtOwedPromptEN, lang), lang)
 	case actionDebtOwe:
-		h.askDebt(ctx, b, chatID, userID, debtStepOwe, langText(textDebtOwePrompt, textDebtOwePromptEN, lang))
+		h.askDebt(ctx, b, chatID, userID, debtStepOwe, langText(textDebtOwePrompt, textDebtOwePromptEN, lang), lang)
 	case actionDebtSplit:
 		h.startEqualReceipt(ctx, b, m)
 	}
 	return true
 }
 
-func (h *Handler) askDebt(ctx context.Context, b *bot.Bot, chatID, userID int64, step debtStep, prompt string) {
+func (h *Handler) askDebt(ctx context.Context, b *bot.Bot, chatID, userID int64, step debtStep, prompt, lang string) {
 	h.setDebtStep(userID, step)
-	h.sendDebtKeyboard(ctx, b, chatID, prompt, backKeyboard(nil))
+	h.sendDebtKeyboard(ctx, b, chatID, prompt, backKeyboard(nil, lang))
 }
 
 type netRepayment struct {
@@ -297,7 +297,7 @@ func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID
 		return
 	}
 	h.setDebtStep(userID, step)
-	h.sendDebtKeyboard(ctx, b, chatID, prompt, backKeyboard(labels))
+	h.sendDebtKeyboard(ctx, b, chatID, prompt, backKeyboard(labels, lang))
 }
 
 func (h *Handler) sendDebtKeyboard(ctx context.Context, b *bot.Bot, chatID int64, text string, keyboard models.ReplyKeyboardMarkup) {
@@ -485,7 +485,7 @@ func (h *Handler) askPaymentDetailsForUser(ctx context.Context, b *bot.Bot, user
 	if !ask {
 		return
 	}
-	markup := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "primary", Text: buttonPaymentSet, CallbackData: paymentCallback}}}}
+	markup := models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{{Style: "primary", Text: langText(buttonPaymentSet, buttonPaymentSetEN, lang), CallbackData: paymentCallback}}}}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{ChatID: userID, Text: langText(textPaymentPrompt, textPaymentPromptEN, lang), ParseMode: models.ParseModeHTML, ReplyMarkup: markup}); err != nil {
 		h.logger.Error("не удалось отправить сообщение в Telegram", "error", err)
 	}

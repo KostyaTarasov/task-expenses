@@ -284,7 +284,7 @@ func (h *Handler) menuText(ctx context.Context, userID int64, action menuAction)
 		return text, err
 	}
 	if h.investments == nil {
-		return textSectionUnavailable, nil
+		return langText(textSectionUnavailable, textSectionUnavailableEN, lang), nil
 	}
 	switch action {
 	case actionBudget:

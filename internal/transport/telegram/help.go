@@ -146,11 +146,11 @@ func (h *Handler) handleHelpCallback(ctx context.Context, b *bot.Bot, q *models.
 		return false
 	}
 	if q.Message.Message == nil || q.Message.Message.Chat.Type != models.ChatTypePrivate || q.Message.Message.Chat.ID != q.From.ID {
-		h.answer(ctx, b, q.ID, textHelpPrivateOnly, true)
+		h.answer(ctx, b, q.ID, langText(textHelpPrivateOnly, textHelpPrivateOnlyEN, h.language(ctx, q.From.ID)), true)
 		return true
 	}
 	if _, exists := helpPages[page]; !exists {
-		h.answer(ctx, b, q.ID, textHelpCommandHint, true)
+		h.answer(ctx, b, q.ID, langText(textHelpCommandHint, textHelpCommandHintEN, h.language(ctx, q.From.ID)), true)
 		return true
 	}
 	h.clearPending(q.From.ID)
@@ -188,12 +188,12 @@ func (h *Handler) helpKeyboard(ctx context.Context, page string, chatID int64) m
 	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
 }
 
-func (h *Handler) settingsKeyboard() models.ReplyKeyboardMarkup {
+func (h *Handler) settingsKeyboard(lang string) models.ReplyKeyboardMarkup {
 	var rows [][]models.KeyboardButton
 	if h.widgets != nil {
-		rows = append(rows, []models.KeyboardButton{{Text: buttonHelpWidgets}})
+		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonHelpWidgets, buttonHelpWidgetsEN, lang)}})
 	}
-	rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
+	rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}})
 	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
 }
 
@@ -283,7 +283,7 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		}
 		h.clearPending(userID)
 		h.rememberHelpTopic(userID, true)
-		h.sendHelpMessage(ctx, b, userID, langText(textHelpSettingsHeader, textHelpSettingsHeaderEN, lang), h.settingsKeyboard())
+		h.sendHelpMessage(ctx, b, userID, langText(textHelpSettingsHeader, textHelpSettingsHeaderEN, lang), h.settingsKeyboard(lang))
 		return true
 	case buttonHelpWidgets, buttonHelpWidgetsEN:
 		if h.widgets == nil || !h.auth.IsAdmin(userID) {

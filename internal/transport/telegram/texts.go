@@ -1000,7 +1000,7 @@ const (
 	textNotificationsOnEN             = "Automatic notifications <b>enabled</b>."
 	textNotificationsEnabledListEN    = "You currently receive:\n• daily reminders to record expenses — if there are no entries for the day;\n• weekly expense summary for 7 days;\n• reminders about debts, credits, deposits and subscriptions;\n• notifications about shared receipts and category limits."
 	textNotificationsOffEN            = "Automatic notifications <b>disabled</b>."
-	textNotificationsDisabledListEN   = "Currently off:\n• daily reminders to record expenses — if there are no entries for the day;\n• weekly expense summary for 7 days;\n• reminders about debts, credits, deposits and subscriptions;\n• warnings about category limits and shared receipts.\n\nInvitations and confirmation requests from other participants will still arrive.\nTap <b>«🔔 Turn on notifications»</b> — and all these reminders will start arriving on time."
+	textNotificationsDisabledListEN   = "Currently off:\n• daily reminders to record expenses — if there are no entries for the day;\n• weekly expense summary for 7 days;\n• reminders about debts, credits, deposits and subscriptions;\n• warnings about category limits and shared receipts.\n\nInvitations and confirmation requests from other participants will still arrive.\nTap <b>«🔔 Notifications on»</b> — and all these reminders will start arriving on time."
 	textExpenseWidgetUpdatedEN        = "Expense recorded: %s — %s (%s)"
 	textExpenseWidgetLegacyCatEN      = "To change the category, open the expense in the panel"
 	textExpenseWidgetLegacyUndoEN     = "Cancel the entry with the button under the message."
@@ -1355,7 +1355,7 @@ Write:
 «Ivan owes me 5 rubles»
 «Volodya returned 3 lari»
 
-In «🤝 Debts & receipts»: «Add debt» or «Return»
+In «🤝 Debts & receipts»: «Add debt» or «Repay»
 Repayment details — button under the debts list
 Choose a recipient from recent or contacts, they will confirm the debt
 
@@ -1771,9 +1771,9 @@ const (
 		"For example: «Ivan owes me 500 by Friday for dinner»"
 	textDebtOwePromptEN = "📤 <b>I owe</b>\nWrite who and how much, you can add a due date and what it is for:\n" +
 		"For example: «I owe Ivan 500 by Friday for dinner»"
-	textDebtRepaidMePromptEN = "📥 <b>They returned to me</b>\nIf the amount matches the line below — choose it 👇\nIf they returned part — write: «Ivan returned 2000»"
+	textDebtRepaidMePromptEN = "📥 <b>Got it back</b>\nIf the amount matches a line below, choose it 👇\nIf they paid back part, write: «Ivan paid back 2000»"
 	textDebtRepaidMeNoneEN   = "📥 Nobody owes you right now"
-	textDebtRepaidIPromptEN  = "📤 <b>I returned</b>\nIf the amount matches the line below — choose it 👇\nIf you returned part — write: «returned to Ivan 2000»"
+	textDebtRepaidIPromptEN  = "📤 <b>I paid back</b>\nIf the amount matches a line below, choose it 👇\nIf you paid back part, write: «paid Ivan back 2000»"
 	textDebtRepaidINoneEN    = "📤 You have no debts right now"
 	textPersonPayToEN        = "💳 Return: %s"
 	textPersonPayToOrEN      = "💳 or: %s"
