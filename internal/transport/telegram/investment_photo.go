@@ -304,7 +304,7 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 }
 
 func parseInvestmentPhotoSale(photo assistant.InvestmentPhoto) (*investmentPhotoSale, bool) {
-	if photo.Kind != "sell" || photo.Status != "filled" || photo.Paid == "" || photo.Received == "" {
+	if photo.Kind != "sell" || photo.Status != "filled" || photo.Paid == "" || photo.Received == "" && photo.UnitPrice == "" {
 		return nil, false
 	}
 	quantityRaw, tickerRaw, ok := strings.Cut(photo.Paid, " ")
@@ -316,7 +316,11 @@ func parseInvestmentPhotoSale(photo assistant.InvestmentPhoto) (*investmentPhoto
 	if err != nil || quantity <= 0 {
 		return nil, false
 	}
-	proceedsRaw, proceedsUnit, ok := strings.Cut(photo.Received, " ")
+	received := photo.Received
+	if received == "" {
+		received = photo.UnitPrice
+	}
+	proceedsRaw, proceedsUnit, ok := strings.Cut(received, " ")
 	if !ok {
 		return nil, false
 	}
@@ -327,6 +331,13 @@ func parseInvestmentPhotoSale(photo assistant.InvestmentPhoto) (*investmentPhoto
 	proceeds, ok := investmentPhotoDecimal(proceedsRaw)
 	if !ok {
 		return nil, false
+	}
+	if photo.Received == "" {
+		quantityRat, valid := investmentPhotoDecimal(quantityRaw)
+		if !valid {
+			return nil, false
+		}
+		proceeds.Mul(proceeds, quantityRat)
 	}
 	var comment string
 	if photo.Fee != "" {

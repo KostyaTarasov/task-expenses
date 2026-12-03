@@ -1327,6 +1327,24 @@ func TestInvestmentPhotoBybitSaleSavesQuantityProceedsFeeAndDate(t *testing.T) {
 	}
 }
 
+func TestInvestmentPhotoTradeJournalSaleComputesProceedsFromPrice(t *testing.T) {
+	f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USDT"})
+	repo.holdings = []domain.Holding{{
+		ID: 1, UserID: 42, AssetType: domain.CryptoAsset, Ticker: "BTC", Quantity: 200000000,
+		Cost: 10000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}}
+	f.vision.text = `{"kind":"sell","status":"filled","paid":"0.001357 BTC","date":"2026-12-03","unit_price":"52497.5 USDT"}`
+	f.message(1, "крипта", true)
+	f.clickInvest(f.pendingInvest(t), "save:7", 42, 42)
+	if len(repo.sales) != 1 {
+		t.Fatalf("sales=%d; want 1", len(repo.sales))
+	}
+	got := repo.sales[0]
+	if got.Ticker != "BTC" || got.Quantity != 135700 || got.Proceeds != 7124 || got.Currency != domain.USD {
+		t.Fatalf("sale=%+v", got)
+	}
+}
+
 func TestInvestmentPhotoTextConfirmationAndFallthrough(t *testing.T) {
 	t.Run("text confirms preview without agent", func(t *testing.T) {
 		f, repo := newInvestPhotoBot(t, domain.Account{ID: 7, UserID: 42, Name: "Walt", Currency: "USDT"})
