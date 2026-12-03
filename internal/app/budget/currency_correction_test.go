@@ -114,3 +114,36 @@ func TestCurrencyCorrectionFailureDoesNotChangeExpenseOrItsAccount(t *testing.T)
 		t.Fatalf("partial change: %+v %v", current, err)
 	}
 }
+
+func TestMovingExpenseToOtherCurrencyAccountWithAmountWithoutCurrency(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	rates := &correctionRates{}
+	accounts := &fakeAccounts{ops: store, accounts: []domain.Account{
+		{ID: 1, UserID: 7, Currency: "GEL", Name: "BOG"},
+		{ID: 2, UserID: 7, Currency: "RUB", Name: "Рублёвый"},
+	}}
+	s := New(store, time.UTC).WithRates(rates).WithAccounts(accounts)
+	user, bog, ruble := int64(7), int64(1), int64(2)
+	entry, err := s.Create(ctx, domain.CreateExpense{UserID: user, Amount: 100000, Category: domain.Food, Comment: "магазин", Currency: "GEL", AccountID: &bog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	amount := domain.Money(200000)
+	updated, err := s.Update(ctx, entry.ID, &user, domain.UpdateExpense{Amount: &amount, AccountID: &ruble})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Amount != amount {
+		t.Fatalf("amount=%d want=%d", updated.Amount, amount)
+	}
+	if updated.AccountID == nil || *updated.AccountID != ruble {
+		t.Fatalf("account=%v", updated.AccountID)
+	}
+	if updated.AccountAmount == nil || *updated.AccountAmount != amount {
+		t.Fatalf("account amount=%v want=%d", updated.AccountAmount, amount)
+	}
+	if updated.Source == nil || updated.Source.Currency != "RUB" || updated.Source.Amount != amount {
+		t.Fatalf("source=%+v", updated.Source)
+	}
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { quickTemplates, rememberedCategory } from '../src/entryPatch.ts'
+import { entryAmount, entryFields, quickTemplates, rememberedCategory } from '../src/entryPatch.ts'
 
 test('rememberedCategory prefers corrected user entry and ignores foreign users', () => {
   const entries = [
@@ -40,4 +40,25 @@ test('quickTemplates merges transport synonyms, strips rate notes, and skips rec
   const templates = quickTemplates(entries, 1, ['транспорт', 'кафе и рестораны'])
   assert.equal(templates.length, 1)
   assert.equal(templates[0].comment, 'Проезд')
+})
+
+test('moving an expense to a ruble account re-sends amount in rubles, not original GEL', () => {
+  const entry = {
+    id: 1, user_id: 1, amount: 200000, category: 'прочее и непредвиденное', spent_at: '2026-12-01', comment: 'x',
+    account_id: 1, account_amount: 2000, transfer_id: null, created_at: '', updated_at: '',
+    source: { amount: 2000, currency: 'GEL', rate: 25, date: '2026-12-01' },
+  }
+  const form = { amount: entryAmount(entry), category: entry.category, date: entry.spent_at, comment: entry.comment, account_id: 2 }
+  assert.deepEqual(entryFields(form, entry, 'spent_at', 'RUB'), { amount: '2000', currency: 'RUB', account_id: 2 })
+})
+
+test('choosing a ruble account clears sticky source currency', () => {
+  const entry = {
+    id: 1, user_id: 1, amount: 200000, category: 'прочее и непредвиденное', spent_at: '2026-12-01', comment: 'x',
+    account_id: 1, account_amount: 2000, transfer_id: null, created_at: '', updated_at: '',
+    source: { amount: 2000, currency: 'GEL', rate: 25, date: '2026-12-01' },
+  }
+  const form = { amount: '2000', category: entry.category, date: entry.spent_at, comment: entry.comment, account_id: 2, currency: undefined }
+  assert.equal(form.currency, undefined)
+  assert.equal(entryFields(form, entry, 'spent_at', 'RUB').currency, 'RUB')
 })

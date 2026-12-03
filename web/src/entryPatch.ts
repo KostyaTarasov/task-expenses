@@ -8,11 +8,13 @@ export function entryAmount(entry: Entry | null) {
 }
 export function entryFields(form: EntryForm, entry: Entry | null, dateKey: string, currency: string) {
   const fields: Record<string, unknown> = {}
-  if (!entry || form.amount !== entryAmount(entry)) { fields.amount = form.amount; fields.currency = form.currency ?? currency }
+  const accountChanged = form.account_id !== (entry?.account_id ?? 0)
+  const amountChanged = !entry || form.amount !== entryAmount(entry)
+  if (amountChanged || (!!entry && accountChanged)) { fields.amount = form.amount; fields.currency = form.currency ?? currency }
   if (!entry || form.category !== entry.category) fields.category = form.category
   if (!entry || form.date !== entryDate(entry)) fields[dateKey] = form.date
   if (!entry || form.comment !== entry.comment) fields.comment = form.comment
-  if (!entry || form.account_id !== (entry.account_id ?? 0)) fields.account_id = form.account_id
+  if (!entry || accountChanged) fields.account_id = form.account_id
   const baselineCurrency = entry ? entryCurrency(entry) : currency
   if (form.currency && form.currency !== baselineCurrency) fields.currency = form.currency
   return fields

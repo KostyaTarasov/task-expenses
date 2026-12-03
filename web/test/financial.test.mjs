@@ -8,7 +8,7 @@ test('foreign expense comment patch preserves money and currency', () => {
   const entry = { amount: 300, account_amount: 10, account_id: 7, category: 'продукты', spent_at: '2026-10-28', comment: 'кофе' }
   const form = { amount: '10', account_id: 7, category: 'продукты', date: '2026-10-28', comment: 'новый комментарий' }
   assert.deepEqual(entryFields(form, entry, 'spent_at', 'GEL'), { comment: 'новый комментарий' })
-  assert.deepEqual(entryFields({ ...form, account_id: 8 }, entry, 'spent_at', 'GEL'), { account_id: 8, comment: 'новый комментарий' })
+  assert.deepEqual(entryFields({ ...form, account_id: 8 }, entry, 'spent_at', 'GEL'), { account_id: 8, amount: '10', currency: 'GEL', comment: 'новый комментарий' })
   assert.deepEqual(entryFields({ ...form, amount: '11' }, entry, 'spent_at', 'GEL'), { amount: '11', currency: 'GEL', comment: 'новый комментарий' })
   assert.deepEqual(entryFields({ ...form, comment: entry.comment, currency: 'USD' }, entry, 'spent_at', 'GEL'), { currency: 'USD' })
 })

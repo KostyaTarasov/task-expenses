@@ -55,12 +55,11 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
   }, [entry, form.user_id])
 
   const options = accounts.filter(account => !account.archived || account.id === (entry?.account_id ?? 0))
-  const amountAccountID = entry ? (entry.account_id ?? 0) : form.account_id
-  const currency = form.currency ?? (amountAccountID === 0 ? 'RUB' : accounts.find(account => account.id === amountAccountID)?.currency)
   const selectedCurrency = form.account_id === 0 ? 'RUB' : accounts.find(account => account.id === form.account_id)?.currency
+  const currency = form.currency ?? selectedCurrency
   const ready = accountOwner === form.user_id && !!currency && !!selectedCurrency
 
-  const changeAccount = (value: string) => setForm({ ...form, account_id: Number(value) })
+  const changeAccount = (value: string) => setForm({ ...form, account_id: Number(value), currency: undefined })
   const templates = entry ? [] : quickTemplates(recentEntries, Number(form.user_id), categories)
 
   const applyTemplate = (item: Entry) => {
