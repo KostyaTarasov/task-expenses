@@ -798,6 +798,7 @@ const (
 	buttonHelpPrivacy       = "Приватность"
 	buttonHelpNotifications = "🔔 Уведомления"
 	buttonNotificationsOff  = "🔕 Уведомления"
+	buttonHelpSettings      = "⚙️ Настройки"
 	buttonHelpWidgets       = "🧩 Живые карточки"
 	buttonHelpPrivacyPolicy = "📄 Политика конфиденциальности"
 
@@ -1004,6 +1005,7 @@ const (
 	textWidgetCurrentText    = "текст"
 	textWidgetCurrentCards   = "карточки"
 	textWidgetClientNever    = "панель в Telegram ещё не открывали"
+	textHelpSettingsHeader   = "⚙️ <b>Настройки</b>"
 	textWidgetSettingsHeader = "🧩 <b>Живые карточки</b> · видит только администратор\n\nДля всех: <b>%s</b>\nТвой режим: <b>%s</b>\nСейчас для тебя: <b>%s</b>\nWebApp API из панели: %s\nВ режиме «авто» карточки — с WebApp API %s"
 	textWidgetSwitchedOff    = "\n\n⛔ На сервере включён WIDGETS_DISABLED: все получают текст."
 	textWidgetAPIBlocked     = "\n\n⛔ Telegram API временно запрещает боту виджеты (%s). Пауза до %s — пока работает текст."

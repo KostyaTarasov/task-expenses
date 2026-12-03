@@ -113,13 +113,27 @@ func TestHelpReplyKeyboardOpensTopicsAndGoesBack(t *testing.T) {
 	}
 }
 
-func TestHelpKeyboardOpensNotificationsAndWidgets(t *testing.T) {
+func TestHelpKeyboardOpensNotificationsAndAdminSettings(t *testing.T) {
 	f := newFeedbackBot(t)
 	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
 	f.handler.WithPanel(auth.New(nil, map[int64]struct{}{7: {}}), "").WithWidgets(widget.New(f.store))
 
 	f.message(1, 7, buttonHelpNotifications, false)
 	f.fake.find(t, "sendMessage", "7", "Уведомления")
-	f.message(2, 7, buttonHelpWidgets, false)
+	f.message(2, 8, buttonHelp, false)
+	if strings.Contains(f.fake.find(t, "sendMessage", "8", "Как пользоваться ботом").form["reply_markup"], buttonHelpSettings) {
+		t.Fatal("settings shown to non-admin")
+	}
+	f.message(3, 7, buttonHelp, false)
+	home := f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
+	if !strings.Contains(home.form["reply_markup"], buttonHelpSettings) || strings.Contains(home.form["reply_markup"], buttonHelpWidgets) {
+		t.Fatalf("wrong admin help keyboard: %s", home.form["reply_markup"])
+	}
+	f.message(4, 7, buttonHelpSettings, false)
+	settings := f.fake.find(t, "sendMessage", "7", textHelpSettingsHeader)
+	if !strings.Contains(settings.form["reply_markup"], buttonHelpWidgets) {
+		t.Fatalf("widgets not inside settings: %s", settings.form["reply_markup"])
+	}
+	f.message(5, 7, buttonHelpWidgets, false)
 	f.fake.find(t, "sendMessage", "7", "Живые карточки")
 }

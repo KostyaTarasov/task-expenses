@@ -153,8 +153,8 @@ func (h *Handler) helpKeyboard(ctx context.Context, page string, chatID int64) m
 			{{Text: buttonHelpAccounts}, {Text: buttonHelpInvest}},
 			{{Text: buttonHelpPrivacy}, {Text: notifButton}},
 		}
-		if h.widgets != nil && h.auth.IsAdmin(chatID) {
-			rows = append(rows, []models.KeyboardButton{{Text: buttonHelpWidgets}})
+		if h.auth.IsAdmin(chatID) {
+			rows = append(rows, []models.KeyboardButton{{Text: buttonHelpSettings}})
 		}
 		rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
 	} else {
@@ -163,6 +163,15 @@ func (h *Handler) helpKeyboard(ctx context.Context, page string, chatID int64) m
 		}
 		rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
 	}
+	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
+}
+
+func (h *Handler) settingsKeyboard() models.ReplyKeyboardMarkup {
+	var rows [][]models.KeyboardButton
+	if h.widgets != nil {
+		rows = append(rows, []models.KeyboardButton{{Text: buttonHelpWidgets}})
+	}
+	rows = append(rows, []models.KeyboardButton{{Text: buttonBack}})
 	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
 }
 
@@ -244,6 +253,14 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 			text = textDigestTurnedOn
 		}
 		h.sendHelpMessage(requestCtx, b, userID, text, h.helpKeyboard(requestCtx, "home", userID))
+		return true
+	case buttonHelpSettings:
+		if !h.auth.IsAdmin(userID) {
+			return false
+		}
+		h.clearPending(userID)
+		h.rememberHelpTopic(userID, true)
+		h.sendHelpMessage(ctx, b, userID, textHelpSettingsHeader, h.settingsKeyboard())
 		return true
 	case buttonHelpWidgets:
 		if h.widgets == nil || !h.auth.IsAdmin(userID) {
