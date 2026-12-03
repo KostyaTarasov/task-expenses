@@ -789,7 +789,7 @@ func TestBrokenReplyAfterSuccessfulSaveIsReplaced(t *testing.T) {
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
 	got, err := a.Handle(context.Background(), 7, "кофе 350, сколько осталось?")
-	if err != nil || len(repo.entries) != 1 || !strings.HasPrefix(got, "Готово.\nза 2026-12-02:\n✅ записан расход 350.00 ₽") || strings.Contains(got, "*") {
+	if err != nil || len(repo.entries) != 1 || !strings.HasPrefix(got, "Готово.\n\nза ") || !strings.Contains(got, "✅ записан расход 350.00 ₽") || strings.Contains(got, "*") {
 		t.Fatalf("got=%q err=%v entries=%v", got, err, repo.entries)
 	}
 	if history := a.histories[7].messages; history[len(history)-1].Content != got {
@@ -817,7 +817,7 @@ func TestLeakedReasoningAfterSaveIsReplaced(t *testing.T) {
 	}}
 	a := New(fake, budget.New(repo, time.UTC), time.UTC)
 	got, err := a.Handle(context.Background(), 7, "ужин в ресторане 2500, сколько осталось?")
-	if err != nil || !strings.HasPrefix(got, "Готово.\nза 2026-12-02:\n✅ записан расход 2500.00 ₽") {
+	if err != nil || !strings.HasPrefix(got, "Готово.\n\nза ") || !strings.Contains(got, "✅ записан расход 2500.00 ₽") {
 		t.Fatalf("got=%q err=%v", got, err)
 	}
 }

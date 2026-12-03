@@ -28,4 +28,7 @@ func TestDoneListSwapsCategoryNewlineAndGroupsByDate(t *testing.T) {
 	if strings.Index(reply, "за 2026-11-28:") > strings.Index(reply, "за 2026-12-01:") {
 		t.Fatalf("группы не по возрастанию даты: %q", reply)
 	}
+	if !strings.Contains(reply, "\n\nза 2026-12-01:") || !strings.Contains(reply, "\n\nза 2026-11-28:") {
+		t.Fatalf("между группами нет пустой строки: %q", reply)
+	}
 }

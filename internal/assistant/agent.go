@@ -436,7 +436,7 @@ func doneList(intro string, done []string) string {
 	}
 	sort.Strings(days)
 	for _, day := range days {
-		b.WriteString("\nза " + day + ":")
+		b.WriteString("\n\nза " + day + ":")
 		for _, item := range byDay[day] {
 			b.WriteString("\n✅ " + item)
 		}
