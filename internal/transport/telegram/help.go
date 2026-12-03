@@ -197,30 +197,6 @@ func (h *Handler) settingsKeyboard(lang string) models.ReplyKeyboardMarkup {
 	return models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
 }
 
-func (h *Handler) notificationHelpKeyboard(enabled bool, lang string) models.ReplyKeyboardMarkup {
-	toggle := langText(buttonDigestOn, buttonDigestOnEN, lang)
-	if enabled {
-		toggle = langText(buttonDigestOff, buttonDigestOffEN, lang)
-	}
-	return models.ReplyKeyboardMarkup{
-		Keyboard:       [][]models.KeyboardButton{{{Text: toggle}}, {{Text: langText(buttonBack, buttonBackEN, lang)}}},
-		ResizeKeyboard: true,
-		IsPersistent:   true,
-	}
-}
-
-func (h *Handler) sendHelpNotifications(ctx context.Context, b *bot.Bot, userID int64, lang string) {
-	h.rememberHelpTopic(userID, true)
-	enabled, err := h.service.NotificationsEnabled(ctx, userID)
-	if err != nil {
-		h.logger.Error("не удалось получить состояние уведомлений", "error", err, "user_id", userID)
-		h.sendWithMenu(ctx, b, userID, langText(textMenuFailed, textMenuFailedEN, lang))
-		return
-	}
-	text := formatNotificationsScreen(enabled, lang)
-	h.sendHelpMessage(ctx, b, userID, text, h.notificationHelpKeyboard(enabled, lang))
-}
-
 func (h *Handler) toggleNotifications(ctx context.Context, userID int64, name string) (bool, error) {
 	enabled, err := h.service.NotificationsEnabled(ctx, userID)
 	if err != nil {

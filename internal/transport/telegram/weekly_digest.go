@@ -193,10 +193,6 @@ func (h *Handler) enableNotificationsWithZone(ctx context.Context, b *bot.Bot, q
 		return
 	}
 	h.answer(ctx, b, q.ID, langText(textDigestTurnedOn, textDigestTurnedOnEN, lang), false)
-	if prefix == notifPrefix {
-		h.sendHelpNotifications(ctx, b, q.From.ID, lang)
-		return
-	}
 	h.editNotificationView(ctx, b, q.From.ID, messageID, prefix)
 }
 
@@ -228,10 +224,6 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 	switch action {
 	case "show":
 		h.answer(ctx, b, q.ID, "", false)
-		if prefix == notifPrefix {
-			h.sendHelpNotifications(requestCtx, b, q.From.ID, lang)
-			return true
-		}
 		h.sendNotificationView(requestCtx, b, q.From.ID, q.From.ID, prefix)
 		return true
 	case "on":
@@ -262,10 +254,6 @@ func (h *Handler) handleDigestCallback(ctx context.Context, b *bot.Bot, q *model
 		}); err != nil {
 			h.logger.Warn("не удалось убрать кнопку отключения уведомлений", "user_id", q.From.ID, "error", err)
 		}
-		return true
-	}
-	if prefix == notifPrefix {
-		h.sendHelpNotifications(requestCtx, b, q.From.ID, lang)
 		return true
 	}
 	h.editNotificationView(requestCtx, b, q.From.ID, message.ID, prefix)

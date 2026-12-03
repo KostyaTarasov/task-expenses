@@ -379,3 +379,13 @@ func TestEnglishFeedbackButtonsWork(t *testing.T) {
 		t.Fatalf("list = %+v err=%v", list, err)
 	}
 }
+
+func TestNotificationsScreenUsesInlineToggle(t *testing.T) {
+	f := newFeedbackBot(t)
+	feedbackAdminClick(f, 7, 7, models.ChatTypePrivate, notifShowCallback)
+	screen := f.fake.find(t, "sendMessage", "7", "")
+	markup := screen.form["reply_markup"]
+	if !strings.Contains(markup, notifPrefix) || strings.Contains(markup, `"keyboard"`) {
+		t.Fatalf("notifications screen markup = %s", markup)
+	}
+}
