@@ -29,10 +29,10 @@ test('bulk edit separates the original currency and exchange note from the comme
   const entry = { amount: 3772.25, source: { amount: 118.83, currency: 'GEL', rate: 31.7449 }, category: 'фастфуд и перекусы', spent_at: '2026-11-28', comment: 'FLT*Glovoapp (118.83 GEL по курсу ЦБ 31.7449)' }
   assert.equal(entryCurrency(entry), 'GEL')
   assert.equal(cleanEntryComment(entry.comment), 'FLT*Glovoapp')
-  assert.equal(entryRateNote(entry), 'по курсу ЦБ 31.7449')
+  assert.equal(entryRateNote(entry), 'ЦБ 31.7449')
   const legacy = { ...entry, source: undefined }
   assert.equal(entryCurrency(legacy), 'GEL')
-  assert.equal(entryRateNote(legacy), 'по курсу ЦБ 31.7449')
+  assert.equal(entryRateNote(legacy), 'ЦБ 31.7449')
 })
 
 test('late response cannot replace current filter or change unmounted screen', async () => {

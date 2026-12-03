@@ -119,9 +119,9 @@ export function entryCurrency(entry: Entry) {
 
 export function entryRateNote(entry: Entry) {
   const source = entry.source
-  if (source?.currency && source.currency !== 'RUB') return `по курсу ЦБ ${source.rate}`
+  if (source?.currency && source.currency !== 'RUB') return `ЦБ ${source.rate}`
   const [, , , rate] = entry.comment.match(rateNotePattern) ?? []
-  return rate ? `по курсу ЦБ ${rate}` : ''
+  return rate ? `ЦБ ${rate}` : ''
 }
 
 function normalizeQuickTitle(raw: string): string {
