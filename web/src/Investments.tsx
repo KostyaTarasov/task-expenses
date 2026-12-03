@@ -204,6 +204,7 @@ export function Investments({ users, today, localToday, userID, revision, active
                     onClick={() => setChartSelection(current => ({ ...current, [type]: current[type] === null ? undefined : null }))}
                   >
                     Весь портфель
+                    <span className="portfolio-position-chevron" aria-hidden="true">›</span>
                   </button>
                 </div>
                 {chartTicker === null && (
