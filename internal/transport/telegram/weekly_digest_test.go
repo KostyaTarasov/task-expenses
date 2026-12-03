@@ -142,8 +142,7 @@ func TestHelpNotificationsToggleImmediately(t *testing.T) {
 	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
 
 	board := f.handler.helpKeyboard(ctx, "home", 7)
-	// `buttonHelpNotifications`/`buttonNotificationsOff` в нижней постоянной панели; по умолчанию выключено → 🔕.
-	if len(board.Keyboard) != 5 || len(board.Keyboard[2]) != 2 || board.Keyboard[2][1].Text != buttonNotificationsOff || board.Keyboard[len(board.Keyboard)-1][0].Text != buttonBack {
+	if len(board.Keyboard) != 4 || len(board.Keyboard[2]) != 2 || board.Keyboard[2][1].Text != buttonNotificationsOff || board.Keyboard[len(board.Keyboard)-1][0].Text != buttonBack {
 		t.Fatalf("unexpected help keyboard: %+v", board.Keyboard)
 	}
 	for _, row := range board.Keyboard {

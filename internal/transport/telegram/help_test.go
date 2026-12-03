@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -169,5 +170,23 @@ func TestStartWithLanguageDeepLink(t *testing.T) {
 	lang, err := f.handler.service.Language(context.Background(), 7)
 	if err != nil || lang != domain.LanguageEnglish {
 		t.Fatalf("language = %q err=%v; want en nil", lang, err)
+	}
+}
+
+func TestHelpHomeKeyboardPlacesBackLeftOfLanguage(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.handler.service = budget.New(f.store, time.UTC)
+	f.message(1, 7, buttonHelp, false)
+	home := f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
+	var markup models.ReplyKeyboardMarkup
+	if err := json.Unmarshal([]byte(home.form["reply_markup"]), &markup); err != nil {
+		t.Fatalf("bad keyboard: %v", err)
+	}
+	if len(markup.Keyboard) == 0 {
+		t.Fatal("empty keyboard")
+	}
+	last := markup.Keyboard[len(markup.Keyboard)-1]
+	if len(last) != 2 || last[0].Text != buttonBack || last[1].Text != buttonLanguage {
+		t.Fatalf("last row should be back left of language: %+v", last)
 	}
 }

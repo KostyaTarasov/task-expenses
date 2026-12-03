@@ -177,8 +177,10 @@ func (h *Handler) helpKeyboard(ctx context.Context, page string, chatID int64) m
 		if h.auth.IsAdmin(chatID) {
 			rows = append(rows, []models.KeyboardButton{{Text: langText(buttonHelpSettings, buttonHelpSettingsEN, lang)}})
 		}
-		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonLanguage, buttonLanguageEN, lang)}})
-		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}})
+		rows = append(rows, []models.KeyboardButton{
+			{Text: langText(buttonBack, buttonBackEN, lang)},
+			{Text: langText(buttonLanguage, buttonLanguageEN, lang)},
+		})
 	} else {
 		if page == "accounts" && h.startingBalancesEnabled() {
 			rows = append(rows, []models.KeyboardButton{{Text: langText(buttonStartingBalances, buttonStartingBalancesEN, lang)}})
