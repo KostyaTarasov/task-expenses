@@ -140,15 +140,16 @@ export function BulkEditSession({ token, onClose, onChanged }: { token: string; 
             <div className="bulk-edit-row-heading">
               <span className="bulk-edit-kind">{item.kind === 'expense' ? 'Расход' : 'Доход'}</span>
               {changed && <span className="bulk-edit-changed">Изменено</span>}
-              <button type="button" className="danger bulk-edit-delete" onClick={() => void removeRow(item)} disabled={item.saving || savingAll} aria-label="Удалить операцию" title="Удалить операцию">✕</button>
             </div>
             <div className="bulk-edit-fields">
-              <label>Сумма<input value={item.amount} onChange={event => setRow(item.key, { amount: event.target.value })} inputMode="decimal" disabled={item.saving || savingAll} /></label>
-              <label>Валюта<select value={item.currency} onChange={event => setRow(item.key, { currency: event.target.value })} disabled={item.saving || savingAll}>{(currencyCodes.includes(item.currency) ? currencyCodes : [item.currency, ...currencyCodes]).map(code => <option key={code} value={code}>{code}</option>)}</select></label>
+              <label className="bulk-amount-currency">Сумма и валюта<span className="bulk-amount-currency-controls"><input aria-label="Сумма" value={item.amount} onChange={event => setRow(item.key, { amount: event.target.value })} inputMode="decimal" disabled={item.saving || savingAll} /><select aria-label="Валюта" value={item.currency} onChange={event => setRow(item.key, { currency: event.target.value })} disabled={item.saving || savingAll}>{(currencyCodes.includes(item.currency) ? currencyCodes : [item.currency, ...currencyCodes]).map(code => <option key={code} value={code}>{code}</option>)}</select></span></label>
               <label>Дата<input type="date" value={item.date} onChange={event => setRow(item.key, { date: event.target.value })} disabled={item.saving || savingAll} /></label>
-              <label>Категория<select value={item.category} onChange={event => setRow(item.key, { category: event.target.value })} disabled={item.saving || savingAll}>{options.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
-              <label>Комментарий<input value={cleanEntryComment(item.comment)} onChange={event => setRow(item.key, { comment: event.target.value })} disabled={item.saving || savingAll} /></label>
+              <label className="bulk-edit-comment">Комментарий<input value={cleanEntryComment(item.comment)} onChange={event => setRow(item.key, { comment: event.target.value })} disabled={item.saving || savingAll} /></label>
+              <label className="bulk-edit-category">Категория<select value={item.category} onChange={event => setRow(item.key, { category: event.target.value })} disabled={item.saving || savingAll}>{options.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
+            </div>
+            <div className="bulk-edit-row-footer">
               {rateNote && <span className="bulk-edit-rate">{rateNote}</span>}
+              <button type="button" className="danger bulk-edit-delete" onClick={() => void removeRow(item)} disabled={item.saving || savingAll} aria-label="Удалить операцию" title="Удалить операцию">✕</button>
             </div>
             {item.error && <p className="error" role="alert">{item.error}</p>}
           </div>
