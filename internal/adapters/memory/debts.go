@@ -675,11 +675,20 @@ func (r *Repository) ListDebtPartners(_ context.Context, userID int64) ([]domain
 	uses := map[int64]map[string]int{}
 	labelAt := map[int64]map[string]time.Time{}
 	for _, d := range r.debts {
-		if d.Status != domain.DebtConfirmed || !party(d, userID) {
+		if !party(d, userID) {
 			continue
 		}
 		other := d.Other(userID)
-		if other == 0 || other == userID {
+		if other == 0 {
+			// pending долг, который пользователь отправил, но ещё не приняли:
+			// debtor_id пуст, собеседник — в invitee_id
+			if d.Creditor(userID) && d.InviteeID != nil {
+				other = *d.InviteeID
+			} else {
+				continue
+			}
+		}
+		if other == userID {
 			continue
 		}
 		partner := byUser[other]

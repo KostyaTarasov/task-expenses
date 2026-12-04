@@ -500,10 +500,10 @@ func (p *Store) ListDebtPartners(ctx context.Context, userID int64) ([]domain.De
 			SELECT y.*, count(*) OVER (PARTITION BY y.other_id, y.label) AS uses FROM (
 			SELECT d.id,
 				GREATEST(d.updated_at, COALESCE((SELECT max(dp.created_at) FROM debt_payments dp WHERE dp.debt_id = d.id), d.updated_at)) AS at,
-				CASE WHEN d.creditor_id = $1 THEN d.debtor_id ELSE d.creditor_id END AS other_id,
+				CASE WHEN d.creditor_id = $1 THEN COALESCE(d.debtor_id, d.invitee_id) ELSE d.creditor_id END AS other_id,
 				CASE WHEN d.created_by = $1 THEN d.counterparty ELSE d.partner_label END AS label
 			FROM debts d
-			WHERE (d.creditor_id = $1 OR d.debtor_id = $1) AND d.status = 'confirmed'
+			WHERE (d.creditor_id = $1 OR d.debtor_id = $1)
 			) y
 		) x
 		JOIN users u ON u.telegram_id = x.other_id

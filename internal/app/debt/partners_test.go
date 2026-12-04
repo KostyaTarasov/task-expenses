@@ -115,6 +115,35 @@ func TestRecentPartnersDoesNotRequireCreatingDebt(t *testing.T) {
 	}
 }
 
+func TestRecentPartnersIncludesPendingInvitee(t *testing.T) {
+	s, _ := linkedService(t)
+	ctx := context.Background()
+	if err := s.repo.(*memory.Repository).UpsertUser(ctx, 10, "Новый"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Create(ctx, domain.CreateDebt{UserID: lender, Direction: domain.OwedToMe, Counterparty: "Новый", Amount: 700, AllowDuplicate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.InviteUser(ctx, d.ID, lender, 10); err != nil {
+		t.Fatal(err)
+	}
+	// не принимаем — долг остаётся pending, дебитор не назначен
+	partners, err := s.RecentPartners(ctx, lender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range partners {
+		if p.UserID == 10 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("pending invitee 10 не в списке недавних: %+v", partners)
+	}
+}
+
 func TestQuickPartnersSkipPendingInviteeAndBlocked(t *testing.T) {
 	ctx := context.Background()
 	s, _ := linkedService(t)
