@@ -1656,3 +1656,45 @@ func TestInvestmentPhotoEdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestInvestmentPhotoSaleInEnglishLayoutUsesEnglishTexts(t *testing.T) {
+	f, repo := newInvestPhotoBot(t)
+	if err := f.store.SetLanguage(context.Background(), 42, domain.LanguageEnglish); err != nil {
+		t.Fatal(err)
+	}
+	repo.holdings = []domain.Holding{{
+		ID: 1, UserID: 42, AssetType: domain.CryptoAsset, Ticker: "XAUT", Quantity: 10000000,
+		Cost: 10000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}}
+	f.vision.text = `{"kind":"sell","status":"filled","contract":"XAUTUSDT","paid":"0.03377 XAUT","received":"119.0368861 USDT","date":"2020-11-19","unit_price":"3524.93 USDT","fee":"0.21426639498 USDT"}`
+	f.message(1, "крипта", true)
+	preview := f.fake.find(t, "sendMessage", "42", textPhotoTradeConfirmSaleFilledEN)
+	for _, want := range []string{
+		"Sold — 0.03377 XAUT",
+		"Received — 119.0368861 USDT",
+		"Deal date — 2020-11-19",
+		"Unit price — 3524.93 USDT",
+		"Fee — 0.21426639498 USDT",
+	} {
+		if !strings.Contains(preview.form["text"], want) {
+			t.Fatalf("preview = %q; want %q", preview.form["text"], want)
+		}
+	}
+	if strings.Contains(preview.form["text"], textPhotoTradeSold) {
+		t.Fatalf("preview = %q; want English trade labels", preview.form["text"])
+	}
+	if !strings.Contains(preview.form["reply_markup"], buttonPhotoTradeSaveEN) {
+		t.Fatalf("markup = %s; want English save button", preview.form["reply_markup"])
+	}
+	f.clickInvest(f.pendingInvest(t), "save", 42, 42)
+	if len(repo.sales) != 1 {
+		t.Fatalf("sales=%d; want 1", len(repo.sales))
+	}
+	if got := repo.sales[0]; got.Ticker != "XAUT" || got.Quantity != 3377000 || got.Proceeds != 11882 {
+		t.Fatalf("sale=%+v", got)
+	}
+	saved := f.fake.find(t, "sendMessage", "42", "Saved sale")
+	if !strings.Contains(saved.form["text"], "Saved sale") {
+		t.Fatalf("saved = %q", saved.form["text"])
+	}
+}

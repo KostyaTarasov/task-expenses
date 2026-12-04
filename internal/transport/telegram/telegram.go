@@ -371,7 +371,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	defer cancel()
 	if err := h.service.UpsertUser(requestCtx, m.From.ID, fullName(m.From.FirstName, m.From.LastName)); err != nil {
 		h.logger.Error("не удалось сохранить данные пользователя Telegram", "error", err)
-		h.send(ctx, b, m.Chat.ID, textUnavailable)
+		h.send(ctx, b, m.Chat.ID, langText(textUnavailable, textUnavailableEN, h.language(ctx, m.From.ID)))
 		return
 	}
 	if hasFile {
@@ -562,19 +562,19 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 			case file.voice:
 				h.send(ctx, b, m.Chat.ID, textNotHeard)
 			default:
-				h.send(ctx, b, m.Chat.ID, textPhotoUnreadable)
+				h.send(ctx, b, m.Chat.ID, langText(textPhotoUnreadable, textPhotoUnreadableEN, h.language(ctx, m.From.ID)))
 			}
 			result = "failed"
 			return
 		}
 		if photo, ok := assistant.TradeJournalFromPhoto(text); !file.voice && ok {
 			release()
-			read := investmentPhotoText(photo, false, false)
+			read := investmentPhotoText(photo, false, false, h.language(ctx, m.From.ID))
 			usageOK = read != ""
 			if !usageOK {
-				read = textPhotoUnreadable
+				read = langText(textPhotoUnreadable, textPhotoUnreadableEN, h.language(ctx, m.From.ID))
 			}
-			h.sendWithMenu(ctx, b, m.Chat.ID, textPhotoNotSaved+"\n"+read)
+			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoNotSaved, textPhotoNotSavedEN, h.language(ctx, m.From.ID))+"\n"+read)
 			return
 		}
 	}
