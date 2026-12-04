@@ -110,7 +110,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
           <div className="quick-templates" role="group" aria-label={t('Частые операции')}>
             {templates.map(item => (
               <button key={item.id} type="button" className="text" onClick={() => applyTemplate(item)}>
-                {item.comment || item.category} · {entryAmount(item)}{item.source && ` ${item.source.currency}`}
+                {item.comment || t(item.category)} · {entryAmount(item)}{item.source && ` ${item.source.currency}`}
               </button>
             ))}
           </div>
@@ -138,7 +138,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
         <label>
           {t('Категория')}
           <select value={form.category} onChange={event => { setCategoryTouched(true); setForm({ ...form, category: event.target.value }) }}>
-            {categories.map(category => <option key={category}>{category}</option>)}
+            {categories.map(category => <option key={category} value={category}>{t(category)}</option>)}
           </select>
         </label>
         <label>

@@ -49,7 +49,7 @@ export function LimitSettings({ userID, currencies, onChanged }: { userID: strin
       <label>{data.statuses.items.length ? t('Категория') : t('Задай первый лимит на категорию трат')}
         <select value={category} onChange={event => { setCategory(event.target.value); setSaveError('') }}>
           <option value="">{t('Выбери категорию')}</option>
-          {data.categories.map(item => <option key={item} value={item}>{capitalize(item)}</option>)}
+          {data.categories.map(item => <option key={item} value={item}>{capitalize(t(item))}</option>)}
         </select>
       </label>
       {category && <LimitEditor key={category} spent={selected?.spent ?? 0} spentRub={selected?.spent_rub ?? 0} limit={selected?.limit ?? 0} currency={selected?.currency ?? ''} defaultCurrency={data.defaultCurrency} currencies={currencies} userID={userID} canEdit autoOpen={data.statuses.items.length === 0} onSave={save} />}

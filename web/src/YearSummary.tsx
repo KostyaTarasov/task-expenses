@@ -52,7 +52,7 @@ export function YearSummary({ userID, year, today, currency, active: screenActiv
   const top = report.expenses[0]
   const facts = [
     report.income > 0 && report.saved > 0 && t('Отложено {pct} дохода', { pct: share(report.saved, report.income) }),
-    top && t('Больше всего ушло на «{category}» — {pct} трат', { category: top.category, pct: share(top.amount, report.expense) }),
+    top && t('Больше всего ушло на «{category}» — {pct} трат', { category: t(top.category), pct: share(top.amount, report.expense) }),
     costliest && costliest.expense > 0 && t('Самый дорогой месяц — {month}', { month: monthName(costliest.month).toLowerCase() }),
   ].filter(Boolean)
 

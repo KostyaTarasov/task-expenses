@@ -384,7 +384,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
 
   const slices = category
     ? topSlices((current?.places ?? []).map(item => ({ key: item.place, label: item.place || t(noComment), amount: item.amount })), (_, index) => categoryShade(category, index))
-    : topSlices((current?.categories ?? []).map(item => ({ key: item.category, label: capitalize(item.category), amount: item.amount })), key => categoryColor(key))
+    : topSlices((current?.categories ?? []).map(item => ({ key: item.category, label: capitalize(t(item.category)), amount: item.amount })), key => categoryColor(key))
   const ringTotal = category ? shownTotal : current?.total ?? 0
   const selected = category ? search.trim().toLowerCase() : ''
   const activeSlice = !selected ? '' : slices.find(slice => slice.key.toLowerCase() === selected)?.key ?? ''
@@ -446,7 +446,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   }
 
   const remove = async (entry: Entry) => {
-    if (!await confirmAction(t('Удалить {one} «{name}»?', { one: t(config.one), name: entry.comment || entry.category }))) return
+    if (!await confirmAction(t('Удалить {one} «{name}»?', { one: t(config.one), name: entry.comment || t(entry.category) }))) return
     setEditing(undefined)
     config.remove(entry.id).then(() => { onRefresh(); if (kind === 'expenses') onChanged?.() }).catch((cause: Error) => setError(cause.message))
   }
@@ -483,7 +483,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
         <section className="ops-filters">
           {kind === 'incomes' && <button className="text section-add" onClick={() => setEditing(null)} disabled={!users.length}>+ {t('Доход')}</button>}
           {kind === 'expenses' && <button id="add-expense" className="text section-add" onClick={() => setAddingExpense(true)} disabled={!users.length}>+ {t('Расход')}</button>}
-          {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(category)}</Chip>}
+          {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(t(category))}</Chip>}
           <input className="ops-search" type="search" placeholder={t('Поиск')} aria-label={t('Поиск по комментарию')} value={search} onChange={event => setSearch(event.target.value)} />
         </section>
 
@@ -496,7 +496,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
               {t('На')} <span className={`chart-badge ${change > 0 === (kind === 'incomes') ? 'profit' : 'loss'}`}>{change > 0 ? '↑' : '↓'} {money(Math.abs(change))}</span>
               {change > 0 ? t(' больше') : t(' меньше')}, {t('чем за')} {periodTitle(report.compared, today).toLowerCase()}
             </span>
-          ) : <span className="hint">{category ? capitalize(category) : config.title}</span>}
+          ) : <span className="hint">{category ? capitalize(t(category)) : t(config.title)}</span>}
           {monthly && category && !automaticCategories.includes(category) && report && (
             <LimitEditor key={`${category}:${userID}`} spent={limits.get(category)?.spent ?? 0} spentRub={limits.get(category)?.spent_rub ?? 0} limit={limits.get(category)?.amount ?? 0} currency={limits.get(category)?.currency ?? ''} currencies={accountCurrencies} userID={String(viewerID || '')} canEdit={ownLimits} onSave={saveLimit} />
           )}
@@ -516,8 +516,8 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
               <Donut slices={slices} total={ringTotal} active={activeSlice} onSelect={choose} currency={currency} />
               <div className="donut-center">
                 {category
-                  ? <><strong>{capitalize(category)}</strong><span>{current?.total ? `${Math.round((shownTotal / current.total) * 100)}% ${config.title.toLowerCase()}` : ''}</span></>
-                  : <><strong>{periodTitle(period, today)}</strong><span>{config.title.toLowerCase()}</span></>}
+                  ? <><strong>{capitalize(t(category))}</strong><span>{current?.total ? `${Math.round((shownTotal / current.total) * 100)}% ${t(config.title).toLowerCase()}` : ''}</span></>
+                  : <><strong>{periodTitle(period, today)}</strong><span>{t(config.title).toLowerCase()}</span></>}
               </div>
             </div>
           ) : (
@@ -710,12 +710,12 @@ type OperationProps = { entry: Entry; sign: string; income: boolean; account?: A
 function Operation({ entry, sign, income, account, currency, onClick }: OperationProps) {
   const { primary, secondary } = displayedOperationMoney(entry, currency)
   const comment = cleanEntryComment(entry.comment)
-  const details = [comment && capitalize(entry.category), entryRateNote(entry)].filter(Boolean).join(' · ')
+  const details = [comment && capitalize(t(entry.category)), entryRateNote(entry)].filter(Boolean).join(' · ')
   const content = (
     <>
-      <span className="op-icon" style={{ background: categoryColor(entry.category) }} aria-hidden="true">{entry.category.charAt(0).toUpperCase()}</span>
+      <span className="op-icon" style={{ background: categoryColor(entry.category) }} aria-hidden="true">{t(entry.category).charAt(0).toUpperCase()}</span>
       <span className="op-text">
-        <strong>{comment || capitalize(entry.category)}</strong>
+        <strong>{comment || capitalize(t(entry.category))}</strong>
         {details && <small>{details}</small>}
       </span>
       <span className="op-sum">

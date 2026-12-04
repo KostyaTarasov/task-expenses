@@ -91,8 +91,8 @@ export function buildShareablePeriodCard(report: YearReport, today: string, opti
             category: item.category,
             sharePercent,
             label: options.hideAmounts
-              ? `${item.category} — ${sharePercent}%`
-              : `${item.category} — ${sharePercent}% (${formatCardMoney(item.amount, report.currency)})`,
+              ? `${t(item.category)} — ${sharePercent}%`
+              : `${t(item.category)} — ${sharePercent}% (${formatCardMoney(item.amount, report.currency)})`,
           }
         })
     : []
