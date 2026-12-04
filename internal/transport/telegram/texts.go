@@ -1732,6 +1732,7 @@ const (
 	textDebtRepaidIPrompt  = "📤 <b>Я вернул</b>\nЕсли сумма как в строке внизу — выбери её 👇\nЕсли вернул часть — напиши: «вернул Ивану 2000»"
 	textDebtRepaidMeNone   = "📥 Сейчас тебе никто не должен"
 	textDebtRepaidINone    = "📤 Сейчас у тебя нет долгов"
+	textDebtRepaidDone     = "Возврат записан: %s — %s"
 
 	textPaymentAsk         = "💳 <b>Шаг 1 из 2</b>\nОтправь номер карты или телефон для СБП"
 	textPaymentBankAsk     = "Шаг 2 из 2: теперь отправь название банка"
@@ -1775,6 +1776,7 @@ const (
 	textDebtRepaidMeNoneEN   = "📥 Nobody owes you right now"
 	textDebtRepaidIPromptEN  = "📤 <b>I paid back</b>\nIf the amount matches a line below, choose it 👇\nIf you paid back part, write: «paid Ivan back 2000»"
 	textDebtRepaidINoneEN    = "📤 You have no debts right now"
+	textDebtRepaidDoneEN     = "Repayment recorded: %s — %s"
 	textPersonPayToEN        = "💳 Return: %s"
 	textPersonPayToOrEN      = "💳 or: %s"
 	textPaymentAskEN         = "💳 <b>Step 1 of 2</b>\nSend card number or phone for SBP"

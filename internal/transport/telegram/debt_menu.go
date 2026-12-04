@@ -224,6 +224,7 @@ type netRepayment struct {
 	amount        domain.Money
 	owedAvailable domain.Money
 	oweAvailable  domain.Money
+	key           string
 }
 
 func hasSettledPayment(payments []domain.DebtPayment) bool {
@@ -247,7 +248,7 @@ func repaymentNets(list domain.DebtList, userID int64, direction domain.DebtDire
 		if !ok {
 			i = len(nets)
 			index[key] = i
-			nets = append(nets, netRepayment{name: personName(d), currency: d.Currency})
+			nets = append(nets, netRepayment{name: personName(d), currency: d.Currency, key: key})
 		}
 		available := d.Remaining - d.Unconfirmed
 		if d.Direction == domain.OwedToMe {
@@ -298,6 +299,60 @@ func (h *Handler) offerRepayment(ctx context.Context, b *bot.Bot, chatID, userID
 	}
 	h.setDebtStep(userID, step)
 	h.sendDebtKeyboard(ctx, b, chatID, prompt, backKeyboard(labels, lang))
+}
+
+// repayByButton записывает возврат по нажатой кнопке «Имя · сумма» целиком,
+// без ожидания ИИ-агента, чтобы возврат не падал с «сервис недоступен», когда LLM недоступна.
+// Свободный текст вроде «Иван вернул 2000» не попадает сюда — уходит агенту как раньше.
+func (h *Handler) repayByButton(ctx context.Context, b *bot.Bot, m *models.Message) bool {
+	pending := h.peekDebtPending(m.From.ID)
+	if pending.step != debtStepRepaidMe && pending.step != debtStepRepaidI {
+		return false
+	}
+	direction := domain.OwedToMe
+	if pending.step == debtStepRepaidI {
+		direction = domain.IOwe
+	}
+	list, err := h.debts.List(ctx, domain.DebtFilter{UserID: m.From.ID})
+	if err != nil {
+		h.logger.Error("не удалось получить долги для возврата по кнопке", "error", err, "user_id", m.From.ID)
+		return false
+	}
+	var matched netRepayment
+	for _, net := range repaymentNets(list, m.From.ID, direction) {
+		label := fitName(net.name, func(name string) string {
+			return fmt.Sprintf(buttonRepayNet, name, debtAmount(net.amount, net.currency))
+		})
+		if label == m.Text {
+			matched = net
+			break
+		}
+	}
+	if matched.name == "" {
+		return false
+	}
+	h.takeDebtPending(m.From.ID)
+	lang := h.language(ctx, m.From.ID)
+	var anchorID int64
+	for _, d := range list.Items {
+		if d.Status != domain.DebtConfirmed || d.Remaining <= 0 || d.HasDeletedParty() || hasSettledPayment(d.Payments) ||
+			d.Currency != matched.currency || d.Direction != direction || personKey(d, m.From.ID)+"|"+d.Currency != matched.key {
+			continue
+		}
+		anchorID = d.ID
+		break
+	}
+	if anchorID == 0 {
+		h.send(ctx, b, m.Chat.ID, langText(textMenuFailed, textMenuFailedEN, lang))
+		return true
+	}
+	result, err := h.debts.RepayAll(ctx, domain.RepayAll{UserID: m.From.ID, DebtID: anchorID, Amount: matched.amount, Currency: matched.currency})
+	if err != nil {
+		h.send(ctx, b, m.Chat.ID, h.userError(err, m.From.ID, lang))
+		return true
+	}
+	h.send(ctx, b, m.Chat.ID, fmt.Sprintf(langText(textDebtRepaidDone, textDebtRepaidDoneEN, lang), matched.name, debtAmount(result.Amount, result.Currency)))
+	return true
 }
 
 func (h *Handler) sendDebtKeyboard(ctx context.Context, b *bot.Bot, chatID int64, text string, keyboard models.ReplyKeyboardMarkup) {

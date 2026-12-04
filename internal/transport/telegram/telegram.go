@@ -427,6 +427,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if h.debts != nil && h.paymentInput(requestCtx, b, m) {
 		return
 	}
+	if h.debts != nil && h.repayByButton(requestCtx, b, m) {
+		return
+	}
 	if h.handleInvestmentPhotoText(requestCtx, b, m) {
 		return
 	}

@@ -94,9 +94,7 @@ func TestDebtMenuNavigatesAndTellsAgentKind(t *testing.T) {
 
 func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 	d := newDebtBot(t)
-	client := &recordingLLM{}
-	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC).WithDebts(d.debts)
-	d.handler = New(runner, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
+	d.handler = New(nil, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
 	ctx := context.Background()
 	for _, in := range []domain.CreateDebt{
 		{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: 500000},
@@ -133,8 +131,17 @@ func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 	}
 	d.message(1, buttonDebtRepaidMe, nil)
 	d.message(1, label, nil)
-	if !strings.HasSuffix(client.last, debtStepPrefixes[debtStepRepaidMe]+label) {
-		t.Fatalf("agent got %q", client.last)
+	d.fake.find(t, "sendMessage", "1", "Возврат записан: Вася — 5 000 ₽")
+	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]domain.Debt{}
+	for _, debt := range list.Items {
+		byName[debt.Counterparty] = debt
+	}
+	if byName["Вася"].Remaining != 0 {
+		t.Fatalf("долг Вася не погашен: %+v", byName["Вася"])
 	}
 
 	d.fake.reset()
@@ -144,9 +151,7 @@ func TestRepaymentButtonsListOnlyOwnDebts(t *testing.T) {
 
 func TestRepaymentButtonsShowNetOnly(t *testing.T) {
 	d := newDebtBot(t)
-	client := &recordingLLM{}
-	runner := assistant.New(client, budget.New(d.store, time.UTC), time.UTC).WithDebts(d.debts)
-	d.handler = New(runner, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
+	d.handler = New(nil, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
 	ctx := context.Background()
 	partner := int64(3)
 	for _, in := range []domain.CreateDebt{
@@ -174,13 +179,63 @@ func TestRepaymentButtonsShowNetOnly(t *testing.T) {
 		}
 	}
 	d.message(1, label, nil)
-	if !strings.HasSuffix(client.last, debtStepPrefixes[debtStepRepaidI]+label) {
-		t.Fatalf("агент получил %q", client.last)
+	d.fake.find(t, "sendMessage", "1", "Возврат записан: Максим — 20 ₽")
+	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var owe, owed domain.Debt
+	for _, debt := range list.Items {
+		if debt.Counterparty == "Максим" && debt.Direction == domain.IOwe {
+			owe = debt
+		}
+		if debt.Counterparty == "Максим" && debt.Direction == domain.OwedToMe {
+			owed = debt
+		}
+	}
+	if owe.Remaining != 3200 || owe.Unconfirmed != 2000 || len(owe.Payments) != 1 || owe.Payments[0].Amount != 2000 || owe.Payments[0].Confirmed {
+		t.Fatalf("возврат не записан: %+v", owe)
+	}
+	if owed.Remaining != 1200 {
+		t.Fatalf("остаток по «мне должны» = %d, хочу 1200", owed.Remaining)
 	}
 
 	d.fake.reset()
 	d.message(1, buttonDebtRepaidMe, nil)
 	d.fake.find(t, "sendMessage", "1", textDebtRepaidMeNone)
+}
+
+func TestRepaymentByButtonWrittenWithoutAI(t *testing.T) {
+	d := newDebtBot(t)
+	// без агента: возврат должен записываться транспортом, даже если LLM недоступна
+	d.handler = New(nil, budget.New(d.store, time.UTC), slog.New(slog.NewTextHandler(io.Discard, nil))).WithDebts(d.debts)
+	ctx := context.Background()
+	created, err := d.debts.Create(ctx, domain.CreateDebt{UserID: 1, Direction: domain.OwedToMe, Counterparty: "Имран", Amount: 4600, Currency: "RUB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	partner := int64(3)
+	if _, err := d.store.SetDebtInvite(ctx, created.ID, 1, domain.DebtInvite{InviteeID: &partner}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.AcceptDebtInvite(ctx, created.ID, partner, false); err != nil {
+		t.Fatal(err)
+	}
+
+	d.message(1, buttonDebtRepay, nil)
+	d.message(1, buttonDebtRepaidMe, nil)
+	d.fake.find(t, "sendMessage", "1", "Имран · 46 ₽")
+	d.fake.reset()
+	d.message(1, "Имран · 46 ₽", nil)
+	d.fake.find(t, "sendMessage", "1", "Возврат записан: Имран — 46 ₽")
+
+	list, err := d.debts.List(ctx, domain.DebtFilter{UserID: 1, IncludeClosed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Remaining != 0 {
+		t.Fatalf("долг Имран не погашен: %+v", list.Items)
+	}
 }
 
 func TestRepaymentButtonSkipsPendingReturn(t *testing.T) {
