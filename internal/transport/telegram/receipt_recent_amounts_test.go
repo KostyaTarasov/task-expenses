@@ -34,8 +34,6 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 		t.Fatalf("unexpected partner in empty list: %s", empty.form["reply_markup"])
 	}
 
-	f.fake.privateForwards = map[string]bool{"9": true}
-	f.fake.usernames = map[string]string{"8": "vasya_public"}
 	for i, userID := range []int64{7, 8, 9} {
 		debt, err := f.h.debts.Create(ctx, domain.CreateDebt{UserID: 42, Direction: domain.OwedToMe, Counterparty: "Вася", Amount: domain.Money(500000 + int64(i))})
 		if err != nil {
@@ -67,14 +65,8 @@ func TestReceiptRecentPartnersInAmountsMode(t *testing.T) {
 	if strings.Contains(markup, buttonPickContact) {
 		t.Fatalf("в списке недавних есть лишняя кнопка контактов: %s", markup)
 	}
-	if !strings.Contains(list.form["text"], `href="tg://user?id=7"`) {
-		t.Fatalf("профиль без приватности не показан: %s", list.form["text"])
-	}
-	if !strings.Contains(list.form["text"], `href="https://t.me/vasya_public"`) {
-		t.Fatalf("профиль по публичному имени не показан: %s", list.form["text"])
-	}
-	if strings.Contains(list.form["text"], "tg://user?id=8") || strings.Contains(list.form["text"], "tg://user?id=9") {
-		t.Fatalf("ссылка по id показана там, где Telegram её запрещает: %s", list.form["text"])
+	if strings.Contains(list.form["text"], "href=") || strings.Contains(list.form["text"], "Вася") {
+		t.Fatalf("люди продублированы в тексте: %s", list.form["text"])
 	}
 
 	f.h.Handle(ctx, f.b, &models.Update{Message: &models.Message{ID: 100, From: &models.User{ID: 42}, Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}, Text: buttonBack}})

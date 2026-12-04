@@ -1331,7 +1331,7 @@ func (h *Handler) receiptPanelActive(userID int64, id string) bool {
 }
 
 func (h *Handler) sendReceiptPick(ctx context.Context, b *bot.Bot, chatID int64, pick pendingReceiptPick) {
-	text, keyboard := receiptPickContent(ctx, b, pick)
+	text, keyboard := receiptPickContent(pick)
 	disabled := true
 	params := &bot.SendMessageParams{
 		ChatID:             chatID,
@@ -1407,7 +1407,7 @@ func receiptParticipantCount(view domain.ReceiptCollaborationView) int {
 	return len(view.Participants)
 }
 
-func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick) (string, models.ReplyKeyboardMarkup) {
+func receiptPickContent(pick pendingReceiptPick) (string, models.ReplyKeyboardMarkup) {
 	lang := pick.lang
 	contact := receiptContactButton(langText(buttonPickContact, buttonPickContactEN, lang), pick.view, pick.requestID)
 	if !pick.listing {
@@ -1417,13 +1417,6 @@ func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick
 	text := langText(textReceiptRecentEmpty, textReceiptRecentEmptyEN, lang)
 	if len(pick.partners) > 0 {
 		text = fmt.Sprintf(langText(textReceiptRecentPrompt, textReceiptRecentPromptEN, lang), html.EscapeString(receiptCardTitle(pick.view, lang)))
-		for i, label := range pick.labels {
-			line := html.EscapeString(label)
-			if profile := partnerProfileURL(ctx, b, pick.partners[i].UserID); profile != "" {
-				line = fmt.Sprintf(`<a href="%s">%s</a>`, profile, line)
-			}
-			text += "\n" + line
-		}
 		text += langText(textReceiptRecentHint, textReceiptRecentHintEN, lang)
 	}
 	rows := make([][]models.KeyboardButton, 0, len(pick.labels)/2+2)
@@ -1435,20 +1428,6 @@ func receiptPickContent(ctx context.Context, b *bot.Bot, pick pendingReceiptPick
 	}
 	rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}})
 	return text, models.ReplyKeyboardMarkup{Keyboard: rows, ResizeKeyboard: true, IsPersistent: true}
-}
-
-func partnerProfileURL(ctx context.Context, b *bot.Bot, userID int64) string {
-	chat, err := b.GetChat(ctx, &bot.GetChatParams{ChatID: userID})
-	if err != nil || chat == nil {
-		return ""
-	}
-	if chat.Username != "" {
-		return "https://t.me/" + chat.Username
-	}
-	if !chat.HasPrivateForwards {
-		return "tg://user?id=" + strconv.FormatInt(userID, 10)
-	}
-	return ""
 }
 
 func (h *Handler) receiptPickStep(ctx context.Context, b *bot.Bot, m *models.Message) bool {

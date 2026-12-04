@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"fmt"
-	"html"
 	"strings"
 	"sync"
 	"time"
@@ -290,13 +289,5 @@ func (h *Handler) retryInBatch(ctx context.Context, b *bot.Bot, chatID, userID, 
 }
 
 func recentPartnerChoicesText(invite pendingInvite) string {
-	text := invite.recentPrompt
-	for i, partner := range invite.partners {
-		label := partnerTitle(partner)
-		if i < len(invite.labels) {
-			label = invite.labels[i]
-		}
-		text += fmt.Sprintf("\n<a href=\"tg://user?id=%d\">%s</a>", partner.UserID, html.EscapeString(label))
-	}
-	return text + langText(textRecentPartnerHint, textRecentPartnerHintEN, invite.lang)
+	return invite.recentPrompt + langText(textRecentPartnerHint, textRecentPartnerHintEN, invite.lang)
 }

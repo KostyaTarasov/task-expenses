@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -1702,17 +1701,14 @@ func TestIncreaseRequestHasItsOwnButtons(t *testing.T) {
 	}
 }
 
-func TestRecentPartnerProfilesMatchUniqueButtons(t *testing.T) {
+func TestRecentPartnerChoicesKeepPeopleOnlyInButtons(t *testing.T) {
 	invite := newPendingInvite(1, "Долг", "Выбери", domain.LanguageRussian, []domain.DebtPartner{{UserID: 7, Name: "Самвел"}, {UserID: 8, Name: "Самвел"}, {UserID: 9, Name: "<Иван>"}})
 	text := recentPartnerChoicesText(invite)
-	for i, partner := range invite.partners {
-		want := fmt.Sprintf("href=\"tg://user?id=%d\">%s</a>", partner.UserID, html.EscapeString(invite.labels[i]))
-		if !strings.Contains(text, want) {
-			t.Fatalf("profile mismatches button: %s", text)
-		}
+	if text != "Долг"+textRecentPartnerHint {
+		t.Fatalf("text = %q", text)
 	}
-	if strings.Contains(text, "<Иван>") {
-		t.Fatal("unescaped contact label")
+	if strings.Contains(text, "Самвел") || strings.Contains(text, "Иван") || strings.Contains(text, "href=") {
+		t.Fatalf("people repeated in text: %s", text)
 	}
 }
 
@@ -1897,7 +1893,7 @@ func checkMatchingDebtChoice(t *testing.T, mode domain.WidgetMode) {
 	d.fake.reset()
 	d.message(1, "Самвел мне должен 5 рублей за обед <3", nil)
 	list := d.fake.find(t, "sendMessage", "1", "Кому отправить долг 5 ₽?")
-	if !strings.Contains(list.form["text"], "за обед &lt;3") || !strings.Contains(list.form["text"], `href="tg://user?id=2">📨 Самвел (Some_well_boy)</a>`) {
+	if !strings.Contains(list.form["text"], "за обед &lt;3") || strings.Contains(list.form["text"], "href=") || strings.Contains(list.form["text"], "Самвел") {
 		t.Fatalf("choice text = %q", list.form["text"])
 	}
 	var keyboard models.ReplyKeyboardMarkup
