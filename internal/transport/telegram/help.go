@@ -282,7 +282,7 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 		}
 		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		h.setLanguageAndCurrency(requestCtx, userID, newLang)
+		h.setLanguage(requestCtx, userID, newLang)
 		h.sendHelp(ctx, b, userID, "home")
 		return true
 	case buttonStartingBalances, buttonStartingBalancesEN:

@@ -10,7 +10,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (p *Store) RecordProductStart(ctx context.Context, userID int64, name, sourceTag string) error {
+func (p *Store) RecordProductStart(ctx context.Context, userID int64, name, sourceTag string) (bool, error) {
+	var first bool
+	if err := p.db(ctx).QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM product_events WHERE user_id = $1 AND kind = 'start')`, userID).Scan(&first); err != nil {
+		return false, fmt.Errorf("проверить первый запуск: %w", err)
+	}
 	_, err := p.db(ctx).Exec(ctx, `WITH profile AS (
 		INSERT INTO users (telegram_id, name) VALUES ($1, $2)
 		ON CONFLICT (telegram_id) DO UPDATE SET name = EXCLUDED.name
@@ -25,9 +29,9 @@ func (p *Store) RecordProductStart(ctx context.Context, userID int64, name, sour
 	SELECT user_id, 'external' FROM first_start WHERE source_tag IS NOT NULL
 	ON CONFLICT (user_id) DO NOTHING`, userID, name, sourceTag)
 	if err != nil {
-		return fmt.Errorf("записать первый запуск: %w", err)
+		return false, fmt.Errorf("записать первый запуск: %w", err)
 	}
-	return nil
+	return first, nil
 }
 
 func (p *Store) UndoExpense(ctx context.Context, id, userID int64) (domain.Expense, error) {

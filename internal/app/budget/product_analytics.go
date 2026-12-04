@@ -10,15 +10,15 @@ import (
 
 var productSourceTag = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-func (s *Service) RecordProductStart(ctx context.Context, userID int64, name, payload string) error {
+func (s *Service) RecordProductStart(ctx context.Context, userID int64, name, payload string) (bool, error) {
 	if userID <= 0 {
-		return domain.ErrUnauthorized
+		return false, domain.ErrUnauthorized
 	}
 	repo, ok := s.repo.(interface {
-		RecordProductStart(context.Context, int64, string, string) error
+		RecordProductStart(context.Context, int64, string, string) (bool, error)
 	})
 	if !ok {
-		return nil
+		return false, nil
 	}
 	tag, ok := strings.CutPrefix(strings.ToLower(payload), "src_")
 	if !ok || !productSourceTag.MatchString(tag) {

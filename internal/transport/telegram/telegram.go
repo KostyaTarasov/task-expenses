@@ -189,27 +189,12 @@ func startLanguage(text string) (string, bool) {
 	return "", false
 }
 
-func (h *Handler) setLanguageAndCurrency(ctx context.Context, userID int64, lang string) {
+func (h *Handler) setLanguage(ctx context.Context, userID int64, lang string) {
 	if h.service == nil {
 		return
 	}
 	if _, err := h.service.SetLanguage(ctx, userID, lang); err != nil {
 		h.logger.Warn("не удалось сохранить язык пользователя", "user_id", userID, "error", err)
-		return
-	}
-	code := "RUB"
-	if lang == domain.LanguageEnglish {
-		code = "USD"
-	}
-	setting, err := h.service.InputCurrency(ctx, userID)
-	if err != nil {
-		h.logger.Warn("не удалось прочитать валюту ввода", "user_id", userID, "error", err)
-		return
-	}
-	if setting.Code == "" || setting.Pending {
-		if _, err := h.service.SetInputCurrency(ctx, userID, code, true); err != nil {
-			h.logger.Warn("не удалось установить валюту по умолчанию", "user_id", userID, "currency", code, "error", err)
-		}
 	}
 }
 
@@ -251,6 +236,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 			return
 		}
 		if h.handleUndoCallback(ctx, b, q) || h.handleExpenseCategoryCallback(ctx, b, q) {
+			return
+		}
+		if h.handleLanguageCallback(ctx, b, q) {
 			return
 		}
 		if h.handleHelpCallback(ctx, b, q) {
@@ -299,7 +287,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if h.handleMonthlyHighlights(ctx, b, m) {
 		return
 	}
-	h.recordProductStart(ctx, m)
+	firstStart := h.recordProductStart(ctx, m)
 	if m.Location != nil {
 		h.handleLocation(ctx, b, m)
 		return
@@ -410,8 +398,13 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	if action := actionFor(m.Text); action != actionNone {
 		step := h.clearPending(m.From.ID)
 		h.forgetInvite(m.From.ID)
-		if lang, ok := startLanguage(m.Text); ok {
-			h.setLanguageAndCurrency(requestCtx, m.From.ID, lang)
+		lang, langPayload := startLanguage(m.Text)
+		if langPayload {
+			h.setLanguage(requestCtx, m.From.ID, lang)
+		}
+		if action == actionStart && firstStart && !langPayload {
+			h.sendLanguagePicker(requestCtx, b, m.Chat.ID)
+			return
 		}
 		if !h.debtMenu(requestCtx, b, m, action, step) {
 			h.runMenu(requestCtx, b, m.Chat.ID, m.From.ID, action)
@@ -421,6 +414,9 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 					h.showPendingReceiptsOnStart(requestCtx, b, m.Chat.ID, m.From.ID)
 				}
 			}
+		}
+		if action == actionStart && firstStart && langPayload {
+			h.offerCurrencyMenu(requestCtx, b, m.Chat.ID, m.From.ID)
 		}
 		return
 	}

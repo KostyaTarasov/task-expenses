@@ -40,7 +40,19 @@ func (h *Handler) handleLocation(ctx context.Context, b *bot.Bot, m *models.Mess
 	if strings.EqualFold(country, "US") {
 		newLang = domain.LanguageEnglish
 	}
-	h.setLanguageAndCurrency(reqCtx, m.From.ID, newLang)
+	h.setLanguage(reqCtx, m.From.ID, newLang)
+	if h.service != nil {
+		setting, err := h.service.InputCurrency(reqCtx, m.From.ID)
+		if err == nil && (setting.Code == "" || setting.Pending) {
+			code := "RUB"
+			if newLang == domain.LanguageEnglish {
+				code = "USD"
+			}
+			if _, err := h.service.SetInputCurrency(reqCtx, m.From.ID, code, true); err != nil {
+				h.logger.Warn("не удалось установить валюту по умолчанию", "user_id", m.From.ID, "currency", code, "error", err)
+			}
+		}
+	}
 	h.send(reqCtx, b, m.Chat.ID, langText(textGeoDetectedRU, textGeoDetectedEN, newLang))
 }
 

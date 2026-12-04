@@ -15,9 +15,9 @@ type productStartRepo struct {
 	tag  string
 }
 
-func (r *productStartRepo) RecordProductStart(_ context.Context, _ int64, name, tag string) error {
+func (r *productStartRepo) RecordProductStart(_ context.Context, _ int64, name, tag string) (bool, error) {
 	r.name, r.tag = name, tag
-	return nil
+	return false, nil
 }
 
 type photoIntentRepo struct {
@@ -54,7 +54,7 @@ func TestRecordProductStartTag(t *testing.T) {
 		t.Run(test.payload, func(t *testing.T) {
 			r := &productStartRepo{}
 			s := &Service{repo: r}
-			if err := s.RecordProductStart(context.Background(), 42, " Имя ", test.payload); err != nil {
+			if _, err := s.RecordProductStart(context.Background(), 42, " Имя ", test.payload); err != nil {
 				t.Fatal(err)
 			}
 			if r.tag != test.want || r.name != "Имя" {

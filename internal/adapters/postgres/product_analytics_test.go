@@ -20,7 +20,7 @@ func TestProductAnalytics(t *testing.T) {
 	owner, other := users[0], users[1]
 	tag := fmt.Sprintf("test_%d", owner)
 	for _, source := range []string{tag, "second"} {
-		if err := p.RecordProductStart(ctx, owner, "Пользователь", source); err != nil {
+		if _, err := p.RecordProductStart(ctx, owner, "Пользователь", source); err != nil {
 			t.Fatal(err)
 		}
 	}

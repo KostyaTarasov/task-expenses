@@ -1287,6 +1287,9 @@ const (
 	buttonHelpWidgets       = "🧩 Живые карточки"
 	buttonHelpPrivacyPolicy = "📄 Политика конфиденциальности"
 	buttonLanguage          = "🌐 Язык"
+	buttonLanguageRussian   = "Русский"
+	buttonLanguageEnglish   = "English"
+	textLanguagePicker      = "🌐"
 
 	textHelpTopicsFooterEN    = "\n\n📖 <b>More by topic</b>\u00a0👇\u200b"
 	textHelpFeedbackUserEN    = "💡 <b>Have an idea to make the bot better, or found a bug?</b>"
