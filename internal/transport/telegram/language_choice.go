@@ -33,9 +33,11 @@ func (h *Handler) handleLanguageCallback(ctx context.Context, b *bot.Bot, q *mod
 	if !domain.ValidLanguage(lang) {
 		return true
 	}
+	requestCtx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
 	userID := q.From.ID
-	h.setLanguage(ctx, userID, lang)
-	h.runMenu(ctx, b, userID, userID, actionStart)
-	h.offerCurrencyMenu(ctx, b, userID, userID)
+	h.setLanguage(requestCtx, userID, lang)
+	h.runMenu(requestCtx, b, userID, userID, actionStart)
+	h.offerCurrencyMenu(requestCtx, b, userID, userID)
 	return true
 }
