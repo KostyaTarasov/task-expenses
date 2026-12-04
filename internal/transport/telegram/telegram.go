@@ -289,7 +289,6 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	}
 	firstStart := h.recordProductStart(ctx, m)
 	if m.Location != nil {
-		h.handleLocation(ctx, b, m)
 		return
 	}
 	if h.giftMessage(ctx, b, m) {

@@ -1805,13 +1805,6 @@ const (
 	textStatementRetry  = "⏳ Модели сейчас перегружены лимитами. Жду %s и продолжаю разбор; уже сохранённое не повторяю."
 )
 
-const (
-	textGeoDetectFailed   = "Не удалось определить страну по геопозиции. Попробуй ещё раз или выбери язык в разделе помощи."
-	textGeoDetectFailedEN = "Could not detect country from location. Try again or choose language in Help."
-	textGeoDetectedRU     = "Определил страну по геопозиции. Язык: русский, валюта по умолчанию: ₽. Сменить можно в разделе помощи."
-	textGeoDetectedEN     = "Detected your country from location. Language: English, default currency: $. You can change it in Help."
-)
-
 // langText возвращает английский вариант текста для пользователей с языком en, иначе русский.
 func langText(ru, en string, lang string) string {
 	if lang == domain.LanguageEnglish {
