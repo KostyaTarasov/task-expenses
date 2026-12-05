@@ -277,6 +277,11 @@ html {
   transform: scale(.98);
 }
 
+.app-shell > .photo-entry:active:not(:disabled) .photo-entry-plus {
+  transform: scale(.8);
+  transition: transform .12s ease-out;
+}
+
 .app-shell > .photo-entry:disabled {
   opacity: .8;
   cursor: progress;
@@ -307,6 +312,7 @@ html {
   height: 32px;
   background: var(--app-button);
   color: var(--app-button-text);
+  transition: transform .3s cubic-bezier(.34, 1.56, .64, 1);
 }
 
 .photo-entry-plus svg {
@@ -1049,6 +1055,16 @@ html:has(.app-shell .overlay) {
   font-size: 26px;
 }
 
+.photo-modes .modal-close {
+  transition: transform .3s cubic-bezier(.34, 1.56, .64, 1), background-color .15s ease;
+}
+
+.photo-modes .modal-close:active {
+  transform: scale(.85);
+  background: var(--app-hover);
+  transition: transform .12s ease-out, background-color .12s ease;
+}
+
 .modal p {
   margin: 0;
 }
@@ -1234,6 +1250,8 @@ html:has(.ops-limit-form input:focus) {
   .workspace-section-nav button,
   .workspace-chevron,
   .app-shell > .photo-entry,
+  .photo-entry-plus,
+  .photo-modes .modal-close,
   .workspace-icon-button,
   .workspace-excel-button {
     transition: none;
