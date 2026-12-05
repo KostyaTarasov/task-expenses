@@ -343,22 +343,6 @@ html {
   margin: 8px 0 0;
 }
 
-.photo-previews {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-}
-
-.photo-previews img {
-  width: 60px;
-  height: 80px;
-  flex: none;
-  border-radius: 12px;
-  object-fit: cover;
-  background: var(--app-surface-soft);
-  box-shadow: 0 0 0 1px var(--app-border);
-}
-
 .modal .photo-mode {
   display: flex;
   width: 100%;
@@ -442,10 +426,6 @@ html {
 .photo-sheet .sheet-grabber,
 .photo-sheet .modal-heading {
   touch-action: none;
-}
-
-.photo-previews {
-  touch-action: pan-x;
 }
 
 .sheet-grabber {
