@@ -1035,14 +1035,21 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 	resultText := ""
 	if job.AccountID != nil {
 		data := job.Image
+		var err error
 		if len(data) == 0 && job.FileID != "" {
-			data, _ = download(request, b, job.FileID, maxPhotoBytes)
+			data, err = download(request, b, job.FileID, maxPhotoBytes)
 		}
-		ocrCtx, usage := llm.WithUsage(request)
-		photo, err := h.media.InvestmentPhoto(ocrCtx, data, job.MIME)
-		h.recordAIUsage(ctx, job.Owner, domain.AIUsagePhoto, usage, err == nil && len(data) > 0)
+		var photo assistant.InvestmentPhoto
+		if err == nil {
+			ocrCtx, usage := llm.WithUsage(request)
+			photo, err = h.media.InvestmentPhoto(ocrCtx, data, job.MIME)
+			h.recordAIUsage(ctx, job.Owner, domain.AIUsagePhoto, usage, err == nil && len(data) > 0)
+		}
 		if err != nil {
+			h.logger.Warn("не удалось распознать сделку по фото", "user_id", job.Owner, "error", withoutURL(err))
 			outcome = "failed"
+			resultText = langText(textPhotoUnreadable, textPhotoUnreadableEN, lang)
+			h.send(ctx, b, m.Chat.ID, resultText)
 		} else {
 			resultText = h.saveInvestmentPhotoWithAccount(ctx, b, m, photo, *job.AccountID, lang)
 		}
