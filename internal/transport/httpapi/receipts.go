@@ -112,9 +112,33 @@ func (a *API) uploadReceiptPhoto(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (a *API) photoAccount(w http.ResponseWriter, r *http.Request, owner int64, raw string) (*int64, bool) {
+	if raw == "" {
+		return nil, true
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id < 0 {
+		a.error(w, fmt.Errorf("%w: неверный счёт", domain.ErrValidation))
+		return nil, false
+	}
+	account, err := a.service.Account(r.Context(), owner, &id)
+	if err != nil {
+		a.error(w, err)
+		return nil, false
+	}
+	if account.ID == 0 {
+		return nil, true
+	}
+	return &account.ID, true
+}
+
 func (a *API) uploadIntentPhoto(intent string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		owner, ok := a.receiptOwner(w, r)
+		if !ok {
+			return
+		}
+		accountID, ok := a.photoAccount(w, r, owner, r.URL.Query().Get("account_id"))
 		if !ok {
 			return
 		}
@@ -130,11 +154,12 @@ func (a *API) uploadIntentPhoto(intent string) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		if err := a.receipts.UploadIntentPhoto(ctx, owner, data, intent); err != nil {
+		id, err := a.receipts.UploadIntentPhoto(ctx, owner, data, intent, accountID)
+		if err != nil {
 			a.error(w, err)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 	}
 }
 
@@ -146,6 +171,10 @@ func (a *API) uploadStatementPhotos(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, receipt.MaxStatementUploadBytes+(1<<20))
 	if err := r.ParseMultipartForm(receipt.MaxStatementUploadBytes); err != nil {
 		a.error(w, fmt.Errorf("%w: не удалось прочитать скриншоты выписки", domain.ErrValidation))
+		return
+	}
+	accountID, ok := a.photoAccount(w, r, owner, r.FormValue("account_id"))
+	if !ok {
 		return
 	}
 	headers := r.MultipartForm.File["images"]
@@ -174,11 +203,38 @@ func (a *API) uploadStatementPhotos(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	if err := a.receipts.UploadStatementPhotos(ctx, owner, images); err != nil {
+	id, err := a.receipts.UploadStatementPhotos(ctx, owner, images, accountID)
+	if err != nil {
 		a.error(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+func (a *API) photoResult(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	result, err := a.receipts.PhotoResult(r.Context(), r.PathValue("id"), owner)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (a *API) statementResult(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.receiptOwner(w, r)
+	if !ok {
+		return
+	}
+	result, err := a.receipts.StatementResult(r.Context(), r.PathValue("id"), owner)
+	if err != nil {
+		a.error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (a *API) updateReceipt(w http.ResponseWriter, r *http.Request) {

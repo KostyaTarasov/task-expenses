@@ -26,7 +26,7 @@ func TestImportStatementBatchCombinesImagesAndFinishes(t *testing.T) {
 	f.vision.text = "28.11, SPAR, 1.15 GEL, списание"
 	img := onePixelPNGStatement(t)
 	ctx := context.Background()
-	if err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{img, img}); err != nil {
+	if _, err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{img, img}, nil); err != nil {
 		t.Fatal(err)
 	}
 	batch, err := f.h.receipts.ClaimStatementPhotoBatch(ctx)
@@ -68,7 +68,7 @@ func TestImportStatementBatchThreeImagesCombinedInOrder(t *testing.T) {
 	}
 	img := onePixelPNGStatement(t)
 	ctx := context.Background()
-	if err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{img, img, img}); err != nil {
+	if _, err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{img, img, img}, nil); err != nil {
 		t.Fatal(err)
 	}
 	batch, err := f.h.receipts.ClaimStatementPhotoBatch(ctx)
@@ -111,7 +111,7 @@ func TestImportStatementBatchUsesEnglishProcessingNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.vision.text = "28.11, SPAR, 1.15 GEL, debit"
-	if err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{onePixelPNGStatement(t)}); err != nil {
+	if _, err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{onePixelPNGStatement(t)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	batch, err := f.h.receipts.ClaimStatementPhotoBatch(ctx)

@@ -33,8 +33,8 @@ func (p *Store) QueueStatementPhotoBatch(ctx context.Context, batch domain.State
 	if len(batch.Photos) == 0 || active+len(batch.Photos) > limit {
 		return domain.ErrReceiptLimit
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO statement_photo_batches(id,user_id,photo_count,uploaded_at,expires_at) VALUES($1,$2,$3,$4,$5)`,
-		batch.ID, batch.Owner, len(batch.Photos), now, now.Add(24*time.Hour)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO statement_photo_batches(id,user_id,photo_count,account_id,uploaded_at,expires_at) VALUES($1,$2,$3,$4,$5,$6)`,
+		batch.ID, batch.Owner, len(batch.Photos), batch.AccountID, now, now.Add(24*time.Hour)); err != nil {
 		return fmt.Errorf("поставить выписку в очередь: %w", err)
 	}
 	for i, photo := range batch.Photos {
@@ -65,7 +65,7 @@ func (p *Store) ClaimStatementPhotoBatch(ctx context.Context, now time.Time) (ba
 		WHERE expires_at>$1 AND outcome='' AND (claimed_at IS NULL OR claimed_at<$2)
 		ORDER BY uploaded_at LIMIT 1 FOR UPDATE SKIP LOCKED
 	) UPDATE statement_photo_batches b SET claimed_at=$1 FROM next WHERE b.id=next.id
-	RETURNING b.id,b.user_id,b.uploaded_at,b.claimed_at`, now, now.Add(-5*time.Minute)).Scan(&batch.ID, &batch.Owner, &batch.UploadedAt, &batch.ClaimedAt)
+	RETURNING b.id,b.user_id,b.account_id,b.uploaded_at,b.claimed_at`, now, now.Add(-5*time.Minute)).Scan(&batch.ID, &batch.Owner, &batch.AccountID, &batch.UploadedAt, &batch.ClaimedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return batch, domain.ErrReceiptNotFound
 	}
@@ -96,6 +96,29 @@ func (p *Store) ClaimStatementPhotoBatch(ctx context.Context, now time.Time) (ba
 		return batch, fmt.Errorf("зафиксировать обработку выписки: %w", err)
 	}
 	return batch, nil
+}
+
+func (p *Store) SaveStatementPhotoResult(ctx context.Context, id string, owner int64, result, editToken string) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE statement_photo_batches SET result=$3,edit_token=$4 WHERE id=$1 AND user_id=$2`, id, owner, result, editToken)
+	if err != nil {
+		return fmt.Errorf("сохранить результат выписки: %w", err)
+	}
+	return nil
+}
+
+func (p *Store) StatementPhotoResult(ctx context.Context, id string, owner int64) (domain.PhotoUploadResult, error) {
+	var out domain.PhotoUploadResult
+	err := p.db(ctx).QueryRow(ctx, `SELECT id,
+		CASE WHEN outcome<>'' THEN outcome WHEN claimed_at IS NOT NULL THEN 'processing' ELSE 'queued' END,
+		result,edit_token
+		FROM statement_photo_batches WHERE id=$1 AND user_id=$2`, id, owner).Scan(&out.ID, &out.Status, &out.Result, &out.EditToken)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, domain.ErrReceiptNotFound
+	}
+	if err != nil {
+		return out, fmt.Errorf("прочитать результат выписки: %w", err)
+	}
+	return out, nil
 }
 
 func (p *Store) FinishStatementPhotoBatch(ctx context.Context, batch domain.StatementPhotoBatch, outcome string) error {

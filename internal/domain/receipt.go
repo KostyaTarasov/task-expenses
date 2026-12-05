@@ -89,6 +89,7 @@ type ReceiptPhotoRequest struct {
 	MIME      string
 	Image     []byte
 	Intent    string
+	AccountID *int64
 	ClaimedAt time.Time
 }
 
@@ -101,8 +102,16 @@ type StatementPhotoBatch struct {
 	ID         string
 	Owner      int64
 	Photos     []StatementPhoto
+	AccountID  *int64
 	UploadedAt time.Time
 	ClaimedAt  time.Time
+}
+
+type PhotoUploadResult struct {
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+	Result    string `json:"result"`
+	EditToken string `json:"edit_token"`
 }
 
 type ReceiptResult struct {

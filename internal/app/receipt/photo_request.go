@@ -34,21 +34,22 @@ func (s *Service) OfferPhoto(ctx context.Context, id string, owner int64, fileID
 }
 
 func (s *Service) UploadPhoto(ctx context.Context, id string, owner int64, data []byte) error {
-	return s.uploadPhoto(ctx, id, owner, data, "")
+	return s.uploadPhoto(ctx, id, owner, data, "", nil)
 }
 
-func (s *Service) UploadIntentPhoto(ctx context.Context, owner int64, data []byte, intent string) error {
+func (s *Service) UploadIntentPhoto(ctx context.Context, owner int64, data []byte, intent string, accountID *int64) (string, error) {
 	if intent != "statement" && intent != "investments" {
-		return invalid("неизвестное действие с фото")
+		return "", invalid("неизвестное действие с фото")
 	}
 	var entropy [16]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
-		return fmt.Errorf("создать идентификатор фото: %w", err)
+		return "", fmt.Errorf("создать идентификатор фото: %w", err)
 	}
-	return s.uploadPhoto(ctx, hex.EncodeToString(entropy[:]), owner, data, intent)
+	id := hex.EncodeToString(entropy[:])
+	return id, s.uploadPhoto(ctx, id, owner, data, intent, accountID)
 }
 
-func (s *Service) uploadPhoto(ctx context.Context, id string, owner int64, data []byte, intent string) error {
+func (s *Service) uploadPhoto(ctx context.Context, id string, owner int64, data []byte, intent string, accountID *int64) error {
 	if owner <= 0 {
 		return domain.ErrUnauthorized
 	}
@@ -69,7 +70,7 @@ func (s *Service) uploadPhoto(ctx context.Context, id string, owner int64, data 
 	if !ok {
 		return domain.ErrReceiptNotFound
 	}
-	return r.QueueReceiptUpload(ctx, domain.ReceiptPhotoRequest{ID: id, Owner: owner, MIME: "image/" + format, Image: data, Intent: intent}, s.now(), draftLimit)
+	return r.QueueReceiptUpload(ctx, domain.ReceiptPhotoRequest{ID: id, Owner: owner, MIME: "image/" + format, Image: data, Intent: intent, AccountID: accountID}, s.now(), draftLimit)
 }
 
 func (s *Service) RequestPhoto(ctx context.Context, id string, owner int64) (string, error) {
@@ -107,6 +108,26 @@ func (s *Service) ClaimPhoto(ctx context.Context) (domain.ReceiptPhotoRequest, e
 		return r.ClaimReceiptPhoto(ctx, s.now())
 	}
 	return domain.ReceiptPhotoRequest{}, domain.ErrReceiptNotFound
+}
+
+func (s *Service) SavePhotoResult(ctx context.Context, id string, owner int64, result, editToken string) error {
+	repo, ok := s.repo.(interface {
+		SaveReceiptPhotoResult(context.Context, string, int64, string, string) error
+	})
+	if !ok {
+		return domain.ErrReceiptNotFound
+	}
+	return repo.SaveReceiptPhotoResult(ctx, id, owner, result, editToken)
+}
+
+func (s *Service) PhotoResult(ctx context.Context, id string, owner int64) (domain.PhotoUploadResult, error) {
+	repo, ok := s.repo.(interface {
+		ReceiptPhotoResult(context.Context, string, int64) (domain.PhotoUploadResult, error)
+	})
+	if !ok || !ValidID(id) || owner <= 0 {
+		return domain.PhotoUploadResult{}, domain.ErrReceiptNotFound
+	}
+	return repo.ReceiptPhotoResult(ctx, id, owner)
 }
 
 func (s *Service) FinishPhoto(ctx context.Context, job domain.ReceiptPhotoRequest, in domain.ReceiptInput, mime string, image []byte, manual bool) error {

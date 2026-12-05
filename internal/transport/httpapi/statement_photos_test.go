@@ -57,7 +57,7 @@ func TestUploadStatementPhotosMultiQueuesOneBatch(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
+	if rec.Code != http.StatusCreated {
 		t.Fatalf("статус %d, body %s", rec.Code, rec.Body.String())
 	}
 	batch, err := service.ClaimStatementPhotoBatch(context.Background())
@@ -93,7 +93,7 @@ func TestUploadStatementPhotosThreeImagesOneBatch(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
+	if rec.Code != http.StatusCreated {
 		t.Fatalf("статус %d, body %s", rec.Code, rec.Body.String())
 	}
 	batch, err := service.ClaimStatementPhotoBatch(context.Background())
