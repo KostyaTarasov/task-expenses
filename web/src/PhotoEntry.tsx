@@ -69,16 +69,23 @@ export function PhotoEntry() {
 }
 
 function PhotoModes({ files, onSelect, onRepick, onClose }: { files: File[]; onSelect: (mode: Mode) => void; onRepick: () => void; onClose: () => void }) {
-  const dialog = useModalFocus(true, onClose)
+  const [leaving, setLeaving] = useState<() => void>()
+  const leave = (done: () => void) => {
+    if (leaving) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) done()
+    else setLeaving(() => done)
+  }
+  const close = () => leave(onClose)
+  const dialog = useModalFocus(true, close)
   const previews = useMemo(() => files.map(file => URL.createObjectURL(file)), [files])
   useEffect(() => () => previews.forEach(url => URL.revokeObjectURL(url)), [previews])
   const single = files.length === 1
   const tooMany = files.length > maxPhotos
-  return <div className="overlay photo-sheet" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
-    <div className="modal photo-modes" role="dialog" aria-modal="true" aria-label={t('Что сделать с фото?')} {...dialog}>
-      <ModalHeading title={t('Что сделать с фото?')} onClose={onClose} />
+  return <div className={`overlay photo-sheet${leaving ? ' is-leaving' : ''}`} onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, close)}>
+    <div className="modal photo-modes" role="dialog" aria-modal="true" aria-label={t('Что сделать с фото?')} {...dialog} onAnimationEnd={event => { if (leaving && event.target === event.currentTarget) leaving() }}>
+      <ModalHeading title={t('Что сделать с фото?')} onClose={close} />
       <div className="photo-previews">{previews.map(url => <img key={url} src={url} alt="" />)}</div>
-      {modes.map(mode => <button key={mode.id} type="button" className={`photo-mode photo-mode-${mode.id}`} disabled={tooMany || (mode.single && !single)} onClick={() => { hapticSelection(); onSelect(mode.id) }}>
+      {modes.map(mode => <button key={mode.id} type="button" className={`photo-mode photo-mode-${mode.id}`} disabled={tooMany || (mode.single && !single)} onClick={() => { hapticSelection(); leave(() => onSelect(mode.id)) }}>
         <span className="photo-mode-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={mode.icon} /></svg></span>
         <span className="photo-mode-text"><strong>{t(mode.title)}</strong><small>{t(mode.detail)}</small></span>
         <svg className="photo-mode-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
