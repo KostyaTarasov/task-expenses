@@ -121,6 +121,10 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
   }, [])
 
   useEffect(() => {
+    if (initialEditSession) setEditSessionToken(initialEditSession)
+  }, [initialEditSession])
+
+  useEffect(() => {
     if (initialLimits) showSection('limits')
   }, [initialLimits, showSection])
 

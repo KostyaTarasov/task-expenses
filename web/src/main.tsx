@@ -73,6 +73,7 @@ function App({ initData }: { initData: string }) {
   const [today, setToday] = useState(() => localDateString(new Date()))
   const [localToday, setLocalToday] = useState(today)
   const [loaded, setLoaded] = useState(false)
+  const [editSession, setEditSession] = useState(launchEditSession)
   const [error, setError] = useState('')
   const [settlementSection, setSettlementSection] = useState<'receipts' | 'debts'>()
   const [tab, setTab] = useState<Tab>(initialTab)
@@ -203,7 +204,7 @@ function App({ initData }: { initData: string }) {
           </div>
         )}
       </header>}
-      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} />}
+      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} onOpenOperations={token => { if (token) setEditSession(token); selectTab('operations') }} />}
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">{t('Загрузка…')}</p>}
@@ -214,7 +215,7 @@ function App({ initData }: { initData: string }) {
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? t('← Закрыть чек') : t('← К чекам')}</button>{receiptID === 'new' ? <NewReceipt today={today} onCancel={closeReceipt} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">{t('Загрузка…')}</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
-        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={launchEditSession ?? undefined} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
+        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={editSession ?? undefined} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} localToday={localToday} /></div>}
         {tab === 'settlements' && <Settlements initialSection={settlementSection} users={users} today={today} localToday={localToday} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}

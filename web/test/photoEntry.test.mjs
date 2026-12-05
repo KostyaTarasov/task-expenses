@@ -20,3 +20,12 @@ test('mode comes first, account is chosen for bank and investment photos, and th
   assert.match(tsx, /uploadStatementPhotos\(photos, signal, accountID\)/)
   assert.match(tsx, /uploadInvestmentPhoto\(photos\[0\], signal, accountID\)/)
 })
+
+test('result opens operations inside the panel and polls once per interval until a final status', () => {
+  assert.doesNotMatch(tsx, /href=\{`\?tab=operations/)
+  assert.match(tsx, /onClick=\{\(\) => onOpenOperations\(result\.editToken\)\}/)
+  assert.match(main, /onOpenOperations=\{token => \{ if \(token\) setEditSession\(token\); selectTab\('operations'\) \}\}/)
+  assert.match(tsx, /\}, \[pendingID, pendingKind\]\)/)
+  assert.match(tsx, /cause\.status === 404/)
+  assert.match(tsx, /setError\(''\)\n\s*setResult\(null\)/)
+})

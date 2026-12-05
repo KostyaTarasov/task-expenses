@@ -1,6 +1,6 @@
 import { t } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
-import { api } from './api'
+import { api, HttpError } from './api'
 import { BottomSheet, type Leave } from './BottomSheet'
 import { prepareReceiptPhoto, receiptPhotoID, sendReceiptPhoto } from './receiptPhotoUpload'
 import { hapticSelection, inTelegram } from './telegram'
@@ -23,7 +23,7 @@ function plainText(value: string) {
   return new DOMParser().parseFromString(value, 'text/html').body.textContent ?? value
 }
 
-export function PhotoEntry({ userID }: { userID: string }) {
+export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpenOperations: (editToken: string) => void }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [hint, setHint] = useState('')
@@ -40,25 +40,31 @@ export function PhotoEntry({ userID }: { userID: string }) {
     return () => { active = false }
   }, [open, userID, accounts.length])
 
+  const pending = result && pendingStatuses.includes(result.status) ? result : null
+  const pendingID = pending?.id
+  const pendingKind = pending?.kind
   useEffect(() => {
-    if (!result || !pendingStatuses.includes(result.status)) return
+    if (!pendingID) return
     let active = true
     const load = () => {
-      const request = result.kind === 'statement' ? api.statementResult(result.id) : api.photoResult(result.id)
+      const request = pendingKind === 'statement' ? api.statementResult(pendingID) : api.photoResult(pendingID)
       request.then(response => {
         if (!active) return
         setResult(current => current && current.id === response.id ? { ...current, status: response.status, result: response.result, editToken: response.edit_token } : current)
-      }).catch(() => {})
+      }).catch(cause => {
+        if (active && cause instanceof HttpError && cause.status === 404) setResult(current => current && current.id === pendingID ? { ...current, status: 'failed' } : current)
+      })
     }
     load()
     const timer = window.setInterval(load, 2000)
     return () => { active = false; window.clearInterval(timer) }
-  }, [result])
+  }, [pendingID, pendingKind])
 
   const send = async (mode: Mode, files: File[], accountID?: number) => {
     setOpen(false)
     setBusy(true)
     setError('')
+    setResult(null)
     try {
       const photos: Blob[] = []
       for (const file of files) photos.push(await prepareReceiptPhoto(file))
@@ -94,7 +100,7 @@ export function PhotoEntry({ userID }: { userID: string }) {
     {result && <div className="card photo-result" role="status">
       <strong>{resultTitle}</strong>
       {result.result && <p>{plainText(result.result)}</p>}
-      {done && <a className="text" href={`?tab=operations${result.editToken ? `&edit-session=${result.editToken}` : ''}`}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</a>}
+      {done && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
     </div>}
     {open && <PhotoModes accounts={accounts} onChosen={(mode, files, accountID) => void send(mode, files, accountID)} onClose={() => setOpen(false)} />}
   </>
