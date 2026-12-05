@@ -1,6 +1,6 @@
 module github.com/KostyaTarasov/task-expenses
 
-go 1.25.0
+go 1.27.4
 
 require (
 	github.com/go-telegram/bot v1.27.0

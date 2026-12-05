@@ -1,4 +1,4 @@
-FROM golang:1.25-alpine AS go-build
+FROM golang:1.27-alpine AS go-build
 ARG APP_REVISION=unknown
 WORKDIR /src
 COPY go.mod go.sum* ./
