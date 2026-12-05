@@ -303,18 +303,32 @@ func TestMediaReceiptRechecksWithSecondVisionModelWhenIncomplete(t *testing.T) {
 		}
 	})
 
-	t.Run("unparseable or failed primary is replaced by any parsed retry", func(t *testing.T) {
-		for name, primary := range map[string]*receiptVision{
-			"malformed":      {answer: llm.Message{Content: "не json"}},
-			"provider error": {err: providerErr},
-		} {
-			t.Run(name, func(t *testing.T) {
-				retry := &receiptVision{answer: llm.Message{Content: incomplete}}
-				got, err := NewMedia(nil, primary).WithVisionRetry(retry).Receipt(context.Background(), []byte("jpeg"), "image/jpeg")
-				if err != nil || got.Complete || got.Input.Total != 3600 || len(retry.messages) != 1 {
-					t.Fatalf("receipt = %+v, err = %v, retry calls = %d", got, err, len(retry.messages))
-				}
-			})
+	t.Run("unparseable primary is replaced by any parsed retry", func(t *testing.T) {
+		primary := &receiptVision{answer: llm.Message{Content: "не json"}}
+		retry := &receiptVision{answer: llm.Message{Content: incomplete}}
+		got, err := NewMedia(nil, primary).WithVisionRetry(retry).Receipt(context.Background(), []byte("jpeg"), "image/jpeg")
+		if err != nil || got.Complete || got.Input.Total != 3600 || len(retry.messages) != 1 {
+			t.Fatalf("receipt = %+v, err = %v, retry calls = %d", got, err, len(retry.messages))
+		}
+	})
+
+	t.Run("provider error primary is not retried", func(t *testing.T) {
+		primary := &receiptVision{err: providerErr}
+		retry := &receiptVision{answer: llm.Message{Content: receiptJSON}}
+		got, err := NewMedia(nil, primary).WithVisionRetry(retry).Receipt(context.Background(), []byte("jpeg"), "image/jpeg")
+		if !errors.Is(err, providerErr) || len(primary.messages) != 1 || len(retry.messages) != 0 {
+			t.Fatalf("receipt = %+v, err = %v, primary calls = %d, retry calls = %d", got, err, len(primary.messages), len(retry.messages))
+		}
+	})
+
+	t.Run("cancelled context is not retried", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		primary := &receiptVision{answer: llm.Message{Content: incomplete}}
+		retry := &receiptVision{answer: llm.Message{Content: receiptJSON}}
+		got, err := NewMedia(nil, primary).WithVisionRetry(retry).Receipt(ctx, []byte("jpeg"), "image/jpeg")
+		if err != nil || got.Complete || got.Input.Total != 3600 || len(retry.messages) != 0 {
+			t.Fatalf("receipt = %+v, err = %v, retry calls = %d", got, err, len(retry.messages))
 		}
 	})
 }

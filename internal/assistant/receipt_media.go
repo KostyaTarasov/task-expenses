@@ -57,7 +57,7 @@ func (m *Media) Receipt(ctx context.Context, image []byte, mime string) (Receipt
 	if err == nil && extraction.Complete && !extraction.Unreadable {
 		return extraction, nil
 	}
-	if m.visionRetry == nil || ctx.Err() != nil {
+	if m.visionRetry == nil || ctx.Err() != nil || err != nil && !errors.Is(err, ErrReceiptExtraction) {
 		return extraction, err
 	}
 	retry, retryErr := m.extractReceipt(ctx, m.visionRetry, image, mime)

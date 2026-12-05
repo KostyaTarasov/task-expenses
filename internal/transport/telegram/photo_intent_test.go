@@ -446,6 +446,26 @@ func TestUploadedReceiptPhotoUsesOCRWithoutDownloadingFromTelegram(t *testing.T)
 	}
 }
 
+func TestUploadedReceiptPhotoUsesSecondVisionModelWhenFirstIsIncomplete(t *testing.T) {
+	f := newPhotoBot(t)
+	store := &receiptPhotoImportStore{Repository: f.store, entered: make(chan string, 1), release: make(chan struct{})}
+	close(store.release)
+	f.h.WithReceipts(receipt.New(store))
+	f.vision.text = `{"currency":"RUB","total":16,"items":[{"id":"1","name":"Чай","amount":15}],"complete":true,"unreadable":false}`
+	retry := &intentLLM{text: `{"currency":"RUB","total":15,"items":[{"id":"1","name":"Чай","amount":15}],"complete":true,"unreadable":false}`}
+	f.h.WithMedia(assistant.NewMedia(nil, f.vision).WithVisionRetry(retry))
+	job := domain.ReceiptPhotoRequest{ID: strings.Repeat("c", 32), Owner: 42, MIME: "image/jpeg", Image: []byte("uploaded jpeg")}
+	ctx := context.Background()
+	f.h.importReceiptPhoto(ctx, f.b, job)
+	draft, err := f.h.receipts.Get(ctx, job.ID, 42)
+	if err != nil || draft.Input.Total != 1500 || len(draft.Input.Items) != 1 || draft.Input.Items[0].Name != "Чай" {
+		t.Fatalf("uploaded receipt: %+v, %v", draft, err)
+	}
+	if f.vision.calls != 1 || retry.calls != 1 {
+		t.Fatalf("primary calls: %d, retry calls: %d", f.vision.calls, retry.calls)
+	}
+}
+
 func TestUploadedStatementPhotoSendsProcessingNotice(t *testing.T) {
 	f := newPhotoBot(t)
 	f.vision.text = "28.11, SPAR, 1.15 GEL"
