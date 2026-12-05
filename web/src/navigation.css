@@ -437,8 +437,8 @@ html {
   box-shadow: 0 -12px 40px rgb(0 0 0 / .3);
 }
 
-.photo-sheet .modal::after,
-.photo-sheet .modal-close {
+.app-shell .photo-sheet .modal::after,
+.app-shell .photo-sheet .modal .modal-close {
   display: none;
 }
 
