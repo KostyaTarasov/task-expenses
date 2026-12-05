@@ -91,7 +91,7 @@ export async function downloadMonth(month: string) {
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(options?.headers ?? {}) },
+    headers: { ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...authHeaders(), ...(options?.headers ?? {}) },
   })
 
   if (!response.ok) {
