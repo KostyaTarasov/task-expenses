@@ -1,6 +1,6 @@
 import { t } from './i18n.ts'
 import { useEffect, useState, type FormEvent } from 'react'
-import { cleanEntryComment, entryAmount, entryDate, entryFields, quickTemplates, rememberedCategory, type EntryForm } from './entryPatch'
+import { cleanEntryComment, entryAmount, entryDate, entryFields, entryRateNote, quickTemplates, rememberedCategory, type EntryForm } from './entryPatch'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { api } from './api'
@@ -62,6 +62,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
 
   const changeAccount = (value: string) => setForm({ ...form, account_id: Number(value), currency: undefined })
   const templates = entry ? [] : quickTemplates(recentEntries, Number(form.user_id), categories)
+  const rateNote = entry ? entryRateNote(entry) : ''
 
   const applyTemplate = (item: Entry) => {
     const accountID = options.find(account => account.id === item.account_id)?.id ?? 0
@@ -134,6 +135,7 @@ export function EntryModal({ config, users, categories, entry, recentEntries = [
             placeholder="350.00"
           />
         </label>
+        {rateNote && <p className="hint">{rateNote}</p>}
         {ready && selectedCurrency !== currency && <p className="hint">{t('На счёте учитывается эквивалент в {currency} по курсу на дату операции.', { currency: selectedCurrency })}</p>}
         <label>
           {t('Категория')}

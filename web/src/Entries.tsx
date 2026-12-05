@@ -1,5 +1,5 @@
 import { locale, t } from './i18n.ts'
-import { cleanEntryComment, entryDate, entryRateNote } from './entryPatch'
+import { cleanEntryComment, entryDate } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { api } from './api'
@@ -710,7 +710,7 @@ type OperationProps = { entry: Entry; sign: string; income: boolean; account?: A
 function Operation({ entry, sign, income, account, currency, onClick }: OperationProps) {
   const { primary, secondary } = displayedOperationMoney(entry, currency)
   const comment = cleanEntryComment(entry.comment)
-  const details = [comment && capitalize(t(entry.category)), entryRateNote(entry)].filter(Boolean).join(' · ')
+  const details = comment && capitalize(t(entry.category))
   const content = (
     <>
       <span className="op-icon" style={{ background: categoryColor(entry.category) }} aria-hidden="true">{t(entry.category).charAt(0).toUpperCase()}</span>
