@@ -272,10 +272,10 @@ html {
   gap: 12px;
   margin-top: 12px;
   padding: 10px 12px 10px 10px;
+  border: 1px solid var(--photo-entry-border);
   border-radius: 18px;
-  background: var(--app-apricot);
-  box-shadow: 0 6px 18px rgb(165 104 40 / .22);
-  color: #241F2C;
+  background: var(--photo-entry-background);
+  color: var(--app-text);
   text-align: left;
   transition: transform .15s ease;
 }
@@ -300,7 +300,8 @@ html {
 .photo-entry-icon {
   width: 44px;
   height: 44px;
-  background: rgb(36 31 44 / .1);
+  background: var(--app-apricot);
+  color: #241F2C;
 }
 
 .photo-entry-icon svg {
@@ -311,8 +312,8 @@ html {
 .photo-entry-plus {
   width: 32px;
   height: 32px;
-  background: #241F2C;
-  color: var(--app-apricot);
+  background: var(--app-button);
+  color: var(--app-button-text);
 }
 
 .photo-entry-plus svg {
@@ -334,7 +335,7 @@ html {
 }
 
 .photo-entry-text small {
-  color: rgb(36 31 44 / .74);
+  color: var(--app-muted);
   font-size: 13px;
   line-height: 1.3;
 }
