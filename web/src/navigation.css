@@ -413,12 +413,6 @@ html {
   }
 }
 
-.modal .photo-mode-cancel {
-  min-height: 48px;
-  font-size: 16px;
-  font-weight: 600;
-}
-
 .app-shell .overlay.photo-sheet,
 .tg-pages .app-shell .overlay.photo-sheet {
   align-items: end;
@@ -431,15 +425,18 @@ html {
   width: min(520px, 100%);
   height: auto;
   max-height: calc(100% - var(--top-inset) - 24px);
-  padding: 0 18px calc(8px + var(--bottom-inset));
+  padding: 0 18px calc(20px + var(--bottom-inset));
   border-radius: 24px 24px 0 0;
   background: var(--app-surface);
   box-shadow: 0 -12px 40px rgb(0 0 0 / .3);
 }
 
-.app-shell .photo-sheet .modal::after,
-.app-shell .photo-sheet .modal .modal-close {
+.app-shell .photo-sheet .modal::after {
   display: none;
+}
+
+.tg-pages .app-shell .photo-sheet .modal .modal-close {
+  display: grid;
 }
 
 .tg-pages .photo-sheet .modal-heading {

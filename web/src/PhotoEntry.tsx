@@ -87,7 +87,6 @@ function PhotoModes({ files, onSelect, onRepick, onClose }: { files: File[]; onS
         <p className="error" role="alert">{t('Выбрано фото: {n}. За один раз можно загрузить не больше {max}.', { n: files.length, max: maxPhotos })}</p>
         <button type="button" className="wide" onClick={onRepick}>{t('Выбрать другие фото')}</button>
       </> : !single && <p className="hint">{t('Чек и сделку разбираю по одному фото, выписку — до 10 сразу.')}</p>}
-      <button type="button" className="text photo-mode-cancel" onClick={onClose}>{t('Отмена')}</button>
     </div>
   </div>
 }
