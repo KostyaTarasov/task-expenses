@@ -998,10 +998,10 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 		photos = append(photos, text)
 	}
 	combined := assistant.CombineStatementPhotos(photos)
-	save, finish := context.WithTimeout(ctx, 10*time.Second)
-	defer finish()
 	if combined == "" {
 		h.logger.Warn("не удалось распознать выписку", "user_id", batch.Owner)
+		save, finish := context.WithTimeout(ctx, 10*time.Second)
+		defer finish()
 		_ = h.receipts.FinishStatementPhotoBatch(save, batch, "failed")
 		h.send(ctx, b, m.Chat.ID, langText(textPhotoUnreadable, textPhotoUnreadableEN, lang))
 		return
@@ -1016,11 +1016,13 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 	if result == "" {
 		result = "ready"
 	}
-	if err := h.receipts.FinishStatementPhotoBatch(save, batch, result); err != nil {
-		h.logger.Warn("не удалось завершить выписку", "error", err)
-	}
+	save, finish := context.WithTimeout(ctx, 10*time.Second)
+	defer finish()
 	if err := h.receipts.SaveStatementResult(save, batch.ID, batch.Owner, runResult.text, runResult.editToken); err != nil {
 		h.logger.Warn("не удалось сохранить результат выписки для панели", "error", err)
+	}
+	if err := h.receipts.FinishStatementPhotoBatch(save, batch, result); err != nil {
+		h.logger.Warn("не удалось завершить выписку", "error", err)
 	}
 }
 
@@ -1050,13 +1052,13 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 	stop()
 	save, finish := context.WithTimeout(ctx, 10*time.Second)
 	defer finish()
-	if err := h.receipts.FinishIntentPhoto(save, job, outcome); err != nil {
-		h.logger.Warn("не удалось завершить сделку по фото", "error", err)
-	}
 	if resultText != "" {
 		if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, resultText, ""); err != nil {
 			h.logger.Warn("не удалось сохранить результат сделки для панели", "error", err)
 		}
+	}
+	if err := h.receipts.FinishIntentPhoto(save, job, outcome); err != nil {
+		h.logger.Warn("не удалось завершить сделку по фото", "error", err)
 	}
 }
 
@@ -1167,11 +1169,11 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 	if result == "" {
 		result = "ready"
 	}
-	if err := h.receipts.FinishIntentPhoto(save, job, result); err != nil {
-		h.logger.Warn("не удалось завершить выписку", "error", err)
-	}
 	if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, runResult.text, runResult.editToken); err != nil {
 		h.logger.Warn("не удалось сохранить результат выписки для панели", "error", err)
+	}
+	if err := h.receipts.FinishIntentPhoto(save, job, result); err != nil {
+		h.logger.Warn("не удалось завершить выписку", "error", err)
 	}
 }
 
