@@ -362,8 +362,8 @@ type response struct {
 func (e endpoint) requestMessages(messages []Message) []Message {
 	signedFrom := len(messages)
 	if strings.TrimSuffix(e.baseURL, "/chat/completions") == "https://generativelanguage.googleapis.com/v1beta/openai" {
-		for i := len(messages) - 1; i >= 0; i-- {
-			if messages[i].Role == "user" {
+		for i, message := range slices.Backward(messages) {
+			if message.Role == "user" {
 				signedFrom = i
 				break
 			}

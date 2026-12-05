@@ -433,9 +433,9 @@ func debtDirectionStated(text string, history []llm.Message) (domain.DebtDirecti
 	if direction, ok := statedDirection(text); ok || strings.ContainsAny(text, "0123456789") {
 		return direction, ok
 	}
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Role == "user" {
-			return statedDirection(history[i].Content)
+	for _, h := range slices.Backward(history) {
+		if h.Role == "user" {
+			return statedDirection(h.Content)
 		}
 	}
 	return "", false
@@ -459,9 +459,9 @@ func currencyStated(text string, history []llm.Message) string {
 	if currency := mentionedCurrency(text); currency != "" || strings.ContainsAny(text, "0123456789") || !pendingTopicQuestion(history) {
 		return currency
 	}
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Role == "user" {
-			return mentionedCurrency(history[i].Content)
+	for _, h := range slices.Backward(history) {
+		if h.Role == "user" {
+			return mentionedCurrency(h.Content)
 		}
 	}
 	return ""
@@ -480,9 +480,9 @@ func statedCurrency(ctx context.Context) string {
 
 // recentUserText — это сообщение пользователя и предыдущее: ответ «да» относится к тому, что он написал до него.
 func recentUserText(text string, history []llm.Message) string {
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Role == "user" {
-			return history[i].Content + "\n" + text
+	for _, h := range slices.Backward(history) {
+		if h.Role == "user" {
+			return h.Content + "\n" + text
 		}
 	}
 	return text
@@ -681,9 +681,9 @@ func routingHistory(text string, history []llm.Message) []llm.Message {
 }
 
 func pendingTopicQuestion(history []llm.Message) bool {
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Role == "assistant" && history[i].Content != "" {
-			last := strings.ToLower(history[i].Content)
+	for _, h := range slices.Backward(history) {
+		if h.Role == "assistant" && h.Content != "" {
+			last := strings.ToLower(h.Content)
 			return strings.Contains(last, "?") || strings.Contains(last, "уточни") || strings.Contains(last, "подтверди")
 		}
 	}
