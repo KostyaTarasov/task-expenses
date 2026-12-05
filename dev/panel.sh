@@ -24,7 +24,8 @@ token=$(node -e 'const c = require("crypto"); const [bot, user, exp] = process.a
 
 trap 'kill 0' EXIT
 DATABASE_URL="postgres://expenses:expenses@127.0.0.1:$db_port/expenses?sslmode=disable" TELEGRAM_BOT_TOKEN="$bot_token" \
-  ADMIN_TELEGRAM_IDS="$user_id" SEED_DEMO=true HTTP_ADDR="127.0.0.1:$api_port" ADMIN_TOKEN= LOG_DIR= PANEL_URL= \
+  ADMIN_TELEGRAM_IDS="$user_id" SEED_DEMO=true HTTP_ADDR="127.0.0.1:$api_port" ADMIN_TOKEN= ADMIN_DATABASE_URL= LOG_DIR= PANEL_URL= \
+  TELEGRAM_BOT_USERNAME= LLM_API_KEY= LLM_FALLBACK_API_KEY= LLM_FALLBACK_BASE_URL= \
   go run ./cmd/api &
 (cd web && API_URL="http://127.0.0.1:$api_port" npx vite --host 127.0.0.1 --port "$web_port" --strictPort) &
 until curl -fsS "http://127.0.0.1:$api_port/healthz" >/dev/null 2>&1; do sleep 0.5; done
