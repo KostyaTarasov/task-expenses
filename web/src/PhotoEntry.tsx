@@ -1,5 +1,5 @@
 import { t } from './i18n.ts'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { api } from './api'
 import { ModalHeading } from './ModalHeading'
 import { prepareReceiptPhoto, receiptPhotoID, sendReceiptPhoto } from './receiptPhotoUpload'
@@ -77,12 +77,64 @@ function PhotoModes({ files, onSelect, onRepick, onClose }: { files: File[]; onS
   }
   const close = () => leave(onClose)
   const dialog = useModalFocus(true, close)
+  const sheet = useRef<HTMLDivElement | null>(null)
+  const drag = useRef<{ id: number; startY: number; y: number; time: number; speed: number; moved: boolean }>()
+  const dragged = useRef(false)
+  const [scrollable, setScrollable] = useState(false)
+  useEffect(() => {
+    const measure = () => setScrollable(Boolean(sheet.current && sheet.current.scrollHeight > sheet.current.clientHeight))
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [files])
+  const dragStart = (event: PointerEvent<HTMLDivElement>) => {
+    const element = sheet.current
+    if (leaving || !element || event.button > 0) return
+    if (scrollable && (element.scrollTop > 0 || !(event.target as Element).closest('.sheet-grabber, .modal-heading'))) return
+    drag.current = { id: event.pointerId, startY: event.clientY, y: event.clientY, time: event.timeStamp, speed: 0, moved: false }
+  }
+  const dragMove = (event: PointerEvent<HTMLDivElement>) => {
+    const current = drag.current
+    const element = sheet.current
+    if (!current || current.id !== event.pointerId || !element?.parentElement) return
+    const offset = Math.max(0, event.clientY - current.startY)
+    if (!current.moved && offset < 8) return
+    if (!current.moved) {
+      current.moved = true
+      element.setPointerCapture(event.pointerId)
+      element.style.transition = 'none'
+    }
+    current.speed = (event.clientY - current.y) / Math.max(1, event.timeStamp - current.time)
+    current.y = event.clientY
+    current.time = event.timeStamp
+    element.style.transform = `translateY(${offset}px)`
+    element.parentElement.style.backgroundColor = `rgb(0 0 0 / ${(0.45 * Math.max(0, 1 - offset / element.offsetHeight)).toFixed(3)})`
+  }
+  const dragEnd = (event: PointerEvent<HTMLDivElement>) => {
+    const current = drag.current
+    const element = sheet.current
+    drag.current = undefined
+    if (!current?.moved || !element?.parentElement) return
+    dragged.current = true
+    const offset = Math.max(0, event.clientY - current.startY)
+    if (event.type === 'pointerup' && (offset > element.offsetHeight / 4 || current.speed > 0.5)) {
+      close()
+      return
+    }
+    element.style.transition = 'transform .25s cubic-bezier(.32, .72, 0, 1)'
+    element.style.transform = ''
+    element.parentElement.style.backgroundColor = ''
+  }
   const previews = useMemo(() => files.map(file => URL.createObjectURL(file)), [files])
   useEffect(() => () => previews.forEach(url => URL.revokeObjectURL(url)), [previews])
   const single = files.length === 1
   const tooMany = files.length > maxPhotos
   return <div className={`overlay photo-sheet${leaving ? ' is-leaving' : ''}`} onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, close)}>
-    <div className="modal photo-modes" role="dialog" aria-modal="true" aria-label={t('Что сделать с фото?')} {...dialog} onAnimationEnd={event => { if (leaving && event.target === event.currentTarget) leaving() }}>
+    <div className={`modal photo-modes${scrollable ? ' is-scrollable' : ''}`} role="dialog" aria-modal="true" aria-label={t('Что сделать с фото?')} {...dialog} ref={element => { dialog.ref(element); sheet.current = element }}
+      onAnimationEnd={event => { if (leaving && event.target === event.currentTarget) leaving() }}
+      onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
+      onClickCapture={event => { if (!dragged.current) return; dragged.current = false; event.preventDefault(); event.stopPropagation() }}>
+      <span className="sheet-grabber" aria-hidden="true" />
       <ModalHeading title={t('Что сделать с фото?')} onClose={close} />
       <div className="photo-previews">{previews.map(url => <img key={url} src={url} alt="" />)}</div>
       {modes.map(mode => <button key={mode.id} type="button" className={`photo-mode photo-mode-${mode.id}`} disabled={tooMany || (mode.single && !single)} onClick={() => { hapticSelection(); leave(() => onSelect(mode.id)) }}>

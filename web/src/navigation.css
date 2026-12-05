@@ -431,6 +431,32 @@ html {
   box-shadow: 0 -12px 40px rgb(0 0 0 / .3);
 }
 
+.app-shell .photo-sheet .modal {
+  touch-action: none;
+}
+
+.app-shell .photo-sheet .modal.is-scrollable {
+  touch-action: pan-y;
+}
+
+.photo-sheet .sheet-grabber,
+.photo-sheet .modal-heading {
+  touch-action: none;
+}
+
+.photo-previews {
+  touch-action: pan-x;
+}
+
+.sheet-grabber {
+  display: block;
+  width: 36px;
+  height: 5px;
+  margin: 8px auto -22px;
+  border-radius: 3px;
+  background: var(--app-input-border);
+}
+
 .app-shell .photo-sheet .modal::after {
   display: none;
 }
