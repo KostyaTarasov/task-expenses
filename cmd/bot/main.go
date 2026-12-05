@@ -76,10 +76,14 @@ func main() {
 	if cfg.LLMVisionModel != "" {
 		vision = llm.NewOpenAI(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMVisionModel, cfg.LLMTimeout, cfg.Temperature).WithFallback(fallbackURL, fallbackKey, cfg.LLMFallbackModels).WithLogger(logger)
 	}
+	media := assistant.NewMedia(speech, vision)
+	if vision != nil && strings.TrimSpace(cfg.LLMFallbackModels) != "" {
+		media.WithVisionRetry(llm.NewOpenAI(fallbackURL, fallbackKey, cfg.LLMFallbackModels, cfg.LLMTimeout, cfg.Temperature).WithLogger(logger))
+	}
 	const waitingForAI = 32
 	receipts := receipt.New(repo).WithAccounts(expenses).WithRates(rates).WithLocation(cfg.Location).WithShareDebts(debts)
 	handler := telegramadapter.New(runner, expenses, logger).WithPanel(auth.New(repo, cfg.AdminIDs).WithBotToken(cfg.TelegramToken), cfg.PanelURL).WithMenu(investments).WithDebts(debts).WithCredits(credits).
-		WithMedia(assistant.NewMedia(speech, vision)).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithWidgets(widget.New(repo).WithSwitchedOff(cfg.WidgetsDisabled)).WithReceipts(receipts).WithAIUsage(repo).WithProfile(profile.New(repo)).WithSubscriptions(subscription.New(repo)).WithGifts(gift.New(repo))
+		WithMedia(media).WithAIQueue(cfg.LLMConcurrency, waitingForAI).WithFeedback(feedback.New(repo)).WithWidgets(widget.New(repo).WithSwitchedOff(cfg.WidgetsDisabled)).WithReceipts(receipts).WithAIUsage(repo).WithProfile(profile.New(repo)).WithSubscriptions(subscription.New(repo)).WithGifts(gift.New(repo))
 	b, err := bot.New(cfg.TelegramToken, bot.WithDefaultHandler(handler.Handle), bot.WithNotAsyncHandlers())
 	if err != nil {
 		logger.Error("не удалось создать Telegram-бота", "error", err)

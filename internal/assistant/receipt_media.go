@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
 	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
@@ -52,7 +53,22 @@ func (m *Media) Receipt(ctx context.Context, image []byte, mime string) (Receipt
 		mime != "image/jpeg" && mime != "image/png" && mime != "image/webp" {
 		return ReceiptExtraction{}, ErrReceiptExtraction
 	}
-	answer, err := m.readImage(ctx, image, mime, readReceiptPrompt.For(promptLanguage(ctx)))
+	extraction, err := m.extractReceipt(ctx, m.vision, image, mime)
+	if err == nil && extraction.Complete && !extraction.Unreadable {
+		return extraction, nil
+	}
+	if m.visionRetry == nil || ctx.Err() != nil {
+		return extraction, err
+	}
+	retry, retryErr := m.extractReceipt(ctx, m.visionRetry, image, mime)
+	if retryErr == nil && (retry.Complete || err != nil) {
+		return retry, nil
+	}
+	return extraction, err
+}
+
+func (m *Media) extractReceipt(ctx context.Context, client llm.Client, image []byte, mime string) (ReceiptExtraction, error) {
+	answer, err := m.readImage(ctx, client, image, mime, readReceiptPrompt.For(promptLanguage(ctx)))
 	if err != nil {
 		return ReceiptExtraction{}, err
 	}

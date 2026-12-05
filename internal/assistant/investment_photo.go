@@ -45,7 +45,7 @@ var (
 )
 
 func (m *Media) InvestmentPhoto(ctx context.Context, image []byte, mime string) (InvestmentPhoto, error) {
-	answer, err := m.readImage(ctx, image, mime, readInvestmentPhotoPrompt.For(promptLanguage(ctx)))
+	answer, err := m.readImage(ctx, m.vision, image, mime, readInvestmentPhotoPrompt.For(promptLanguage(ctx)))
 	if err != nil {
 		return InvestmentPhoto{}, err
 	}

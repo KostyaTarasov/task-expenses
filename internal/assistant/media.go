@@ -26,12 +26,18 @@ type Transcriber interface {
 }
 
 type Media struct {
-	speech Transcriber
-	vision llm.Client
+	speech      Transcriber
+	vision      llm.Client
+	visionRetry llm.Client
 }
 
 func NewMedia(speech Transcriber, vision llm.Client) *Media {
 	return &Media{speech: speech, vision: vision}
+}
+
+func (m *Media) WithVisionRetry(vision llm.Client) *Media {
+	m.visionRetry = vision
+	return m
 }
 
 func (m *Media) Hears() bool { return m != nil && m.speech != nil }
@@ -53,7 +59,7 @@ func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (
 	if statementMode(ctx) {
 		prompt = readBankStatementPrompt.For(lang)
 	}
-	answer, err := m.readImage(ctx, image, mime, prompt)
+	answer, err := m.readImage(ctx, m.vision, image, mime, prompt)
 	if err != nil {
 		return "", false, err
 	}
@@ -69,9 +75,9 @@ func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (
 	return strings.TrimSpace(caption) + photoMarker + text, truncated, nil
 }
 
-func (m *Media) readImage(ctx context.Context, image []byte, mime, prompt string) (llm.Message, error) {
+func (m *Media) readImage(ctx context.Context, client llm.Client, image []byte, mime, prompt string) (llm.Message, error) {
 	url := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(image)
-	answer, err := m.vision.Chat(ctx, []llm.Message{{Role: "user", Content: prompt, Images: []string{url}}}, nil)
+	answer, err := client.Chat(ctx, []llm.Message{{Role: "user", Content: prompt, Images: []string{url}}}, nil)
 	if err != nil {
 		return llm.Message{}, fmt.Errorf("read image: %w", err)
 	}
