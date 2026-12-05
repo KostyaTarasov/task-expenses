@@ -161,14 +161,21 @@ func (a *Agent) operationPlacement(ctx context.Context, userID int64, given, acc
 		return "", nil, err
 	}
 	id, err := a.accountID(ctx, userID, account)
-	if err != nil || strings.Contains(userText(ctx), photoMarker) {
+	if err != nil {
 		return currency, id, err
 	}
 	if id == nil {
-		if chosenID := currencyAccountFrom(ctx); chosenID != nil {
+		chosenID := chosenAccountFrom(ctx)
+		if chosenID == nil {
+			chosenID = currencyAccountFrom(ctx)
+		}
+		if chosenID != nil {
 			v := *chosenID
 			id = &v
 		}
+	}
+	if strings.Contains(userText(ctx), photoMarker) {
+		return currency, id, nil
 	}
 	setting, err := a.expenses.InputCurrency(ctx, userID)
 	if err != nil {

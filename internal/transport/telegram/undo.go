@@ -32,11 +32,19 @@ type undoEntry struct {
 }
 
 func (h *Handler) sendEntryReply(ctx context.Context, b *bot.Bot, chatID int64, text string, expenses, incomes []int64) []int {
+	if result := photoRunResultFrom(ctx); result != nil {
+		result.text = text
+		result.expenses = expenses
+		result.incomes = incomes
+	}
 	if len(expenses)+len(incomes) == 0 {
 		return h.sendWithMenu(ctx, b, chatID, text)
 	}
 	lang := h.language(ctx, chatID)
 	editToken := h.editSessionToken(ctx, chatID, expenses, incomes)
+	if result := photoRunResultFrom(ctx); result != nil {
+		result.editToken = editToken
+	}
 	markup, ok := h.undoReplyKeyboard(expenses, incomes, !assistant.IsStatement(ctx), editToken, lang)
 	if !ok {
 		ids := h.sendWithMenu(ctx, b, chatID, text)

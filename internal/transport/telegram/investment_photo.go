@@ -767,7 +767,7 @@ func (h *Handler) handleInvestmentPhotoCallback(ctx context.Context, b *bot.Bot,
 			pending.purchase.account = &id
 		}
 	}
-	h.completeInvestmentPhotoTrade(requestCtx, b, pending, "")
+	h.sendWithMenu(requestCtx, b, pending.chatID, h.completeInvestmentPhotoTrade(requestCtx, b, pending, ""))
 	return true
 }
 
@@ -813,7 +813,7 @@ func (h *Handler) handleInvestmentPhotoText(ctx context.Context, b *bot.Bot, m *
 		}
 		return true
 	}
-	h.completeInvestmentPhotoTrade(ctx, b, candidate, accountName)
+	h.sendWithMenu(ctx, b, candidate.chatID, h.completeInvestmentPhotoTrade(ctx, b, candidate, accountName))
 	return true
 }
 
@@ -824,17 +824,19 @@ func (h *Handler) finishInvestPhoto(ctx context.Context, b *bot.Bot, pending *pe
 		delete(h.investPhotoLatest, pending.userID)
 	}
 	h.investPhotoMu.Unlock()
+	if pending.messageID <= 0 {
+		return
+	}
 	if _, err := b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{ChatID: pending.chatID, MessageID: pending.messageID}); err != nil {
 		h.logger.Warn("не удалось убрать кнопки сделки по фото", "error", withoutURL(err))
 	}
 }
 
-func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, pending *pendingInvestPhoto, accountName string) {
+func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, pending *pendingInvestPhoto, accountName string) string {
 	lang := h.language(ctx, pending.userID)
 	if h.investments == nil {
 		h.finishInvestPhoto(ctx, b, pending)
-		h.sendWithMenu(ctx, b, pending.chatID, langText(textUnavailable, textUnavailableEN, lang))
-		return
+		return langText(textUnavailable, textUnavailableEN, lang)
 	}
 	var accountID *int64
 	currency := pending.purchase.costCurrency
@@ -850,8 +852,7 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 			h.investPhotoMu.Lock()
 			pending.processing = false
 			h.investPhotoMu.Unlock()
-			h.sendWithMenu(ctx, b, pending.chatID, langText(textUnavailable, textUnavailableEN, lang))
-			return
+			return langText(textUnavailable, textUnavailableEN, lang)
 		}
 		account, err := h.service.FindAccount(ctx, pending.userID, accountName)
 		if err != nil {
@@ -859,12 +860,10 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 			pending.processing = false
 			h.investPhotoMu.Unlock()
 			if errors.Is(err, domain.ErrValidation) {
-				h.sendWithMenu(ctx, b, pending.chatID, strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": "))
-			} else {
-				h.logger.Error("не удалось найти счёт для сделки по фото", "error", err, "user_id", pending.userID)
-				h.sendWithMenu(ctx, b, pending.chatID, langText(textUnavailable, textUnavailableEN, lang))
+				return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
 			}
-			return
+			h.logger.Error("не удалось найти счёт для сделки по фото", "error", err, "user_id", pending.userID)
+			return langText(textUnavailable, textUnavailableEN, lang)
 		}
 		accountID = &account.ID
 	} else if requestedAccount != nil {
@@ -876,8 +875,7 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 			pending.processing = false
 			h.investPhotoMu.Unlock()
 			h.logger.Error("не удалось выбрать счёт для сделки по фото", "error", err, "user_id", pending.userID)
-			h.sendWithMenu(ctx, b, pending.chatID, langText(textUnavailable, textUnavailableEN, lang))
-			return
+			return langText(textUnavailable, textUnavailableEN, lang)
 		}
 		switch len(accounts) {
 		case 0:
@@ -888,11 +886,9 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 			pending.processing = false
 			h.investPhotoMu.Unlock()
 			if pending.sale != nil {
-				h.sendWithMenu(ctx, b, pending.chatID, langText(textPhotoSalePickAccountText, textPhotoSalePickAccountTextEN, lang))
-			} else {
-				h.sendWithMenu(ctx, b, pending.chatID, langText(textPhotoTradePickAccountText, textPhotoTradePickAccountTextEN, lang))
+				return langText(textPhotoSalePickAccountText, textPhotoSalePickAccountTextEN, lang)
 			}
-			return
+			return langText(textPhotoTradePickAccountText, textPhotoTradePickAccountTextEN, lang)
 		}
 	}
 	var holding domain.Holding
@@ -925,44 +921,37 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 		if errors.Is(err, domain.ErrDuplicate) {
 			h.finishInvestPhoto(ctx, b, pending)
 			if pending.sale != nil {
-				h.sendWithMenu(ctx, b, pending.chatID, langText(textPhotoSaleDuplicate, textPhotoSaleDuplicateEN, lang))
-			} else {
-				h.sendWithMenu(ctx, b, pending.chatID, langText(textPhotoTradeDuplicate, textPhotoTradeDuplicateEN, lang))
+				return langText(textPhotoSaleDuplicate, textPhotoSaleDuplicateEN, lang)
 			}
-			return
+			return langText(textPhotoTradeDuplicate, textPhotoTradeDuplicateEN, lang)
 		}
 		h.investPhotoMu.Lock()
 		pending.processing = false
 		h.investPhotoMu.Unlock()
 		if errors.Is(err, domain.ErrValidation) {
-			h.sendWithMenu(ctx, b, pending.chatID, strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": "))
-		} else {
-			if pending.sale != nil {
-				h.logger.Error("не удалось записать продажу по фото", "error", err, "user_id", pending.userID)
-			} else {
-				h.logger.Error("не удалось записать покупку по фото", "error", err, "user_id", pending.userID)
-			}
-			h.sendWithMenu(ctx, b, pending.chatID, langText(textUnavailable, textUnavailableEN, lang))
+			return strings.TrimPrefix(err.Error(), domain.ErrValidation.Error()+": ")
 		}
-		return
+		if pending.sale != nil {
+			h.logger.Error("не удалось записать продажу по фото", "error", err, "user_id", pending.userID)
+		} else {
+			h.logger.Error("не удалось записать покупку по фото", "error", err, "user_id", pending.userID)
+		}
+		return langText(textUnavailable, textUnavailableEN, lang)
 	}
 	h.finishInvestPhoto(ctx, b, pending)
 	accountNameResult := h.investmentPhotoAccountName(ctx, pending.userID, accountID)
 	if pending.sale != nil {
 		proceeds := money(sale.Proceeds, string(sale.Currency))
 		if accountNameResult != "" {
-			h.sendWithMenu(ctx, b, pending.chatID, fmt.Sprintf(langText(textPhotoSaleSaved, textPhotoSaleSavedEN, lang), quantity(sale.Quantity), sale.Ticker, proceeds, accountNameResult))
-			return
+			return fmt.Sprintf(langText(textPhotoSaleSaved, textPhotoSaleSavedEN, lang), quantity(sale.Quantity), sale.Ticker, proceeds, accountNameResult)
 		}
-		h.sendWithMenu(ctx, b, pending.chatID, fmt.Sprintf(langText(textPhotoSaleSavedNoAccount, textPhotoSaleSavedNoAccountEN, lang), quantity(sale.Quantity), sale.Ticker, proceeds))
-		return
+		return fmt.Sprintf(langText(textPhotoSaleSavedNoAccount, textPhotoSaleSavedNoAccountEN, lang), quantity(sale.Quantity), sale.Ticker, proceeds)
 	}
 	cost := money(holding.Cost, string(holding.CostCurrency))
 	if accountNameResult != "" {
-		h.sendWithMenu(ctx, b, pending.chatID, fmt.Sprintf(langText(textPhotoTradeSaved, textPhotoTradeSavedEN, lang), quantity(holding.Quantity), holding.Ticker, cost, accountNameResult))
-		return
+		return fmt.Sprintf(langText(textPhotoTradeSaved, textPhotoTradeSavedEN, lang), quantity(holding.Quantity), holding.Ticker, cost, accountNameResult)
 	}
-	h.sendWithMenu(ctx, b, pending.chatID, fmt.Sprintf(langText(textPhotoTradeSavedNoAccount, textPhotoTradeSavedNoAccountEN, lang), quantity(holding.Quantity), holding.Ticker, cost))
+	return fmt.Sprintf(langText(textPhotoTradeSavedNoAccount, textPhotoTradeSavedNoAccountEN, lang), quantity(holding.Quantity), holding.Ticker, cost)
 }
 
 func (h *Handler) investmentPhotoAccountName(ctx context.Context, userID int64, accountID *int64) string {

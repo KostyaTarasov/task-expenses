@@ -1008,21 +1008,43 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 	}
 	file := &attachment{mime: "image/jpeg"}
 	file.text = combined
-	result := h.askAgent(assistant.WithOCRFailed(assistant.WithPhotoIntent(ctx, "statement"), ocrFailed), b, m, file, time.Now())
+	runCtx, runResult := withPhotoRunResult(ctx)
+	if batch.AccountID != nil {
+		runCtx = assistant.WithChosenAccount(runCtx, *batch.AccountID)
+	}
+	result := h.askAgent(assistant.WithOCRFailed(assistant.WithPhotoIntent(runCtx, "statement"), ocrFailed), b, m, file, time.Now())
 	if result == "" {
 		result = "ready"
 	}
 	if err := h.receipts.FinishStatementPhotoBatch(save, batch, result); err != nil {
 		h.logger.Warn("не удалось завершить выписку", "error", err)
 	}
+	if err := h.receipts.SaveStatementResult(save, batch.ID, batch.Owner, runResult.text, runResult.editToken); err != nil {
+		h.logger.Warn("не удалось сохранить результат выписки для панели", "error", err)
+	}
 }
 
 func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
-	ctx = assistant.WithLanguage(ctx, h.language(ctx, job.Owner))
+	lang := h.language(ctx, job.Owner)
+	ctx = assistant.WithLanguage(ctx, lang)
 	m := models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
 	outcome := "ready"
-	if err := h.replyInvestmentPhoto(ctx, request, b, m, job.Image, job.MIME, h.language(ctx, job.Owner)); err != nil {
+	resultText := ""
+	if job.AccountID != nil {
+		data := job.Image
+		if len(data) == 0 && job.FileID != "" {
+			data, _ = download(request, b, job.FileID, maxPhotoBytes)
+		}
+		ocrCtx, usage := llm.WithUsage(request)
+		photo, err := h.media.InvestmentPhoto(ocrCtx, data, job.MIME)
+		h.recordAIUsage(ctx, job.Owner, domain.AIUsagePhoto, usage, err == nil && len(data) > 0)
+		if err != nil {
+			outcome = "failed"
+		} else {
+			resultText = h.saveInvestmentPhotoWithAccount(ctx, b, m, photo, *job.AccountID, lang)
+		}
+	} else if err := h.replyInvestmentPhoto(ctx, request, b, m, job.Image, job.MIME, lang); err != nil {
 		outcome = "failed"
 	}
 	stop()
@@ -1031,6 +1053,51 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 	if err := h.receipts.FinishIntentPhoto(save, job, outcome); err != nil {
 		h.logger.Warn("не удалось завершить сделку по фото", "error", err)
 	}
+	if resultText != "" {
+		if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, resultText, ""); err != nil {
+			h.logger.Warn("не удалось сохранить результат сделки для панели", "error", err)
+		}
+	}
+}
+
+func (h *Handler) saveInvestmentPhotoWithAccount(ctx context.Context, b *bot.Bot, m models.Message, photo assistant.InvestmentPhoto, accountID int64, lang string) string {
+	purchase, confirmable := parseInvestmentPhotoPurchase(photo)
+	var sale *investmentPhotoSale
+	if photo.Kind == "sell" {
+		sale, confirmable = parseInvestmentPhotoSale(photo)
+	}
+	if !confirmable || h.investments == nil {
+		text := investmentPhotoText(photo, false, false, lang)
+		if strings.TrimSpace(text) == "" {
+			text = langText(textPhotoUnreadable, textPhotoUnreadableEN, lang)
+		}
+		message := langText(textPhotoNotSaved, textPhotoNotSavedEN, lang) + "\n" + text
+		h.sendWithMenu(ctx, b, m.Chat.ID, message)
+		return message
+	}
+	if photo.Date != "" {
+		date, err := h.investments.ParseDate(photo.Date)
+		if err != nil {
+			message := langText(textPhotoTradeDateUnreadable, textPhotoTradeDateUnreadableEN, lang)
+			h.sendWithMenu(ctx, b, m.Chat.ID, message)
+			return message
+		}
+		if sale != nil {
+			sale.soldAt = date
+		} else {
+			purchase.boughtAt = date
+		}
+	}
+	account := accountID
+	if sale != nil {
+		sale.account = &account
+	} else {
+		purchase.account = &account
+	}
+	pending := &pendingInvestPhoto{userID: m.From.ID, chatID: m.Chat.ID, purchase: purchase, sale: sale, processing: true}
+	message := h.completeInvestmentPhotoTrade(ctx, b, pending, "")
+	h.sendWithMenu(ctx, b, m.Chat.ID, message)
+	return message
 }
 
 func (h *Handler) replyInvestmentPhoto(ctx, request context.Context, b *bot.Bot, m models.Message, data []byte, mime, lang string) error {
@@ -1089,7 +1156,11 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 	}
 	file := &attachment{fileID: job.FileID, mime: job.MIME}
 	file.text = text
-	result := h.askAgent(assistant.WithPhotoIntent(ctx, "statement"), b, m, file, time.Now())
+	runCtx, runResult := withPhotoRunResult(ctx)
+	if job.AccountID != nil {
+		runCtx = assistant.WithChosenAccount(runCtx, *job.AccountID)
+	}
+	result := h.askAgent(assistant.WithPhotoIntent(runCtx, "statement"), b, m, file, time.Now())
 	stop()
 	save, finish := context.WithTimeout(ctx, 10*time.Second)
 	defer finish()
@@ -1098,6 +1169,9 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 	}
 	if err := h.receipts.FinishIntentPhoto(save, job, result); err != nil {
 		h.logger.Warn("не удалось завершить выписку", "error", err)
+	}
+	if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, runResult.text, runResult.editToken); err != nil {
+		h.logger.Warn("не удалось сохранить результат выписки для панели", "error", err)
 	}
 }
 
