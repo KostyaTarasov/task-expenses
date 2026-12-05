@@ -179,7 +179,7 @@ func (a *Agent) addDebt(ctx context.Context, userID int64, raw string) string {
 	}
 	d, err := a.debts.Create(ctx, domain.CreateDebt{UserID: userID, Direction: in.Direction, Counterparty: in.Counterparty, Amount: amount, Currency: currency, LentAt: lent, DueAt: due, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, AccountID: account})
 	if err != nil {
-		return writeError(err)
+		return writeError(ctx, err)
 	}
 	return encoded(d)
 }
@@ -274,7 +274,7 @@ func (a *Agent) splitBill(ctx context.Context, userID int64, raw string) string 
 		if !a.expenses.Transactional() && result.Expense.ID != 0 {
 			a.undoSplit(ctx, userID, result.Expense.ID, result.Debts)
 		}
-		return writeError(err)
+		return writeError(ctx, err)
 	}
 	result.Next = splitNext
 	return encoded(result)
@@ -381,13 +381,13 @@ func (a *Agent) repayDebt(ctx context.Context, userID int64, raw string) string 
 		}
 		result, err := a.debts.RepayAll(ctx, domain.RepayAll{UserID: userID, DebtID: in.ID, Amount: amount, Currency: mentionedCurrency(userText(ctx)), PaidAt: paid, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
 		if err != nil {
-			return writeError(err)
+			return writeError(ctx, err)
 		}
 		return encoded(result)
 	}
 	payment, d, err := a.debts.Repay(ctx, domain.CreateDebtPayment{UserID: userID, DebtID: in.ID, Amount: amount, Currency: mentionedCurrency(userText(ctx)), PaidAt: paid, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate})
 	if err != nil {
-		return writeError(err)
+		return writeError(ctx, err)
 	}
 	return encoded(map[string]any{"debt": d, "payment": payment})
 }
@@ -557,7 +557,7 @@ func (a *Agent) deleteDebt(ctx context.Context, userID int64, raw string) string
 				"needs_confirmation": true,
 				"counterparty":       current.Counterparty,
 				"account":            current.Account,
-				"action":             deleteSharedInstruction,
+				"action":             deleteSharedInstruction.For(languageFrom(ctx)),
 			})
 		}
 	}

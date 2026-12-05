@@ -43,7 +43,7 @@ func TestMediaReceiptExtractsOnlyDraftDataInOneCall(t *testing.T) {
 	if len(got.Input.Participants) != 1 || got.Input.Participants[0] != "Я" || len(got.Input.Allocations) != 0 {
 		t.Fatalf("vision assigned consumers: %+v", got.Input)
 	}
-	if len(v.messages) != 1 || len(v.messages[0]) != 1 || v.messages[0][0].Content != readReceiptPrompt ||
+	if len(v.messages) != 1 || len(v.messages[0]) != 1 || v.messages[0][0].Content != readReceiptPrompt.RU ||
 		len(v.messages[0][0].Images) != 1 || v.messages[0][0].Images[0] != "data:image/jpeg;base64,anBlZw==" || len(v.tools[0]) != 0 {
 		t.Fatalf("vision requests = %+v, tools = %+v", v.messages, v.tools)
 	}
@@ -86,7 +86,7 @@ func TestMediaReceiptPreservesTranslatedAndOriginalNamesInSameVisionCall(t *test
 				got.Input.Total != 1234 || got.Input.Currency != "GEL" || !got.Complete || !got.Input.NeedsReview {
 				t.Fatalf("receipt = %+v", got)
 			}
-			if len(v.messages) != 1 || len(v.tools[0]) != 0 || v.messages[0][0].Content != readReceiptPrompt {
+			if len(v.messages) != 1 || len(v.tools[0]) != 0 || v.messages[0][0].Content != readReceiptPrompt.RU {
 				t.Fatalf("translation added vision requests or tools: %+v, %+v", v.messages, v.tools)
 			}
 		})

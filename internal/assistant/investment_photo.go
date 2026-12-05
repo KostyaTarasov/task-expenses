@@ -30,7 +30,7 @@ const photoDecimal = `[0-9]{1,24}([.,][0-9]{1,18})?`
 const photoTicker = `[A-Za-z0-9][A-Za-z0-9._-]{0,19}`
 
 var (
-	readInvestmentPhotoPrompt = mustRender("read_investment_photo.tmpl")
+	readInvestmentPhotoPrompt = newPrompt("read_investment_photo.tmpl")
 	photoQuantityPattern      = regexp.MustCompile(`^` + photoDecimal + `$`)
 	photoTickerPattern        = regexp.MustCompile(`^` + photoTicker + `$`)
 	photoAmountPattern        = regexp.MustCompile(`^\+?` + photoDecimal + ` (` + photoTicker + `|[₽$€₾£¥])$`)
@@ -45,7 +45,7 @@ var (
 )
 
 func (m *Media) InvestmentPhoto(ctx context.Context, image []byte, mime string) (InvestmentPhoto, error) {
-	answer, err := m.readImage(ctx, image, mime, readInvestmentPhotoPrompt)
+	answer, err := m.readImage(ctx, image, mime, readInvestmentPhotoPrompt.For(promptLanguage(ctx)))
 	if err != nil {
 		return InvestmentPhoto{}, err
 	}

@@ -207,6 +207,7 @@ func (h *Handler) Handle(ctx context.Context, b *bot.Bot, update *models.Update)
 		menuUserID = update.CallbackQuery.From.ID
 	}
 	if menuUserID > 0 {
+		ctx = assistant.WithLanguage(ctx, h.language(ctx, menuUserID))
 		defer func(userID int64) {
 			if pick, ok := h.pendingReceiptPick(userID); !ok || !pick.card {
 				h.setMainMenuButton(ctx, b, userID)

@@ -15,6 +15,12 @@ const photoMarker = "\n\n📷 С фото переписано:\n"
 
 const maxPhotoText = 2000
 
+var (
+	readPhotoPrompt         = newPrompt("read_photo.tmpl")
+	readBankStatementPrompt = newPrompt("read_bank_statement.tmpl")
+	speechPrompt            = newPrompt("speech.tmpl")
+)
+
 type Transcriber interface {
 	Transcribe(context.Context, llm.Audio) (string, error)
 }
@@ -33,7 +39,8 @@ func (m *Media) Hears() bool { return m != nil && m.speech != nil }
 func (m *Media) Sees() bool { return m != nil && m.vision != nil }
 
 func (m *Media) Voice(ctx context.Context, audio []byte, name string) (string, error) {
-	text, err := m.speech.Transcribe(ctx, llm.Audio{Data: audio, Name: name, Language: "ru", Prompt: speechPrompt})
+	lang := promptLanguage(ctx)
+	text, err := m.speech.Transcribe(ctx, llm.Audio{Data: audio, Name: name, Language: lang, Prompt: speechPrompt.For(lang)})
 	if err != nil {
 		return "", err
 	}
@@ -41,9 +48,10 @@ func (m *Media) Voice(ctx context.Context, audio []byte, name string) (string, e
 }
 
 func (m *Media) Photo(ctx context.Context, image []byte, mime, caption string) (string, bool, error) {
-	prompt := readPhotoPrompt
+	lang := promptLanguage(ctx)
+	prompt := readPhotoPrompt.For(lang)
 	if statementMode(ctx) {
-		prompt = readBankStatementPrompt
+		prompt = readBankStatementPrompt.For(lang)
 	}
 	answer, err := m.readImage(ctx, image, mime, prompt)
 	if err != nil {

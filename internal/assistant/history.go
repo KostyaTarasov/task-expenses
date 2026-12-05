@@ -10,7 +10,7 @@ import (
 func forHistory(messages []llm.Message) []llm.Message {
 	var out []llm.Message
 	for _, message := range messages {
-		if message.Role != "system" && message.Content != falseClaimNudge {
+		if message.Role != "system" && !isFalseClaimNudge(message.Content) {
 			out = append(out, message)
 		}
 	}

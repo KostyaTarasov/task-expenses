@@ -292,7 +292,7 @@ func (a *Agent) addHoldingItem(ctx context.Context, userID int64, in addHoldingA
 	}
 	holding, err := a.investments.CreateHolding(ctx, domain.CreateHolding{UserID: userID, AssetType: in.AssetType, Ticker: in.Ticker, Quantity: quantity, Cost: cost, CostCurrency: in.CostCurrency, BoughtAt: date, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, CurrentValue: currentValue, Profit: profit, DateUnknown: in.PurchaseDateUnknown, AccountID: account, FeeRate: fee})
 	if err != nil {
-		return writeError(err)
+		return writeError(ctx, err)
 	}
 	return encoded(holding)
 }
@@ -412,7 +412,7 @@ func (a *Agent) sellHolding(ctx context.Context, userID int64, raw string) strin
 	}
 	result, err := a.investments.SellHolding(ctx, sale)
 	if err != nil {
-		return writeError(err)
+		return writeError(ctx, err)
 	}
 	return encoded(result)
 }
@@ -606,7 +606,7 @@ func (a *Agent) addDeposit(ctx context.Context, userID int64, raw string) string
 	capitalization := in.Capitalization == nil || *in.Capitalization
 	deposit, err := a.investments.CreateDeposit(ctx, domain.CreateDeposit{UserID: userID, AccountID: account, MaturityAt: maturity, Bank: in.Bank, Principal: amount, RateBP: rate, OpenedAt: date, TermMonths: in.TermMonths, TermDays: in.TermDays, Payout: in.Payout, Capitalization: capitalization, Comment: in.Comment, AllowDuplicate: in.ConfirmDuplicate, PreStart: in.BeforeStart, OpenedUnknown: in.OpenedDateUnknown, Currency: in.Currency})
 	if err != nil {
-		return writeError(err)
+		return writeError(ctx, err)
 	}
 	return encoded(deposit)
 }

@@ -24,7 +24,7 @@ func TestInvestmentPhotoPromptExplainsRussianAllocationScreen(t *testing.T) {
 		`{"kind":"sell","status":"filled","contract":"XAUTUSDT","received":"74.1731 USDT","date":"2026-12-03","unit_price":"3742.34 USDT","fee":"0.133511721840 USDT"}`,
 		"не вычисляй и не выдумывай paid",
 	} {
-		if !strings.Contains(readInvestmentPhotoPrompt, field) {
+		if !strings.Contains(readInvestmentPhotoPrompt.RU, field) {
 			t.Fatalf("investment photo prompt lacks %q", field)
 		}
 	}

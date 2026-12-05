@@ -22,7 +22,7 @@ const (
 
 var (
 	ErrReceiptExtraction = errors.New("не удалось полностью разобрать чек: проверь его или введи суммы вручную")
-	readReceiptPrompt    = mustRender("read_receipt.tmpl")
+	readReceiptPrompt    = newPrompt("read_receipt.tmpl")
 	receiptMoneyPattern  = regexp.MustCompile(`^(0|[1-9][0-9]{0,11})([.,][0-9]{1,2})?$`)
 	receiptIDPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 	receiptCurrency      = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -52,7 +52,7 @@ func (m *Media) Receipt(ctx context.Context, image []byte, mime string) (Receipt
 		mime != "image/jpeg" && mime != "image/png" && mime != "image/webp" {
 		return ReceiptExtraction{}, ErrReceiptExtraction
 	}
-	answer, err := m.readImage(ctx, image, mime, readReceiptPrompt)
+	answer, err := m.readImage(ctx, image, mime, readReceiptPrompt.For(promptLanguage(ctx)))
 	if err != nil {
 		return ReceiptExtraction{}, err
 	}

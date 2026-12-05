@@ -41,7 +41,7 @@ func (r *dayDepositRepo) UpdateDeposit(_ context.Context, id int64, userID *int6
 }
 
 func TestAddDepositAsksForPayoutBeforeCreating(t *testing.T) {
-	if !strings.Contains(depositsPrompt, "обязательно уточни текстом") || !strings.Contains(depositsPrompt, "Не создавай вклад") {
+	if !strings.Contains(depositsPrompt.RU, "обязательно уточни текстом") || !strings.Contains(depositsPrompt.RU, "Не создавай вклад") {
 		t.Fatal("deposit prompt must ask for payout before creation")
 	}
 	repo := &dayDepositRepo{}

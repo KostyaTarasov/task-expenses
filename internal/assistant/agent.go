@@ -149,6 +149,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 	ctx = withUserText(ctx, text)
 	ctx = withRepayMismatches(ctx)
 	now := a.now().In(a.location)
+	ctx = WithLanguage(ctx, a.userLanguage(ctx, userID))
 	a.mu.Lock()
 	old := a.histories[userID]
 	if now.Sub(old.touched) > historyTTL {
@@ -226,7 +227,7 @@ func (a *Agent) HandleWithEffects(ctx context.Context, userID int64, text string
 				return reply, createdDebts, nil
 			}
 			nudged = true
-			messages = append(messages, llm.Message{Role: "user", Content: falseClaimNudge})
+			messages = append(messages, llm.Message{Role: "user", Content: falseClaimNudge.For(languageFrom(ctx))})
 			continue
 		}
 		if len(response.ToolCalls) > maxBatch || toolCalls+len(response.ToolCalls) > maxTurn {
@@ -328,30 +329,31 @@ func (a *Agent) turnPrompt(ctx context.Context, now time.Time, userID int64, top
 		}
 		inputCurrency = setting.Code
 	}
-	prompt, err := systemPrompt(now, a.location, inputCurrency)
+	lang := a.userLanguage(ctx, userID)
+	prompt, err := systemPrompt(now, a.location, inputCurrency, lang)
 	if err != nil {
 		return "", err
 	}
 	if topic.deposits || topic.assets {
-		prompt += "\n" + investmentsPrompt
+		prompt += "\n" + investmentsPrompt.For(lang)
 	}
 	if topic.deposits {
-		prompt += "\n" + depositsPrompt
+		prompt += "\n" + depositsPrompt.For(lang)
 	}
 	if topic.assets {
-		prompt += "\n" + assetsPrompt
+		prompt += "\n" + assetsPrompt.For(lang)
 	}
 	if topic.debts {
-		prompt += "\n" + debtsPrompt
+		prompt += "\n" + debtsPrompt.For(lang)
 	}
 	if topic.credits {
-		prompt += "\n" + creditsPrompt
+		prompt += "\n" + creditsPrompt.For(lang)
 	}
 	if topic.accounts {
-		prompt += "\n" + accountsPrompt
+		prompt += "\n" + accountsPrompt.For(lang)
 	}
 	if strings.Contains(text, photoMarker) {
-		prompt += "\n" + photoPrompt
+		prompt += "\n" + photoPrompt.For(lang)
 	}
 	return prompt, nil
 }

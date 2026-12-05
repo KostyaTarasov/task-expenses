@@ -31,7 +31,7 @@ func modelMessagesWithReserve(messages []llm.Message, tools []llm.Tool, reserve 
 	for modelRequestChars(out, tools)+reserve > maxModelContextChars {
 		firstUser, nextUser := -1, -1
 		for i, message := range out {
-			if message.Role != "user" || message.Content == falseClaimNudge {
+			if message.Role != "user" || isFalseClaimNudge(message.Content) {
 				continue
 			}
 			if firstUser < 0 {

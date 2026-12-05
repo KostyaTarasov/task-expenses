@@ -175,7 +175,7 @@ func linkedDebts(t *testing.T) (*debt.Service, domain.Debt) {
 }
 
 func TestDebtsPromptDoesNotAskAboutAnotherDebt(t *testing.T) {
-	if !strings.Contains(debtsPrompt, "не переспрашивай, нужен ли ещё один, — сразу вызывай add_debt") {
+	if !strings.Contains(debtsPrompt.RU, "не переспрашивай, нужен ли ещё один, — сразу вызывай add_debt") {
 		t.Fatal("debts prompt lets the model ask before every additional debt")
 	}
 }

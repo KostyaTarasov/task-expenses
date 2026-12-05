@@ -14,7 +14,7 @@ import (
 
 var (
 	ErrStartingBalances    = errors.New("не удалось распознать стартовые остатки")
-	startingBalancesPrompt = mustRender("starting_balances.tmpl")
+	startingBalancesPrompt = newPrompt("starting_balances.tmpl")
 )
 
 func (a *Agent) CanSetStartingBalances() bool {
@@ -22,7 +22,7 @@ func (a *Agent) CanSetStartingBalances() bool {
 }
 
 func (a *Agent) ReadStartingBalances(ctx context.Context, userID int64, text string) (domain.StartingBalances, error) {
-	answer, err := a.client.Chat(ctx, []llm.Message{{Role: "system", Content: startingBalancesPrompt}, {Role: "user", Content: text}}, nil)
+	answer, err := a.client.Chat(ctx, []llm.Message{{Role: "system", Content: startingBalancesPrompt.For(a.userLanguage(ctx, userID))}, {Role: "user", Content: text}}, nil)
 	if err != nil {
 		return domain.StartingBalances{}, fmt.Errorf("распознать стартовые остатки: %w", err)
 	}

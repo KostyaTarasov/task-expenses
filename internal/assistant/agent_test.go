@@ -385,12 +385,12 @@ func TestInvestmentToolGroupsDoNotLoseTools(t *testing.T) {
 	if !aboutDeposits("с первого", history) || aboutAssets("с первого", history) {
 		t.Fatal("follow-up to a deposit question must keep deposit tools only")
 	}
-	for _, prompt := range []string{depositsPrompt, assetsPrompt, investmentsPrompt} {
+	for _, prompt := range []string{depositsPrompt.RU, assetsPrompt.RU, investmentsPrompt.RU} {
 		if strings.Contains(prompt, "{{") || strings.TrimSpace(prompt) == "" {
 			t.Fatalf("broken prompt %q", prompt)
 		}
 	}
-	if !strings.Contains(depositsPrompt, "kind=capitalize") || strings.Contains(assetsPrompt, "add_deposit (rate") || strings.Contains(depositsPrompt, "add_holding: «купил эфира") {
+	if !strings.Contains(depositsPrompt.RU, "kind=capitalize") || strings.Contains(assetsPrompt.RU, "add_deposit (rate") || strings.Contains(depositsPrompt.RU, "add_holding: «купил эфира") {
 		t.Fatal("deposit and asset instructions are mixed up")
 	}
 }
@@ -406,7 +406,7 @@ func TestInvestmentToolsStayWhenEarlierMessageMentionedCrypto(t *testing.T) {
 }
 
 func TestSystemPromptForbidsToolNames(t *testing.T) {
-	prompt, err := systemPrompt(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), time.UTC, "GEL")
+	prompt, err := systemPrompt(time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC), time.UTC, "GEL", domain.DefaultLanguage())
 	if err != nil || !strings.Contains(prompt, "Никогда не называй пользователю названия инструментов") || strings.Contains(prompt, "{{") {
 		t.Fatal("system prompt allows exposing tool names")
 	}
@@ -493,7 +493,7 @@ func TestHandleReturnsErrorWhenNothingWasSaved(t *testing.T) {
 }
 
 func TestDuplicateToolResultAsksUser(t *testing.T) {
-	result := writeError(fmt.Errorf("%w: расход 50.00 ₽", domain.ErrDuplicate))
+	result := writeError(context.Background(), fmt.Errorf("%w: расход 50.00 ₽", domain.ErrDuplicate))
 	if !strings.Contains(result, `"duplicate":true`) || !strings.Contains(result, "confirm_duplicate=true") {
 		t.Fatalf("result = %s", result)
 	}
@@ -692,11 +692,11 @@ func TestFalseWriteClaimIsRetried(t *testing.T) {
 		t.Fatalf("got=%q entries=%v err=%v", got, repo.entries, err)
 	}
 	retry := fake.seen[1]
-	if last := retry[len(retry)-1]; last.Content != falseClaimNudge {
+	if last := retry[len(retry)-1]; last.Content != falseClaimNudge.RU {
 		t.Fatalf("retry ended with %+v", last)
 	}
 	for _, message := range a.histories[7].messages {
-		if message.Content == falseClaimNudge || message.Content == "Записал кофе 350 ₽." {
+		if isFalseClaimNudge(message.Content) || message.Content == "Записал кофе 350 ₽." {
 			t.Fatalf("history kept %+v", message)
 		}
 	}
@@ -927,7 +927,7 @@ func TestBalanceMessagesGetAccountTools(t *testing.T) {
 					found = true
 				}
 			}
-			if !found || !strings.Contains(fake.messages[0][0].Content, accountsPrompt) {
+			if !found || !strings.Contains(fake.messages[0][0].Content, accountsPrompt.RU) {
 				t.Fatal("balance statement lost account tools or instructions")
 			}
 		})

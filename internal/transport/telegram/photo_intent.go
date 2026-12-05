@@ -650,9 +650,9 @@ func (h *Handler) readStatement(ctx context.Context, b *bot.Bot, choice *photoCh
 		h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoDownloadFailed, textPhotoDownloadFailedEN, lang))
 		return "", false
 	}
-	request := "Запиши операции из выписки по фото."
+	request := langText(requestStatementPhoto, requestStatementPhotoEN, lang)
 	if strings.TrimSpace(caption) != "" {
-		request += "\nПодпись пользователя: " + caption
+		request += langText(requestUserCaption, requestUserCaptionEN, lang) + caption
 	}
 	ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(requestCtx, "statement"))
 	text, truncated, err := h.media.Photo(ocrCtx, data, choice.file.mime, request)
@@ -758,13 +758,17 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 		h.runStatementAll(ctx, b, choice, caption, started)
 		return
 	}
-	prefix := map[string]string{"expense": "Запиши расход по фото.", "income": "Запиши доход по фото.", "debt": "Запиши отдельный долг по фото."}[intent]
+	prefix := map[string]string{
+		"expense": langText(requestPhotoExpense, requestPhotoExpenseEN, lang),
+		"income":  langText(requestPhotoIncome, requestPhotoIncomeEN, lang),
+		"debt":    langText(requestPhotoDebt, requestPhotoDebtEN, lang),
+	}[intent]
 	if prefix == "" {
 		return
 	}
 	m.Caption = prefix
 	if strings.TrimSpace(caption) != "" {
-		m.Caption += "\nПодпись пользователя: " + caption
+		m.Caption += langText(requestUserCaption, requestUserCaptionEN, lang) + caption
 	}
 	h.askAgent(assistant.WithPhotoIntent(ctx, intent), b, &m, &choice.file, started)
 }
@@ -945,6 +949,7 @@ func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
 }
 
 func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
+	ctx = assistant.WithLanguage(ctx, h.language(ctx, job.Owner))
 	if job.Intent == "statement" {
 		h.importStatementPhoto(ctx, b, job)
 		return
@@ -974,6 +979,7 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 
 func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch domain.StatementPhotoBatch) {
 	lang := h.language(ctx, batch.Owner)
+	ctx = assistant.WithLanguage(ctx, lang)
 	m := &models.Message{From: &models.User{ID: batch.Owner}, Chat: models.Chat{ID: batch.Owner, Type: models.ChatTypePrivate}}
 	h.send(ctx, b, m.Chat.ID, langText(textStatementProcessing, textStatementProcessingEN, lang))
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
@@ -982,7 +988,7 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 	ocrFailed := 0
 	for _, photo := range batch.Photos {
 		ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(request, "statement"))
-		text, _, ocrErr := h.media.Photo(ocrCtx, photo.Image, photo.MIME, "Запиши операции из выписки по фото.")
+		text, _, ocrErr := h.media.Photo(ocrCtx, photo.Image, photo.MIME, langText(requestStatementPhoto, requestStatementPhotoEN, lang))
 		h.recordAIUsage(ctx, batch.Owner, domain.AIUsagePhoto, usage, ocrErr == nil && text != "")
 		if ocrErr != nil || strings.TrimSpace(text) == "" {
 			ocrFailed++
@@ -1012,6 +1018,7 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 }
 
 func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
+	ctx = assistant.WithLanguage(ctx, h.language(ctx, job.Owner))
 	m := models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
 	outcome := "ready"
@@ -1041,6 +1048,7 @@ func (h *Handler) replyInvestmentPhoto(ctx, request context.Context, b *bot.Bot,
 
 func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
 	lang := h.language(ctx, job.Owner)
+	ctx = assistant.WithLanguage(ctx, lang)
 	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
 	h.send(ctx, b, m.Chat.ID, langText(textStatementProcessing, textStatementProcessingEN, lang))
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
@@ -1062,7 +1070,7 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 		return
 	}
 	ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(request, "statement"))
-	text, _, ocrErr := h.media.Photo(ocrCtx, data, job.MIME, "Запиши операции из выписки по фото.")
+	text, _, ocrErr := h.media.Photo(ocrCtx, data, job.MIME, langText(requestStatementPhoto, requestStatementPhotoEN, lang))
 	h.recordAIUsage(ctx, job.Owner, domain.AIUsagePhoto, usage, ocrErr == nil && text != "")
 	if ocrErr != nil {
 		h.logger.Warn("не удалось распознать выписку", "error", ocrErr)

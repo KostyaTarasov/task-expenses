@@ -146,11 +146,11 @@ func TestFullRequestBudgetIncludesToolSchemas(t *testing.T) {
 		t.Fatal("oversized schemas not counted")
 	}
 	a := New(&scriptedLLM{}, budget.New(memory.New(), time.UTC), time.UTC).WithDebts(debt.New(memory.New(), time.UTC)).WithInvestments(invest.New(nil, nil, time.Minute, time.UTC)).WithCredits(credit.New(nil, time.UTC))
-	prompt, err := systemPrompt(time.Now(), time.UTC, "")
+	prompt, err := systemPrompt(time.Now(), time.UTC, "", domain.DefaultLanguage())
 	if err != nil {
 		t.Fatal(err)
 	}
-	messages[0].Content = prompt + investmentsPrompt + depositsPrompt + assetsPrompt + debtsPrompt + creditsPrompt + accountsPrompt
+	messages[0].Content = prompt + investmentsPrompt.RU + depositsPrompt.RU + assetsPrompt.RU + debtsPrompt.RU + creditsPrompt.RU + accountsPrompt.RU
 	if _, err = modelMessages(messages, a.tools(topics{deposits: true, assets: true, debts: true, credits: true, accounts: true})); err != nil {
 		t.Fatal("normal complete toolset no longer fits", err)
 	}

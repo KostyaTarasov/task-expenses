@@ -216,14 +216,14 @@ func parseToolDate(v *string, expenses *budget.Service) (time.Time, error) {
 	return expenses.ParseDate(*v)
 }
 
-func writeError(err error) string {
+func writeError(ctx context.Context, err error) string {
 	if !errors.Is(err, domain.ErrDuplicate) {
 		return toolError(err)
 	}
 	return encoded(map[string]any{
 		"error":     err.Error(),
 		"duplicate": true,
-		"action":    duplicateInstruction,
+		"action":    duplicateInstruction.For(languageFrom(ctx)),
 	})
 }
 

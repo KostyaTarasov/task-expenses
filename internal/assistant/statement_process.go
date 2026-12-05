@@ -115,7 +115,7 @@ func (a *Agent) extractStatement(ctx context.Context, userID int64, text string,
 	if a.statement != nil {
 		client = a.statement
 	}
-	prompt, err := render("statement_rows.tmpl", struct{ Categories, IncomeCategories string }{
+	prompt, err := render(a.userLanguage(ctx, userID), "statement_rows.tmpl", struct{ Categories, IncomeCategories string }{
 		Categories:       joinCategories(domain.Categories),
 		IncomeCategories: joinCategories(domain.IncomeCategories),
 	})

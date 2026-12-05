@@ -102,7 +102,7 @@ func (a *Agent) addIncome(ctx context.Context, userID int64, raw string) string 
 	}
 	income, err := a.expenses.CreateIncome(ctx, domain.CreateIncome{UserID: userID, Amount: amount, Category: in.Category, ReceivedAt: date, Comment: in.Comment, Currency: currency, AccountID: account, AllowDuplicate: in.ConfirmDuplicate || statementMode(ctx)})
 	if err != nil {
-		return writeError(err)
+		return writeError(ctx, err)
 	}
 	return encoded(income)
 }

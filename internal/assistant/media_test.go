@@ -40,7 +40,7 @@ func TestMediaVoiceDropsWhisperSilence(t *testing.T) {
 		if err != nil || got != want {
 			t.Fatalf("Voice(%q) = %q, %v; want %q", heard, got, err, want)
 		}
-		if speech.got.Name != "voice.ogg" || speech.got.Language != "ru" || speech.got.Prompt != speechPrompt || string(speech.got.Data) != "OggS" {
+		if speech.got.Name != "voice.ogg" || speech.got.Language != domain.DefaultLanguage() || speech.got.Prompt != speechPrompt.RU || string(speech.got.Data) != "OggS" {
 			t.Fatalf("audio = %+v", speech.got)
 		}
 	}
@@ -56,7 +56,7 @@ func TestMediaPhotoSendsImageAndKeepsCaptionFirst(t *testing.T) {
 		t.Fatalf("Photo = %q; want %q", got, want)
 	}
 	sent := vision.seen[0]
-	if len(sent) != 1 || sent[0].Content != readPhotoPrompt || len(sent[0].Images) != 1 || sent[0].Images[0] != "data:image/jpeg;base64,anBlZw==" {
+	if len(sent) != 1 || sent[0].Content != readPhotoPrompt.RU || len(sent[0].Images) != 1 || sent[0].Images[0] != "data:image/jpeg;base64,anBlZw==" {
 		t.Fatalf("vision request = %+v", sent)
 	}
 }
@@ -66,13 +66,13 @@ func TestMediaPhotoReadsStatementWithStatementPrompt(t *testing.T) {
 	if _, _, err := NewMedia(nil, vision).Photo(WithPhotoIntent(context.Background(), "statement"), []byte("jpeg"), "image/jpeg", ""); err != nil {
 		t.Fatal(err)
 	}
-	if sent := vision.seen[0]; len(sent) != 1 || sent[0].Content != readBankStatementPrompt {
+	if sent := vision.seen[0]; len(sent) != 1 || sent[0].Content != readBankStatementPrompt.RU {
 		t.Fatalf("vision request = %+v", sent)
 	}
 }
 
 func TestPhotoPromptDoesNotBlockReadableStatementRows(t *testing.T) {
-	if !strings.Contains(photoPrompt, "пропусти только нечитаемые или неоднозначные строки") || !strings.Contains(photoPrompt, "остальные читаемые операции запиши") {
+	if !strings.Contains(photoPrompt.RU, "пропусти только нечитаемые или неоднозначные строки") || !strings.Contains(photoPrompt.RU, "остальные читаемые операции запиши") {
 		t.Fatal("photo prompt must allow saving readable statement rows when another row is unclear")
 	}
 }
@@ -107,14 +107,32 @@ func TestPhotoTextIsNotUserRequest(t *testing.T) {
 	if left, err := credits.List(ctx, 7, true); err != nil || len(left) != 1 {
 		t.Fatalf("credit deleted by text from a photo: %+v err=%v", left, err)
 	}
-	if system := fake.seen[0][0].Content; !strings.Contains(system, photoPrompt) {
+	if system := fake.seen[0][0].Content; !strings.Contains(system, photoPrompt.RU) {
 		t.Fatalf("system prompt has no photo rules: %q", system)
 	}
-	if system := fake.seen[2][0].Content; strings.Contains(system, photoPrompt) {
+	if system := fake.seen[2][0].Content; strings.Contains(system, photoPrompt.RU) {
 		t.Fatal("photo rules stay in the prompt for a text message")
 	}
 	if !deletionRequested("удали этот кредит"+photoMarker+"Телевизор", nil) {
 		t.Fatal("caption with a delete request is ignored")
+	}
+}
+
+func TestMediaUsesEnglishPromptsFromContext(t *testing.T) {
+	ctx := WithLanguage(context.Background(), domain.LanguageEnglish)
+	vision := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "ok"}}}
+	if _, _, err := NewMedia(nil, vision).Photo(ctx, []byte("jpeg"), "image/jpeg", ""); err != nil {
+		t.Fatal(err)
+	}
+	if sent := vision.seen[0]; len(sent) != 1 || sent[0].Content != readPhotoPrompt.EN {
+		t.Fatalf("vision request = %+v", sent)
+	}
+	speech := &fakeSpeech{text: "coffee"}
+	if _, err := NewMedia(speech, nil).Voice(ctx, []byte("OggS"), "voice.ogg"); err != nil {
+		t.Fatal(err)
+	}
+	if speech.got.Language != domain.LanguageEnglish || speech.got.Prompt != speechPrompt.EN {
+		t.Fatalf("audio = %+v", speech.got)
 	}
 }
 
