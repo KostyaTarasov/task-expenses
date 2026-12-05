@@ -352,7 +352,7 @@ export const en: Record<string, string> = {
   "Обновить долю": "Update share",
   "Обновить ответы": "Update answers",
   "Общий чек": "Shared receipt",
-  "Общий чек · операции из банка · крипта и акции": "Shared receipt · bank transactions · crypto & stocks",
+  "Общий чек, операции из банка, крипта и акции": "Shared receipt, bank transactions, crypto & stocks",
   "Общую позицию могут выбрать несколько людей. Твоя доля может измениться после их ответов": "Several people can pick a shared item. Your share may change after their answers",
   "Операции из банка": "Bank transactions",
   "Оплатил:": "Paid by:",

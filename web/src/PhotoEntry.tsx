@@ -46,7 +46,7 @@ export function PhotoEntry() {
   return <>
     <button type="button" className="photo-entry" aria-busy={busy || undefined} disabled={busy} onClick={() => { hapticSelection(); if (!inTelegram) navigator.vibrate?.(12); setHint(''); setError(''); setOpen(true) }}>
       <span className="photo-entry-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.6-2h6.2l1.6 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z" /><circle cx="12" cy="13" r="3.6" /></svg></span>
-      <span className="photo-entry-text"><strong>{busy ? t('Загружаю фото…') : t('Добавить по фото')}</strong><small>{t('Общий чек · операции из банка · крипта и акции')}</small></span>
+      <span className="photo-entry-text"><strong>{busy ? t('Загружаю фото…') : t('Добавить по фото')}</strong><small>{t('Общий чек, операции из банка, крипта и акции')}</small></span>
       <span className="photo-entry-plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span>
     </button>
     {error && <p className="error photo-entry-status" role="alert">{error}</p>}
