@@ -15,3 +15,18 @@ func chosenAccountFrom(ctx context.Context) *int64 {
 	}
 	return &accountID
 }
+
+func (a *Agent) chosenAccount(ctx context.Context, userID int64, currency string) (*int64, error) {
+	chosenID := chosenAccountFrom(ctx)
+	if chosenID == nil {
+		return nil, nil
+	}
+	account, err := a.expenses.Account(ctx, userID, chosenID)
+	if err != nil {
+		return nil, err
+	}
+	if currency != "" && account.Currency != currency {
+		return nil, nil
+	}
+	return chosenID, nil
+}

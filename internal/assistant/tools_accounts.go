@@ -165,11 +165,13 @@ func (a *Agent) operationPlacement(ctx context.Context, userID int64, given, acc
 		return currency, id, err
 	}
 	if id == nil {
-		chosenID := chosenAccountFrom(ctx)
-		if chosenID == nil {
-			chosenID = currencyAccountFrom(ctx)
+		id, err = a.chosenAccount(ctx, userID, currency)
+		if err != nil {
+			return "", nil, err
 		}
-		if chosenID != nil {
+	}
+	if id == nil {
+		if chosenID := currencyAccountFrom(ctx); chosenID != nil {
 			v := *chosenID
 			id = &v
 		}
