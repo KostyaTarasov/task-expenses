@@ -138,10 +138,10 @@ func authorize(r *http.Request, session *string) {
 }
 
 func TestAuthScopesEveryViewerToOwnData(t *testing.T) {
-	store := &scopedRepo{repo: repo{entries: map[int64]domain.Expense{
+	store := &scopedRepo{entries: map[int64]domain.Expense{
 		1: {ID: 1, UserID: 1, Amount: 100, Category: domain.Food},
 		2: {ID: 2, UserID: 2, Amount: 200, Category: domain.Food},
-	}}}
+	}}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 	handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 
@@ -424,9 +424,9 @@ func TestBrowserSessionsAndLoginLinksAreRejected(t *testing.T) {
 }
 
 func TestExportDownloadsOnlyOwnMonth(t *testing.T) {
-	store := &scopedRepo{repo: repo{entries: map[int64]domain.Expense{
+	store := &scopedRepo{entries: map[int64]domain.Expense{
 		1: {ID: 1, UserID: 1, Amount: 10000, Category: domain.Food, SpentAt: domain.Date{Time: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}},
-	}}}
+	}}
 	auth := auth.New(&memoryTokens{}, map[int64]struct{}{1: {}})
 	handler := New(budget.New(store, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth, "")
 	get := func(path string, cookie *string) *httptest.ResponseRecorder {
@@ -549,7 +549,7 @@ func TestWebAppLoginDoesNotSwapExistingSession(t *testing.T) {
 }
 
 func TestExportToTelegramSendsOnlyToViewerChat(t *testing.T) {
-	store := &scopedRepo{repo: repo{entries: map[int64]domain.Expense{}}}
+	store := &scopedRepo{entries: map[int64]domain.Expense{}}
 	auth := auth.New(&memoryTokens{}, nil)
 	var chats []int64
 	var names []string

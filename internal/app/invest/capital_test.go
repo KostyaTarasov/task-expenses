@@ -238,8 +238,8 @@ func capitalTestFixture(kind string) (*Service, *capitalTestInputs) {
 	usdValue, rubValue := domain.Money(9_000_000), domain.Money(500_000)
 	r.summary = domain.Summary{IncomeAmount: 16_500_000, ExpenseAmount: 600_000}
 	r.extras = domain.AccountList{Items: []domain.AccountBalance{
-		{Account: domain.Account{ID: usdAccount, UserID: 1, Name: "USD", Currency: "USD", OpeningBalance: 100_000, OpeningRUB: 8_000_000, OpeningUntracked: true, OpenedAt: date(1)}, Balance: 100_000, BookedRUB: 8_000_000, ValueRUB: &usdValue},
-		{Account: domain.Account{ID: rubAccount, UserID: 1, Name: "RUB", Currency: "RUB", OpeningBalance: 500_000, OpeningRUB: 500_000, OpenedAt: date(1)}, Balance: 500_000, BookedRUB: 500_000, ValueRUB: &rubValue},
+		{ID: usdAccount, UserID: 1, Name: "USD", Currency: "USD", OpeningBalance: 100_000, OpeningRUB: 8_000_000, OpeningUntracked: true, OpenedAt: date(1), Balance: 100_000, BookedRUB: 8_000_000, ValueRUB: &usdValue},
+		{ID: rubAccount, UserID: 1, Name: "RUB", Currency: "RUB", OpeningBalance: 500_000, OpeningRUB: 500_000, OpenedAt: date(1), Balance: 500_000, BookedRUB: 500_000, ValueRUB: &rubValue},
 	}}
 	base.openings = []domain.Opening{{UserID: 1, Cash: 20_000_000, Set: true, StartedAt: date(1)}}
 	base.holdings = []domain.Holding{

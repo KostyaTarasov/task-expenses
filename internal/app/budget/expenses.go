@@ -519,7 +519,7 @@ func validateOperationPage(from, to *time.Time, order string, limit, offset int)
 }
 
 func operationFilter[C ~string](userID *int64, from, to *time.Time, query string, category *C) domain.OperationFilter {
-	filter := domain.OperationFilter{SummaryFilter: domain.SummaryFilter{UserID: userID, From: from, To: to}, Query: query}
+	filter := domain.OperationFilter{UserID: userID, From: from, To: to, Query: query}
 	if category != nil {
 		filter.Category = string(*category)
 	}

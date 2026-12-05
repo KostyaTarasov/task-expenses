@@ -91,9 +91,9 @@ func TestDisplayCurrencyKeepsOriginalsLegacyAmountsAndRounding(t *testing.T) {
 	s := New(memory.New(), time.UTC)
 	accountAmount := domain.Money(1234)
 	rows := []domain.OperationDetail{
-		{OperationTotal: domain.OperationTotal{Amount: 1}, Source: &domain.OperationSource{Amount: 123, Currency: "GEL"}},
-		{OperationTotal: domain.OperationTotal{Amount: 75000, Comment: "Магазин (25.00 GEL по курсу ЦБ 30)"}},
-		{OperationTotal: domain.OperationTotal{Amount: 37020}, AccountAmount: &accountAmount, AccountCurrency: "GEL"},
+		{Amount: 1, Source: &domain.OperationSource{Amount: 123, Currency: "GEL"}},
+		{Amount: 75000, Comment: "Магазин (25.00 GEL по курсу ЦБ 30)"},
+		{Amount: 37020, AccountAmount: &accountAmount, AccountCurrency: "GEL"},
 	}
 	values, err := s.convertOperations(ctx, rows, "GEL")
 	if err != nil || values[0].Amount != 123 || values[1].Amount != 2500 || values[2].Amount != accountAmount {
@@ -104,11 +104,11 @@ func TestDisplayCurrencyKeepsOriginalsLegacyAmountsAndRounding(t *testing.T) {
 			t.Fatalf("native value = %+v", value)
 		}
 	}
-	if _, err := s.convertOperations(ctx, []domain.OperationDetail{{OperationTotal: domain.OperationTotal{Amount: 100}}}, "GEL"); !errors.Is(err, domain.ErrValidation) {
+	if _, err := s.convertOperations(ctx, []domain.OperationDetail{{Amount: 100}}, "GEL"); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("missing rate must fail, got %v", err)
 	}
 	s.WithRates(displayRates{})
-	values, err = s.convertOperations(ctx, []domain.OperationDetail{{OperationTotal: domain.OperationTotal{Amount: 16}}, {OperationTotal: domain.OperationTotal{Amount: 16}}}, "GEL")
+	values, err = s.convertOperations(ctx, []domain.OperationDetail{{Amount: 16}, {Amount: 16}}, "GEL")
 	if err != nil || values[0].Amount != 1 || values[1].Amount != 1 {
 		t.Fatalf("round each operation, not the total: %+v, err = %v", values, err)
 	}

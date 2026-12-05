@@ -59,10 +59,10 @@ func TestAddDepositAsksForPayoutBeforeCreating(t *testing.T) {
 func TestDepositOperationWithoutUserDateUsesTodayInsteadOfModelDate(t *testing.T) {
 	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	repo := &dayDepositRepo{agentInvestRepo: agentInvestRepo{deposits: []domain.Deposit{{
+	repo := &dayDepositRepo{deposits: []domain.Deposit{{
 		ID: 7, UserID: 42, Principal: 1000000, RateBP: 1350,
 		OpenedAt: domain.Date{Time: today}, Payout: domain.PayoutMonthly,
-	}}}}
+	}}}
 	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).
 		WithInvestments(invest.New(repo, usdQuotes{}, time.Hour, time.UTC))
 	ctx := withUserText(context.Background(), "Пополнил вклад который под 13.5 процентов на 10000 рублей")
@@ -138,10 +138,10 @@ func (r *dayDepositRepo) CloseDeposit(_ context.Context, id int64, userID *int64
 
 func TestProlongDepositToolStartsNewTermWithInterest(t *testing.T) {
 	days := 14
-	repo := &dayDepositRepo{agentInvestRepo: agentInvestRepo{deposits: []domain.Deposit{{
+	repo := &dayDepositRepo{deposits: []domain.Deposit{{
 		ID: 4, UserID: 42, Bank: "Яндекс Банк", Principal: 10000000, RateBP: 1400, Currency: "RUB",
 		OpenedAt: domain.Date{Time: time.Date(2025, 10, 5, 0, 0, 0, 0, time.UTC)}, TermDays: &days, Payout: domain.PayoutAtEnd,
-	}}}}
+	}}}
 	a := New(&scriptedLLM{}, budget.New(&memoryRepo{}, time.UTC), time.UTC).WithInvestments(invest.New(repo, usdQuotes{}, time.Hour, time.UTC))
 	if result := a.prolongDeposit(context.Background(), 7, `{"id":4,"rate":15}`); !strings.Contains(result, `"error"`) || repo.created.UserID != 0 {
 		t.Fatalf("foreign user prolonged the deposit: %s", result)

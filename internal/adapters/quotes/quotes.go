@@ -413,7 +413,7 @@ func quotePrices(ticker string, quote map[string]json.Number, now time.Time) ([]
 		if err != nil {
 			return prices, fmt.Errorf("цена %s: %w", ticker, err)
 		}
-		prices = append(prices, domain.AssetPrice{Asset: domain.Asset{Type: domain.CryptoAsset, Ticker: ticker}, Currency: currency, Price: domain.Price(value), UpdatedAt: now})
+		prices = append(prices, domain.AssetPrice{Type: domain.CryptoAsset, Ticker: ticker, Currency: currency, Price: domain.Price(value), UpdatedAt: now})
 	}
 	return prices, nil
 }
@@ -477,7 +477,7 @@ func (c *Client) fetchStocks(ctx context.Context, tickers []string) ([]domain.As
 			if err != nil {
 				return prices, fmt.Errorf("цена %s: %w", ticker, err)
 			}
-			prices = append(prices, domain.AssetPrice{Asset: domain.Asset{Type: domain.StockAsset, Ticker: ticker}, Currency: domain.RUB, Price: domain.Price(value), UpdatedAt: now})
+			prices = append(prices, domain.AssetPrice{Type: domain.StockAsset, Ticker: ticker, Currency: domain.RUB, Price: domain.Price(value), UpdatedAt: now})
 			break
 		}
 	}

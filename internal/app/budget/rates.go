@@ -235,7 +235,7 @@ func fillRates(currency string, published []domain.DailyPrice, from, to time.Tim
 }
 
 func rateOn(currency string, day time.Time, rate domain.Price) domain.DailyPrice {
-	return domain.DailyPrice{Asset: domain.Asset{Type: domain.FXAsset, Ticker: currency}, Currency: domain.RUB, Day: domain.Date{Time: day}, Price: rate}
+	return domain.DailyPrice{Type: domain.FXAsset, Ticker: currency, Currency: domain.RUB, Day: domain.Date{Time: day}, Price: rate}
 }
 
 func utcDay(t time.Time) time.Time {

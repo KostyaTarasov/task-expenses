@@ -111,8 +111,8 @@ func newCurrencyTestEnv(t *testing.T, initial domain.InputCurrency) *currencyTes
 	userID := int64(7)
 	accounts := &currencyTestAccounts{
 		accounts: []domain.AccountTotals{
-			{Account: domain.Account{ID: 1, UserID: userID, Name: "TBC", Currency: "GEL"}},
-			{Account: domain.Account{ID: 2, UserID: userID, Name: "BOG", Currency: "GEL"}},
+			{ID: 1, UserID: userID, Name: "TBC", Currency: "GEL"},
+			{ID: 2, UserID: userID, Name: "BOG", Currency: "GEL"},
 		},
 	}
 	settings := currencyTestInputStore{userID: initial}
@@ -341,8 +341,8 @@ func TestCurrencyCommandAllowsUSDAndUSDTAccounts(t *testing.T) {
 	env := newCurrencyTestEnv(t, domain.InputCurrency{Code: ""})
 	userID := int64(7)
 	env.accounts.accounts = append(env.accounts.accounts,
-		domain.AccountTotals{Account: domain.Account{ID: 3, UserID: userID, Name: "IBKR", Currency: "USD"}},
-		domain.AccountTotals{Account: domain.Account{ID: 4, UserID: userID, Name: "Bybit", Currency: "USDT"}},
+		domain.AccountTotals{ID: 3, UserID: userID, Name: "IBKR", Currency: "USD"},
+		domain.AccountTotals{ID: 4, UserID: userID, Name: "Bybit", Currency: "USDT"},
 	)
 
 	env.sendMessage(userID, "/currency USD")

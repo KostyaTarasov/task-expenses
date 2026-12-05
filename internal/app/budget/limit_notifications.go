@@ -92,7 +92,7 @@ func (s *Service) CategoryLimitStatuses(ctx context.Context, userID int64) (doma
 }
 
 func (s *Service) categorySpent(ctx context.Context, userID int64, from, to time.Time, currency, category string) (map[string]domain.Money, error) {
-	details, err := s.repo.OperationDetails(ctx, domain.OperationFilter{SummaryFilter: domain.SummaryFilter{UserID: &userID, From: &from, To: &to}, Category: category}, false)
+	details, err := s.repo.OperationDetails(ctx, domain.OperationFilter{UserID: &userID, From: &from, To: &to, Category: category}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +196,7 @@ func (s *Service) sendLimitNotification(ctx context.Context, event domain.Catego
 	if err != nil || sent >= level {
 		return 0, err
 	}
-	notice := domain.CategoryLimitNotification{UserID: event.UserID, Month: event.Month, CategoryLimitStatus: domain.CategoryLimitStatus{Category: event.Category, Limit: limit, Currency: currency, Spent: spent, SpentRUB: spentRUB, Remaining: limit - spent, Level: level}}
+	notice := domain.CategoryLimitNotification{UserID: event.UserID, Month: event.Month, Category: event.Category, Limit: limit, Currency: currency, Spent: spent, SpentRUB: spentRUB, Remaining: limit - spent, Level: level}
 	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := s.limitNotifier.NotifyCategoryLimit(sendCtx, notice); err != nil && !errors.Is(err, domain.ErrUnreachable) {

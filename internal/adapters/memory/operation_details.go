@@ -22,11 +22,11 @@ func (r *Repository) OperationDetails(_ context.Context, f domain.OperationFilte
 	}
 	if income {
 		for _, e := range r.incomes {
-			add(e.UserID, domain.OperationDetail{ID: e.ID, Source: e.Source, AccountAmount: e.AccountAmount, OperationTotal: domain.OperationTotal{Date: e.ReceivedAt.Time, Category: string(e.Category), Comment: e.Comment, Amount: e.Amount}})
+			add(e.UserID, domain.OperationDetail{ID: e.ID, Source: e.Source, AccountAmount: e.AccountAmount, Date: e.ReceivedAt.Time, Category: string(e.Category), Comment: e.Comment, Amount: e.Amount})
 		}
 	} else {
 		for _, e := range r.expenses {
-			add(e.UserID, domain.OperationDetail{ID: e.ID, Source: e.Source, AccountAmount: e.AccountAmount, OperationTotal: domain.OperationTotal{Date: e.SpentAt.Time, Category: string(e.Category), Comment: e.Comment, Amount: e.Amount}})
+			add(e.UserID, domain.OperationDetail{ID: e.ID, Source: e.Source, AccountAmount: e.AccountAmount, Date: e.SpentAt.Time, Category: string(e.Category), Comment: e.Comment, Amount: e.Amount})
 		}
 	}
 	return result, nil

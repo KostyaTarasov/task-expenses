@@ -442,7 +442,7 @@ func (gelAccounts) ListAccounts(_ context.Context, userID *int64) ([]domain.Acco
 	if userID == nil || *userID != 7 {
 		return nil, nil
 	}
-	return []domain.AccountTotals{{Account: domain.Account{ID: 1, UserID: 7, Name: "BOG", Currency: "GEL"}}}, nil
+	return []domain.AccountTotals{{ID: 1, UserID: 7, Name: "BOG", Currency: "GEL"}}, nil
 }
 
 func TestCurrencyIsAskedWhenUserHasForeignAccounts(t *testing.T) {

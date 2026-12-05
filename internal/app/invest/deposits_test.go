@@ -90,7 +90,7 @@ func TestDepositClosureKeepsNativeBalanceWithoutExchangeRate(t *testing.T) {
 			d.Principal, d.RateBP, d.Currency, d.AccountID = principal, 3650, "GEL", tc.accountID
 			d.PreStart = true
 			repo.deposits = []domain.Deposit{d}
-			accounts := domain.AccountList{Items: []domain.AccountBalance{{Account: domain.Account{ID: 5, UserID: d.UserID, Currency: tc.currency}, ValueRUB: ptr(domain.Money(0))}}}
+			accounts := domain.AccountList{Items: []domain.AccountBalance{{ID: 5, UserID: d.UserID, Currency: tc.currency, ValueRUB: ptr(domain.Money(0))}}}
 			if _, err := s.CloseDeposit(ctx, d.ID, &d.UserID); err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +181,7 @@ func TestDepositTopUpAndWithdrawalMoveMoneyOnTheirAccount(t *testing.T) {
 	}
 	value := domain.Money(9000000)
 	extras := domain.AccountList{Items: []domain.AccountBalance{
-		{Account: domain.Account{ID: usd, UserID: 1, Name: "Доллары", Currency: "USD", OpeningBalance: 100000, OpeningRUB: 9000000}, Balance: 100000, BookedRUB: 9000000, ValueRUB: &value},
+		{ID: usd, UserID: 1, Name: "Доллары", Currency: "USD", OpeningBalance: 100000, OpeningRUB: 9000000, Balance: 100000, BookedRUB: 9000000, ValueRUB: &value},
 	}}
 	user := int64(1)
 	worth, err := s.NetWorth(ctx, &user, domain.Summary{}, extras.Items)

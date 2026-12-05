@@ -126,7 +126,7 @@ func TestFormatDepositsShowsCurrencyAndRubles(t *testing.T) {
 	maturity := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
 	value := domain.Money(9719340)
 	text := formatDeposits([]domain.DepositView{{
-		Deposit:  domain.Deposit{Bank: "Bank of Georgia", Principal: 300000, Currency: "GEL", RateBP: 885},
+		Bank: "Bank of Georgia", Principal: 300000, Currency: "GEL", RateBP: 885,
 		State:    domain.DepositState{Balance: 300000, AccruedInterest: 4800, MaturityAt: &domain.Date{Time: maturity}},
 		ValueRUB: &value,
 	}}, domain.DefaultLanguage())
@@ -139,7 +139,7 @@ func TestFormatDepositsShowsCurrencyAndRubles(t *testing.T) {
 
 func TestFormatDepositsGroupsByCurrencyAndSortsByMaturity(t *testing.T) {
 	deposit := func(bank, currency string, maturity *time.Time) domain.DepositView {
-		view := domain.DepositView{Deposit: domain.Deposit{Bank: bank, Currency: currency, RateBP: 1300}, State: domain.DepositState{Balance: 10000000}}
+		view := domain.DepositView{Bank: bank, Currency: currency, RateBP: 1300, State: domain.DepositState{Balance: 10000000}}
 		if maturity != nil {
 			view.State.MaturityAt = &domain.Date{Time: *maturity}
 		}
@@ -439,8 +439,8 @@ func TestFormatNetWorthListsAccounts(t *testing.T) {
 	main := domain.Money(20150000)
 	accounts := []domain.AccountBalance{
 		{Account: domain.MainAccount(1), Balance: 20150000, ValueRUB: &main},
-		{Account: domain.Account{ID: 5, Name: "TBC", Currency: "GEL"}, Balance: 130000, ValueRUB: &value},
-		{Account: domain.Account{ID: 6, Name: "Старый", Currency: "USD", Archived: true}},
+		{ID: 5, Name: "TBC", Currency: "GEL", Balance: 130000, ValueRUB: &value},
+		{ID: 6, Name: "Старый", Currency: "USD", Archived: true},
 	}
 	text := formatNetWorth(domain.NetWorth{Total: 24440000, FreeCash: 24440000, Revaluation: 390000}, accounts, domain.DefaultLanguage())
 	for _, want := range []string{

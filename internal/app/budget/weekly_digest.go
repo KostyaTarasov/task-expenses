@@ -149,8 +149,8 @@ func (s *Service) WeeklyDigest(ctx context.Context, userID int64) (domain.Weekly
 	var categories []domain.Category
 	add := func(e domain.Expense) {
 		rows = append(rows, domain.OperationDetail{
-			OperationTotal: domain.OperationTotal{Amount: e.Amount, Date: e.SpentAt.Time, Comment: e.Comment},
-			Source:         e.Source,
+			Amount: e.Amount, Date: e.SpentAt.Time, Comment: e.Comment,
+			Source: e.Source,
 		})
 	}
 	for _, e := range current.Items {

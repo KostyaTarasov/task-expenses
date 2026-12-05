@@ -303,8 +303,8 @@ func TestCurrencyChoiceWithPendingAndMultipleAccounts(t *testing.T) {
 	userID := int64(7)
 	wallets := &currencyWallets{
 		accounts: []domain.AccountTotals{
-			{Account: domain.Account{ID: 1, UserID: userID, Name: "TBC", Currency: "GEL"}},
-			{Account: domain.Account{ID: 2, UserID: userID, Name: "BOG", Currency: "GEL"}},
+			{ID: 1, UserID: userID, Name: "TBC", Currency: "GEL"},
+			{ID: 2, UserID: userID, Name: "BOG", Currency: "GEL"},
 		},
 	}
 	settings := inputCurrencies{userID: {Pending: true}}
@@ -351,8 +351,8 @@ func TestCurrencyChoiceAmbiguousCardsPromptAndOneTimeChoice(t *testing.T) {
 	userID := int64(7)
 	wallets := &currencyWallets{
 		accounts: []domain.AccountTotals{
-			{Account: domain.Account{ID: 1, UserID: userID, Name: "TBC", Currency: "GEL"}},
-			{Account: domain.Account{ID: 2, UserID: userID, Name: "BOG", Currency: "GEL"}},
+			{ID: 1, UserID: userID, Name: "TBC", Currency: "GEL"},
+			{ID: 2, UserID: userID, Name: "BOG", Currency: "GEL"},
 		},
 	}
 	settings := inputCurrencies{userID: {Code: "GEL"}}

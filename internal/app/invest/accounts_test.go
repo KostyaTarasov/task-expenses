@@ -17,7 +17,7 @@ func TestAccountsAddUpToFreeCash(t *testing.T) {
 	value := domain.Money(4290000)
 	extras := domain.AccountList{Items: []domain.AccountBalance{
 		// 1 300 ₾ записаны как 39 000 ₽, сегодня стоят 42 900 ₽; 1 000 ₾ из них — новые деньги.
-		{Account: domain.Account{ID: 5, UserID: 1, Name: "TBC", Currency: "GEL", OpeningBalance: 100000, OpeningRUB: 3000000, OpeningUntracked: true}, Balance: 130000, BookedRUB: 3900000, ValueRUB: &value},
+		{ID: 5, UserID: 1, Name: "TBC", Currency: "GEL", OpeningBalance: 100000, OpeningRUB: 3000000, OpeningUntracked: true, Balance: 130000, BookedRUB: 3900000, ValueRUB: &value},
 	}}
 	// Доходы 1 500 ₽ на основном и 15 000 ₽ на TBC, расходы 6 000 ₽ на TBC.
 	summary := domain.Summary{IncomeAmount: 1650000, ExpenseAmount: 600000}
@@ -47,7 +47,7 @@ func TestAccountOpeningMovedFromMainKeepsCapital(t *testing.T) {
 	repo.openings = []domain.Opening{{UserID: 1, Cash: 20000000, StartedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
 	value := domain.Money(3000000)
 	extras := domain.AccountList{Items: []domain.AccountBalance{
-		{Account: domain.Account{ID: 5, UserID: 1, Name: "TBC", Currency: "GEL", OpeningBalance: 100000, OpeningRUB: 3000000}, Balance: 100000, BookedRUB: 3000000, ValueRUB: &value},
+		{ID: 5, UserID: 1, Name: "TBC", Currency: "GEL", OpeningBalance: 100000, OpeningRUB: 3000000, Balance: 100000, BookedRUB: 3000000, ValueRUB: &value},
 	}}
 	user := int64(1)
 	worth, err := s.NetWorth(context.Background(), &user, domain.Summary{}, extras.Items)
@@ -86,7 +86,7 @@ func TestPurchaseDepositAndDebtMoveMoneyOnTheirAccount(t *testing.T) {
 	s.WithDebts(fakeDebts{balance: domain.DebtBalance{IOwe: 900000, CashShift: 900000, Flows: []domain.DebtFlow{{AccountID: &usd, Amount: 10000, Currency: "USD", RUB: 900000}}}})
 	value := domain.Money(9000000)
 	extras := domain.AccountList{Items: []domain.AccountBalance{
-		{Account: domain.Account{ID: usd, UserID: 1, Name: "Доллары", Currency: "USD", OpeningBalance: 100000, OpeningRUB: 9000000}, Balance: 100000, BookedRUB: 9000000, ValueRUB: &value},
+		{ID: usd, UserID: 1, Name: "Доллары", Currency: "USD", OpeningBalance: 100000, OpeningRUB: 9000000, Balance: 100000, BookedRUB: 9000000, ValueRUB: &value},
 	}}
 	user := int64(1)
 	worth, err := s.NetWorth(ctx, &user, domain.Summary{}, extras.Items)
@@ -189,7 +189,7 @@ func TestSetQuantityKeepsWhatWasPaid(t *testing.T) {
 
 func reconcileMain(t *testing.T, s *Service, balance, actual domain.Money, fix bool) (domain.Reconciliation, int, error) {
 	t.Helper()
-	main := domain.AccountBalance{Account: domain.Account{UserID: 1, Name: domain.MainAccountName, Currency: "RUB"}, Balance: balance}
+	main := domain.AccountBalance{UserID: 1, Name: domain.MainAccountName, Currency: "RUB", Balance: balance}
 	fallbacks := 0
 	result, err := s.Reconcile(context.Background(), domain.ReconcileAccount{UserID: 1, Account: main, Actual: actual, FixOpening: fix},
 		func(context.Context, domain.ReconcileAccount) (domain.Reconciliation, error) {
@@ -251,7 +251,7 @@ func TestReconcileOtherAccountsAndEqualBalancesStayWithReconcile(t *testing.T) {
 	s, repo, _, _ := newTestInvestments()
 	repo.openings = []domain.Opening{{UserID: 1, StartedAt: domain.Date{Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
 	fallbacks := 0
-	gel := domain.AccountBalance{Account: domain.Account{ID: 7, UserID: 1, Name: "TBC", Currency: "GEL"}, Balance: 10000}
+	gel := domain.AccountBalance{ID: 7, UserID: 1, Name: "TBC", Currency: "GEL", Balance: 10000}
 	if _, err := s.Reconcile(context.Background(), domain.ReconcileAccount{UserID: 1, Account: gel, Actual: 20000},
 		func(context.Context, domain.ReconcileAccount) (domain.Reconciliation, error) {
 			fallbacks++
@@ -280,7 +280,7 @@ func TestUSDPurchaseMovesOneToOneOnUSDTAccount(t *testing.T) {
 	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 1500000, Cost: 3000, CostCurrency: domain.USD, BoughtAt: domain.Date{Time: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}, AccountID: &usdt}}
 	value := domain.Money(920000)
 	extras := domain.AccountList{Items: []domain.AccountBalance{
-		{Account: domain.Account{ID: usdt, UserID: 1, Name: "Walt", Currency: "USDT", OpeningBalance: 10000, OpeningRUB: 920000}, Balance: 10000, BookedRUB: 920000, ValueRUB: &value},
+		{ID: usdt, UserID: 1, Name: "Walt", Currency: "USDT", OpeningBalance: 10000, OpeningRUB: 920000, Balance: 10000, BookedRUB: 920000, ValueRUB: &value},
 	}}
 	list, err := s.Accounts(ctx, 1, domain.Summary{}, extras)
 	if err != nil {

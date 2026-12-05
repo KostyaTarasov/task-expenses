@@ -14,7 +14,7 @@ import (
 func TestCategoryLimitNoticeOnlyTargetsItsPositiveOwnerID(t *testing.T) {
 	client := newDebtBot(t)
 	notifier := NewNotifier(client.client, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	message := domain.CategoryLimitNotification{UserID: 7, Month: domain.Date{Time: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}, CategoryLimitStatus: domain.CategoryLimitStatus{Category: domain.Food, Limit: 100000, Spent: 80000, Remaining: 20000, Level: 80}}
+	message := domain.CategoryLimitNotification{UserID: 7, Month: domain.Date{Time: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}, Category: domain.Food, Limit: 100000, Spent: 80000, Remaining: 20000, Level: 80}
 	if err := notifier.NotifyCategoryLimit(context.Background(), message); err != nil {
 		t.Fatal(err)
 	}
