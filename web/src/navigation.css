@@ -155,13 +155,6 @@ html {
   flex: none;
 }
 
-.workspace-month {
-  width: 124px;
-  max-width: 190px;
-  flex: 1 1 124px;
-  border-radius: 10px;
-}
-
 .workspace-section-body .workspace-toolbar > select {
   width: 92px;
   max-width: 150px;
@@ -472,6 +465,103 @@ html {
   .tg-pages .app-shell .bottom-sheet.is-leaving .modal {
     animation: sheet-down .2s ease-in forwards;
   }
+}
+
+.period-switch {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.period-switch > .workspace-icon-button,
+.period-year > .workspace-icon-button {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.period-switch .chip button + button {
+  min-width: 44px;
+}
+
+.workspace-icon-button:disabled {
+  color: var(--app-subtle);
+  opacity: .5;
+}
+
+.period-year {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -12px 0 8px;
+}
+
+.period-year strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.period-months,
+.period-quick,
+.period-range {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.period-quick {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--app-border);
+}
+
+.period-range {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 12px;
+}
+
+.period-range label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+
+.period-range input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.period-range > button {
+  grid-column: 1 / -1;
+  min-height: 44px;
+}
+
+.period-months button,
+.period-quick button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 4px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: var(--app-surface-soft);
+  color: var(--app-text);
+  font-size: 15px;
+}
+
+.period-months button.active,
+.period-quick button.active {
+  border-color: transparent;
+  background: var(--app-button);
+  color: var(--app-button-text);
+}
+
+.period-months button:disabled {
+  background: transparent;
+  color: var(--app-subtle);
 }
 
 @keyframes sheet-fade-in {

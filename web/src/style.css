@@ -293,11 +293,6 @@ table.compact td a { color: inherit; text-decoration: none; }
 .chip { display: inline-flex; align-items: center; border-radius: 99px; background: var(--app-surface); border: 1px solid var(--app-border); } .chip button { background: transparent; color: var(--app-text); padding: 8px 14px; border-radius: 99px; white-space: nowrap; } .chip button + button { padding-left: 2px; } .chip.active { background: var(--app-button); border-color: transparent; } .chip.active button { color: var(--app-button-text); }
 select.chip-select, input.ops-search { min-width: 0; border-radius: 99px; padding: 8px 14px; } select.chip-select.active { background: var(--app-button); color: var(--app-button-text); border-color: transparent; } input.ops-search { width: 160px; }
 
-.filters.ops-range { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-top: 0; }
-.ops-range > .segmented { grid-column: 1 / -1; gap: 8px; }
-.ops-range > .segmented button { flex: 1 1 130px; }
-.ops-range input, .ops-range select { width: 100%; min-width: 0; }
-.ops-range > button { align-self: end; }
 .ops-head { display: grid; gap: 4px; } .ops-total { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .ops-total strong { font-size: 36px; font-variant-numeric: tabular-nums; } .ops-total .chart-badge { font-size: 14px; padding: 3px 9px; }
 .ops-chart { display: grid; grid-template-columns: auto minmax(0, 320px) auto; justify-content: center; align-items: center; gap: 4px; margin-top: 4px; } .ops-arrow { font-size: 34px; line-height: 1; padding: 6px 12px; }
 .ops-arrow, .legend-chip { min-width: 44px; min-height: 44px; }

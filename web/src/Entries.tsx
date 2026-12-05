@@ -12,9 +12,10 @@ import { OperationActions } from './OperationActions'
 import { NavigationIcon } from './BottomNavigation'
 import { SummaryPlaceholder, WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
+import { PeriodSheet } from './PeriodSheet'
 import { useSummaryReveal } from './useSummaryReveal'
 import { categoryColor, categoryShade } from './categoryColors'
-import { allTimePeriod, capitalize, chartDay, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
+import { allTimePeriod, canShift, capitalize, chartDay, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod, type Period, type Unit } from './date'
 import { confirmAction, hapticSelection, loadSetting, saveSetting } from './telegram'
 import { displayedOperationMoney, validDisplayCurrency } from './operationDisplay'
 import type { AccountBalance, Entry, EntryKind, EntryList, Filters, OperationsReport, ReportLimit, User } from './types'
@@ -76,11 +77,11 @@ const kinds: Record<EntryKind, KindConfig> = {
 }
 
 const noComment = 'Без комментария'
-const units: { id: Unit | 'all'; title: string; full: string }[] = [
-  { id: 'week', title: 'Нед', full: 'Неделя' },
-  { id: 'month', title: 'Мес', full: 'Месяц' },
-  { id: 'year', title: 'Год', full: 'Год' },
-  { id: 'all', title: 'Всё', full: 'За всё время' },
+const units: { id: Unit | 'all'; title: string }[] = [
+  { id: 'week', title: 'Нед' },
+  { id: 'month', title: 'Мес' },
+  { id: 'year', title: 'Год' },
+  { id: 'all', title: 'Всё' },
 ]
 
 export type Slice = { key: string; label: string; amount: number; color: string }
@@ -99,8 +100,6 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
   const previousToday = useRef(today)
   const userID = String(viewerID || '')
   const [picking, setPicking] = useState(false)
-  const [rangeFrom, setRangeFrom] = useState('')
-  const [rangeTo, setRangeTo] = useState('')
   const [version, setVersion] = useState(0)
   const [filterReset, setFilterReset] = useState(0)
   const [editSessionToken, setEditSessionToken] = useState<string | null>(initialEditSession ?? null)
@@ -160,20 +159,13 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
   const initial = periodAt('month', today)
   const changedPeriod = period.from !== initial.from || period.to !== initial.to
   const move = (step: number) => {
-    if (period.unit === 'all') return
+    if (!canShift(period, step, today)) return
     setPicking(false)
-    const next = shiftPeriod(period, step)
-    if (period.unit === 'year' && next.from < '2000-01-01') return
-    setPeriod(next)
+    setPeriod(shiftPeriod(period, step))
   }
   const chooseUnit = (unit: Unit | 'all') => {
     setPicking(false)
     setPeriod(unit === 'all' ? allTimePeriod(today) : periodAt(unit, period.to < today ? period.to : today))
-  }
-  const togglePicker = () => {
-    setRangeFrom(period.from)
-    setRangeTo(period.to < today ? period.to : today)
-    setPicking(value => !value)
   }
   const openMonth = (month: string) => {
     setPicking(false)
@@ -191,21 +183,16 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label={t('Разделы операций')} />
     <WorkspaceToolbar label={t('Период и валюта операций')}>
-      <Chip active={changedPeriod} onClick={togglePicker} onClear={changedPeriod ? () => { setPicking(false); setPeriod(initial) } : undefined}>{periodTitle(period, today)} ▾</Chip>
+      <span className="period-switch">
+        <button type="button" className="workspace-icon-button" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}>‹</button>
+        <Chip active={changedPeriod} onClick={() => setPicking(true)} onClear={changedPeriod ? () => setPeriod(initial) : undefined}>{periodTitle(period, today)} ▾</Chip>
+        <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
+      </span>
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       <OperationActions period={period} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
     {accountsError && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {accountsError} <button type="button" className="text" onClick={() => setAccountsRevision(value => value + 1)}>{t('Повторить')}</button></p>}
-    {picking && <section className="filters ops-range" aria-label={t('Выбор периода')}>
-      <div className="segmented" role="group" aria-label={t('Быстрый период')}>
-        {units.map(unit => <button key={unit.id} type="button" className={period.unit === unit.id ? 'active' : ''} aria-pressed={period.unit === unit.id} onClick={() => chooseUnit(unit.id)}>{t(unit.full)}</button>)}
-      </div>
-      <label>{t('Месяц')}<select className="workspace-month" aria-label={t('Месяц операций')} value={period.unit === 'month' ? period.from.slice(5, 7) : ''} onChange={event => { if (event.target.value) { const year = period.unit === 'month' ? period.from.slice(0, 4) : today.slice(0, 4); setPeriod(periodAt('month', `${year}-${event.target.value}-01`)); setPicking(false) } }}><option value="">{t('Месяц')}</option>{Array.from({ length: 12 }, (_, index) => { const n = String(index + 1).padStart(2, '0'); return <option key={n} value={n}>{new Date(Date.UTC(Number(today.slice(0, 4)), index)).toLocaleDateString(locale(), { month: 'long' })}</option> })}</select></label>
-      <label>{t('Год')}<select aria-label={t('Год операций')} value={period.unit === 'year' ? period.from.slice(0, 4) : ''} onChange={event => { if (event.target.value) { setPeriod(periodAt('year', `${event.target.value}-01-01`)); setPicking(false) } }}><option value="">{t('Выбери год')}</option>{Array.from({ length: Number(today.slice(0, 4)) - 1999 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map(year => <option key={year} value={year}>{year}</option>)}</select></label>
-      <label>{t('С даты')}<input type="date" min="2000-01-01" max={today} value={rangeFrom} onChange={event => setRangeFrom(event.target.value)} /></label>
-      <label>{t('По дату')}<input type="date" min="2000-01-01" max={today} value={rangeTo} onChange={event => setRangeTo(event.target.value)} /></label>
-      <button type="button" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo || rangeFrom < '2000-01-01' || rangeTo > today} onClick={() => { setPeriod({ unit: null, from: rangeFrom, to: rangeTo }); setPicking(false) }}>{t('Показать диапазон')}</button>
-    </section>}
+    {picking && <PeriodSheet period={period} today={today} onChoose={next => { setPicking(false); setPeriod(next) }} onClose={() => setPicking(false)} />}
     {!isOpen('budget') && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} active={active} onMonth={openMonth} />}
     <div className="workspace-sections">
       {entrySections.map(item => <EntrySection key={item.id} kind={item.id} initialID={initialOperation?.[1] === (item.id === 'expenses' ? 'e' : 'i') ? initialOperation[2] : undefined} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={isOpen(item.id)} active={active} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} addingExpense={addingExpense} setAddingExpense={setAddingExpense} />)}
@@ -415,7 +402,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
     const distance = event.clientX - swipe.current.x
     if (Math.abs(distance) < 50 || period.unit === 'all') return
     swipe.current.moved = true
-    if (distance > 0 || shiftPeriod(period, 1).from <= today) move(distance < 0 ? 1 : -1)
+    move(distance < 0 ? 1 : -1)
   }
 
   const saveLimit = (amount: string, currency: string) => api.setLimit(category, amount, currency)
@@ -505,7 +492,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
         {reportError?.key === reportKey && <p className="error" role="alert">{reportError.message} <button className="text" onClick={() => onRefresh()}>{t('Повторить')}</button></p>}
         {!report && reportError?.key !== reportKey && <p role="status">{t('Загрузка итогов…')}</p>}
         {report && <section className={`ops-chart${chart === 'bars' ? ' wide' : ''}`}>
-          <button className="text ops-arrow" aria-label={t('Предыдущий период')} disabled={period.unit === 'all' || period.unit === 'year' && period.from.slice(0, 4) <= '2000'} onClick={() => move(-1)}>‹</button>
+          <button className="text ops-arrow" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}>‹</button>
           {chart === 'ring' ? (
             <div
               className="donut-wrap"
@@ -535,7 +522,7 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
               )}
             </div>
           )}
-          <button className="text ops-arrow" aria-label={t('Следующий период')} disabled={period.unit === 'all' || shiftPeriod(period, 1).from > today} onClick={() => move(1)}>›</button>
+          <button className="text ops-arrow" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
         </section>}
 
         <div className="ops-controls">

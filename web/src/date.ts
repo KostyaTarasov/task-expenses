@@ -65,6 +65,12 @@ export function shiftPeriod(period: Period, step: number): Period {
   return periodAt(period.unit, localDateString(next))
 }
 
+export function canShift(period: Period, step: number, today: string) {
+  if (period.unit === 'all') return false
+  const next = shiftPeriod(period, step)
+  return next.from >= '2000-01-01' && next.from <= today
+}
+
 export function comparablePeriod(period: Period, today: string): Period {
   const previous = shiftPeriod(period, -1)
   const to = addDays(previous.from, daysBetween(period.from, today))

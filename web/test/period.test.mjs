@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allTimePeriod, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod } from '../src/date.ts'
+import { allTimePeriod, canShift, comparablePeriod, periodAfterDateChange, periodAt, periodTitle, shiftPeriod } from '../src/date.ts'
 
 test('period navigation keeps calendar boundaries', () => {
   assert.deepEqual(periodAt('week', '2026-11-03'), { unit: 'week', from: '2026-11-02', to: '2026-11-08' })
@@ -31,4 +31,14 @@ test('a new server date follows only the current period', () => {
   assert.deepEqual(periodAfterDateChange(periodAt('month', '2026-09-01'), '2026-11-30', '2026-12-01'), periodAt('month', '2026-09-01'))
   assert.deepEqual(periodAfterDateChange({ unit: null, from: '2026-09-10', to: '2026-09-20' }, '2026-11-30', '2026-12-01'), { unit: null, from: '2026-09-10', to: '2026-09-20' })
   assert.deepEqual(periodAfterDateChange(allTimePeriod('2026-11-30'), '2026-11-30', '2026-12-01'), allTimePeriod('2026-12-01'))
+})
+
+test('period arrows stop at today and at 2000', () => {
+  assert.equal(canShift(periodAt('month', '2026-12-05'), -1, '2026-12-05'), true)
+  assert.equal(canShift(periodAt('month', '2026-12-05'), 1, '2026-12-05'), false)
+  assert.equal(canShift(periodAt('month', '2026-11-05'), 1, '2026-12-05'), true)
+  assert.equal(canShift(periodAt('month', '2000-01-15'), -1, '2026-12-05'), false)
+  assert.equal(canShift(periodAt('year', '2000-06-01'), -1, '2026-12-05'), false)
+  assert.equal(canShift({ unit: null, from: '2000-01-05', to: '2000-01-20' }, -1, '2026-12-05'), false)
+  assert.equal(canShift(allTimePeriod('2026-12-05'), -1, '2026-12-05'), false)
 })
