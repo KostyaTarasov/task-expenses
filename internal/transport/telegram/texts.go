@@ -110,7 +110,7 @@ const (
 		"🎙 Или голосом: «кофе 350»\n" +
 		"📊 Бюджет, счета и долги\n" +
 		"🧾 Дели чеки с друзьями по фото"
-	BotDescriptionEN = "🐱 Where does the money go?\nTaratKot counts\n\n" +
+	BotDescriptionEN = "🐱 Where does the money go?\nSpendCat counts\n\n" +
 		"✍️ Write expenses and income\n" +
 		"🎙 Or by voice: «coffee 350»\n" +
 		"📊 Budget, accounts and debts\n" +
@@ -168,13 +168,13 @@ const (
 	textProfileDeleteFailed    = "Не удалось удалить профиль ТратКота. Попробуй снова через /delete_me."
 	textProfileDeleted         = "Профиль и личные записи удалены из ТратКота."
 
-	buttonProfileDeleteEN        = "Delete TaratKot profile"
+	buttonProfileDeleteEN        = "Delete SpendCat profile"
 	buttonProfileCancelEN        = "Cancel"
-	textProfileDeleteConfirmEN   = "Delete your profile and personal records from the TaratKot database? Your Telegram account and chat history will remain. Access to the web panel will be closed. Confirmed shared debts will remain with the other party without your name. Data in backups will disappear as they rotate. Confirmation is valid for 5 minutes."
+	textProfileDeleteConfirmEN   = "Delete your profile and personal records from the SpendCat database? Your Telegram account and chat history will remain. Access to the web panel will be closed. Confirmed shared debts will remain with the other party without your name. Data in backups will disappear as they rotate. Confirmation is valid for 5 minutes."
 	textProfileDeleteCancelledEN = "Deletion cancelled."
 	textProfileDeleteExpiredEN   = "The button no longer works. To start over, send /delete_me."
-	textProfileDeleteFailedEN    = "Failed to delete the TaratKot profile. Try again via /delete_me."
-	textProfileDeletedEN         = "Profile and personal records deleted from TaratKot."
+	textProfileDeleteFailedEN    = "Failed to delete the SpendCat profile. Try again via /delete_me."
+	textProfileDeletedEN         = "Profile and personal records deleted from SpendCat."
 )
 
 const (
