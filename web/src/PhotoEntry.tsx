@@ -74,7 +74,7 @@ function PhotoModes({ files, onSelect, onClose }: { files: File[]; onSelect: (mo
   const previews = useMemo(() => files.map(file => URL.createObjectURL(file)), [files])
   useEffect(() => () => previews.forEach(url => URL.revokeObjectURL(url)), [previews])
   const single = files.length === 1
-  return <div className="overlay" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
+  return <div className="overlay photo-sheet" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
     <div className="modal photo-modes" role="dialog" aria-modal="true" aria-label={t('Что сделать с фото?')} {...dialog}>
       <ModalHeading title={t('Что сделать с фото?')} onClose={onClose} />
       <div className="photo-previews">{previews.map(url => <img key={url} src={url} alt="" />)}</div>

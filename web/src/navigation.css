@@ -356,6 +356,7 @@ html {
   border-radius: 12px;
   object-fit: cover;
   background: var(--app-surface-soft);
+  box-shadow: 0 0 0 1px var(--app-border);
 }
 
 .modal .photo-mode {
@@ -414,9 +415,46 @@ html {
 
 .modal .photo-mode-cancel {
   min-height: 48px;
-  margin-bottom: 18px;
   font-size: 16px;
   font-weight: 600;
+}
+
+.app-shell .overlay.photo-sheet,
+.tg-pages .app-shell .overlay.photo-sheet {
+  align-items: end;
+  padding: 0;
+  background: rgb(0 0 0 / .45);
+}
+
+.app-shell .photo-sheet .modal,
+.tg-pages .app-shell .photo-sheet .modal {
+  width: min(520px, 100%);
+  height: auto;
+  max-height: calc(100% - var(--top-inset) - 24px);
+  padding: 0 18px calc(8px + var(--bottom-inset));
+  border-radius: 24px 24px 0 0;
+  background: var(--app-surface);
+  box-shadow: 0 -12px 40px rgb(0 0 0 / .3);
+}
+
+.photo-sheet .modal::after,
+.photo-sheet .modal-close {
+  display: none;
+}
+
+.tg-pages .photo-sheet .modal-heading {
+  background: var(--app-surface);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell .photo-sheet .modal,
+  .tg-pages .app-shell .photo-sheet .modal {
+    animation: sheet-up .22s ease-out;
+  }
+}
+
+@keyframes sheet-up {
+  from { transform: translateY(40px); opacity: 0; }
 }
 
 .header-tools {
