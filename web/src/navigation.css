@@ -398,15 +398,15 @@ html {
   }
 }
 
-.app-shell .overlay.photo-sheet,
-.tg-pages .app-shell .overlay.photo-sheet {
+.app-shell .overlay.bottom-sheet,
+.tg-pages .app-shell .overlay.bottom-sheet {
   align-items: end;
   padding: 0;
   background: rgb(0 0 0 / .45);
 }
 
-.app-shell .photo-sheet .modal,
-.tg-pages .app-shell .photo-sheet .modal {
+.app-shell .bottom-sheet .modal,
+.tg-pages .app-shell .bottom-sheet .modal {
   width: min(520px, 100%);
   height: auto;
   max-height: calc(100% - var(--top-inset) - 24px);
@@ -416,16 +416,16 @@ html {
   box-shadow: 0 -12px 40px rgb(0 0 0 / .3);
 }
 
-.app-shell .photo-sheet .modal {
+.app-shell .bottom-sheet .modal {
   touch-action: none;
 }
 
-.app-shell .photo-sheet .modal.is-scrollable {
+.app-shell .bottom-sheet .modal.is-scrollable {
   touch-action: pan-y;
 }
 
-.photo-sheet .sheet-grabber,
-.photo-sheet .modal-heading {
+.bottom-sheet .sheet-grabber,
+.bottom-sheet .modal-heading {
   touch-action: none;
 }
 
@@ -438,38 +438,38 @@ html {
   background: var(--app-input-border);
 }
 
-.app-shell .photo-sheet .modal::after {
+.app-shell .bottom-sheet .modal::after {
   display: none;
 }
 
-.tg-pages .app-shell .photo-sheet .modal .modal-close {
+.tg-pages .app-shell .bottom-sheet .modal .modal-close {
   display: grid;
 }
 
-.tg-pages .photo-sheet .modal-heading {
+.tg-pages .bottom-sheet .modal-heading {
   background: var(--app-surface);
 }
 
-.app-shell .photo-sheet.is-leaving {
+.app-shell .bottom-sheet.is-leaving {
   pointer-events: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .app-shell .overlay.photo-sheet {
+  .app-shell .overlay.bottom-sheet {
     animation: sheet-fade-in .3s ease-out;
   }
 
-  .app-shell .overlay.photo-sheet.is-leaving {
+  .app-shell .overlay.bottom-sheet.is-leaving {
     animation: sheet-fade-out .2s ease-in forwards;
   }
 
-  .app-shell .photo-sheet .modal,
-  .tg-pages .app-shell .photo-sheet .modal {
+  .app-shell .bottom-sheet .modal,
+  .tg-pages .app-shell .bottom-sheet .modal {
     animation: sheet-up .32s cubic-bezier(.32, .72, 0, 1);
   }
 
-  .app-shell .photo-sheet.is-leaving .modal,
-  .tg-pages .app-shell .photo-sheet.is-leaving .modal {
+  .app-shell .bottom-sheet.is-leaving .modal,
+  .tg-pages .app-shell .bottom-sheet.is-leaving .modal {
     animation: sheet-down .2s ease-in forwards;
   }
 }

@@ -1,10 +1,9 @@
 import { t } from './i18n.ts'
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useRef, useState } from 'react'
 import { api } from './api'
-import { ModalHeading } from './ModalHeading'
+import { BottomSheet, type Leave } from './BottomSheet'
 import { prepareReceiptPhoto, receiptPhotoID, sendReceiptPhoto } from './receiptPhotoUpload'
 import { hapticSelection, inTelegram } from './telegram'
-import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 
 const maxPhotos = 10
 
@@ -59,62 +58,6 @@ function PhotoModes({ onChosen, onClose }: { onChosen: (mode: Mode, files: File[
   const input = useRef<HTMLInputElement>(null)
   const chosenMode = useRef<Mode>('split')
   const [error, setError] = useState('')
-  const [leaving, setLeaving] = useState<() => void>()
-  const leave = (done: () => void) => {
-    if (leaving) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) done()
-    else setLeaving(() => done)
-  }
-  const close = () => leave(onClose)
-  const dialog = useModalFocus(true, close)
-  const sheet = useRef<HTMLDivElement | null>(null)
-  const drag = useRef<{ id: number; startY: number; y: number; time: number; speed: number; moved: boolean }>()
-  const dragged = useRef(false)
-  const [scrollable, setScrollable] = useState(false)
-  useEffect(() => {
-    const measure = () => setScrollable(Boolean(sheet.current && sheet.current.scrollHeight > sheet.current.clientHeight))
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [error])
-  const dragStart = (event: PointerEvent<HTMLDivElement>) => {
-    const element = sheet.current
-    if (leaving || !element || event.button > 0) return
-    if (scrollable && (element.scrollTop > 0 || !(event.target as Element).closest('.sheet-grabber, .modal-heading'))) return
-    drag.current = { id: event.pointerId, startY: event.clientY, y: event.clientY, time: event.timeStamp, speed: 0, moved: false }
-  }
-  const dragMove = (event: PointerEvent<HTMLDivElement>) => {
-    const current = drag.current
-    const element = sheet.current
-    if (!current || current.id !== event.pointerId || !element?.parentElement) return
-    const offset = Math.max(0, event.clientY - current.startY)
-    if (!current.moved && offset < 8) return
-    if (!current.moved) {
-      current.moved = true
-      element.setPointerCapture(event.pointerId)
-      element.style.transition = 'none'
-    }
-    current.speed = (event.clientY - current.y) / Math.max(1, event.timeStamp - current.time)
-    current.y = event.clientY
-    current.time = event.timeStamp
-    element.style.transform = `translateY(${offset}px)`
-    element.parentElement.style.backgroundColor = `rgb(0 0 0 / ${(0.45 * Math.max(0, 1 - offset / element.offsetHeight)).toFixed(3)})`
-  }
-  const dragEnd = (event: PointerEvent<HTMLDivElement>) => {
-    const current = drag.current
-    const element = sheet.current
-    drag.current = undefined
-    if (!current?.moved || !element?.parentElement) return
-    dragged.current = true
-    const offset = Math.max(0, event.clientY - current.startY)
-    if (event.type === 'pointerup' && (offset > element.offsetHeight / 4 || current.speed > 0.5)) {
-      close()
-      return
-    }
-    element.style.transition = 'transform .25s cubic-bezier(.32, .72, 0, 1)'
-    element.style.transform = ''
-    element.parentElement.style.backgroundColor = ''
-  }
   const choose = (mode: typeof modes[number]) => {
     hapticSelection()
     setError('')
@@ -123,7 +66,7 @@ function PhotoModes({ onChosen, onClose }: { onChosen: (mode: Mode, files: File[
     input.current.multiple = !mode.single
     input.current.click()
   }
-  const pick = (list: FileList | null) => {
+  const pick = (list: FileList | null, leave: Leave) => {
     const files = Array.from(list ?? [])
     if (input.current) input.current.value = ''
     if (!files.length) return
@@ -132,20 +75,15 @@ function PhotoModes({ onChosen, onClose }: { onChosen: (mode: Mode, files: File[
     else if (files.length > maxPhotos) setError(t('Выбрано фото: {n}. За один раз можно загрузить не больше {max}.', { n: files.length, max: maxPhotos }))
     else leave(() => onChosen(mode, mode === 'statement' ? files : files.slice(0, 1)))
   }
-  return <div className={`overlay photo-sheet${leaving ? ' is-leaving' : ''}`} onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, close)}>
-    <div className={`modal photo-modes${scrollable ? ' is-scrollable' : ''}`} role="dialog" aria-modal="true" aria-label={t('Что загрузить?')} {...dialog} ref={element => { dialog.ref(element); sheet.current = element }}
-      onAnimationEnd={event => { if (leaving && event.target === event.currentTarget) leaving() }}
-      onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
-      onClickCapture={event => { if (!dragged.current) return; dragged.current = false; event.preventDefault(); event.stopPropagation() }}>
-      <span className="sheet-grabber" aria-hidden="true" />
-      <ModalHeading title={t('Что загрузить?')} onClose={close} />
+  return <BottomSheet title={t('Что загрузить?')} className="photo-modes" onClose={onClose}>
+    {leave => <>
       {modes.map(mode => <button key={mode.id} type="button" className={`photo-mode photo-mode-${mode.id}`} onClick={() => choose(mode)}>
         <span className="photo-mode-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={mode.icon} /></svg></span>
         <span className="photo-mode-text"><strong>{t(mode.title)}</strong><small>{t(mode.detail)}</small></span>
         <svg className="photo-mode-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>)}
       {error && <p className="error" role="alert">{error}</p>}
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/heic,image/heif,image/webp" hidden onChange={event => pick(event.target.files)} />
-    </div>
-  </div>
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/heic,image/heif,image/webp" hidden onChange={event => pick(event.target.files, leave)} />
+    </>}
+  </BottomSheet>
 }
