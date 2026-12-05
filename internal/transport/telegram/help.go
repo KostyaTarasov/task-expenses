@@ -66,6 +66,38 @@ var helpPages = map[string]string{
 	"privacy":  textHelpPrivacy,
 }
 
+var helpTopicOrder = []string{"budget", "debts", "accounts", "invest", "privacy"}
+
+func helpTopicLabel(page, lang string) string {
+	switch page {
+	case "budget":
+		return langText(buttonHelpBudget, buttonHelpBudgetEN, lang)
+	case "debts":
+		return langText(buttonHelpDebts, buttonHelpDebtsEN, lang)
+	case "accounts":
+		return langText(buttonHelpAccounts, buttonHelpAccountsEN, lang)
+	case "invest":
+		return langText(buttonHelpInvest, buttonHelpInvestEN, lang)
+	case "privacy":
+		return langText(buttonHelpPrivacy, buttonHelpPrivacyEN, lang)
+	}
+	return ""
+}
+
+func (h *Handler) helpTopicsText(lang string) string {
+	text := langText(textHelpTopicsHeader, textHelpTopicsHeaderEN, lang)
+	for _, page := range helpTopicOrder {
+		label := html.EscapeString(helpTopicLabel(page, lang))
+		if h.botUsername == "" {
+			text += "\n" + label
+			continue
+		}
+		target := "https://t.me/" + url.PathEscape(h.botUsername) + "?start=help_" + page
+		text += "\n<a href=\"" + html.EscapeString(target) + "\">" + label + "</a>"
+	}
+	return text
+}
+
 func (h *Handler) rememberHelpTopic(userID int64, topic bool) {
 	h.helpBackMu.Lock()
 	defer h.helpBackMu.Unlock()
@@ -95,7 +127,7 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 	}
 	h.rememberHelpTopic(chatID, page != "home")
 	if page == "home" {
-		text += langText(textHelpTopicsFooter, textHelpTopicsFooterEN, lang)
+		text += h.helpTopicsText(lang)
 		if h.botUsername != "" && h.feedback != nil {
 			invite := langText(textHelpFeedbackUser, textHelpFeedbackUserEN, lang)
 			if h.auth.IsAdmin(chatID) {
@@ -170,17 +202,13 @@ func (h *Handler) helpKeyboard(ctx context.Context, page string, chatID int64) m
 			}
 		}
 		rows = [][]models.KeyboardButton{
-			{{Text: langText(buttonHelpBudget, buttonHelpBudgetEN, lang)}, {Text: langText(buttonHelpDebts, buttonHelpDebtsEN, lang)}},
-			{{Text: langText(buttonHelpAccounts, buttonHelpAccountsEN, lang)}, {Text: langText(buttonHelpInvest, buttonHelpInvestEN, lang)}},
-			{{Text: langText(buttonHelpPrivacy, buttonHelpPrivacyEN, lang)}, {Text: notifButton}},
+			{{Text: notifButton}, {Text: langText(buttonLanguage, buttonLanguageEN, lang)}},
+			{{Text: langText(buttonHelpCurrency, buttonHelpCurrencyEN, lang)}},
 		}
 		if h.auth.IsAdmin(chatID) {
 			rows = append(rows, []models.KeyboardButton{{Text: langText(buttonHelpSettings, buttonHelpSettingsEN, lang)}})
 		}
-		rows = append(rows, []models.KeyboardButton{
-			{Text: langText(buttonBack, buttonBackEN, lang)},
-			{Text: langText(buttonLanguage, buttonLanguageEN, lang)},
-		})
+		rows = append(rows, []models.KeyboardButton{{Text: langText(buttonBack, buttonBackEN, lang)}})
 	} else {
 		if page == "accounts" && h.startingBalancesEnabled() {
 			rows = append(rows, []models.KeyboardButton{{Text: langText(buttonStartingBalances, buttonStartingBalancesEN, lang)}})
@@ -254,6 +282,12 @@ func (h *Handler) handleHelpAction(ctx context.Context, b *bot.Bot, m *models.Me
 			text = langText(textDigestTurnedOn, textDigestTurnedOnEN, lang)
 		}
 		h.sendHelpMessage(requestCtx, b, userID, text, h.helpKeyboard(requestCtx, "home", userID))
+		return true
+	case buttonHelpCurrency, buttonHelpCurrencyEN:
+		h.clearPending(userID)
+		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		h.offerCurrencyMenu(requestCtx, b, userID, userID)
 		return true
 	case buttonHelpSettings, buttonHelpSettingsEN:
 		if !h.auth.IsAdmin(userID) {

@@ -74,10 +74,12 @@ func TestHelpReplyKeyboardOpensTopicsAndGoesBack(t *testing.T) {
 	f.handler.WithBotUsername("family_bot")
 	f.message(1, 7, buttonHelp, false)
 	home := f.fake.find(t, "sendMessage", "7", "Как пользоваться ботом")
-	if !strings.Contains(home.form["text"], "Подробнее по темам") || !strings.Contains(home.form["text"], "https://t.me/family_bot?start=feedback") ||
-		!strings.Contains(home.form["reply_markup"], buttonHelpBudget) || !strings.Contains(home.form["reply_markup"], buttonHelpDebts) ||
-		!strings.Contains(home.form["reply_markup"], buttonBack) || strings.Contains(home.form["reply_markup"], "callback_data") {
-		t.Fatalf("help did not show keyboard topics: %+v", home.form)
+	if !strings.Contains(home.form["text"], "Подробнее по темам") || !strings.Contains(home.form["text"], "https://t.me/family_bot?start=help_budget") ||
+		!strings.Contains(home.form["text"], "https://t.me/family_bot?start=help_debts") || !strings.Contains(home.form["text"], "https://t.me/family_bot?start=feedback") ||
+		strings.Contains(home.form["reply_markup"], buttonHelpBudget) || strings.Contains(home.form["reply_markup"], buttonHelpDebts) ||
+		!strings.Contains(home.form["reply_markup"], buttonBack) || !strings.Contains(home.form["reply_markup"], buttonHelpCurrency) ||
+		strings.Contains(home.form["reply_markup"], "callback_data") {
+		t.Fatalf("help did not show text topics and action buttons: %+v", home.form)
 	}
 	if f.fake.sentTo("7") != 1 {
 		t.Fatal("feedback invite must be a link inside help text")
@@ -173,7 +175,7 @@ func TestStartWithLanguageDeepLink(t *testing.T) {
 	}
 }
 
-func TestHelpHomeKeyboardPlacesBackLeftOfLanguage(t *testing.T) {
+func TestHelpHomeKeyboardPlacesBackFullWidth(t *testing.T) {
 	f := newFeedbackBot(t)
 	f.handler.service = budget.New(f.store, time.UTC)
 	f.message(1, 7, buttonHelp, false)
@@ -182,11 +184,23 @@ func TestHelpHomeKeyboardPlacesBackLeftOfLanguage(t *testing.T) {
 	if err := json.Unmarshal([]byte(home.form["reply_markup"]), &markup); err != nil {
 		t.Fatalf("bad keyboard: %v", err)
 	}
-	if len(markup.Keyboard) == 0 {
-		t.Fatal("empty keyboard")
+	if len(markup.Keyboard) < 2 {
+		t.Fatalf("short keyboard: %+v", markup.Keyboard)
 	}
 	last := markup.Keyboard[len(markup.Keyboard)-1]
-	if len(last) != 2 || last[0].Text != buttonBack || last[1].Text != buttonLanguage {
-		t.Fatalf("last row should be back left of language: %+v", last)
+	if len(last) != 1 || last[0].Text != buttonBack {
+		t.Fatalf("last row should be full-width back: %+v", last)
+	}
+	if first := markup.Keyboard[0]; len(first) != 2 || !strings.Contains(first[0].Text, "Уведомления") || first[1].Text != buttonLanguage {
+		t.Fatalf("first row should be notifications and language: %+v", first)
+	}
+}
+
+func TestHelpCurrencyButtonOpensDefaultCurrencyChoice(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.message(1, 7, buttonHelpCurrency, false)
+	sent := f.fake.find(t, "sendMessage", "7", textInputCurrencyHelp)
+	if !strings.Contains(sent.form["reply_markup"], "cur:") {
+		t.Fatalf("currency menu not offered: %+v", sent.form)
 	}
 }
