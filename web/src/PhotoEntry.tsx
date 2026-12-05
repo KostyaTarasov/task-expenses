@@ -30,7 +30,6 @@ export function PhotoEntry() {
     setHint('')
     setError('')
     if (chosen.some(file => !file.type.startsWith('image/'))) setError(t('Можно загружать только изображения из галереи.'))
-    else if (chosen.length > maxPhotos) setError(t('Можно выбрать до {n} фото.', { n: maxPhotos }))
     else setFiles(chosen)
   }
 
@@ -65,25 +64,29 @@ export function PhotoEntry() {
     <input ref={input} type="file" accept="image/jpeg,image/png,image/heic,image/heif,image/webp" multiple hidden onChange={event => pick(event.target.files)} />
     {error && <p className="error photo-entry-status" role="alert">{error}</p>}
     {hint && <p className="hint photo-entry-status" role="status">{hint}</p>}
-    {files.length > 0 && <PhotoModes files={files} onSelect={mode => void send(mode)} onClose={() => setFiles([])} />}
+    {files.length > 0 && <PhotoModes files={files} onSelect={mode => void send(mode)} onRepick={() => input.current?.click()} onClose={() => setFiles([])} />}
   </>
 }
 
-function PhotoModes({ files, onSelect, onClose }: { files: File[]; onSelect: (mode: Mode) => void; onClose: () => void }) {
+function PhotoModes({ files, onSelect, onRepick, onClose }: { files: File[]; onSelect: (mode: Mode) => void; onRepick: () => void; onClose: () => void }) {
   const dialog = useModalFocus(true, onClose)
   const previews = useMemo(() => files.map(file => URL.createObjectURL(file)), [files])
   useEffect(() => () => previews.forEach(url => URL.revokeObjectURL(url)), [previews])
   const single = files.length === 1
+  const tooMany = files.length > maxPhotos
   return <div className="overlay photo-sheet" onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, onClose)}>
     <div className="modal photo-modes" role="dialog" aria-modal="true" aria-label={t('Что сделать с фото?')} {...dialog}>
       <ModalHeading title={t('Что сделать с фото?')} onClose={onClose} />
       <div className="photo-previews">{previews.map(url => <img key={url} src={url} alt="" />)}</div>
-      {modes.map(mode => <button key={mode.id} type="button" className={`photo-mode photo-mode-${mode.id}`} disabled={mode.single && !single} onClick={() => { hapticSelection(); onSelect(mode.id) }}>
+      {modes.map(mode => <button key={mode.id} type="button" className={`photo-mode photo-mode-${mode.id}`} disabled={tooMany || (mode.single && !single)} onClick={() => { hapticSelection(); onSelect(mode.id) }}>
         <span className="photo-mode-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={mode.icon} /></svg></span>
         <span className="photo-mode-text"><strong>{t(mode.title)}</strong><small>{t(mode.detail)}</small></span>
         <svg className="photo-mode-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>)}
-      {!single && <p className="hint">{t('Чек и сделку разбираю по одному фото, выписку — до 10 сразу.')}</p>}
+      {tooMany ? <>
+        <p className="error" role="alert">{t('Выбрано фото: {n}. За один раз можно загрузить не больше {max}.', { n: files.length, max: maxPhotos })}</p>
+        <button type="button" className="wide" onClick={onRepick}>{t('Выбрать другие фото')}</button>
+      </> : !single && <p className="hint">{t('Чек и сделку разбираю по одному фото, выписку — до 10 сразу.')}</p>}
       <button type="button" className="text photo-mode-cancel" onClick={onClose}>{t('Отмена')}</button>
     </div>
   </div>
