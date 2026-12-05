@@ -4,6 +4,7 @@ import { api, HttpError } from './api'
 import { BottomNavigation, NavigationIcon } from './BottomNavigation'
 import { ReceiptRoute } from './SharedReceipt'
 import { NewReceipt } from './Receipts'
+import { PhotoEntry } from './PhotoEntry'
 import { ReceiptInvitation } from './ReceiptInvitation'
 import { localDateString } from './date'
 import { addToHomeScreen, closeTelegramApp, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen, panelToken } from './telegram'
@@ -202,6 +203,7 @@ function App({ initData }: { initData: string }) {
           </div>
         )}
       </header>}
+      {!receiptID && viewer && <PhotoEntry />}
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">{t('Загрузка…')}</p>}

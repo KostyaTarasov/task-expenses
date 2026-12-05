@@ -21,12 +21,7 @@ test('excel action renders the green SVG icon with accessibility, loading, hapti
 
 test('home and excel icon buttons share a compact right-aligned toolbar group', () => {
   assert.match(tsx, /className="workspace-icon-button workspace-home-button"/)
-  assert.match(tsx, /<div className="workspace-toolbar-actions">\{home\}\{statement\}\{excel\}/)
-})
-
-test('statement action accessible name includes its visible label while uploading', () => {
-  assert.match(tsx, /aria-label=\{uploading \? t\('Скрин истории банка — загрузка'\) : t\('Скрин истории банка'\)\}/)
-  assert.match(tsx, /<span className="workspace-statement-label">\{t\('Скрин истории'\)\}<br \/>\{t\('банка'\)\}<\/span>/)
+  assert.match(tsx, /<div className="workspace-toolbar-actions">\{home\}\{excel\}<\/div>/)
 })
 
 test('toolbar action buttons use 44px touch targets, 26px Excel SVG, and reduced-motion-safe pulse', () => {

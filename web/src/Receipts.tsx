@@ -4,10 +4,9 @@ import { api, HttpError } from './api'
 import { shownDate } from './date'
 import { formatMoney } from './format'
 import { loadReceiptList } from './receiptLoading'
-import { OperationKey } from './operationKey'
 import { TrashIcon } from './ReceiptIcons'
 import { type ReceiptMode, receiptModes } from './receiptModes'
-import { prepareReceiptPhoto } from './receiptPhotoUpload'
+import { prepareReceiptPhoto, receiptPhotoID, sendReceiptPhoto } from './receiptPhotoUpload'
 import { ReceiptModePicker } from './ReceiptSteps'
 import type { ReceiptDraft, ReceiptListItem } from './types'
 
@@ -102,15 +101,12 @@ export function NewReceipt({ today, onCancel }: { today: string; onCancel: () =>
       if (file) {
         pendingPhoto.current = undefined
         const photo = await prepareReceiptPhoto(file)
-        const id = new OperationKey().get().replace(/-/g, '')
+        const id = receiptPhotoID()
         pendingPhoto.current = { id, photo }
       }
       const pending = pendingPhoto.current
       if (!pending || controller.signal.aborted) return
-      await api.uploadReceiptPhoto(pending.id, pending.photo, controller.signal)
-      if (!controller.signal.aborted) {
-        window.location.hash = `receipt=${pending.id}&receipt_photo=${pending.id}`
-      }
+      await sendReceiptPhoto(pending.id, pending.photo, controller.signal)
     } catch (cause) {
       if (!controller.signal.aborted) setPhotoError(cause instanceof Error ? cause.message : t('Не удалось загрузить фото чека.'))
     } finally {

@@ -1,4 +1,6 @@
 import { t } from './i18n.ts'
+import { api } from './api'
+import { OperationKey } from './operationKey'
 const maxPhotoBytes = 2 * 1024 * 1024
 const maxPhotoSide = 2560
 
@@ -32,4 +34,11 @@ export async function prepareReceiptPhoto(file: File): Promise<Blob> {
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+export const receiptPhotoID = () => new OperationKey().get().replace(/-/g, '')
+
+export async function sendReceiptPhoto(id: string, photo: Blob, signal: AbortSignal) {
+  await api.uploadReceiptPhoto(id, photo, signal)
+  if (!signal.aborted) window.location.hash = `receipt=${id}&receipt_photo=${id}`
 }

@@ -155,19 +155,6 @@ html {
   flex: none;
 }
 
-.workspace-statement-button {
-  width: auto;
-  height: auto;
-  padding: 4px 6px;
-  row-gap: 2px;
-}
-
-.workspace-statement-label {
-  font-size: 10px;
-  line-height: 1.15;
-  text-align: center;
-}
-
 .workspace-month {
   width: 124px;
   max-width: 190px;
@@ -275,6 +262,161 @@ html {
 .workspace-section-body .ops-filters .chip button {
   min-height: 44px;
   white-space: normal;
+}
+
+.app-shell > .photo-entry {
+  display: flex;
+  width: 100%;
+  min-height: 64px;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px 10px 10px;
+  border-radius: 18px;
+  background: var(--app-apricot);
+  box-shadow: 0 6px 18px rgb(165 104 40 / .22);
+  color: #241F2C;
+  text-align: left;
+  transition: transform .15s ease;
+}
+
+.app-shell > .photo-entry:active:not(:disabled) {
+  transform: scale(.98);
+}
+
+.app-shell > .photo-entry:disabled {
+  opacity: .8;
+  cursor: progress;
+}
+
+.photo-entry-icon,
+.photo-entry-plus {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.photo-entry-icon {
+  width: 44px;
+  height: 44px;
+  background: rgb(36 31 44 / .1);
+}
+
+.photo-entry-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.photo-entry-plus {
+  width: 32px;
+  height: 32px;
+  background: #241F2C;
+  color: var(--app-apricot);
+}
+
+.photo-entry-plus svg {
+  width: 16px;
+  height: 16px;
+}
+
+.photo-entry-text,
+.photo-mode-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.photo-entry-text strong {
+  font-size: 17px;
+  line-height: 1.25;
+}
+
+.photo-entry-text small {
+  color: rgb(36 31 44 / .74);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.app-shell > .photo-entry-status {
+  margin: 8px 0 0;
+}
+
+.photo-previews {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.photo-previews img {
+  width: 60px;
+  height: 80px;
+  flex: none;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--app-surface-soft);
+}
+
+.modal .photo-mode {
+  display: flex;
+  width: 100%;
+  min-height: 68px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  background: var(--app-surface-soft);
+  color: var(--app-text);
+  text-align: left;
+}
+
+.photo-mode-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--app-selected);
+  color: var(--app-accent);
+}
+
+.photo-mode-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.photo-mode-text strong {
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.photo-mode-text small {
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.photo-mode-chevron {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--app-subtle);
+}
+
+@media (max-width: 360px) {
+  .photo-mode-chevron {
+    display: none;
+  }
+}
+
+.modal .photo-mode-cancel {
+  min-height: 48px;
+  margin-bottom: 18px;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .header-tools {
@@ -930,6 +1072,7 @@ html:has(.ops-limit-form input:focus) {
   .bottom-nav button svg,
   .workspace-section-nav button,
   .workspace-chevron,
+  .app-shell > .photo-entry,
   .workspace-icon-button,
   .workspace-excel-button {
     transition: none;
