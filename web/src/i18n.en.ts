@@ -885,5 +885,19 @@ export const en: Record<string, string> = {
   "поровну": "equally",
   "платит плательщик": "payer pays",
   "свои суммы": "custom amounts",
-  "Топ категорий расходов:": "Top expense categories:"
+  "Топ категорий расходов:": "Top expense categories:",
+  "С какого счёта?": "Which account?",
+  "Бот запишет операции на этот счёт, а валютные суммы распределит по валюте операции.": "The bot records the operations on this account and places currency amounts by the operation currency.",
+  "Сделка спишется или зачислится на выбранный счёт.": "The trade is charged to or credited to the chosen account.",
+  "По валюте операции, как в боте": "By operation currency, as in the bot",
+  "Не удалось загрузить счета.": "Couldn't load accounts.",
+  "Фото отправлено. Обработка может занять несколько минут.": "Photo sent. Processing may take a few minutes.",
+  "Фото отправлено. Результат появится здесь.": "Photo sent. The result will appear here.",
+  "Отправлено фото: {n}. Результат появится здесь.": "Photos sent: {n}. The result will appear here.",
+  "Обрабатываю фото…": "Processing the photo…",
+  "Не удалось обработать фото": "Couldn't process the photo",
+  "Обработано частично": "Partially processed",
+  "Готово": "Done",
+  "Исправить операции": "Edit operations",
+  "Открыть операции": "Open operations"
 }

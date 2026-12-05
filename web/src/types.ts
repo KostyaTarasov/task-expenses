@@ -74,6 +74,8 @@ export type TransferPayload = {
   made_at: string
   comment: string
 }
+export type PhotoUpload = { id: string }
+export type PhotoUploadResult = { id: string; status: string; result: string; edit_token: string }
 export type EntryList = { items: Entry[]; total_count: number; total_amount: number; display?: import('./api-types').OperationListDisplay | null }
 export type Filters = {
   display_currency?: string

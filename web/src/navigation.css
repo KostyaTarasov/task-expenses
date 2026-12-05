@@ -357,6 +357,20 @@ html {
   text-align: left;
 }
 
+.photo-accounts {
+  display: grid;
+  gap: 8px;
+}
+
+.app-shell > .photo-result {
+  margin-top: 8px;
+}
+
+.photo-result p {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+
 .photo-mode-icon {
   display: grid;
   width: 44px;

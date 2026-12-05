@@ -41,6 +41,8 @@ import type {
   Portfolio,
   PortfolioHistory,
   Payout,
+  PhotoUpload,
+  PhotoUploadResult,
   Holding,
   OperationsReport,
   Summary,
@@ -132,15 +134,18 @@ export const api = {
     request<ReceiptDraft>('/receipts', { method: 'POST', body: JSON.stringify(input) }),
   uploadReceiptPhoto: (id: string, photo: Blob, signal: AbortSignal) =>
     request<void>(`/receipts/photo?id=${encodeURIComponent(id)}`, { method: 'POST', body: photo, signal, headers: { 'Content-Type': photo.type } }),
-  uploadStatementPhoto: (photo: Blob, signal: AbortSignal) =>
-    request<void>('/statements/photo', { method: 'POST', body: photo, signal, headers: { 'Content-Type': photo.type } }),
-  uploadInvestmentPhoto: (photo: Blob, signal: AbortSignal) =>
-    request<void>('/investments/photo', { method: 'POST', body: photo, signal, headers: { 'Content-Type': photo.type } }),
-  uploadStatementPhotos: (photos: Blob[], signal: AbortSignal) => {
+  uploadStatementPhoto: (photo: Blob, signal: AbortSignal, accountID?: number) =>
+    request<PhotoUpload>(`/statements/photo${accountID === undefined ? '' : `?account_id=${accountID}`}`, { method: 'POST', body: photo, signal, headers: { 'Content-Type': photo.type } }),
+  uploadInvestmentPhoto: (photo: Blob, signal: AbortSignal, accountID?: number) =>
+    request<PhotoUpload>(`/investments/photo${accountID === undefined ? '' : `?account_id=${accountID}`}`, { method: 'POST', body: photo, signal, headers: { 'Content-Type': photo.type } }),
+  uploadStatementPhotos: (photos: Blob[], signal: AbortSignal, accountID?: number) => {
     const form = new FormData()
     for (const photo of photos) form.append('images', photo)
-    return request<void>('/statements/photos', { method: 'POST', body: form, signal })
+    if (accountID !== undefined) form.append('account_id', String(accountID))
+    return request<PhotoUpload>('/statements/photos', { method: 'POST', body: form, signal })
   },
+  photoResult: (id: string, signal?: AbortSignal) => request<PhotoUploadResult>(`/photo-requests/${encodeURIComponent(id)}`, { signal }),
+  statementResult: (id: string, signal?: AbortSignal) => request<PhotoUploadResult>(`/statement-batches/${encodeURIComponent(id)}`, { signal }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
   requestReceiptPhoto: (id: string, signal: AbortSignal) =>

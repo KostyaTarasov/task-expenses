@@ -203,7 +203,7 @@ function App({ initData }: { initData: string }) {
           </div>
         )}
       </header>}
-      {!receiptID && viewer && <PhotoEntry />}
+      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} />}
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">{t('Загрузка…')}</p>}
