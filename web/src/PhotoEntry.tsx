@@ -10,8 +10,8 @@ const maxPhotos = 10
 
 const modes = [
   { id: 'split', title: 'Разделить чек', detail: 'Поделить с друзьями, долги запишутся', single: true, icon: 'M5 3h14v18l-3-2-4 2-4-2-3 2V3Zm4 5h6m-6 4h6' },
-  { id: 'statement', title: 'Расходы/доходы из истории банка', detail: 'Скрины из приложения банка, до 10', single: false, icon: 'M3 10 12 4l9 6M5 10v8m4.7-8v8m4.6-8v8M19 10v8M3 20h18' },
-  { id: 'investments', title: 'Крипта и Акции', detail: 'Сделка со скрина биржи или брокера', single: true, icon: 'M3 17 9 11l4 4 8-10m-6 0h6v6' },
+  { id: 'statement', title: 'Расходы/доходы из истории банка', detail: 'Скрины из приложения банка', single: false, icon: 'M3 10 12 4l9 6M5 10v8m4.7-8v8m4.6-8v8M19 10v8M3 20h18' },
+  { id: 'investments', title: 'Крипта и Акции', detail: 'Скрин сделки из Bybit или Walt', single: true, icon: 'M3 17 9 11l4 4 8-10m-6 0h6v6' },
 ] as const
 
 type Mode = typeof modes[number]['id']
