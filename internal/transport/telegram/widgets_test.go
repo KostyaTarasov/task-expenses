@@ -24,10 +24,10 @@ func TestWidgetModeSwitchIsAdminOnly(t *testing.T) {
 	f.handler.WithPanel(auth.New(nil, map[int64]struct{}{42: {}}), "").WithWidgets(widgets)
 	ctx := context.Background()
 
-	if board := f.handler.helpKeyboard(context.Background(), "home", 7); len(board.Keyboard) != 3 || board.Keyboard[len(board.Keyboard)-2][0].Text == buttonHelpSettings {
+	if board := f.handler.helpKeyboard(context.Background(), "home", 7); len(board.Keyboard) != 2 {
 		t.Fatalf("user sees admin buttons: %+v", board.Keyboard)
 	}
-	if board := f.handler.helpKeyboard(context.Background(), "home", 42); board.Keyboard[len(board.Keyboard)-2][0].Text != buttonHelpSettings {
+	if board := f.handler.helpKeyboard(context.Background(), "home", 42); len(board.Keyboard) != 3 || board.Keyboard[len(board.Keyboard)-1][0].Text != buttonHelpSettings {
 		t.Fatalf("admin has no settings button: %+v", board.Keyboard)
 	}
 	if settings := f.handler.settingsKeyboard(domain.LanguageRussian); len(settings.Keyboard) < 1 || settings.Keyboard[0][0].Text != buttonHelpWidgets {

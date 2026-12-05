@@ -175,7 +175,7 @@ func TestStartWithLanguageDeepLink(t *testing.T) {
 	}
 }
 
-func TestHelpHomeKeyboardPlacesBackFullWidth(t *testing.T) {
+func TestHelpHomeKeyboardPlacesBackLeftOfCurrency(t *testing.T) {
 	f := newFeedbackBot(t)
 	f.handler.service = budget.New(f.store, time.UTC)
 	f.message(1, 7, buttonHelp, false)
@@ -187,9 +187,8 @@ func TestHelpHomeKeyboardPlacesBackFullWidth(t *testing.T) {
 	if len(markup.Keyboard) < 2 {
 		t.Fatalf("short keyboard: %+v", markup.Keyboard)
 	}
-	last := markup.Keyboard[len(markup.Keyboard)-1]
-	if len(last) != 1 || last[0].Text != buttonBack {
-		t.Fatalf("last row should be full-width back: %+v", last)
+	if row := markup.Keyboard[1]; len(row) != 2 || row[0].Text != buttonBack || row[1].Text != buttonHelpCurrency {
+		t.Fatalf("second row should be back left of currency: %+v", row)
 	}
 	if first := markup.Keyboard[0]; len(first) != 2 || !strings.Contains(first[0].Text, "Уведомления") || first[1].Text != buttonLanguage {
 		t.Fatalf("first row should be notifications and language: %+v", first)
