@@ -112,28 +112,30 @@ func (a *API) uploadReceiptPhoto(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *API) uploadStatementPhoto(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.receiptOwner(w, r)
-	if !ok {
-		return
-	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, receipt.MaxImageBytes))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, apiErrorResponse{Error: apiErrorDetail{Code: "photo_too_large", Message: "Выбери фото чека до 2 МБ"}})
-		} else {
-			a.error(w, fmt.Errorf("%w: не удалось прочитать фото выписки", domain.ErrValidation))
+func (a *API) uploadIntentPhoto(intent string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		owner, ok := a.receiptOwner(w, r)
+		if !ok {
+			return
 		}
-		return
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, receipt.MaxImageBytes))
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				writeJSON(w, http.StatusRequestEntityTooLarge, apiErrorResponse{Error: apiErrorDetail{Code: "photo_too_large", Message: "Выбери фото до 2 МБ"}})
+			} else {
+				a.error(w, fmt.Errorf("%w: не удалось прочитать фото", domain.ErrValidation))
+			}
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := a.receipts.UploadIntentPhoto(ctx, owner, data, intent); err != nil {
+			a.error(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	if err := a.receipts.UploadStatementPhoto(ctx, owner, data); err != nil {
-		a.error(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *API) uploadStatementPhotos(w http.ResponseWriter, r *http.Request) {

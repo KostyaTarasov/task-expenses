@@ -734,18 +734,11 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 			h.sendWithMenu(ctx, b, m.Chat.ID, langText(textPhotoDownloadFailed, textPhotoDownloadFailedEN, lang))
 			return
 		}
-		ocrCtx, usage := llm.WithUsage(requestCtx)
 		if intent == "investments" {
-			photo, err := h.media.InvestmentPhoto(ocrCtx, data, choice.file.mime)
-			text := investmentPhotoText(photo, false, false, lang)
-			h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
-			if err != nil {
-				h.sendFailure(ctx, b, &m, err)
-				return
-			}
-			h.sendInvestmentPhoto(requestCtx, b, m, photo)
+			_ = h.replyInvestmentPhoto(ctx, requestCtx, b, m, data, choice.file.mime, lang)
 			return
 		}
+		ocrCtx, usage := llm.WithUsage(requestCtx)
 		text, _, err := h.media.Photo(ocrCtx, data, choice.file.mime, "")
 		if photo, ok := assistant.TradeJournalFromPhoto(text); ok {
 			text = investmentPhotoText(photo, false, false, lang)
@@ -956,6 +949,10 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 		h.importStatementPhoto(ctx, b, job)
 		return
 	}
+	if job.Intent == "investments" {
+		h.importInvestmentPhoto(ctx, b, job)
+		return
+	}
 	h.recordPhotoIntent(ctx, job.ID, "split")
 	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
@@ -1014,6 +1011,34 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 	}
 }
 
+func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
+	m := models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
+	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
+	outcome := "ready"
+	if err := h.replyInvestmentPhoto(ctx, request, b, m, job.Image, job.MIME, h.language(ctx, job.Owner)); err != nil {
+		outcome = "failed"
+	}
+	stop()
+	save, finish := context.WithTimeout(ctx, 10*time.Second)
+	defer finish()
+	if err := h.receipts.FinishIntentPhoto(save, job, outcome); err != nil {
+		h.logger.Warn("не удалось завершить сделку по фото", "error", err)
+	}
+}
+
+func (h *Handler) replyInvestmentPhoto(ctx, request context.Context, b *bot.Bot, m models.Message, data []byte, mime, lang string) error {
+	ocrCtx, usage := llm.WithUsage(request)
+	photo, err := h.media.InvestmentPhoto(ocrCtx, data, mime)
+	text := investmentPhotoText(photo, false, false, lang)
+	h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
+	if err != nil {
+		h.sendFailure(ctx, b, &m, err)
+		return err
+	}
+	h.sendInvestmentPhoto(request, b, m, photo)
+	return nil
+}
+
 func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
 	lang := h.language(ctx, job.Owner)
 	m := &models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
@@ -1033,7 +1058,7 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 		stop()
 		save, finish := context.WithTimeout(ctx, 10*time.Second)
 		defer finish()
-		_ = h.receipts.FinishStatementPhoto(save, job, "failed")
+		_ = h.receipts.FinishIntentPhoto(save, job, "failed")
 		return
 	}
 	ocrCtx, usage := llm.WithUsage(assistant.WithPhotoIntent(request, "statement"))
@@ -1044,14 +1069,14 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 		stop()
 		save, finish := context.WithTimeout(ctx, 10*time.Second)
 		defer finish()
-		_ = h.receipts.FinishStatementPhoto(save, job, "failed")
+		_ = h.receipts.FinishIntentPhoto(save, job, "failed")
 		return
 	}
 	if strings.TrimSpace(text) == "" {
 		stop()
 		save, finish := context.WithTimeout(ctx, 10*time.Second)
 		defer finish()
-		_ = h.receipts.FinishStatementPhoto(save, job, "failed")
+		_ = h.receipts.FinishIntentPhoto(save, job, "failed")
 		return
 	}
 	file := &attachment{fileID: job.FileID, mime: job.MIME}
@@ -1063,7 +1088,7 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 	if result == "" {
 		result = "ready"
 	}
-	if err := h.receipts.FinishStatementPhoto(save, job, result); err != nil {
+	if err := h.receipts.FinishIntentPhoto(save, job, result); err != nil {
 		h.logger.Warn("не удалось завершить выписку", "error", err)
 	}
 }

@@ -11,6 +11,7 @@ const maxPhotos = 10
 const modes = [
   { id: 'split', title: 'Разделить чек', detail: 'Поделить с друзьями, долги запишутся', single: true, icon: 'M5 3h14v18l-3-2-4 2-4-2-3 2V3Zm4 5h6m-6 4h6' },
   { id: 'statement', title: 'Расходы/доходы из истории банка', detail: 'Скрины из приложения банка, до 10', single: false, icon: 'M3 10 12 4l9 6M5 10v8m4.7-8v8m4.6-8v8M19 10v8M3 20h18' },
+  { id: 'investments', title: 'Крипта и Акции', detail: 'Сделка со скрина биржи или брокера', single: true, icon: 'M3 17 9 11l4 4 8-10m-6 0h6v6' },
 ] as const
 
 type Mode = typeof modes[number]['id']
@@ -45,7 +46,8 @@ export function PhotoEntry() {
         await sendReceiptPhoto(receiptPhotoID(), photos[0], signal)
         return
       }
-      await api.uploadStatementPhotos(photos, signal)
+      if (mode === 'investments') await api.uploadInvestmentPhoto(photos[0], signal)
+      else await api.uploadStatementPhotos(photos, signal)
       setHint(photos.length === 1 ? t('Фото отправлено. Обработка может занять несколько минут; результат появится в чате с ботом.') : t('Отправлено фото: {n}. Обработка может занять несколько минут; результат появится в чате с ботом.', { n: photos.length }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('Не удалось загрузить фото.'))
@@ -81,7 +83,7 @@ function PhotoModes({ files, onSelect, onClose }: { files: File[]; onSelect: (mo
         <span className="photo-mode-text"><strong>{t(mode.title)}</strong><small>{t(mode.detail)}</small></span>
         <svg className="photo-mode-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>)}
-      {!single && <p className="hint">{t('Чек разбираю по одному фото, выписку — до 10 сразу.')}</p>}
+      {!single && <p className="hint">{t('Чек и сделку разбираю по одному фото, выписку — до 10 сразу.')}</p>}
       <button type="button" className="text photo-mode-cancel" onClick={onClose}>{t('Отмена')}</button>
     </div>
   </div>

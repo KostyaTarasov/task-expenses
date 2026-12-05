@@ -462,6 +462,20 @@ func TestUploadedStatementPhotoSendsProcessingNotice(t *testing.T) {
 	}
 }
 
+func TestUploadedInvestmentPhotoRepliesInChat(t *testing.T) {
+	f := newPhotoBot(t)
+	f.vision.text = `{"kind":"balances","balances":[{"ticker":"BTC","value":"200 USD"}]}`
+	job := domain.ReceiptPhotoRequest{ID: strings.Repeat("c", 32), Owner: 42, MIME: "image/png", Image: []byte("uploaded png"), Intent: "investments"}
+	f.h.importReceiptPhoto(context.Background(), f.b, job)
+	if f.files.Load() != 0 || f.vision.calls != 1 || f.chat.calls != 0 {
+		t.Fatalf("investment upload: download=%d vision=%d agent=%d", f.files.Load(), f.vision.calls, f.chat.calls)
+	}
+	want := textPhotoNotSaved + "\nОстатки на фото\nBTC · 200 USD"
+	if got := f.fake.find(t, "sendMessage", "42", textPhotoNotSaved).form["text"]; got != want {
+		t.Fatalf("reply = %q; want %q", got, want)
+	}
+}
+
 func TestInvestmentPhotoReadsTradeOrBalancesWithoutPortfolioAgent(t *testing.T) {
 	for _, tc := range []struct {
 		name, ocr, want string

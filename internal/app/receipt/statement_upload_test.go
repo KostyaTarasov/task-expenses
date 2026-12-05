@@ -3,9 +3,11 @@ package receipt
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/png"
 	"testing"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -57,5 +59,41 @@ func TestUploadStatementPhotosRejectsBadInput(t *testing.T) {
 	}
 	if err := s.FinishStatementPhotoBatch(context.Background(), domain.StatementPhotoBatch{ID: "x"}, "nope"); err == nil {
 		t.Fatal("неверный исход принят")
+	}
+}
+
+type intentPhotoQueue struct {
+	*memory.Repository
+	queued []domain.ReceiptPhotoRequest
+}
+
+func (q *intentPhotoQueue) QueueReceiptUpload(_ context.Context, job domain.ReceiptPhotoRequest, _ time.Time, _ int) error {
+	q.queued = append(q.queued, job)
+	return nil
+}
+
+func TestUploadIntentPhotoQueuesOnlyKnownIntents(t *testing.T) {
+	for _, tc := range []struct {
+		intent string
+		queued bool
+	}{
+		{"statement", true},
+		{"investments", true},
+		{"", false},
+		{"split", false},
+	} {
+		t.Run(tc.intent, func(t *testing.T) {
+			repo := &intentPhotoQueue{Repository: memory.New()}
+			err := New(repo).UploadIntentPhoto(context.Background(), 7, onePixelPNG(t), tc.intent)
+			if tc.queued {
+				if err != nil || len(repo.queued) != 1 || repo.queued[0].Intent != tc.intent || repo.queued[0].Owner != 7 || !ValidID(repo.queued[0].ID) {
+					t.Fatalf("err=%v queued=%+v", err, repo.queued)
+				}
+				return
+			}
+			if !errors.Is(err, domain.ErrValidation) || len(repo.queued) != 0 {
+				t.Fatalf("err=%v queued=%+v", err, repo.queued)
+			}
+		})
 	}
 }

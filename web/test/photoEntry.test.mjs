@@ -13,6 +13,7 @@ test('photo entry sits under the page title on every tab and replaces the statem
 
 test('photo modes follow the bot order and keep single-photo modes off for several photos', () => {
   assert.ok(tsx.indexOf("id: 'split'") < tsx.indexOf("id: 'statement'"))
+  assert.ok(tsx.indexOf("id: 'statement'") < tsx.indexOf("id: 'investments'"))
   assert.match(tsx, /disabled=\{mode\.single && !single\}/)
   assert.match(tsx, /chosen\.length > maxPhotos/)
 })

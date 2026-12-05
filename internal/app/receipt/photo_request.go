@@ -37,12 +37,15 @@ func (s *Service) UploadPhoto(ctx context.Context, id string, owner int64, data 
 	return s.uploadPhoto(ctx, id, owner, data, "")
 }
 
-func (s *Service) UploadStatementPhoto(ctx context.Context, owner int64, data []byte) error {
+func (s *Service) UploadIntentPhoto(ctx context.Context, owner int64, data []byte, intent string) error {
+	if intent != "statement" && intent != "investments" {
+		return invalid("неизвестное действие с фото")
+	}
 	var entropy [16]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
-		return fmt.Errorf("создать идентификатор выписки: %w", err)
+		return fmt.Errorf("создать идентификатор фото: %w", err)
 	}
-	return s.uploadPhoto(ctx, hex.EncodeToString(entropy[:]), owner, data, "statement")
+	return s.uploadPhoto(ctx, hex.EncodeToString(entropy[:]), owner, data, intent)
 }
 
 func (s *Service) uploadPhoto(ctx context.Context, id string, owner int64, data []byte, intent string) error {
@@ -84,7 +87,7 @@ func (s *Service) RequestPhoto(ctx context.Context, id string, owner int64) (str
 	return "ready", nil
 }
 
-func (s *Service) FinishStatementPhoto(ctx context.Context, job domain.ReceiptPhotoRequest, outcome string) error {
+func (s *Service) FinishIntentPhoto(ctx context.Context, job domain.ReceiptPhotoRequest, outcome string) error {
 	r, ok := s.repo.(photoRepository)
 	if !ok {
 		return domain.ErrReceiptNotFound
