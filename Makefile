@@ -1,4 +1,4 @@
-.PHONY: test vet fmt lint build up down eval eval-statement types
+.PHONY: test vet fmt lint build up down eval eval-statement types dev-panel dev-panel-stop
 
 test:
 	go test ./...
@@ -20,6 +20,13 @@ up:
 
 down:
 	docker compose down
+
+dev-panel:
+	./dev/panel.sh
+
+dev-panel-stop:
+	docker rm -f task-expenses-dev-db >/dev/null 2>&1 || true
+	docker network rm task-expenses-dev >/dev/null 2>&1 || true
 
 eval:
 	go run ./cmd/eval

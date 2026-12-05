@@ -7,6 +7,7 @@ Telegram-бот с LLM записывает траты, доходы, долги
 1. `cp .env.example .env`, заполнить `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` (без `@`) и для облачной модели `LLM_API_KEY`.
 2. `docker compose up --build` — миграции из `migrations/` применяются сами.
 3. Панель открывается внутри Telegram кнопкой «Веб-панель» или командой /panel. Для неё укажи HTTPS-адрес сайта в `PANEL_URL`. Главная страница сайта — публичный лендинг. Демо-данные — `SEED_DEMO=true` до первого запуска API.
+4. Панель для разработки без Telegram и прод-БД: `make dev-panel` поднимает временный PostgreSQL, API с демо-данными и Vite и печатает ссылку входа; `make dev-panel-stop` удаляет базу.
 
 ## Доступ
 
