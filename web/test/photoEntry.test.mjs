@@ -37,3 +37,15 @@ test('photo result remains available after the picker closes and with one matchi
   assert.match(tsx, /matchingAccounts\?\.length === 0/)
   assert.match(tsx, /!accountChoice && <button/)
 })
+
+test('statement draft opens the same review from the bot and from photo upload', () => {
+  const review = readFileSync(new URL('../src/StatementReview.tsx', import.meta.url), 'utf8')
+  assert.match(main, /launchQuery\.get\('statement-review'\)/)
+  assert.match(main, /onReview=\{setStatementReview\}/)
+  assert.match(main, /<StatementReview key=\{statementReview\}/)
+  assert.match(review, /<BottomSheet.*statement-review/)
+  assert.match(review, /await api\.saveStatementDraft\(token, rows\)/)
+  assert.match(review, /candidates\.length > 1/)
+  assert.match(review, /t\('Сохранить'\)/)
+  assert.doesNotMatch(review, /api\.(createExpense|createIncome|updateExpense|updateIncome)/)
+})

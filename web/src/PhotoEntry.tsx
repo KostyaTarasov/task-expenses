@@ -23,7 +23,7 @@ function plainText(value: string) {
   return new DOMParser().parseFromString(value, 'text/html').body.textContent ?? value
 }
 
-export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpenOperations: (editToken: string) => void }) {
+export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: { userID: string; onOpenOperations: (editToken: string) => void; onReview: (token: string) => void; savedReview?: string }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [hint, setHint] = useState('')
@@ -33,6 +33,13 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
   const accountChoice = result?.currency && matchingAccounts && matchingAccounts.length > 1
     ? { currency: result.currency, accounts: matchingAccounts } : null
 
+  const review = result?.editToken.match(/^review:([a-f0-9]{32})$/)?.[1]
+  const openedReview = useRef<string>()
+  useEffect(() => {
+    if (!review || openedReview.current === review || ['queued', 'processing', '', 'failed'].includes(result?.status ?? '')) return
+    openedReview.current = review
+    if (!document.querySelector('[aria-modal="true"]')) onReview(review)
+  }, [result?.status, review, onReview])
   const pending = result && pendingStatuses.includes(result.status) ? result : null
   const pendingID = pending?.id
   const pendingKind = pending?.kind
@@ -56,7 +63,7 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
 
   useEffect(() => {
     const done = Boolean(result && !pendingStatuses.includes(result.status))
-    if (!userID || !done || result?.status === 'failed' || !result?.currency || !result?.editToken) return
+    if (review || !userID || !done || result?.status === 'failed' || !result?.currency || !result?.editToken) return
     let active = true
     api.accounts(userID)
       .then(response => {
@@ -65,7 +72,7 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
       })
       .catch(() => {})
     return () => { active = false }
-  }, [result, userID])
+  }, [result, userID, review])
 
   const send = async (mode: Mode, files: File[], accountID?: number) => {
     setOpen(false)
@@ -111,7 +118,12 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
 
   const done = Boolean(result && !pendingStatuses.includes(result.status))
   let resultTitle = t('Обрабатываю фото…')
-  if (result && done) resultTitle = result.status === 'failed' ? t('Не удалось обработать фото') : result.status === 'partial' ? t('Обработано частично') : t('Готово')
+  const reviewSaved = review && review === savedReview
+  if (result && done) resultTitle = result.status === 'failed' ? t('Не удалось обработать фото')
+    : reviewSaved ? t('Операции сохранены')
+      : review ? t('Черновик готов')
+        : result.kind === 'request' && !result.editToken ? t('Проверьте сделку в чате с ботом')
+          : result.status === 'partial' ? t('Обработано частично') : t('Готово')
   return <>
     <button type="button" className="photo-entry" aria-busy={busy || undefined} disabled={busy} onClick={() => { hapticSelection(); if (!inTelegram) navigator.vibrate?.(12); setHint(''); setError(''); setOpen(true) }}>
       <span className="photo-entry-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.6-2h6.2l1.6 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z" /><circle cx="12" cy="13" r="3.6" /></svg></span>
@@ -122,7 +134,7 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
     {hint && <p className="hint photo-entry-status" role="status">{hint}</p>}
     {result && <div className="card photo-result" role="status">
       <strong>{resultTitle}</strong>
-      {result.result && <p>{plainText(result.result)}</p>}
+      {result.result && !reviewSaved && <p>{plainText(result.result)}</p>}
       {done && result.status !== 'failed' && accountChoice && (<div>
         <p className="hint">{t('В чеке валюта {currency}. Выберите счёт для операций:', { currency: accountChoice.currency })}</p>
         {accountChoice.accounts.map(account => <button key={account.id} type="button" className="photo-mode" onClick={() => void applyAccountAndOpen(account.id)}>
@@ -131,7 +143,8 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
         <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{t('На основной счёт')}</button>
       </div>)}
       {done && result.status !== 'failed' && result.currency && matchingAccounts?.length === 0 && <p className="error">{t('Счетов в валюте {currency} не найдено. Операции записаны на основной счёт.', { currency: result.currency })}</p>}
-      {done && result.status !== 'failed' && !accountChoice && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
+      {done && review && <button type="button" onClick={() => reviewSaved ? onOpenOperations('') : onReview(review)}>{t(reviewSaved ? 'Открыть операции' : 'Проверить операции')}</button>}
+      {done && !review && (result.kind === 'statement' || result.editToken) && result.status !== 'failed' && !accountChoice && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
     </div>}
     {open && <PhotoModes onChosen={(mode, files, accountID) => void send(mode, files, accountID)} onClose={() => setOpen(false)} />}
   </>

@@ -1635,3 +1635,8 @@ html:has(.ops-limit-form input:focus) {
     padding-bottom: 24px;
   }
 }
+
+.app-shell .bottom-sheet .modal.statement-review { width: min(640px, 100%); }
+.statement-review .bulk-edit-row { border-radius: 16px; background: var(--app-surface-soft); }
+.statement-review .bulk-edit-row legend { padding-inline: 6px; font-weight: 650; }
+.statement-review .statement-comment { grid-column: 1 / -1; }

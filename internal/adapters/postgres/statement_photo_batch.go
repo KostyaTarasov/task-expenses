@@ -60,6 +60,8 @@ func (p *Store) ClaimStatementPhotoBatch(ctx context.Context, now time.Time) (ba
 	}()
 	err = tx.QueryRow(ctx, `WITH expired AS (
 		DELETE FROM statement_photo_batches WHERE expires_at<=$1
+	), expired_drafts AS (
+		DELETE FROM statement_drafts WHERE expires_at<=$1
 	), next AS (
 		SELECT id FROM statement_photo_batches
 		WHERE expires_at>$1 AND outcome='' AND (claimed_at IS NULL OR claimed_at<$2)
@@ -67,6 +69,9 @@ func (p *Store) ClaimStatementPhotoBatch(ctx context.Context, now time.Time) (ba
 	) UPDATE statement_photo_batches b SET claimed_at=$1 FROM next WHERE b.id=next.id
 	RETURNING b.id,b.user_id,b.account_id,b.uploaded_at,b.claimed_at`, now, now.Add(-5*time.Minute)).Scan(&batch.ID, &batch.Owner, &batch.AccountID, &batch.UploadedAt, &batch.ClaimedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.Commit(ctx); err != nil {
+			return batch, fmt.Errorf("очистить просроченные выписки: %w", err)
+		}
 		return batch, domain.ErrReceiptNotFound
 	}
 	if err != nil {

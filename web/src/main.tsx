@@ -5,6 +5,7 @@ import { BottomNavigation, NavigationIcon } from './BottomNavigation'
 import { ReceiptRoute } from './SharedReceipt'
 import { NewReceipt } from './Receipts'
 import { PhotoEntry } from './PhotoEntry'
+import { StatementReview } from './StatementReview'
 import { ReceiptInvitation } from './ReceiptInvitation'
 import { localDateString } from './date'
 import { addToHomeScreen, closeTelegramApp, inTelegram, setupAppearance, setupTelegram, showBackButton, telegramClient, telegramInitData, watchHomeScreen, panelToken } from './telegram'
@@ -33,6 +34,7 @@ const requestedTab = launchQuery.get('tab')
 const initialTab: Tab = requestedTab === 'operations' || requestedTab === 'finances' || requestedTab === 'settlements' ? requestedTab : defaultTab
 const launchOperation = launchQuery.get('operation')?.match(/^([ei])([1-9][0-9]{0,18})$/)
 const launchEditSession = launchQuery.get('edit-session')?.match(/^[a-f0-9]{32}$/)?.[0] ?? null
+const launchStatementReview = launchQuery.get('statement-review')?.match(/^[a-f0-9]{32}$/)?.[0] ?? null
 const launchLimits = launchQuery.get('limits') === '1'
 const launchFragment = new URLSearchParams(window.location.hash.slice(1))
 const launchInvitation = launchFragment.get('receipt_invite')
@@ -50,6 +52,10 @@ if (inTelegram) {
   launchQuery.delete('receipt_photo')
   const query = launchQuery.toString()
   window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + launchReceiptHash)
+} else if (launchStatementReview) {
+  launchQuery.delete('statement-review')
+  const query = launchQuery.toString()
+  window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash)
 }
 
 function TelegramEntry({ expired = false }: { expired?: boolean }) {
@@ -74,6 +80,9 @@ function App({ initData }: { initData: string }) {
   const [localToday, setLocalToday] = useState(today)
   const [loaded, setLoaded] = useState(false)
   const [editSession, setEditSession] = useState(launchEditSession)
+  const [statementReview, setStatementReview] = useState(launchStatementReview)
+  const [savedStatementReview, setSavedStatementReview] = useState<string>()
+  const [statementRevision, setStatementRevision] = useState(0)
   const [error, setError] = useState('')
   const [settlementSection, setSettlementSection] = useState<'receipts' | 'debts'>()
   const [tab, setTab] = useState<Tab>(initialTab)
@@ -204,7 +213,7 @@ function App({ initData }: { initData: string }) {
           </div>
         )}
       </header>}
-      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} onOpenOperations={token => { if (token) setEditSession(token); selectTab('operations') }} />}
+      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} onOpenOperations={token => { if (token) setEditSession(token); selectTab('operations') }} onReview={setStatementReview} savedReview={savedStatementReview} />}
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">{t('Загрузка…')}</p>}
@@ -215,11 +224,12 @@ function App({ initData }: { initData: string }) {
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? t('← Закрыть чек') : t('← К чекам')}</button>{receiptID === 'new' ? <NewReceipt today={today} onCancel={closeReceipt} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">{t('Загрузка…')}</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
-        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={editSession ?? undefined} initialLimits={launchLimits} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
+        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={editSession ?? undefined} initialLimits={launchLimits} statementRevision={statementRevision} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} localToday={localToday} /></div>}
         {tab === 'settlements' && <Settlements initialSection={settlementSection} users={users} today={today} localToday={localToday} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Suspense>}
+      {!receiptID && viewer && statementReview && <StatementReview key={statementReview} token={statementReview} userID={String(viewer.user_id)} onClose={() => setStatementReview(null)} onSaved={() => { setSavedStatementReview(statementReview); setStatementRevision(value => value + 1); setLimitsRevision(value => value + 1) }} />}
       {!receiptID && viewer && <BottomNavigation tab={tab} onSelect={selectTab} />}
     </main>
   )

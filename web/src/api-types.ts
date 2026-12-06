@@ -155,6 +155,20 @@ export type ReceiptDraft = {
   expires_at: string
   result?: ReceiptResult | null
 }
+export type StatementDraftRow = {
+  kind: string
+  amount: number
+  currency: string
+  category: string
+  date: string
+  comment: string
+  account_id?: number | null
+}
+export type StatementDraft = {
+  rows: StatementDraftRow[]
+  skipped: number
+  saved: boolean
+}
 export type ReceiptParticipantView = {
   slot: number
   name: string

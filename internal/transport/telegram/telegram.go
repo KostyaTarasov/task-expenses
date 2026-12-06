@@ -597,18 +597,29 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 	agentCtx, balanceChoice := assistant.WithBalanceChoice(agentCtx)
 	agentCtx, currencyChoice := assistant.WithCurrencyChoice(agentCtx)
 	agentStarted := time.Now()
-	var answer string
-	var createdDebts []int64
-	var err error
 	if statement {
-		answer, err = h.agent.ProcessStatement(agentCtx, m.From.ID, text, func(wait time.Duration) {
-			if wait >= 30*time.Second {
-				h.send(ctx, b, m.Chat.ID, fmt.Sprintf(textStatementRetry, formatWait(wait)))
+		answer, token, err := h.prepareBankReview(agentCtx, b, m, text)
+		thinking = time.Since(agentStarted)
+		release()
+		if err != nil {
+			failure = err
+			h.sendFailure(ctx, b, m, err)
+			return "failed"
+		}
+		usageOK = true
+		if run := photoRunResultFrom(ctx); run != nil {
+			run.text = answer
+			if token != "" {
+				run.editToken = "review:" + token
 			}
-		})
-	} else {
-		answer, createdDebts, err = h.agent.HandleWithEffects(agentCtx, m.From.ID, text)
+		}
+		h.sendBankReview(ctx, b, m, answer, token)
+		if token == "" {
+			return "failed"
+		}
+		return "ready"
 	}
+	answer, createdDebts, err := h.agent.HandleWithEffects(agentCtx, m.From.ID, text)
 	thinking = time.Since(agentStarted)
 	release()
 	if err != nil {

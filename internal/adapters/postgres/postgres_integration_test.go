@@ -759,3 +759,88 @@ func TestPhotoUploadResultCurrency(t *testing.T) {
 		})
 	}
 }
+
+func TestStatementDraftWritesOnlyOnConfirmation(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	store, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	svc := budget.New(store, time.UTC)
+	owner := time.Now().UnixNano()
+	if err := svc.UpsertUser(ctx, owner, "synthetic statement"); err != nil {
+		t.Fatal(err)
+	}
+	date := time.Now().UTC().Format("2006-01-02")
+	rows := []domain.StatementDraftRow{
+		{Kind: "expense", Amount: 12345, Currency: "RUB", Category: string(domain.Food), Date: date, Comment: "synthetic debit"},
+		{Kind: "income", Amount: 12345, Currency: "RUB", Category: string(domain.Salary), Date: date, Comment: "synthetic credit"},
+	}
+	token, err := svc.SaveStatementDraft(ctx, owner, domain.StatementDraft{Rows: rows})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		expenses, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &owner})
+		if err != nil || len(expenses.Items) != want {
+			t.Fatalf("expenses=%d err=%v want=%d", len(expenses.Items), err, want)
+		}
+		incomes, err := store.ListIncomes(ctx, domain.IncomeFilter{UserID: &owner})
+		if err != nil || len(incomes.Items) != want {
+			t.Fatalf("incomes=%d err=%v want=%d", len(incomes.Items), err, want)
+		}
+	}
+	check(0)
+	if _, err := svc.GetStatementDraft(ctx, token, owner+1); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("another user could read: %v", err)
+	}
+	if err := svc.ConfirmStatementDraft(ctx, token, owner+1, rows); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("another user could confirm: %v", err)
+	}
+	broken := append([]domain.StatementDraftRow(nil), rows...)
+	broken[1].Amount = 0
+	if err := svc.ConfirmStatementDraft(ctx, token, owner, broken); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("invalid operation not rejected: %v", err)
+	}
+	check(0)
+	rows[0].Amount = 32100
+	outcomes := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { outcomes <- svc.ConfirmStatementDraft(ctx, token, owner, rows) }()
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-outcomes; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(1)
+	proof, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &owner})
+	if err != nil || proof.Items[0].Amount != rows[0].Amount {
+		t.Fatalf("edited amount was not saved: %+v %v", proof.Items, err)
+	}
+	read, err := svc.GetStatementDraft(ctx, token, owner)
+	if err != nil || !read.Saved || len(read.Rows) != 0 {
+		t.Fatalf("confirmation not stored or snapshot not cleared: %+v %v", read, err)
+	}
+	expired, err := svc.SaveStatementDraft(ctx, owner, domain.StatementDraft{Rows: rows})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db(ctx).Exec(ctx, "UPDATE statement_drafts SET expires_at=now()-interval '1 minute' WHERE token=$1", expired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ClaimStatementPhotoBatch(ctx, time.Now()); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("expected an empty queue: %v", err)
+	}
+	var lingering bool
+	if err := store.db(ctx).QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM statement_drafts WHERE token=$1)", expired).Scan(&lingering); err != nil || lingering {
+		t.Fatalf("expired draft still stored: %v %v", lingering, err)
+	}
+}

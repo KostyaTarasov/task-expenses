@@ -46,70 +46,6 @@ var statementRowsTool = function(statementRowsToolName, "Вернуть разо
 	}}},
 }, "operations"))
 
-func (a *Agent) ProcessStatement(ctx context.Context, userID int64, text string, notify func(time.Duration)) (string, error) {
-	release, epoch := a.userLock(userID)
-	defer release()
-
-	notifyWait := notify
-	if notifyWait == nil {
-		notifyWait = func(time.Duration) {}
-	}
-
-	started := time.Now()
-	ctx, usage := llm.WithUsage(ctx)
-	defer func() {
-		a.logger.Info("выписка разобрана", "user_id", userID, "ms", time.Since(started).Milliseconds(),
-			"llm_calls", usage.Calls.Load(), "llm_attempts", usage.Attempts.Load(), "llm_failed_attempts", usage.FailedAttempts.Load(),
-			"llm_429", usage.RateLimits.Load(), "llm_timeouts", usage.Timeouts.Load())
-	}()
-
-	now := a.now().In(a.location)
-	ctx = context.WithValue(ctx, effectTurnKey{}, &effectTurn{})
-	ctx = withUserText(ctx, text)
-	ctx = WithPhotoIntent(ctx, "statement")
-	ctx, security := a.beginSecurity(ctx, userID, text, now, epoch)
-	defer func() { a.saveSecurity(userID, security, a.now()) }()
-	ctx = withTurnText(ctx, text, nil, false)
-
-	rows, err := a.extractStatement(ctx, userID, text, notifyWait)
-	if err != nil {
-		return "", err
-	}
-
-	done, failed := a.saveStatement(ctx, userID, rows.Operations, now)
-	ocrFailed := OCRFailed(ctx)
-
-	var b strings.Builder
-	if len(done) == 0 {
-		b.WriteString(replyStatementUnreadable)
-	} else {
-		intro := replyStatementSaved
-		if failed > 0 || len(done) < len(rows.Operations) || ocrFailed > 0 {
-			intro = replyPartial
-		}
-		b.WriteString(doneList(intro, done))
-	}
-	if ocrFailed > 0 {
-		fmt.Fprintf(&b, "\n⚠️ Не удалось распознать скриншотов: %d. Пришли их ещё раз.", ocrFailed)
-	}
-	for _, skipped := range rows.Skipped {
-		line := strings.TrimSpace(skipped.Line)
-		reason := strings.TrimSpace(skipped.Reason)
-		if line == "" && reason == "" {
-			continue
-		}
-		b.WriteString("\n⚠️ Пропущено: ")
-		if line != "" {
-			b.WriteString(line)
-			b.WriteString(" — ")
-		}
-		b.WriteString(reason)
-	}
-	reply := b.String()
-	a.save(userID, []llm.Message{{Role: "user", Content: text}, {Role: "assistant", Content: reply}}, now)
-	return reply, nil
-}
-
 func (a *Agent) extractStatement(ctx context.Context, userID int64, text string, notify func(time.Duration)) (statementRowsArgs, error) {
 	client := a.client
 	if a.statement != nil {
@@ -205,34 +141,4 @@ func trimJSON(raw []byte) []byte {
 		s = s[:end+1]
 	}
 	return []byte(s)
-}
-
-func (a *Agent) saveStatement(ctx context.Context, userID int64, operations []statementOperation, now time.Time) (done []string, failed int) {
-	calls := make([]llm.ToolCall, 0, len(operations))
-	results := make([]llm.Message, 0, len(operations))
-	for i, op := range operations {
-		name := op.Tool
-		if name != "add_expense" && name != "add_income" {
-			failed++
-			a.logger.Warn("операция выписки пропущена: неизвестный инструмент", "user_id", userID, "step", i+1, "tool", name)
-			continue
-		}
-		args := strings.TrimSpace(string(op.Args))
-		if args == "" {
-			args = "{}"
-		}
-		call := llm.ToolCall{ID: fmt.Sprintf("statement-%d", i+1), Function: llm.Function{Name: name, Arguments: args}}
-		result, _ := a.executeOnce(ctx, userID, call)
-		calls = append(calls, call)
-		results = append(results, llm.Message{Role: "tool", ToolCallID: call.ID, Content: result})
-	}
-	recordCreatedEntries(ctx, calls, results)
-	done = writtenToday(calls, results, now)
-	for i, result := range results {
-		if len(writtenToday(calls[i:i+1], results[i:i+1], now)) == 0 {
-			failed++
-			a.logger.Warn("операция выписки не сохранена", "user_id", userID, "tool", calls[i].Function.Name, "result", result.Content)
-		}
-	}
-	return done, failed
 }

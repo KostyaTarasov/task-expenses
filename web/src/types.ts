@@ -87,3 +87,5 @@ export type Filters = {
   limit?: string
   offset?: string
 }
+
+export type StatementDraftInputRow = Omit<import('./api-types').StatementDraftRow, 'amount'> & { amount: string | number }

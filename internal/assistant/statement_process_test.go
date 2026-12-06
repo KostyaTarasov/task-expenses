@@ -2,7 +2,6 @@ package assistant
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -12,12 +11,7 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-func statementCtx(text string) context.Context {
-	ctx, _ := llm.WithUsage(context.Background())
-	return ctx
-}
-
-func TestProcessStatementTwoPhaseSavesEverythingOnce(t *testing.T) {
+func TestPrepareStatementKeepsRowsWithoutWriting(t *testing.T) {
 	store := memory.New()
 	args := `{"operations":[` +
 		`{"tool":"add_expense","args":{"amount":50,"category":"транспорт","comment":"Метро","spent_at":"2026-11-28"}},` +
@@ -28,7 +22,7 @@ func TestProcessStatementTwoPhaseSavesEverythingOnce(t *testing.T) {
 	a := New(fake, budget.New(store, time.UTC), time.UTC)
 
 	text := "Запиши операции из выписки по фото.\n\n📷 С фото переписано:\n28.11, Метро, 50, списание"
-	reply, err := a.ProcessStatement(statementCtx(text), 7, text, func(time.Duration) {})
+	draft, err := a.PrepareStatement(context.Background(), 7, text, func(time.Duration) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,38 +30,35 @@ func TestProcessStatementTwoPhaseSavesEverythingOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(expenses.Items) != 2 {
-		t.Fatalf("расходы = %d, ожидалось 2 (две одинаковые строки): %+v", len(expenses.Items), expenses.Items)
+	if len(expenses.Items) != 0 {
+		t.Fatalf("расходы = %d, не должно быть записи: %+v", len(expenses.Items), expenses.Items)
 	}
 	incomes, err := store.ListIncomes(context.Background(), domain.IncomeFilter{UserID: ptrUser(7)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(incomes.Items) != 1 {
-		t.Fatalf("доходы = %d, ожидался 1", len(incomes.Items))
+	if len(incomes.Items) != 0 {
+		t.Fatalf("доходы = %d, ожидался 0", len(incomes.Items))
 	}
-	if !strings.HasPrefix(reply, replyStatementSaved) {
-		t.Fatalf("ожидался итог сохранённого, получено: %q", reply)
-	}
-	if !strings.Contains(reply, "Пропущено") || !strings.Contains(reply, "не читается сумма") {
-		t.Fatalf("пропущенная строка не показана: %q", reply)
+	if len(draft.Rows) != 3 || draft.Skipped != 1 || draft.Rows[0] != draft.Rows[1] {
+		t.Fatalf("черновик должен сохранить обе одинаковые строки и одну пропущенную: %+v", draft)
 	}
 	if len(fake.seen) != 1 {
 		t.Fatalf("вызовов модели = %d, ожидался один (фаза извлечения)", len(fake.seen))
 	}
 }
 
-func TestProcessStatementNothingSavedWhenExtractionFails(t *testing.T) {
+func TestPrepareStatementNothingSavedWhenExtractionFails(t *testing.T) {
 	store := memory.New()
 	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "Нужны уточнения"}}}
 	a := New(fake, budget.New(store, time.UTC), time.UTC)
 
-	reply, err := a.ProcessStatement(statementCtx("выписка"), 7, "Запиши операции из выписки по фото."+photoMarker+"1.12, Кафе, 100, списание", func(time.Duration) {})
+	draft, err := a.PrepareStatement(context.Background(), 7, "Запиши операции из выписки по фото."+photoMarker+"1.12, Кафе, 100, списание", func(time.Duration) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply, "Ничего не записано") {
-		t.Fatalf("ожидалось явное «ничего не записано», получено: %q", reply)
+	if len(draft.Rows) != 0 {
+		t.Fatalf("нечитабельный разбор должен оставить пустой черновик: %+v", draft)
 	}
 	expenses, err := store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(7)})
 	if err != nil {
@@ -78,7 +69,7 @@ func TestProcessStatementNothingSavedWhenExtractionFails(t *testing.T) {
 	}
 }
 
-func TestProcessStatementWaitsAndNotifiesOnRateLimit(t *testing.T) {
+func TestPrepareStatementWaitsAndNotifiesOnRateLimit(t *testing.T) {
 	store := memory.New()
 	ok := llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: statementRowsToolName, Arguments: `{"operations":[]}`}}}}
 	fake := &retryOnceLLM{err: &llm.RateLimitError{RetryAfter: time.Second, Details: "429"}, then: ok}
@@ -86,7 +77,7 @@ func TestProcessStatementWaitsAndNotifiesOnRateLimit(t *testing.T) {
 
 	var waits []time.Duration
 	started := time.Now()
-	reply, err := a.ProcessStatement(statementCtx("выписка"), 7, "Запиши операции из выписки по фото."+photoMarker+"x", func(d time.Duration) { waits = append(waits, d) })
+	draft, err := a.PrepareStatement(context.Background(), 7, "Запиши операции из выписки по фото."+photoMarker+"x", func(d time.Duration) { waits = append(waits, d) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +90,8 @@ func TestProcessStatementWaitsAndNotifiesOnRateLimit(t *testing.T) {
 	if time.Since(started) < time.Second {
 		t.Fatalf("не подождали перед повтором")
 	}
-	if !strings.Contains(reply, "Ничего не записано") {
-		t.Fatalf("ожидалось явное сообщение, получено %q", reply)
+	if len(draft.Rows) != 0 {
+		t.Fatalf("неожиданные строки: %+v", draft)
 	}
 }
 
@@ -118,29 +109,26 @@ func (f *retryOnceLLM) Chat(_ context.Context, _ []llm.Message, _ []llm.Tool) (l
 	return f.then, nil
 }
 
-func TestProcessStatementOCRFailedMarksPartial(t *testing.T) {
+func TestPrepareStatementCountsUnreadableScreens(t *testing.T) {
 	store := memory.New()
 	args := `{"operations":[{"tool":"add_expense","args":{"amount":50,"category":"транспорт","comment":"Метро","spent_at":"2026-11-28"}}]}`
 	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "1", Function: llm.Function{Name: statementRowsToolName, Arguments: args}}}}}}
 	a := New(fake, budget.New(store, time.UTC), time.UTC)
 
-	ctx := WithOCRFailed(statementCtx("выписка"), 1)
-	reply, err := a.ProcessStatement(ctx, 7, "Запиши операции из выписки по фото."+photoMarker+"28.11, Метро, 50, списание", func(time.Duration) {})
+	ctx := WithOCRFailed(context.Background(), 1)
+	draft, err := a.PrepareStatement(ctx, 7, "Запиши операции из выписки по фото."+photoMarker+"28.11, Метро, 50, списание", func(time.Duration) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(reply, replyPartial) {
-		t.Fatalf("ожидался replyPartial при отвале OCR, получено %q", reply)
-	}
-	if !strings.Contains(reply, "Не удалось распознать скриншотов: 1") {
-		t.Fatalf("не указано число нераспознанных скринов: %q", reply)
+	if len(draft.Rows) != 1 || draft.Skipped != 1 {
+		t.Fatalf("ожидалась одна распознанная и одна пропущенная строка: %+v", draft)
 	}
 	expenses, err := store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(7)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(expenses.Items) != 1 {
-		t.Fatalf("расходы = %d, ожидался 1", len(expenses.Items))
+	if len(expenses.Items) != 0 {
+		t.Fatalf("расходы = %d, ожидался 0", len(expenses.Items))
 	}
 }
 

@@ -236,6 +236,7 @@ func TestStatementProcessesAllOwnScreens(t *testing.T) {
 
 func TestStatementSendsDistinctScreensInOneAgentTurn(t *testing.T) {
 	f := newPhotoBot(t)
+	f.chat.text = `{"operations":[],"skipped":[]}`
 	f.vision.messages = []llm.Message{
 		{Role: "assistant", Content: "01.12, SPAR, 1.15 GEL, списание"},
 		{Role: "assistant", Content: "28.11, FLT*Glovoapp, 118.83 GEL, списание"},
@@ -264,7 +265,7 @@ func TestStatementSendsDistinctScreensInOneAgentTurn(t *testing.T) {
 	var finalReplies int
 	f.fake.mu.Lock()
 	for _, call := range f.fake.calls {
-		if call.method == "sendMessage" && strings.Contains(call.form["text"], textPhotoNotice) {
+		if call.method == "sendMessage" && strings.Contains(call.form["text"], textBankDraftEmpty) {
 			finalReplies++
 		}
 	}
@@ -1730,5 +1731,66 @@ func TestInvestmentPhotoSaleInEnglishLayoutUsesEnglishTexts(t *testing.T) {
 	saved := f.fake.find(t, "sendMessage", "42", "Saved sale")
 	if !strings.Contains(saved.form["text"], "Saved sale") {
 		t.Fatalf("saved = %q", saved.form["text"])
+	}
+}
+
+func TestInvestmentAccountSelectionDoesNotSave(t *testing.T) {
+	f, repo := newInvestPhotoBot(t,
+		domain.Account{ID: 7, UserID: 42, Name: "Bybit", Currency: "USDT"},
+		domain.Account{ID: 8, UserID: 42, Name: "Walt", Currency: "USDT"},
+	)
+	f.vision.text = waltNVDAxPreviewOCR
+	f.message(1, "крипта", true)
+	f.fake.find(t, "sendMessage", "42", ":pick:7")
+	pending := f.pendingInvest(t)
+	f.clickInvest(pending, "pick:7", 42, 42)
+	if len(repo.holdings) != 0 {
+		t.Fatal("account selection saved a holding before confirmation")
+	}
+	f.fake.find(t, "editMessageReplyMarkup", "42", buttonPhotoTradeSave)
+	f.clickInvest(pending, "save", 42, 42)
+	if len(repo.holdings) != 1 || repo.holdings[0].AccountID == nil || *repo.holdings[0].AccountID != 7 {
+		t.Fatalf("holding not saved on selected account: %+v", repo.holdings)
+	}
+}
+
+type bankReviewFixture struct {
+	*memory.Repository
+	draft domain.StatementDraft
+	owner int64
+}
+
+func (s *bankReviewFixture) SaveStatementDraft(_ context.Context, owner int64, draft domain.StatementDraft) (string, error) {
+	s.owner, s.draft = owner, draft
+	return strings.Repeat("a", 32), nil
+}
+
+func (s *bankReviewFixture) GetStatementDraft(_ context.Context, _ string, _ int64, _ bool) (domain.StatementDraft, error) {
+	return s.draft, nil
+}
+
+func (s *bankReviewFixture) CompleteStatementDraft(_ context.Context, _ string, _ int64) error {
+	return nil
+}
+
+func TestStatementPhotoLinksToDraftWithoutRecording(t *testing.T) {
+	f := newPhotoBot(t)
+	drafts := &bankReviewFixture{Repository: f.store}
+	f.h.service = budget.New(drafts, time.UTC)
+	f.vision.text = "01.12, магазин, списание 12.34 RUB"
+	f.chat.text = fmt.Sprintf(`{"operations":[{"tool":"add_expense","args":{"amount":12.34,"currency":"RUB","category":"%s","spent_at":"2026-12-01","comment":"магазин"}}]}`, domain.Food)
+	f.message(1, "", true)
+	f.message(2, buttonPhotoStatement, false)
+	out := f.fake.find(t, "sendMessage", "42", textBankDraftReady)
+	if !strings.Contains(out.form["reply_markup"], "statement-review="+strings.Repeat("a", 32)) {
+		t.Fatalf("review link not sent: %s", out.form["reply_markup"])
+	}
+	if drafts.owner != 42 || len(drafts.draft.Rows) != 1 || drafts.draft.Rows[0].Amount != 1234 {
+		t.Fatalf("invalid snapshot: %+v", drafts.draft)
+	}
+	owner := int64(42)
+	list, err := f.store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: &owner})
+	if err != nil || list.TotalCount != 0 {
+		t.Fatalf("statement wrote before confirmation: %+v %v", list, err)
 	}
 }

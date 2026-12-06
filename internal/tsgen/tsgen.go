@@ -69,6 +69,8 @@ var objects = []object{
 	{"ReceiptDebt", typeOf[domain.Debt]()},
 	{"ReceiptResult", typeOf[domain.ReceiptResult]()},
 	{"ReceiptDraft", typeOf[domain.ReceiptDraft]()},
+	{"StatementDraftRow", typeOf[domain.StatementDraftRow]()},
+	{"StatementDraft", typeOf[domain.StatementDraft]()},
 	{"ReceiptParticipantView", typeOf[domain.ReceiptParticipantView]()},
 	{"ReceiptCollaborationView", typeOf[domain.ReceiptCollaborationView]()},
 	{"ReceiptInvitationResult", typeOf[domain.ReceiptInvitationResult]()},

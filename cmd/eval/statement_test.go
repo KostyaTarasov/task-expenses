@@ -136,12 +136,12 @@ func TestEvaluateStatementFixtureFilesRunsOCRAndAgentInMemory(t *testing.T) {
 	if strings.Count(userText, "SPAR") != 1 || !strings.Contains(userText, "FLT*Glovoapp") || !strings.Contains(userText, "H&M") {
 		t.Fatalf("агент получил неверно объединённый OCR: %q", userText)
 	}
-	if !strings.Contains(output.String(), "Расход 118.83 GEL · фастфуд и перекусы · FLT*Glovoapp") {
-		t.Fatalf("не выведена запись из временного хранилища: %s", output.String())
+	if !strings.Contains(output.String(), "Расход 118.83 GEL · 2026-11-28 · фастфуд и перекусы · FLT*Glovoapp") {
+		t.Fatalf("не выведена строка черновика: %s", output.String())
 	}
 }
 
-func TestEvaluateStatementFixtureFilesFailsWhenAgentWritesNothing(t *testing.T) {
+func TestEvaluateStatementFixtureFilesFailsWhenDraftIsEmpty(t *testing.T) {
 	dir := t.TempDir()
 	files := []string{filepath.Join(dir, "01.png"), filepath.Join(dir, "02.png"), filepath.Join(dir, "03.png")}
 	for _, name := range files {
@@ -157,22 +157,8 @@ func TestEvaluateStatementFixtureFilesFailsWhenAgentWritesNothing(t *testing.T) 
 	agent := &statementEvalClient{responses: []llm.Message{{Role: "assistant", Content: "Уточните сумму одной операции."}}}
 	var output bytes.Buffer
 	err := evaluateStatementFixtureFiles(context.Background(), files, time.UTC, agent, nil, vision, statementEvalRates{}, &output)
-	if err == nil || !strings.Contains(err.Error(), "агент не записал ни одной операции") {
+	if err == nil || !strings.Contains(err.Error(), "модель не подготовила ни одной операции") {
 		t.Fatalf("ожидалась ошибка при нулевых записях, получили %v", err)
-	}
-}
-
-func TestIncompleteStatementReply(t *testing.T) {
-	for _, answer := range []string{
-		"ИИ не смог завершить разбор этого сообщения, и сам разбор не продолжится.",
-		"Из этого сообщения записана только часть операций.",
-	} {
-		if !incompleteStatementReply(answer) {
-			t.Errorf("ответ не распознан как частичный: %q", answer)
-		}
-	}
-	if incompleteStatementReply("Все операции выписки сохранены.") {
-		t.Fatal("полный ответ распознан как частичный")
 	}
 }
 

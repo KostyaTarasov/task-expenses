@@ -614,7 +614,7 @@ func (h *Handler) sendInvestmentPhoto(ctx context.Context, b *bot.Bot, m models.
 	if len(choices) > 0 {
 		rows = rows[:0]
 		for _, account := range choices {
-			rows = append(rows, []models.InlineKeyboardButton{{Text: "✅ " + account.Name, CallbackData: fmt.Sprintf("%s%s:save:%d", investPhotoCallbackPrefix, token, account.ID)}})
+			rows = append(rows, []models.InlineKeyboardButton{{Text: "✅ " + account.Name, CallbackData: fmt.Sprintf("%s%s:pick:%d", investPhotoCallbackPrefix, token, account.ID)}})
 		}
 	}
 	rows = append(rows, []models.InlineKeyboardButton{{Text: langText(buttonPhotoCancel, buttonPhotoCancelEN, lang), CallbackData: investPhotoCallbackPrefix + token + ":cancel"}})
@@ -684,7 +684,7 @@ func (h *Handler) handleInvestmentPhotoCallback(ctx context.Context, b *bot.Bot,
 		return false
 	}
 	parts := strings.Split(q.Data, ":")
-	if len(parts) < 3 || len(parts) > 4 || parts[2] != "save" && parts[2] != "cancel" || len(parts) == 4 && parts[2] != "save" {
+	if len(parts) < 3 || len(parts) > 4 || parts[2] != "save" && parts[2] != "cancel" && parts[2] != "pick" || parts[2] == "pick" && len(parts) != 4 || len(parts) == 4 && parts[2] == "cancel" {
 		h.answer(ctx, b, q.ID, langText(textPhotoTradeExpired, textPhotoTradeExpiredEN, lang), true)
 		return true
 	}
@@ -740,6 +740,10 @@ func (h *Handler) handleInvestmentPhotoCallback(ctx context.Context, b *bot.Bot,
 		} else {
 			h.sendWithMenu(requestCtx, b, pending.chatID, langText(textPhotoTradeCanceled, textPhotoTradeCanceledEN, lang))
 		}
+		return true
+	}
+	if parts[2] == "pick" {
+		h.pickInvestmentReviewAccount(requestCtx, b, pending, parts[3], lang)
 		return true
 	}
 	if h.service != nil {

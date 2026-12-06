@@ -1501,7 +1501,7 @@ const (
 	textPhotoTradeFee               = "Комиссия"
 	textPhotoTradeCheck             = "Если сделка прошла, пришли скрин исполнения или напиши, сколько списали и сколько получил."
 	textPhotoTradeRecord            = "Чтобы учесть сделку, напиши её текстом с фактическими суммами и датой."
-	buttonPhotoTradeSave            = "✅ Записать"
+	buttonPhotoTradeSave            = "Сохранить"
 	textPhotoTradeConfirm           = "Если сделка прошла с этими суммами, нажми «Записать». Если суммы изменились — напиши фактические."
 	textPhotoTradePickAccount       = "Если сделка прошла с этими суммами, выбери счёт списания. Если суммы изменились — напиши фактические."
 	textPhotoTradePickAccountFilled = "Выбери счёт списания, чтобы добавить покупку в портфель."
@@ -2122,7 +2122,7 @@ const (
 	textPhotoTradeFeeEN               = "Fee"
 	textPhotoTradeCheckEN             = "If the deal went through, send the execution screenshot or write how much was debited and received."
 	textPhotoTradeRecordEN            = "To record the deal, write it as text with actual amounts and date."
-	buttonPhotoTradeSaveEN            = "✅ Save"
+	buttonPhotoTradeSaveEN            = "Save"
 	textPhotoTradeConfirmEN           = "If the deal went through with these amounts, tap «Save». If the amounts changed — write the actual ones."
 	textPhotoTradePickAccountEN       = "If the deal went through with these amounts, choose the account to debit. If the amounts changed — write the actual ones."
 	textPhotoTradePickAccountFilledEN = "Choose the account to debit to add the purchase to the portfolio."
@@ -2188,4 +2188,15 @@ const (
 	textReceiptCheckSharesEN      = "The receipt isn't confirmed yet. Check the shares in the editor."
 	textReceiptSeparateDebts      = "Чек сохранён. Подготовлены отдельные долги:\n%s\nВыбери получателя для каждой суммы. Старые долги не объединяются."
 	textReceiptSeparateDebtsEN    = "Receipt saved. Separate debts are prepared:\n%s\nPick a recipient for each amount. Older debts aren't merged."
+)
+
+const (
+	textBankDraftReady      = "Распознал операции. Проверьте черновик и нажмите «Сохранить». Пока ничего не записано."
+	textBankDraftReadyEN    = "Review the recognized operations, then tap Save. Nothing has been recorded yet."
+	textBankDraftEmpty      = "Не нашёл операций для проверки. Ничего не записано."
+	textBankDraftEmptyEN    = "No operations to review. Nothing has been recorded."
+	textBankDraftPrivate    = "Для проверки операций откройте личный чат с ботом. Ничего не записано."
+	textBankDraftPrivateEN  = "Open your private chat with the bot to review the operations. Nothing has been recorded."
+	buttonBankDraftReview   = "Проверить операции"
+	buttonBankDraftReviewEN = "Review operations"
 )

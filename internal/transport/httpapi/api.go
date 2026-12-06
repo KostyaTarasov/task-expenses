@@ -152,6 +152,8 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("POST /api/statements/photos", a.uploadStatementPhotos)
 		mux.HandleFunc("GET /api/photo-requests/{id}", a.photoResult)
 		mux.HandleFunc("GET /api/statement-batches/{id}", a.statementResult)
+		mux.HandleFunc("GET /api/statement-drafts/{token}", a.statementDraft)
+		mux.HandleFunc("POST /api/statement-drafts/{token}", a.saveStatementDraft)
 		mux.HandleFunc("POST /api/receipts/forward", a.prepareReceiptInvitation)
 		mux.HandleFunc("POST /api/receipts/{id}/photo", a.requestReceiptPhoto)
 		mux.HandleFunc("GET /api/receipts/{id}", a.getReceipt)

@@ -735,7 +735,7 @@ func (h *Handler) runPhotoIntent(ctx context.Context, b *bot.Bot, choice *photoC
 			return
 		}
 		if intent == "investments" {
-			_ = h.replyInvestmentPhoto(ctx, requestCtx, b, m, data, choice.file.mime, lang)
+			_, _ = h.replyInvestmentPhoto(ctx, requestCtx, b, m, data, choice.file.mime, lang)
 			return
 		}
 		ocrCtx, usage := llm.WithUsage(requestCtx)
@@ -1034,27 +1034,15 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 	outcome := "ready"
 	resultText := ""
 	currency := ""
-	if job.AccountID != nil {
-		data := job.Image
-		var err error
-		if len(data) == 0 && job.FileID != "" {
-			data, err = download(request, b, job.FileID, maxPhotoBytes)
-		}
-		var photo assistant.InvestmentPhoto
-		if err == nil {
-			ocrCtx, usage := llm.WithUsage(request)
-			photo, err = h.media.InvestmentPhoto(ocrCtx, data, job.MIME)
-			h.recordAIUsage(ctx, job.Owner, domain.AIUsagePhoto, usage, err == nil && len(data) > 0)
-		}
-		if err != nil {
-			h.logger.Warn("не удалось распознать сделку по фото", "user_id", job.Owner, "error", withoutURL(err))
-			outcome = "failed"
-			resultText = langText(textPhotoUnreadable, textPhotoUnreadableEN, lang)
-			h.send(ctx, b, m.Chat.ID, resultText)
-		} else {
-			resultText, currency = h.saveInvestmentPhotoWithAccount(ctx, b, m, photo, *job.AccountID, lang)
-		}
-	} else if err := h.replyInvestmentPhoto(ctx, request, b, m, job.Image, job.MIME, lang); err != nil {
+	data := job.Image
+	var err error
+	if len(data) == 0 && job.FileID != "" {
+		data, err = download(request, b, job.FileID, maxPhotoBytes)
+	}
+	if err == nil {
+		resultText, err = h.replyInvestmentPhoto(ctx, request, b, m, data, job.MIME, lang)
+	}
+	if err != nil {
 		outcome = "failed"
 	}
 	stop()
@@ -1070,63 +1058,17 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 	}
 }
 
-func (h *Handler) saveInvestmentPhotoWithAccount(ctx context.Context, b *bot.Bot, m models.Message, photo assistant.InvestmentPhoto, accountID int64, lang string) (string, string) {
-	purchase, confirmable := parseInvestmentPhotoPurchase(photo)
-	var sale *investmentPhotoSale
-	if photo.Kind == "sell" {
-		sale, confirmable = parseInvestmentPhotoSale(photo)
-	}
-	if !confirmable || h.investments == nil {
-		text := investmentPhotoText(photo, false, false, lang)
-		if strings.TrimSpace(text) == "" {
-			text = langText(textPhotoUnreadable, textPhotoUnreadableEN, lang)
-		}
-		message := langText(textPhotoNotSaved, textPhotoNotSavedEN, lang) + "\n" + text
-		h.sendWithMenu(ctx, b, m.Chat.ID, message)
-		return message, ""
-	}
-	if photo.Date != "" {
-		date, err := h.investments.ParseDate(photo.Date)
-		if err != nil {
-			message := langText(textPhotoTradeDateUnreadable, textPhotoTradeDateUnreadableEN, lang)
-			h.sendWithMenu(ctx, b, m.Chat.ID, message)
-			return message, ""
-		}
-		if sale != nil {
-			sale.soldAt = date
-		} else {
-			purchase.boughtAt = date
-		}
-	}
-	account := accountID
-	if sale != nil {
-		sale.account = &account
-	} else {
-		purchase.account = &account
-	}
-	pending := &pendingInvestPhoto{userID: m.From.ID, chatID: m.Chat.ID, purchase: purchase, sale: sale, processing: true}
-	currency := ""
-	if sale != nil {
-		currency = string(sale.currency)
-	} else {
-		currency = string(purchase.costCurrency)
-	}
-	message := h.completeInvestmentPhotoTrade(ctx, b, pending, "")
-	h.sendWithMenu(ctx, b, m.Chat.ID, message)
-	return message, currency
-}
-
-func (h *Handler) replyInvestmentPhoto(ctx, request context.Context, b *bot.Bot, m models.Message, data []byte, mime, lang string) error {
+func (h *Handler) replyInvestmentPhoto(ctx, request context.Context, b *bot.Bot, m models.Message, data []byte, mime, lang string) (string, error) {
 	ocrCtx, usage := llm.WithUsage(request)
 	photo, err := h.media.InvestmentPhoto(ocrCtx, data, mime)
 	text := investmentPhotoText(photo, false, false, lang)
 	h.recordAIUsage(ctx, m.From.ID, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
 	if err != nil {
 		h.sendFailure(ctx, b, &m, err)
-		return err
+		return "", err
 	}
 	h.sendInvestmentPhoto(request, b, m, photo)
-	return nil
+	return text, nil
 }
 
 func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {

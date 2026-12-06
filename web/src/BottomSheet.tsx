@@ -4,14 +4,14 @@ import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 
 export type Leave = (done: () => void) => void
 
-export function BottomSheet({ title, className, onClose, children }: { title: string; className: string; onClose: () => void; children: (leave: Leave) => ReactNode }) {
+export function BottomSheet({ title, className, onClose, closable = true, children }: { title: string; className: string; onClose: () => void; closable?: boolean; children: (leave: Leave) => ReactNode }) {
   const [leaving, setLeaving] = useState<() => void>()
   const leave: Leave = done => {
     if (leaving) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) done()
     else setLeaving(() => done)
   }
-  const close = () => leave(onClose)
+  const close = () => { if (closable) leave(onClose) }
   const dialog = useModalFocus(true, close)
   const sheet = useRef<HTMLDivElement | null>(null)
   const drag = useRef<{ id: number; startY: number; y: number; time: number; speed: number; moved: boolean }>()
@@ -25,7 +25,7 @@ export function BottomSheet({ title, className, onClose, children }: { title: st
   }, [])
   const dragStart = (event: PointerEvent<HTMLDivElement>) => {
     const element = sheet.current
-    if (leaving || !element || event.button > 0) return
+    if (leaving || !closable || !element || event.button > 0) return
     if ((event.target as Element).closest('input, select, textarea')) return
     if (scrollable && (element.scrollTop > 0 || !(event.target as Element).closest('.sheet-grabber, .modal-heading'))) return
     drag.current = { id: event.pointerId, startY: event.clientY, y: event.clientY, time: event.timeStamp, speed: 0, moved: false }

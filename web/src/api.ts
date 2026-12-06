@@ -146,6 +146,8 @@ export const api = {
   },
   photoResult: (id: string, signal?: AbortSignal) => request<PhotoUploadResult>(`/photo-requests/${encodeURIComponent(id)}`, { signal }),
   statementResult: (id: string, signal?: AbortSignal) => request<PhotoUploadResult>(`/statement-batches/${encodeURIComponent(id)}`, { signal }),
+  statementDraft: (token: string) => request<import('./types').StatementDraft>(`/statement-drafts/${encodeURIComponent(token)}`),
+  saveStatementDraft: (token: string, rows: import('./types').StatementDraftInputRow[]) => request<void>(`/statement-drafts/${encodeURIComponent(token)}`, { method: 'POST', body: JSON.stringify({ rows }) }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
   requestReceiptPhoto: (id: string, signal: AbortSignal) =>

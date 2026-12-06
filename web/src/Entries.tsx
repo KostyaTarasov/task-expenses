@@ -91,11 +91,11 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return items.map((item, index) => ({ ...item, color: color(item.key, index) }))
 }
 
-type Props = { initialOperation?: RegExpMatchArray | null; initialEditSession?: string; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
+type Props = { initialOperation?: RegExpMatchArray | null; initialEditSession?: string; statementRevision?: number; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation, initialEditSession, initialLimits, addingExpense, setAddingExpense }: Props) {
+export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation, initialEditSession, statementRevision, initialLimits, addingExpense, setAddingExpense }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
   const userID = String(viewerID || '')
@@ -115,6 +115,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
   const summaryScope = JSON.stringify([userID, period.from, period.to, period.unit, today, currency, version])
   const { visible: summariesVisible, isSettled: summarySettled, markSettled } = useSummaryReveal(summaryScope, operationSummarySources)
   const refresh = useCallback(() => setVersion(value => value + 1), [])
+  useEffect(() => { if (statementRevision) refresh() }, [statementRevision, refresh])
   const registerCurrencies = useCallback((kind: EntryKind, scope: string, values: string[]) => {
     const valid = Array.from(new Set(values.filter(validDisplayCurrency))).sort()
     setCurrencyScopes(current => current[kind]?.scope === scope && current[kind]?.values.join(',') === valid.join(',') ? current : { ...current, [kind]: { scope, values: valid } })
