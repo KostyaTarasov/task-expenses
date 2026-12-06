@@ -68,7 +68,6 @@ export function Finances({ users, today, localToday, active }: Props & { active:
           <span>{t('Итого')}</span>
           {!summariesVisible || !summarySettled('netWorth') ? <strong key="pending"><SummaryPlaceholder /></strong> : <strong key="value">{worth && !worth.warning && !error ? formatMoney(worth.total) : '—'}</strong>}
           <span className="capital-total-detail">{t('Счета, вклады и инвестиции с учётом долгов')}</span>
-          {worth?.coinmarketcap && <a className="hint" href="https://coinmarketcap.com/" target="_blank" rel="noreferrer">Data provided by CoinMarketCap.com</a>}
         </div>
       </WorkspaceToolbar>
       {error && <p className="error">{error}</p>}
