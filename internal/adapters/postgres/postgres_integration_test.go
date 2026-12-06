@@ -921,4 +921,33 @@ func TestWebInvestmentPhotoRequiresOwnAccountAndSavesExactlyOnce(t *testing.T) {
 	if result, err := store.ReceiptPhotoResult(ctx, id, owner); err != nil || result.EditToken != "investment-saved" {
 		t.Fatalf("результат сохранения: %v %v", result, err)
 	}
+	if err := service.DeleteInvestmentPhoto(ctx, id, owner); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("корзина не должна удалять сохранённую сделку: %v", err)
+	}
+	deleted := fmt.Sprintf("%032x", owner+1)
+	job.ID = deleted
+	if _, err := store.db(ctx).Exec(ctx, `INSERT INTO receipt_photo_requests
+		(id,user_id,file_id,mime,intent,expires_at,claimed_at) VALUES($1,$2,'','image/png','investments',now()+interval '1 hour',$3)`, deleted, owner, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishInvestmentPhoto(ctx, job, "ready", "preview", &draft); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteInvestmentPhoto(ctx, deleted, owner+1); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("чужой черновик: %v", err)
+	}
+	for range 2 {
+		if err := service.DeleteInvestmentPhoto(ctx, deleted, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if result, err := store.ReceiptPhotoResult(ctx, deleted, owner); err != nil || result.EditToken != "investment-deleted" || result.Result != "" || result.Currency != "" {
+		t.Fatalf("удалённый результат: %v %v", result, err)
+	}
+	if err := service.ConfirmInvestmentPhoto(ctx, deleted, owner, fields); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("удалённый черновик не должен сохраняться: %v", err)
+	}
+	if lots, err := store.ListHoldings(ctx, &owner); err != nil || len(lots) != 1 {
+		t.Fatalf("корзина изменила сохранённые сделки: %v %v", lots, err)
+	}
 }

@@ -154,6 +154,7 @@ func (a *API) handler() http.Handler {
 		if a.investments != nil {
 			mux.HandleFunc("GET /api/investment-photo-drafts/{id}", a.investmentPhotoDraft)
 			mux.HandleFunc("POST /api/investment-photo-drafts/{id}", a.saveInvestmentPhotoDraft)
+			mux.HandleFunc("DELETE /api/investment-photo-drafts/{id}", a.deleteInvestmentPhotoDraft)
 		}
 		mux.HandleFunc("GET /api/statement-batches/{id}", a.statementResult)
 		mux.HandleFunc("GET /api/statement-drafts/{token}", a.statementDraft)

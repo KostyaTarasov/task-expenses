@@ -72,3 +72,17 @@ func (p *Store) CompleteInvestmentPhotoDraft(ctx context.Context, id string, own
 	}
 	return nil
 }
+
+func (p *Store) DeleteInvestmentPhotoDraft(ctx context.Context, id string, owner int64) error {
+	tag, err := p.db(ctx).Exec(ctx, `UPDATE receipt_photo_requests
+		SET edit_token='investment-deleted', investment_draft=NULL, result='', currency=NULL
+		WHERE id=$1 AND user_id=$2 AND intent='investments' AND outcome='ready' AND expires_at>now()
+		AND edit_token IN ('investment-review','investment-deleted')`, id, owner)
+	if err != nil {
+		return fmt.Errorf("удалить черновик сделки: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return domain.ErrReceiptNotFound
+	}
+	return nil
+}

@@ -15,6 +15,7 @@ type investmentPhotoRepository interface {
 	Atomic(context.Context, func(context.Context) error) error
 	GetInvestmentPhotoDraft(context.Context, string, int64, bool) (domain.InvestmentPhotoDraft, error)
 	CompleteInvestmentPhotoDraft(context.Context, string, int64) error
+	DeleteInvestmentPhotoDraft(context.Context, string, int64) error
 }
 
 type photoAccounts interface {
@@ -47,6 +48,14 @@ func (s *Service) InvestmentPhotoReview(ctx context.Context, id string, owner in
 	}
 	candidates, err := accounts.PhotoAccountCandidates(ctx, owner, draft.AccountCurrency)
 	return draft, candidates, err
+}
+
+func (s *Service) DeleteInvestmentPhoto(ctx context.Context, id string, owner int64) error {
+	repo, _, err := s.photoReviewPorts(id, owner)
+	if err != nil {
+		return err
+	}
+	return repo.DeleteInvestmentPhotoDraft(ctx, id, owner)
 }
 
 func (s *Service) ConfirmInvestmentPhoto(ctx context.Context, id string, owner int64, fields domain.InvestmentPhotoFields) error {
