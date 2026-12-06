@@ -162,6 +162,10 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, on
         setInvestmentReview(null)
         setResult(current => current?.id === investmentReview ? { ...current, editToken: 'investment-saved' } : current)
         onInvestmentSaved?.()
+      }} onDeleted={() => {
+        setInvestmentReview(null)
+        setResult(current => current?.id === investmentReview ? null : current)
+        setHint(t('Черновик сделки удалён'))
       }} />}
     {open && <PhotoModes onChosen={(mode, files) => void send(mode, files)} onClose={() => setOpen(false)} />}
   </>

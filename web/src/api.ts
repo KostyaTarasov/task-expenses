@@ -147,6 +147,7 @@ export const api = {
   photoResult: (id: string, signal?: AbortSignal) => request<PhotoUploadResult>(`/photo-requests/${encodeURIComponent(id)}`, { signal }),
   statementResult: (id: string, signal?: AbortSignal) => request<PhotoUploadResult>(`/statement-batches/${encodeURIComponent(id)}`, { signal }),
   investmentPhotoDraft: (id: string) => request<import('./types').InvestmentPhotoDraft>(`/investment-photo-drafts/${encodeURIComponent(id)}`),
+  deleteInvestmentPhotoDraft: (id: string) => request<void>(`/investment-photo-drafts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   saveInvestmentPhotoDraft: (id: string, fields: import('./types').InvestmentPhotoFields) =>
     request<void>(`/investment-photo-drafts/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify(fields) }),
   statementDraft: (token: string) => request<import('./types').StatementDraft>(`/statement-drafts/${encodeURIComponent(token)}`),

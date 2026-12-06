@@ -50,3 +50,17 @@ test('statement draft opens the same review from the bot and from photo upload',
   assert.match(review, /t\('Сохранить'\)/)
   assert.doesNotMatch(review, /api\.(createExpense|createIncome|updateExpense|updateIncome)/)
 })
+
+test('investment review scrolls its fields and keeps save and draft trash in the same in-flow row', () => {
+  const review = readFileSync(new URL('../src/InvestmentPhotoReview.tsx', import.meta.url), 'utf8')
+  const navigation = readFileSync(new URL('../src/navigation.css', import.meta.url), 'utf8')
+  const sheet = readFileSync(new URL('../src/BottomSheet.tsx', import.meta.url), 'utf8')
+  assert.match(review, /<BottomSheet[^>]+fitVisualViewport/)
+  assert.match(review, /<textarea rows=\{2\}/)
+  assert.match(review, /investment-review-account[^>]*>[^]*?<select required/)
+  assert.match(review, /receipt-dock-actions investment-review-actions[^]*?type="submit"[^]*?receipt-delete/)
+  assert.doesNotMatch(review, /bulk-edit-actions|bulk-edit-close/)
+  assert.match(navigation, /investment-review-account\s*\{ grid-column: 1 \/ -1; \}/)
+  assert.match(sheet, /viewport\.addEventListener\('resize', schedule\)/)
+  assert.match(review, /confirmAction\(t\('Удалить черновик сделки\?'\)\)[^]*?api\.deleteInvestmentPhotoDraft\(id\)/)
+})

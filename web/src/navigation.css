@@ -1630,3 +1630,21 @@ html:has(.ops-limit-form input:focus) {
 .statement-review .bulk-edit-row { border-radius: 16px; background: var(--app-surface-soft); }
 .statement-review .bulk-edit-row legend { padding-inline: 6px; font-weight: 650; }
 .statement-review .statement-comment { grid-column: 1 / -1; }
+
+.app-shell .overlay.bottom-sheet.fit-visual-viewport {
+  inset-block-start: var(--sheet-viewport-top, 0px);
+  inset-block-end: auto;
+  height: var(--sheet-viewport-height, 100%);
+}
+
+.app-shell .bottom-sheet .modal.investment-review { touch-action: pan-y; }
+.investment-review .modal-heading { position: static; }
+.investment-review .bulk-edit-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.investment-review .bulk-edit-fields :is(input, select, textarea) { min-width: 0; font-size: 16px; scroll-margin-block: 8px; }
+.investment-review .bulk-edit-fields textarea { resize: vertical; min-height: 62px; }
+.investment-review-account { grid-column: 1 / -1; }
+.investment-review-actions { margin-top: 12px; }
+.investment-review-actions button { min-height: 44px; }
+@media (max-width: 360px) {
+  .investment-review .bulk-edit-fields { grid-template-columns: minmax(0, 1fr); }
+}

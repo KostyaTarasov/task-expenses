@@ -4,7 +4,7 @@ import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 
 export type Leave = (done: () => void) => void
 
-export function BottomSheet({ title, className, onClose, closable = true, showCloseButton = true, children }: { title: string; className: string; onClose: () => void; closable?: boolean; showCloseButton?: boolean; children: (leave: Leave) => ReactNode }) {
+export function BottomSheet({ title, className, onClose, closable = true, showCloseButton = true, fitVisualViewport = false, children }: { title: string; className: string; onClose: () => void; closable?: boolean; showCloseButton?: boolean; fitVisualViewport?: boolean; children: (leave: Leave) => ReactNode }) {
   const [leaving, setLeaving] = useState<() => void>()
   const leave: Leave = done => {
     if (leaving) return
@@ -14,6 +14,7 @@ export function BottomSheet({ title, className, onClose, closable = true, showCl
   const close = () => { if (closable) leave(onClose) }
   const dialog = useModalFocus(true, close)
   const sheet = useRef<HTMLDivElement | null>(null)
+  const overlay = useRef<HTMLDivElement | null>(null)
   const drag = useRef<{ id: number; startY: number; y: number; time: number; speed: number; moved: boolean }>()
   const dragged = useRef(false)
   const [scrollable, setScrollable] = useState(false)
@@ -23,6 +24,41 @@ export function BottomSheet({ title, className, onClose, closable = true, showCl
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [])
+  useEffect(() => {
+    const viewport = window.visualViewport
+    const layer = overlay.current
+    if (!fitVisualViewport || !viewport || !layer) return
+    let frame = 0
+    const sync = () => {
+      if (viewport.scale !== 1) {
+        layer.style.removeProperty('--sheet-viewport-height')
+        layer.style.removeProperty('--sheet-viewport-top')
+        return
+      }
+      layer.style.setProperty('--sheet-viewport-height', `${viewport.height}px`)
+      layer.style.setProperty('--sheet-viewport-top', `${viewport.offsetTop}px`)
+      const field = document.activeElement
+      const panel = sheet.current
+      if (!(field instanceof HTMLElement) || !field.matches('input, textarea, select') || !panel?.contains(field)) return
+      const fieldRect = field.getBoundingClientRect()
+      const panelRect = panel.getBoundingClientRect()
+      const above = fieldRect.top - Math.max(viewport.offsetTop, panelRect.top) - 8
+      const below = fieldRect.bottom - Math.min(viewport.offsetTop + viewport.height, panelRect.bottom) + 8
+      if (above < 0 || below > 0) panel.scrollTop += above < 0 ? above : below
+    }
+    const schedule = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(sync)
+    }
+    schedule()
+    viewport.addEventListener('resize', schedule)
+    viewport.addEventListener('scroll', schedule)
+    return () => {
+      cancelAnimationFrame(frame)
+      viewport.removeEventListener('resize', schedule)
+      viewport.removeEventListener('scroll', schedule)
+    }
+  }, [fitVisualViewport])
   const dragStart = (event: PointerEvent<HTMLDivElement>) => {
     const element = sheet.current
     if (leaving || !closable || !element || event.button > 0) return
@@ -62,7 +98,7 @@ export function BottomSheet({ title, className, onClose, closable = true, showCl
     element.style.transform = ''
     element.parentElement.style.backgroundColor = ''
   }
-  return <div className={`overlay bottom-sheet${leaving ? ' is-leaving' : ''}`} onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, close)}>
+  return <div ref={overlay} className={`overlay bottom-sheet${fitVisualViewport ? ' fit-visual-viewport' : ''}${leaving ? ' is-leaving' : ''}`} onMouseDown={event => handleModalBackdropMouseDown(event.target, event.currentTarget, close)}>
     <div className={`modal ${className}${scrollable ? ' is-scrollable' : ''}`} role="dialog" aria-modal="true" aria-label={title} {...dialog} ref={element => { dialog.ref(element); sheet.current = element }}
       onAnimationEnd={event => { if (leaving && event.target === event.currentTarget) leaving() }}
       onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
