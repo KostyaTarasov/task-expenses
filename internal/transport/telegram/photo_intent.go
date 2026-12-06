@@ -955,7 +955,7 @@ func (h *Handler) importReceiptPhoto(ctx context.Context, b *bot.Bot, job domain
 		return
 	}
 	if job.Intent == "investments" {
-		h.importInvestmentPhoto(ctx, b, job)
+		h.importInvestmentPhoto(ctx, job)
 		return
 	}
 	h.recordPhotoIntent(ctx, job.ID, "split")
@@ -1026,35 +1026,29 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 	}
 }
 
-func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job domain.ReceiptPhotoRequest) {
+func (h *Handler) importInvestmentPhoto(ctx context.Context, job domain.ReceiptPhotoRequest) {
 	lang := h.language(ctx, job.Owner)
-	ctx = assistant.WithLanguage(ctx, lang)
-	m := models.Message{From: &models.User{ID: job.Owner}, Chat: models.Chat{ID: job.Owner, Type: models.ChatTypePrivate}}
-	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
-	outcome := "ready"
-	resultText := ""
-	currency := ""
-	data := job.Image
-	var err error
-	if len(data) == 0 && job.FileID != "" {
-		data, err = download(request, b, job.FileID, maxPhotoBytes)
-	}
-	if err == nil {
-		resultText, err = h.replyInvestmentPhoto(ctx, request, b, m, data, job.MIME, lang)
-	}
-	if err != nil {
-		outcome = "failed"
-	}
-	stop()
-	save, finish := context.WithTimeout(ctx, 10*time.Second)
-	defer finish()
-	if resultText != "" {
-		if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, resultText, "", currency); err != nil {
-			h.logger.Warn("не удалось сохранить результат сделки для панели", "error", err)
+	request, stop := context.WithTimeout(assistant.WithLanguage(ctx, lang), min(h.timeout, 2*time.Minute))
+	defer stop()
+	outcome, summary := "failed", ""
+	var draft *domain.InvestmentPhotoDraft
+	if len(job.Image) > 0 {
+		ocrCtx, usage := llm.WithUsage(request)
+		photo, err := h.media.InvestmentPhoto(ocrCtx, job.Image, job.MIME)
+		text := investmentPhotoText(photo, false, false, lang)
+		h.recordAIUsage(ctx, job.Owner, domain.AIUsagePhoto, usage, err == nil && strings.TrimSpace(text) != "")
+		if err == nil {
+			outcome, summary = "ready", strings.TrimSpace(text)
+			draft = h.webInvestmentPhotoDraft(photo)
+			if draft == nil {
+				summary = strings.TrimSpace(langText(textPhotoNotSaved, textPhotoNotSavedEN, lang) + "\n" + summary)
+			}
 		}
 	}
-	if err := h.receipts.FinishIntentPhoto(save, job, outcome); err != nil {
-		h.logger.Warn("не удалось завершить сделку по фото", "error", err)
+	save, finish := context.WithTimeout(ctx, 10*time.Second)
+	defer finish()
+	if err := h.receipts.FinishInvestmentPhoto(save, job, outcome, summary, draft); err != nil {
+		h.logger.Warn("не удалось завершить сделку по фото для панели", "error", err)
 	}
 }
 

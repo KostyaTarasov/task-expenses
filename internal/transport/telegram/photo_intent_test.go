@@ -483,17 +483,47 @@ func TestUploadedStatementPhotoSendsProcessingNotice(t *testing.T) {
 	}
 }
 
-func TestUploadedInvestmentPhotoRepliesInChat(t *testing.T) {
-	f := newPhotoBot(t)
-	f.vision.text = `{"kind":"balances","balances":[{"ticker":"BTC","value":"200 USD"}]}`
-	job := domain.ReceiptPhotoRequest{ID: strings.Repeat("c", 32), Owner: 42, MIME: "image/png", Image: []byte("uploaded png"), Intent: "investments"}
-	f.h.importReceiptPhoto(context.Background(), f.b, job)
-	if f.files.Load() != 0 || f.vision.calls != 1 || f.chat.calls != 0 {
-		t.Fatalf("investment upload: download=%d vision=%d agent=%d", f.files.Load(), f.vision.calls, f.chat.calls)
-	}
-	want := textPhotoNotSaved + "\nОстатки на фото\nBTC · 200 USD"
-	if got := f.fake.find(t, "sendMessage", "42", textPhotoNotSaved).form["text"]; got != want {
-		t.Fatalf("reply = %q; want %q", got, want)
+type webInvestmentPhotoStore struct {
+	*memory.Repository
+	draft   *domain.InvestmentPhotoDraft
+	result  string
+	outcome string
+}
+
+func (s *webInvestmentPhotoStore) FinishInvestmentPhoto(_ context.Context, _ domain.ReceiptPhotoRequest, outcome, result string, draft *domain.InvestmentPhotoDraft) error {
+	s.draft, s.result, s.outcome = draft, result, outcome
+	return nil
+}
+
+func TestUploadedInvestmentPhotoStaysInWebPanel(t *testing.T) {
+	for _, tc := range []struct {
+		name, ocr, kind, currency string
+	}{
+		{"balances", `{"kind":"balances","balances":[{"ticker":"BTC","value":"200 USD"}]}`, "", ""},
+		{"purchase", `{"kind":"buy","status":"filled","paid":"30 USDT","received":"0.1 SOL"}`, "buy", "USDT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPhotoBot(t)
+			store := &webInvestmentPhotoStore{Repository: f.store}
+			f.h.WithReceipts(receipt.New(store))
+			f.h.investments = invest.New(nil, nil, time.Minute, time.UTC)
+			f.vision.text = tc.ocr
+			job := domain.ReceiptPhotoRequest{ID: strings.Repeat("c", 32), Owner: 42, MIME: "image/png", Image: []byte("uploaded png"), Intent: "investments"}
+			f.h.importReceiptPhoto(context.Background(), f.b, job)
+			if f.files.Load() != 0 || f.vision.calls != 1 || f.chat.calls != 0 || f.sentMessages.Load() != 0 {
+				t.Fatalf("загрузка из панели обратилась к Telegram или агенту")
+			}
+			if store.outcome != "ready" || store.result == "" {
+				t.Fatalf("результат не вернулся в панель: %+v", store)
+			}
+			if tc.kind == "" {
+				if store.draft != nil || !strings.Contains(store.result, textPhotoNotSaved) {
+					t.Fatalf("остатки не должны записываться как сделка")
+				}
+			} else if store.draft == nil || store.draft.Kind != tc.kind || store.draft.AccountCurrency != tc.currency || store.draft.AccountID != nil {
+				t.Fatalf("неверный черновик: %+v", store.draft)
+			}
+		})
 	}
 }
 

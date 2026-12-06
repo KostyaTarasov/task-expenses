@@ -28,9 +28,10 @@ const capitalSections = [
 ] as const
 const capitalSummarySources = ['netWorth', 'accounts', 'portfolio', 'deposits']
 
-export function Finances({ users, today, localToday, active }: Props & { active: boolean }) {
+export function Finances({ users, today, localToday, active, investmentRevision = 0 }: Props & { active: boolean; investmentRevision?: number }) {
   const userID = String(users[0]?.telegram_id ?? '')
-  const [revision, setRevision] = useState(0)
+  const [localRevision, setRevision] = useState(0)
+  const revision = localRevision + investmentRevision
   const { isOpen, toggleSection, showSection } = useWorkspaceSections<CapitalSectionID>('capital')
   const [accounts, setAccounts] = useState<AccountList>()
   const [worth, setWorth] = useState<NetWorth>()

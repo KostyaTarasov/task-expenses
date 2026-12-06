@@ -161,3 +161,13 @@ func (s *Service) FinishPhoto(ctx context.Context, job domain.ReceiptPhotoReques
 	}
 	return r.FinishReceiptPhoto(ctx, job, outcome)
 }
+
+func (s *Service) FinishInvestmentPhoto(ctx context.Context, job domain.ReceiptPhotoRequest, outcome, summary string, draft *domain.InvestmentPhotoDraft) error {
+	repo, ok := s.repo.(interface {
+		FinishInvestmentPhoto(context.Context, domain.ReceiptPhotoRequest, string, string, *domain.InvestmentPhotoDraft) error
+	})
+	if !ok || !ValidID(job.ID) || job.Owner <= 0 || job.Intent != "investments" {
+		return domain.ErrReceiptNotFound
+	}
+	return repo.FinishInvestmentPhoto(ctx, job, outcome, summary, draft)
+}

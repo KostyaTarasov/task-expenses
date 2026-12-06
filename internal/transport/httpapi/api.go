@@ -151,6 +151,10 @@ func (a *API) handler() http.Handler {
 		mux.HandleFunc("POST /api/investments/photo", a.uploadIntentPhoto("investments"))
 		mux.HandleFunc("POST /api/statements/photos", a.uploadStatementPhotos)
 		mux.HandleFunc("GET /api/photo-requests/{id}", a.photoResult)
+		if a.investments != nil {
+			mux.HandleFunc("GET /api/investment-photo-drafts/{id}", a.investmentPhotoDraft)
+			mux.HandleFunc("POST /api/investment-photo-drafts/{id}", a.saveInvestmentPhotoDraft)
+		}
 		mux.HandleFunc("GET /api/statement-batches/{id}", a.statementResult)
 		mux.HandleFunc("GET /api/statement-drafts/{token}", a.statementDraft)
 		mux.HandleFunc("POST /api/statement-drafts/{token}", a.saveStatementDraft)

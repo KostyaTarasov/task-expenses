@@ -75,6 +75,14 @@ export type TransferPayload = {
   comment: string
 }
 export type PhotoUpload = { id: string }
+export type InvestmentPhotoFields = { ticker: string; quantity: string; amount: string; date: string; comment: string; account_id?: number }
+export type InvestmentPhotoDraft = InvestmentPhotoFields & {
+  kind: 'buy' | 'sell'
+  currency: string
+  account_currency: string
+  saved: boolean
+  accounts: { id: number; name: string; currency: string }[]
+}
 export type PhotoUploadResult = { id: string; status: string; result: string; edit_token: string; currency?: string }
 export type EntryList = { items: Entry[]; total_count: number; total_amount: number; display?: import('./api-types').OperationListDisplay | null }
 export type Filters = {

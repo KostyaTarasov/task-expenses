@@ -2,6 +2,7 @@ import { t } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
 import { api, HttpError } from './api'
 import { BottomSheet, type Leave } from './BottomSheet'
+import { InvestmentPhotoReview } from './InvestmentPhotoReview'
 import { prepareReceiptPhoto, receiptPhotoID, sendReceiptPhoto } from './receiptPhotoUpload'
 import { hapticSelection, inTelegram } from './telegram'
 import { accountLabel } from './format'
@@ -23,12 +24,21 @@ function plainText(value: string) {
   return new DOMParser().parseFromString(value, 'text/html').body.textContent ?? value
 }
 
-export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: { userID: string; onOpenOperations: (editToken: string) => void; onReview: (token: string) => void; savedReview?: string }) {
+export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, onInvestmentSaved }: { userID: string; onOpenOperations: (editToken: string) => void; onReview: (token: string) => void; savedReview?: string; onInvestmentSaved?: () => void }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
   const [result, setResult] = useState<UploadResult | null>(null)
+  const [investmentReview, setInvestmentReview] = useState<string | null>(null)
+  const openedInvestmentReview = useRef<string>()
+  const investmentDraft = result?.kind === 'request' && result.status === 'ready' && result.editToken === 'investment-review' ? result.id : null
+  const investmentSaved = result?.kind === 'request' && result.editToken === 'investment-saved'
+  useEffect(() => {
+    if (!investmentDraft || openedInvestmentReview.current === investmentDraft || document.querySelector('[aria-modal="true"]')) return
+    openedInvestmentReview.current = investmentDraft
+    setInvestmentReview(investmentDraft)
+  }, [investmentDraft])
   const [matchingAccounts, setMatchingAccounts] = useState<AccountBalance[] | null>(null)
   const accountChoice = result?.currency && matchingAccounts && matchingAccounts.length > 1
     ? { currency: result.currency, accounts: matchingAccounts } : null
@@ -63,7 +73,7 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: 
 
   useEffect(() => {
     const done = Boolean(result && !pendingStatuses.includes(result.status))
-    if (review || !userID || !done || result?.status === 'failed' || !result?.currency || !result?.editToken) return
+    if (review || result?.kind !== 'statement' || !userID || !done || result?.status === 'failed' || !result?.currency || !result?.editToken) return
     let active = true
     api.accounts(userID)
       .then(response => {
@@ -121,8 +131,8 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: 
   const reviewSaved = review && review === savedReview
   if (result && done) resultTitle = result.status === 'failed' ? t('Не удалось обработать фото')
     : reviewSaved ? t('Операции сохранены')
-      : review ? t('Черновик готов')
-        : result.kind === 'request' && !result.editToken ? t('Проверьте сделку в чате с ботом')
+      : investmentSaved ? t('Сделка сохранена')
+        : review || investmentDraft ? t('Черновик готов')
           : result.status === 'partial' ? t('Обработано частично') : t('Готово')
   return <>
     <button type="button" className="photo-entry" aria-busy={busy || undefined} disabled={busy} onClick={() => { hapticSelection(); if (!inTelegram) navigator.vibrate?.(12); setHint(''); setError(''); setOpen(true) }}>
@@ -134,7 +144,7 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: 
     {hint && <p className="hint photo-entry-status" role="status">{hint}</p>}
     {result && <div className="card photo-result" role="status">
       <strong>{resultTitle}</strong>
-      {result.result && !reviewSaved && <p>{plainText(result.result)}</p>}
+      {result.result && !reviewSaved && !investmentSaved && <p>{plainText(result.result)}</p>}
       {done && result.status !== 'failed' && accountChoice && (<div>
         <p className="hint">{t('В чеке валюта {currency}. Выберите счёт для операций:', { currency: accountChoice.currency })}</p>
         {accountChoice.accounts.map(account => <button key={account.id} type="button" className="photo-mode" onClick={() => void applyAccountAndOpen(account.id)}>
@@ -144,8 +154,15 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: 
       </div>)}
       {done && result.status !== 'failed' && result.currency && matchingAccounts?.length === 0 && <p className="error">{t('Счетов в валюте {currency} не найдено. Операции записаны на основной счёт.', { currency: result.currency })}</p>}
       {done && review && <button type="button" onClick={() => reviewSaved ? onOpenOperations('') : onReview(review)}>{t(reviewSaved ? 'Открыть операции' : 'Проверить операции')}</button>}
-      {done && !review && (result.kind === 'statement' || result.editToken) && result.status !== 'failed' && !accountChoice && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
+      {investmentDraft && <button type="button" onClick={() => setInvestmentReview(investmentDraft)}>{t('Проверить сделку')}</button>}
+      {done && !review && result.kind === 'statement' && result.status !== 'failed' && !accountChoice && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
     </div>}
+    {investmentReview && <InvestmentPhotoReview key={investmentReview} id={investmentReview}
+      onClose={() => setInvestmentReview(null)} onSaved={() => {
+        setInvestmentReview(null)
+        setResult(current => current?.id === investmentReview ? { ...current, editToken: 'investment-saved' } : current)
+        onInvestmentSaved?.()
+      }} />}
     {open && <PhotoModes onChosen={(mode, files) => void send(mode, files)} onClose={() => setOpen(false)} />}
   </>
 }

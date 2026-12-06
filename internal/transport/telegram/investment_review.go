@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/KostyaTarasov/task-expenses/internal/assistant"
+	"github.com/KostyaTarasov/task-expenses/internal/domain"
+
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
@@ -54,4 +57,33 @@ func (h *Handler) pickInvestmentReviewAccount(ctx context.Context, b *bot.Bot, p
 	} else {
 		pending.purchase.account = &id
 	}
+}
+
+func (h *Handler) webInvestmentPhotoDraft(photo assistant.InvestmentPhoto) *domain.InvestmentPhotoDraft {
+	if h.investments == nil {
+		return nil
+	}
+	date := ""
+	if photo.Date != "" {
+		parsed, err := h.investments.ParseDate(photo.Date)
+		if err != nil {
+			return nil
+		}
+		date = parsed.Format(domain.DateLayout)
+	}
+	if photo.Kind == "sell" {
+		if sale, ok := parseInvestmentPhotoSale(photo); ok {
+			return &domain.InvestmentPhotoDraft{
+				Kind: "sell", Currency: sale.currency, AccountCurrency: sale.accountCurrency,
+				InvestmentPhotoFields: domain.InvestmentPhotoFields{Ticker: sale.rawTicker, Quantity: sale.quantity.String(), Amount: sale.proceeds.String(), Date: date, Comment: sale.comment},
+			}
+		}
+	}
+	if purchase, ok := parseInvestmentPhotoPurchase(photo); ok {
+		return &domain.InvestmentPhotoDraft{
+			Kind: "buy", Currency: purchase.costCurrency, AccountCurrency: purchase.accountCurrency(),
+			InvestmentPhotoFields: domain.InvestmentPhotoFields{Ticker: purchase.rawTicker, Quantity: purchase.quantity.String(), Amount: purchase.cost.String(), Date: date, Comment: purchase.comment},
+		}
+	}
+	return nil
 }

@@ -82,6 +82,7 @@ function App({ initData }: { initData: string }) {
   const [editSession, setEditSession] = useState(launchEditSession)
   const [statementReview, setStatementReview] = useState(launchStatementReview)
   const [savedStatementReview, setSavedStatementReview] = useState<string>()
+  const [investmentRevision, setInvestmentRevision] = useState(0)
   const [statementRevision, setStatementRevision] = useState(0)
   const [error, setError] = useState('')
   const [settlementSection, setSettlementSection] = useState<'receipts' | 'debts'>()
@@ -213,7 +214,7 @@ function App({ initData }: { initData: string }) {
           </div>
         )}
       </header>}
-      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} onOpenOperations={token => { if (token) setEditSession(token); selectTab('operations') }} onReview={setStatementReview} savedReview={savedStatementReview} />}
+      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} onOpenOperations={token => { if (token) setEditSession(token); selectTab('operations') }} onReview={setStatementReview} savedReview={savedStatementReview} onInvestmentSaved={() => setInvestmentRevision(value => value + 1)} />}
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">{t('Загрузка…')}</p>}
@@ -225,7 +226,7 @@ function App({ initData }: { initData: string }) {
       {!receiptID && viewer && <Suspense fallback={<p role="status">{t('Загрузка…')}</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
         {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={editSession ?? undefined} initialLimits={launchLimits} statementRevision={statementRevision} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
-        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} users={users} today={today} localToday={localToday} /></div>}
+        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} investmentRevision={investmentRevision} users={users} today={today} localToday={localToday} /></div>}
         {tab === 'settlements' && <Settlements initialSection={settlementSection} users={users} today={today} localToday={localToday} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Suspense>}
