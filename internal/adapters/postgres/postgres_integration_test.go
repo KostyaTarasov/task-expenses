@@ -844,3 +844,81 @@ func TestStatementDraftWritesOnlyOnConfirmation(t *testing.T) {
 	}
 	check(1)
 }
+
+func TestWebInvestmentPhotoRequiresOwnAccountAndSavesExactlyOnce(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	store, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	owner := time.Now().UnixNano()
+	for _, user := range []int64{owner, owner + 1} {
+		if err := store.UpsertUser(ctx, user, "synthetic investment photo"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	budgetService := budget.New(store, time.UTC).WithAccounts(store)
+	service := invest.New(store, nil, time.Minute, time.UTC).WithAccounts(budgetService)
+	one, err := store.CreateAccount(ctx, domain.CreateAccount{UserID: owner, Name: "Test USD one", Currency: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateAccount(ctx, domain.CreateAccount{UserID: owner, Name: "Test USD two", Currency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := store.CreateAccount(ctx, domain.CreateAccount{UserID: owner + 1, Name: "Foreign account", Currency: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	id := fmt.Sprintf("%032x", owner)
+	job := domain.ReceiptPhotoRequest{ID: id, Owner: owner, ClaimedAt: now}
+	if _, err := store.db(ctx).Exec(ctx, `INSERT INTO receipt_photo_requests
+		(id,user_id,file_id,mime,intent,expires_at,claimed_at) VALUES($1,$2,'','image/png','investments',now()+interval '1 hour',$3)`, id, owner, now); err != nil {
+		t.Fatal(err)
+	}
+	fields := domain.InvestmentPhotoFields{Ticker: "SOL", Quantity: "0.1234", Amount: "152.00", Date: now.Format(domain.DateLayout)}
+	draft := domain.InvestmentPhotoDraft{InvestmentPhotoFields: fields, Kind: "buy", Currency: domain.USD, AccountCurrency: "USD"}
+	if err := store.FinishInvestmentPhoto(ctx, job, "ready", "preview", &draft); err != nil {
+		t.Fatal(err)
+	}
+	got, candidates, err := service.InvestmentPhotoReview(ctx, id, owner)
+	if err != nil || got.InvestmentPhotoFields != fields || len(candidates) != 2 {
+		t.Fatalf("draft=%+v candidates=%+v err=%v", got, candidates, err)
+	}
+	if err := service.ConfirmInvestmentPhoto(ctx, id, owner+1, fields); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("другой пользователь: %v", err)
+	}
+	if err := service.ConfirmInvestmentPhoto(ctx, id, owner, fields); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("без счёта: %v", err)
+	}
+	fields.AccountID = &other.ID
+	if err := service.ConfirmInvestmentPhoto(ctx, id, owner, fields); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("чужой счёт: %v", err)
+	}
+	if lots, err := store.ListHoldings(ctx, &owner); err != nil || len(lots) != 0 {
+		t.Fatalf("запись до сохранения: %v %v", lots, err)
+	}
+	fields.AccountID = &one.ID
+	outcomes := make(chan error, 2)
+	for range 2 {
+		go func() { outcomes <- service.ConfirmInvestmentPhoto(ctx, id, owner, fields) }()
+	}
+	for range 2 {
+		if err := <-outcomes; err != nil {
+			t.Fatalf("подтверждение: %v", err)
+		}
+	}
+	if lots, err := store.ListHoldings(ctx, &owner); err != nil || len(lots) != 1 || lots[0].AccountID == nil || *lots[0].AccountID != one.ID {
+		t.Fatalf("сохранённая сделка: %v %v", lots, err)
+	}
+	if result, err := store.ReceiptPhotoResult(ctx, id, owner); err != nil || result.EditToken != "investment-saved" {
+		t.Fatalf("результат сохранения: %v %v", result, err)
+	}
+}
