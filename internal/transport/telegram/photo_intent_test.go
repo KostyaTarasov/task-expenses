@@ -497,10 +497,13 @@ func (s *webInvestmentPhotoStore) FinishInvestmentPhoto(_ context.Context, _ dom
 
 func TestUploadedInvestmentPhotoStaysInWebPanel(t *testing.T) {
 	for _, tc := range []struct {
-		name, ocr, kind, currency string
+		name, ocr, kind, currency, amount, comment, sourceAmount string
 	}{
-		{"balances", `{"kind":"balances","balances":[{"ticker":"BTC","value":"200 USD"}]}`, "", ""},
-		{"purchase", `{"kind":"buy","status":"filled","paid":"30 USDT","received":"0.1 SOL"}`, "buy", "USDT"},
+		{"balances", `{"kind":"balances","balances":[{"ticker":"BTC","value":"200 USD"}]}`, "", "", "", "", ""},
+		{"purchase USDT", `{"kind":"buy","status":"filled","paid":"30 USDT","received":"0.1 SOL"}`, "buy", "USDT", "30.00", "", "30 USDT"},
+		{"purchase USDC with fee", `{"kind":"buy","status":"filled","paid":"30 USDC","received":"0.1 SOL","fee":"0.001 SOL"}`, "buy", "USD", "30.00", "комиссия 0,001 SOL", "30 USDC"},
+		{"allocation", `{"kind":"buy","status":"filled","received":"0.1 ANTX"}`, "buy", "USD", "0.00", "аллокация", ""},
+		{"sale USDT net of fee", `{"kind":"sell","status":"filled","paid":"0.1 SOL","received":"30 USDT","fee":"1 USDT"}`, "sell", "USDT", "29.00", "комиссия 1 USDT", "30 USDT"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPhotoBot(t)
@@ -520,8 +523,14 @@ func TestUploadedInvestmentPhotoStaysInWebPanel(t *testing.T) {
 				if store.draft != nil || !strings.Contains(store.result, textPhotoNotSaved) {
 					t.Fatalf("остатки не должны записываться как сделка")
 				}
-			} else if store.draft == nil || store.draft.Kind != tc.kind || store.draft.AccountCurrency != tc.currency || store.draft.AccountID != nil {
-				t.Fatalf("неверный черновик: %+v", store.draft)
+			} else {
+				if store.draft == nil || store.draft.Kind != tc.kind || store.draft.Currency != domain.USD || store.draft.AccountCurrency != tc.currency ||
+					store.draft.AccountID != nil || store.draft.Amount != tc.amount || store.draft.Comment != tc.comment {
+					t.Fatalf("неверный черновик: %+v", store.draft)
+				}
+				if tc.sourceAmount != "" && !strings.Contains(store.result, tc.sourceAmount) {
+					t.Fatalf("в распознанном тексте пропала исходная валюта: %q", store.result)
+				}
 			}
 		})
 	}
@@ -1238,7 +1247,7 @@ func TestInvestmentPhotoButtonSavesPurchaseOnceAndChecksAuthor(t *testing.T) {
 		t.Fatalf("holdings=%d; want 1", len(repo.holdings))
 	}
 	got := repo.holdings[0]
-	if got.AssetType != domain.CryptoAsset || got.Ticker != "NVDAX" || got.Quantity != 18267300 || got.Cost != 3000 || got.CostCurrency != domain.USD || got.AccountID == nil || *got.AccountID != 7 || got.Comment != "оплата 30 USDT (комиссия 0,001659 NVDAx)" {
+	if got.AssetType != domain.CryptoAsset || got.Ticker != "NVDAX" || got.Quantity != 18267300 || got.Cost != 3000 || got.CostCurrency != domain.USD || got.AccountID == nil || *got.AccountID != 7 || got.Comment != "комиссия 0,001659 NVDAx" {
 		t.Fatalf("holding=%+v", got)
 	}
 	f.fake.find(t, "sendMessage", "42", "✅ Записал покупку: 0,182673 NVDAX за 30,00 $ (счёт «Walt»).")

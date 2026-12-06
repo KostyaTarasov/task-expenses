@@ -322,9 +322,6 @@ func parseInvestmentPhotoPurchase(photo assistant.InvestmentPhoto) (investmentPh
 	if photo.Paid == "" && priceDec == 0 {
 		comment = budget.WithNote(comment, "аллокация")
 	}
-	if photo.Paid != "" && (upperPaid == "USDT" || upperPaid == "USDC") {
-		comment = budget.WithNote(comment, "оплата "+strings.ReplaceAll(paidRaw, ".", ",")+" "+upperPaid)
-	}
 	if photo.Fee != "" {
 		comment = budget.WithNote(comment, "комиссия "+strings.ReplaceAll(photo.Fee, ".", ","))
 	}
