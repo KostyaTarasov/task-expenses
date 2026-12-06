@@ -911,3 +911,39 @@ func TestBudgetMovesOriginalCurrency(t *testing.T) {
 		})
 	}
 }
+
+func TestWarmCryptoQuotesMakesNextPortfolioReadUseFreshCache(t *testing.T) {
+	warm, repo, quotes, now := newTestInvestments()
+	repo.holdings = []domain.Holding{
+		{ID: 1, UserID: 1, AssetType: domain.CryptoAsset, Ticker: "ETH", Quantity: 100000000, Cost: 100000, CostCurrency: domain.USD},
+		{ID: 2, UserID: 2, AssetType: domain.StockAsset, Ticker: "SBER", Quantity: 100000000, Cost: 100000, CostCurrency: domain.RUB},
+	}
+	ctx := context.Background()
+	for step := 0; step < 2; step++ {
+		if err := warm.WarmCryptoQuotes(ctx, 5*time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(5 * time.Minute)
+	}
+	if len(quotes.calls) != 2 {
+		t.Fatalf("warm calls = %v", quotes.calls)
+	}
+	for _, assets := range quotes.calls {
+		if len(assets) != 1 || assets[0].Ticker != "ETH" {
+			t.Fatalf("warm fetched non-crypto: %v", assets)
+		}
+	}
+	repo.holdings = repo.holdings[:1]
+	web := New(repo, quotes, 10*time.Minute, time.UTC)
+	web.now = func() time.Time { return *now }
+	user := int64(1)
+	p, err := web.Portfolio(ctx, &user)
+	if err != nil || len(p.Positions) != 1 || p.Positions[0].Price == nil || len(quotes.calls) != 2 {
+		t.Fatalf("opening fetched again or lost price: positions=%v calls=%v err=%v", p.Positions, quotes.calls, err)
+	}
+	*now = now.Add(6 * time.Minute)
+	p, err = web.Portfolio(ctx, &user)
+	if err != nil || len(p.Positions) != 1 || p.Positions[0].Price == nil || len(quotes.calls) != 3 {
+		t.Fatalf("cold fallback: positions=%v calls=%v err=%v", p.Positions, quotes.calls, err)
+	}
+}

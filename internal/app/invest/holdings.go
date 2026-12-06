@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -481,12 +482,11 @@ func (s *Service) refreshPrices(ctx context.Context) (resultErr error) {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
 	wait := time.Since(started)
-	var staleDuration, fetchDuration, saveDuration time.Duration
-	var staleCount, priceCount int
+	var stats currentQuoteRefresh
 	skipped := false
 	if s.logger != nil {
 		defer func() {
-			s.logger.Info("обновление котировок", "wait_ms", wait.Milliseconds(), "stale_ms", staleDuration.Milliseconds(), "fetch_ms", fetchDuration.Milliseconds(), "save_ms", saveDuration.Milliseconds(), "assets", staleCount, "prices", priceCount, "skipped", skipped, "total_ms", time.Since(started).Milliseconds(), "error", resultErr)
+			s.logger.Info("обновление котировок", "wait_ms", wait.Milliseconds(), "stale_ms", stats.staleDuration.Milliseconds(), "fetch_ms", stats.fetchDuration.Milliseconds(), "save_ms", stats.saveDuration.Milliseconds(), "assets", stats.staleCount, "prices", stats.priceCount, "skipped", skipped, "total_ms", time.Since(started).Milliseconds(), "error", resultErr)
 		}()
 	}
 	now := s.now()
@@ -494,29 +494,55 @@ func (s *Service) refreshPrices(ctx context.Context) (resultErr error) {
 		skipped = true
 		return s.lastErr
 	}
-	staleStarted := time.Now()
-	stale, err := s.repo.StaleAssets(ctx, now.Add(-s.priceTTL))
-	staleDuration = time.Since(staleStarted)
-	staleCount = len(stale)
-	if err != nil || len(stale) == 0 {
-		return err
-	}
 	defer func() {
-		if ctx.Err() == nil {
+		if stats.staleCount > 0 && ctx.Err() == nil {
 			s.lastAttempt, s.lastErr = now, resultErr
 		}
 	}()
+	return s.fetchCurrentPrices(ctx, now.Add(-s.priceTTL), false, &stats)
+}
+
+func (s *Service) WarmCryptoQuotes(ctx context.Context, interval time.Duration) error {
+	if s.quotes == nil {
+		return nil
+	}
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	var stats currentQuoteRefresh
+	err := s.fetchCurrentPrices(ctx, s.now().Add(-min(s.priceTTL, interval*9/10)), true, &stats)
+	if s.logger != nil && (stats.staleCount > 0 || err != nil) {
+		s.logger.Info("фоновое обновление криптокотировок", "assets", stats.staleCount, "prices", stats.priceCount, "fetch_ms", stats.fetchDuration.Milliseconds(), "error", err)
+	}
+	return err
+}
+
+type currentQuoteRefresh struct {
+	staleCount, priceCount                     int
+	staleDuration, fetchDuration, saveDuration time.Duration
+}
+
+func (s *Service) fetchCurrentPrices(ctx context.Context, before time.Time, cryptoOnly bool, stats *currentQuoteRefresh) error {
+	staleStarted := time.Now()
+	stale, err := s.repo.StaleAssets(ctx, before)
+	if cryptoOnly {
+		stale = slices.DeleteFunc(stale, func(asset domain.Asset) bool { return asset.Type != domain.CryptoAsset })
+	}
+	stats.staleDuration = time.Since(staleStarted)
+	stats.staleCount = len(stale)
+	if err != nil || len(stale) == 0 {
+		return err
+	}
 	fetchStarted := time.Now()
 	fetched, fetchErr := s.quotes.Fetch(ctx, stale)
-	fetchDuration = time.Since(fetchStarted)
-	priceCount = len(fetched)
+	stats.fetchDuration = time.Since(fetchStarted)
+	stats.priceCount = len(fetched)
 	if len(fetched) > 0 {
 		saveStarted := time.Now()
 		if err := s.repo.UpsertPrices(ctx, fetched); err != nil {
-			saveDuration = time.Since(saveStarted)
+			stats.saveDuration = time.Since(saveStarted)
 			return errors.Join(fetchErr, err)
 		}
-		saveDuration = time.Since(saveStarted)
+		stats.saveDuration = time.Since(saveStarted)
 	}
 	return fetchErr
 }

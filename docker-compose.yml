@@ -94,6 +94,7 @@ services:
       TZ: ${TZ:-Europe/Moscow}
       CURRENCY: ${CURRENCY:-RUB}
       PRICE_TTL: ${PRICE_TTL:-10m}
+      CRYPTO_WARM_INTERVAL: ${CRYPTO_WARM_INTERVAL:-0s}
       LOG_DIR: /var/log/task-expenses
     volumes:
       - app-logs:/var/log/task-expenses

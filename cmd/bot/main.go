@@ -138,7 +138,7 @@ func main() {
 		every(jobCtx, 10*time.Minute, logger, "итоги недели", expenses.SendWeeklyDigests)
 	}, func(jobCtx context.Context) {
 		every(jobCtx, 10*time.Minute, logger, "напоминания об учёте", expenses.SendEntryReminders)
-	}, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }, func(jobCtx context.Context) { handler.RunSubscriptionReminders(jobCtx, notifier) }); err != nil {
+	}, func(jobCtx context.Context) { syncPriceHistory(jobCtx, investments, logger) }, func(jobCtx context.Context) { warmCryptoQuotes(jobCtx, investments, cfg.CryptoWarmInterval) }, func(jobCtx context.Context) { watchCategoryLimits(jobCtx, expenses, logger) }, func(jobCtx context.Context) { handler.RunSubscriptionReminders(jobCtx, notifier) }); err != nil {
 		logger.Error("бот остановлен", "error", err)
 	}
 }

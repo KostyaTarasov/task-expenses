@@ -88,3 +88,25 @@ func remindDebts(ctx context.Context, debts *debt.Service, logger *slog.Logger) 
 		}
 	}
 }
+
+func warmCryptoQuotes(ctx context.Context, investments *invest.Service, interval time.Duration) {
+	if interval <= 0 {
+		return
+	}
+	for ctx.Err() == nil {
+		refreshCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err := investments.WarmCryptoQuotes(refreshCtx, interval)
+		cancel()
+		wait := interval
+		if err != nil {
+			wait = max(interval, 15*time.Minute)
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}

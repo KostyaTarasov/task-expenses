@@ -147,13 +147,20 @@ func (c *Client) Resolve(ctx context.Context, asset domain.Asset) ([]domain.Asse
 	return c.fetchCrypto(ctx, []string{asset.Ticker}, true)
 }
 
-// coinGeckoIDs — монеты, у которых по тикеру CoinGecko отдаёт не ту монету или ничего, и возможные id в порядке
-// проверки: берётся первый, по которому пришла цена. GRAM — новое имя Toncoin, а по тикеру TON нашлась бы другая
-// монета; в API у Toncoin id the-open-network, а toncoin и gram — на случай переименования.
 var coinGeckoIDs = map[string][]string{
-	"GRAM": {"the-open-network", "toncoin", "gram"},
-	"TON":  {"the-open-network", "toncoin", "gram"},
-	"ANTX": {"anthropic-xstock"},
+	"AAPLX":   {"apple-xstock"},
+	"ANTX":    {"anthropic-xstock"},
+	"BITCOIN": {"harrypotterobamasonic10inu-eth"},
+	"BTC":     {"bitcoin"},
+	"ETH":     {"ethereum"},
+	"GRAM":    {"the-open-network", "toncoin", "gram"},
+	"MRVLX":   {"marvell-xstock"},
+	"NVDAX":   {"nvidia-xstock"},
+	"SOL":     {"solana"},
+	"TON":     {"the-open-network", "toncoin", "gram"},
+	"TSLAX":   {"tesla-xstock"},
+	"XAUT":    {"tether-gold"},
+	"XLM":     {"stellar"},
 }
 
 func (c *Client) fetchCrypto(ctx context.Context, tickers []string, thorough bool) ([]domain.AssetPrice, error) {
@@ -209,6 +216,9 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string, thorough boo
 	lookups = lookups[:0]
 	stageStarted = time.Now()
 	for _, ticker := range tickers {
+		if ticker == "BITCOIN" {
+			continue
+		}
 		if !thorough && priced[ticker] {
 			continue
 		}

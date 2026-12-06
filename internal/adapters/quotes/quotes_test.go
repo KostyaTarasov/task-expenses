@@ -21,10 +21,10 @@ func TestFetchBatchesByProvider(t *testing.T) {
 			_, _ = w.Write([]byte(`{"coins":[]}`))
 		case "/cg/simple/price":
 			requests.Add(1)
-			if r.URL.Query().Get("symbols") != "eth,shib" {
-				t.Errorf("symbols = %q", r.URL.Query().Get("symbols"))
+			if r.URL.Query().Get("ids") != "ethereum,stellar" {
+				t.Errorf("ids = %q", r.URL.Query().Get("ids"))
 			}
-			_, _ = w.Write([]byte(`{"eth":{"usd":2420.02,"rub":200014},"shib":{"usd":1.2e-05,"rub":0.001}}`))
+			_, _ = w.Write([]byte(`{"ethereum":{"usd":2420.02,"rub":200014},"stellar":{"usd":1.2e-05,"rub":0.001}}`))
 		case "/iss/engines/stock/markets/shares/boards/TQBR/securities.json":
 			requests.Add(1)
 			_, _ = w.Write([]byte(`{"securities":{"columns":["SECID","PREVPRICE"],"data":[["LKOH",6051.5],["SBER",287.29]]},
@@ -36,7 +36,7 @@ func TestFetchBatchesByProvider(t *testing.T) {
 	defer server.Close()
 	client := New(server.URL+"/cg", server.URL+"/iss", time.Second)
 	prices, err := client.Fetch(context.Background(), []domain.Asset{
-		{Type: domain.CryptoAsset, Ticker: "ETH"}, {Type: domain.CryptoAsset, Ticker: "SHIB"},
+		{Type: domain.CryptoAsset, Ticker: "ETH"}, {Type: domain.CryptoAsset, Ticker: "XLM"},
 		{Type: domain.StockAsset, Ticker: "SBER"}, {Type: domain.StockAsset, Ticker: "LKOH"}, {Type: domain.StockAsset, Ticker: "NOPE"},
 	})
 	if err != nil {
@@ -50,7 +50,7 @@ func TestFetchBatchesByProvider(t *testing.T) {
 		got[price.Ticker+"/"+string(price.Currency)] = price.Price
 	}
 	want := map[string]domain.Price{
-		"ETH/USD": 242002000000, "ETH/RUB": 20001400000000, "SHIB/USD": 1200, "SHIB/RUB": 100000,
+		"ETH/USD": 242002000000, "ETH/RUB": 20001400000000, "XLM/USD": 1200, "XLM/RUB": 100000,
 		"SBER/RUB": 28962000000, "LKOH/RUB": 604200000000,
 	}
 	if len(got) != len(want) {
@@ -130,12 +130,12 @@ func TestFetchAsksSymbolsAndKnownIDsAtTheSameTime(t *testing.T) {
 			_, _ = w.Write([]byte(`{"the-open-network":{"usd":1.5,"rub":125}}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":7400000}}`))
+		_, _ = w.Write([]byte(`{"shib":{"usd":79930,"rub":7400000}}`))
 	}))
 	defer server.Close()
 	client := New(server.URL, server.URL, 5*time.Second)
 	started := time.Now()
-	prices, err := client.Fetch(context.Background(), []domain.Asset{{Type: domain.CryptoAsset, Ticker: "BTC"}, {Type: domain.CryptoAsset, Ticker: "GRAM"}})
+	prices, err := client.Fetch(context.Background(), []domain.Asset{{Type: domain.CryptoAsset, Ticker: "SHIB"}, {Type: domain.CryptoAsset, Ticker: "GRAM"}})
 	if elapsed := time.Since(started); elapsed > 550*time.Millisecond {
 		t.Fatalf("symbols and ids were asked one after another: %v", elapsed)
 	}
@@ -160,10 +160,12 @@ func TestFetchAsksRenamedCoinsByID(t *testing.T) {
 					_, _ = w.Write([]byte(c.search))
 				case r.URL.Path == "/search":
 					_, _ = w.Write([]byte(`{"coins":[]}`))
-				case query.Get("symbols") == "btc":
-					_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
-				case query.Get("ids") == "the-open-network,toncoin,gram":
-					_, _ = w.Write([]byte(c.ids))
+				case query.Get("ids") == "bitcoin,the-open-network,toncoin,gram":
+					coins := `{"bitcoin":{"usd":79930,"rub":6458513}}`
+					if c.ids != "{}" {
+						coins = coins[:len(coins)-1] + "," + c.ids[1:]
+					}
+					_, _ = w.Write([]byte(coins))
 				case query.Get("ids") == "gram-new":
 					_, _ = w.Write([]byte(`{"gram-new":{"usd":1.25,"rub":101}}`))
 				default:
@@ -204,7 +206,11 @@ func TestFetchFindsUnknownCoinsBySearchOnce(t *testing.T) {
 				_, _ = w.Write([]byte(`{"coins":[{"id":"something","name":"Something","symbol":"SMTH","market_cap_rank":10}]}`))
 			}
 		case query.Get("symbols") != "":
-			_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
+			_, _ = w.Write([]byte(`{}`))
+		case query.Get("ids") == "bitcoin":
+			_, _ = w.Write([]byte(`{"bitcoin":{"usd":79930,"rub":6458513}}`))
+		case query.Get("ids") == "bitcoin,newcoin":
+			_, _ = w.Write([]byte(`{"bitcoin":{"usd":79930,"rub":6458513},"newcoin":{"usd":2.5,"rub":202}}`))
 		case query.Get("ids") == "newcoin":
 			_, _ = w.Write([]byte(`{"newcoin":{"usd":2.5,"rub":202}}`))
 		default:
@@ -297,7 +303,11 @@ func TestFetchKeepsPricesWhenSearchFails(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		_, _ = w.Write([]byte(`{"btc":{"usd":79930,"rub":6458513}}`))
+		if r.URL.Query().Get("ids") == "bitcoin" {
+			_, _ = w.Write([]byte(`{"bitcoin":{"usd":79930,"rub":6458513}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer server.Close()
 	client := New(server.URL, server.URL, time.Second)
@@ -400,5 +410,65 @@ func TestFetchPrefersSearchedCoinWhenSymbolCollides(t *testing.T) {
 	}
 	if len(got) != 2 || got["NEWTOK/USD"] != 5000000000 || got["NEWTOK/RUB"] != 400000000000 {
 		t.Fatalf("prices after resolve = %v; want the cached coin id", got)
+	}
+}
+
+func TestEthereumBitcoinDoesNotFallBackToAmbiguousSymbol(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/simple/price" || r.URL.Query().Get("ids") != "harrypotterobamasonic10inu-eth" {
+			t.Errorf("unexpected fallback: %s", r.URL)
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	prices, err := New(server.URL, server.URL, time.Second).Resolve(context.Background(), domain.Asset{Type: domain.CryptoAsset, Ticker: "BITCOIN"})
+	if err != nil || len(prices) != 0 || requests.Load() != 1 {
+		t.Fatalf("prices = %v, requests = %d, err = %v", prices, requests.Load(), err)
+	}
+}
+
+func BenchmarkFetchCryptoBatch(b *testing.B) {
+	current := coinGeckoIDs
+	legacy := map[string][]string{"GRAM": {"the-open-network", "toncoin", "gram"}, "ANTX": {"anthropic-xstock"}}
+	assets := []domain.Asset{
+		{Type: domain.CryptoAsset, Ticker: "BTC"},
+		{Type: domain.CryptoAsset, Ticker: "BITCOIN"},
+		{Type: domain.CryptoAsset, Ticker: "GRAM"},
+		{Type: domain.CryptoAsset, Ticker: "ANTX"},
+	}
+	for _, mode := range []struct {
+		name string
+		ids  map[string][]string
+	}{{"old_parallel", legacy}, {"one_packet", current}} {
+		b.Run(mode.name, func(b *testing.B) {
+			coinGeckoIDs = mode.ids
+			defer func() { coinGeckoIDs = current }()
+			var calls atomic.Int64
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				time.Sleep(35 * time.Millisecond)
+				if r.URL.Path != "/simple/price" {
+					b.Errorf("unexpected endpoint: %s", r.URL)
+				}
+				if r.URL.Query().Get("symbols") != "" {
+					_, _ = w.Write([]byte(`{"btc":{"usd":1,"rub":80},"bitcoin":{"usd":0.01,"rub":0.8}}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"bitcoin":{"usd":1,"rub":80},"harrypotterobamasonic10inu-eth":{"usd":0.01,"rub":0.8},"the-open-network":{"usd":1.5,"rub":120},"anthropic-xstock":{"usd":125,"rub":10000}}`))
+			}))
+			defer server.Close()
+			client := New(server.URL, server.URL, time.Second)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				p, err := client.Fetch(context.Background(), assets)
+				if err != nil || len(p) != 8 {
+					b.Fatalf("prices = %v, err = %v", p, err)
+				}
+			}
+			b.StopTimer()
+			b.ReportMetric(float64(calls.Load())/float64(b.N), "requests/op")
+		})
 	}
 }

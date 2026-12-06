@@ -33,6 +33,7 @@ type Config struct {
 	SeedDemo            bool
 	WidgetsDisabled     bool
 	PriceTTL            time.Duration
+	CryptoWarmInterval  time.Duration
 	// AdminToken открывает служебные /api/admin/sql и /api/admin/logs, AdminDatabaseURL — подключение
 	// роли agent_rw для SQL, LogDir — папка, куда бот и API дублируют логи.
 	AdminToken       string
@@ -81,6 +82,10 @@ func Load() (Config, error) {
 	if err != nil || priceTTL <= 0 {
 		return Config{}, fmt.Errorf("PRICE_TTL должен быть положительной длительностью")
 	}
+	cryptoWarmInterval, err := time.ParseDuration(value("CRYPTO_WARM_INTERVAL", "0s"))
+	if err != nil || cryptoWarmInterval < 0 || (cryptoWarmInterval > 0 && cryptoWarmInterval < 5*time.Minute) {
+		return Config{}, fmt.Errorf("CRYPTO_WARM_INTERVAL должен быть 0s или не меньше 5m")
+	}
 	adminToken := strings.TrimSpace(os.Getenv("ADMIN_TOKEN"))
 	if adminToken != "" && len(adminToken) < minAdminToken {
 		return Config{}, fmt.Errorf("ADMIN_TOKEN должен быть не короче %d символов, например: openssl rand -hex 32", minAdminToken)
@@ -97,7 +102,7 @@ func Load() (Config, error) {
 		LLMSpeechModel:     strings.TrimSpace(os.Getenv("LLM_SPEECH_MODEL")), LLMVisionModel: strings.TrimSpace(os.Getenv("LLM_VISION_MODEL")),
 		LLMMaxOutputTokens: outputTokens, LLMTimeout: timeout, LLMConcurrency: concurrency, Temperature: temperature, DatabaseURL: os.Getenv("DATABASE_URL"),
 		HTTPAddr: value("HTTP_ADDR", ":8080"), Location: location,
-		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, WidgetsDisabled: widgetsDisabled, PriceTTL: priceTTL,
+		Currency: value("CURRENCY", "RUB"), SeedDemo: seed, WidgetsDisabled: widgetsDisabled, PriceTTL: priceTTL, CryptoWarmInterval: cryptoWarmInterval,
 	}, nil
 }
 
