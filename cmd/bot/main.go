@@ -53,7 +53,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer repo.Close()
-	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second).WithLogger(logger)
+	quoteClient := quotes.New(quotes.DefaultCoinGeckoURL, quotes.DefaultMOEXURL, 10*time.Second).WithLogger(logger).WithCoinMarketCap(quotes.DefaultCoinMarketCapURL, cfg.CoinMarketCapAPIKey)
 	rates := budget.SharedRates(quoteClient, cfg.Location).WithHistory(repo, quoteClient)
 	expenses := budget.New(repo, cfg.Location).WithRates(rates).WithAccounts(repo).WithInputCurrency(repo).WithLanguage(repo)
 	fallbackURL, fallbackKey := cfg.FallbackEndpoint()

@@ -34,6 +34,7 @@ type Config struct {
 	WidgetsDisabled     bool
 	PriceTTL            time.Duration
 	CryptoWarmInterval  time.Duration
+	CoinMarketCapAPIKey string
 	// AdminToken открывает служебные /api/admin/sql и /api/admin/logs, AdminDatabaseURL — подключение
 	// роли agent_rw для SQL, LogDir — папка, куда бот и API дублируют логи.
 	AdminToken       string
@@ -91,7 +92,8 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("ADMIN_TOKEN должен быть не короче %d символов, например: openssl rand -hex 32", minAdminToken)
 	}
 	return Config{
-		AdminToken: adminToken, AdminDatabaseURL: os.Getenv("ADMIN_DATABASE_URL"), LogDir: os.Getenv("LOG_DIR"),
+		CoinMarketCapAPIKey: strings.TrimSpace(os.Getenv("COINMARKETCAP_API_KEY")),
+		AdminToken:          adminToken, AdminDatabaseURL: os.Getenv("ADMIN_DATABASE_URL"), LogDir: os.Getenv("LOG_DIR"),
 		TelegramToken: os.Getenv("TELEGRAM_BOT_TOKEN"), TelegramBotUsername: botUsername, AdminIDs: admins,
 		PanelURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("PANEL_URL")), "/"),
 		LLMBaseURL: strings.TrimRight(value("LLM_BASE_URL", "https://api.openai.com/v1"), "/"),

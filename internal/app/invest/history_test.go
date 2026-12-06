@@ -190,3 +190,38 @@ func TestSyncPriceHistoryRejectsHistoryOfAnotherCoin(t *testing.T) {
 		t.Fatalf("history not reloaded from the first purchase: %d prices", reloaded)
 	}
 }
+
+type marketCapHistoryFixture struct {
+	fakeHistorySource
+	prices []domain.DailyPrice
+	from   time.Time
+}
+
+func (*marketCapHistoryFixture) UsesCoinMarketCap() bool { return true }
+
+func (f *marketCapHistoryFixture) MarketCapHistory(_ context.Context, _ []domain.Asset, from, _ time.Time) ([]domain.DailyPrice, error) {
+	f.from = from
+	return f.prices, nil
+}
+
+func TestMarketCapChartKeepsOldHistoryAndOnlyAddsPricesInMemory(t *testing.T) {
+	s, _, _, _ := newTestInvestments()
+	asset := domain.Asset{Type: domain.CryptoAsset, Ticker: "BTC"}
+	first := utcDay(s.today()).AddDate(0, 0, -3)
+	next := first.AddDate(0, 0, 1)
+	old := domain.DailyPrice{Asset: asset, Currency: domain.USD, Day: domain.Date{Time: first}, Price: 10}
+	added := domain.DailyPrice{Asset: asset, Currency: domain.USD, Day: domain.Date{Time: next}, Price: 20}
+	changed := old
+	changed.Price = 30
+	repo := &memoryHistory{prices: []domain.DailyPrice{old}}
+	source := &marketCapHistoryFixture{prices: []domain.DailyPrice{changed, added}}
+	s.WithPriceHistory(repo, source)
+	walk := historyWalk{series: map[domain.Asset][]domain.DailyPrice{asset: {old}}}
+	s.addMarketCapHistory(context.Background(), &walk, []domain.Asset{asset}, first)
+	if !source.from.Equal(next) || len(walk.series[asset]) != 2 || walk.series[asset][0].Price != old.Price || walk.series[asset][1].Price != added.Price {
+		t.Fatalf("запрошено с %v; график: %v", source.from, walk.series[asset])
+	}
+	if len(repo.prices) != 1 || repo.prices[0] != old {
+		t.Fatalf("постоянная история изменилась: %v", repo.prices)
+	}
+}

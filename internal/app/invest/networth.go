@@ -46,6 +46,7 @@ func (s *Service) netWorthPrepared(ctx context.Context, summary domain.Summary, 
 			worth.AssetsValue += *position.ValueRUB
 			if position.AssetType == domain.CryptoAsset {
 				worth.CryptoValue += *position.ValueRUB
+				worth.CoinMarketCap = portfolio.CoinMarketCap
 			} else {
 				worth.StocksValue += *position.ValueRUB
 			}

@@ -310,7 +310,7 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 	if err != nil {
 		return domain.Portfolio{}, err
 	}
-	portfolio := domain.Portfolio{Positions: []domain.Position{}, Closed: []domain.Position{}}
+	portfolio := domain.Portfolio{Positions: []domain.Position{}, Closed: []domain.Position{}, CoinMarketCap: s.usesCoinMarketCap()}
 	if len(holdings) == 0 && len(sales) == 0 {
 		return portfolio, nil
 	}
@@ -393,6 +393,13 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 	}
 	for _, position := range positions {
 		if position.Quantity > 0 {
+			if portfolio.CoinMarketCap && position.AssetType == domain.CryptoAsset &&
+				(position.PriceUpdatedAt == nil || s.now().Sub(*position.PriceUpdatedAt) >= s.priceTTL) {
+				portfolio.StalePrices = true
+				if portfolio.Warning == "" {
+					portfolio.Warning = "Для части криптовалют пока нет свежих котировок"
+				}
+			}
 			portfolio.Positions = append(portfolio.Positions, position)
 		} else {
 			portfolio.Closed = append(portfolio.Closed, position)
@@ -465,6 +472,9 @@ func (s *Service) currentPrice(ctx context.Context, asset domain.Asset, currency
 		return 0, fmt.Errorf("%w: не удалось получить котировку %s, попробуй позже", domain.ErrValidation, asset.Ticker)
 	}
 	where := "на CoinGecko"
+	if s.usesCoinMarketCap() {
+		where = "на CoinMarketCap"
+	}
 	if asset.Type == domain.StockAsset {
 		where = "на Мосбирже (режим TQBR)"
 	}

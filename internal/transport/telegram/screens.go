@@ -70,6 +70,9 @@ func formatNetWorth(w domain.NetWorth, accounts []domain.AccountBalance, lang st
 	if w.DebtsIOwe != 0 {
 		lines = append(lines, langText(textWorthIOwe, textWorthIOweEN, lang)+money(-w.DebtsIOwe, "RUB"))
 	}
+	if w.CoinMarketCap {
+		lines = append(lines, textCoinMarketCapAttribution)
+	}
 	if w.Warning != "" {
 		lines = append(lines, "", langText(textWarning, textWarningEN, lang)+w.Warning)
 	}
@@ -177,6 +180,9 @@ func formatPortfolio(p domain.Portfolio, action menuAction, location *time.Locat
 	}
 	if oldest != nil {
 		lines = append(lines, langText(textPricesAt, textPricesAtEN, lang)+oldest.In(location).Format("02.01 15:04"))
+	}
+	if p.CoinMarketCap && slices.Contains(types, domain.CryptoAsset) {
+		lines = append(lines, textCoinMarketCapAttribution)
 	}
 	if p.Warning != "" {
 		lines = append(lines, langText(textWarning, textWarningEN, lang)+html.EscapeString(p.Warning))

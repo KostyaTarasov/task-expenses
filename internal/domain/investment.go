@@ -218,9 +218,10 @@ type DailyPriceRange struct {
 }
 
 type PortfolioHistory struct {
-	Currency Currency         `json:"currency"`
-	Points   []PortfolioPoint `json:"points"`
-	Warning  string           `json:"warning,omitempty"`
+	CoinMarketCap bool             `json:"coinmarketcap,omitempty"`
+	Currency      Currency         `json:"currency"`
+	Points        []PortfolioPoint `json:"points"`
+	Warning       string           `json:"warning,omitempty"`
 }
 
 type PortfolioPoint struct {
@@ -387,6 +388,7 @@ type Position struct {
 }
 
 type Portfolio struct {
+	CoinMarketCap bool       `json:"coinmarketcap,omitempty"`
 	Positions     []Position `json:"positions"`
 	Closed        []Position `json:"closed"`
 	TotalValueRUB Money      `json:"total_value_rub"`
@@ -457,6 +459,7 @@ type CapitalMove struct {
 }
 
 type NetWorth struct {
+	CoinMarketCap      bool   `json:"coinmarketcap,omitempty"`
 	OpeningCash        Money  `json:"opening_cash"`
 	IncomeAmount       Money  `json:"income_amount"`
 	ExpenseAmount      Money  `json:"expense_amount"`

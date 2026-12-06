@@ -304,6 +304,7 @@ export type Position = {
   realized: number
 }
 export type Portfolio = {
+  coinmarketcap?: boolean
   positions: Position[]
   closed: Position[]
   total_value_rub: number
@@ -319,6 +320,7 @@ export type PortfolioPoint = {
   sold: number
 }
 export type PortfolioHistory = {
+  coinmarketcap?: boolean
   currency: AssetCurrency
   points: PortfolioPoint[]
   warning?: string
@@ -450,6 +452,7 @@ export type Budget = {
   warning?: string
 }
 export type NetWorth = {
+  coinmarketcap?: boolean
   opening_cash: number
   income_amount: number
   expense_amount: number

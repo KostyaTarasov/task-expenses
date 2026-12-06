@@ -118,6 +118,7 @@ export function PortfolioChart({
   return (
     <section className="chart">
       <div className="chart-controls">{controls}</div>
+      {history.coinmarketcap && <p className="hint"><a href="https://coinmarketcap.com/" target="_blank" rel="noreferrer">Data provided by CoinMarketCap.com</a></p>}
       {history.warning && <p className="notice">{history.warning}</p>}
       {selected && (
         <>

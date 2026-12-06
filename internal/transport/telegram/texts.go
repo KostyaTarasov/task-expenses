@@ -2200,3 +2200,5 @@ const (
 	buttonBankDraftReview   = "Проверить операции"
 	buttonBankDraftReviewEN = "Review operations"
 )
+
+const textCoinMarketCapAttribution = `<a href="https://coinmarketcap.com/">Data provided by CoinMarketCap.com</a>`

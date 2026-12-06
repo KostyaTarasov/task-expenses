@@ -192,6 +192,7 @@ export function Investments({ users, today, localToday, userID, revision, active
             : positions.length || closed.length ? formatMoney(value) : <small className="hint">{t('Пока нет')}</small>
         const chartTicker = chartSelection[type]
         return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? t('Криптовалюта и доходность') : t('Акции и доходность')} icon={<NavigationIcon name="investments" />} amount={amount} open={isOpen(type)} onToggle={onSectionToggle}>
+          {type === 'crypto' && portfolio?.coinmarketcap && <p className="hint"><a href="https://coinmarketcap.com/" target="_blank" rel="noreferrer">Data provided by CoinMarketCap.com</a></p>}
           {loading && !portfolio ? <p role="status">{t('Загрузка…')}</p> : <>
             {!positions.length && !closed.length && !loadErrors.portfolio ? (
               <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ {t('Покупка')}</button></p>

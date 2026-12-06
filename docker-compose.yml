@@ -53,6 +53,7 @@ services:
       SEED_DEMO: ${SEED_DEMO:-false}
       ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-}
       PRICE_TTL: ${PRICE_TTL:-10m}
+      COINMARKETCAP_API_KEY: ${COINMARKETCAP_API_KEY:-}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       ADMIN_DATABASE_URL: ${ADMIN_DATABASE_URL:-}
       LOG_DIR: /var/log/task-expenses
@@ -94,6 +95,7 @@ services:
       TZ: ${TZ:-Europe/Moscow}
       CURRENCY: ${CURRENCY:-RUB}
       PRICE_TTL: ${PRICE_TTL:-10m}
+      COINMARKETCAP_API_KEY: ${COINMARKETCAP_API_KEY:-}
       CRYPTO_WARM_INTERVAL: ${CRYPTO_WARM_INTERVAL:-5m}
       LOG_DIR: /var/log/task-expenses
     volumes:

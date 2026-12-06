@@ -22,6 +22,16 @@ type PriceHistorySource interface {
 	RateHistory(context.Context, domain.Asset, time.Time, time.Time) ([]domain.DailyPrice, error)
 }
 
+type marketCapHistorySource interface {
+	UsesCoinMarketCap() bool
+	MarketCapHistory(context.Context, []domain.Asset, time.Time, time.Time) ([]domain.DailyPrice, error)
+}
+
+func (s *Service) usesCoinMarketCap() bool {
+	source, ok := s.quotes.(interface{ UsesCoinMarketCap() bool })
+	return ok && source.UsesCoinMarketCap()
+}
+
 var usdRate = domain.Asset{Type: domain.FXAsset, Ticker: string(domain.USD)}
 
 const rateLead = 15
@@ -105,6 +115,9 @@ func (s *Service) SyncPriceHistory(ctx context.Context) error {
 		}
 	}
 	for _, asset := range assets {
+		if asset.Type == domain.CryptoAsset && s.usesCoinMarketCap() {
+			continue
+		}
 		if err := s.dropForeignHistory(ctx, asset, current[asset], ranges); err != nil {
 			return err
 		}
@@ -185,7 +198,7 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	if userID != nil && *userID <= 0 {
 		return domain.PortfolioHistory{}, fmt.Errorf("%w: некорректный user_id", domain.ErrValidation)
 	}
-	result := domain.PortfolioHistory{Currency: currency, Points: []domain.PortfolioPoint{}}
+	result := domain.PortfolioHistory{Currency: currency, Points: []domain.PortfolioPoint{}, CoinMarketCap: s.usesCoinMarketCap() && filter.Type != domain.StockAsset}
 	if s.history == nil {
 		return result, fmt.Errorf("%w: история цен не подключена", domain.ErrValidation)
 	}
@@ -303,6 +316,7 @@ func (s *Service) loadHistoryPrices(ctx context.Context, walk *historyWalk, star
 			walk.series[price.Asset] = append(walk.series[price.Asset], price)
 		}
 	}
+	s.addMarketCapHistory(ctx, walk, assets, start)
 	rates, err := s.history.ListDailyPrices(ctx, []domain.Asset{usdRate}, domain.RUB, start.AddDate(0, 0, -rateLead))
 	if err != nil {
 		return err
@@ -429,4 +443,51 @@ func (s *Service) amountIn(ctx context.Context, amount domain.Money, from domain
 		return domain.ConvertAt(amount, rate), exact
 	}
 	return domain.ConvertBack(amount, rate), exact
+}
+
+func (s *Service) addMarketCapHistory(ctx context.Context, walk *historyWalk, assets []domain.Asset, start time.Time) {
+	source, ok := s.historySource.(marketCapHistorySource)
+	if !ok || !source.UsesCoinMarketCap() {
+		return
+	}
+	end := utcDay(s.today()).AddDate(0, 0, -1)
+	var from time.Time
+	var pending []domain.Asset
+	for _, asset := range assets {
+		if asset.Type != domain.CryptoAsset {
+			continue
+		}
+		day := start
+		series := walk.series[asset]
+		if len(series) > 0 {
+			day = utcDay(series[len(series)-1].Day.Time).AddDate(0, 0, 1)
+		}
+		if day.After(end) {
+			continue
+		}
+		pending = append(pending, asset)
+		if from.IsZero() || day.Before(from) {
+			from = day
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	request, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	prices, err := source.MarketCapHistory(request, pending, from, end)
+	if err != nil && s.logger != nil {
+		s.logger.Warn("не удалось дополнить график ценами CoinMarketCap", "error", err)
+	}
+	lastSaved := map[domain.Asset]time.Time{}
+	for _, asset := range pending {
+		if series := walk.series[asset]; len(series) > 0 {
+			lastSaved[asset] = series[len(series)-1].Day.Time
+		}
+	}
+	for _, price := range prices {
+		if price.Day.After(lastSaved[price.Asset]) {
+			walk.series[price.Asset] = append(walk.series[price.Asset], price)
+		}
+	}
 }
