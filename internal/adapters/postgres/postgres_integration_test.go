@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -697,5 +698,64 @@ func TestOperationTotalsAndLimitsMatchSummaryAndScope(t *testing.T) {
 	}
 	if limits, err := p.CategoryLimits(ctx, &other); err != nil || len(limits) != 1 {
 		t.Fatalf("other limits = %+v, err = %v", limits, err)
+	}
+}
+
+func TestPhotoUploadResultCurrency(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	store, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	owner := time.Now().UnixNano()
+	if err := store.UpsertUser(ctx, owner, "synthetic photo status"); err != nil {
+		t.Fatal(err)
+	}
+	usd := "USD"
+	for i, tc := range []struct {
+		name       string
+		status     string
+		outcome    string
+		processing bool
+		currency   *string
+		want       string
+	}{
+		{"queued", "queued", "", false, nil, ""},
+		{"processing", "processing", "", true, nil, ""},
+		{"ready-without-currency", "ready", "ready", false, nil, ""},
+		{"ready-with-currency", "ready", "ready", false, &usd, "USD"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := fmt.Sprintf("%016x%016x", owner, i)
+			var claimedAt *time.Time
+			if tc.processing {
+				now := time.Now()
+				claimedAt = &now
+			}
+			if _, err := store.db(ctx).Exec(ctx, "INSERT INTO receipt_photo_requests (id,user_id,file_id,mime,intent,expires_at,outcome,claimed_at,currency) VALUES ($1,$2,'','image/jpeg','investments',now()+interval '1 hour',$3,$4,$5)", id, owner, tc.outcome, claimedAt, tc.currency); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.db(ctx).Exec(ctx, "INSERT INTO statement_photo_batches (id,user_id,photo_count,uploaded_at,expires_at,outcome,claimed_at,currency) VALUES ($1,$2,1,now(),now()+interval '1 hour',$3,$4,$5)", id, owner, tc.outcome, claimedAt, tc.currency); err != nil {
+				t.Fatal(err)
+			}
+			for _, read := range []struct {
+				name string
+				get  func(context.Context, string, int64) (domain.PhotoUploadResult, error)
+			}{{"investment", store.ReceiptPhotoResult}, {"statement", store.StatementPhotoResult}} {
+				got, err := read.get(ctx, id, owner)
+				if err != nil || got.Status != tc.status || got.Currency != tc.want {
+					t.Errorf("%s: status=%q currency=%q err=%v", read.name, got.Status, got.Currency, err)
+				}
+				if _, err := read.get(ctx, id, owner+1); !errors.Is(err, domain.ErrReceiptNotFound) {
+					t.Errorf("%s: unexpected result for another owner: %v", read.name, err)
+				}
+			}
+		})
 	}
 }

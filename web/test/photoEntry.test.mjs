@@ -25,7 +25,15 @@ test('result opens operations inside the panel and polls once per interval until
   assert.doesNotMatch(tsx, /href=\{`\?tab=operations/)
   assert.match(tsx, /onClick=\{\(\) => onOpenOperations\(result\.editToken\)\}/)
   assert.match(main, /onOpenOperations=\{token => \{ if \(token\) setEditSession\(token\); selectTab\('operations'\) \}\}/)
-  assert.match(tsx, /\}, \[pendingID, pendingKind\]\)/)
+  assert.match(tsx, /\}, \[userID, pendingID, pendingKind\]\)/)
   assert.match(tsx, /cause\.status === 404/)
   assert.match(tsx, /setError\(''\)\n\s*setResult\(null\)/)
+})
+
+test('photo result remains available after the picker closes and with one matching account', () => {
+  assert.match(tsx, /if \(!userID \|\| !pendingID\) return/)
+  assert.doesNotMatch(tsx, /if \(!open \|\| !userID\) return/)
+  assert.match(tsx, /matchingAccounts\.length > 1/)
+  assert.match(tsx, /matchingAccounts\?\.length === 0/)
+  assert.match(tsx, /!accountChoice && <button/)
 })

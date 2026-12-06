@@ -114,7 +114,7 @@ func (p *Store) ReceiptPhotoResult(ctx context.Context, id string, owner int64) 
 	var out domain.PhotoUploadResult
 	err := p.db(ctx).QueryRow(ctx, `SELECT id,
 		CASE WHEN outcome<>'' THEN outcome WHEN claimed_at IS NOT NULL THEN 'processing' ELSE 'queued' END,
-		result,edit_token,currency
+		result,edit_token,COALESCE(currency,'')
 		FROM receipt_photo_requests WHERE id=$1 AND user_id=$2 AND intent<>''`, id, owner).Scan(&out.ID, &out.Status, &out.Result, &out.EditToken, &out.Currency)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, domain.ErrReceiptNotFound

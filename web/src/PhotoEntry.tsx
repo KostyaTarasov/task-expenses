@@ -29,18 +29,17 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
   const [result, setResult] = useState<UploadResult | null>(null)
-  const [accounts, setAccounts] = useState<AccountBalance[]>([])
-  const [accountsLoaded, setAccountsLoaded] = useState(false)
-  const [accountChoice, setAccountChoice] = useState<{ currency: string; accounts: AccountBalance[] } | null>(null)
+  const [matchingAccounts, setMatchingAccounts] = useState<AccountBalance[] | null>(null)
+  const accountChoice = result?.currency && matchingAccounts && matchingAccounts.length > 1
+    ? { currency: result.currency, accounts: matchingAccounts } : null
 
   const pending = result && pendingStatuses.includes(result.status) ? result : null
   const pendingID = pending?.id
   const pendingKind = pending?.kind
 
   useEffect(() => {
-    if (!open || !userID) return
+    if (!userID || !pendingID) return
     let active = true
-    if (!pendingID) return
     const load = () => {
       const request = pendingKind === 'statement' ? api.statementResult(pendingID) : api.photoResult(pendingID)
       request.then(response => {
@@ -53,34 +52,27 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
     load()
     const timer = window.setInterval(load, 2000)
     return () => { active = false; window.clearInterval(timer) }
-  }, [pendingID, pendingKind])
+  }, [userID, pendingID, pendingKind])
 
   useEffect(() => {
     const done = Boolean(result && !pendingStatuses.includes(result.status))
-    if (!done || result?.status === 'failed' || !result?.currency || !result?.editToken || accountChoice) return
+    if (!userID || !done || result?.status === 'failed' || !result?.currency || !result?.editToken) return
     let active = true
     api.accounts(userID)
       .then(response => {
         if (!active) return
-        setAccounts(response.items.filter(account => !account.archived && String(account.user_id) === userID))
-        setAccountsLoaded(true)
-        const matching = response.items.filter(account => !account.archived && String(account.user_id) === userID && account.currency === result.currency)
-        if (matching.length > 1) {
-          setAccountChoice({ currency: result.currency, accounts: matching })
-        }
+        setMatchingAccounts(response.items.filter(account => !account.archived && String(account.user_id) === userID && account.currency === result.currency))
       })
-      .catch(() => { if (active) setAccountsLoaded(true) })
+      .catch(() => {})
     return () => { active = false }
-  }, [result, userID, accountChoice])
+  }, [result, userID])
 
   const send = async (mode: Mode, files: File[], accountID?: number) => {
     setOpen(false)
     setBusy(true)
     setError('')
     setResult(null)
-    setAccountChoice(null)
-    setAccounts([])
-    setAccountsLoaded(false)
+    setMatchingAccounts(null)
     try {
       const photos: Blob[] = []
       for (const file of files) photos.push(await prepareReceiptPhoto(file))
@@ -113,7 +105,6 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
         await api.updateIncome(income.id, { account_id: accountID })
       }
     } catch {
-      // не критично — операции откроются и пользователь сможет исправить счёт вручную
     }
     onOpenOperations(result.editToken)
   }
@@ -139,8 +130,8 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
         </button>)}
         <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{t('На основной счёт')}</button>
       </div>)}
-      {done && result.status !== 'failed' && !accountChoice && result.currency && accountsLoaded && <p className="error">{t('Счетов в валюте {currency} не найдено. Операции записаны на основной счёт.', { currency: result.currency })}</p>}
-      {done && result.status !== 'failed' && !accountChoice && !result.currency && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
+      {done && result.status !== 'failed' && result.currency && matchingAccounts?.length === 0 && <p className="error">{t('Счетов в валюте {currency} не найдено. Операции записаны на основной счёт.', { currency: result.currency })}</p>}
+      {done && result.status !== 'failed' && !accountChoice && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
     </div>}
     {open && <PhotoModes onChosen={(mode, files, accountID) => void send(mode, files, accountID)} onClose={() => setOpen(false)} />}
   </>
