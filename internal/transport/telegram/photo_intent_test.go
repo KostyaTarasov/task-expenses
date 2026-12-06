@@ -1794,3 +1794,47 @@ func TestStatementPhotoLinksToDraftWithoutRecording(t *testing.T) {
 		t.Fatalf("statement wrote before confirmation: %+v %v", list, err)
 	}
 }
+
+func TestRubleInvestmentPhotoPicksAccountBeforeSaving(t *testing.T) {
+	for _, tc := range []struct {
+		name, action string
+		expected     int64
+	}{
+		{name: "main", action: "pick:0", expected: 0},
+		{name: "named", action: "pick:7", expected: 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, repo := newInvestPhotoBot(t,
+				domain.Account{ID: 7, UserID: 42, Name: "Рублёвая карта", Currency: "RUB"},
+				domain.Account{ID: 8, UserID: 42, Name: "USD account", Currency: "USD"},
+			)
+			f.vision.text = `{"kind":"buy","status":"filled","paid":"3000 ₽","received":"10 SBER"}`
+			f.message(1, "крипта", true)
+			markup := f.fake.find(t, "sendMessage", "42", textPhotoTradePickAccountFilled).form["reply_markup"]
+			if !strings.Contains(markup, domain.MainAccountName) || !strings.Contains(markup, "Рублёвая карта") || strings.Contains(markup, "USD account") || strings.Contains(markup, buttonPhotoTradeSave) {
+				t.Fatalf("unexpected picker: %s", markup)
+			}
+			pending := f.pendingInvest(t)
+			f.clickInvest(pending, "save", 42, 42)
+			if len(repo.holdings) != 0 {
+				t.Fatal("saved without account")
+			}
+			f.clickInvest(pending, "save:8", 42, 42)
+			if len(repo.holdings) != 0 {
+				t.Fatal("saved on an account in a different currency")
+			}
+			f.clickInvest(pending, tc.action, 42, 42)
+			if len(repo.holdings) != 0 {
+				t.Fatal("picking saved the trade")
+			}
+			f.clickInvest(pending, "save", 42, 42)
+			if len(repo.holdings) != 1 {
+				t.Fatalf("holdings = %v", repo.holdings)
+			}
+			got := repo.holdings[0].AccountID
+			if tc.expected == 0 && got != nil || tc.expected > 0 && (got == nil || *got != tc.expected) {
+				t.Fatalf("account = %v, want %d (0 = nil)", got, tc.expected)
+			}
+		})
+	}
+}

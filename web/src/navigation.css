@@ -270,16 +270,17 @@ html {
   background: var(--photo-entry-background);
   color: var(--app-text);
   text-align: left;
-  transition: transform .15s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .18s ease, border-color .18s ease;
 }
 
 .app-shell > .photo-entry:active:not(:disabled) {
-  transform: scale(.98);
+  background: color-mix(in srgb, var(--photo-entry-background) 88%, var(--app-apricot));
+  border-color: color-mix(in srgb, var(--photo-entry-border) 75%, var(--app-apricot));
 }
 
 .app-shell > .photo-entry:active:not(:disabled) .photo-entry-plus {
-  transform: scale(.8);
-  transition: transform .12s ease-out;
+  background: color-mix(in srgb, var(--app-button) 85%, var(--app-apricot));
 }
 
 .app-shell > .photo-entry:disabled {
@@ -312,7 +313,7 @@ html {
   height: 32px;
   background: var(--app-button);
   color: var(--app-button-text);
-  transition: transform .3s cubic-bezier(.34, 1.56, .64, 1);
+  transition: background-color .18s ease;
 }
 
 .photo-entry-plus svg {
@@ -1069,16 +1070,6 @@ html:has(.app-shell .overlay) {
   font-size: 26px;
 }
 
-.photo-modes .modal-close {
-  transition: transform .3s cubic-bezier(.34, 1.56, .64, 1), background-color .15s ease;
-}
-
-.photo-modes .modal-close:active {
-  transform: scale(.85);
-  background: var(--app-hover);
-  transition: transform .12s ease-out, background-color .12s ease;
-}
-
 .modal p {
   margin: 0;
 }
@@ -1265,7 +1256,6 @@ html:has(.ops-limit-form input:focus) {
   .workspace-chevron,
   .app-shell > .photo-entry,
   .photo-entry-plus,
-  .photo-modes .modal-close,
   .workspace-icon-button,
   .workspace-excel-button {
     transition: none;

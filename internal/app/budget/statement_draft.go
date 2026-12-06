@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,9 +34,12 @@ func (s *Service) SaveStatementDraft(ctx context.Context, owner int64, draft dom
 			return "", fmt.Errorf("операция %d: %w", i+1, err)
 		}
 		if row.AccountID == nil {
-			row.AccountID, err = s.PickAccount(ctx, owner, nil, row.Currency)
+			accounts, err := s.PhotoAccountCandidates(ctx, owner, row.Currency)
 			if err != nil {
 				return "", err
+			}
+			if len(accounts) == 1 && accounts[0].ID != 0 {
+				row.AccountID = &accounts[0].ID
 			}
 		}
 	}
@@ -118,23 +122,15 @@ func (s *Service) validateStatementRow(row domain.StatementDraftRow) (time.Time,
 }
 
 func (s *Service) writeStatementDraftRow(ctx context.Context, owner int64, row domain.StatementDraftRow, date time.Time) error {
-	if row.Currency != "RUB" {
-		accounts, err := s.CurrencyAccounts(ctx, owner, row.Currency)
-		if err != nil {
-			return err
-		}
-		if len(accounts) > 1 {
-			known := false
-			for _, account := range accounts {
-				if row.AccountID != nil && *row.AccountID == account.ID {
-					known = true
-					break
-				}
-			}
-			if !known {
-				return fmt.Errorf("%w: выберите счёт в %s", domain.ErrValidation, row.Currency)
-			}
-		}
+	accounts, err := s.PhotoAccountCandidates(ctx, owner, row.Currency)
+	if err != nil {
+		return err
+	}
+	if row.AccountID == nil && len(accounts) > 1 || row.AccountID != nil && (row.Currency == "RUB" || len(accounts) > 1) && !slices.ContainsFunc(accounts, func(account domain.Account) bool { return account.ID == *row.AccountID }) {
+		return fmt.Errorf("%w: выберите счёт в %s", domain.ErrValidation, row.Currency)
+	}
+	if len(accounts) == 1 && row.AccountID == nil && accounts[0].ID != 0 {
+		row.AccountID = &accounts[0].ID
 	}
 	switch row.Kind {
 	case "expense":

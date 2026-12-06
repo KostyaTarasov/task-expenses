@@ -6,10 +6,10 @@ import { t } from './i18n.ts'
 import type { AccountBalance, StatementDraftInputRow } from './types'
 
 function matchingAccounts(accounts: AccountBalance[], currency: string) {
-  if (currency === 'RUB') return []
   const active = accounts.filter(account => !account.archived)
   const exact = active.filter(account => account.currency === currency)
-  return exact.length || currency !== 'USD' ? exact : active.filter(account => account.currency === 'USDT')
+  const equivalent = currency === 'USD' ? 'USDT' : currency === 'USDT' ? 'USD' : null
+  return exact.length || !equivalent ? exact : active.filter(account => account.currency === equivalent)
 }
 
 export function StatementReview({ token, userID, onClose, onSaved }: { token: string; userID: string; onClose: () => void; onSaved: () => void }) {

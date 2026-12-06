@@ -419,6 +419,13 @@ func (s *Service) operationAccount(ctx context.Context, userID int64, requested 
 	return &accounts[0], nil
 }
 
+func (s *Service) PhotoAccountCandidates(ctx context.Context, userID int64, currency string) ([]domain.Account, error) {
+	if normalizeCurrency(currency) != "RUB" {
+		return s.CurrencyAccounts(ctx, userID, currency)
+	}
+	return s.DefaultAccountCandidates(ctx, userID, "RUB")
+}
+
 func (s *Service) CurrencyAccounts(ctx context.Context, userID int64, currency string) ([]domain.Account, error) {
 	currency = normalizeCurrency(currency)
 	if s.accounts == nil || currency == "RUB" {

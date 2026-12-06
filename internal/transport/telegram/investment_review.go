@@ -16,14 +16,14 @@ func (h *Handler) pickInvestmentReviewAccount(ctx context.Context, b *bot.Bot, p
 		h.investPhotoMu.Unlock()
 	}()
 	id, err := strconv.ParseInt(rawID, 10, 64)
-	if err != nil || id <= 0 || h.service == nil {
+	if err != nil || id < 0 || h.service == nil {
 		return
 	}
 	currency := pending.purchase.accountCurrency()
 	if pending.sale != nil {
 		currency = pending.sale.accountCurrency
 	}
-	accounts, err := h.service.CurrencyAccounts(ctx, pending.userID, currency)
+	accounts, err := h.service.PhotoAccountCandidates(ctx, pending.userID, currency)
 	if err != nil {
 		h.logger.Warn("не удалось проверить счёт сделки", "error", err)
 		return

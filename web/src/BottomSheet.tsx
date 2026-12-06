@@ -4,7 +4,7 @@ import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 
 export type Leave = (done: () => void) => void
 
-export function BottomSheet({ title, className, onClose, closable = true, children }: { title: string; className: string; onClose: () => void; closable?: boolean; children: (leave: Leave) => ReactNode }) {
+export function BottomSheet({ title, className, onClose, closable = true, showCloseButton = true, children }: { title: string; className: string; onClose: () => void; closable?: boolean; showCloseButton?: boolean; children: (leave: Leave) => ReactNode }) {
   const [leaving, setLeaving] = useState<() => void>()
   const leave: Leave = done => {
     if (leaving) return
@@ -68,7 +68,7 @@ export function BottomSheet({ title, className, onClose, closable = true, childr
       onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}
       onClickCapture={event => { if (!dragged.current) return; dragged.current = false; event.preventDefault(); event.stopPropagation() }}>
       <span className="sheet-grabber" aria-hidden="true" />
-      <ModalHeading title={title} onClose={close} />
+      <ModalHeading title={title} onClose={close} showCloseButton={showCloseButton} />
       {children(leave)}
     </div>
   </div>

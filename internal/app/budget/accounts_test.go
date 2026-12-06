@@ -447,3 +447,50 @@ func TestPickAccountMatchesEquivalentUSDAndUSDT(t *testing.T) {
 		t.Fatalf("picked = %v, err = %v; exact USD account %d must win", picked, err, usd.ID)
 	}
 }
+
+func TestRubleStatementPhotoChoosesAfterRecognition(t *testing.T) {
+	ctx := context.Background()
+	s, accounts := newAccountsService(t)
+	row := domain.StatementDraftRow{Kind: "expense", Amount: 1000, Currency: "RUB", Category: string(domain.Food)}
+	if err := s.writeStatementDraftRow(ctx, 1, row, opDate); err != nil {
+		t.Fatalf("main on its own must not need a selector: %v", err)
+	}
+	wallet := addAccount(t, s, "Карта", "RUB", 10000)
+	owner := int64(1)
+	if got, err := s.CurrencyAccounts(ctx, owner, "RUB"); err != nil || len(got) != 0 {
+		t.Fatalf("ordinary account selection changed: %v, %v", got, err)
+	}
+	if err := s.writeStatementDraftRow(ctx, owner, row, opDate); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("multiple accounts must require selection: %v", err)
+	}
+	foreign := int64(999)
+	row.AccountID = &foreign
+	if err := s.writeStatementDraftRow(ctx, owner, row, opDate); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unavailable account must be rejected: %v", err)
+	}
+	row.AccountID = &wallet.ID
+	if err := s.writeStatementDraftRow(ctx, owner, row, opDate); err != nil {
+		t.Fatal(err)
+	}
+	main := int64(0)
+	row.AccountID = &main
+	if err := s.writeStatementDraftRow(ctx, owner, row, opDate); err != nil {
+		t.Fatal(err)
+	}
+	expenses, err := accounts.ops.ListExpenses(ctx, domain.ExpenseFilter{UserID: &owner})
+	if err != nil || len(expenses.Items) != 3 {
+		t.Fatalf("expenses = %v, err = %v", expenses, err)
+	}
+	var named int
+	for _, expense := range expenses.Items {
+		if expense.AccountID != nil {
+			if *expense.AccountID != wallet.ID {
+				t.Fatalf("wrong account: %v", expense.AccountID)
+			}
+			named++
+		}
+	}
+	if named != 1 {
+		t.Fatalf("named expenses = %d; want 1", named)
+	}
+}

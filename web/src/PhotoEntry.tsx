@@ -74,7 +74,7 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: 
     return () => { active = false }
   }, [result, userID, review])
 
-  const send = async (mode: Mode, files: File[], accountID?: number) => {
+  const send = async (mode: Mode, files: File[]) => {
     setOpen(false)
     setBusy(true)
     setError('')
@@ -90,8 +90,8 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: 
         return
       }
       const upload = mode === 'investments'
-        ? await api.uploadInvestmentPhoto(photos[0], signal, accountID)
-        : await api.uploadStatementPhotos(photos, signal, accountID)
+        ? await api.uploadInvestmentPhoto(photos[0], signal)
+        : await api.uploadStatementPhotos(photos, signal)
       setResult({ kind: mode === 'investments' ? 'request' : 'statement', id: upload.id, status: '', result: '', editToken: '', currency: '' })
       setHint(photos.length === 1 ? t('Фото отправлено. Результат появится здесь.') : t('Отправлено фото: {n}. Результат появится здесь.', { n: photos.length }))
     } catch (cause) {
@@ -146,29 +146,22 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview }: 
       {done && review && <button type="button" onClick={() => reviewSaved ? onOpenOperations('') : onReview(review)}>{t(reviewSaved ? 'Открыть операции' : 'Проверить операции')}</button>}
       {done && !review && (result.kind === 'statement' || result.editToken) && result.status !== 'failed' && !accountChoice && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
     </div>}
-    {open && <PhotoModes onChosen={(mode, files, accountID) => void send(mode, files, accountID)} onClose={() => setOpen(false)} />}
+    {open && <PhotoModes onChosen={(mode, files) => void send(mode, files)} onClose={() => setOpen(false)} />}
   </>
 }
 
-function PhotoModes({ onChosen, onClose }: { onChosen: (mode: Mode, files: File[], accountID?: number) => void; onClose: () => void }) {
+function PhotoModes({ onChosen, onClose }: { onChosen: (mode: Mode, files: File[]) => void; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   const chosenMode = useRef<Mode>('split')
-  const chosenAccount = useRef<number>()
-  const [mode, setMode] = useState<Mode | null>(null)
   const [error, setError] = useState('')
 
-  const openPicker = (nextMode: Mode, accountID?: number) => {
-    chosenMode.current = nextMode
-    chosenAccount.current = accountID
-    if (!input.current) return
-    input.current.multiple = nextMode === 'statement'
-    input.current.click()
-  }
   const choose = (next: typeof modes[number]) => {
     hapticSelection()
     setError('')
-    if (next.id === 'split') openPicker(next.id)
-    else setMode(next.id)
+    chosenMode.current = next.id
+    if (!input.current) return
+    input.current.multiple = !next.single
+    input.current.click()
   }
   const pick = (list: FileList | null, leave: Leave) => {
     const files = Array.from(list ?? [])
@@ -177,23 +170,15 @@ function PhotoModes({ onChosen, onClose }: { onChosen: (mode: Mode, files: File[
     const selected = chosenMode.current
     if (files.some(file => !file.type.startsWith('image/'))) setError(t('Можно загружать только изображения из галереи.'))
     else if (files.length > maxPhotos) setError(t('Выбрано фото: {n}. За один раз можно загрузить не больше {max}.', { n: files.length, max: maxPhotos }))
-    else leave(() => onChosen(selected, selected === 'statement' ? files : files.slice(0, 1), chosenAccount.current))
+    else leave(() => onChosen(selected, selected === 'statement' ? files : files.slice(0, 1)))
   }
-  const activeMode = modes.find(item => item.id === mode)
-  return <BottomSheet title={t(activeMode ? 'С какого счёта?' : 'Что загрузить?')} className="photo-modes" onClose={onClose}>
+  return <BottomSheet title={t('Что загрузить?')} className="photo-modes" showCloseButton={false} onClose={onClose}>
     {leave => <>
-      {!activeMode && modes.map(item => <button key={item.id} type="button" className={`photo-mode photo-mode-${item.id}`} onClick={() => choose(item)}>
+      {modes.map(item => <button key={item.id} type="button" className={`photo-mode photo-mode-${item.id}`} onClick={() => choose(item)}>
         <span className="photo-mode-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={item.icon} /></svg></span>
         <span className="photo-mode-text"><strong>{t(item.title)}</strong><small>{t(item.detail)}</small></span>
         <svg className="photo-mode-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>)}
-      {activeMode && <>
-        <p className="hint">{t('Операции запишутся автоматически по валюте из изображения, как в боте.')}</p>
-        <button type="button" className="photo-mode" onClick={() => openPicker(activeMode.id)}>
-          <span className="photo-mode-text"><strong>{t('Автоматически')}</strong><small>{t('По валюте операции, как в боте')}</small></span>
-        </button>
-        <button type="button" className="text" onClick={() => setMode(null)}>{t('Назад')}</button>
-      </>}
       {error && <p className="error" role="alert">{error}</p>}
       <input ref={input} type="file" accept="image/jpeg,image/png,image/heic,image/heif,image/webp" hidden onChange={event => pick(event.target.files, leave)} />
     </>}

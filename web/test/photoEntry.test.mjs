@@ -11,14 +11,15 @@ test('photo entry sits under the page title on every tab and replaces the statem
   assert.doesNotMatch(actions, /uploadStatementPhotos|workspace-statement/)
 })
 
-test('mode comes first, account is chosen for bank and investment photos, and the 10-photo limit is checked', () => {
+test('each photo mode opens its picker directly and uploads without a preselected account', () => {
   assert.ok(tsx.indexOf("id: 'split'") < tsx.indexOf("id: 'statement'"))
   assert.ok(tsx.indexOf("id: 'statement'") < tsx.indexOf("id: 'investments'"))
-  assert.match(tsx, /if \(next\.id === 'split'\) openPicker\(next\.id\)\n\s*else setMode\(next\.id\)/)
-  assert.match(tsx, /input\.current\.multiple = nextMode === 'statement'/)
+  assert.match(tsx, /chosenMode\.current = next\.id\n\s*if \(!input\.current\) return\n\s*input\.current\.multiple = !next\.single\n\s*input\.current\.click\(\)/)
   assert.match(tsx, /files\.length > maxPhotos/)
-  assert.match(tsx, /uploadStatementPhotos\(photos, signal, accountID\)/)
-  assert.match(tsx, /uploadInvestmentPhoto\(photos\[0\], signal, accountID\)/)
+  assert.match(tsx, /uploadStatementPhotos\(photos, signal\)/)
+  assert.match(tsx, /uploadInvestmentPhoto\(photos\[0\], signal\)/)
+  assert.doesNotMatch(tsx, /С какого счёта\?|chosenAccount/)
+  assert.match(tsx, /title=\{t\('Что загрузить\?'\)\} className="photo-modes" showCloseButton=\{false\}/)
 })
 
 test('result opens operations inside the panel and polls once per interval until a final status', () => {

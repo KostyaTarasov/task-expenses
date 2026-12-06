@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -203,6 +204,9 @@ func investmentPhotoText(photo assistant.InvestmentPhoto, confirmable, pickAccou
 }
 
 func (p investmentPhotoPurchase) accountCurrency() string {
+	if p.costCurrency == domain.RUB {
+		return "RUB"
+	}
 	if p.paidUnit == "USDT" {
 		return "USDT"
 	}
@@ -567,15 +571,12 @@ func (h *Handler) sendInvestmentPhoto(ctx context.Context, b *bot.Bot, m models.
 		}
 	}
 	var choices []domain.Account
-	var currency domain.Currency
-	accountCurrency := ""
+	accountCurrency := purchase.accountCurrency()
 	if sale != nil {
-		currency, accountCurrency = sale.currency, sale.accountCurrency
-	} else {
-		currency, accountCurrency = purchase.costCurrency, purchase.accountCurrency()
+		accountCurrency = sale.accountCurrency
 	}
-	if confirmable && currency == domain.USD && h.service != nil {
-		accounts, err := h.service.CurrencyAccounts(ctx, m.From.ID, accountCurrency)
+	if confirmable && h.service != nil {
+		accounts, err := h.service.PhotoAccountCandidates(ctx, m.From.ID, accountCurrency)
 		if err != nil {
 			h.logger.Warn("не удалось загрузить счета для сделки по фото", "user_id", m.From.ID, "error", err)
 		} else if len(accounts) > 1 {
@@ -843,11 +844,9 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 		return langText(textUnavailable, textUnavailableEN, lang)
 	}
 	var accountID *int64
-	currency := pending.purchase.costCurrency
 	accountCurrency := pending.purchase.accountCurrency()
 	requestedAccount := pending.purchase.account
 	if pending.sale != nil {
-		currency = pending.sale.currency
 		accountCurrency = pending.sale.accountCurrency
 		requestedAccount = pending.sale.account
 	}
@@ -870,10 +869,11 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 			return langText(textUnavailable, textUnavailableEN, lang)
 		}
 		accountID = &account.ID
-	} else if requestedAccount != nil {
+	} else {
 		accountID = requestedAccount
-	} else if currency == domain.USD && h.service != nil {
-		accounts, err := h.service.CurrencyAccounts(ctx, pending.userID, accountCurrency)
+	}
+	if h.service != nil && (accountID == nil || accountCurrency == "RUB") {
+		accounts, err := h.service.PhotoAccountCandidates(ctx, pending.userID, accountCurrency)
 		if err != nil {
 			h.investPhotoMu.Lock()
 			pending.processing = false
@@ -881,11 +881,7 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 			h.logger.Error("не удалось выбрать счёт для сделки по фото", "error", err, "user_id", pending.userID)
 			return langText(textUnavailable, textUnavailableEN, lang)
 		}
-		switch len(accounts) {
-		case 0:
-		case 1:
-			accountID = &accounts[0].ID
-		default:
+		if accountID == nil && len(accounts) > 1 || accountID != nil && !slices.ContainsFunc(accounts, func(account domain.Account) bool { return account.ID == *accountID }) {
 			h.investPhotoMu.Lock()
 			pending.processing = false
 			h.investPhotoMu.Unlock()
@@ -893,6 +889,9 @@ func (h *Handler) completeInvestmentPhotoTrade(ctx context.Context, b *bot.Bot, 
 				return langText(textPhotoSalePickAccountText, textPhotoSalePickAccountTextEN, lang)
 			}
 			return langText(textPhotoTradePickAccountText, textPhotoTradePickAccountTextEN, lang)
+		}
+		if accountID == nil && len(accounts) == 1 && accounts[0].ID != 0 {
+			accountID = &accounts[0].ID
 		}
 	}
 	var holding domain.Holding
