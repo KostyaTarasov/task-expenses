@@ -836,11 +836,11 @@ func TestStatementDraftWritesOnlyOnConfirmation(t *testing.T) {
 	if _, err := store.db(ctx).Exec(ctx, "UPDATE statement_drafts SET expires_at=now()-interval '1 minute' WHERE token=$1", expired); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ClaimStatementPhotoBatch(ctx, time.Now()); !errors.Is(err, domain.ErrReceiptNotFound) {
-		t.Fatalf("expected an empty queue: %v", err)
+	if _, err := svc.GetStatementDraft(ctx, expired, owner); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("expired draft can be read: %v", err)
 	}
-	var lingering bool
-	if err := store.db(ctx).QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM statement_drafts WHERE token=$1)", expired).Scan(&lingering); err != nil || lingering {
-		t.Fatalf("expired draft still stored: %v %v", lingering, err)
+	if err := svc.ConfirmStatementDraft(ctx, expired, owner, rows); !errors.Is(err, domain.ErrReceiptNotFound) {
+		t.Fatalf("expired draft can be confirmed: %v", err)
 	}
+	check(1)
 }
