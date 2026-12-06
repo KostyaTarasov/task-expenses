@@ -1,6 +1,3 @@
-// Package quotes получает котировки из бесплатных API без ключей:
-// крипта — CoinGecko (сразу в USD и RUB), акции — Московская биржа (ISS, режим TQBR).
-// Все тикеры одного типа запрашиваются одним HTTP-запросом.
 package quotes
 
 import (
@@ -33,6 +30,7 @@ const (
 )
 
 type Client struct {
+	cmc           *coinMarketCap
 	coinGeckoURL  string
 	moexURL       string
 	cbrURL        string
@@ -119,7 +117,7 @@ func (c *Client) Fetch(ctx context.Context, assets []domain.Asset) ([]domain.Ass
 			found, err := c.fetchCrypto(ctx, batch, false)
 			cryptoPrices = append(cryptoPrices, found...)
 			if err != nil {
-				cryptoErrs = append(cryptoErrs, fmt.Errorf("CoinGecko: %w", err))
+				cryptoErrs = append(cryptoErrs, err)
 			}
 		}
 	}()
@@ -164,6 +162,9 @@ var coinGeckoIDs = map[string][]string{
 }
 
 func (c *Client) fetchCrypto(ctx context.Context, tickers []string, thorough bool) ([]domain.AssetPrice, error) {
+	if c.cmc != nil {
+		return c.marketCapPrices(ctx, tickers)
+	}
 	started := time.Now()
 	var symbolsDuration, knownDuration, searchDuration, foundDuration time.Duration
 	if len(tickers) > 0 {
@@ -200,7 +201,7 @@ func (c *Client) fetchCrypto(ctx context.Context, tickers []string, thorough boo
 	prices = append(prices, found...)
 	joinedErr := errors.Join(err, foundErr)
 	if len(prices) == 0 && joinedErr != nil {
-		return prices, joinedErr
+		return prices, fmt.Errorf("CoinGecko: %w", joinedErr)
 	}
 	if joinedErr != nil {
 		c.logger.Warn("часть цен CoinGecko не загружена", "error", joinedErr)
