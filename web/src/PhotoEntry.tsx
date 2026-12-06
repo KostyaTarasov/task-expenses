@@ -4,8 +4,6 @@ import { api, HttpError } from './api'
 import { BottomSheet, type Leave } from './BottomSheet'
 import { prepareReceiptPhoto, receiptPhotoID, sendReceiptPhoto } from './receiptPhotoUpload'
 import { hapticSelection, inTelegram } from './telegram'
-import { accountLabel } from './format'
-import type { AccountBalance } from './types'
 
 const maxPhotos = 10
 
@@ -28,24 +26,16 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
   const [busy, setBusy] = useState(false)
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
-  const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [result, setResult] = useState<UploadResult | null>(null)
-
-  useEffect(() => {
-    if (!open || !userID || accounts.length) return
-    let active = true
-    api.accounts(userID)
-      .then(response => { if (active) setAccounts(response.items.filter(account => !account.archived && String(account.user_id) === userID)) })
-      .catch(() => { if (active) setError(t('Не удалось загрузить счета.')) })
-    return () => { active = false }
-  }, [open, userID, accounts.length])
 
   const pending = result && pendingStatuses.includes(result.status) ? result : null
   const pendingID = pending?.id
   const pendingKind = pending?.kind
+
   useEffect(() => {
-    if (!pendingID) return
+    if (!open || !userID) return
     let active = true
+    if (!pendingID) return
     const load = () => {
       const request = pendingKind === 'statement' ? api.statementResult(pendingID) : api.photoResult(pendingID)
       request.then(response => {
@@ -102,11 +92,11 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
       {result.result && <p>{plainText(result.result)}</p>}
       {done && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
     </div>}
-    {open && <PhotoModes accounts={accounts} onChosen={(mode, files, accountID) => void send(mode, files, accountID)} onClose={() => setOpen(false)} />}
+    {open && <PhotoModes onChosen={(mode, files, accountID) => void send(mode, files, accountID)} onClose={() => setOpen(false)} />}
   </>
 }
 
-function PhotoModes({ accounts, onChosen, onClose }: { accounts: AccountBalance[]; onChosen: (mode: Mode, files: File[], accountID?: number) => void; onClose: () => void }) {
+function PhotoModes({ onChosen, onClose }: { onChosen: (mode: Mode, files: File[], accountID?: number) => void; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   const chosenMode = useRef<Mode>('split')
   const chosenAccount = useRef<number>()
@@ -144,15 +134,10 @@ function PhotoModes({ accounts, onChosen, onClose }: { accounts: AccountBalance[
         <svg className="photo-mode-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>)}
       {activeMode && <>
-        <p className="hint">{activeMode.id === 'statement' ? t('Бот запишет операции на этот счёт, а валютные суммы распределит по валюте операции.') : t('Сделка спишется или зачислится на выбранный счёт.')}</p>
-        <div className="photo-accounts">
-          <button type="button" className="photo-mode" onClick={() => openPicker(activeMode.id)}>
-            <span className="photo-mode-text"><strong>{t('Автоматически')}</strong><small>{t('По валюте операции, как в боте')}</small></span>
-          </button>
-          {accounts.map(account => <button key={account.id} type="button" className="photo-mode" onClick={() => openPicker(activeMode.id, account.id)}>
-            <span className="photo-mode-text"><strong>{accountLabel(account)}</strong><small>{account.currency}</small></span>
-          </button>)}
-        </div>
+        <p className="hint">{t('Операции запишутся автоматически по валюте из изображения, как в боте.')}</p>
+        <button type="button" className="photo-mode" onClick={() => openPicker(activeMode.id)}>
+          <span className="photo-mode-text"><strong>{t('Автоматически')}</strong><small>{t('По валюте операции, как в боте')}</small></span>
+        </button>
         <button type="button" className="text" onClick={() => setMode(null)}>{t('Назад')}</button>
       </>}
       {error && <p className="error" role="alert">{error}</p>}

@@ -890,6 +890,7 @@ export const en: Record<string, string> = {
   "Бот запишет операции на этот счёт, а валютные суммы распределит по валюте операции.": "The bot records the operations on this account and places currency amounts by the operation currency.",
   "Сделка спишется или зачислится на выбранный счёт.": "The trade is charged to or credited to the chosen account.",
   "По валюте операции, как в боте": "By operation currency, as in the bot",
+  "Операции запишутся автоматически по валюте из изображения, как в боте.": "Operations will be recorded automatically by the currency from the image, as in the bot.",
   "Не удалось загрузить счета.": "Couldn't load accounts.",
   "Фото отправлено. Обработка может занять несколько минут.": "Photo sent. Processing may take a few minutes.",
   "Фото отправлено. Результат появится здесь.": "Photo sent. The result will appear here.",

@@ -1065,7 +1065,7 @@ html:has(.app-shell .overlay) {
   padding: 0;
   border-radius: 50%;
   background: var(--app-background);
-  color: var(--app-text);
+  color: var(--app-muted);
   font-size: 26px;
 }
 
