@@ -66,14 +66,14 @@ func (s *Service) ClaimStatementPhotoBatch(ctx context.Context) (domain.Statemen
 	return repo.ClaimStatementPhotoBatch(ctx, s.now())
 }
 
-func (s *Service) SaveStatementResult(ctx context.Context, id string, owner int64, result, editToken string) error {
+func (s *Service) SaveStatementResult(ctx context.Context, id string, owner int64, result, editToken, currency string) error {
 	repo, ok := s.repo.(interface {
-		SaveStatementPhotoResult(context.Context, string, int64, string, string) error
+		SaveStatementPhotoResult(context.Context, string, int64, string, string, string) error
 	})
 	if !ok {
 		return domain.ErrReceiptNotFound
 	}
-	return repo.SaveStatementPhotoResult(ctx, id, owner, result, editToken)
+	return repo.SaveStatementPhotoResult(ctx, id, owner, result, editToken, currency)
 }
 
 func (s *Service) StatementResult(ctx context.Context, id string, owner int64) (domain.PhotoUploadResult, error) {

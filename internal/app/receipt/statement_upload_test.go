@@ -74,12 +74,12 @@ func (q *intentPhotoQueue) QueueReceiptUpload(_ context.Context, job domain.Rece
 	return nil
 }
 
-func (q *intentPhotoQueue) SaveReceiptPhotoResult(_ context.Context, id string, _ int64, result, editToken string) error {
+func (q *intentPhotoQueue) SaveReceiptPhotoResult(_ context.Context, id string, _ int64, result, editToken, currency string) error {
 	if q.results == nil {
 		q.results = map[string]domain.PhotoUploadResult{}
 	}
 	saved := q.results[id]
-	saved.ID, saved.Status, saved.Result, saved.EditToken = id, "ready", result, editToken
+	saved.ID, saved.Status, saved.Result, saved.EditToken, saved.Currency = id, "ready", result, editToken, currency
 	q.results[id] = saved
 	return nil
 }
@@ -103,11 +103,11 @@ func TestUploadIntentPhotoKeepsAccountAndResult(t *testing.T) {
 	if len(repo.queued) != 1 || repo.queued[0].AccountID == nil || *repo.queued[0].AccountID != account {
 		t.Fatalf("queued = %+v", repo.queued)
 	}
-	if err := service.SavePhotoResult(context.Background(), id, 7, "Готово", "token"); err != nil {
+	if err := service.SavePhotoResult(context.Background(), id, 7, "Готово", "token", "USD"); err != nil {
 		t.Fatal(err)
 	}
 	result, err := service.PhotoResult(context.Background(), id, 7)
-	if err != nil || result.Result != "Готово" || result.EditToken != "token" {
+	if err != nil || result.Result != "Готово" || result.EditToken != "token" || result.Currency != "USD" {
 		t.Fatalf("result = %+v, err = %v", result, err)
 	}
 }

@@ -98,8 +98,8 @@ func (p *Store) ClaimStatementPhotoBatch(ctx context.Context, now time.Time) (ba
 	return batch, nil
 }
 
-func (p *Store) SaveStatementPhotoResult(ctx context.Context, id string, owner int64, result, editToken string) error {
-	_, err := p.db(ctx).Exec(ctx, `UPDATE statement_photo_batches SET result=$3,edit_token=$4 WHERE id=$1 AND user_id=$2`, id, owner, result, editToken)
+func (p *Store) SaveStatementPhotoResult(ctx context.Context, id string, owner int64, result, editToken, currency string) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE statement_photo_batches SET result=$3,edit_token=$4,currency=$5 WHERE id=$1 AND user_id=$2`, id, owner, result, editToken, currency)
 	if err != nil {
 		return fmt.Errorf("сохранить результат выписки: %w", err)
 	}
@@ -110,8 +110,8 @@ func (p *Store) StatementPhotoResult(ctx context.Context, id string, owner int64
 	var out domain.PhotoUploadResult
 	err := p.db(ctx).QueryRow(ctx, `SELECT id,
 		CASE WHEN outcome<>'' THEN outcome WHEN claimed_at IS NOT NULL THEN 'processing' ELSE 'queued' END,
-		result,edit_token
-		FROM statement_photo_batches WHERE id=$1 AND user_id=$2`, id, owner).Scan(&out.ID, &out.Status, &out.Result, &out.EditToken)
+		result,edit_token,currency
+		FROM statement_photo_batches WHERE id=$1 AND user_id=$2`, id, owner).Scan(&out.ID, &out.Status, &out.Result, &out.EditToken, &out.Currency)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, domain.ErrReceiptNotFound
 	}

@@ -102,8 +102,8 @@ func (p *Store) ClaimReceiptPhoto(ctx context.Context, now time.Time) (domain.Re
 	return job, nil
 }
 
-func (p *Store) SaveReceiptPhotoResult(ctx context.Context, id string, owner int64, result, editToken string) error {
-	_, err := p.db(ctx).Exec(ctx, `UPDATE receipt_photo_requests SET result=$3,edit_token=$4 WHERE id=$1 AND user_id=$2`, id, owner, result, editToken)
+func (p *Store) SaveReceiptPhotoResult(ctx context.Context, id string, owner int64, result, editToken, currency string) error {
+	_, err := p.db(ctx).Exec(ctx, `UPDATE receipt_photo_requests SET result=$3,edit_token=$4,currency=$5 WHERE id=$1 AND user_id=$2`, id, owner, result, editToken, currency)
 	if err != nil {
 		return fmt.Errorf("сохранить результат фото: %w", err)
 	}
@@ -114,8 +114,8 @@ func (p *Store) ReceiptPhotoResult(ctx context.Context, id string, owner int64) 
 	var out domain.PhotoUploadResult
 	err := p.db(ctx).QueryRow(ctx, `SELECT id,
 		CASE WHEN outcome<>'' THEN outcome WHEN claimed_at IS NOT NULL THEN 'processing' ELSE 'queued' END,
-		result,edit_token
-		FROM receipt_photo_requests WHERE id=$1 AND user_id=$2 AND intent<>''`, id, owner).Scan(&out.ID, &out.Status, &out.Result, &out.EditToken)
+		result,edit_token,currency
+		FROM receipt_photo_requests WHERE id=$1 AND user_id=$2 AND intent<>''`, id, owner).Scan(&out.ID, &out.Status, &out.Result, &out.EditToken, &out.Currency)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, domain.ErrReceiptNotFound
 	}

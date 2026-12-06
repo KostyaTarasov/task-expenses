@@ -110,14 +110,14 @@ func (s *Service) ClaimPhoto(ctx context.Context) (domain.ReceiptPhotoRequest, e
 	return domain.ReceiptPhotoRequest{}, domain.ErrReceiptNotFound
 }
 
-func (s *Service) SavePhotoResult(ctx context.Context, id string, owner int64, result, editToken string) error {
+func (s *Service) SavePhotoResult(ctx context.Context, id string, owner int64, result, editToken, currency string) error {
 	repo, ok := s.repo.(interface {
-		SaveReceiptPhotoResult(context.Context, string, int64, string, string) error
+		SaveReceiptPhotoResult(context.Context, string, int64, string, string, string) error
 	})
 	if !ok {
 		return domain.ErrReceiptNotFound
 	}
-	return repo.SaveReceiptPhotoResult(ctx, id, owner, result, editToken)
+	return repo.SaveReceiptPhotoResult(ctx, id, owner, result, editToken, currency)
 }
 
 func (s *Service) PhotoResult(ctx context.Context, id string, owner int64) (domain.PhotoUploadResult, error) {

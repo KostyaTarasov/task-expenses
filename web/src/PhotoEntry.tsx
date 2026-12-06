@@ -4,6 +4,8 @@ import { api, HttpError } from './api'
 import { BottomSheet, type Leave } from './BottomSheet'
 import { prepareReceiptPhoto, receiptPhotoID, sendReceiptPhoto } from './receiptPhotoUpload'
 import { hapticSelection, inTelegram } from './telegram'
+import { accountLabel } from './format'
+import type { AccountBalance } from './types'
 
 const maxPhotos = 10
 
@@ -14,7 +16,7 @@ const modes = [
 ] as const
 
 type Mode = typeof modes[number]['id']
-type UploadResult = { kind: 'request' | 'statement'; id: string; status: string; result: string; editToken: string }
+type UploadResult = { kind: 'request' | 'statement'; id: string; status: string; result: string; editToken: string; currency: string }
 const pendingStatuses = ['', 'queued', 'processing']
 
 function plainText(value: string) {
@@ -27,6 +29,9 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
   const [result, setResult] = useState<UploadResult | null>(null)
+  const [accounts, setAccounts] = useState<AccountBalance[]>([])
+  const [accountsLoaded, setAccountsLoaded] = useState(false)
+  const [accountChoice, setAccountChoice] = useState<{ currency: string; accounts: AccountBalance[] } | null>(null)
 
   const pending = result && pendingStatuses.includes(result.status) ? result : null
   const pendingID = pending?.id
@@ -40,7 +45,7 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
       const request = pendingKind === 'statement' ? api.statementResult(pendingID) : api.photoResult(pendingID)
       request.then(response => {
         if (!active) return
-        setResult(current => current && current.id === response.id ? { ...current, status: response.status, result: response.result, editToken: response.edit_token } : current)
+        setResult(current => current && current.id === response.id ? { ...current, status: response.status, result: response.result, editToken: response.edit_token, currency: response.currency ?? '' } : current)
       }).catch(cause => {
         if (active && cause instanceof HttpError && cause.status === 404) setResult(current => current && current.id === pendingID ? { ...current, status: 'failed' } : current)
       })
@@ -50,11 +55,32 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
     return () => { active = false; window.clearInterval(timer) }
   }, [pendingID, pendingKind])
 
+  useEffect(() => {
+    const done = Boolean(result && !pendingStatuses.includes(result.status))
+    if (!done || result?.status === 'failed' || !result?.currency || !result?.editToken || accountChoice) return
+    let active = true
+    api.accounts(userID)
+      .then(response => {
+        if (!active) return
+        setAccounts(response.items.filter(account => !account.archived && String(account.user_id) === userID))
+        setAccountsLoaded(true)
+        const matching = response.items.filter(account => !account.archived && String(account.user_id) === userID && account.currency === result.currency)
+        if (matching.length > 1) {
+          setAccountChoice({ currency: result.currency, accounts: matching })
+        }
+      })
+      .catch(() => { if (active) setAccountsLoaded(true) })
+    return () => { active = false }
+  }, [result, userID, accountChoice])
+
   const send = async (mode: Mode, files: File[], accountID?: number) => {
     setOpen(false)
     setBusy(true)
     setError('')
     setResult(null)
+    setAccountChoice(null)
+    setAccounts([])
+    setAccountsLoaded(false)
     try {
       const photos: Blob[] = []
       for (const file of files) photos.push(await prepareReceiptPhoto(file))
@@ -67,13 +93,29 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
       const upload = mode === 'investments'
         ? await api.uploadInvestmentPhoto(photos[0], signal, accountID)
         : await api.uploadStatementPhotos(photos, signal, accountID)
-      setResult({ kind: mode === 'investments' ? 'request' : 'statement', id: upload.id, status: '', result: '', editToken: '' })
+      setResult({ kind: mode === 'investments' ? 'request' : 'statement', id: upload.id, status: '', result: '', editToken: '', currency: '' })
       setHint(photos.length === 1 ? t('Фото отправлено. Результат появится здесь.') : t('Отправлено фото: {n}. Результат появится здесь.', { n: photos.length }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('Не удалось загрузить фото.'))
     } finally {
       setBusy(false)
     }
+  }
+
+  const applyAccountAndOpen = async (accountID: number) => {
+    if (!result?.editToken) return
+    try {
+      const session = await api.editSession(result.editToken)
+      for (const expense of session.expenses ?? []) {
+        await api.updateExpense(expense.id, { account_id: accountID })
+      }
+      for (const income of session.incomes ?? []) {
+        await api.updateIncome(income.id, { account_id: accountID })
+      }
+    } catch {
+      // не критично — операции откроются и пользователь сможет исправить счёт вручную
+    }
+    onOpenOperations(result.editToken)
   }
 
   const done = Boolean(result && !pendingStatuses.includes(result.status))
@@ -90,7 +132,15 @@ export function PhotoEntry({ userID, onOpenOperations }: { userID: string; onOpe
     {result && <div className="card photo-result" role="status">
       <strong>{resultTitle}</strong>
       {result.result && <p>{plainText(result.result)}</p>}
-      {done && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
+      {done && result.status !== 'failed' && accountChoice && (<div>
+        <p className="hint">{t('В чеке валюта {currency}. Выберите счёт для операций:', { currency: accountChoice.currency })}</p>
+        {accountChoice.accounts.map(account => <button key={account.id} type="button" className="photo-mode" onClick={() => void applyAccountAndOpen(account.id)}>
+          <span className="photo-mode-text"><strong>{accountLabel(account)}</strong><small>{account.currency}</small></span>
+        </button>)}
+        <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{t('На основной счёт')}</button>
+      </div>)}
+      {done && result.status !== 'failed' && !accountChoice && result.currency && accountsLoaded && <p className="error">{t('Счетов в валюте {currency} не найдено. Операции записаны на основной счёт.', { currency: result.currency })}</p>}
+      {done && result.status !== 'failed' && !accountChoice && !result.currency && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
     </div>}
     {open && <PhotoModes onChosen={(mode, files, accountID) => void send(mode, files, accountID)} onClose={() => setOpen(false)} />}
   </>

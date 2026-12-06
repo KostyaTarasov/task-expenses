@@ -1018,7 +1018,7 @@ func (h *Handler) importStatementBatch(ctx context.Context, b *bot.Bot, batch do
 	}
 	save, finish := context.WithTimeout(ctx, 10*time.Second)
 	defer finish()
-	if err := h.receipts.SaveStatementResult(save, batch.ID, batch.Owner, runResult.text, runResult.editToken); err != nil {
+	if err := h.receipts.SaveStatementResult(save, batch.ID, batch.Owner, runResult.text, runResult.editToken, currencyFromText(runResult.text)); err != nil {
 		h.logger.Warn("не удалось сохранить результат выписки для панели", "error", err)
 	}
 	if err := h.receipts.FinishStatementPhotoBatch(save, batch, result); err != nil {
@@ -1033,6 +1033,7 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 	request, stop := context.WithTimeout(ctx, min(h.timeout, 2*time.Minute))
 	outcome := "ready"
 	resultText := ""
+	currency := ""
 	if job.AccountID != nil {
 		data := job.Image
 		var err error
@@ -1051,7 +1052,7 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 			resultText = langText(textPhotoUnreadable, textPhotoUnreadableEN, lang)
 			h.send(ctx, b, m.Chat.ID, resultText)
 		} else {
-			resultText = h.saveInvestmentPhotoWithAccount(ctx, b, m, photo, *job.AccountID, lang)
+			resultText, currency = h.saveInvestmentPhotoWithAccount(ctx, b, m, photo, *job.AccountID, lang)
 		}
 	} else if err := h.replyInvestmentPhoto(ctx, request, b, m, job.Image, job.MIME, lang); err != nil {
 		outcome = "failed"
@@ -1060,7 +1061,7 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 	save, finish := context.WithTimeout(ctx, 10*time.Second)
 	defer finish()
 	if resultText != "" {
-		if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, resultText, ""); err != nil {
+		if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, resultText, "", currency); err != nil {
 			h.logger.Warn("не удалось сохранить результат сделки для панели", "error", err)
 		}
 	}
@@ -1069,7 +1070,7 @@ func (h *Handler) importInvestmentPhoto(ctx context.Context, b *bot.Bot, job dom
 	}
 }
 
-func (h *Handler) saveInvestmentPhotoWithAccount(ctx context.Context, b *bot.Bot, m models.Message, photo assistant.InvestmentPhoto, accountID int64, lang string) string {
+func (h *Handler) saveInvestmentPhotoWithAccount(ctx context.Context, b *bot.Bot, m models.Message, photo assistant.InvestmentPhoto, accountID int64, lang string) (string, string) {
 	purchase, confirmable := parseInvestmentPhotoPurchase(photo)
 	var sale *investmentPhotoSale
 	if photo.Kind == "sell" {
@@ -1082,14 +1083,14 @@ func (h *Handler) saveInvestmentPhotoWithAccount(ctx context.Context, b *bot.Bot
 		}
 		message := langText(textPhotoNotSaved, textPhotoNotSavedEN, lang) + "\n" + text
 		h.sendWithMenu(ctx, b, m.Chat.ID, message)
-		return message
+		return message, ""
 	}
 	if photo.Date != "" {
 		date, err := h.investments.ParseDate(photo.Date)
 		if err != nil {
 			message := langText(textPhotoTradeDateUnreadable, textPhotoTradeDateUnreadableEN, lang)
 			h.sendWithMenu(ctx, b, m.Chat.ID, message)
-			return message
+			return message, ""
 		}
 		if sale != nil {
 			sale.soldAt = date
@@ -1104,9 +1105,15 @@ func (h *Handler) saveInvestmentPhotoWithAccount(ctx context.Context, b *bot.Bot
 		purchase.account = &account
 	}
 	pending := &pendingInvestPhoto{userID: m.From.ID, chatID: m.Chat.ID, purchase: purchase, sale: sale, processing: true}
+	currency := ""
+	if sale != nil {
+		currency = string(sale.currency)
+	} else {
+		currency = string(purchase.costCurrency)
+	}
 	message := h.completeInvestmentPhotoTrade(ctx, b, pending, "")
 	h.sendWithMenu(ctx, b, m.Chat.ID, message)
-	return message
+	return message, currency
 }
 
 func (h *Handler) replyInvestmentPhoto(ctx, request context.Context, b *bot.Bot, m models.Message, data []byte, mime, lang string) error {
@@ -1176,7 +1183,7 @@ func (h *Handler) importStatementPhoto(ctx context.Context, b *bot.Bot, job doma
 	if result == "" {
 		result = "ready"
 	}
-	if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, runResult.text, runResult.editToken); err != nil {
+	if err := h.receipts.SavePhotoResult(save, job.ID, job.Owner, runResult.text, runResult.editToken, currencyFromText(runResult.text)); err != nil {
 		h.logger.Warn("не удалось сохранить результат выписки для панели", "error", err)
 	}
 	if err := h.receipts.FinishIntentPhoto(save, job, result); err != nil {
@@ -1248,4 +1255,16 @@ func receiptPhotoMime(mime string) string {
 		return mime
 	}
 	return "image/jpeg"
+}
+
+var statementCurrencyCodes = []string{"USD", "EUR", "GEL", "RUB", "RUR", "KZT", "UZS", "AMD", "GBP", "CHF", "JPY", "TRY", "CNY", "AED", "THB", "BYN", "RSD", "AZN", "CAD", "AUD", "PLN", "CZK", "ILS", "INR", "KRW", "HKD", "SGD"}
+
+func currencyFromText(text string) string {
+	upper := strings.ToUpper(text)
+	for _, code := range statementCurrencyCodes {
+		if strings.Contains(upper, code) {
+			return code
+		}
+	}
+	return ""
 }

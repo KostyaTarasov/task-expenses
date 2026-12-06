@@ -112,6 +112,7 @@ type PhotoUploadResult struct {
 	Status    string `json:"status"`
 	Result    string `json:"result"`
 	EditToken string `json:"edit_token"`
+	Currency  string `json:"currency"`
 }
 
 type ReceiptResult struct {
