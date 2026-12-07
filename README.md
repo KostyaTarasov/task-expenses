@@ -51,6 +51,8 @@ Telegram-бот с LLM записывает траты, доходы, долги
 
 [Логотип и аватарка](web/public/tratkot-avatar.jpg), [GIF обложки](assets/welcome.gif). Палитра приложения — в [theme.css](web/src/theme.css). Новые изображения сохраняем в `assets/`; видео в репозиторий не добавляем.
 
+Лендинг: [HTML](web/public/landing.html) и [CSS](web/public/landing.css). [Проверки выкладки](deploy/deployment-checks.md).
+
 ## REST API
 
 | Путь | Назначение |
