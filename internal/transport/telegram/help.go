@@ -138,7 +138,7 @@ func (h *Handler) sendHelp(ctx context.Context, b *bot.Bot, chatID int64, page s
 		}
 	}
 	if page == "privacy" && strings.TrimSpace(h.panel) != "" {
-		link := strings.TrimRight(strings.TrimSpace(h.panel), "/") + "/privacy"
+		link := strings.TrimRight(strings.TrimSpace(h.panel), "/") + langText("/privacy", "/privacy-en", lang)
 		text += "\n\n<a href=\"" + html.EscapeString(link) + "\">" + langText(buttonHelpPrivacyPolicy, buttonHelpPrivacyPolicyEN, lang) + "</a>"
 	}
 	h.sendHelpMessage(ctx, b, chatID, text, h.helpKeyboard(ctx, page, chatID))

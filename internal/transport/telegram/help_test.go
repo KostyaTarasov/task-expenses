@@ -117,6 +117,20 @@ func TestHelpReplyKeyboardOpensTopicsAndGoesBack(t *testing.T) {
 	}
 }
 
+func TestHelpPrivacyUsesEnglishPolicyLink(t *testing.T) {
+	f := newFeedbackBot(t)
+	f.handler.service = budget.New(f.store, time.UTC).WithLanguage(f.store)
+	if err := f.store.SetLanguage(t.Context(), 7, domain.LanguageEnglish); err != nil {
+		t.Fatal(err)
+	}
+	f.handler.WithPanel(f.handler.auth, "https://tratkot.example.com")
+	f.message(1, 7, "/help_privacy", false)
+	call := f.fake.find(t, "sendMessage", "7", buttonHelpPrivacyPolicyEN)
+	if want := `href="https://tratkot.example.com/privacy-en"`; !strings.Contains(call.form["text"], want) {
+		t.Fatalf("privacy link missing from %q", call.form["text"])
+	}
+}
+
 func TestHelpKeyboardOpensNotificationsAndAdminSettings(t *testing.T) {
 	f := newFeedbackBot(t)
 	f.handler.service.WithWeeklyDigest(f.store, NewNotifier(f.client, f.handler.logger), nil, nil)
