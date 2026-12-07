@@ -497,6 +497,7 @@ export const en: Record<string, string> = {
   "Не удалось загрузить черновик": "Could not load the draft",
   "Проверить операции": "Review operations",
   "Выберите счёт": "Choose an account",
+  "Выберите счёт, чтобы сохранить сделку.": "Choose an account to save the trade.",
   "Прогресс накопления": "Savings progress",
   "Продажа": "Sale",
   "Продажи": "Sales",
