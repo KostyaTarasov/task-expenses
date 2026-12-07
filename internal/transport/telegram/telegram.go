@@ -148,11 +148,15 @@ func (h *Handler) setMenuButton(ctx context.Context, b *bot.Bot, chatID int64, t
 }
 
 func (h *Handler) sendPanel(ctx context.Context, b *bot.Bot, chatID int64, text, app string) {
+	h.sendNamedPanel(ctx, b, chatID, text, app, textPanelButton)
+}
+
+func (h *Handler) sendNamedPanel(ctx context.Context, b *bot.Bot, chatID int64, text, app, label string) {
 	if app == "" {
 		h.send(ctx, b, chatID, textPanelNotConfigured)
 		return
 	}
-	button := models.InlineKeyboardButton{Text: textPanelButton, WebApp: &models.WebAppInfo{URL: app}}
+	button := models.InlineKeyboardButton{Text: label, WebApp: &models.WebAppInfo{URL: app}}
 	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{
 		ChatID:      chatID,
 		Text:        text,

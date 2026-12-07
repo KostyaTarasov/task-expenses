@@ -17,11 +17,18 @@ func (a *API) telegramBot(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/app?login=telegram-unavailable", http.StatusSeeOther)
 		return
 	}
+	start := "panel"
+	switch strings.ToLower(r.Host) {
+	case "tratkot.ward-hub.com":
+		start = "panel_tratkot"
+	case "spendcat.ward-hub.com":
+		start = "panel_spendcat"
+	}
 	link := url.URL{
 		Scheme:   "https",
 		Host:     "t.me",
 		Path:     a.botUsername,
-		RawQuery: url.Values{"start": {"panel"}}.Encode(),
+		RawQuery: url.Values{"start": {start}}.Encode(),
 	}
 	http.Redirect(w, r, link.String(), http.StatusSeeOther)
 }

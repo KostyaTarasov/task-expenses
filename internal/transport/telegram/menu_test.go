@@ -75,6 +75,8 @@ func TestActionFor(t *testing.T) {
 		"⬅️ Назад":                actionBack,
 		"🔐 Веб-панель":            actionPanel,
 		"/start":                  actionStart,
+		"/start panel_tratkot":    actionTratKotPanel,
+		"/start panel_spendcat":   actionSpendCatPanel,
 		"/start panel":            actionPanel,
 		"/start web":              actionPanel,
 		"/start@family_bot panel": actionPanel,

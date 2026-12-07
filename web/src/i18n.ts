@@ -8,8 +8,12 @@ export function language(): Language {
   return current
 }
 
-export function setLanguage(value: string | null | undefined): void {
-  current = value === 'en' ? 'en' : 'ru'
+export function isSpendCatHost(hostname: string): boolean {
+  return hostname.toLowerCase() === 'spendcat.ward-hub.com'
+}
+
+export function setLanguage(value: string | null | undefined, hostname = typeof location === 'undefined' ? '' : location.hostname): void {
+  current = isSpendCatHost(hostname) || value === 'en' ? 'en' : 'ru'
   if (typeof document !== 'undefined') document.documentElement.lang = current
 }
 

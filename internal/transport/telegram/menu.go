@@ -16,24 +16,26 @@ import (
 type menuAction string
 
 const (
-	actionNone      menuAction = ""
-	actionStart     menuAction = "start"
-	actionBudget    menuAction = "budget"
-	actionCapital   menuAction = "capital"
-	actionPortfolio menuAction = "portfolio"
-	actionStocks    menuAction = "stocks"
-	actionCrypto    menuAction = "crypto"
-	actionRecent    menuAction = "recent"
-	actionDeposits  menuAction = "deposits"
-	actionWealth    menuAction = "wealth"
-	actionPanel     menuAction = "panel"
-	actionDebts     menuAction = "debts"
-	actionCredits   menuAction = "credits"
-	actionMenu      menuAction = "menu"
-	actionBack      menuAction = "back"
-	actionFeedback  menuAction = "feedback"
-	actionReceipt   menuAction = "receipt"
-	actionDigest    menuAction = "digest"
+	actionNone          menuAction = ""
+	actionStart         menuAction = "start"
+	actionBudget        menuAction = "budget"
+	actionCapital       menuAction = "capital"
+	actionPortfolio     menuAction = "portfolio"
+	actionStocks        menuAction = "stocks"
+	actionCrypto        menuAction = "crypto"
+	actionRecent        menuAction = "recent"
+	actionDeposits      menuAction = "deposits"
+	actionWealth        menuAction = "wealth"
+	actionPanel         menuAction = "panel"
+	actionTratKotPanel  menuAction = "panel_tratkot"
+	actionSpendCatPanel menuAction = "panel_spendcat"
+	actionDebts         menuAction = "debts"
+	actionCredits       menuAction = "credits"
+	actionMenu          menuAction = "menu"
+	actionBack          menuAction = "back"
+	actionFeedback      menuAction = "feedback"
+	actionReceipt       menuAction = "receipt"
+	actionDigest        menuAction = "digest"
 
 	actionDebtNew      menuAction = "debt_new"
 	actionDebtOwed     menuAction = "debt_owed"
@@ -156,6 +158,14 @@ func actionFor(text string) menuAction {
 	command := strings.TrimPrefix(strings.SplitN(fields[0], "@", 2)[0], "/")
 	switch command {
 	case "start":
+		if len(fields) == 2 {
+			switch fields[1] {
+			case "panel_tratkot":
+				return actionTratKotPanel
+			case "panel_spendcat":
+				return actionSpendCatPanel
+			}
+		}
 		if len(fields) > 1 && (fields[1] == "panel" || fields[1] == "web") {
 			return actionPanel
 		}
@@ -204,8 +214,14 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	if (action == actionStart || action == actionMenu) && h.panelApp() != "" {
 		h.setMainMenuButton(ctx, b, chatID)
 	}
-	if action == actionPanel {
-		h.sendPanel(ctx, b, chatID, textPanelTitle, h.panelApp())
+	if action == actionPanel || action == actionTratKotPanel || action == actionSpendCatPanel {
+		app, title, button := h.panelApp(), textPanelTitle, textPanelButton
+		if app != "" && action == actionTratKotPanel {
+			app = "https://tratkot.ward-hub.com/"
+		} else if app != "" && action == actionSpendCatPanel {
+			app, title, button = "https://spendcat.ward-hub.com/", textSpendCatPanelTitle, textSpendCatPanelButton
+		}
+		h.sendNamedPanel(ctx, b, chatID, title, app, button)
 		return
 	}
 	if action == actionDebts {

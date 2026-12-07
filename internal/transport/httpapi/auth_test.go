@@ -344,6 +344,21 @@ func TestTelegramBotLinkOpensPanelInBot(t *testing.T) {
 	}
 }
 
+func TestTelegramBotLinkReturnsToKnownAppHost(t *testing.T) {
+	handler := New(budget.New(&repo{}, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), auth.New(&memoryTokens{}, nil), "family_expense_diary_bot")
+	for host, start := range map[string]string{
+		"tratkot.ward-hub.com":                  "panel_tratkot",
+		"spendcat.ward-hub.com":                 "panel_spendcat",
+		"spendcat.ward-hub.com.example.invalid": "panel",
+	} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://"+host+"/api/auth/telegram", nil))
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://t.me/family_expense_diary_bot?start="+start {
+			t.Fatalf("host %s: status %d location %q", host, w.Code, w.Header().Get("Location"))
+		}
+	}
+}
+
 func TestTelegramBotLinkWithoutUsernameReturnsToConfigurationHint(t *testing.T) {
 	handler := New(
 		budget.New(&repo{}, time.UTC),

@@ -18,7 +18,7 @@ import { setupAppUpdate } from './appUpdate'
 import { loadInitialData } from './initialLoad'
 import { onTelegramActivated } from './telegram'
 import { canLeaveReceipt } from './receiptNavigation'
-import { language, setLanguage, t } from './i18n.ts'
+import { isSpendCatHost, language, setLanguage, t } from './i18n.ts'
 
 const Finances = lazy(() => import('./FinancialWorkspace').then(module => ({ default: module.Finances })))
 const Settlements = lazy(() => import('./FinancialWorkspace').then(module => ({ default: module.Settlements })))
@@ -28,6 +28,11 @@ const Feedback = lazy(() => import('./Feedback').then(module => ({ default: modu
 
 setupAppUpdate(onTelegramActivated)
 setupAppearance()
+const spendCat = isSpendCatHost(window.location.hostname)
+if (spendCat) {
+  setLanguage('en')
+  document.title = 'SpendCat'
+}
 
 const launchQuery = new URLSearchParams(window.location.search)
 const requestedTab = launchQuery.get('tab')
@@ -63,12 +68,12 @@ function TelegramEntry({ expired = false }: { expired?: boolean }) {
   return (
     <main>
       <section className="login">
-        <h1>ТратКот</h1>
+        <h1>{spendCat ? 'SpendCat' : 'ТратКот'}</h1>
         <p>{expired ? t('Сессия завершилась. Открой панель заново из чата с ботом.') : t('Панель открывается внутри Telegram.')}</p>
         {unavailable
           ? <p className="error">{t('Не удалось открыть бота. Попробуй позже.')}</p>
           : <a className="login-button" href="/api/auth/telegram">{t('Открыть бота в Telegram')}</a>}
-        <p><a href="/">{t('На главную')}</a></p>
+        {!spendCat && <p><a href="/">{t('На главную')}</a></p>}
       </section>
     </main>
   )
