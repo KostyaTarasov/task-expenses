@@ -217,9 +217,9 @@ func (h *Handler) runMenu(ctx context.Context, b *bot.Bot, chatID, userID int64,
 	if action == actionPanel || action == actionTratKotPanel || action == actionSpendCatPanel {
 		app, title, button := h.panelApp(), textPanelTitle, textPanelButton
 		if app != "" && action == actionTratKotPanel {
-			app = "https://tratkot.ward-hub.com/"
+			app = "https://tratkot.ward-hub.com/app"
 		} else if app != "" && action == actionSpendCatPanel {
-			app, title, button = "https://spendcat.ward-hub.com/", textSpendCatPanelTitle, textSpendCatPanelButton
+			app, title, button = "https://spendcat.ward-hub.com/app", textSpendCatPanelTitle, textSpendCatPanelButton
 		}
 		h.sendNamedPanel(ctx, b, chatID, title, app, button)
 		return

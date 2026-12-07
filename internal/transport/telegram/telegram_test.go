@@ -124,6 +124,28 @@ func TestSendPanelUsesMiniAppButton(t *testing.T) {
 	}
 }
 
+func TestNamedPanelButtonsOpenAppDirectly(t *testing.T) {
+	cases := []struct {
+		command string
+		title   string
+		url     string
+	}{
+		{"/start panel_tratkot", textPanelTitle, "https://tratkot.ward-hub.com/app"},
+		{"/start panel_spendcat", textSpendCatPanelTitle, "https://spendcat.ward-hub.com/app"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.command, func(t *testing.T) {
+			f := newPhotoBot(t)
+			f.message(123, tc.command, false)
+			call := f.fake.find(t, "sendMessage", "42", tc.title)
+			want := `"web_app":{"url":"` + tc.url + `"}`
+			if !strings.Contains(call.form["reply_markup"], want) {
+				t.Fatalf("reply_markup = %q, want %s", call.form["reply_markup"], want)
+			}
+		})
+	}
+}
+
 func TestInviteLocksReleasedWithoutBreakingWaiters(t *testing.T) {
 	h := &Handler{}
 	release := h.inviteLock(7)
