@@ -4,6 +4,8 @@ import { chartDay } from './date'
 import { hapticSelection } from './telegram'
 import { chartKeyboardIndex } from './chartKeyboard'
 import { markerPopoverStyle } from './chartMarkers'
+import { isZoomed, zoomChartWindow, type ChartWindow } from './chartZoom'
+import { useChartTouch, type ChartZoom } from './useChartTouch'
 
 export type Range = 7 | 30 | 365 | 0
 
@@ -24,20 +26,37 @@ export function Badge({ part, whole }: { part: number; whole: number }) {
   return <span className={`chart-badge ${part >= 0 ? 'profit' : 'loss'}`}>{part >= 0 ? '↑' : '↓'}{Math.abs((part / whole) * 100).toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</span>
 }
 
-export function useRange<T>(points: T[] | undefined, bars: boolean) {
+export function useRange<T>(points: T[] | undefined, bars: boolean, zoomable = false) {
   const [range, setRange] = useState<Range>(30)
   const [active, setActive] = useState<number | null>(null)
+  const [view, setView] = useState<{ points: T[] | undefined; range: Range; window: ChartWindow }>()
+  const period = useMemo(() => range ? (points ?? []).slice(-range) : points ?? [], [points, range])
+  const window = view?.points === points && view?.range === range ? view.window : undefined
+  const start = Math.round(window?.start ?? 0)
+  const end = Math.round(window?.end ?? period.length - 1)
   const { shown, bucketStart } = useMemo(() => {
-    const all = points ?? []
-    const period = range ? all.slice(-range) : all
-    if (!bars || period.length <= maxBars) return { shown: period, bucketStart: undefined }
-    const size = Math.ceil(period.length / maxBars)
+    const visible = start === 0 && end === period.length - 1 ? period : period.slice(start, end + 1)
+    if (!bars || visible.length <= maxBars) return { shown: visible, bucketStart: undefined }
+    const size = Math.ceil(visible.length / maxBars)
     const buckets: T[] = []
-    for (let end = period.length; end > 0; end -= size) buckets.unshift(period[end - 1])
-    return { shown: buckets, bucketStart: period[0] }
-  }, [points, range, bars])
+    for (let end = visible.length; end > 0; end -= size) buckets.unshift(visible[end - 1])
+    return { shown: buckets, bucketStart: visible[0] }
+  }, [period, bars, start, end])
   useEffect(() => setActive(null), [shown])
-  return { range, setRange, shown, bucketStart, active, setActive, selected: shown[active ?? shown.length - 1] }
+  const zoom: ChartZoom | undefined = zoomable && period.length > 2 ? {
+    count: period.length,
+    window: window ?? { start: 0, end: period.length - 1 },
+    setWindow: next => {
+      setActive(null)
+      setView({ points, range, window: next })
+    },
+  } : undefined
+  return {
+    range, setRange: (next: Range) => { setView(undefined); setActive(null); setRange(next) },
+    shown, bucketStart, active, setActive, selected: shown[active ?? shown.length - 1],
+    periodFirst: period[bars && period.length > maxBars ? (period.length - 1) % Math.ceil(period.length / maxBars) : 0],
+    zoom,
+  }
 }
 
 export function RangeSwitch({ range, onChange }: { range: Range; onChange: (range: Range) => void }) {
@@ -62,6 +81,7 @@ export function Plot({
   markers,
   onMarkerClick,
   markerSelected,
+  zoom,
 }: {
   series: Series[]
   active: number | null
@@ -72,13 +92,15 @@ export function Plot({
   markers?: PlotMarker[]
   onMarkerClick?: (marker: PlotMarker) => void
   markerSelected?: boolean
+  zoom?: ChartZoom
 }) {
   const plotRef = useRef<SVGSVGElement>(null)
   const touchingRef = useRef(false)
+  const zoomable = !!zoom
 
   useEffect(() => {
     const svg = plotRef.current
-    if (!svg) return
+    if (!svg || zoomable) return
     const onTouchStart = () => { touchingRef.current = true }
     const onTouchMove = (event: globalThis.TouchEvent) => { if (touchingRef.current) event.preventDefault() }
     const onTouchEnd = () => { touchingRef.current = false }
@@ -97,7 +119,7 @@ export function Plot({
       window.removeEventListener('touchend', onTouchEnd)
       window.removeEventListener('touchcancel', onTouchEnd)
     }
-  }, [])
+  }, [zoomable])
 
   const count = dates.length
   const bars = series.some(item => item.bars)
@@ -110,13 +132,19 @@ export function Plot({
   const y = (v: number) => height - 6 - ((v - low) / (high - low || 1)) * (height - 12)
   const bar = Math.max(1, Math.min(slot * 0.7, 48))
   const line = (values: number[]) => values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
-  const pick = (event: PointerEvent<SVGSVGElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+  const pick = (clientX: number) => {
+    const rect = plotRef.current?.getBoundingClientRect()
+    if (!rect?.width || !count) return
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
     const index = bars ? Math.min(count - 1, Math.floor(ratio * count)) : Math.round(ratio * (count - 1))
     if (index !== active) hapticSelection()
     onActive(index)
   }
+  useChartTouch(plotRef, zoom, pick)
+  const acceptPointer = (event: PointerEvent<SVGSVGElement>) => !zoomable || event.pointerType !== 'touch'
+  const zoomed = !!zoom && isZoomed(zoom.window, zoom.count)
+  const buttonZoom = () => zoom?.setWindow(zoomChartWindow(zoom.count, zoom.window, 0.5, 0.5, 2))
+  const buttonPan = (offset: number) => zoom?.setWindow(zoomChartWindow(zoom.count, zoom.window, 0.5, 0.5 + offset))
   const moveByKeyboard = (key: string) => {
     const next = chartKeyboardIndex(active ?? count - 1, count, key)
     if (next === null) return
@@ -180,7 +208,7 @@ export function Plot({
       <div className="chart-frame">
         <svg
           ref={plotRef}
-          className="chart-plot"
+          className={zoomable ? "chart-plot zoomable" : "chart-plot"}
           viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
           role={count ? 'slider' : undefined}
@@ -196,10 +224,10 @@ export function Plot({
             event.preventDefault()
             moveByKeyboard(event.key)
           }}
-          onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event) }}
+          onPointerDown={event => { if (acceptPointer(event)) { event.currentTarget.setPointerCapture(event.pointerId); pick(event.clientX) } }}
           onPointerMove={event => {
-            if (markerSelected && event.pointerType === 'mouse' && event.buttons === 0) return
-            pick(event)
+            if (!acceptPointer(event) || (markerSelected && event.pointerType === 'mouse' && event.buttons === 0)) return
+            pick(event.clientX)
           }}
           onPointerLeave={event => {
             if (markerSelected) return
@@ -266,6 +294,16 @@ export function Plot({
         <span>{legend}</span>
         <span>{count ? chartDay(dates[count - 1]).toLocaleDateString(locale()) : ''}</span>
       </div>
+      {zoom && (
+        <div className="chart-zoom-controls">
+          {zoomed && <>
+            <button type="button" className="text" aria-label={t('Раньше')} disabled={zoom.window.start <= 0} onClick={() => buttonPan(0.5)}>←</button>
+            <button type="button" className="text" aria-label={t('Позже')} disabled={zoom.window.end >= zoom.count - 1} onClick={() => buttonPan(-0.5)}>→</button>
+          </>}
+          <button type="button" className="text" aria-label={t('Приблизить график')} disabled={zoom.window.end - zoom.window.start <= 1} onClick={buttonZoom}>＋</button>
+          {zoomed && <button type="button" className="text" onClick={() => zoom.setWindow({ start: 0, end: zoom.count - 1 })}>{t('Сбросить зум')}</button>}
+        </div>
+      )}
     </>
   )
 }

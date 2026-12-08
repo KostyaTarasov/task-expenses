@@ -36,7 +36,7 @@ export function PortfolioChart({
   const [result, setResult] = useState<{ key: string; history?: PortfolioHistory; error?: string }>()
   const history = result?.key === requestKey ? result.history : undefined
   const error = result?.key === requestKey ? result.error : undefined
-  const { range, setRange, shown, bucketStart, active, setActive, selected } = useRange(history?.points, total)
+  const { range, setRange, shown, bucketStart, active, setActive, selected, periodFirst, zoom } = useRange(history?.points, total, true)
   const [selectedMarkerID, setSelectedMarkerID] = useState<string | null>(null)
 
   useEffect(() => {
@@ -107,7 +107,7 @@ export function PortfolioChart({
   </>
   if (error || !history) return <section className="chart"><div className="chart-controls">{controls}</div><p className={error ? 'error' : undefined} role={error ? 'alert' : 'status'}>{error || t('Загрузка графика…')}</p></section>
 
-  const first = shown[0]
+  const first = periodFirst
   const metric = (point: PortfolioPoint) => (total ? point.value : point.price ?? 0)
   const show = (value: number) => (total ? formatMoney(value, currency) : formatPrice(value, currency))
   const gain = (point: PortfolioPoint) => (total ? point.value - point.invested + point.realized : metric(point))
@@ -144,6 +144,7 @@ export function PortfolioChart({
             legend={total ? t('▮ стоимость · - - вложено') : t('— цена · - - средняя покупка')}
             dates={shown.map(p => p.date)}
             markers={markers}
+            zoom={zoom}
             onMarkerClick={handleMarkerClick}
             markerSelected={selectedMarkerID !== null}
             pointDescription={index => {
