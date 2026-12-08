@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { bindChartTouch } from '../src/chartTouch.ts'
 
 function fixture(t) {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
   const svg = new EventTarget()
   svg.getBoundingClientRect = () => ({ left: 0, width: 200 })
   const picks = [], pans = []
@@ -12,8 +11,9 @@ function fixture(t) {
     zoom: { count: 31, window, setWindow: next => { window = next; pans.push(next) } },
     pick: x => picks.push(x),
   })))
-  const fire = (name, points, changed = []) => {
+  const fire = (name, points, changed = [], time) => {
     const event = new Event(name, { cancelable: true })
+    if (time !== undefined) Object.defineProperty(event, 'timeStamp', { value: time })
     const touches = values => values.map(([clientX, clientY = 0]) => ({ clientX, clientY }))
     Object.assign(event, { touches: touches(points), changedTouches: touches(changed) })
     svg.dispatchEvent(event)
@@ -22,21 +22,26 @@ function fixture(t) {
   return { picks, pans, fire }
 }
 
-test('hold and drag reads prices without moving the visible dates', t => {
+test('a brief tap arms exactly the next drag to read prices without panning', t => {
   const { picks, pans, fire } = fixture(t)
   fire('touchstart', [[50]])
-  t.mock.timers.tick(350)
+  fire('touchend', [], [[50]])
+  fire('touchstart', [[50]])
   assert.equal(fire('touchmove', [[90]]), true)
   fire('touchend', [], [[90]])
   assert.deepEqual(picks, [50, 90])
   assert.deepEqual(pans, [])
+  fire('touchstart', [[100]])
+  assert.equal(fire('touchmove', [[140]]), true)
+  fire('touchend', [], [[140]])
+  assert.deepEqual(pans, [{ start: 8, end: 18 }])
+  assert.deepEqual(picks, [50, 90])
 })
 
 test('an immediate swipe pans once; a tap reads the price; vertical motion does neither', t => {
   const { picks, pans, fire } = fixture(t)
   fire('touchstart', [[100]])
   assert.equal(fire('touchmove', [[140]]), true)
-  t.mock.timers.tick(500)
   fire('touchend', [], [[140]])
   assert.deepEqual(pans, [{ start: 8, end: 18 }])
   assert.deepEqual(picks, [])
@@ -44,20 +49,30 @@ test('an immediate swipe pans once; a tap reads the price; vertical motion does 
   fire('touchend', [], [[60]])
   fire('touchstart', [[70]])
   assert.equal(fire('touchmove', [[73, 20]]), false)
-  t.mock.timers.tick(500)
   fire('touchend', [], [[73, 20]])
   assert.deepEqual(picks, [60])
 })
 
-test('a second finger cancels the hold and pinches instead', t => {
+test('a second finger cancels price selection and pinches instead', t => {
   const { picks, pans, fire } = fixture(t)
   fire('touchstart', [[80]])
-  t.mock.timers.tick(200)
+  fire('touchend', [], [[80]])
+  fire('touchstart', [[80]])
   fire('touchstart', [[80], [120]])
-  t.mock.timers.tick(300)
   assert.equal(fire('touchmove', [[60], [140]]), true)
   fire('touchend', [[140]], [[60]])
   fire('touchend', [], [[140]])
-  assert.deepEqual(picks, [])
+  assert.deepEqual(picks, [80])
   assert.deepEqual(pans, [{ start: 12.5, end: 17.5 }])
+})
+
+
+test('a long hold without a short tap never arms price dragging', t => {
+  const { picks, pans, fire } = fixture(t)
+  fire('touchstart', [[80]], [], 0)
+  fire('touchend', [], [[80]], 420)
+  fire('touchstart', [[100]], [], 450)
+  fire('touchmove', [[140]], [], 460)
+  assert.deepEqual(picks, [])
+  assert.deepEqual(pans, [{ start: 8, end: 18 }])
 })

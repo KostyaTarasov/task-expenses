@@ -12,28 +12,23 @@ type Gesture = {
   x: number
   y: number
   distance: number
+  startedAt: number
   mode: 'waiting' | 'price' | 'drag' | 'scroll' | 'pinch'
 }
 
 export function bindChartTouch(svg: SVGSVGElement, state: () => TouchState) {
   let gesture: Gesture | undefined
-  let hold: ReturnType<typeof setTimeout> | undefined
-  const clearHold = () => clearTimeout(hold)
+  let armed: ChartWindow | undefined
   const start = (event: TouchEvent, continued = false) => {
-    clearHold()
     const current = state().zoom
     const first = event.touches[0], second = event.touches[1]
     if (!current || !first) return
+    if (second || continued || armed?.start !== current.window.start || armed?.end !== current.window.end) armed = undefined
     gesture = {
       window: current.window, x: second ? (first.clientX + second.clientX) / 2 : first.clientX,
-      y: first.clientY, mode: second ? 'pinch' : continued ? 'drag' : 'waiting',
+      y: first.clientY, startedAt: event.timeStamp, mode: second ? 'pinch' : continued ? 'drag' : 'waiting',
       distance: second ? Math.max(1, Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY)) : 0,
     }
-    if (gesture.mode === 'waiting') hold = setTimeout(() => {
-      if (gesture?.mode !== 'waiting') return
-      gesture.mode = 'price'
-      state().pick(gesture.x)
-    }, 350)
   }
   const onStart = (event: TouchEvent) => start(event)
   const onMove = (event: TouchEvent) => {
@@ -54,8 +49,8 @@ export function bindChartTouch(svg: SVGSVGElement, state: () => TouchState) {
     if (gesture.mode === 'waiting') {
       const dx = Math.abs(first.clientX - gesture.x), dy = Math.abs(first.clientY - gesture.y)
       if (Math.max(dx, dy) < 6) return
-      clearHold()
-      gesture.mode = dx >= dy ? 'drag' : 'scroll'
+      gesture.mode = dx < dy ? 'scroll' : armed ? 'price' : 'drag'
+      armed = undefined
     }
     if (gesture.mode === 'price') {
       event.preventDefault()
@@ -65,14 +60,17 @@ export function bindChartTouch(svg: SVGSVGElement, state: () => TouchState) {
       current.setWindow(zoomChartWindow(current.count, gesture.window, ratio(gesture.x), ratio(first.clientX)))
     }
   }
-  const cancel = () => { clearHold(); gesture = undefined }
+  const cancel = () => { armed = undefined; gesture = undefined }
   const onEnd = (event: TouchEvent) => {
     if (event.touches.length > 0) {
       start(event, true)
       return
     }
-    if (gesture?.mode === 'waiting' && event.changedTouches[0]) state().pick(event.changedTouches[0].clientX)
-    cancel()
+    if (gesture?.mode === 'waiting' && event.timeStamp - gesture.startedAt < 350 && event.changedTouches[0]) {
+      armed = gesture.window
+      state().pick(event.changedTouches[0].clientX)
+    }
+    gesture = undefined
   }
   const onContext = (event: Event) => { if (gesture) event.preventDefault() }
   svg.addEventListener('touchstart', onStart, { passive: true })
