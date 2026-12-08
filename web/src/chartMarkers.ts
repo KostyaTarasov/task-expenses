@@ -81,6 +81,21 @@ const groupByIndex = <T>(items: T[], getDate: (item: T) => string, dates: string
   return grouped
 }
 
+export function priceTradeMarkers(orders: TradeMarker[], prices: Record<string, number>): (TradeMarker & { price: number })[] {
+  return orders.flatMap<TradeMarker & { price: number }>(order => {
+    if (order.kind === 'buy') return order.lots.flatMap(lot => {
+      const id = `buy-${lot.id}`
+      const price = prices[id]
+      return price > 0 ? [{ ...order, id, lots: [lot], price }] : []
+    })
+    return order.sales.flatMap(sale => {
+      const id = `sell-${sale.id}`
+      const price = prices[id]
+      return price > 0 ? [{ ...order, id, sales: [sale], price }] : []
+    })
+  })
+}
+
 export function mapTradeMarkers(dates: string[], lots: Holding[], sales: HoldingSale[], bucketStartDate?: string): TradeMarker[] {
   if (!dates.length) return []
   const exact = new Map(dates.map((date, index) => [date, index]))

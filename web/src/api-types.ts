@@ -320,6 +320,7 @@ export type PortfolioPoint = {
   sold: number
 }
 export type PortfolioHistory = {
+  trade_prices?: Record<string, number>
   coinmarketcap?: boolean
   currency: AssetCurrency
   points: PortfolioPoint[]

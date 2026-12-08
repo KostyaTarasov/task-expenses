@@ -217,7 +217,21 @@ type DailyPriceRange struct {
 	First, Last Date
 }
 
+func UnitPrice(amount Money, quantity Quantity) Price {
+	if amount <= 0 || quantity <= 0 {
+		return 0
+	}
+	n := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(decimalFactor*decimalFactor/100))
+	n.Add(n, big.NewInt(int64(quantity)/2))
+	n.Quo(n, big.NewInt(int64(quantity)))
+	if !n.IsInt64() {
+		return 0
+	}
+	return Price(n.Int64())
+}
+
 type PortfolioHistory struct {
+	TradePrices   map[string]Price `json:"trade_prices,omitempty"`
 	CoinMarketCap bool             `json:"coinmarketcap,omitempty"`
 	Currency      Currency         `json:"currency"`
 	Points        []PortfolioPoint `json:"points"`

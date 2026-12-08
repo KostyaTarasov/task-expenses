@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mapTradeMarkers, markerPopoverStyle, summarizeTradeMarker } from '../src/chartMarkers.ts'
+import { mapTradeMarkers, priceTradeMarkers, markerPopoverStyle, summarizeTradeMarker } from '../src/chartMarkers.ts'
 import { formatMoney, formatPrice } from '../src/format.ts'
 
 const lot = (fields) => ({
@@ -182,4 +182,16 @@ test('markerPopoverStyle places popover adjacent to marker within chart bounds',
     markerPopoverStyle({ bars: true, leftPct: 40, pointTopPct: 50, above: false, groupIndex: 0, groupSize: 2 }),
     { left: 'calc(40.00% + 12px)', maxWidth: 'min(220px, calc(60.00% - 14px))', bottom: '24px' },
   )
+})
+
+
+test('asset markers keep individual unit prices on one date without inventing missing prices', () => {
+  const markers = mapTradeMarkers(
+    ['2026-05-10', '2026-05-11'],
+    [lot({ id: 1 }), lot({ id: 2 }), lot({ id: 3 })],
+    [sale({ id: 1, sold_at: '2026-05-10' })],
+  )
+  assert.deepEqual(priceTradeMarkers(markers, { 'buy-1': 132, 'buy-2': 135, 'sell-1': 134 })
+    .map(({ id, index, price }) => [id, index, price]),
+    [['buy-1', 0, 132], ['buy-2', 0, 135], ['sell-1', 0, 134]])
 })

@@ -50,7 +50,7 @@ export function RangeSwitch({ range, onChange }: { range: Range; onChange: (rang
 
 type Series = { values: number[]; className: string; bars?: boolean; area?: boolean; dot?: boolean }
 
-export type PlotMarker = { id: string; index: number; kind: 'buy' | 'sell'; label: string; active?: boolean; popover?: ReactNode; count?: number }
+export type PlotMarker = { id: string; index: number; kind: 'buy' | 'sell'; value?: number; label: string; active?: boolean; popover?: ReactNode; count?: number }
 
 export function Plot({
   series,
@@ -102,6 +102,7 @@ export function Plot({
   const count = dates.length
   const bars = series.some(item => item.bars)
   const all = series.flatMap(item => item.values)
+  for (const marker of markers ?? []) if (marker.value !== undefined) all.push(marker.value)
   const low = bars ? Math.min(0, ...all) : Math.min(...all)
   const high = bars ? Math.max(0, ...all) : Math.max(...all)
   const slot = width / Math.max(count, 1)
@@ -136,13 +137,21 @@ export function Plot({
     else markersByIndex.set(marker.index, [marker])
   }
 
-  const markerGroups = [...markersByIndex.entries()].map(([index, group]) => {
-    const markerLeft = Math.min(97, Math.max(3, (x(index) / width) * 100))
-    const pointTop = dotted ? (y(dotted.values[index]) / height) * 100 : 50
-    const above = !bars && pointTop > (group.length > 1 ? 70 : 80)
-    const positionClass = bars ? 'is-bars' : above ? 'is-above' : 'is-below'
-    const style = bars ? { left: `${markerLeft}%` } : { left: `${markerLeft}%`, top: `${pointTop}%` }
-    return { index, group, markerLeft, pointTop, above, positionClass, style }
+  const markerGroups = [...markersByIndex.entries()].flatMap(([index, items]) => {
+    const groups = new Map<number | undefined, PlotMarker[]>()
+    for (const marker of items) {
+      const group = groups.get(marker.value)
+      if (group) group.push(marker)
+      else groups.set(marker.value, [marker])
+    }
+    return [...groups.entries()].map(([value, group]) => {
+      const markerLeft = Math.min(97, Math.max(3, (x(index) / width) * 100))
+      const pointTop = value !== undefined ? (y(value) / height) * 100 : 50
+      const above = pointTop > 60
+      const positionClass = bars ? 'is-bars' : 'is-price'
+      const style = bars ? { left: `${markerLeft}%` } : { left: `${markerLeft}%`, top: `${pointTop}%` }
+      return { group, markerLeft, pointTop, above, positionClass, style }
+    })
   })
 
   let activePopover: { marker: PlotMarker; style: ReturnType<typeof markerPopoverStyle> } | undefined
@@ -164,15 +173,7 @@ export function Plot({
     }
   }
 
-  const activeMarkers = markersByIndex.get(point) ?? []
   const dateBelow = !dotted || top < 20
-  const activeMarkersAbove = !bars && !!dotted && activeMarkers.length > 0 && top > (activeMarkers.length > 1 ? 70 : 80)
-  const activeMarkersBelow = !bars && !!dotted && activeMarkers.length > 0 && !activeMarkersAbove
-  const dateOffset = dateBelow && activeMarkersBelow
-    ? `translate(-50%, ${12 + activeMarkers.length * 20}px)`
-    : !dateBelow && activeMarkersAbove
-      ? `translate(-50%, calc(-100% - ${12 + activeMarkers.length * 20}px))`
-      : undefined
 
   return (
     <>
@@ -225,15 +226,15 @@ export function Plot({
             {!activePopover && (
               <span
                 className={`chart-dot-date${dateBelow ? ' below' : ''}`}
-                style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%`, ...(dateOffset ? { transform: dateOffset } : {}) }}
+                style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%` }}
               >
                 {chartDay(dates[point]).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })}
               </span>
             )}
           </>
         )}
-        {markerGroups.map(({ index, group, positionClass, style }) => (
-          <div key={index} className={`chart-markers ${positionClass}`} style={style}>
+        {markerGroups.map(({ group, positionClass, style }) => (
+          <div key={group[0].id} className={`chart-markers ${positionClass}`} style={style}>
             {group.map(marker => (
               <button
                 key={marker.id}

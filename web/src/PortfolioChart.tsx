@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRequestGuard } from './useRequestGuard'
 import { api } from './api'
 import { Badge, periodTitles, Plot, RangeSwitch, useRange, type PlotMarker } from './Chart'
-import { mapTradeMarkers, summarizeTradeMarker } from './chartMarkers'
+import { mapTradeMarkers, priceTradeMarkers, summarizeTradeMarker, type TradeMarker } from './chartMarkers'
 import { chartDay } from './date'
 import { formatMoney, formatPrice } from './format'
 import { portfolioBreakdown } from './portfolioBreakdown'
@@ -44,12 +44,14 @@ export function PortfolioChart({
   }, [shown])
 
   const markers = useMemo(() => {
-    const items = mapTradeMarkers(shown.map(point => point.date), lots, sales, bucketStart?.date)
+    const dateMarkers = mapTradeMarkers(shown.map(point => point.date), lots, sales, bucketStart?.date)
+    const items: (TradeMarker & { price?: number })[] = total ? dateMarkers : priceTradeMarkers(dateMarkers, history?.trade_prices ?? {})
     return items.map((marker): PlotMarker => {
       const summary = summarizeTradeMarker(marker, total)
       return {
         id: marker.id,
         index: marker.index,
+        value: marker.price,
         kind: marker.kind,
         count: marker.kind === 'buy' ? marker.lots.length : marker.sales.length,
         label: summary.ariaLabel,
@@ -70,7 +72,7 @@ export function PortfolioChart({
         ),
       }
     })
-  }, [shown, lots, sales, bucketStart, total, selectedMarkerID])
+  }, [shown, lots, sales, bucketStart, total, selectedMarkerID, history?.trade_prices])
 
   const handleActive = (index: number | null) => {
     setSelectedMarkerID(null)

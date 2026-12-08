@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
@@ -227,8 +228,24 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	}
 	sort.SliceStable(sales, func(i, j int) bool { return sales[i].SoldAt.Before(sales[j].SoldAt.Time) })
 	walk := historyWalk{lots: lots, sales: sales, proceeds: make([]domain.Money, len(sales))}
+	if filter.Ticker != "" {
+		result.TradePrices = make(map[string]domain.Price)
+	}
+	markTrade := func(kind string, id int64, amount domain.Money, quantity domain.Quantity, from domain.Currency, rate domain.Price, exact bool) {
+		if result.TradePrices == nil || !exact {
+			return
+		}
+		price := domain.UnitPrice(amount, quantity)
+		if from != currency {
+			price, _ = convertPrice(price, price > 0, from, currency, rate)
+		}
+		if price > 0 {
+			result.TradePrices[kind+strconv.FormatInt(id, 10)] = price
+		}
+	}
 	for i, sale := range sales {
-		amount, ok := s.amountIn(ctx, sale.Proceeds, sale.Currency, sale.SoldAt.Time, currency)
+		amount, rate, ok := s.amountIn(ctx, sale.Proceeds, sale.Currency, sale.SoldAt.Time, currency)
+		markTrade("sell-", sale.ID, sale.Proceeds, sale.Quantity, sale.Currency, rate, ok)
 		if !ok {
 			result.Warning = "Для части продаж нет курса ЦБ на день продажи, полученное посчитано по сегодняшнему курсу"
 		}
@@ -241,7 +258,8 @@ func (s *Service) PortfolioHistory(ctx context.Context, userID *int64, filter do
 	}
 	walk.costs = make([]domain.Money, len(lots))
 	for i, lot := range lots {
-		cost, ok := s.costIn(ctx, lot, currency)
+		cost, rate, ok := s.amountIn(ctx, lot.Cost, lot.CostCurrency, lot.BoughtAt.Time, currency)
+		markTrade("buy-", lot.ID, lot.Cost, lot.Quantity, lot.CostCurrency, rate, ok)
 		if !ok {
 			result.Warning = "Для части покупок нет курса ЦБ на день покупки, вложенное посчитано по сегодняшнему курсу"
 		}
@@ -420,29 +438,25 @@ func convertPrice(price domain.Price, known bool, from, to domain.Currency, rate
 	}
 }
 
-func (s *Service) costIn(ctx context.Context, lot domain.Holding, currency domain.Currency) (domain.Money, bool) {
-	return s.amountIn(ctx, lot.Cost, lot.CostCurrency, lot.BoughtAt.Time, currency)
-}
-
-func (s *Service) amountIn(ctx context.Context, amount domain.Money, from domain.Currency, date time.Time, currency domain.Currency) (domain.Money, bool) {
+func (s *Service) amountIn(ctx context.Context, amount domain.Money, from domain.Currency, date time.Time, currency domain.Currency) (domain.Money, domain.Price, bool) {
 	if from == currency {
-		return amount, true
+		return amount, 0, true
 	}
 	if s.rates == nil {
-		return amount, false
+		return amount, 0, false
 	}
 	exact := true
 	rate, err := s.rates.Rate(ctx, string(domain.USD), date)
 	if err != nil {
 		exact = false
 		if rate, err = s.rates.Rate(ctx, string(domain.USD), s.today()); err != nil {
-			return amount, false
+			return amount, 0, false
 		}
 	}
 	if currency == domain.RUB {
-		return domain.ConvertAt(amount, rate), exact
+		return domain.ConvertAt(amount, rate), rate, exact
 	}
-	return domain.ConvertBack(amount, rate), exact
+	return domain.ConvertBack(amount, rate), rate, exact
 }
 
 func (s *Service) addMarketCapHistory(ctx context.Context, walk *historyWalk, assets []domain.Asset, start time.Time) {
