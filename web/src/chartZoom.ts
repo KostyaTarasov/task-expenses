@@ -1,5 +1,12 @@
 export type ChartWindow = { start: number; end: number }
 
+export function chartPresetWindow(count: number, days: number): ChartWindow {
+  return { start: days ? Math.max(0, count - days) : 0, end: Math.max(0, count - 1) }
+}
+
+export const sameChartWindow = (a: ChartWindow, b: ChartWindow) =>
+  Math.round(a.start) === Math.round(b.start) && Math.round(a.end) === Math.round(b.end)
+
 export function zoomChartWindow(
   count: number, window: ChartWindow, anchor: number, center: number, scale = 1,
 ): ChartWindow {

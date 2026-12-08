@@ -4,7 +4,7 @@ import { chartDay } from './date'
 import { hapticSelection } from './telegram'
 import { chartKeyboardIndex } from './chartKeyboard'
 import { markerPopoverStyle } from './chartMarkers'
-import { isZoomed, zoomChartWindow, type ChartWindow } from './chartZoom'
+import { chartPresetWindow, sameChartWindow, zoomChartWindow, type ChartWindow } from './chartZoom'
 import { useChartTouch, type ChartZoom } from './useChartTouch'
 
 export type Range = 7 | 30 | 365 | 0
@@ -30,10 +30,11 @@ export function useRange<T>(points: T[] | undefined, bars: boolean, zoomable = f
   const [range, setRange] = useState<Range>(30)
   const [active, setActive] = useState<number | null>(null)
   const [view, setView] = useState<{ points: T[] | undefined; range: Range; window: ChartWindow }>()
-  const period = useMemo(() => range ? (points ?? []).slice(-range) : points ?? [], [points, range])
-  const window = view?.points === points && view?.range === range ? view.window : undefined
-  const start = Math.round(window?.start ?? 0)
-  const end = Math.round(window?.end ?? period.length - 1)
+  const period = useMemo(() => points ?? [], [points])
+  const preset = chartPresetWindow(period.length, range)
+  const window = view?.points === points && view?.range === range ? view.window : preset
+  const start = Math.round(window.start)
+  const end = Math.round(window.end)
   const { shown, bucketStart } = useMemo(() => {
     const visible = start === 0 && end === period.length - 1 ? period : period.slice(start, end + 1)
     if (!bars || visible.length <= maxBars) return { shown: visible, bucketStart: undefined }
@@ -45,7 +46,8 @@ export function useRange<T>(points: T[] | undefined, bars: boolean, zoomable = f
   useEffect(() => setActive(null), [shown])
   const zoom: ChartZoom | undefined = zoomable && period.length > 2 ? {
     count: period.length,
-    window: window ?? { start: 0, end: period.length - 1 },
+    window,
+    preset,
     setWindow: next => {
       setActive(null)
       setView({ points, range, window: next })
@@ -54,15 +56,15 @@ export function useRange<T>(points: T[] | undefined, bars: boolean, zoomable = f
   return {
     range, setRange: (next: Range) => { setView(undefined); setActive(null); setRange(next) },
     shown, bucketStart, active, setActive, selected: shown[active ?? shown.length - 1],
-    periodFirst: period[bars && period.length > maxBars ? (period.length - 1) % Math.ceil(period.length / maxBars) : 0],
+    customRange: !sameChartWindow(window, preset),
     zoom,
   }
 }
 
-export function RangeSwitch({ range, onChange }: { range: Range; onChange: (range: Range) => void }) {
+export function RangeSwitch({ range, onChange }: { range: Range | null; onChange: (range: Range) => void }) {
   return (
     <div className="segmented chart-ranges">
-      {ranges.map(item => <button key={item.days} className={range === item.days ? 'active' : ''} onClick={() => onChange(item.days)}>{t(item.title)}</button>)}
+      {ranges.map(item => <button key={item.days} className={range === item.days ? 'active' : ''} aria-pressed={range === item.days} onClick={() => onChange(item.days)}>{t(item.title)}</button>)}
     </div>
   )
 }
@@ -82,6 +84,7 @@ export function Plot({
   onMarkerClick,
   markerSelected,
   zoom,
+  legendLines,
 }: {
   series: Series[]
   active: number | null
@@ -93,6 +96,7 @@ export function Plot({
   onMarkerClick?: (marker: PlotMarker) => void
   markerSelected?: boolean
   zoom?: ChartZoom
+  legendLines?: [string, string]
 }) {
   const plotRef = useRef<SVGSVGElement>(null)
   const touchingRef = useRef(false)
@@ -142,8 +146,9 @@ export function Plot({
   }
   useChartTouch(plotRef, zoom, pick)
   const acceptPointer = (event: PointerEvent<SVGSVGElement>) => !zoomable || event.pointerType !== 'touch'
-  const zoomed = !!zoom && isZoomed(zoom.window, zoom.count)
-  const buttonZoom = () => zoom?.setWindow(zoomChartWindow(zoom.count, zoom.window, 0.5, 0.5, 2))
+  const canPan = !!zoom && Math.round(zoom.window.end - zoom.window.start) < zoom.count - 1
+  const differentWindow = !!zoom && !!zoom.preset && !sameChartWindow(zoom.window, zoom.preset)
+  const buttonZoom = (scale: number) => zoom?.setWindow(zoomChartWindow(zoom.count, zoom.window, 0.5, 0.5, scale))
   const buttonPan = (offset: number) => zoom?.setWindow(zoomChartWindow(zoom.count, zoom.window, 0.5, 0.5 + offset))
   const moveByKeyboard = (key: string) => {
     const next = chartKeyboardIndex(active ?? count - 1, count, key)
@@ -251,7 +256,7 @@ export function Plot({
         {showDate && count > 0 && (
           <>
             {dotted && <span className="chart-dot" style={{ left: `${left}%`, top: `${top}%` }} />}
-            {!activePopover && (
+            {!activePopover && !legendLines && (
               <span
                 className={`chart-dot-date${dateBelow ? ' below' : ''}`}
                 style={{ left: `${Math.min(85, Math.max(15, left))}%`, top: `${top}%` }}
@@ -289,19 +294,36 @@ export function Plot({
           </div>
         )}
       </div>
-      <div className="chart-axis hint">
+      {legendLines && count > 0 ? <>
+        <div className="chart-axis chart-date-axis hint">
+          {[...new Set(count >= 5 ? [0, Math.floor((count - 1) / 2), count - 1] : [0, count - 1])].map((index, _, ticks) => (
+            <time key={index} dateTime={dates[index]}
+              style={index > 0 && index < count - 1 ? {left: `${x(index) / width * 100}%`} : undefined}
+              className={ticks.length === 1 ? 'axis-only' : index === 0 ? 'axis-start' : index === count - 1 ? 'axis-end' : 'axis-middle'}>
+              {chartDay(dates[index]).toLocaleDateString(locale(), {
+                day: 'numeric', month: 'short', ...(dates[0].slice(0, 4) !== dates[count - 1].slice(0, 4) ? {year: '2-digit'} : {}),
+              })}
+            </time>
+          ))}
+        </div>
+        <div className="chart-key hint">
+          <span className={bars ? 'key-bars' : 'key-price'}>{legendLines[0]}</span>
+          <span className="key-average">{legendLines[1]}</span>
+        </div>
+      </> : <div className="chart-axis hint">
         <span>{count ? chartDay(dates[0]).toLocaleDateString(locale()) : ''}</span>
         <span>{legend}</span>
         <span>{count ? chartDay(dates[count - 1]).toLocaleDateString(locale()) : ''}</span>
-      </div>
+      </div>}
       {zoom && (
         <div className="chart-zoom-controls">
-          {zoomed && <>
+          {canPan && <>
             <button type="button" className="text" aria-label={t('Раньше')} disabled={zoom.window.start <= 0} onClick={() => buttonPan(0.5)}>←</button>
             <button type="button" className="text" aria-label={t('Позже')} disabled={zoom.window.end >= zoom.count - 1} onClick={() => buttonPan(-0.5)}>→</button>
           </>}
-          <button type="button" className="text" aria-label={t('Приблизить график')} disabled={zoom.window.end - zoom.window.start <= 1} onClick={buttonZoom}>＋</button>
-          {zoomed && <button type="button" className="text" onClick={() => zoom.setWindow({ start: 0, end: zoom.count - 1 })}>{t('Сбросить зум')}</button>}
+          <button type="button" className="text" aria-label={t('Приблизить график')} disabled={zoom.window.end - zoom.window.start <= 1} onClick={() => buttonZoom(2)}>＋</button>
+          <button type="button" className="text" aria-label={t('Отдалить график')} disabled={!canPan} onClick={() => buttonZoom(0.5)}>−</button>
+          {differentWindow && <button type="button" className="text" onClick={() => zoom.setWindow(zoom.preset!)}>{t('Сбросить зум')}</button>}
         </div>
       )}
     </>

@@ -36,7 +36,7 @@ export function PortfolioChart({
   const [result, setResult] = useState<{ key: string; history?: PortfolioHistory; error?: string }>()
   const history = result?.key === requestKey ? result.history : undefined
   const error = result?.key === requestKey ? result.error : undefined
-  const { range, setRange, shown, bucketStart, active, setActive, selected, periodFirst, zoom } = useRange(history?.points, total, true)
+  const { range, setRange, shown, bucketStart, active, setActive, selected, customRange, zoom } = useRange(history?.points, total, true)
   const [selectedMarkerID, setSelectedMarkerID] = useState<string | null>(null)
 
   useEffect(() => {
@@ -107,7 +107,9 @@ export function PortfolioChart({
   </>
   if (error || !history) return <section className="chart"><div className="chart-controls">{controls}</div><p className={error ? 'error' : undefined} role={error ? 'alert' : 'status'}>{error || t('Загрузка графика…')}</p></section>
 
-  const first = periodFirst
+  const first = shown[0]
+  const periodLabel = t(customRange ? "за видимый период" : periodTitles[range])
+  const legendLines: [string, string] = total ? [t("Стоимость портфеля"), t("Вложено")] : [t("Рыночная цена"), t("Средняя цена покупки")]
   const metric = (point: PortfolioPoint) => (total ? point.value : point.price ?? 0)
   const show = (value: number) => (total ? formatMoney(value, currency) : formatPrice(value, currency))
   const gain = (point: PortfolioPoint) => (total ? point.value - point.invested + point.realized : metric(point))
@@ -124,13 +126,16 @@ export function PortfolioChart({
       {selected && (
         <>
           <div className="chart-head">
-            <strong className="chart-head-value">{show(metric(selected))}</strong>
+            <div className="chart-value-date">
+              <strong className="chart-head-value">{show(metric(selected))}</strong>
+              <time className="hint" dateTime={selected.date}>{chartDay(selected.date).toLocaleDateString(locale(), {day: 'numeric', month: 'short', year: 'numeric'})}</time>
+            </div>
             <div className="chart-head-row">
-              {total && <span>{t('Доходность')} {t(periodTitles[range])}</span>}
+              {total && <span>{t('Доходность')} {periodLabel}</span>}
               <span className={`chart-head-result ${change >= 0 ? 'profit' : 'loss'}`}>
                 <Badge part={change} whole={base} />
                 <strong className="chart-head-number">{signed(change, show)}</strong>
-                {!total && <small className="chart-period">{t(periodTitles[range])}</small>}
+                {!total && <small className="chart-period">{periodLabel}</small>}
               </span>
             </div>
           </div>
@@ -141,7 +146,8 @@ export function PortfolioChart({
             ]}
             active={active}
             onActive={handleActive}
-            legend={total ? t('▮ стоимость · - - вложено') : t('— цена · - - средняя покупка')}
+            legend={legendLines.join(', ')}
+            legendLines={legendLines}
             dates={shown.map(p => p.date)}
             markers={markers}
             zoom={zoom}
@@ -154,7 +160,7 @@ export function PortfolioChart({
           />
         </>
       )}
-      <RangeSwitch range={range} onChange={setRange} />
+      <RangeSwitch range={customRange ? null : range} onChange={setRange} />
       {breakdown && selected && (
         <div className="portfolio-summary">
           <div className="portfolio-summary-row">

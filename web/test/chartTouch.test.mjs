@@ -2,13 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bindChartTouch } from '../src/chartTouch.ts'
 
-function fixture(t) {
+function fixture(t, initial = { start: 10, end: 20 }, count = 31) {
   const svg = new EventTarget()
   svg.getBoundingClientRect = () => ({ left: 0, width: 200 })
   const picks = [], pans = []
-  let window = { start: 10, end: 20 }
+  let window = initial
   t.after(bindChartTouch(svg, () => ({
-    zoom: { count: 31, window, setWindow: next => { window = next; pans.push(next) } },
+    zoom: { count, window, setWindow: next => { window = next; pans.push(next) } },
     pick: x => picks.push(x),
   })))
   const fire = (name, points, changed = [], time) => {
@@ -75,4 +75,19 @@ test('a long hold without a short tap never arms price dragging', t => {
   fire('touchmove', [[140]], [], 460)
   assert.deepEqual(picks, [])
   assert.deepEqual(pans, [{ start: 8, end: 18 }])
+})
+
+
+test('the unzoomed week can pan back; pinching inward reveals dates outside that week', t => {
+  const { picks, pans, fire } = fixture(t, { start: 24, end: 30 })
+  fire('touchstart', [[80]])
+  assert.equal(fire('touchmove', [[180]]), true)
+  fire('touchend', [], [[180]])
+  assert.deepEqual(pans, [{ start: 21, end: 27 }])
+
+  fire('touchstart', [[50], [150]])
+  assert.equal(fire('touchmove', [[75], [125]]), true)
+  assert.deepEqual(pans.at(-1), { start: 18, end: 30 })
+  fire('touchend', [], [[75], [125]])
+  assert.deepEqual(picks, [])
 })

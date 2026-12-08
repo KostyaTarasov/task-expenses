@@ -3,6 +3,7 @@ import { isZoomed, zoomChartWindow, type ChartWindow } from './chartZoom.ts'
 export type ChartZoom = {
   count: number
   window: ChartWindow
+  preset?: ChartWindow
   setWindow: (window: ChartWindow) => void
 }
 

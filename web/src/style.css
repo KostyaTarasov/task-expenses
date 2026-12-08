@@ -180,6 +180,18 @@ main { padding-top: calc(44px + var(--tg-safe-area-inset-top, 0px) + var(--tg-co
 .tg-main-button :is(form.modal, .receipt-share-form) button[type="submit"] { display: none; }
 .chart > * { min-width: 0; } .chart { display: grid; gap: 10px; margin: 12px 0 22px; padding: 16px; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: 12px; } .chart-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .chart-badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 13px; font-weight: 600; } .chart-badge.profit { background: var(--app-profit-soft); } .chart-badge.loss { background: var(--app-loss-soft); } .chart-head { display: grid; gap: 6px; font-variant-numeric: tabular-nums; } .chart-head > * { min-width: 0; white-space: normal; overflow-wrap: anywhere; } .chart-head-value { font-size: clamp(1.25rem, 7vw, 1.625rem); } .chart-head-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; } .chart-head-result { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 4px 6px; text-align: right; } .chart-head-number { text-align: right; font-size: 1rem; font-variant-numeric: tabular-nums; } .chart-period { color: var(--app-muted); font-size: 0.8rem; font-weight: 400; } .chart-plot { display: block; width: 100%; height: 200px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; } .chart-dashed { fill: none; stroke: var(--app-muted); stroke-width: 1.5; stroke-dasharray: 5 4; } .chart-zero { stroke: var(--app-border); stroke-width: 1; stroke-dasharray: 3 3; } .chart-axis { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; } .segmented { display: inline-flex; gap: 4px; padding: 3px; border-radius: 9px; background: var(--app-background); } .segmented button { background: transparent; color: var(--app-text); padding: 6px 14px; } .segmented button.active { background: var(--app-button); color: var(--app-button-text); } .chart-ranges { justify-self: center; }
 .chart-bar { fill: var(--app-profit); } .chart-bar.negative { fill: var(--app-loss); } .chart-bar.dim { opacity: .45; }
+.chart-value-date { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.chart-date-axis { position: relative; height: 1.2em; }
+.chart-date-axis time { position: absolute; white-space: nowrap; }
+.chart-date-axis .axis-start { left: 0; }
+.chart-date-axis .axis-end { right: 0; }
+.chart-date-axis .axis-middle, .chart-date-axis .axis-only { transform: translateX(-50%); }
+.chart-date-axis .axis-only { left: 50%; }
+.chart-key { display: flex; justify-content: center; flex-wrap: wrap; gap: 3px 14px; font-size: 12px; }
+.chart-key span { display: inline-flex; align-items: center; gap: 5px; }
+.chart-key span::before { content: ""; width: 12px; border-top: 2px solid var(--app-accent); }
+.chart-key .key-average::before { border-top: 2px dashed var(--app-muted); }
+.chart-key .key-bars::before { width: 8px; height: 8px; border: 0; background: var(--app-accent); }
 .chart-plot.zoomable { touch-action: pan-y; }
 .chart-zoom-controls { display: flex; justify-content: flex-end; gap: 8px; }
 .chart-zoom-controls button { min-height: 44px; min-width: 44px; }
