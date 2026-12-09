@@ -186,6 +186,7 @@ export function Investments({ users, today, localToday, userID, revision, active
         const allLots = allPositions.flatMap(position => position.lots)
         const allSales = allPositions.flatMap(position => position.sales)
         const title = type === 'crypto' ? t('Крипта') : t('Акции')
+const cryptoIconExt = (ticker: string) => ticker === 'PEPE' ? '.jpeg' : '.png'
         const amount = !summariesVisible || !isSummarySettled('portfolio')
           ? <SummaryPlaceholder />
           : !portfolio || loadErrors.portfolio || portfolio.warning || value === undefined ? '—'
@@ -237,7 +238,12 @@ export function Investments({ users, today, localToday, userID, revision, active
                           onClick={() => setChartSelection(current => ({ ...current, [type]: current[type] === position.ticker ? undefined : position.ticker }))}
                         >
                           <span className="portfolio-position-identity">
-                            <strong className="capital-list-name">{position.ticker}</strong>
+                            <div className="portfolio-position-label">
+                              {position.asset_type === 'crypto' && (
+                                <img src={`/crypto-icons/${position.ticker}${cryptoIconExt(position.ticker)}`} alt="" className="portfolio-position-icon" />
+                              )}
+                              <strong className="capital-list-name">{position.ticker}</strong>
+                            </div>
                             <small className="sub capital-list-detail" title={position.price_updated_at ? t('цена обновлена {date}', { date: new Date(position.price_updated_at).toLocaleString(locale()) }) : ''}>
                               {position.price === null ? '—' : formatPrice(position.price, position.cost_currency)}
                             </small>
