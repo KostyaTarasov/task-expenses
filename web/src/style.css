@@ -224,6 +224,8 @@ main { padding-top: calc(44px + var(--tg-safe-area-inset-top, 0px) + var(--tg-co
 .portfolio-position-identity, .portfolio-position-value { display: grid; min-width: 0; gap: 3px; }
 .portfolio-position-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .portfolio-position-icon { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
+.crypto-icon-wrap { display: inline-flex; align-items: center; justify-content: center; }
+.crypto-icon-wrap.eth-circle { background: white; border-radius: 50%; padding: 1px; }
 .portfolio-position-identity strong, .portfolio-position-value strong { overflow-wrap: anywhere; }
 .portfolio-position-identity small { overflow: hidden; text-overflow: ellipsis; }
 .portfolio-position-value { text-align: right; }
