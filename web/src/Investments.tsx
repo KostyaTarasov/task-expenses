@@ -242,6 +242,9 @@ const cryptoIconExt = (ticker: string) => ticker === 'PEPE' || ticker === 'XLM' 
                               {position.asset_type === 'crypto' && (
                                 <img src={`/crypto-icons/${position.ticker}${cryptoIconExt(position.ticker)}`} alt="" className="portfolio-position-icon" />
                               )}
+                              {position.asset_type === 'stock' && (
+                                <img src={`/stock-icons/${position.ticker}.png`} alt="" className="portfolio-position-icon" onError={(event) => { (event.currentTarget as HTMLImageElement).style.display = 'none' }} />
+                              )}
                               <strong className="capital-list-name">{position.ticker}</strong>
                             </div>
                             <small className="sub capital-list-detail" title={position.price_updated_at ? t('цена обновлена {date}', { date: new Date(position.price_updated_at).toLocaleString(locale()) }) : ''}>
