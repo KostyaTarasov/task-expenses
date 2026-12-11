@@ -219,6 +219,9 @@ export function Investments({ users, today, localToday, userID, revision, active
                   </button>
                 </div>
                 <p className="section-row">
+                  {type === 'crypto' && portfolio?.coinmarketcap && (
+                    <a className="portfolio-price-source" href="https://coinmarketcap.com/" target="_blank" rel="noreferrer">Data provided by CoinMarketCap.com</a>
+                  )}
                   <SectionAddButton label={t(type === 'crypto' ? 'Покупка крипты' : 'Покупка акций')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }} />
                 </p>
                 {chartTicker === null && (
@@ -229,11 +232,6 @@ export function Investments({ users, today, localToday, userID, revision, active
                     lots={allLots}
                     sales={allSales}
                   />
-                )}
-                {type === 'crypto' && portfolio?.coinmarketcap && (
-                  <div className="portfolio-price-source-row">
-                    <a className="portfolio-price-source" href="https://coinmarketcap.com/" target="_blank" rel="noreferrer">Data provided by CoinMarketCap.com</a>
-                  </div>
                 )}
                 <div className="portfolio-position-list">
                   {positions.map(position => {

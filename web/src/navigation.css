@@ -1,4 +1,5 @@
 :root {
+  --section-control-size: 40px;
   accent-color: var(--app-button);
   --dock-accent: var(--app-accent);
   --bottom-inset: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px));
@@ -239,8 +240,8 @@ html {
 .ops-search {
   appearance: none;
   min-width: 0;
-  min-height: 44px;
-  padding: 8px 14px;
+  min-height: var(--section-control-size);
+  padding: 6px 14px;
   border-color: var(--app-border);
 }
 
@@ -1292,13 +1293,9 @@ html:has(.app-shell .overlay) {
 .section-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   margin: 0 0 8px;
-}
-
-.section-row > .section-add:only-child {
-  margin-inline-start: auto;
 }
 
 .app-shell button.section-add {
@@ -1307,18 +1304,19 @@ html:has(.app-shell .overlay) {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  width: 44px;
-  min-height: 44px;
+  width: var(--section-control-size);
+  min-height: var(--section-control-size);
   padding: 0;
   border: 1px solid var(--app-border);
   color: var(--app-accent);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .app-shell button.section-add-labelled {
+  flex-shrink: 1;
   width: auto;
-  padding-inline: 10px;
+  padding-inline: 8px;
 }
 
 .app-shell button.section-add:hover:not(:disabled) {
@@ -1327,15 +1325,8 @@ html:has(.app-shell .overlay) {
 
 .section-add svg {
   flex: none;
-  width: 25px;
-  height: 25px;
-}
-
-.app-shell button.section-transfer {
-  min-height: 44px;
-  padding: 6px 0;
-  font-size: 15px;
-  font-weight: 600;
+  width: 22px;
+  height: 22px;
 }
 
 .modal-fields {
