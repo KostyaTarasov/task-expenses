@@ -99,19 +99,19 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
                   <button id={actionID} type="button" className="receipt-delete statement-exclude" aria-label={t('Исключить операцию {n}', { n: index + 1 })} title={t('Исключить из выписки')} onClick={() => toggleRow(index, true)}><TrashIcon /></button>
                 </div>
                 <div className="bulk-edit-fields statement-draft-fields">
-                  <label className="statement-amount">{t('Сумма')}<input required inputMode="decimal" value={row.amount} onChange={event => update(index, { amount: event.target.value })} /></label>
-                  <label className="statement-currency">{t('Валюта')}<select value={row.currency} onChange={event => {
+                  <input className="statement-amount" aria-label={t('Сумма')} placeholder="0" required inputMode="decimal" value={row.amount} onChange={event => update(index, { amount: event.target.value })} />
+                  <select className="statement-currency" aria-label={t('Валюта')} value={row.currency} onChange={event => {
                     const currency = event.target.value
                     const choices = matchingAccounts(accounts, currency)
                     update(index, { currency, account_id: choices.length === 1 ? choices[0].id : undefined })
-                  }}>{Array.from(new Set([row.currency, ...currencyCodes])).map(code => <option key={code} value={code}>{code}</option>)}</select></label>
-                  <label className="statement-date">{t('Дата')}<input required type="date" value={row.date} onChange={event => update(index, { date: event.target.value })} /></label>
-                  <label className="statement-category">{t('Категория')}<select value={row.category} onChange={event => update(index, { category: event.target.value })}>{Array.from(new Set([row.category, ...categories])).map(category => <option key={category} value={category}>{t(category)}</option>)}</select></label>
-                  {candidates.length > 1 && <label className="statement-account">{t('Счёт')}<select required value={row.account_id ?? ''} onChange={event => update(index, { account_id: event.target.value ? Number(event.target.value) : undefined })}>
+                  }}>{Array.from(new Set([row.currency, ...currencyCodes])).map(code => <option key={code} value={code}>{code}</option>)}</select>
+                  <input className="statement-date" aria-label={t('Дата')} required type="date" value={row.date} onChange={event => update(index, { date: event.target.value })} />
+                  <select className="statement-category" aria-label={t('Категория')} value={row.category} onChange={event => update(index, { category: event.target.value })}>{Array.from(new Set([row.category, ...categories])).map(category => <option key={category} value={category}>{t(category)}</option>)}</select>
+                  {candidates.length > 1 && <select className="statement-account" aria-label={t('Счёт')} required value={row.account_id ?? ''} onChange={event => update(index, { account_id: event.target.value ? Number(event.target.value) : undefined })}>
                     <option value="">{t('Выберите счёт')}</option>
                     {candidates.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
-                  </select></label>}
-                  <label className="statement-comment">{t('Комментарий')}<input maxLength={250} value={row.comment} onChange={event => update(index, { comment: event.target.value })} /></label>
+                  </select>}
+                  <input className="statement-comment" aria-label={t('Комментарий')} placeholder={t('Комментарий')} maxLength={250} value={row.comment} onChange={event => update(index, { comment: event.target.value })} />
                 </div>
               </fieldset>
             })}
