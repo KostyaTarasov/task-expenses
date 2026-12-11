@@ -174,8 +174,9 @@ export function WorkspaceSection<ID extends string>({ group, id, title, descript
       element.style.overflow = ''
     }
   }, [open])
+  const action = open ? headerAction : null
   return <section id={sectionID} className="workspace-panel workspace-section" aria-labelledby={`${sectionID}-title`}>
-    <div className="workspace-section-header">
+    <div className={`workspace-section-header${action ? ' has-action' : ''}`}>
       <h3 className="workspace-section-heading">
         <button type="button" className="workspace-section-trigger" id={`${sectionID}-title`} aria-expanded={open} aria-controls={`${sectionID}-content`} onClick={() => onToggle(id)}>
           <span className="workspace-icon">{icon}</span>
@@ -184,7 +185,7 @@ export function WorkspaceSection<ID extends string>({ group, id, title, descript
           <svg className="workspace-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
         </button>
       </h3>
-      {headerAction}
+      {action}
     </div>
     <div className="workspace-section-body" id={`${sectionID}-content`} hidden={!visible} ref={body}>{children}</div>
   </section>

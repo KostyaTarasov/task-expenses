@@ -1587,16 +1587,19 @@ html:has(.ops-limit-form input:focus) {
 }
 
 .workspace-section-header {
-  display: flex;
-  align-items: center;
+  --workspace-header-inset: 16px;
+  position: relative;
 }
 
 .workspace-section-header > .section-add {
-  margin-inline-end: 16px;
+  position: absolute;
+  inset-inline-end: calc(var(--workspace-header-inset) + 32px);
+  inset-block: 0;
+  margin-block: auto;
+  height: var(--section-control-size);
 }
 
 .workspace-section-heading {
-  flex: 1;
   min-width: 0;
   margin: 0;
 }
@@ -1608,12 +1611,16 @@ html:has(.ops-limit-form input:focus) {
   min-height: 82px;
   align-items: center;
   gap: 12px;
-  padding: 16px;
+  padding: var(--workspace-header-inset);
   border-radius: 18px;
   background: transparent;
   color: var(--app-text);
   text-align: left;
   font: inherit;
+}
+
+.workspace-section-header.has-action .workspace-section-trigger {
+  grid-template-columns: 42px minmax(0, 1fr) auto var(--section-control-size) 20px;
 }
 
 .workspace-section-text {
@@ -1651,7 +1658,7 @@ html:has(.ops-limit-form input:focus) {
 }
 
 .workspace-chevron {
-  grid-column: -1;
+  grid-column: -2;
   width: 20px;
   height: 20px;
   fill: none;
@@ -1731,15 +1738,19 @@ html:has(.ops-limit-form input:focus) {
     height: 16px;
   }
 
-  .workspace-section-header > .section-add {
-    margin-inline-end: 14px;
+  .workspace-section-header {
+    --workspace-header-inset: 14px;
   }
 
   .workspace-section-trigger {
     grid-template-columns: 36px minmax(0, 1fr) 20px;
     min-height: 76px;
     gap: 3px 12px;
-    padding: 13px 14px;
+    padding: 13px var(--workspace-header-inset);
+  }
+
+  .workspace-section-header.has-action .workspace-section-trigger {
+    grid-template-columns: 36px minmax(0, 1fr) var(--section-control-size) 20px;
   }
 
   .workspace-section-trigger .workspace-icon {
@@ -1763,7 +1774,6 @@ html:has(.ops-limit-form input:focus) {
   }
 
   .workspace-chevron {
-    grid-column: 3;
     grid-row: 1 / span 2;
   }
 
