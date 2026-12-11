@@ -95,6 +95,7 @@ export const en: Record<string, string> = {
   "Графиков пока нет. Добавь кредит, чтобы отмечать ежемесячные платежи.": "No schedules yet. Add a loan to track monthly payments.",
   "Далее": "Next",
   "Дата": "Date",
+  "Конец периода не может быть раньше начала.": "The end date can’t be before the start date.",
   "Дата неизвестна": "Date unknown",
   "Дата окончания вклада": "Deposit end date",
   "Дата остатка": "Balance date",

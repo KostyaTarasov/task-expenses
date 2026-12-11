@@ -654,6 +654,17 @@ html {
   height: 22px;
 }
 
+.period-range-error {
+  margin: 0;
+  color: var(--app-error-text);
+  text-align: center;
+  font-size: 13px;
+}
+
+.period-range-error:empty {
+  position: absolute;
+}
+
 .period-quick button {
   min-width: 0;
   min-height: 44px;

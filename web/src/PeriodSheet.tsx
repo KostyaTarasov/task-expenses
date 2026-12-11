@@ -1,5 +1,5 @@
 import { t } from './i18n.ts'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
 import { allTimePeriod, canShift, periodAt, periodTitle, shiftPeriod, type Period } from './date'
 
@@ -12,6 +12,8 @@ export function PeriodSheet({ period, today, onChoose, onClose }: { period: Peri
   const yearPeriod = periodAt('year', anchor)
   const yearActive = period.unit === 'year' && period.from === yearPeriod.from
   const allActive = period.unit === 'all'
+  const rangeErrorID = useId()
+  const reversedRange = Boolean(from && to && to < from)
   const validRange = from && to && from <= to && from >= '2000-01-01' && to <= today
   return <BottomSheet title={t('Период')} className="period-sheet" onClose={onClose} showCloseButton={false}>
     {leave => {
@@ -19,11 +21,12 @@ export function PeriodSheet({ period, today, onChoose, onClose }: { period: Peri
       return <>
         <div className="period-range">
           <label>{t('с')}<input type="date" aria-label={t('с — начало периода')} min="2000-01-01" max={today} value={from} onChange={event => setFrom(event.target.value)} /></label>
-          <label>{t('по')}<input type="date" aria-label={t('по — конец периода')} min="2000-01-01" max={today} value={to} onChange={event => setTo(event.target.value)} /></label>
+          <label>{t('по')}<input type="date" aria-label={t('по — конец периода')} aria-invalid={reversedRange || undefined} aria-describedby={reversedRange ? rangeErrorID : undefined} min="2000-01-01" max={today} value={to} onChange={event => setTo(event.target.value)} /></label>
           <button type="button" aria-label={t('Показать')} title={t('Показать')} disabled={!validRange} onClick={() => choose({ unit: null, from, to })}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
           </button>
         </div>
+        <p id={rangeErrorID} className="period-range-error" role="status">{reversedRange ? t('Конец периода не может быть раньше начала.') : null}</p>
         <div className="period-quick">
           {months.map(next => {
             const active = period.unit === 'month' && period.from === next.from
