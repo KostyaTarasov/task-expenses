@@ -71,7 +71,14 @@ func TestUploadStatementPhotosThreeImagesOneBatch(t *testing.T) {
 	login := auth.New(&memoryTokens{}, nil)
 	service := receipt.New(repo)
 	handler := NewWithReceipts(budget.New(repo, time.UTC), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), login, "", nil, nil, service)
-	img := pngBytes(t)
+	img := image.NewNRGBA(image.Rect(0, 0, 850, 512))
+	var encoded bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&encoded, img); err != nil {
+		t.Fatal(err)
+	}
+	if encoded.Len() > receipt.MaxImageBytes || encoded.Len()*3 <= receipt.MaxImageBytes {
+		t.Fatalf("неподходящий размер тестового изображения: %d", encoded.Len())
+	}
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	for i := 0; i < 3; i++ {
@@ -79,7 +86,7 @@ func TestUploadStatementPhotosThreeImagesOneBatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := part.Write(img); err != nil {
+		if _, err := part.Write(encoded.Bytes()); err != nil {
 			t.Fatal(err)
 		}
 	}
