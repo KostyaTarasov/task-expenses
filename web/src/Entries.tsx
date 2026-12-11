@@ -156,7 +156,8 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
   const currencies = Array.from(new Set(['RUB', currency, ...accounts.map(account => account.currency), ...Object.values(currencyScopes).flatMap(item => item?.scope === currencyScope ? item.values : [])]))
     .filter(validDisplayCurrency).sort((a, b) => a === b ? 0 : a === 'RUB' ? -1 : b === 'RUB' ? 1 : a.localeCompare(b))
   const selectCurrency = (value: string) => {
-    if (!validDisplayCurrency(value)) return
+    if (!validDisplayCurrency(value) || value === currency) return
+    hapticSelection()
     currencyEdited.current = true
     setCurrency(value)
     if (currencySetting) saveSetting(currencySetting, value)
@@ -167,10 +168,14 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
     ? new Intl.DateTimeFormat(locale(), { day: '2-digit', month: '2-digit', ...(period.from.slice(0, 4) === today.slice(0, 4) && period.to.slice(0, 4) === today.slice(0, 4) ? {} : { year: '2-digit' }) })
     : null
   const changedPeriod = period.from !== initial.from || period.to !== initial.to
+  const changePeriod = (next: Period) => {
+    if (next.unit !== period.unit || next.from !== period.from || next.to !== period.to) hapticSelection()
+    setPeriod(next)
+  }
   const move = (step: number) => {
     if (!canShift(period, step, today)) return
     setPicking(false)
-    setPeriod(shiftPeriod(period, step))
+    changePeriod(shiftPeriod(period, step))
   }
   const chooseUnit = (unit: Unit | 'all') => {
     setPicking(false)
@@ -194,22 +199,23 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
     <WorkspaceToolbar label={t('Период и валюта операций')}>
       <div className="ops-view-controls">
         <div className="period-switch" role="group" aria-label={t('Период')}>
-          <button type="button" className="workspace-icon-button" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}>‹</button>
-          <Chip active={changedPeriod} title={currentPeriodTitle} onClick={() => setPicking(true)} onClear={changedPeriod ? () => setPeriod(initial) : undefined}>
+          <button type="button" className="workspace-icon-button" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}><PeriodControlIcon name="previous" /></button>
+          <Chip active={changedPeriod} title={currentPeriodTitle} onClick={() => { hapticSelection(); setPicking(true) }}>
             {datePair ? <span className="ops-period-dates" aria-hidden="true">
               <time dateTime={period.from}>{datePair.format(chartDay(period.from))}</time>{' '}
               <span>– <time dateTime={period.to}>{datePair.format(chartDay(period.to))}</time></span>
             </span> : <span className="ops-period-name">{currentPeriodTitle}</span>}
-            <span className="ops-filter-caret" aria-hidden="true" />
+            {!changedPeriod && <span className="period-end-slot" aria-hidden="true"><PeriodControlIcon name="down" /></span>}
           </Chip>
-          <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
+          {changedPeriod && <button type="button" className="workspace-icon-button period-reset-button" aria-label={t('Сбросить фильтр')} onClick={() => changePeriod(initial)}><PeriodControlIcon name="reset" /></button>}
+          <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}><PeriodControlIcon name="next" /></button>
         </div>
         <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       </div>
       <OperationActions period={period} excelTarget={excelTarget} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
     {accountsError && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {accountsError} <button type="button" className="text" onClick={() => setAccountsRevision(value => value + 1)}>{t('Повторить')}</button></p>}
-    {picking && <PeriodSheet period={period} today={today} onChoose={next => { setPicking(false); setPeriod(next) }} onClose={() => setPicking(false)} />}
+    {picking && <PeriodSheet period={period} today={today} onChoose={next => { setPicking(false); changePeriod(next) }} onClose={() => setPicking(false)} />}
     {!isOpen('budget') && period.unit === 'year' && <YearSummary key={`${userID}:${period.from}:${currency}:${version}`} userID={userID} year={Number(period.from.slice(0, 4))} today={today} currency={currency} active={active} onMonth={openMonth} />}
     <div className="workspace-sections">
       {entrySections.map(item => <EntrySection key={item.id} kind={item.id} initialID={initialOperation?.[1] === (item.id === 'expenses' ? 'e' : 'i') ? initialOperation[2] : undefined} users={users} today={today} viewerID={viewerID} period={period} onMove={move} onUnitChange={chooseUnit} userID={userID} currency={currency} accounts={accounts} version={version} open={isOpen(item.id)} active={active} onToggle={toggleSection} onRefresh={refresh} onCurrencies={registerCurrencies} currencyScope={currencyScope} filterReset={filterReset} onChanged={onChanged} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} addingExpense={addingExpense} setAddingExpense={setAddingExpense} />)}
@@ -687,6 +693,11 @@ const dayTitle = (date: string, today: string) => date === today
 const bucketTitle = (date: string, step: string, today: string) => step === 'month'
   ? periodTitle(periodAt('month', date), today)
   : dayTitle(date, today)
+
+function PeriodControlIcon({ name }: { name: 'previous' | 'next' | 'down' | 'reset' }) {
+  const path = name === 'previous' ? 'm10.5 3-5 5 5 5' : name === 'next' ? 'm5.5 3 5 5-5 5' : name === 'down' ? 'm4.5 6.5 3.5 3 3.5-3' : 'm4 4 8 8M12 4l-8 8'
+  return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
+}
 
 function Chip({ active, onClick, onClear, title, children }: { active: boolean; title?: string; onClick: () => void; onClear?: () => void; children: ReactNode }) {
   return (
