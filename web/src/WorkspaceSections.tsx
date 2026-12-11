@@ -139,12 +139,13 @@ type Props<ID extends string> = {
   description: string
   icon: ReactNode
   amount?: ReactNode
+  headerAction?: ReactNode
   open: boolean
   onToggle: (id: ID) => void
   children: ReactNode
 }
 
-export function WorkspaceSection<ID extends string>({ group, id, title, description, icon, amount, open, onToggle, children }: Props<ID>) {
+export function WorkspaceSection<ID extends string>({ group, id, title, description, icon, amount, headerAction, open, onToggle, children }: Props<ID>) {
   const sectionID = `${group}-${id}`
   const body = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(open)
@@ -174,14 +175,17 @@ export function WorkspaceSection<ID extends string>({ group, id, title, descript
     }
   }, [open])
   return <section id={sectionID} className="workspace-panel workspace-section" aria-labelledby={`${sectionID}-title`}>
-    <h3 className="workspace-section-heading">
-      <button type="button" className="workspace-section-trigger" id={`${sectionID}-title`} aria-expanded={open} aria-controls={`${sectionID}-content`} onClick={() => onToggle(id)}>
-        <span className="workspace-icon">{icon}</span>
-        <span className="workspace-section-text"><strong>{title}</strong><small>{description}</small></span>
-        {amount !== undefined && <span className="workspace-section-amount" key={isValidElement(amount) && amount.type === SummaryPlaceholder ? 'pending' : 'value'}>{amount}</span>}
-        <svg className="workspace-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
-      </button>
-    </h3>
+    <div className="workspace-section-header">
+      <h3 className="workspace-section-heading">
+        <button type="button" className="workspace-section-trigger" id={`${sectionID}-title`} aria-expanded={open} aria-controls={`${sectionID}-content`} onClick={() => onToggle(id)}>
+          <span className="workspace-icon">{icon}</span>
+          <span className="workspace-section-text"><strong>{title}</strong><small>{description}</small></span>
+          {amount !== undefined && <span className="workspace-section-amount" key={isValidElement(amount) && amount.type === SummaryPlaceholder ? 'pending' : 'value'}>{amount}</span>}
+          <svg className="workspace-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
+        </button>
+      </h3>
+      {headerAction}
+    </div>
     <div className="workspace-section-body" id={`${sectionID}-content`} hidden={!visible} ref={body}>{children}</div>
   </section>
 }

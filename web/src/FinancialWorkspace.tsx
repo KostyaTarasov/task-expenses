@@ -8,6 +8,7 @@ import { Investments } from './Investments'
 import { Debts } from './Debts'
 import { groupByPerson, summaryTotals } from './debtGroups'
 import { Credits } from './Credits'
+import { SectionAddButton } from './SectionAddButton'
 import { Receipts } from './Receipts'
 import { NavigationIcon } from './BottomNavigation'
 import { SummaryPlaceholder, WorkspaceSection, WorkspaceShortcuts, useWorkspaceSections } from './WorkspaceSections'
@@ -118,12 +119,10 @@ export function Settlements({ users, today, localToday, initialSection }: Props 
         <WorkspaceSection group="settlement" id="debts" title={t('Долги')} description={t('Мне должны и я должен')} icon={<NavigationIcon name="debts" />} amount={debts === undefined ? <SummaryPlaceholder /> : debts && !debts.warning ? <span className="workspace-section-summary"><span className={debtTotals?.owed ? 'profit' : undefined}>{t('Мне')} {formatMoney(debtTotals?.owed ?? 0)}</span><span className={debtTotals?.owe ? 'loss' : undefined}>{t('Я')} {formatMoney(debtTotals?.owe ?? 0)}</span></span> : '—'} open={isOpen('debts')} onToggle={toggleSection}>
           <Debts key={`debts-${userID}`} today={localToday} userID={userID} active={isOpen('debts')} onLoaded={setDebts} onFailed={() => setDebts(null)} onPersonOpen={() => showSection('debts')} />
         </WorkspaceSection>
-        <WorkspaceSection group="settlement" id="receipts" title={t('Чеки')} description={t('Разделение покупок')} icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? t('В работе: {n}', { n: receipts.length }) : '—'} open={isOpen('receipts')} onToggle={toggleSection}>
+        <WorkspaceSection group="settlement" id="receipts" title={t('Чеки')} description={t('Разделение покупок')} icon={<NavigationIcon name="receipts" />} amount={receipts === undefined ? <SummaryPlaceholder /> : receipts ? t('В работе: {n}', { n: receipts.length }) : '—'} open={isOpen('receipts')} onToggle={toggleSection} headerAction={<SectionAddButton label={t('Создать чек')} onClick={() => { window.location.hash = 'receipt=new' }} />}>
           <Receipts onLoaded={setReceipts} onFailed={() => setReceipts(null)} />
         </WorkspaceSection>
-        <WorkspaceSection group="settlement" id="credits" title={t('Кредиты')} description={t('Графики платежей и напоминания')} icon={<NavigationIcon name="credits" />} amount={credits === undefined ? <SummaryPlaceholder /> : credits ? paymentHint || t('Активных: {n}', { n: activeCredits.length }) : '—'} open={isOpen('credits')} onToggle={toggleSection}>
-          <Credits key={`credits-${userID}`} users={users} today={today} localToday={localToday} userID={userID} onLoaded={setCredits} onFailed={() => setCredits(null)} />
-        </WorkspaceSection>
+        <Credits key={`credits-${userID}`} users={users} today={today} localToday={localToday} userID={userID} open={isOpen('credits')} onToggle={toggleSection} amount={credits === undefined ? <SummaryPlaceholder /> : credits ? paymentHint || t('Активных: {n}', { n: activeCredits.length }) : '—'} onLoaded={setCredits} onFailed={() => setCredits(null)} />
       </div>
     </section>
   )

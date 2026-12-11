@@ -1,6 +1,5 @@
 import { t } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
-import { SectionAddButton } from './SectionAddButton'
 import { api, HttpError } from './api'
 import { shownDate } from './date'
 import { formatMoney } from './format'
@@ -38,7 +37,6 @@ export function Receipts({ onLoaded, onFailed }: { onLoaded?: (items: ReceiptLis
   }, [showClosed, closed, closedRetry])
 
   return <section aria-label={t('Твои совместные чеки')}>
-    <p className="section-row"><SectionAddButton label={t('Создать чек')} onClick={() => { window.location.hash = "receipt=new" }} /></p>
     <p className="hint">{t('Фото чека можно выбрать в панели или прислать боту.')}</p>
     {loading && <p className="notice" role="status">{t('Загружаю чеки…')}</p>}
     {loadError && <p className="error">{loadError} <button type="button" className="text" onClick={() => setRetry(value => value + 1)}>{t('Повторить')}</button></p>}

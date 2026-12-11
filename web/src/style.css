@@ -210,8 +210,8 @@ main { padding-top: calc(44px + var(--tg-safe-area-inset-top, 0px) + var(--tg-co
 .capital-list-name { color: var(--app-text); font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1.3; }
 .capital-list-value { font-family: inherit; font-size: 16px; font-weight: 700; line-height: 1.3; }
 .capital-list-detail { color: var(--app-muted); font-family: inherit; font-size: 12px; line-height: 1.4; }
-.portfolio-chart-controls { margin: 12px 0; }
-.portfolio-price-source { align-self: flex-end; flex: 1 1 0; min-width: 0; margin-block-end: 3px; padding-inline-start: 14px; color: var(--app-muted); font-size: .6875rem; line-height: 1.3; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: .16em; }
+.portfolio-chart-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0 0 8px; }
+.portfolio-price-source { display: block; width: fit-content; margin: 6px 0 0; color: var(--app-muted); font-size: .6875rem; line-height: 1.3; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: .16em; }
 .portfolio-price-source:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 .portfolio-chart-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; border: 1px solid var(--app-outline); background: var(--app-surface); color: var(--app-text); font-weight: 600; }
 .portfolio-chart-total.active { background: var(--app-button); color: var(--app-button-text); }

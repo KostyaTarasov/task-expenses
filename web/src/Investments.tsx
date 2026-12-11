@@ -157,7 +157,7 @@ export function Investments({ users, today, localToday, userID, revision, active
       {loadErrors.accounts && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {loadErrors.accounts} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
       {portfolio?.warning && !portfolio.stale_prices && <p className="error">{portfolio.warning}</p>}
       {portfolio?.stale_prices && <p className="hint">{t('Часть котировок ещё не обновилась. Пока показаны сохранённые цены.')}</p>}
-      <WorkspaceSection group="capital" id="deposits" title={t('Вклады')} description={t('Сроки, проценты и накопительные счета')} icon={<NavigationIcon name="credits" />} amount={depositSummary} open={isOpen('deposits')} onToggle={onSectionToggle}>
+      <WorkspaceSection group="capital" id="deposits" title={t('Вклады')} description={t('Сроки, проценты и накопительные счета')} icon={<NavigationIcon name="credits" />} amount={depositSummary} headerAction={!loadErrors.deposits && <SectionAddButton label={t('Добавить вклад')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }} />} open={isOpen('deposits')} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">{t('Загрузка…')}</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label={t('Ближайшие события по вкладам')}>
         <h2>{t('Ближайшее по вкладам')}</h2>
@@ -171,7 +171,6 @@ export function Investments({ users, today, localToday, userID, revision, active
         </button>)}
       </section>}
           <section>
-            {!loadErrors.deposits && <p className="section-row"><SectionAddButton label={t('Добавить вклад')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }} /></p>}
             {deposits.length > 0 && (
               ([['', deposits.filter(deposit => deposit.maturity_at)], [t('Накопительные счета · снять можно в любой день'), deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
                 return !!list.length && (
@@ -201,11 +200,10 @@ export function Investments({ users, today, localToday, userID, revision, active
           : !portfolio || loadErrors.portfolio || portfolio.warning || value === undefined ? '—'
             : positions.length || closed.length ? formatMoney(value) : <small className="hint">{t('Пока нет')}</small>
         const chartTicker = chartSelection[type]
-        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? t('Криптовалюта и доходность') : t('Акции и доходность')} icon={<NavigationIcon name="investments" />} amount={amount} open={isOpen(type)} onToggle={onSectionToggle}>
+        const addPurchase = <SectionAddButton label={t(type === 'crypto' ? 'Покупка крипты' : 'Покупка акций')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }} />
+        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? t('Криптовалюта и доходность') : t('Акции и доходность')} icon={<NavigationIcon name="investments" />} amount={amount} headerAction={!positions.length && !loadErrors.portfolio && (!loading || portfolio) ? addPurchase : undefined} open={isOpen(type)} onToggle={onSectionToggle}>
           {loading && !portfolio ? <p role="status">{t('Загрузка…')}</p> : <>
-            {!positions.length && !closed.length && !loadErrors.portfolio ? (
-              <p className="section-row"><SectionAddButton label={t(type === 'crypto' ? 'Покупка крипты' : 'Покупка акций')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }} /></p>
-            ) : !!positions.length && (
+            {!!positions.length && (
               <>
                 <div className="portfolio-chart-controls">
                   <button
@@ -217,13 +215,8 @@ export function Investments({ users, today, localToday, userID, revision, active
                     {t('Весь портфель')}
                     <span className="portfolio-position-chevron" aria-hidden="true">›</span>
                   </button>
+                  {addPurchase}
                 </div>
-                <p className="section-row">
-                  {type === 'crypto' && portfolio?.coinmarketcap && (
-                    <a className="portfolio-price-source" href="https://coinmarketcap.com/" target="_blank" rel="noreferrer">Data provided by CoinMarketCap.com</a>
-                  )}
-                  <SectionAddButton label={t(type === 'crypto' ? 'Покупка крипты' : 'Покупка акций')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }} />
-                </p>
                 {chartTicker === null && (
                   <PortfolioChart
                     userID={userID}
@@ -282,6 +275,9 @@ export function Investments({ users, today, localToday, userID, revision, active
                     )
                   })}
                 </div>
+                {type === 'crypto' && portfolio?.coinmarketcap && (
+                  <a className="portfolio-price-source" href="https://coinmarketcap.com/" target="_blank" rel="noreferrer">Data provided by CoinMarketCap.com</a>
+                )}
               </>
             )}
             {!!closed.length && (
@@ -367,7 +363,7 @@ export function Investments({ users, today, localToday, userID, revision, active
           accounts={accounts}
           today={today}
           onClose={() => setAdding(undefined)}
-          onSaved={message => { setAdding(undefined); setNotice(message); onRefresh() }}
+          onSaved={message => { setAdding(undefined); setNotice(message); if (!isOpen('deposits')) onSectionToggle('deposits'); onRefresh() }}
         />
       ) : (
         <PurchaseModal
@@ -378,7 +374,7 @@ export function Investments({ users, today, localToday, userID, revision, active
           accounts={accounts}
           today={today}
           onClose={() => setAdding(undefined)}
-          onSaved={message => { setAdding(undefined); setNotice(message); onRefresh() }}
+          onSaved={message => { setAdding(undefined); setNotice(message); if (!isOpen(adding.kind)) onSectionToggle(adding.kind); onRefresh() }}
         />
       ))}
       {editing && (

@@ -1586,7 +1586,18 @@ html:has(.ops-limit-form input:focus) {
   scroll-margin-top: var(--top-inset);
 }
 
+.workspace-section-header {
+  display: flex;
+  align-items: center;
+}
+
+.workspace-section-header > .section-add {
+  margin-inline-end: 16px;
+}
+
 .workspace-section-heading {
+  flex: 1;
+  min-width: 0;
   margin: 0;
 }
 
@@ -1718,6 +1729,10 @@ html:has(.ops-limit-form input:focus) {
   .workspace-section-nav svg {
     width: 16px;
     height: 16px;
+  }
+
+  .workspace-section-header > .section-add {
+    margin-inline-end: 14px;
   }
 
   .workspace-section-trigger {
