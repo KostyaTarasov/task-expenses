@@ -530,7 +530,8 @@ html {
 
 .period-end-slot {
   display: grid;
-  flex: 0 0 var(--period-end-width);
+  flex: none;
+  width: var(--period-end-width);
   place-items: center;
   color: var(--app-accent);
 }
@@ -562,13 +563,12 @@ html {
   align-items: center;
   justify-content: center;
   min-width: 0;
+  padding-block: 0;
   padding-inline: 1px 0;
 }
 
 .ops-period-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.125;
 }
 
 .ops-period-dates {
