@@ -162,6 +162,10 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
     if (currencySetting) saveSetting(currencySetting, value)
   }
   const initial = periodAt('month', today)
+  const currentPeriodTitle = periodTitle(period, today)
+  const datePair = !period.unit && period.from !== period.to
+    ? new Intl.DateTimeFormat(locale(), { day: '2-digit', month: '2-digit', ...(period.from.slice(0, 4) === today.slice(0, 4) && period.to.slice(0, 4) === today.slice(0, 4) ? {} : { year: '2-digit' }) })
+    : null
   const changedPeriod = period.from !== initial.from || period.to !== initial.to
   const move = (step: number) => {
     if (!canShift(period, step, today)) return
@@ -188,12 +192,23 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
   return <section className="workspace section-workspace operations-workspace" aria-labelledby="page-title">
     <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label={t('Разделы операций')} />
     <WorkspaceToolbar label={t('Период и валюта операций')}>
-      <span className="period-switch">
-        <button type="button" className="workspace-icon-button" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}>‹</button>
-        <Chip active={changedPeriod} onClick={() => setPicking(true)} onClear={changedPeriod ? () => setPeriod(initial) : undefined}><span>{periodTitle(period, today)}</span><span className="ops-filter-caret" aria-hidden="true" /></Chip>
-        <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
-      </span>
-      <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
+      <div className="ops-view-controls">
+        <div className="ops-period-field" role="group" aria-label={t('Период')}>
+          <span className="ops-control-caption" aria-hidden="true">{t('Период')}</span>
+          <span className="period-switch">
+            <button type="button" className="workspace-icon-button" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}>‹</button>
+            <Chip active={changedPeriod} title={currentPeriodTitle} onClick={() => setPicking(true)} onClear={changedPeriod ? () => setPeriod(initial) : undefined}>
+              {datePair ? <span className="ops-period-dates" aria-hidden="true">
+                <time dateTime={period.from}>{datePair.format(chartDay(period.from))}</time>{' '}
+                <span>– <time dateTime={period.to}>{datePair.format(chartDay(period.to))}</time></span>
+              </span> : <span className="ops-period-name">{currentPeriodTitle}</span>}
+              <span className="ops-filter-caret" aria-hidden="true" />
+            </Chip>
+            <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
+          </span>
+        </div>
+        <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
+      </div>
       <OperationActions period={period} excelTarget={excelTarget} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
     {accountsError && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {accountsError} <button type="button" className="text" onClick={() => setAccountsRevision(value => value + 1)}>{t('Повторить')}</button></p>}
@@ -676,10 +691,10 @@ const bucketTitle = (date: string, step: string, today: string) => step === 'mon
   ? periodTitle(periodAt('month', date), today)
   : dayTitle(date, today)
 
-function Chip({ active, onClick, onClear, children }: { active: boolean; onClick: () => void; onClear?: () => void; children: ReactNode }) {
+function Chip({ active, onClick, onClear, title, children }: { active: boolean; title?: string; onClick: () => void; onClear?: () => void; children: ReactNode }) {
   return (
     <span className={`chip${active ? ' active' : ''}`}>
-      <button onClick={onClick}>{children}</button>
+      <button onClick={onClick} aria-label={title} title={title}>{children}</button>
       {onClear && <button aria-label={t('Сбросить фильтр')} onClick={onClear}>✕</button>}
     </span>
   )
