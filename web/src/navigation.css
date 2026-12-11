@@ -191,11 +191,6 @@ html {
   from { opacity: 0; }
 }
 
-.workspace-toolbar > select.ops-currency {
-  width: auto;
-  flex: none;
-}
-
 .capital-monthly {
   margin: 0 0 16px;
   padding-bottom: 14px;
@@ -488,20 +483,69 @@ html {
   }
 }
 
+.period-switch,
+.ops-currency {
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  background: var(--app-surface-soft);
+  color: var(--app-text);
+}
+
 .period-switch {
   display: flex;
   min-width: 0;
+  max-width: 100%;
   align-items: center;
-  gap: 2px;
 }
 
 .period-switch > .workspace-icon-button {
-  font-size: 28px;
+  font-size: 24px;
   line-height: 1;
+  border-radius: 999px;
 }
 
-.period-switch .chip button + button {
+.period-switch .chip {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+}
+
+.period-switch .chip button {
   min-width: 44px;
+  padding: 4px 6px;
+}
+
+.period-switch .chip button:first-child {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.period-switch .chip.active button {
+  color: var(--app-accent);
+}
+
+.ops-currency-field {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.ops-currency {
+  appearance: none;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 27px 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ops-currency-field > span {
+  position: absolute;
+  inset-inline-end: 12px;
+  pointer-events: none;
+  color: var(--app-accent);
+  font-size: 13px;
 }
 
 .workspace-icon-button:disabled {
@@ -571,7 +615,7 @@ html {
 .header-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
 .header-excel:empty {
