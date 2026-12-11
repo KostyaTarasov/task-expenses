@@ -223,9 +223,12 @@ main { padding-top: calc(44px + var(--tg-safe-area-inset-top, 0px) + var(--tg-co
 .portfolio-position-select:hover, .portfolio-position-select.active { background: var(--app-hover); }
 .portfolio-position-identity, .portfolio-position-value { display: grid; min-width: 0; gap: 3px; }
 .portfolio-position-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.portfolio-position-icon { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
-.crypto-icon-wrap { display: inline-flex; align-items: center; justify-content: center; }
-.crypto-icon-wrap.eth-circle { background: white; border-radius: 50%; padding: 1px; }
+.portfolio-position-icon-frame { display: inline-flex; width: 24px; height: 24px; flex: none; overflow: hidden; border-radius: 50%; background: var(--app-hover); }
+.portfolio-position-icon { display: block; width: 100%; height: 100%; object-fit: contain; }
+.portfolio-position-icon-frame:has(> img[src="/crypto-icons/ETH.png"]) { background: white; }
+.portfolio-position-icon-frame:has(> img:is([src="/crypto-icons/ADA.png"], [src="/crypto-icons/SUI.png"], [src="/stock-icons/CHMF.png"], [src="/stock-icons/SIBN.png"])) { background: #e5efff; }
+.portfolio-position-icon-frame:has(> img[src="/stock-icons/LKOH.png"]) { background: #df3a40; }
+.portfolio-position-icon[src="/stock-icons/LKOH.png"] { clip-path: inset(4% 15.5% 26%); transform: translateY(14.5%) scale(1.3); }
 .portfolio-position-identity strong, .portfolio-position-value strong { overflow-wrap: anywhere; }
 .portfolio-position-identity small { overflow: hidden; text-overflow: ellipsis; }
 .portfolio-position-value { text-align: right; }

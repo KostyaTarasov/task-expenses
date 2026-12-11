@@ -186,7 +186,8 @@ export function Investments({ users, today, localToday, userID, revision, active
         const allLots = allPositions.flatMap(position => position.lots)
         const allSales = allPositions.flatMap(position => position.sales)
         const title = type === 'crypto' ? t('Крипта') : t('Акции')
-const cryptoIconExt = (ticker: string) => ticker === 'PEPE' ? '.jpeg' : '.png'
+        const cryptoIconExt = (ticker: string) => ticker === 'PEPE' ? '.jpeg' : '.png'
+        const iconDirectory = type === 'crypto' ? '/crypto-icons' : '/stock-icons'
         const amount = !summariesVisible || !isSummarySettled('portfolio')
           ? <SummaryPlaceholder />
           : !portfolio || loadErrors.portfolio || portfolio.warning || value === undefined ? '—'
@@ -239,14 +240,12 @@ const cryptoIconExt = (ticker: string) => ticker === 'PEPE' ? '.jpeg' : '.png'
                         >
                           <span className="portfolio-position-identity">
                             <div className="portfolio-position-label">
-                              {position.asset_type === 'crypto' && (
-                                <div className={`crypto-icon-wrap${position.ticker === 'ETH' ? ' eth-circle' : ''}`}>
-                                  <img src={`/crypto-icons/${position.ticker}${cryptoIconExt(position.ticker)}`} alt="" className="portfolio-position-icon" onError={(event) => { (event.currentTarget as HTMLImageElement).src = '/crypto-icons/default-icon.png' }} />
-                                </div>
-                              )}
-                              {position.asset_type === 'stock' && (
-                                <img src={`/stock-icons/${position.ticker}.png`} alt="" className="portfolio-position-icon" onError={(event) => { (event.currentTarget as HTMLImageElement).src = '/stock-icons/default-icon.png' }} />
-                              )}
+                              <span className="portfolio-position-icon-frame">
+                                <img src={`${iconDirectory}/${position.ticker}${type === 'crypto' ? cryptoIconExt(position.ticker) : '.png'}`} alt="" className="portfolio-position-icon" onError={(event) => {
+                                  const fallback = `${iconDirectory}/default-icon.png`
+                                  if (event.currentTarget.getAttribute('src') !== fallback) event.currentTarget.src = fallback
+                                }} />
+                              </span>
                               <strong className="capital-list-name">{position.ticker}</strong>
                             </div>
                             <small className="sub capital-list-detail" title={position.price_updated_at ? t('цена обновлена {date}', { date: new Date(position.price_updated_at).toLocaleString(locale()) }) : ''}>
