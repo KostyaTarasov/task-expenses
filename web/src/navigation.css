@@ -546,6 +546,7 @@ html {
 
 .ops-currency {
   appearance: none;
+  font-weight: 500;
   min-width: 0;
   height: 38px;
   padding: 0 24px 0 10px;
