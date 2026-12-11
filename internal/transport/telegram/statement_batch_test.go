@@ -5,11 +5,15 @@ import (
 	"context"
 	"image"
 	"image/png"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/KostyaTarasov/task-expenses/internal/adapters/llm"
+	"github.com/KostyaTarasov/task-expenses/internal/adapters/memory"
+	"github.com/KostyaTarasov/task-expenses/internal/app/budget"
+	"github.com/KostyaTarasov/task-expenses/internal/app/receipt"
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
-	"strings"
 )
 
 func onePixelPNGStatement(t *testing.T) []byte {
@@ -120,4 +124,55 @@ func TestImportStatementBatchUsesEnglishProcessingNotice(t *testing.T) {
 	}
 	f.h.importStatementBatch(ctx, f.b, batch)
 	f.fake.find(t, "sendMessage", "42", textStatementProcessingEN)
+}
+
+type statementWorkerStore struct {
+	*memory.Repository
+	finished chan domain.PhotoUploadResult
+}
+
+func (s statementWorkerStore) FinishStatementPhotoBatch(ctx context.Context, batch domain.StatementPhotoBatch, outcome string) error {
+	if err := s.Repository.FinishStatementPhotoBatch(ctx, batch, outcome); err != nil {
+		return err
+	}
+	s.finished <- domain.PhotoUploadResult{ID: batch.ID, Status: outcome}
+	return nil
+}
+
+func TestReceiptPhotoWorkerProcessesStatementWithoutReceipts(t *testing.T) {
+	f := newPhotoBot(t)
+	f.h.queue = nil
+	store := statementWorkerStore{Repository: f.store, finished: make(chan domain.PhotoUploadResult, 1)}
+	f.h.WithReceipts(receipt.New(store))
+	drafts := &bankReviewFixture{Repository: f.store}
+	f.h.service = budget.New(drafts, time.UTC)
+	f.vision.text = "01.12, магазин, списание 12.34 RUB"
+	f.chat.text = `{"operations":[{"tool":"add_expense","args":{"amount":12.34,"currency":"RUB","category":"продукты","spent_at":"2026-12-01","comment":"магазин"}}]}`
+	img := onePixelPNGStatement(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	id, err := f.h.receipts.UploadStatementPhotos(ctx, 42, [][]byte{img, img, img}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		f.h.RunReceiptPhotoImports(ctx, f.b)
+	}()
+	defer func() {
+		cancel()
+		<-exited
+	}()
+	select {
+	case <-ctx.Done():
+		t.Fatal("worker did not complete the bank statement")
+	case result := <-store.finished:
+		if result.ID != id || (result.Status != "ready" && result.Status != "partial") {
+			t.Fatalf("unexpected completed bank statement: %+v", result)
+		}
+		if f.vision.calls != 3 || drafts.owner != 42 || len(drafts.draft.Rows) != 1 {
+			t.Fatalf("expected 3 photos and a draft; processed %d photos, owner %d, rows %d", f.vision.calls, drafts.owner, len(drafts.draft.Rows))
+		}
+	}
 }

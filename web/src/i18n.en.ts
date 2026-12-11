@@ -933,6 +933,7 @@ export const en: Record<string, string> = {
   "Фото отправлено. Обработка может занять несколько минут.": "Photo sent. Processing may take a few minutes.",
   "Фото отправлено. Результат появится здесь.": "Photo sent. The result will appear here.",
   "Отправлено фото: {n}. Результат появится здесь.": "Photos sent: {n}. The result will appear here.",
+  "Фото в очереди": "Photo queued",
   "Обрабатываю фото…": "Processing the photo…",
   "Не удалось обработать фото": "Couldn't process the photo",
   "Обработано частично": "Partially processed",

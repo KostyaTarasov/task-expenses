@@ -102,7 +102,7 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, on
       const upload = mode === 'investments'
         ? await api.uploadInvestmentPhoto(photos[0], signal)
         : await api.uploadStatementPhotos(photos, signal)
-      setResult({ kind: mode === 'investments' ? 'request' : 'statement', id: upload.id, status: '', result: '', editToken: '', currency: '' })
+      setResult({ kind: mode === 'investments' ? 'request' : 'statement', id: upload.id, status: 'queued', result: '', editToken: '', currency: '' })
       setHint(photos.length === 1 ? t('Фото отправлено. Результат появится здесь.') : t('Отправлено фото: {n}. Результат появится здесь.', { n: photos.length }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('Не удалось загрузить фото.'))
@@ -127,7 +127,7 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, on
   }
 
   const done = Boolean(result && !pendingStatuses.includes(result.status))
-  let resultTitle = t('Обрабатываю фото…')
+  let resultTitle = result?.status === 'queued' ? t('Фото в очереди') : t('Обрабатываю фото…')
   const reviewSaved = review && review === savedReview
   if (result && done) resultTitle = result.status === 'failed' ? t('Не удалось обработать фото')
     : reviewSaved ? t('Операции сохранены')

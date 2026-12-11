@@ -903,8 +903,42 @@ func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
 	active := make(chan struct{}, concurrency)
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
+	start := func(run func()) {
+		active <- struct{}{}
+		jobs.Go(func() {
+			defer func() { <-active }()
+			run()
+		})
+	}
+	claimReceipt := func() {
+		if len(active) == cap(active) || ctx.Err() != nil {
+			return
+		}
+		claimCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+		defer stop()
+		job, err := h.receipts.ClaimPhoto(claimCtx)
+		if err == nil {
+			start(func() { h.importReceiptPhoto(ctx, b, job) })
+		} else if !errors.Is(err, domain.ErrReceiptNotFound) {
+			h.logger.Warn("не удалось получить фото чека", "error", err)
+		}
+	}
+	claimStatement := func() {
+		if len(active) == cap(active) || ctx.Err() != nil {
+			return
+		}
+		claimCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+		defer stop()
+		batch, err := h.receipts.ClaimStatementPhotoBatch(claimCtx)
+		if err == nil {
+			start(func() { h.importStatementBatch(ctx, b, batch) })
+		} else if !errors.Is(err, domain.ErrReceiptNotFound) {
+			h.logger.Warn("не удалось получить выписку из очереди", "error", err)
+		}
+	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	first, second := claimReceipt, claimStatement
 	for {
 		select {
 		case <-ctx.Done():
@@ -914,37 +948,9 @@ func (h *Handler) RunReceiptPhotoImports(ctx context.Context, b *bot.Bot) {
 		if len(active) == cap(active) {
 			continue
 		}
-		claimCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-		job, err := h.receipts.ClaimPhoto(claimCtx)
-		stop()
-		if errors.Is(err, domain.ErrReceiptNotFound) {
-			continue
-		}
-		if err != nil {
-			h.logger.Warn("не удалось получить фото чека", "error", err)
-			continue
-		}
-		active <- struct{}{}
-		jobs.Go(func() {
-			defer func() { <-active }()
-			h.importReceiptPhoto(ctx, b, job)
-		})
-		if len(active) == cap(active) {
-			continue
-		}
-		batchCtx, stopBatch := context.WithTimeout(ctx, 5*time.Second)
-		batch, err := h.receipts.ClaimStatementPhotoBatch(batchCtx)
-		stopBatch()
-		if err != nil && !errors.Is(err, domain.ErrReceiptNotFound) {
-			h.logger.Warn("не удалось получить выписку из очереди", "error", err)
-		}
-		if err == nil {
-			active <- struct{}{}
-			jobs.Go(func() {
-				defer func() { <-active }()
-				h.importStatementBatch(ctx, b, batch)
-			})
-		}
+		first()
+		second()
+		first, second = second, first
 	}
 }
 
