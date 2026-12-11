@@ -9,7 +9,6 @@ type WebApp = {
   isVersionAtLeast: (version: string) => boolean
   ready: () => void
   close: () => void
-  expand: () => void
   disableVerticalSwipes: () => void
   setHeaderColor: (color: string) => void
   setBackgroundColor: (color: string) => void
@@ -110,7 +109,6 @@ export function setupAppearance() {
 export function setupTelegram() {
   if (!webApp || !inTelegram) return
   webApp.ready()
-  webApp.expand()
   if (webApp.isVersionAtLeast('7.7')) webApp.disableVerticalSwipes()
   document.documentElement.classList.toggle('tg-pages', hasBackButton)
   if (webApp.isVersionAtLeast('6.2')) {
