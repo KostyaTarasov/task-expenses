@@ -4,6 +4,7 @@ import { useRequestGuard } from './useRequestGuard'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { SectionAddButton } from './SectionAddButton'
 import { api } from './api'
 import { OpeningBalances } from './OpeningBalances'
 import { SavingsGoal } from './SavingsGoal'
@@ -131,8 +132,8 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   return (
     <>
       <p className="section-row">
-        <button className="text section-add" disabled={!users.length} onClick={() => { setEditing(null); setModal('account') }}>+ {t('Счёт')}</button>
-        <button className="text section-add" disabled={!users.length} onClick={() => setModal('transfer')}>⇄ {t('Перевод / обмен')}</button>
+        <SectionAddButton label={t('Добавить счёт')} caption={t('Счёт')} disabled={!users.length} onClick={() => { setEditing(null); setModal('account') }} />
+        <button className="text section-transfer" disabled={!users.length} onClick={() => setModal('transfer')}>⇄ {t('Перевод / обмен')}</button>
       </p>
       {error && <p className="error">{error}</p>}
       {accounts?.warning && <p className="error">{accounts.warning}</p>}

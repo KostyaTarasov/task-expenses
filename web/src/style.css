@@ -313,9 +313,8 @@ table.compact button.row-action { display: block; width: 100%; padding: 0; borde
 .back { margin: 0 0 4px -7px; } .person-title { margin: 4px 0 12px; font-size: 22px; } .person-title small.sub { font-size: 13px; font-weight: 400; }
 table.compact td a { color: inherit; text-decoration: none; }
 .modal .actions .danger { margin-right: auto; }
-.ops-filters { display: flex; align-items: center; gap: 8px; margin: 24px -24px 16px; padding: 2px 24px; overflow-x: auto; scrollbar-width: none; } .ops-filters::-webkit-scrollbar { display: none; } .ops-filters > * { flex: none; }
 .chip { display: inline-flex; align-items: center; border-radius: 99px; background: var(--app-surface); border: 1px solid var(--app-border); } .chip button { background: transparent; color: var(--app-text); padding: 8px 14px; border-radius: 99px; white-space: nowrap; } .chip button + button { padding-left: 2px; } .chip.active { background: var(--app-button); border-color: transparent; } .chip.active button { color: var(--app-button-text); }
-select.chip-select, input.ops-search { min-width: 0; border-radius: 99px; padding: 8px 14px; } select.chip-select.active { background: var(--app-button); color: var(--app-button-text); border-color: transparent; } input.ops-search { width: 160px; }
+select.chip-select { min-width: 0; border-radius: 99px; padding: 8px 14px; } select.chip-select.active { background: var(--app-button); color: var(--app-button-text); border-color: transparent; }
 
 .ops-head { display: grid; gap: 4px; } .ops-total { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .ops-total strong { font-size: 36px; font-variant-numeric: tabular-nums; } .ops-total .chart-badge { font-size: 14px; padding: 3px 9px; }
 .ops-chart { display: grid; grid-template-columns: auto minmax(0, 320px) auto; justify-content: center; align-items: center; gap: 4px; margin-top: 4px; } .ops-arrow { font-size: 34px; line-height: 1; padding: 6px 12px; }
@@ -337,7 +336,7 @@ select.chip-select, input.ops-search { min-width: 0; border-radius: 99px; paddin
 .limit-warning { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid #b7791f; border-left-width: 4px; border-radius: 10px; background: var(--app-surface); font-size: 14px; }
 .limit-warning.exhausted { border-color: var(--app-loss); }
 .op-sum strong, .op-sum small { white-space: nowrap; }
-@media (max-width: 640px) { .ops-filters { margin-left: -14px; margin-right: -14px; padding: 2px 14px; } input.ops-search { width: 120px; } .ops-total strong { font-size: 30px; } .ops-arrow { padding: 6px 4px; } }
+@media (max-width: 640px) { .ops-total strong { font-size: 30px; } .ops-arrow { padding: 6px 4px; } }
 .breakdown td:last-child { white-space: nowrap; }
 .ops-bars .chart-bar:not(.negative) { fill: var(--bar, var(--app-accent)); }
 .card span.account-default-mark { color: var(--app-accent); font-size: 12px; font-weight: 500; white-space: nowrap; }

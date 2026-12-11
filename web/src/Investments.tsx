@@ -3,6 +3,7 @@ import { useRequestGuard } from './useRequestGuard'
 import { handleModalBackdropMouseDown, useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { useEffect, useState } from 'react'
+import { SectionAddButton } from './SectionAddButton'
 import { api } from './api'
 import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
@@ -163,7 +164,7 @@ export function Investments({ users, today, localToday, userID, revision, active
         </button>)}
       </section>}
           <section>
-            {!loadErrors.deposits && <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }}>+ {t('Вклад')}</button></p>}
+            {!loadErrors.deposits && <p className="section-row"><SectionAddButton label={t('Добавить вклад')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }} /></p>}
             {deposits.length > 0 && (
               ([['', deposits.filter(deposit => deposit.maturity_at)], [t('Накопительные счета · снять можно в любой день'), deposits.filter(deposit => !deposit.maturity_at)]] as const).map(([title, list]) => {
                 return !!list.length && (
@@ -196,7 +197,7 @@ export function Investments({ users, today, localToday, userID, revision, active
         return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? t('Криптовалюта и доходность') : t('Акции и доходность')} icon={<NavigationIcon name="investments" />} amount={amount} open={isOpen(type)} onToggle={onSectionToggle}>
           {loading && !portfolio ? <p role="status">{t('Загрузка…')}</p> : <>
             {!positions.length && !closed.length && !loadErrors.portfolio ? (
-              <p className="section-row"><button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ {t('Покупка')}</button></p>
+              <p className="section-row"><SectionAddButton label={t(type === 'crypto' ? 'Покупка крипты' : 'Покупка акций')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }} /></p>
             ) : !!positions.length && (
               <>
                 <div className="portfolio-chart-controls">
@@ -211,7 +212,7 @@ export function Investments({ users, today, localToday, userID, revision, active
                   </button>
                 </div>
                 <p className="section-row">
-                  <button className="text section-add" disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }}>+ {t('Покупка')}</button>
+                  <SectionAddButton label={t(type === 'crypto' ? 'Покупка крипты' : 'Покупка акций')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }} />
                 </p>
                 {chartTicker === null && (
                   <PortfolioChart

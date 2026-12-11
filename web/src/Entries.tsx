@@ -2,6 +2,7 @@ import { locale, t } from './i18n.ts'
 import { cleanEntryComment, entryDate } from './entryPatch'
 import { useRequestGuard } from './useRequestGuard'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { SectionAddButton } from './SectionAddButton'
 import { api } from './api'
 import { Plot } from './Chart'
 import { YearSummary } from './YearSummary'
@@ -491,10 +492,11 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
       {launchError && <p className="error" role="alert">{launchError}</p>}
       <WorkspaceSection group="operations" id={kind} title={t(config.title)} description={kind === 'expenses' ? t('Покупки, категории и лимиты') : t('Поступления, источники и история')} icon={<NavigationIcon name={kind} />} amount={!summariesVisible || !isSummarySettled(kind) ? <SummaryPlaceholder /> : report ? money(report.current.total) : '—'} open={open} onToggle={onToggle}>
         <section className="ops-filters">
-          {kind === 'incomes' && <button className="text section-add" onClick={() => setEditing(null)} disabled={!users.length}>+ {t('Доход')}</button>}
-          {kind === 'expenses' && <button id="add-expense" className="text section-add" onClick={() => setAddingExpense(true)} disabled={!users.length}>+ {t('Расход')}</button>}
-          {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(t(category))}</Chip>}
           <input className="ops-search" type="search" placeholder={t('Поиск')} aria-label={t('Поиск по комментарию')} value={search} onChange={event => setSearch(event.target.value)} />
+          {kind === 'expenses'
+            ? <SectionAddButton id="add-expense" label={t(config.add)} onClick={() => setAddingExpense(true)} disabled={!users.length} />
+            : <SectionAddButton label={t(config.add)} onClick={() => setEditing(null)} disabled={!users.length} />}
+          {category && <Chip active onClick={clearCategory} onClear={clearCategory}>{capitalize(t(category))}</Chip>}
         </section>
 
         {error && <p className="error">{error}</p>}

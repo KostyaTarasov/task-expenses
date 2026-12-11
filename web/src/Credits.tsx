@@ -3,6 +3,7 @@ import { useRequestGuard } from './useRequestGuard'
 import { useModalFocus } from './useModalFocus'
 import { ModalHeading } from './ModalHeading'
 import { useEffect, useState, type FormEvent } from 'react'
+import { SectionAddButton } from './SectionAddButton'
 import { api } from './api'
 import { formatMoney } from './format'
 import { chartDay, daysBetween, relativeDay } from './date'
@@ -87,7 +88,7 @@ export function Credits({ users, today, localToday, userID, onLoaded, onFailed }
   return (
     <>
       <p className="section-row">
-        <button className="text section-add" onClick={openCreate} disabled={!users.length}>+ {t('Кредит')}</button>
+        <SectionAddButton label={t('Добавить кредит')} onClick={openCreate} disabled={!users.length} />
       </p>
       <p className="hint">{t('Чтобы отметить платёж, открой /credits в Telegram и нажми «Оплатил». Расход запишется за дату по графику. Напоминания включаются через /digest и приходят после 10:00 в день платежа.')}</p>
       {error && <p className="error">{error}</p>}
