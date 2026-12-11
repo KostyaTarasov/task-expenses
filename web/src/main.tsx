@@ -213,7 +213,7 @@ function App({ initData }: { initData: string }) {
         <h1 id="page-title">{t(tab === 'feedback' ? 'Предложения' : primaryTabs.find(item => item.id === tab)?.title ?? '')}</h1>
         {viewer && (
           <div className="header-tools">
-            {viewer.admin && <button type="button" className={`text feedback-entry${tab === 'feedback' ? ' active' : ''}`} title={t('Предложения')} aria-label={newFeedback ? t('Предложения, новых: {n}', { n: newFeedback }) : t('Предложения')} aria-pressed={tab === 'feedback'} onClick={() => selectTab('feedback')}>
+            {viewer.admin && tab === 'operations' && <button type="button" className="text feedback-entry" title={t('Предложения')} aria-label={newFeedback ? t('Предложения, новых: {n}', { n: newFeedback }) : t('Предложения')} onClick={() => selectTab('feedback')}>
               <NavigationIcon name="feedback" />
               {newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={t('Новых предложений: {n}', { n: newFeedback })}>{newFeedback}</span>}
             </button>}

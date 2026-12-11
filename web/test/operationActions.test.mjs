@@ -22,7 +22,7 @@ test('excel action renders the green SVG icon with accessibility, loading, hapti
 })
 
 test('excel follows the admin-only feedback button in the Operations header and home stays with the toolbar', () => {
-  assert.match(app, /\{viewer\.admin && <button[^>]*feedback-entry[\s\S]*?<\/button>\}[\s\S]*?\{tab === 'operations' && <div className="header-excel" ref=\{setExcelTarget\} \/>\}/)
+  assert.match(app, /\{viewer\.admin && tab === 'operations' && <button[^>]*feedback-entry[\s\S]*?<\/button>\}[\s\S]*?\{tab === 'operations' && <div className="header-excel" ref=\{setExcelTarget\} \/>\}/)
   assert.match(entries, /<OperationActions period=\{period\} excelTarget=\{excelTarget\}/)
   assert.match(tsx, /className="workspace-icon-button workspace-home-button"/)
   assert.match(tsx, /<div className="workspace-toolbar-actions">\{home\}<\/div>/)
