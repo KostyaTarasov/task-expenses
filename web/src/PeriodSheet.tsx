@@ -18,8 +18,8 @@ export function PeriodSheet({ period, today, onChoose, onClose }: { period: Peri
       const choose = (next: Period) => leave(() => onChoose(next))
       return <>
         <div className="period-range">
-          <label>{t('С даты')}<input type="date" min="2000-01-01" max={today} value={from} onChange={event => setFrom(event.target.value)} /></label>
-          <label>{t('По дату')}<input type="date" min="2000-01-01" max={today} value={to} onChange={event => setTo(event.target.value)} /></label>
+          <label>{t('с')}<input type="date" aria-label={t('с — начало периода')} min="2000-01-01" max={today} value={from} onChange={event => setFrom(event.target.value)} /></label>
+          <label>{t('по')}<input type="date" aria-label={t('по — конец периода')} min="2000-01-01" max={today} value={to} onChange={event => setTo(event.target.value)} /></label>
           <button type="button" aria-label={t('Показать')} title={t('Показать')} disabled={!validRange} onClick={() => choose({ unit: null, from, to })}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
           </button>
