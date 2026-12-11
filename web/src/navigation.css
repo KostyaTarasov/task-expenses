@@ -553,11 +553,47 @@ html {
   opacity: .5;
 }
 
+.app-shell .bottom-sheet .modal.period-sheet,
+.tg-pages .app-shell .bottom-sheet .modal.period-sheet {
+  padding-inline: 14px;
+}
+
+.period-sheet > .modal-heading {
+  display: none;
+}
+
+.period-sheet > .sheet-grabber {
+  width: 64px;
+  height: 22px;
+  margin: 0 auto -8px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+}
+
+.period-sheet > .sheet-grabber::after {
+  content: '';
+  width: 36px;
+  height: 5px;
+  border-radius: inherit;
+  background: var(--app-input-border);
+}
+
 .period-quick,
 .period-range {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.period-range {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+  align-items: end;
+  gap: 6px;
+}
+
+.period-range.is-collapsed {
+  visibility: hidden;
 }
 
 .period-range label {
@@ -568,15 +604,31 @@ html {
   font-size: 13px;
 }
 
-.period-range input {
+.period-range input[type="date"] {
   width: 100%;
   min-width: 0;
   min-height: 44px;
+  padding-inline: 4px;
+  text-align: center;
+}
+
+.period-range input::-webkit-calendar-picker-indicator {
+  margin: 0;
+  padding: 0;
 }
 
 .period-range > button {
-  grid-column: 1 / -1;
-  min-height: 44px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border-radius: 12px;
+}
+
+.period-range > button svg {
+  width: 22px;
+  height: 22px;
 }
 
 .period-quick button {
