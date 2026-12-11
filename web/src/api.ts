@@ -56,6 +56,14 @@ import type {
 
 type ApiError = { error?: { message?: string } }
 
+function marketQuery(path: string, userID: string, cached: boolean) {
+  const params = new URLSearchParams()
+  if (userID) params.set('user_id', userID)
+  if (cached) params.set('cached', '1')
+  const query = params.toString()
+  return query ? `${path}?${query}` : path
+}
+
 export class HttpError extends Error {
   constructor(message: string, readonly status: number) {
     super(message)
@@ -259,7 +267,7 @@ export const api = {
     method: 'PUT',
     body: JSON.stringify(data),
   }),
-  netWorth: (userID: string) => request<NetWorth>(`/net-worth${userID ? `?user_id=${userID}` : ''}`),
+  netWorth: (userID: string, cached = false) => request<NetWorth>(marketQuery('/net-worth', userID, cached)),
   budgetHistory: (userID: string, currency = 'RUB') => {
     const params = new URLSearchParams({ display_currency: currency })
     if (userID) params.set('user_id', userID)
@@ -287,7 +295,7 @@ export const api = {
     if (ticker) params.set('ticker', ticker)
     return request<PortfolioHistory>(`/portfolio/history?${params}`)
   },
-  portfolio: (userID: string) => request<Portfolio>(`/portfolio${userID ? `?user_id=${userID}` : ''}`),
+  portfolio: (userID: string, cached = false) => request<Portfolio>(marketQuery('/portfolio', userID, cached)),
   removeHolding: (id: number) => request<void>(`/holdings/${id}`, { method: 'DELETE' }),
   createHolding: (data: { user_id: number; asset_type: string; ticker: string; quantity?: string; cost?: string; cost_currency: string; bought_at: string; account_id?: number; fee_percent?: string }) =>
     request<Holding>('/holdings', { method: 'POST', body: JSON.stringify(data) }),

@@ -947,3 +947,91 @@ func TestWarmCryptoQuotesMakesNextPortfolioReadUseFreshCache(t *testing.T) {
 		t.Fatalf("cold fallback: positions=%v calls=%v err=%v", p.Positions, quotes.calls, err)
 	}
 }
+
+type delayedQuotes struct {
+	started chan struct{}
+	result  chan []domain.AssetPrice
+}
+
+func (d delayedQuotes) Fetch(ctx context.Context, _ []domain.Asset) ([]domain.AssetPrice, error) {
+	close(d.started)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-d.result:
+		return result, nil
+	}
+}
+
+func TestCachedPortfolioDoesNotWaitForMarketProvider(t *testing.T) {
+	s, repo, _, now := newTestInvestments()
+	asset := domain.Asset{Type: domain.StockAsset, Ticker: "SBER"}
+	repo.holdings = []domain.Holding{
+		{ID: 1, UserID: 1, AssetType: asset.Type, Ticker: asset.Ticker, Quantity: 100000000, Cost: 10000, CostCurrency: domain.RUB},
+		{ID: 2, UserID: 2, AssetType: asset.Type, Ticker: asset.Ticker, Quantity: 200000000, Cost: 10000, CostCurrency: domain.RUB},
+	}
+	saved := domain.AssetPrice{Asset: asset, Currency: domain.RUB, Price: 30000000000, UpdatedAt: now.Add(-11 * time.Minute)}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := repo.UpsertPrices(ctx, []domain.AssetPrice{saved}); err != nil {
+		t.Fatal(err)
+	}
+	provider := delayedQuotes{started: make(chan struct{}), result: make(chan []domain.AssetPrice, 1)}
+	s.quotes = provider
+	user := int64(1)
+	type outcome struct {
+		p   domain.Portfolio
+		err error
+	}
+	live := make(chan outcome, 1)
+	go func() {
+		p, err := s.Portfolio(ctx, &user)
+		live <- outcome{p, err}
+	}()
+	select {
+	case <-provider.started:
+	case <-ctx.Done():
+		t.Fatal("refresh never reached provider")
+	}
+	cached := make(chan outcome, 1)
+	go func() {
+		p, err := s.CachedPortfolio(ctx, &user)
+		cached <- outcome{p, err}
+	}()
+	select {
+	case got := <-cached:
+		if got.err != nil || len(got.p.Positions) != 1 || !got.p.StalePrices || got.p.Warning != "" || got.p.Positions[0].Price == nil || *got.p.Positions[0].Price != saved.Price {
+			t.Fatalf("cache = %+v, err = %v", got.p, got.err)
+		}
+	case <-ctx.Done():
+		t.Fatal("cached read waited for the external provider")
+	}
+	provider.result <- []domain.AssetPrice{{Asset: asset, Currency: domain.RUB, Price: 31000000000, UpdatedAt: *now}}
+	got := <-live
+	if got.err != nil || got.p.StalePrices || len(got.p.Positions) != 1 || got.p.Positions[0].Price == nil || *got.p.Positions[0].Price != 31000000000 {
+		t.Fatalf("refresh = %+v, err = %v", got.p, got.err)
+	}
+}
+
+func TestCachedPortfolioMarksColdAndFreshQuotes(t *testing.T) {
+	s, repo, quotes, now := newTestInvestments()
+	asset := domain.Asset{Type: domain.CryptoAsset, Ticker: "ETH"}
+	repo.holdings = []domain.Holding{{ID: 1, UserID: 1, AssetType: asset.Type, Ticker: asset.Ticker, Quantity: 100000000, Cost: 10000, CostCurrency: domain.USD}}
+	user := int64(1)
+	ctx := context.Background()
+	p, err := s.CachedPortfolio(ctx, &user)
+	if err != nil || !p.StalePrices || p.Positions[0].Price != nil || len(quotes.calls) != 0 {
+		t.Fatalf("cold snapshot = %+v, err = %v; no provider requests are expected", p, err)
+	}
+	prices := []domain.AssetPrice{
+		{Asset: asset, Currency: domain.USD, Price: 200000000000, UpdatedAt: now.Add(-5 * time.Minute)},
+		{Asset: asset, Currency: domain.RUB, Price: 16000000000000, UpdatedAt: now.Add(-5 * time.Minute)},
+	}
+	if err := repo.UpsertPrices(ctx, prices); err != nil {
+		t.Fatal(err)
+	}
+	p, err = s.CachedPortfolio(ctx, &user)
+	if err != nil || p.StalePrices || p.Positions[0].ValueRUB == nil || len(quotes.calls) != 0 {
+		t.Fatalf("fresh snapshot = %+v, err = %v; no provider requests are expected", p, err)
+	}
+}

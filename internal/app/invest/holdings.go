@@ -284,9 +284,12 @@ func (s *Service) DeleteHolding(ctx context.Context, id int64, userID *int64) (d
 	return s.repo.DeleteHolding(ctx, id, userID)
 }
 
-// Portfolio собирает позиции; userID == nil — все пользователи (веб-панель).
 func (s *Service) Portfolio(ctx context.Context, userID *int64) (domain.Portfolio, error) {
 	return s.portfolio(ctx, userID, true)
+}
+
+func (s *Service) CachedPortfolio(ctx context.Context, userID *int64) (domain.Portfolio, error) {
+	return s.portfolio(ctx, userID, false)
 }
 
 func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (domain.Portfolio, error) {
@@ -391,12 +394,14 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 		position.CostRUB = s.positionCostRUB(ctx, *position)
 		costDuration += time.Since(costStarted)
 	}
+	freshAfter := s.now().Add(-s.priceTTL)
 	for _, position := range positions {
 		if position.Quantity > 0 {
-			if portfolio.CoinMarketCap && position.AssetType == domain.CryptoAsset &&
-				(position.PriceUpdatedAt == nil || s.now().Sub(*position.PriceUpdatedAt) >= s.priceTTL) {
+			asset := domain.Asset{Type: position.AssetType, Ticker: position.Ticker}
+			rubPrice := priceBy[priceKey{asset, domain.RUB}]
+			if position.PriceUpdatedAt == nil || !position.PriceUpdatedAt.After(freshAfter) || !rubPrice.UpdatedAt.After(freshAfter) {
 				portfolio.StalePrices = true
-				if portfolio.Warning == "" {
+				if refresh && portfolio.CoinMarketCap && position.AssetType == domain.CryptoAsset && portfolio.Warning == "" {
 					portfolio.Warning = "Для части криптовалют пока нет свежих котировок"
 				}
 			}

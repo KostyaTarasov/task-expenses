@@ -60,6 +60,7 @@ export const en: Record<string, string> = {
   "Весь {year}": "All of {year}",
   "Весь итог к оплате, включая сервис, чаевые и скидку, делится поровну между всеми участниками.": "The full amount due, including service, tip and discount, is split equally among all participants.",
   "Весь портфель": "Whole portfolio",
+  "Часть котировок ещё не обновилась. Пока показаны сохранённые цены.": "Some quotes are not up to date yet. Showing the latest saved prices.",
   "Взаимозачёт по курсу ЦБ можно предложить в Telegram, в разделе «🤝 Долги». До подтверждения записи долгов не меняются; если останется сумма, она будет записана одним долгом в рублях.": "Set-off at the central bank rate can be proposed in Telegram, in the “🤝 Debts” section. Until confirmed, debt records don't change; if an amount remains, it will be recorded as a single debt in rubles.",
   "Вид графика": "Chart type",
   "Вклад": "Deposit",

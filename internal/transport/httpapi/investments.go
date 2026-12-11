@@ -65,7 +65,11 @@ func (a *API) portfolio(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	result, err := a.investments.Portfolio(r.Context(), input.UserID)
+	read := a.investments.Portfolio
+	if r.URL.Query().Get("cached") == "1" {
+		read = a.investments.CachedPortfolio
+	}
+	result, err := read(r.Context(), input.UserID)
 	if err != nil {
 		a.error(w, err)
 		return
@@ -468,7 +472,11 @@ func (a *API) netWorth(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	result, err := a.investments.NetWorth(r.Context(), input.UserID, summary, accounts.Items)
+	read := a.investments.NetWorth
+	if r.URL.Query().Get("cached") == "1" {
+		read = a.investments.CachedNetWorth
+	}
+	result, err := read(r.Context(), input.UserID, summary, accounts.Items)
 	if err != nil {
 		a.error(w, err)
 		return

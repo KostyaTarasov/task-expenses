@@ -1,6 +1,7 @@
 import { t } from './i18n.ts'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
+import { loadMarketSnapshot } from './marketSnapshot'
 import { useRequestGuard } from './useRequestGuard'
 import { Accounts } from './Accounts'
 import { Investments } from './Investments'
@@ -50,7 +51,12 @@ export function Finances({ users, today, localToday, active, investmentRevision 
     const current = beginRequest()
     setError('')
     setWorthLoading(true)
-    api.netWorth(userID)
+    loadMarketSnapshot(cached => api.netWorth(userID, cached), snapshot => {
+      if (!current()) return false
+      setWorth(snapshot)
+      markSettled('netWorth')
+      return true
+    })
       .then(response => { if (current()) setWorth(response) })
       .catch((cause: Error) => { if (current()) setError(cause.message) })
       .finally(() => {
@@ -67,12 +73,13 @@ export function Finances({ users, today, localToday, active, investmentRevision 
       <WorkspaceToolbar label={t('Капитал')}>
         <div className="capital-total" aria-busy={worthLoading || undefined}>
           <span>{t('Итого')}</span>
-          {!summariesVisible || !summarySettled('netWorth') ? <strong key="pending"><SummaryPlaceholder /></strong> : <strong key="value">{worth && !worth.warning && !error ? formatMoney(worth.total) : '—'}</strong>}
+          {!summarySettled('netWorth') ? <strong key="pending"><SummaryPlaceholder /></strong> : <strong key="value">{worth && !worth.warning && !error ? formatMoney(worth.total) : '—'}</strong>}
           <span className="capital-total-detail">{t('Счета, вклады и инвестиции с учётом долгов')}</span>
         </div>
       </WorkspaceToolbar>
       {error && <p className="error">{error}</p>}
-      {worth?.warning && <p className="error">{worth.warning}{worth.stale_prices && <> <button type="button" className="text" onClick={refresh} disabled={worthLoading}>{t('Повторить')}</button></>}</p>}
+      {worth?.warning && <p className="error">{worth.warning}</p>}
+      {worth?.stale_prices && <p className="hint">{t('Часть котировок ещё не обновилась. Пока показаны сохранённые цены.')} <button type="button" className="text" onClick={refresh} disabled={worthLoading}>{t('Повторить')}</button></p>}
       {nextEvent && <section className="capital-upcoming" aria-label={t('Ближайшее событие по вкладам')}>
         <button type="button" className={`deposit-notice${nextEvent.days <= 1 ? ' urgent' : ''}`} onClick={() => setRequestedDeposit(nextEvent.deposit)}>
           <span><strong>{depositEventTitle(nextEvent)}</strong><small>{nextEvent.deposit.bank || t('Вклад')} · {formatMoney(nextEvent.deposit.balance, nextEvent.deposit.currency)}</small></span><span aria-hidden="true">›</span>

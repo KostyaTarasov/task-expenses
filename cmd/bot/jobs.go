@@ -93,20 +93,31 @@ func warmCryptoQuotes(ctx context.Context, investments *invest.Service, interval
 	if interval <= 0 {
 		return
 	}
+	next := nextCryptoWarmup(time.Now(), interval, false)
 	for ctx.Err() == nil {
-		refreshCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err := investments.WarmCryptoQuotes(refreshCtx, interval)
-		cancel()
-		wait := interval
-		if err != nil {
-			wait = max(interval, 15*time.Minute)
-		}
-		timer := time.NewTimer(wait)
+		timer := time.NewTimer(time.Until(next))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			return
 		case <-timer.C:
 		}
+		if ctx.Err() != nil {
+			return
+		}
+		refreshCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err := investments.WarmCryptoQuotes(refreshCtx, interval)
+		cancel()
+		next = nextCryptoWarmup(time.Now(), interval, err != nil)
 	}
+}
+
+func nextCryptoWarmup(now time.Time, interval time.Duration, failed bool) time.Time {
+	if failed {
+		now = now.Add(max(interval, 15*time.Minute))
+		if boundary := now.Truncate(interval); boundary.Equal(now) {
+			return boundary
+		}
+	}
+	return now.Truncate(interval).Add(interval)
 }

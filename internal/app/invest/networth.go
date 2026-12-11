@@ -9,10 +9,16 @@ import (
 	"github.com/KostyaTarasov/task-expenses/internal/domain"
 )
 
-// NetWorth считает капитал: summary — доходы и расходы за всё время для того же пользователя,
-// accounts — его дополнительные счета (без основного).
 func (s *Service) NetWorth(ctx context.Context, userID *int64, summary domain.Summary, accounts []domain.AccountBalance) (domain.NetWorth, error) {
-	portfolio, err := s.Portfolio(ctx, userID)
+	return s.netWorthWithQuotes(ctx, userID, summary, accounts, true)
+}
+
+func (s *Service) CachedNetWorth(ctx context.Context, userID *int64, summary domain.Summary, accounts []domain.AccountBalance) (domain.NetWorth, error) {
+	return s.netWorthWithQuotes(ctx, userID, summary, accounts, false)
+}
+
+func (s *Service) netWorthWithQuotes(ctx context.Context, userID *int64, summary domain.Summary, accounts []domain.AccountBalance, refresh bool) (domain.NetWorth, error) {
+	portfolio, err := s.portfolio(ctx, userID, refresh)
 	if err != nil {
 		return domain.NetWorth{}, err
 	}

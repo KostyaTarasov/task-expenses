@@ -5,6 +5,7 @@ import { ModalHeading } from './ModalHeading'
 import { useEffect, useState } from 'react'
 import { SectionAddButton } from './SectionAddButton'
 import { api } from './api'
+import { loadMarketSnapshot } from './marketSnapshot'
 import { confirmAction } from './telegram'
 import { AccountSelect } from './Accounts'
 import { accountLabel, formatMoney, formatPrice } from './format'
@@ -62,7 +63,12 @@ export function Investments({ users, today, localToday, userID, revision, active
     setLoading(true)
     setError('')
     setLoadErrors({})
-    const portfolioRequest = api.portfolio(userID)
+    const portfolioRequest = loadMarketSnapshot(cached => api.portfolio(userID, cached), snapshot => {
+      if (!current()) return false
+      setPortfolio(snapshot)
+      onSummarySettled('portfolio')
+      return true
+    })
       .then(portfolioResponse => {
         if (!current()) return
         setPortfolio(portfolioResponse)
@@ -150,6 +156,7 @@ export function Investments({ users, today, localToday, userID, revision, active
       {loadErrors.deposits && <p className="error" role="alert">{t('Не удалось загрузить вклады:')} {loadErrors.deposits} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
       {loadErrors.accounts && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {loadErrors.accounts} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
       {portfolio?.warning && !portfolio.stale_prices && <p className="error">{portfolio.warning}</p>}
+      {portfolio?.stale_prices && <p className="hint">{t('Часть котировок ещё не обновилась. Пока показаны сохранённые цены.')}</p>}
       <WorkspaceSection group="capital" id="deposits" title={t('Вклады')} description={t('Сроки, проценты и накопительные счета')} icon={<NavigationIcon name="credits" />} amount={depositSummary} open={isOpen('deposits')} onToggle={onSectionToggle}>
       {loading && !portfolio && <p role="status">{t('Загрузка…')}</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label={t('Ближайшие события по вкладам')}>
@@ -189,7 +196,7 @@ export function Investments({ users, today, localToday, userID, revision, active
         const title = type === 'crypto' ? t('Крипта') : t('Акции')
         const cryptoIconExt = (ticker: string) => ticker === 'PEPE' ? '.jpeg' : '.png'
         const iconDirectory = type === 'crypto' ? '/crypto-icons' : '/stock-icons'
-        const amount = !summariesVisible || !isSummarySettled('portfolio')
+        const amount = !isSummarySettled('portfolio')
           ? <SummaryPlaceholder />
           : !portfolio || loadErrors.portfolio || portfolio.warning || value === undefined ? '—'
             : positions.length || closed.length ? formatMoney(value) : <small className="hint">{t('Пока нет')}</small>
