@@ -484,21 +484,9 @@ html {
 }
 
 .period-switch,
-.ops-currency-field {
-  position: relative;
-  isolation: isolate;
-}
-
-.period-switch::before,
-.ops-currency-field::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 3px 0;
-  border: 1px solid var(--app-border);
+.ops-currency {
   border-radius: 999px;
   background: var(--app-surface-soft);
-  pointer-events: none;
 }
 
 .period-switch {
@@ -506,9 +494,12 @@ html {
   min-width: 0;
   max-width: 100%;
   align-items: center;
+  box-shadow: inset 0 0 0 1px var(--app-border);
 }
 
 .period-switch > .workspace-icon-button {
+  height: 38px;
+  min-height: 38px;
   font-size: 24px;
   line-height: 1;
   border-radius: 999px;
@@ -522,6 +513,7 @@ html {
 
 .period-switch .chip button {
   min-width: 44px;
+  min-height: 38px;
   padding: 3px 4px;
 }
 
@@ -546,6 +538,7 @@ html {
 }
 
 .ops-currency-field {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -554,11 +547,9 @@ html {
 .ops-currency {
   appearance: none;
   min-width: 0;
-  min-height: 44px;
+  height: 38px;
   padding: 0 24px 0 10px;
-  border-color: transparent;
-  border-radius: 999px;
-  background: transparent;
+  border-color: var(--app-border);
 }
 
 .ops-filter-caret {
