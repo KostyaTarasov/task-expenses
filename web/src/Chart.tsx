@@ -85,6 +85,7 @@ export function Plot({
   markerSelected,
   zoom,
   legendLines,
+  showControls = true,
 }: {
   series: Series[]
   active: number | null
@@ -97,6 +98,7 @@ export function Plot({
   markerSelected?: boolean
   zoom?: ChartZoom
   legendLines?: [string, string]
+  showControls?: boolean
 }) {
   const plotRef = useRef<SVGSVGElement>(null)
   const touchingRef = useRef(false)
@@ -306,16 +308,16 @@ export function Plot({
             </time>
           ))}
         </div>
-        <div className="chart-key hint">
+        {showControls && <div className="chart-key hint">
           <span className={bars ? 'key-bars' : 'key-price'}>{legendLines[0]}</span>
           <span className="key-average">{legendLines[1]}</span>
-        </div>
+        </div>}
       </> : <div className="chart-axis hint">
         <span>{count ? chartDay(dates[0]).toLocaleDateString(locale()) : ''}</span>
         <span>{legend}</span>
         <span>{count ? chartDay(dates[count - 1]).toLocaleDateString(locale()) : ''}</span>
       </div>}
-      {zoom && (
+      {zoom && showControls && (
         <div className="chart-zoom-controls">
           {canPan && <>
             <button type="button" className="text" aria-label={t('Раньше')} disabled={zoom.window.start <= 0} onClick={() => buttonPan(0.5)}>←</button>

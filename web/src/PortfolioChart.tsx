@@ -148,6 +148,7 @@ export function PortfolioChart({
             onActive={handleActive}
             legend={legendLines.join(', ')}
             legendLines={legendLines}
+            showControls={total}
             dates={shown.map(p => p.date)}
             markers={markers}
             zoom={zoom}
