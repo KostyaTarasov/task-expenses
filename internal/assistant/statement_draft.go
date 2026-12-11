@@ -92,7 +92,7 @@ func (a *Agent) statementDraftRow(ctx context.Context, owner int64, op statement
 		if json.Unmarshal(op.Args, &in) != nil || !in.Category.Valid() {
 			return row, false
 		}
-		row.Kind, row.Currency, row.Category, row.Comment = "expense", in.Currency, string(in.Category), in.Comment
+		row.Kind, row.Currency, row.Category, row.Comment = "expense", in.Currency, string(statementExpenseCategory(in.Category, in.Comment)), in.Comment
 		raw, dateInput = in.Amount, in.SpentAt
 	case "add_income":
 		var in addIncomeArgs
@@ -125,4 +125,13 @@ func (a *Agent) statementDraftRow(ctx context.Context, owner int64, op statement
 	}
 	row.Amount, row.Date, row.AccountID = amount, date.Format("2006-01-02"), account
 	return row, true
+}
+
+func statementExpenseCategory(category domain.Category, comment string) domain.Category {
+	merchant := strings.Join(strings.Fields(strings.ReplaceAll(strings.ToLower(comment), "/", " ")), " ")
+	if (merchant == "apple.com bill" && category == domain.Electronics) ||
+		(merchant == "cloudflare" && category == domain.Telecom) {
+		return domain.Subscriptions
+	}
+	return category
 }

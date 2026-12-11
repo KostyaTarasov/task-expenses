@@ -50,6 +50,36 @@ func TestPrepareStatementKeepsRowsWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestPrepareStatementSuggestsSubscriptionsForDigitalBills(t *testing.T) {
+	const args = `{"operations":[
+		{"tool":"add_expense","args":{"amount":50,"category":"техника","comment":"APPLE.COM/BILL","spent_at":"2026-11-28"}},
+		{"tool":"add_expense","args":{"amount":50,"category":"техника","comment":"Apple.com  Bill","spent_at":"2026-11-28"}},
+		{"tool":"add_expense","args":{"amount":50,"category":"связь и интернет","comment":"Cloudflare","spent_at":"2026-11-28"}},
+		{"tool":"add_expense","args":{"amount":50,"category":"техника","comment":"Apple Store MacBook","spent_at":"2026-11-28"}},
+		{"tool":"add_expense","args":{"amount":50,"category":"развлечения","comment":"APPLE.COM/BILL разовая покупка приложения","spent_at":"2026-11-28"}},
+		{"tool":"add_expense","args":{"amount":50,"category":"бизнес: реклама и услуги","comment":"Cloudflare регистрация домена","spent_at":"2026-11-28"}},
+		{"tool":"add_expense","args":{"amount":50,"category":"связь и интернет","comment":"Домашний интернет","spent_at":"2026-11-28"}}
+	]} `
+	store := memory.New()
+	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "rows", Function: llm.Function{Name: statementRowsToolName, Arguments: args}}}}}}
+	a := New(fake, budget.New(store, time.UTC), time.UTC)
+	ctx := context.Background()
+	draft, err := a.PrepareStatement(ctx, 7, "Вымышленная выписка", nil)
+	want := []domain.Category{domain.Subscriptions, domain.Subscriptions, domain.Subscriptions, domain.Electronics, domain.Entertainment, domain.BusinessAds, domain.Telecom}
+	if err != nil || len(draft.Rows) != len(want) {
+		t.Fatalf("неожиданный черновик: %+v, %v", draft, err)
+	}
+	for i, row := range draft.Rows {
+		if row.Category != string(want[i]) {
+			t.Errorf("категория строки %d: %q, ожидалась %q", i, row.Category, want[i])
+		}
+	}
+	expenses, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: ptrUser(7)})
+	if err != nil || len(expenses.Items) != 0 {
+		t.Fatalf("при подготовке черновика записаны расходы: %d, %v", len(expenses.Items), err)
+	}
+}
+
 func TestPrepareStatementNothingSavedWhenExtractionFails(t *testing.T) {
 	store := memory.New()
 	fake := &scriptedLLM{messages: []llm.Message{

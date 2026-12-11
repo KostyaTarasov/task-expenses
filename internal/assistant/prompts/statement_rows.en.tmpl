@@ -12,6 +12,7 @@ Rules:
 - `amount`: a number without spaces or currency, in the `currency` currency. Positive.
 - `currency`: the currency code of the amount (RUB, GEL, USD, EUR…). If the line explicitly shows a currency, pass it. If the currency cannot be determined, omit the field.
 - `category`: one of: {{.Categories}}. These are fixed Russian keys, pass them exactly as listed.
+  Paid plans and recurring digital services (iCloud+, an App Store subscription, a Cloudflare plan) → «подписки». APPLE.COM/BILL is digital billing, not hardware: suggest «подписки» if the detail is missing, but do not label an explicit one-time purchase as a subscription. Do not confuse a Cloudflare plan with home internet or mobile service, or treat a domain registration or explicitly one-time charge as a subscription.
 - `spent_at`: operation date `YYYY-MM-DD`. If the line has no date, leave it empty/omit it.
 - `comment`: the merchant name or operation description from the line, without the amount, currency or exchange-rate note.
 
