@@ -106,7 +106,10 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
                     update(index, { currency, account_id: choices.length === 1 ? choices[0].id : undefined })
                   }}>{Array.from(new Set([row.currency, ...currencyCodes])).map(code => <option key={code} value={code}>{code}</option>)}</select>
                   <input className="statement-date" aria-label={t('Дата')} required type="date" value={row.date} onChange={event => update(index, { date: event.target.value })} />
-                  <select className="statement-category" aria-label={t('Категория')} value={row.category} onChange={event => update(index, { category: event.target.value })}>{Array.from(new Set([row.category, ...categories])).map(category => <option key={category} value={category}>{t(category)}</option>)}</select>
+                  <div className="statement-category">
+                    <span aria-hidden="true">{t(row.category || 'Категория')}</span>
+                    <select aria-label={t('Категория')} value={row.category} onChange={event => update(index, { category: event.target.value })}>{Array.from(new Set([row.category, ...categories])).map(category => <option key={category} value={category}>{t(category)}</option>)}</select>
+                  </div>
                   {candidates.length > 1 && <select className="statement-account" aria-label={t('Счёт')} required value={row.account_id ?? ''} onChange={event => update(index, { account_id: event.target.value ? Number(event.target.value) : undefined })}>
                     <option value="">{t('Выберите счёт')}</option>
                     {candidates.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
