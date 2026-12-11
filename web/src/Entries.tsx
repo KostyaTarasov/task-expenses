@@ -711,7 +711,7 @@ function Operation({ entry, sign, income, account, currency, onClick }: Operatio
         {details && <small>{details}</small>}
       </span>
       <span className="op-sum">
-        <strong className={income ? 'profit' : ''}>{sign}{formatMoney(primary.amount, primary.currency)}</strong>
+        <strong className={income ? 'profit' : ''}>{primary.approximate ? '≈ ' : ''}{sign}{formatMoney(primary.amount, primary.currency)}</strong>
         {secondary && <small>{secondary.approximate ? '≈ ' : ''}{formatMoney(secondary.amount, secondary.currency)}</small>}
         {entry.transfer_id ? <small>{t('из перевода')}</small> : <EntryAccount entry={entry} account={account} shownMoney={secondary ? [primary, secondary] : [primary]} />}
       </span>
