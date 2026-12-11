@@ -517,8 +517,19 @@ html {
   padding: 3px 4px;
 }
 
-.period-switch .chip button:first-child {
+.period-switch .chip button:first-child,
+.ops-currency {
+  font-family: inherit;
+  font-size: 16px;
   font-weight: 600;
+  line-height: 1.25;
+}
+
+.period-switch .chip button:first-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   overflow-wrap: anywhere;
 }
 
@@ -538,16 +549,22 @@ html {
   min-width: 0;
   min-height: 44px;
   padding: 0 24px 0 10px;
-  font-size: 16px;
-  font-weight: 600;
 }
 
-.ops-currency-field > span {
+.ops-filter-caret {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  color: var(--app-accent);
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.ops-currency-field .ops-filter-caret {
   position: absolute;
   inset-inline-end: 10px;
   pointer-events: none;
-  color: var(--app-accent);
-  font-size: 13px;
 }
 
 .workspace-icon-button:disabled {

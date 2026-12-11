@@ -190,7 +190,7 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
     <WorkspaceToolbar label={t('Период и валюта операций')}>
       <span className="period-switch">
         <button type="button" className="workspace-icon-button" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}>‹</button>
-        <Chip active={changedPeriod} onClick={() => setPicking(true)} onClear={changedPeriod ? () => setPeriod(initial) : undefined}>{periodTitle(period, today)} ▾</Chip>
+        <Chip active={changedPeriod} onClick={() => setPicking(true)} onClear={changedPeriod ? () => setPeriod(initial) : undefined}><span>{periodTitle(period, today)}</span><span className="ops-filter-caret" aria-hidden="true" /></Chip>
         <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
       </span>
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
