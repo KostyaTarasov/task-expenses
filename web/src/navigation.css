@@ -490,27 +490,12 @@ html {
   grid-auto-flow: column;
   grid-template-columns: minmax(0, 1fr);
   grid-auto-columns: max-content;
-  align-items: end;
-  column-gap: 12px;
+  align-items: center;
+  column-gap: 6px;
 }
 
-.ops-view-controls:has(.ops-display-field) {
-  width: min(100%, 19rem);
-}
-
-.ops-period-field,
-.ops-display-field {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-
-.ops-control-caption {
-  margin-inline-start: 9px;
-  color: var(--app-muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.25;
+.ops-view-controls:has(.ops-currency-field) {
+  width: min(100%, 18rem);
 }
 
 .period-switch,

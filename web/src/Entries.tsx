@@ -193,19 +193,16 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
     <WorkspaceShortcuts group="operations" items={operationSections} isOpen={isOpen} onSelect={showSection} label={t('Разделы операций')} />
     <WorkspaceToolbar label={t('Период и валюта операций')}>
       <div className="ops-view-controls">
-        <div className="ops-period-field" role="group" aria-label={t('Период')}>
-          <span className="ops-control-caption" aria-hidden="true">{t('Период')}</span>
-          <span className="period-switch">
-            <button type="button" className="workspace-icon-button" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}>‹</button>
-            <Chip active={changedPeriod} title={currentPeriodTitle} onClick={() => setPicking(true)} onClear={changedPeriod ? () => setPeriod(initial) : undefined}>
-              {datePair ? <span className="ops-period-dates" aria-hidden="true">
-                <time dateTime={period.from}>{datePair.format(chartDay(period.from))}</time>{' '}
-                <span>– <time dateTime={period.to}>{datePair.format(chartDay(period.to))}</time></span>
-              </span> : <span className="ops-period-name">{currentPeriodTitle}</span>}
-              <span className="ops-filter-caret" aria-hidden="true" />
-            </Chip>
-            <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
-          </span>
+        <div className="period-switch" role="group" aria-label={t('Период')}>
+          <button type="button" className="workspace-icon-button" aria-label={t('Предыдущий период')} disabled={!canShift(period, -1, today)} onClick={() => move(-1)}>‹</button>
+          <Chip active={changedPeriod} title={currentPeriodTitle} onClick={() => setPicking(true)} onClear={changedPeriod ? () => setPeriod(initial) : undefined}>
+            {datePair ? <span className="ops-period-dates" aria-hidden="true">
+              <time dateTime={period.from}>{datePair.format(chartDay(period.from))}</time>{' '}
+              <span>– <time dateTime={period.to}>{datePair.format(chartDay(period.to))}</time></span>
+            </span> : <span className="ops-period-name">{currentPeriodTitle}</span>}
+            <span className="ops-filter-caret" aria-hidden="true" />
+          </Chip>
+          <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
         </div>
         <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
       </div>
