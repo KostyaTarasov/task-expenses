@@ -1298,6 +1298,10 @@ html:has(.app-shell .overlay) {
   margin: 0 0 8px;
 }
 
+.section-transfer {
+  margin-inline-end: auto;
+}
+
 .app-shell button.section-add {
   display: inline-flex;
   flex: none;

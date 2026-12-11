@@ -132,13 +132,13 @@ export function Accounts({ users, today, userID, revision, screenActive, onRefre
   return (
     <>
       <p className="section-row">
-        <SectionAddButton label={t('Добавить счёт')} caption={t('Счёт')} disabled={!users.length} onClick={() => { setEditing(null); setModal('account') }} />
         <button type="button" className="section-add section-add-labelled section-transfer" disabled={!users.length} onClick={() => setModal('transfer')}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4" />
           </svg>
           {t('Перевод / обмен')}
         </button>
+        <SectionAddButton label={t('Добавить счёт')} caption={t('Счёт')} disabled={!users.length} onClick={() => { setEditing(null); setModal('account') }} />
       </p>
       {error && <p className="error">{error}</p>}
       {accounts?.warning && <p className="error">{accounts.warning}</p>}
