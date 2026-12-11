@@ -236,7 +236,7 @@ func TestStatementProcessesAllOwnScreens(t *testing.T) {
 
 func TestStatementSendsDistinctScreensInOneAgentTurn(t *testing.T) {
 	f := newPhotoBot(t)
-	f.chat.text = `{"operations":[],"skipped":[]}`
+	f.chat.text = `{"operations":[],"skipped":[{"line":"fixture","reason":"неоднозначно"}]}`
 	f.vision.messages = []llm.Message{
 		{Role: "assistant", Content: "01.12, SPAR, 1.15 GEL, списание"},
 		{Role: "assistant", Content: "28.11, FLT*Glovoapp, 118.83 GEL, списание"},
@@ -320,6 +320,7 @@ func TestStatementLeavesScreensKeptByPanel(t *testing.T) {
 
 func TestStatementFallbackReadsAsExpenseWhenUnreadable(t *testing.T) {
 	f := newPhotoBot(t)
+	f.chat.text = `{"operations":[],"skipped":[{"line":"fixture","reason":"неоднозначно"}]}`
 	f.vision.messages = []llm.Message{
 		{Role: "assistant", Content: ""},
 		{Role: "assistant", Content: "27.11, Татьяна П., −370,50 ₽, списание"},

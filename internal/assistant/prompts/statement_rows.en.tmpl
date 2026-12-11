@@ -21,3 +21,5 @@ Rules:
 - `received_at`: date `YYYY-MM-DD`.
 
 Do not invent data. Do not add explanations outside the tool.
+
+{{if .Retry}}This is a second pass. Read the text line by line and return exactly one statement_rows call with an operations array, even if empty. Do not answer in prose or skip readable lines.{{end}}

@@ -2,6 +2,8 @@ package assistant
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,22 +52,53 @@ func TestPrepareStatementKeepsRowsWithoutWriting(t *testing.T) {
 
 func TestPrepareStatementNothingSavedWhenExtractionFails(t *testing.T) {
 	store := memory.New()
-	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: "Нужны уточнения"}}}
+	fake := &scriptedLLM{messages: []llm.Message{
+		{Role: "assistant", Content: "Нужны уточнения"},
+		{Role: "assistant", Content: `{"operations":null}`},
+	}}
 	a := New(fake, budget.New(store, time.UTC), time.UTC)
 
-	draft, err := a.PrepareStatement(context.Background(), 7, "Запиши операции из выписки по фото."+photoMarker+"1.12, Кафе, 100, списание", func(time.Duration) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(draft.Rows) != 0 {
-		t.Fatalf("нечитабельный разбор должен оставить пустой черновик: %+v", draft)
+	draft, err := a.PrepareStatement(context.Background(), 7, "Запиши операции из выписки по фото."+photoMarker+"1.12, Кафе, 100.00 GEL, списание", nil)
+	if !errors.Is(err, ErrStatementResponse) || len(draft.Rows) != 0 || len(fake.seen) != 2 {
+		t.Fatalf("expected bounded retry and a format error, got %+v, %v, calls=%d", draft, err, len(fake.seen))
 	}
 	expenses, err := store.ListExpenses(context.Background(), domain.ExpenseFilter{UserID: ptrUser(7)})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(expenses.Items) != 0 {
+		t.Fatalf("at invalid extraction got %d expenses, %v", len(expenses.Items), err)
 	}
-	if len(expenses.Items) != 0 {
-		t.Fatalf("при сбое извлечения записано %d расходов", len(expenses.Items))
+}
+
+func TestPrepareStatementRecoversReadableRows(t *testing.T) {
+	for _, first := range []string{
+		"Просто текст вместо результата",
+		`{"skipped":[]}`,
+		`{"operations":[]}`,
+		`{"operations":[{"tool":"add_expense","args":{"amount":50,"category":"неизвестная категория","spent_at":"2026-11-28"}}]}`,
+	} {
+		t.Run(first, func(t *testing.T) {
+			store := memory.New()
+			valid := `{"operations":[{"tool":"add_expense","args":{"amount":50.25,"currency":"GEL","category":"транспорт","spent_at":"2026-11-28"}}]}`
+			fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: first},
+				{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "rows", Function: llm.Function{Name: statementRowsToolName, Arguments: valid}}}}}}
+			a := New(fake, budget.New(store, time.UTC), time.UTC)
+			draft, err := a.PrepareStatement(context.Background(), 7, "Выписка"+photoMarker+"28.11, Метро, 50.25 GEL, списание", nil)
+			if err != nil || len(draft.Rows) != 1 || draft.Rows[0].Amount != 5025 || draft.Rows[0].Currency != "GEL" {
+				t.Fatalf("valid retry was not recovered: %+v, %v", draft, err)
+			}
+			if len(fake.seen) != 2 || !strings.Contains(fake.seen[1][0].Content, "Это повторная проверка") {
+				t.Fatalf("expected one corrective retry")
+			}
+		})
+	}
+}
+
+func TestPrepareStatementDoesNotRetryLegitimateEmptyResult(t *testing.T) {
+	store := memory.New()
+	fake := &scriptedLLM{messages: []llm.Message{{Role: "assistant", Content: `{"operations":[],"skipped":[]}`}}}
+	a := New(fake, budget.New(store, time.UTC), time.UTC)
+	draft, err := a.PrepareStatement(context.Background(), 7, "Выписка"+photoMarker+"Только остаток на счёте 52.10", nil)
+	if err != nil || len(draft.Rows) != 0 || len(fake.seen) != 1 {
+		t.Fatalf("unexpected draft for balance rather than operations: %+v, %v", draft, err)
 	}
 }
 

@@ -20,6 +20,8 @@ const (
 	statementMaxRows      = maxStatementOperations
 )
 
+var ErrStatementResponse = errors.New("модель вернула непригодный разбор выписки")
+
 type statementOperation struct {
 	Tool string          `json:"tool"`
 	Args json.RawMessage `json:"args"`
@@ -38,7 +40,14 @@ type statementRowsArgs struct {
 var statementRowsTool = function(statementRowsToolName, "Вернуть разобранные операции банковской выписки без сохранения", objectSchema(map[string]jsonSchema{
 	"operations": {Type: "array", Description: "Все читаемые операции выписки", Items: &jsonSchema{Type: "object", Properties: map[string]jsonSchema{
 		"tool": {Type: "string", Enum: []string{"add_expense", "add_income"}},
-		"args": {Type: "object"},
+		"args": objectSchema(map[string]jsonSchema{
+			"amount":      {Type: "number", Description: "Положительная сумма операции без знака и валюты"},
+			"currency":    {Type: "string", Description: "Код валюты, если известен"},
+			"category":    {Type: "string", Description: "Один из точных ключей категории из инструкции"},
+			"spent_at":    {Type: "string", Description: "Дата расхода YYYY-MM-DD, если известна"},
+			"received_at": {Type: "string", Description: "Дата дохода YYYY-MM-DD, если известна"},
+			"comment":     {Type: "string", Description: "Описание операции без суммы"},
+		}, "amount", "category"),
 	}, Required: []string{"tool", "args"}}},
 	"skipped": {Type: "array", Description: "Нечитаемые или неоднозначные строки, которые нельзя сохранить", Items: &jsonSchema{Type: "object", Properties: map[string]jsonSchema{
 		"line":   {Type: "string", Description: "Исходный фрагмент строки"},
@@ -46,14 +55,18 @@ var statementRowsTool = function(statementRowsToolName, "Вернуть разо
 	}}},
 }, "operations"))
 
-func (a *Agent) extractStatement(ctx context.Context, userID int64, text string, notify func(time.Duration)) (statementRowsArgs, error) {
+func (a *Agent) extractStatement(ctx context.Context, userID int64, text string, retry bool, notify func(time.Duration)) (statementRowsArgs, error) {
 	client := a.client
 	if a.statement != nil {
 		client = a.statement
 	}
-	prompt, err := render(a.userLanguage(ctx, userID), "statement_rows.tmpl", struct{ Categories, IncomeCategories string }{
+	prompt, err := render(a.userLanguage(ctx, userID), "statement_rows.tmpl", struct {
+		Categories, IncomeCategories string
+		Retry                        bool
+	}{
 		Categories:       joinCategories(domain.Categories),
 		IncomeCategories: joinCategories(domain.IncomeCategories),
+		Retry:            retry,
 	})
 	if err != nil {
 		return statementRowsArgs{}, err
@@ -75,7 +88,7 @@ func (a *Agent) extractStatement(ctx context.Context, userID int64, text string,
 		if err == nil {
 			rows, perr := parseStatementRows(response)
 			if perr != nil {
-				return statementRowsArgs{}, nil
+				return statementRowsArgs{}, ErrStatementResponse
 			}
 			return rows, nil
 		}
@@ -122,6 +135,9 @@ func parseStatementRows(response llm.Message) (statementRowsArgs, error) {
 	var rows statementRowsArgs
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return statementRowsArgs{}, fmt.Errorf("разобрать ответ модели по выписке: %w", err)
+	}
+	if rows.Operations == nil {
+		return statementRowsArgs{}, ErrStatementResponse
 	}
 	if len(rows.Operations) > statementMaxRows {
 		return statementRowsArgs{}, fmt.Errorf("слишком много операций выписки: %d", len(rows.Operations))

@@ -2193,14 +2193,16 @@ const (
 )
 
 const (
-	textBankDraftReady      = "Распознал операции. Проверьте черновик и нажмите «Сохранить». Пока ничего не записано."
-	textBankDraftReadyEN    = "Review the recognized operations, then tap Save. Nothing has been recorded yet."
-	textBankDraftEmpty      = "Не нашёл операций для проверки. Ничего не записано."
-	textBankDraftEmptyEN    = "No operations to review. Nothing has been recorded."
-	textBankDraftPrivate    = "Для проверки операций откройте личный чат с ботом. Ничего не записано."
-	textBankDraftPrivateEN  = "Open your private chat with the bot to review the operations. Nothing has been recorded."
-	buttonBankDraftReview   = "Проверить операции"
-	buttonBankDraftReviewEN = "Review operations"
+	textBankDraftReady        = "Распознал операции. Проверьте черновик и нажмите «Сохранить». Пока ничего не записано."
+	textBankDraftReadyEN      = "Review the recognized operations, then tap Save. Nothing has been recorded yet."
+	textBankDraftEmpty        = "Не нашёл операций для проверки. Ничего не записано."
+	textBankDraftEmptyEN      = "No operations to review. Nothing has been recorded."
+	textBankDraftUnreadable   = "Фото прочитано, но разобрать операции не удалось. Ничего не записано. Попробуйте один скриншот с датами и суммами."
+	textBankDraftUnreadableEN = "The photo was read, but the transactions could not be parsed. Nothing was recorded. Try one screenshot showing dates and amounts."
+	textBankDraftPrivate      = "Для проверки операций откройте личный чат с ботом. Ничего не записано."
+	textBankDraftPrivateEN    = "Open your private chat with the bot to review the operations. Nothing has been recorded."
+	buttonBankDraftReview     = "Проверить операции"
+	buttonBankDraftReviewEN   = "Review operations"
 )
 
 const textCoinMarketCapAttribution = `<a href="https://coinmarketcap.com/">Data provided by CoinMarketCap.com</a>`

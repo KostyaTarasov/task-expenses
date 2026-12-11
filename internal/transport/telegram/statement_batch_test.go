@@ -129,24 +129,32 @@ func TestImportStatementBatchUsesEnglishProcessingNotice(t *testing.T) {
 type statementWorkerStore struct {
 	*memory.Repository
 	finished chan domain.PhotoUploadResult
+	result   domain.PhotoUploadResult
 }
 
-func (s statementWorkerStore) FinishStatementPhotoBatch(ctx context.Context, batch domain.StatementPhotoBatch, outcome string) error {
+func (s *statementWorkerStore) SaveStatementPhotoResult(_ context.Context, id string, _ int64, result, editToken, currency string) error {
+	s.result = domain.PhotoUploadResult{ID: id, Result: result, EditToken: editToken, Currency: currency}
+	return nil
+}
+
+func (s *statementWorkerStore) FinishStatementPhotoBatch(ctx context.Context, batch domain.StatementPhotoBatch, outcome string) error {
 	if err := s.Repository.FinishStatementPhotoBatch(ctx, batch, outcome); err != nil {
 		return err
 	}
-	s.finished <- domain.PhotoUploadResult{ID: batch.ID, Status: outcome}
+	s.result.Status = outcome
+	s.finished <- s.result
 	return nil
 }
 
 func TestReceiptPhotoWorkerProcessesStatementWithoutReceipts(t *testing.T) {
 	f := newPhotoBot(t)
 	f.h.queue = nil
-	store := statementWorkerStore{Repository: f.store, finished: make(chan domain.PhotoUploadResult, 1)}
+	store := &statementWorkerStore{Repository: f.store, finished: make(chan domain.PhotoUploadResult, 1)}
 	f.h.WithReceipts(receipt.New(store))
 	drafts := &bankReviewFixture{Repository: f.store}
 	f.h.service = budget.New(drafts, time.UTC)
 	f.vision.text = "01.12, магазин, списание 12.34 RUB"
+	f.chat.messages = []llm.Message{{Role: "assistant", Content: "Нужны уточнения"}}
 	f.chat.text = `{"operations":[{"tool":"add_expense","args":{"amount":12.34,"currency":"RUB","category":"продукты","spent_at":"2026-12-01","comment":"магазин"}}]}`
 	img := onePixelPNGStatement(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -168,11 +176,11 @@ func TestReceiptPhotoWorkerProcessesStatementWithoutReceipts(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("worker did not complete the bank statement")
 	case result := <-store.finished:
-		if result.ID != id || (result.Status != "ready" && result.Status != "partial") {
+		if result.ID != id || result.Status != "ready" || !strings.HasPrefix(result.EditToken, "review:") {
 			t.Fatalf("unexpected completed bank statement: %+v", result)
 		}
-		if f.vision.calls != 3 || drafts.owner != 42 || len(drafts.draft.Rows) != 1 {
-			t.Fatalf("expected 3 photos and a draft; processed %d photos, owner %d, rows %d", f.vision.calls, drafts.owner, len(drafts.draft.Rows))
+		if f.vision.calls != 3 || f.chat.calls != 2 || drafts.owner != 42 || len(drafts.draft.Rows) != 1 {
+			t.Fatalf("expected 3 photos, one retry and a draft; processed %d photos, calls %d, owner %d, rows %d", f.vision.calls, f.chat.calls, drafts.owner, len(drafts.draft.Rows))
 		}
 	}
 }

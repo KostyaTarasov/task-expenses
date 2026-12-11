@@ -607,7 +607,15 @@ func (h *Handler) askAgent(ctx context.Context, b *bot.Bot, m *models.Message, f
 		release()
 		if err != nil {
 			failure = err
-			h.sendFailure(ctx, b, m, err)
+			if errors.Is(err, assistant.ErrStatementResponse) {
+				notice := langText(textBankDraftUnreadable, textBankDraftUnreadableEN, h.language(ctx, m.From.ID))
+				if run := photoRunResultFrom(ctx); run != nil {
+					run.text = notice
+				}
+				h.sendWithMenu(ctx, b, m.Chat.ID, notice)
+			} else {
+				h.sendFailure(ctx, b, m, err)
+			}
 			return "failed"
 		}
 		usageOK = true

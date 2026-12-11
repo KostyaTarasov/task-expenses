@@ -3,6 +3,8 @@ package assistant
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -15,10 +17,44 @@ func (a *Agent) PrepareStatement(ctx context.Context, owner int64, text string, 
 	}
 	release, _ := a.userLock(owner)
 	defer release()
-	rows, err := a.extractStatement(ctx, owner, text, notify)
-	if err != nil {
-		return domain.StatementDraft{}, err
+	for attempt := 0; attempt < 2; attempt++ {
+		rows, err := a.extractStatement(ctx, owner, text, attempt == 1, notify)
+		if err != nil {
+			if attempt == 0 && errors.Is(err, ErrStatementResponse) && hasReadableStatementLine(text) {
+				continue
+			}
+			return domain.StatementDraft{}, err
+		}
+		draft, err := a.statementDraft(ctx, owner, rows)
+		if err != nil || len(draft.Rows) > 0 {
+			return draft, err
+		}
+		suspicious := len(rows.Operations) > 0 || (len(rows.Skipped) == 0 && hasReadableStatementLine(text))
+		if !suspicious {
+			return draft, nil
+		}
 	}
+	return domain.StatementDraft{}, ErrStatementResponse
+}
+
+var statementAmountPattern = regexp.MustCompile(`[0-9]+[.,][0-9]{1,2}([^0-9]|$)`)
+
+func hasReadableStatementLine(text string) bool {
+	for _, line := range statementLines(text) {
+		line = strings.ToLower(line)
+		if !statementAmountPattern.MatchString(line) {
+			continue
+		}
+		for _, direction := range []string{"списан", "поступлен", "debit", "credit"} {
+			if strings.Contains(line, direction) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *Agent) statementDraft(ctx context.Context, owner int64, rows statementRowsArgs) (domain.StatementDraft, error) {
 	draft := domain.StatementDraft{Skipped: len(rows.Skipped) + OCRFailed(ctx)}
 	var skipInterest *bool
 	for _, op := range rows.Operations {
