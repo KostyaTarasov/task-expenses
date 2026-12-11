@@ -801,19 +801,19 @@ func TestStatementDraftWritesOnlyOnConfirmation(t *testing.T) {
 	if _, err := svc.GetStatementDraft(ctx, token, owner+1); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("another user could read: %v", err)
 	}
-	if err := svc.ConfirmStatementDraft(ctx, token, owner+1, rows); !errors.Is(err, domain.ErrReceiptNotFound) {
+	if err := svc.ConfirmStatementDraft(ctx, token, owner+1, rows, nil); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("another user could confirm: %v", err)
 	}
 	broken := append([]domain.StatementDraftRow(nil), rows...)
 	broken[1].Amount = 0
-	if err := svc.ConfirmStatementDraft(ctx, token, owner, broken); !errors.Is(err, domain.ErrValidation) {
+	if err := svc.ConfirmStatementDraft(ctx, token, owner, broken, nil); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("invalid operation not rejected: %v", err)
 	}
 	check(0)
 	rows[0].Amount = 32100
 	outcomes := make(chan error, 2)
 	for i := 0; i < 2; i++ {
-		go func() { outcomes <- svc.ConfirmStatementDraft(ctx, token, owner, rows) }()
+		go func() { outcomes <- svc.ConfirmStatementDraft(ctx, token, owner, rows, nil) }()
 	}
 	for i := 0; i < 2; i++ {
 		if err := <-outcomes; err != nil {
@@ -839,10 +839,44 @@ func TestStatementDraftWritesOnlyOnConfirmation(t *testing.T) {
 	if _, err := svc.GetStatementDraft(ctx, expired, owner); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("expired draft can be read: %v", err)
 	}
-	if err := svc.ConfirmStatementDraft(ctx, expired, owner, rows); !errors.Is(err, domain.ErrReceiptNotFound) {
+	if err := svc.ConfirmStatementDraft(ctx, expired, owner, rows, nil); !errors.Is(err, domain.ErrReceiptNotFound) {
 		t.Fatalf("expired draft can be confirmed: %v", err)
 	}
 	check(1)
+	subset := []domain.StatementDraftRow{rows[0], rows[1], rows[0]}
+	review, err := svc.SaveStatementDraft(ctx, owner, domain.StatementDraft{Rows: subset})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		rows     []domain.StatementDraftRow
+		excluded []int
+	}{
+		{rows[:1], []int{0, 0}},
+		{rows, []int{3}},
+		{rows, []int{-1}},
+		{nil, []int{0, 1, 2}},
+		{[]domain.StatementDraftRow{rows[1], rows[0]}, []int{1}},
+		{rows, nil},
+	} {
+		if err := svc.ConfirmStatementDraft(ctx, review, owner, tc.rows, tc.excluded); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("excluded=%v: expected invalid selection, got %v", tc.excluded, err)
+		}
+	}
+	check(1)
+	for range 2 {
+		if err := svc.ConfirmStatementDraft(ctx, review, owner, rows[1:], []int{2, 0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	debits, err := store.ListExpenses(ctx, domain.ExpenseFilter{UserID: &owner})
+	if err != nil || len(debits.Items) != 1 {
+		t.Fatalf("excluded debits were written: %v", err)
+	}
+	credits, err := store.ListIncomes(ctx, domain.IncomeFilter{UserID: &owner})
+	if err != nil || len(credits.Items) != 2 {
+		t.Fatalf("included credit was not saved exactly once: %v", err)
+	}
 }
 
 func TestWebInvestmentPhotoRequiresOwnAccountAndSavesExactlyOnce(t *testing.T) {

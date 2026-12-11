@@ -18,7 +18,11 @@ export function BottomSheet({ title, className, onClose, closable = true, showCl
   const drag = useRef<{ id: number; startY: number; y: number; time: number; speed: number; moved: boolean }>()
   const dragged = useRef(false)
   const [scrollable, setScrollable] = useState(false)
-  const measure = () => setScrollable(Boolean(sheet.current && sheet.current.scrollHeight > sheet.current.clientHeight))
+  const scrollBody = (panel: HTMLDivElement | null) => panel?.querySelector<HTMLElement>('[data-sheet-scroll]') ?? panel
+  const measure = () => {
+    const body = scrollBody(sheet.current)
+    setScrollable(Boolean(body && body.scrollHeight > body.clientHeight))
+  }
   useEffect(measure)
   useEffect(() => {
     window.addEventListener('resize', measure)
@@ -38,13 +42,13 @@ export function BottomSheet({ title, className, onClose, closable = true, showCl
       layer.style.setProperty('--sheet-viewport-height', `${viewport.height}px`)
       layer.style.setProperty('--sheet-viewport-top', `${viewport.offsetTop}px`)
       const field = document.activeElement
-      const panel = sheet.current
-      if (!(field instanceof HTMLElement) || !field.matches('input, textarea, select') || !panel?.contains(field)) return
+      const body = scrollBody(sheet.current)
+      if (!(field instanceof HTMLElement) || !field.matches('input, textarea, select') || !body?.contains(field)) return
       const fieldRect = field.getBoundingClientRect()
-      const panelRect = panel.getBoundingClientRect()
+      const panelRect = body.getBoundingClientRect()
       const above = fieldRect.top - Math.max(viewport.offsetTop, panelRect.top) - 8
       const below = fieldRect.bottom - Math.min(viewport.offsetTop + viewport.height, panelRect.bottom) + 8
-      if (above < 0 || below > 0) panel.scrollTop += above < 0 ? above : below
+      if (above < 0 || below > 0) body.scrollTop += above < 0 ? above : below
     }
     const schedule = () => {
       cancelAnimationFrame(frame)
@@ -63,7 +67,7 @@ export function BottomSheet({ title, className, onClose, closable = true, showCl
     const element = sheet.current
     if (leaving || !closable || !element || event.button > 0) return
     if ((event.target as Element).closest('input, select, textarea')) return
-    if (scrollable && (element.scrollTop > 0 || !(event.target as Element).closest('.sheet-grabber, .modal-heading'))) return
+    if (scrollable && ((scrollBody(element)?.scrollTop ?? 0) > 0 || !(event.target as Element).closest('.sheet-grabber, .modal-heading'))) return
     drag.current = { id: event.pointerId, startY: event.clientY, y: event.clientY, time: event.timeStamp, speed: 0, moved: false }
   }
   const dragMove = (event: PointerEvent<HTMLDivElement>) => {

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { api } from './api'
-import { BottomSheet } from './BottomSheet'
+import { BottomSheet, type Leave } from './BottomSheet'
+import { TrashIcon } from './ReceiptIcons'
 import { accountLabel, currencyCodes } from './format'
 import { t } from './i18n.ts'
 import type { AccountBalance, StatementDraftInputRow } from './types'
@@ -13,6 +14,8 @@ function matchingAccounts(accounts: AccountBalance[], currency: string) {
 }
 
 export function StatementReview({ token, userID, onClose, onSaved }: { token: string; userID: string; onClose: () => void; onSaved: () => void }) {
+  const rowPrefix = useId()
+  const [excluded, setExcluded] = useState<Set<number>>(() => new Set())
   const [rows, setRows] = useState<StatementDraftInputRow[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [expenseCategories, setExpenseCategories] = useState<string[]>([])
@@ -31,6 +34,7 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
       .then(([draft, accountResult, expenses, incomes]) => {
         if (!active) return
         setRows(draft.rows)
+        setExcluded(new Set())
         setSkipped(draft.skipped)
         setSaved(draft.saved)
         setAccounts(accountResult.items.filter(account => String(account.user_id) === userID))
@@ -43,15 +47,26 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
   }, [token, userID])
 
   const update = (index: number, patch: Partial<StatementDraftInputRow>) => setRows(current => current.map((row, i) => i === index ? { ...row, ...patch } : row))
-  const needsAccount = rows.some(row => row.account_id == null && matchingAccounts(accounts, row.currency).length > 1)
-  const save = async () => {
-    if (saving || saved || loading || needsAccount || !rows.length) return
+  const included = rows.filter((_, index) => !excluded.has(index))
+  const toggleRow = (index: number, exclude: boolean) => {
+    setExcluded(current => {
+      const next = new Set(current)
+      if (exclude) next.add(index)
+      else next.delete(index)
+      return next
+    })
+    window.requestAnimationFrame(() => document.getElementById(`${rowPrefix}-action-${index}`)?.focus({ preventScroll: true }))
+  }
+
+  const save = async (leave: Leave) => {
+    if (saving || saved || loading || !included.length) return
     setSaving(true)
     setError('')
     try {
-      await api.saveStatementDraft(token, rows)
+      await api.saveStatementDraft(token, included, [...excluded])
       setSaved(true)
       onSaved()
+      leave(onClose)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('Не удалось сохранить'))
     } finally {
@@ -59,44 +74,56 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
     }
   }
 
-  return <BottomSheet title={t(rows.length === 1 ? 'Проверьте операцию' : 'Проверьте операции')} className="statement-review bulk-edit-session" onClose={onClose} closable={!saving}>
-    {leave => <>
-      {loading && <p role="status">{t('Загрузка…')}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {saved && <p role="status">{t('Операции сохранены')}</p>}
-      {!saved && !loading && rows.length > 0 && <form onSubmit={event => { event.preventDefault(); void save() }} aria-busy={saving}>
-        <p className="hint">{t('Проверьте суммы и даты. До нажатия «Сохранить» ничего не записано.')}</p>
-        {skipped > 0 && <p className="hint">{t('Пропущено строк: {n}', { n: skipped })}</p>}
-        <div className="bulk-edit-list">
-          {rows.map((row, index) => {
-            const categories = row.kind === 'expense' ? expenseCategories : incomeCategories
-            const candidates = matchingAccounts(accounts, row.currency)
-            return <fieldset className="bulk-edit-row" key={index} disabled={saving}>
-              <legend>{row.kind === 'expense' ? t('Расход') : t('Доход')}</legend>
-              <div className="bulk-edit-fields">
-                <label>{t('Сумма')}<input required inputMode="decimal" value={row.amount} onChange={event => update(index, { amount: event.target.value })} /></label>
-                <label>{t('Валюта')}<select value={row.currency} onChange={event => {
-                  const currency = event.target.value
-                  const choices = matchingAccounts(accounts, currency)
-                  update(index, { currency, account_id: choices.length === 1 ? choices[0].id : undefined })
-                }}>{Array.from(new Set([row.currency, ...currencyCodes])).map(code => <option key={code} value={code}>{code}</option>)}</select></label>
-                <label>{t('Дата')}<input required type="date" value={row.date} onChange={event => update(index, { date: event.target.value })} /></label>
-                <label>{t('Категория')}<select value={row.category} onChange={event => update(index, { category: event.target.value })}>{Array.from(new Set([row.category, ...categories])).map(category => <option key={category} value={category}>{t(category)}</option>)}</select></label>
-                <label className="statement-comment">{t('Комментарий')}<input maxLength={250} value={row.comment} onChange={event => update(index, { comment: event.target.value })} /></label>
-                {candidates.length > 1 && <label>{t('Счёт')}<select required value={row.account_id ?? ''} onChange={event => update(index, { account_id: event.target.value ? Number(event.target.value) : undefined })}>
-                  <option value="">{t('Выберите счёт')}</option>
-                  {candidates.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
-                </select></label>}
+  return <BottomSheet title={t(rows.length === 1 ? 'Проверьте операцию' : 'Проверьте операции')} className="statement-review statement-draft-sheet bulk-edit-session" onClose={onClose} closable={!saving} fitVisualViewport>
+    {leave => <form className="statement-draft-form" onSubmit={event => { event.preventDefault(); void save(leave) }} aria-busy={saving}>
+      <div className="statement-draft-scroll" data-sheet-scroll>
+        {loading && <p role="status">{t('Загрузка…')}</p>}
+        {error && !rows.length && <p className="error" role="alert">{error}</p>}
+        {saved && <p role="status">{t('Операции сохранены')}</p>}
+        {!saved && !loading && rows.length > 0 && <>
+          <p className="hint">{t('Проверьте суммы и даты. До нажатия «Сохранить» ничего не записано.')}</p>
+          {skipped > 0 && <p className="hint">{t('Пропущено строк: {n}', { n: skipped })}</p>}
+          <div className="bulk-edit-list">
+            {rows.map((row, index) => {
+              const categories = row.kind === 'expense' ? expenseCategories : incomeCategories
+              const candidates = matchingAccounts(accounts, row.currency)
+              const actionID = `${rowPrefix}-action-${index}`
+              const titleID = `${rowPrefix}-title-${index}`
+              if (excluded.has(index)) return <div className="statement-excluded" key={index}>
+                <span>{t('Операция исключена')}</span>
+                <button id={actionID} type="button" className="text" disabled={saving} onClick={() => toggleRow(index, false)}>{t('Вернуть')}</button>
               </div>
-            </fieldset>
-          })}
-          <div className="bulk-edit-actions">
-            <button type="button" className="bulk-edit-close" disabled={saving} onClick={() => leave(onClose)}>{t('Закрыть')}</button>
-            <button type="submit" disabled={saving || needsAccount}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
+              return <fieldset className="bulk-edit-row" aria-labelledby={titleID} key={index} disabled={saving}>
+                <div className="statement-row-heading">
+                  <h3 id={titleID}>{row.kind === 'expense' ? t('Расход') : t('Доход')}</h3>
+                  <button id={actionID} type="button" className="receipt-delete statement-exclude" aria-label={t('Исключить операцию {n}', { n: index + 1 })} title={t('Исключить из выписки')} onClick={() => toggleRow(index, true)}><TrashIcon /></button>
+                </div>
+                <div className="bulk-edit-fields statement-draft-fields">
+                  <label className="statement-amount">{t('Сумма')}<input required inputMode="decimal" value={row.amount} onChange={event => update(index, { amount: event.target.value })} /></label>
+                  <label className="statement-currency">{t('Валюта')}<select value={row.currency} onChange={event => {
+                    const currency = event.target.value
+                    const choices = matchingAccounts(accounts, currency)
+                    update(index, { currency, account_id: choices.length === 1 ? choices[0].id : undefined })
+                  }}>{Array.from(new Set([row.currency, ...currencyCodes])).map(code => <option key={code} value={code}>{code}</option>)}</select></label>
+                  <label className="statement-date">{t('Дата')}<input required type="date" value={row.date} onChange={event => update(index, { date: event.target.value })} /></label>
+                  <label className="statement-category">{t('Категория')}<select value={row.category} onChange={event => update(index, { category: event.target.value })}>{Array.from(new Set([row.category, ...categories])).map(category => <option key={category} value={category}>{t(category)}</option>)}</select></label>
+                  {candidates.length > 1 && <label className="statement-account">{t('Счёт')}<select required value={row.account_id ?? ''} onChange={event => update(index, { account_id: event.target.value ? Number(event.target.value) : undefined })}>
+                    <option value="">{t('Выберите счёт')}</option>
+                    {candidates.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+                  </select></label>}
+                  <label className="statement-comment">{t('Комментарий')}<input maxLength={250} value={row.comment} onChange={event => update(index, { comment: event.target.value })} /></label>
+                </div>
+              </fieldset>
+            })}
           </div>
-        </div>
-      </form>}
-      {saved && <button type="button" onClick={() => leave(onClose)}>{t('Готово')}</button>}
-    </>}
+        </>}
+        {!saved && !loading && !error && !rows.length && <p className="hint">{t('Нет операций для сохранения')}</p>}
+      </div>
+      {!saved && !loading && rows.length > 0 && <div className="statement-draft-footer">
+        {error && <p className="error" role="alert">{error}</p>}
+        {!included.length && <p className="hint" role="status">{t('Нет операций для сохранения')}</p>}
+        <button type="submit" disabled={saving || !included.length}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
+      </div>}
+    </form>}
   </BottomSheet>
 }

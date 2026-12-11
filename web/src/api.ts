@@ -159,7 +159,7 @@ export const api = {
   saveInvestmentPhotoDraft: (id: string, fields: import('./types').InvestmentPhotoFields) =>
     request<void>(`/investment-photo-drafts/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify(fields) }),
   statementDraft: (token: string) => request<import('./types').StatementDraft>(`/statement-drafts/${encodeURIComponent(token)}`),
-  saveStatementDraft: (token: string, rows: import('./types').StatementDraftInputRow[]) => request<void>(`/statement-drafts/${encodeURIComponent(token)}`, { method: 'POST', body: JSON.stringify({ rows }) }),
+  saveStatementDraft: (token: string, rows: import('./types').StatementDraftInputRow[], excluded: number[]) => request<void>(`/statement-drafts/${encodeURIComponent(token)}`, { method: 'POST', body: JSON.stringify({ rows, ...(excluded.length ? { excluded } : {}) }) }),
   receipt: (id: string, signal?: AbortSignal) => request<ReceiptDraft>(`/receipts/${encodeURIComponent(id)}`, { signal }),
   sharedReceipt: (id: string, signal?: AbortSignal) => request<SharedReceiptView>(`/receipts/${encodeURIComponent(id)}/collaboration`, { signal }),
   requestReceiptPhoto: (id: string, signal: AbortSignal) =>

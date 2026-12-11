@@ -45,9 +45,12 @@ test('statement draft opens the same review from the bot and from photo upload',
   assert.match(main, /onReview=\{setStatementReview\}/)
   assert.match(main, /<StatementReview key=\{statementReview\}/)
   assert.match(review, /<BottomSheet.*statement-review/)
-  assert.match(review, /await api\.saveStatementDraft\(token, rows\)/)
+  assert.match(review, /await api\.saveStatementDraft\(token, included, \[\.\.\.excluded\]\)/)
   assert.match(review, /candidates\.length > 1/)
   assert.match(review, /t\('Сохранить'\)/)
+  assert.match(review, /data-sheet-scroll/)
+  assert.match(review, /leave\(onClose\)/)
+  assert.doesNotMatch(review, /bulk-edit-close/)
   assert.doesNotMatch(review, /api\.(createExpense|createIncome|updateExpense|updateIncome)/)
 })
 

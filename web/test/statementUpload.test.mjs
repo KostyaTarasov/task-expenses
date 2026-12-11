@@ -21,3 +21,18 @@ test('statement photos go as multipart without a JSON content type', async () =>
     globalThis.fetch = original
   }
 })
+
+test('statement confirmation submits remaining rows and optional excluded indexes', async t => {
+  const sent = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    sent.push({ url, body: JSON.parse(options.body) })
+    return { ok: true, status: 204 }
+  })
+  const rows = [{ kind: 'expense', amount: '12.34', currency: 'RUB' }]
+  await api.saveStatementDraft('fixture', rows, [])
+  await api.saveStatementDraft('fixture', rows, [0, 2])
+  assert.deepEqual(sent, [
+    { url: '/api/statement-drafts/fixture', body: { rows } },
+    { url: '/api/statement-drafts/fixture', body: { rows, excluded: [0, 2] } },
+  ])
+})

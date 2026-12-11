@@ -1815,6 +1815,44 @@ html:has(.ops-limit-form input:focus) {
 .statement-review .bulk-edit-row legend { padding-inline: 6px; font-weight: 650; }
 .statement-review .statement-comment { grid-column: 1 / -1; }
 
+.app-shell .bottom-sheet .modal.statement-draft-sheet {
+  height: min(780px, calc(100% - var(--top-inset) - 12px));
+  max-height: calc(100% - var(--top-inset) - 12px);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  align-content: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.statement-draft-sheet .modal-heading { position: static; margin: 0; padding: 14px 16px 10px; }
+.statement-draft-sheet .modal-heading h2 { font-size: clamp(1.25rem, 5vw, 1.6rem); }
+.statement-draft-form { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.statement-draft-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 4px 16px 16px; scroll-padding-block: 8px; }
+.statement-draft-scroll > .hint { margin: 4px 0 8px; }
+.statement-draft-scroll .bulk-edit-list { margin-top: 10px; }
+.statement-row-heading, .statement-excluded { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.statement-row-heading h3 { margin: 0; font-size: .95rem; }
+.statement-draft-sheet button.statement-exclude { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 11px; }
+.statement-excluded { padding: 4px 10px; border: 1px dashed var(--app-border); border-radius: 12px; color: var(--app-muted); font-size: .875rem; }
+.statement-excluded button { min-height: 44px; }
+.statement-draft-fields { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.statement-draft-fields .statement-amount { grid-column: span 8; }
+.statement-draft-fields .statement-currency { grid-column: span 4; }
+.statement-draft-fields .statement-date { grid-column: span 6; }
+.statement-draft-fields .statement-category { grid-column: span 6; }
+.statement-draft-fields .statement-account { grid-column: 1 / -1; }
+.statement-draft-fields :is(input, select) { font-size: 16px; }
+.statement-draft-footer { display: grid; gap: 8px; border-top: 1px solid var(--app-border); padding: 10px 16px calc(10px + var(--bottom-inset)); background: var(--app-surface); }
+.statement-draft-footer > :is(.hint, .error) { margin: 0; }
+.statement-draft-footer > button { min-height: 44px; font-weight: 650; }
+@media (min-width: 560px) {
+  .statement-draft-fields .statement-amount { grid-column: span 4; }
+  .statement-draft-fields .statement-currency { grid-column: span 2; }
+  .statement-draft-fields .statement-date { grid-column: span 3; }
+  .statement-draft-fields .statement-category { grid-column: span 3; }
+}
+
 .app-shell .overlay.bottom-sheet.fit-visual-viewport {
   inset-block-start: var(--sheet-viewport-top, 0px);
   inset-block-end: auto;

@@ -54,14 +54,14 @@ func (s *Service) GetStatementDraft(ctx context.Context, token string, owner int
 	return repo.GetStatementDraft(ctx, token, owner, false)
 }
 
-func (s *Service) ConfirmStatementDraft(ctx context.Context, token string, owner int64, rows []domain.StatementDraftRow) error {
+func (s *Service) ConfirmStatementDraft(ctx context.Context, token string, owner int64, rows []domain.StatementDraftRow, excluded []int) error {
 	repo, ok := s.repo.(statementDraftRepository)
 	if !ok || !s.Transactional() || owner <= 0 || !isDraftToken(token) {
 		return domain.ErrReceiptNotFound
 	}
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
-		err = s.confirmStatementDraft(ctx, repo, token, owner, rows)
+		err = s.confirmStatementDraft(ctx, repo, token, owner, rows, excluded)
 		var conflict interface{ SQLState() string }
 		if !errors.As(err, &conflict) || conflict.SQLState() != "40001" || ctx.Err() != nil {
 			return err
@@ -70,17 +70,30 @@ func (s *Service) ConfirmStatementDraft(ctx context.Context, token string, owner
 	return err
 }
 
-func (s *Service) confirmStatementDraft(ctx context.Context, repo statementDraftRepository, token string, owner int64, rows []domain.StatementDraftRow) error {
+func (s *Service) confirmStatementDraft(ctx context.Context, repo statementDraftRepository, token string, owner int64, rows []domain.StatementDraftRow, excluded []int) error {
 	return s.Atomic(ctx, func(tx context.Context) error {
 		draft, err := repo.GetStatementDraft(tx, token, owner, true)
 		if err != nil || draft.Saved {
 			return err
 		}
-		if len(rows) < 1 || len(rows) != len(draft.Rows) || len(rows) > maxReviewRows {
+		if len(rows) < 1 || len(rows)+len(excluded) != len(draft.Rows) || len(draft.Rows) > maxReviewRows {
 			return fmt.Errorf("%w: состав выписки изменился", domain.ErrValidation)
 		}
-		for i, row := range rows {
-			if row.Kind != draft.Rows[i].Kind {
+		omitted := make([]bool, len(draft.Rows))
+		for _, index := range excluded {
+			if index < 0 || index >= len(omitted) || omitted[index] {
+				return fmt.Errorf("%w: неверная строка для исключения", domain.ErrValidation)
+			}
+			omitted[index] = true
+		}
+		next := 0
+		for i, original := range draft.Rows {
+			if omitted[i] {
+				continue
+			}
+			row := rows[next]
+			next++
+			if row.Kind != original.Kind {
 				return fmt.Errorf("%w: тип операции изменился", domain.ErrValidation)
 			}
 			date, err := s.validateStatementRow(row)

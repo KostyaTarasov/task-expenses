@@ -27,7 +27,8 @@ func (a *API) saveStatementDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Rows []domain.StatementDraftRow `json:"rows"`
+		Rows     []domain.StatementDraftRow `json:"rows"`
+		Excluded []int                      `json:"excluded"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	if err := decode(w, r, &input); err != nil {
@@ -36,7 +37,7 @@ func (a *API) saveStatementDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	if err := a.service.ConfirmStatementDraft(ctx, r.PathValue("token"), owner, input.Rows); err != nil {
+	if err := a.service.ConfirmStatementDraft(ctx, r.PathValue("token"), owner, input.Rows, input.Excluded); err != nil {
 		a.error(w, err)
 		return
 	}
