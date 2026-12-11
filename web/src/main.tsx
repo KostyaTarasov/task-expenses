@@ -120,6 +120,7 @@ function App({ initData }: { initData: string }) {
   const receiptID = receiptParams.get('receipt')
   const receiptPhoto = receiptID !== null && receiptParams.get('receipt_photo') === receiptID
   const [newFeedback, setNewFeedback] = useState<number | null>(null)
+  const [excelTarget, setExcelTarget] = useState<HTMLDivElement | null>(null)
 
   useEffect(() => {
     let active = true
@@ -216,6 +217,7 @@ function App({ initData }: { initData: string }) {
               <NavigationIcon name="feedback" />
               {newFeedback !== null && newFeedback > 0 && <span className="new-feedback-count" aria-label={t('Новых предложений: {n}', { n: newFeedback })}>{newFeedback}</span>}
             </button>}
+            {tab === 'operations' && <div className="header-excel" ref={setExcelTarget} />}
           </div>
         )}
       </header>}
@@ -230,7 +232,7 @@ function App({ initData }: { initData: string }) {
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? t('← Закрыть чек') : t('← К чекам')}</button>{receiptID === 'new' ? <NewReceipt today={today} onCancel={closeReceipt} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">{t('Загрузка…')}</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
-        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={editSession ?? undefined} initialLimits={launchLimits} statementRevision={statementRevision} active={tab === 'operations'} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
+        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={editSession ?? undefined} initialLimits={launchLimits} statementRevision={statementRevision} active={tab === 'operations'} excelTarget={excelTarget} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
         {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} investmentRevision={investmentRevision} users={users} today={today} localToday={localToday} /></div>}
         {tab === 'settlements' && <Settlements initialSection={settlementSection} users={users} today={today} localToday={localToday} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}

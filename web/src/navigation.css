@@ -574,6 +574,10 @@ html {
   gap: 8px;
 }
 
+.header-excel:empty {
+  display: none;
+}
+
 .app-shell .feedback-entry {
   position: relative;
   display: grid;

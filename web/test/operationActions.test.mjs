@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const tsx = readFileSync(new URL('../src/OperationActions.tsx', import.meta.url), 'utf8')
+const app = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
+const entries = readFileSync(new URL('../src/Entries.tsx', import.meta.url), 'utf8')
 const css = readFileSync(new URL('../src/navigation.css', import.meta.url), 'utf8')
 
 test('excel action renders the green SVG icon with accessibility, loading, haptic, and updated share hint', () => {
@@ -19,9 +21,13 @@ test('excel action renders the green SVG icon with accessibility, loading, hapti
   assert.doesNotMatch(tsx, />\{exporting \? 'Подготовка Excel…'/)
 })
 
-test('home and excel icon buttons share a compact right-aligned toolbar group', () => {
+test('excel follows the admin-only feedback button in the Operations header and home stays with the toolbar', () => {
+  assert.match(app, /\{viewer\.admin && <button[^>]*feedback-entry[\s\S]*?<\/button>\}[\s\S]*?\{tab === 'operations' && <div className="header-excel" ref=\{setExcelTarget\} \/>\}/)
+  assert.match(entries, /<OperationActions period=\{period\} excelTarget=\{excelTarget\}/)
   assert.match(tsx, /className="workspace-icon-button workspace-home-button"/)
-  assert.match(tsx, /<div className="workspace-toolbar-actions">\{home\}\{excel\}<\/div>/)
+  assert.match(tsx, /<div className="workspace-toolbar-actions">\{home\}<\/div>/)
+  assert.match(tsx, /excel && excelTarget && createPortal\(excel, excelTarget\)/)
+  assert.match(css, /\.header-excel:empty\s*\{[^}]*display:\s*none\b/)
 })
 
 test('toolbar action buttons use 44px touch targets, 26px Excel SVG, and reduced-motion-safe pulse', () => {

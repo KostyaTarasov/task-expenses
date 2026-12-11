@@ -91,11 +91,11 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return items.map((item, index) => ({ ...item, color: color(item.key, index) }))
 }
 
-type Props = { initialOperation?: RegExpMatchArray | null; initialEditSession?: string; statementRevision?: number; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
+type Props = { initialOperation?: RegExpMatchArray | null; initialEditSession?: string; statementRevision?: number; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; excelTarget: HTMLDivElement | null; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, active, onChanged, onAddToHome, initialOperation, initialEditSession, statementRevision, initialLimits, addingExpense, setAddingExpense }: Props) {
+export function Entries({ users, today, viewerID, active, excelTarget, onChanged, onAddToHome, initialOperation, initialEditSession, statementRevision, initialLimits, addingExpense, setAddingExpense }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
   const userID = String(viewerID || '')
@@ -194,7 +194,7 @@ export function Entries({ users, today, viewerID, active, onChanged, onAddToHome
         <button type="button" className="workspace-icon-button" aria-label={t('Следующий период')} disabled={!canShift(period, 1, today)} onClick={() => move(1)}>›</button>
       </span>
       <OperationCurrencySelect currency={currency} currencies={currencies} onChange={selectCurrency} />
-      <OperationActions period={period} onAddToHome={onAddToHome} />
+      <OperationActions period={period} excelTarget={excelTarget} onAddToHome={onAddToHome} />
     </WorkspaceToolbar>
     {accountsError && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {accountsError} <button type="button" className="text" onClick={() => setAccountsRevision(value => value + 1)}>{t('Повторить')}</button></p>}
     {picking && <PeriodSheet period={period} today={today} onChoose={next => { setPicking(false); setPeriod(next) }} onClose={() => setPicking(false)} />}
