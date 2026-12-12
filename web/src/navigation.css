@@ -292,7 +292,7 @@ html {
   display: grid;
   flex: none;
   place-items: center;
-  border-radius: 50%;
+  border-radius: 11px;
 }
 
 .photo-entry-icon {
