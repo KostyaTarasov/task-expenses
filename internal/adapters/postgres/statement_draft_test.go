@@ -63,7 +63,7 @@ func TestStatementDraftPostsToAnotherCurrency(t *testing.T) {
 	date := time.Now().UTC().Format(domain.DateLayout)
 	rows := []domain.StatementDraftRow{
 		{Kind: "expense", Category: string(domain.Food), Date: date, Currency: "USD", Amount: 1000},
-		{Kind: "income", Category: string(domain.Salary), Date: date, Currency: "RUB", Amount: 90000},
+		{Kind: "income", Category: string(domain.Salary), Date: date, Currency: "USD", Amount: 1000},
 	}
 	token, err := svc.SaveStatementDraft(ctx, owner, domain.StatementDraft{Rows: rows})
 	if err != nil {
@@ -106,7 +106,8 @@ func TestStatementDraftPostsToAnotherCurrency(t *testing.T) {
 		expense.Source == nil || expense.Source.Amount != 1000 || expense.Source.Currency != "USD" {
 		t.Fatalf("incorrect expense posting: %+v", expense)
 	}
-	if income.AccountID == nil || *income.AccountID != gel.ID || income.AccountAmount == nil || *income.AccountAmount != 3000 {
+	if income.AccountID == nil || *income.AccountID != gel.ID || income.AccountAmount == nil || *income.AccountAmount != 3000 ||
+		income.Source == nil || income.Source.Amount != 1000 || income.Source.Currency != "USD" {
 		t.Fatalf("incorrect income posting: %+v", income)
 	}
 }

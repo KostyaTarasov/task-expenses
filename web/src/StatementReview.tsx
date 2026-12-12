@@ -2,15 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api } from './api'
 import { BottomSheet, type Leave } from './BottomSheet'
 import { TrashIcon } from './ReceiptIcons'
+import { statementAccountID } from './statementAccount.ts'
 import { accountLabel, currencyCodes } from './format'
 import { t } from './i18n.ts'
 import type { AccountBalance, StatementDraftInputRow } from './types'
-
-function matchingAccounts(accounts: AccountBalance[], currency: string) {
-  const exact = accounts.filter(account => account.currency === currency)
-  const equivalent = currency === 'USD' ? 'USDT' : currency === 'USDT' ? 'USD' : null
-  return exact.length || !equivalent ? exact : accounts.filter(account => account.currency === equivalent)
-}
 
 export function StatementReview({ token, userID, onClose, onSaved }: { token: string; userID: string; onClose: () => void; onSaved: () => void }) {
   const rowPrefix = useId()
@@ -34,11 +29,12 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
       .then(([draft, accountResult, expenses, incomes]) => {
         if (!active) return
         manualAccounts.current.clear()
-        setRows(draft.rows)
+        const activeAccounts = accountResult.items.filter(account => String(account.user_id) === userID && !account.archived)
+        setRows(draft.rows.map(row => ({ ...row, account_id: statementAccountID(activeAccounts, row.currency, row.account_id) })))
         setExcluded(new Set())
         setSkipped(draft.skipped)
         setSaved(draft.saved)
-        setAccounts(accountResult.items.filter(account => String(account.user_id) === userID && !account.archived))
+        setAccounts(activeAccounts)
         setExpenseCategories(expenses.items)
         setIncomeCategories(incomes.items)
       })
@@ -49,6 +45,7 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
 
   const update = (index: number, patch: Partial<StatementDraftInputRow>) => setRows(current => current.map((row, i) => i === index ? { ...row, ...patch } : row))
   const included = rows.filter((_, index) => !excluded.has(index))
+  const needsAccount = included.some(row => row.account_id == null)
   const toggleRow = (index: number, exclude: boolean) => {
     setExcluded(current => {
       const next = new Set(current)
@@ -60,7 +57,7 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
   }
 
   const save = async (leave: Leave) => {
-    if (saving || saved || loading || !included.length) return
+    if (saving || saved || loading || needsAccount || !included.length) return
     setSaving(true)
     setError('')
     try {
@@ -87,7 +84,6 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
           <div className="bulk-edit-list">
             {rows.map((row, index) => {
               const categories = row.kind === 'expense' ? expenseCategories : incomeCategories
-              const candidates = matchingAccounts(accounts, row.currency)
               const selectedAccount = accounts.find(account => account.id === row.account_id)
               const differentCurrency = selectedAccount && selectedAccount.currency !== row.currency
               const warningID = `${rowPrefix}-currency-warning-${index}`
@@ -110,26 +106,20 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
                       update(index, { currency })
                       return
                     }
-                    const choices = matchingAccounts(accounts, currency)
-                    update(index, { currency, account_id: choices.length === 1 ? choices[0].id : undefined })
+                    update(index, { currency, account_id: statementAccountID(accounts, currency) })
                   }}>{Array.from(new Set([row.currency, ...currencyCodes])).map(code => <option key={code} value={code}>{code}</option>)}</select>
                   <input className="statement-date" aria-label={t('Дата')} required type="date" value={row.date} onChange={event => update(index, { date: event.target.value })} />
                   <div className="statement-category">
                     <span aria-hidden="true">{t(row.category || 'Категория')}</span>
                     <select aria-label={t('Категория')} value={row.category} onChange={event => update(index, { category: event.target.value })}>{Array.from(new Set([row.category, ...categories])).map(category => <option key={category} value={category}>{t(category)}</option>)}</select>
                   </div>
-                  {accounts.length > 1 && <select className="statement-account" aria-label={t('Счёт')} aria-describedby={differentCurrency ? warningID : undefined} required={candidates.length > 1} value={row.account_id ?? ''} onChange={event => {
-                    if (event.target.value === '') {
-                      manualAccounts.current.delete(index)
-                      update(index, { account_id: undefined })
-                    } else {
-                      manualAccounts.current.add(index)
-                      update(index, { account_id: Number(event.target.value) })
-                    }
+                  <select className="statement-account" aria-label={t('Счёт')} aria-describedby={differentCurrency ? warningID : undefined} required value={row.account_id ?? ''} onChange={event => {
+                    manualAccounts.current.add(index)
+                    update(index, { account_id: Number(event.target.value) })
                   }}>
-                    <option value="" disabled={candidates.length > 1}>{t(candidates.length > 1 ? 'Выберите счёт' : 'Автовыбор счёта')}</option>
+                    <option value="" disabled>{t(accounts.length ? 'Выберите счёт' : 'Нет доступных счетов')}</option>
                     {accounts.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
-                  </select>}
+                  </select>
                   {differentCurrency && <p id={warningID} className="statement-account-warning" role="status">{t('Валюта счёта отличается. При сохранении сумма будет учтена в {currency}.', { currency: selectedAccount.currency })}</p>}
                   <input className="statement-comment" aria-label={t('Комментарий')} placeholder={t('Комментарий')} maxLength={250} value={row.comment} onChange={event => update(index, { comment: event.target.value })} />
                 </div>
@@ -142,7 +132,7 @@ export function StatementReview({ token, userID, onClose, onSaved }: { token: st
       {!saved && !loading && rows.length > 0 && <div className="statement-draft-footer">
         {error && <p className="error" role="alert">{error}</p>}
         {!included.length && <p className="hint" role="status">{t('Нет операций для сохранения')}</p>}
-        <button type="submit" disabled={saving || !included.length}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
+        <button type="submit" disabled={saving || needsAccount || !included.length}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
       </div>}
     </form>}
   </BottomSheet>
