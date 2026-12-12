@@ -317,12 +317,10 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 	if len(holdings) == 0 && len(sales) == 0 {
 		return portfolio, nil
 	}
+	var refreshErr error
 	if refresh {
 		stageStarted = time.Now()
-		if err := s.refreshPrices(ctx); err != nil {
-			portfolio.Warning = "Не удалось обновить часть котировок, показаны последние сохранённые цены"
-			portfolio.StalePrices = true
-		}
+		refreshErr = s.refreshPrices(ctx)
 		refreshDuration = time.Since(stageStarted)
 	}
 	assets := []domain.Asset{}
@@ -401,8 +399,13 @@ func (s *Service) portfolio(ctx context.Context, userID *int64, refresh bool) (d
 			rubPrice := priceBy[priceKey{asset, domain.RUB}]
 			if position.PriceUpdatedAt == nil || !position.PriceUpdatedAt.After(freshAfter) || !rubPrice.UpdatedAt.After(freshAfter) {
 				portfolio.StalePrices = true
-				if refresh && portfolio.CoinMarketCap && position.AssetType == domain.CryptoAsset && portfolio.Warning == "" {
-					portfolio.Warning = "Для части криптовалют пока нет свежих котировок"
+				if portfolio.Warning == "" {
+					switch {
+					case refreshErr != nil:
+						portfolio.Warning = "Не удалось обновить часть котировок, показаны последние сохранённые цены"
+					case refresh && portfolio.CoinMarketCap && position.AssetType == domain.CryptoAsset:
+						portfolio.Warning = "Для части криптовалют пока нет свежих котировок"
+					}
 				}
 			}
 			portfolio.Positions = append(portfolio.Positions, position)

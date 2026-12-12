@@ -146,10 +146,14 @@ type fakeQuotes struct {
 	calls [][]domain.Asset
 	now   func() time.Time
 	fail  bool
+	err   error
 }
 
 func (f *fakeQuotes) Fetch(_ context.Context, assets []domain.Asset) ([]domain.AssetPrice, error) {
 	f.calls = append(f.calls, assets)
+	if f.err != nil {
+		return nil, f.err
+	}
 	if f.fail {
 		return nil, errors.New("HTTP 429")
 	}
@@ -508,6 +512,40 @@ func TestPortfolioKeepsStalePricesUntilQuotesRecover(t *testing.T) {
 	portfolio, err := s.Portfolio(context.Background(), &user)
 	if err != nil || portfolio.StalePrices || portfolio.Warning != "" {
 		t.Fatalf("portfolio = %+v, err = %v; want fresh prices", portfolio, err)
+	}
+}
+
+func TestPortfolioWarnsOnlyForOwnStalePricesAfterRefreshTimeout(t *testing.T) {
+	ctx := context.Background()
+	s, repo, quotes, now := newTestInvestments()
+	fresh := domain.Asset{Type: domain.CryptoAsset, Ticker: "ETH"}
+	stale := domain.Asset{Type: domain.StockAsset, Ticker: "SBER"}
+	repo.holdings = []domain.Holding{
+		{ID: 1, UserID: 1, AssetType: fresh.Type, Ticker: fresh.Ticker, Quantity: 100000000, Cost: 10000, CostCurrency: domain.RUB},
+		{ID: 2, UserID: 2, AssetType: stale.Type, Ticker: stale.Ticker, Quantity: 100000000, Cost: 10000, CostCurrency: domain.RUB},
+	}
+	const saved domain.Price = 30000000000
+	if err := repo.UpsertPrices(ctx, []domain.AssetPrice{
+		{Asset: fresh, Currency: domain.RUB, Price: 16000000000000, UpdatedAt: *now},
+		{Asset: stale, Currency: domain.RUB, Price: saved, UpdatedAt: now.Add(-time.Hour)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	quotes.err = context.DeadlineExceeded
+	first, second := int64(1), int64(2)
+	p, err := s.Portfolio(ctx, &first)
+	if err != nil || p.StalePrices || p.Warning != "" {
+		t.Fatalf("fresh portfolio warned about another user's prices: stale=%t warning=%q err=%v", p.StalePrices, p.Warning, err)
+	}
+	p, err = s.Portfolio(ctx, &second)
+	if err != nil || !p.StalePrices || p.Warning != "Не удалось обновить часть котировок, показаны последние сохранённые цены" {
+		t.Fatalf("stale portfolio lacks advisory: stale=%t warning=%q err=%v", p.StalePrices, p.Warning, err)
+	}
+	if len(p.Positions) != 1 || p.Positions[0].Price == nil || *p.Positions[0].Price != saved {
+		t.Fatal("saved price not shown")
+	}
+	if len(quotes.calls) != 1 || len(quotes.calls[0]) != 1 || quotes.calls[0][0] != stale {
+		t.Fatalf("only the unrelated stale asset should have reached the provider: %v", quotes.calls)
 	}
 }
 
