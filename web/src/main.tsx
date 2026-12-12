@@ -88,7 +88,7 @@ function App({ initData }: { initData: string }) {
   const [statementReview, setStatementReview] = useState(launchStatementReview)
   const [savedStatementReview, setSavedStatementReview] = useState<string>()
   const [investmentRevision, setInvestmentRevision] = useState(0)
-  const [statementRevision, setStatementRevision] = useState(0)
+  const [operationsRevision, setOperationsRevision] = useState(0)
   const [error, setError] = useState('')
   const [settlementSection, setSettlementSection] = useState<'receipts' | 'debts'>()
   const [tab, setTab] = useState<Tab>(initialTab)
@@ -97,6 +97,10 @@ function App({ initData }: { initData: string }) {
   const [limitsRevision, setLimitsRevision] = useState(0)
   const [lang, setLang] = useState(language())
   const [addingExpense, setAddingExpense] = useState(false)
+  const refreshOperationData = useCallback(() => {
+    setOperationsRevision(value => value + 1)
+    setLimitsRevision(value => value + 1)
+  }, [])
 
   useEffect(() => {
     watchHomeScreen(setCanAddToHome)
@@ -125,6 +129,7 @@ function App({ initData }: { initData: string }) {
   useEffect(() => {
     let active = true
     let midnightTimer: number
+    let lastActivation = -Infinity
     const refreshLocalDate = () => {
       const now = new Date()
       const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
@@ -133,8 +138,11 @@ function App({ initData }: { initData: string }) {
       midnightTimer = window.setTimeout(refreshLocalDate, midnight.getTime() - now.getTime())
     }
     const refreshDate = () => {
-      if (document.visibilityState !== 'visible') return
+      const now = performance.now()
+      if (document.visibilityState !== 'visible' || now - lastActivation < 500) return
+      lastActivation = now
       refreshLocalDate()
+      refreshOperationData()
       api.meta().then(meta => { if (active) setToday(previous => meta.today > previous ? meta.today : previous) }).catch(() => undefined)
     }
     refreshLocalDate()
@@ -146,7 +154,7 @@ function App({ initData }: { initData: string }) {
       document.removeEventListener('visibilitychange', refreshDate)
       stopTelegram?.()
     }
-  }, [])
+  }, [refreshOperationData])
 
   const refreshFeedbackCount = useCallback(() => {
     api.feedback('new', 1, 0).then(response => setNewFeedback(response.total_count)).catch(() => setNewFeedback(null))
@@ -221,7 +229,7 @@ function App({ initData }: { initData: string }) {
           </div>
         )}
       </header>}
-      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} onOpenOperations={token => { if (token) setEditSession(token); selectTab('operations') }} onReview={setStatementReview} savedReview={savedStatementReview} onInvestmentSaved={() => setInvestmentRevision(value => value + 1)} />}
+      {!receiptID && viewer && <PhotoEntry userID={String(viewer.user_id)} onOpenOperations={token => { if (token) setEditSession(token); selectTab('operations') }} onReview={setStatementReview} savedReview={savedStatementReview} onClearSavedReview={() => setSavedStatementReview(undefined)} onOperationsSaved={refreshOperationData} onInvestmentSaved={() => setInvestmentRevision(value => value + 1)} />}
 
       {error && <p className="error">{error}</p>}
       {!loaded && <p role="status">{t('Загрузка…')}</p>}
@@ -232,12 +240,12 @@ function App({ initData }: { initData: string }) {
       {receiptID && viewer && <><button type="button" className="text receipt-back page-back" onClick={closeReceipt}>{closesApp ? t('← Закрыть чек') : t('← К чекам')}</button>{receiptID === 'new' ? <NewReceipt today={today} onCancel={closeReceipt} /> : <ReceiptRoute key={receiptID} id={receiptID} fromChat={Boolean(closesApp)} photo={receiptPhoto} resumePeople={receiptID === launchReceipt && resumePeople} />}</>}
       {!receiptID && viewer && <Suspense fallback={<p role="status">{t('Загрузка…')}</p>}>
         {tab === 'operations' && <LimitWarnings key={viewer.user_id} revision={limitsRevision} />}
-        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={editSession ?? undefined} initialLimits={launchLimits} statementRevision={statementRevision} active={tab === 'operations'} excelTarget={excelTarget} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
-        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} investmentRevision={investmentRevision} users={users} today={today} localToday={localToday} /></div>}
+        {visitedTabs.has('operations') && <div hidden={tab !== 'operations'}><Entries initialOperation={launchOperation} initialEditSession={editSession ?? undefined} initialLimits={launchLimits} operationsRevision={operationsRevision} active={tab === 'operations'} excelTarget={excelTarget} users={users} today={today} viewerID={viewer.user_id} onChanged={() => setLimitsRevision(value => value + 1)} onAddToHome={canAddToHome ? addToHomeScreen : undefined} addingExpense={addingExpense} setAddingExpense={setAddingExpense} /></div>}
+        {visitedTabs.has('finances') && <div hidden={tab !== 'finances'}><Finances active={tab === 'finances'} investmentRevision={investmentRevision + operationsRevision} users={users} today={today} localToday={localToday} /></div>}
         {tab === 'settlements' && <Settlements initialSection={settlementSection} users={users} today={today} localToday={localToday} />}
         {tab === 'feedback' && viewer?.admin && <Feedback onChange={refreshFeedbackCount} />}
       </Suspense>}
-      {!receiptID && viewer && statementReview && <StatementReview key={statementReview} token={statementReview} userID={String(viewer.user_id)} onClose={() => setStatementReview(null)} onSaved={() => { setSavedStatementReview(statementReview); setStatementRevision(value => value + 1); setLimitsRevision(value => value + 1) }} />}
+      {!receiptID && viewer && statementReview && <StatementReview key={statementReview} token={statementReview} userID={String(viewer.user_id)} onClose={() => setStatementReview(null)} onSaved={() => { setSavedStatementReview(statementReview); refreshOperationData() }} />}
       {!receiptID && viewer && <BottomNavigation tab={tab} onSelect={selectTab} />}
     </main>
   )

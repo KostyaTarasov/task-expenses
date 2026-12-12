@@ -92,16 +92,17 @@ function topSlices(items: { key: string; label: string; amount: number }[], colo
   return items.map((item, index) => ({ ...item, color: color(item.key, index) }))
 }
 
-type Props = { initialOperation?: RegExpMatchArray | null; initialEditSession?: string; statementRevision?: number; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; excelTarget: HTMLDivElement | null; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
+type Props = { initialOperation?: RegExpMatchArray | null; initialEditSession?: string; operationsRevision?: number; initialLimits?: boolean; users: User[]; today: string; viewerID: number; active: boolean; excelTarget: HTMLDivElement | null; onChanged?: () => void; onAddToHome?: () => void; addingExpense: boolean; setAddingExpense: (open: boolean) => void }
 
 type CurrencyScopes = Partial<Record<EntryKind, { scope: string; values: string[] }>>
 
-export function Entries({ users, today, viewerID, active, excelTarget, onChanged, onAddToHome, initialOperation, initialEditSession, statementRevision, initialLimits, addingExpense, setAddingExpense }: Props) {
+export function Entries({ users, today, viewerID, active, excelTarget, onChanged, onAddToHome, initialOperation, initialEditSession, operationsRevision = 0, initialLimits, addingExpense, setAddingExpense }: Props) {
   const [period, setPeriod] = useState<Period>(() => periodAt('month', today))
   const previousToday = useRef(today)
   const userID = String(viewerID || '')
   const [picking, setPicking] = useState(false)
-  const [version, setVersion] = useState(0)
+  const [localVersion, setVersion] = useState(0)
+  const version = localVersion + operationsRevision
   const [filterReset, setFilterReset] = useState(0)
   const [editSessionToken, setEditSessionToken] = useState<string | null>(initialEditSession ?? null)
   const [currency, setCurrency] = useState('RUB')
@@ -116,7 +117,6 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
   const summaryScope = JSON.stringify([userID, period.from, period.to, period.unit, today, currency, version])
   const { visible: summariesVisible, isSettled: summarySettled, markSettled } = useSummaryReveal(summaryScope, operationSummarySources)
   const refresh = useCallback(() => setVersion(value => value + 1), [])
-  useEffect(() => { if (statementRevision) refresh() }, [statementRevision, refresh])
   const registerCurrencies = useCallback((kind: EntryKind, scope: string, values: string[]) => {
     const valid = Array.from(new Set(values.filter(validDisplayCurrency))).sort()
     setCurrencyScopes(current => current[kind]?.scope === scope && current[kind]?.values.join(',') === valid.join(',') ? current : { ...current, [kind]: { scope, values: valid } })
@@ -151,7 +151,7 @@ export function Entries({ users, today, viewerID, active, excelTarget, onChanged
       .then(response => { if (isCurrent) setAccounts(response.items) })
       .catch((cause: Error) => { if (isCurrent) setAccountsError(cause.message) })
     return () => { isCurrent = false }
-  }, [active, userID, accountsRevision])
+  }, [active, userID, accountsRevision, operationsRevision])
 
   const accountCurrencies = useMemo(() => accounts.filter(account => !account.archived).map(account => account.currency), [accounts])
   const currencies = Array.from(new Set(['RUB', currency, ...accounts.map(account => account.currency), ...Object.values(currencyScopes).flatMap(item => item?.scope === currencyScope ? item.values : [])]))

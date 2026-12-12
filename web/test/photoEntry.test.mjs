@@ -36,7 +36,7 @@ test('photo result remains available after the picker closes and with one matchi
   assert.doesNotMatch(tsx, /if \(!open \|\| !userID\) return/)
   assert.match(tsx, /matchingAccounts\.length > 1/)
   assert.match(tsx, /matchingAccounts\?\.length === 0/)
-  assert.match(tsx, /!accountChoice && <button/)
+  assert.match(tsx, /!accountChoice && result.editToken && <button/)
 })
 
 test('statement draft opens the same review from the bot and from photo upload', () => {
@@ -70,4 +70,17 @@ test('investment review scrolls its fields and keeps save and draft trash in the
   assert.match(navigation, /investment-review-account\s*\{ grid-column: 1 \/ -1; \}/)
   assert.match(sheet, /viewport\.addEventListener\('resize', schedule\)/)
   assert.match(review, /confirmAction\(t\('Удалить черновик сделки\?'\)\)[^]*?api\.deleteInvestmentPhotoDraft\(id\)/)
+})
+
+test('confirmed imports invalidate visible data and replace the card with a compact confirmation', () => {
+  const entries = readFileSync(new URL('../src/Entries.tsx', import.meta.url), 'utf8')
+  const review = readFileSync(new URL('../src/StatementReview.tsx', import.meta.url), 'utf8')
+  assert.match(review, /await api\.saveStatementDraft\(token, included, \[\.\.\.excluded\]\)\s*setSaved\(true\)\s*onSaved\(\)/)
+  assert.match(tsx, /success && <p className="notice-ok photo-entry-status photo-entry-confirmation" role="status"/)
+  assert.match(tsx, /result && !success && <div/)
+  assert.doesNotMatch(tsx, /Открыть операции/)
+  assert.match(main, /setSavedStatementReview\(statementReview\); refreshOperationData\(\)/)
+  assert.match(main, /onOperationsSaved=\{refreshOperationData\}/)
+  assert.match(main, /investmentRevision=\{investmentRevision \+ operationsRevision\}/)
+  assert.match(entries, /\[active, userID, accountsRevision, operationsRevision\]/)
 })

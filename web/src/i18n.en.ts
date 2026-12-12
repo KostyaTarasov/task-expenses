@@ -946,5 +946,4 @@ export const en: Record<string, string> = {
   "Обработано частично": "Partially processed",
   "Готово": "Done",
   "Исправить операции": "Edit operations",
-  "Открыть операции": "Open operations"
 }

@@ -24,7 +24,7 @@ function plainText(value: string) {
   return new DOMParser().parseFromString(value, 'text/html').body.textContent ?? value
 }
 
-export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, onInvestmentSaved }: { userID: string; onOpenOperations: (editToken: string) => void; onReview: (token: string) => void; savedReview?: string; onInvestmentSaved?: () => void }) {
+export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, onClearSavedReview, onOperationsSaved, onInvestmentSaved }: { userID: string; onOpenOperations: (editToken: string) => void; onReview: (token: string) => void; savedReview?: string; onClearSavedReview: () => void; onOperationsSaved: () => void; onInvestmentSaved?: () => void }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [hint, setHint] = useState('')
@@ -50,6 +50,13 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, on
     openedReview.current = review
     if (!document.querySelector('[aria-modal="true"]')) onReview(review)
   }, [result?.status, review, onReview])
+  const importedStatement = result?.kind === 'statement' && !review && result.editToken && (result.status === 'ready' || result.status === 'partial') ? result.id : undefined
+  const notifiedImport = useRef<string>()
+  useEffect(() => {
+    if (!importedStatement || importedStatement === notifiedImport.current) return
+    notifiedImport.current = importedStatement
+    onOperationsSaved()
+  }, [importedStatement, onOperationsSaved])
   const pending = result && pendingStatuses.includes(result.status) ? result : null
   const pendingID = pending?.id
   const pendingKind = pending?.kind
@@ -128,23 +135,26 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, on
 
   const done = Boolean(result && !pendingStatuses.includes(result.status))
   let resultTitle = result?.status === 'queued' ? t('Фото в очереди') : t('Обрабатываю фото…')
-  const reviewSaved = review && review === savedReview
+  const reviewSaved = Boolean(savedReview && (!result || review === savedReview))
+  const success = reviewSaved ? t('Операции сохранены') : investmentSaved ? t('Сделка сохранена') : ''
   if (result && done) resultTitle = result.status === 'failed' ? t('Не удалось обработать фото')
-    : reviewSaved ? t('Операции сохранены')
-      : investmentSaved ? t('Сделка сохранена')
-        : review || investmentDraft ? t('Черновик готов')
-          : result.status === 'partial' ? t('Обработано частично') : t('Готово')
+    : review || investmentDraft ? t('Черновик готов')
+      : result.status === 'partial' ? t('Обработано частично') : t('Готово')
   return <>
-    <button type="button" className="photo-entry" aria-busy={busy || undefined} disabled={busy} onClick={() => { hapticSelection(); if (!inTelegram) navigator.vibrate?.(12); setHint(''); setError(''); setOpen(true) }}>
+    <button type="button" className="photo-entry" aria-busy={busy || undefined} disabled={busy} onClick={() => { hapticSelection(); if (!inTelegram) navigator.vibrate?.(12); if (success) { setResult(null); onClearSavedReview() }; setHint(''); setError(''); setOpen(true) }}>
       <span className="photo-entry-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.6-2h6.2l1.6 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z" /><circle cx="12" cy="13" r="3.6" /></svg></span>
       <span className="photo-entry-text"><strong>{busy ? t('Загружаю фото…') : t('Добавить по фото')}</strong><small>{t('Общий чек, операции из банка, крипта и акции')}</small></span>
       <span className="photo-entry-plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span>
     </button>
     {error && <p className="error photo-entry-status" role="alert">{error}</p>}
-    {hint && <p className="hint photo-entry-status" role="status">{hint}</p>}
-    {result && <div className="card photo-result" role="status">
+    {hint && !done && !success && <p className="hint photo-entry-status" role="status">{hint}</p>}
+    {success && <p className="notice-ok photo-entry-status photo-entry-confirmation" role="status">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+      {success}
+    </p>}
+    {result && !success && <div className="card photo-result" role="status">
       <strong>{resultTitle}</strong>
-      {result.result && !reviewSaved && !investmentSaved && <p>{plainText(result.result)}</p>}
+      {result.result && <p>{plainText(result.result)}</p>}
       {done && result.status !== 'failed' && accountChoice && (<div>
         <p className="hint">{t('В чеке валюта {currency}. Выберите счёт для операций:', { currency: accountChoice.currency })}</p>
         {accountChoice.accounts.map(account => <button key={account.id} type="button" className="photo-mode" onClick={() => void applyAccountAndOpen(account.id)}>
@@ -153,9 +163,9 @@ export function PhotoEntry({ userID, onOpenOperations, onReview, savedReview, on
         <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{t('На основной счёт')}</button>
       </div>)}
       {done && result.status !== 'failed' && result.currency && matchingAccounts?.length === 0 && <p className="error">{t('Счетов в валюте {currency} не найдено. Операции записаны на основной счёт.', { currency: result.currency })}</p>}
-      {done && review && <button type="button" onClick={() => reviewSaved ? onOpenOperations('') : onReview(review)}>{t(reviewSaved ? 'Открыть операции' : 'Проверить операции')}</button>}
+      {done && review && <button type="button" onClick={() => onReview(review)}>{t('Проверить операции')}</button>}
       {investmentDraft && <button type="button" onClick={() => setInvestmentReview(investmentDraft)}>{t('Проверить сделку')}</button>}
-      {done && !review && result.kind === 'statement' && result.status !== 'failed' && !accountChoice && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{result.editToken ? t('Исправить операции') : t('Открыть операции')}</button>}
+      {done && !review && result.kind === 'statement' && result.status !== 'failed' && !accountChoice && result.editToken && <button type="button" className="text" onClick={() => onOpenOperations(result.editToken)}>{t('Исправить операции')}</button>}
     </div>}
     {investmentReview && <InvestmentPhotoReview key={investmentReview} id={investmentReview}
       onClose={() => setInvestmentReview(null)} onSaved={() => {

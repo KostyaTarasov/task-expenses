@@ -362,6 +362,21 @@ html {
   gap: 8px;
 }
 
+.photo-entry-confirmation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.photo-entry-confirmation svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
 .app-shell > .photo-result {
   margin-top: 8px;
 }
