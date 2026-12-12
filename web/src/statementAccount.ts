@@ -8,5 +8,6 @@ export function statementAccountID(accounts: StatementAccount[], currency: strin
   const exact = accounts.filter(account => account.currency === currency)
   const equivalent = currency === 'USD' ? 'USDT' : currency === 'USDT' ? 'USD' : null
   const candidates = exact.length || !equivalent ? exact : accounts.filter(account => account.currency === equivalent)
-  return candidates.length === 1 ? candidates[0].id : undefined
+  if (candidates.length) return candidates.length === 1 ? candidates[0].id : undefined
+  return accounts.find(account => account.id === 0)?.id
 }

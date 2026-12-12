@@ -20,10 +20,15 @@ test('prefers the only exact match, falling back to a unique equivalent only whe
   assert.equal(statementAccountID([main, gel, usd], 'GEL'), 1)
 })
 
-test('preserves explicit choices including Main, but never guesses among multiple or mismatched accounts', () => {
+test('preserves explicit choices and never guesses among multiple matching accounts', () => {
   assert.equal(statementAccountID([main, gel, usd], 'USD', 1), 1)
   assert.equal(statementAccountID([main, gel, usd], 'USD', 0), 0)
   assert.equal(statementAccountID([main, gel, usd], 'USD', 99), 2)
-  assert.equal(statementAccountID([main, gel], 'USD'), undefined)
   assert.equal(statementAccountID([main, usd, { id: 4, currency: 'USD' }, usdt], 'USD'), undefined)
+})
+
+test('uses Main only when no account matches the currency and Main is available', () => {
+  assert.equal(statementAccountID([main, gel], 'USD'), 0)
+  assert.equal(statementAccountID([gel, usd], 'GBP'), undefined)
+  assert.equal(statementAccountID([main, gel, usdt], 'USD'), 3)
 })
