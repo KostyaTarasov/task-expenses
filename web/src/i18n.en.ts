@@ -507,6 +507,8 @@ export const en: Record<string, string> = {
   "Пропущено строк: {n}": "Rows skipped: {n}",
   "Не удалось загрузить черновик": "Could not load the draft",
   "Проверить операции": "Review operations",
+  "Автовыбор счёта": "Select account automatically",
+  "Валюта счёта отличается. При сохранении сумма будет учтена в {currency}.": "The account uses a different currency. The amount will be recorded in {currency} when you save.",
   "Выберите счёт": "Choose an account",
   "Выберите счёт, чтобы сохранить сделку.": "Choose an account to save the trade.",
   "Прогресс накопления": "Savings progress",

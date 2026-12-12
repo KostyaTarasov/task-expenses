@@ -1902,7 +1902,15 @@ html:has(.ops-limit-form input:focus) {
   opacity: 0;
   cursor: pointer;
 }
-.statement-draft-fields .statement-account { grid-column: 1 / -1; }
+.statement-draft-fields :is(.statement-account, .statement-account-warning) { grid-column: 1 / -1; }
+.statement-account-warning {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--app-warning-background);
+  color: var(--app-warning-strong);
+  font-size: 13px;
+}
 .statement-draft-fields :is(input, select) { font-size: 16px; }
 .statement-draft-footer { display: grid; gap: 8px; border-top: 1px solid var(--app-border); padding: 10px 16px calc(10px + var(--bottom-inset)); background: var(--app-surface); }
 .statement-draft-footer > :is(.hint, .error) { margin: 0; }
