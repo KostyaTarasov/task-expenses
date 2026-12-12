@@ -27,7 +27,6 @@ import { LimitEditor } from './LimitEditor'
 import { Donut } from './Donut'
 import { EntryModal } from './EntryModal'
 import { BulkEditSession } from './BulkEditSession'
-import { buildSubscriptionsSummary, loadSubscriptionEntries } from './subscriptionsSummary'
 
 const perPage = 30
 
@@ -274,8 +273,6 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
   const [listState, setData] = useState<EntryList & { key: string }>()
   const [reportState, setReport] = useState<{ current: OperationsReport; previous?: OperationsReport; compared: Period | null; key: string }>()
   useEffect(() => { setLegendExpanded(false) }, [reportState?.key])
-  const [subscriptionState, setSubscriptionState] = useState<{ key: string; items: Entry[]; error?: string }>()
-  const [subscriptionRetry, setSubscriptionRetry] = useState(0)
   const [listError, setListError] = useState<{ key: string; message: string }>()
   const [reportError, setReportError] = useState<{ key: string; message: string }>()
   const [loading, setLoading] = useState(true)
@@ -464,29 +461,6 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
 
   const series = current?.series ?? []
   const bar = activeBar === null ? undefined : series[activeBar]
-  const showSubscriptions = kind === 'expenses' && (!category || category === 'подписки')
-  const hasSubscriptions = category === 'подписки' || (current?.categories ?? []).some(item => item.category === 'подписки' && item.amount > 0)
-  const subscriptionKey = JSON.stringify([userID, period.from, period.to, currency, version, subscriptionRetry])
-  const subscriptionData = subscriptionState?.key === subscriptionKey ? subscriptionState : undefined
-  useEffect(() => {
-    if (!screenActive || !open || !showSubscriptions || !hasSubscriptions) return
-    const controller = new AbortController()
-    loadSubscriptionEntries({ user_id: userID, from: period.from, to: period.to, display_currency: currency }, api.expenses, controller.signal)
-      .then(items => {
-        if (!controller.signal.aborted) setSubscriptionState({ key: subscriptionKey, items })
-      })
-      .catch((cause: Error) => {
-        if (!controller.signal.aborted) setSubscriptionState({ key: subscriptionKey, items: [], error: cause.message })
-      })
-    return () => controller.abort()
-  }, [screenActive, open, showSubscriptions, hasSubscriptions, subscriptionKey, userID, period.from, period.to, currency])
-  const subscriptions = useMemo(
-    () => (showSubscriptions
-      ? buildSubscriptionsSummary(current?.categories ?? [], subscriptionData?.items ?? [], viewerID)
-      : null),
-    [showSubscriptions, current, subscriptionData, viewerID],
-  )
-
   return (
     <>
       {launchError && <p className="error" role="alert">{launchError}</p>}
@@ -588,44 +562,6 @@ function EntrySection({ initialID, users, today, viewerID, kind, period, userID,
             </button>
           )}
         </div>
-
-        {subscriptions && (
-          <details className="ops-months ops-subs" open={category === 'подписки'}>
-            <summary>
-              {t('Подписки за период')} · {money(subscriptions.totalAmount)}
-              {subscriptions.sharePercent > 0 ? ` (${subscriptions.sharePercent}%)` : ''}
-            </summary>
-            <div className="ops-subs-body">
-              <p className="hint">{t('Собрано по твоим записям в категории «подписки». Автоматического списания нет — нажми на сервис, чтобы проверить или повторить запись вручную.')}</p>
-              {!subscriptionData ? <p role="status">{t('Загрузка подписок…')}</p> : subscriptionData.error ? (
-                <p className="error" role="alert">{subscriptionData.error} <button className="text" onClick={() => setSubscriptionRetry(retry => retry + 1)}>{t('Повторить')}</button></p>
-              ) : subscriptions.services.length > 0 ? (
-                <div className="ops-month-list ops-subs-list">
-                  {subscriptions.services.map(service => (
-                    <button type="button" key={service.key} onClick={() => setEditing(service.latestEntry)}>
-                      <span>
-                        <strong>{service.title}</strong>
-                        <small>
-                          {t('Последняя запись')} {chartDay(service.lastDate).toLocaleDateString(locale())}
-                          {service.count > 1 ? ` · ${t('записей:')} ${service.count}` : ''}
-                        </small>
-                      </span>
-                      <span>
-                        <small>{t('Повторить / изменить')}</small>
-                        <strong>{money(service.lastAmount)}</strong>
-                      </span>
-                      <span aria-hidden="true">›</span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <button type="button" className="text" onClick={() => choose('подписки')}>
-                  {t('Показать записи категории «Подписки»')}
-                </button>
-              )}
-            </div>
-          </details>
-        )}
 
         {query && data && <p className="hint">{t('Найдено:')} {data.total_count} {t('на')} {money(data.display!.total)}</p>}
         {listError?.key === listKey && <p className="error" role="alert">{listError.message} <button className="text" onClick={() => load(0)}>{t('Повторить')}</button></p>}
