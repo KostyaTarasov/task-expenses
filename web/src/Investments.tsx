@@ -29,6 +29,7 @@ type Props = {
   localToday: string
   userID: string
   revision: number
+  quoteRevision: number
   active: boolean
   onRefresh: () => void
   isOpen: (id: CapitalSectionID) => boolean
@@ -41,11 +42,12 @@ type Props = {
   onSummarySettled: (source: string) => void
 }
 
-export function Investments({ users, today, localToday, userID, revision, active, onRefresh, isOpen, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
+export function Investments({ users, today, localToday, userID, revision, quoteRevision, active, onRefresh, isOpen, onSectionToggle, onDepositsLoaded, requestedDeposit, onDepositOpened, summariesVisible, isSummarySettled, onSummarySettled }: Props) {
   const [portfolio, setPortfolio] = useState<Portfolio>()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
-  const [loading, setLoading] = useState(true)
+  const [portfolioLoading, setPortfolioLoading] = useState(true)
+  const [depositsLoading, setDepositsLoading] = useState(true)
   const [error, setError] = useState('')
   const [loadErrors, setLoadErrors] = useState<{ portfolio?: string; deposits?: string; accounts?: string }>({})
   const [notice, setNotice] = useState('')
@@ -56,26 +58,35 @@ export function Investments({ users, today, localToday, userID, revision, active
   const [chartSelection, setChartSelection] = useState<Partial<Record<'stock' | 'crypto', string | null>>>({})
   const positionDialog = useModalFocus(!!editingPosition, () => setEditingPosition(undefined))
 
-  const beginRequest = useRequestGuard(userID)
-  const load = () => {
-    const current = beginRequest()
+  const beginPortfolioRequest = useRequestGuard(userID)
+  const loadPortfolio = () => {
+    const current = beginPortfolioRequest()
     if (!current()) return
-    setLoading(true)
-    setError('')
-    setLoadErrors({})
-    const portfolioRequest = loadMarketSnapshot(cached => api.portfolio(userID, cached), snapshot => {
+    setPortfolioLoading(true)
+    setLoadErrors(previous => ({ ...previous, portfolio: undefined }))
+    loadMarketSnapshot(cached => api.portfolio(userID, cached), snapshot => {
       if (!current()) return false
       setPortfolio(snapshot)
       onSummarySettled('portfolio')
       return true
     })
-      .then(portfolioResponse => {
-        if (!current()) return
-        setPortfolio(portfolioResponse)
-      })
+      .then(response => { if (current()) setPortfolio(response) })
       .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, portfolio: cause.message })) })
-      .finally(() => { if (current()) onSummarySettled('portfolio') })
-    const depositsRequest = api.deposits(userID)
+      .finally(() => {
+        if (!current()) return
+        setPortfolioLoading(false)
+        onSummarySettled('portfolio')
+      })
+  }
+
+  const beginRequest = useRequestGuard(userID)
+  const load = () => {
+    const current = beginRequest()
+    if (!current()) return
+    setDepositsLoading(true)
+    setError('')
+    setLoadErrors(previous => ({ ...previous, deposits: undefined, accounts: undefined }))
+    api.deposits(userID)
       .then(depositResponse => {
         if (!current()) return
         const activeDeposits = depositResponse.items.filter(deposit => !deposit.closed_at).sort((a, b) => (a.maturity_at ?? '9999').localeCompare(b.maturity_at ?? '9999'))
@@ -84,19 +95,26 @@ export function Investments({ users, today, localToday, userID, revision, active
         onDepositsLoaded(activeDeposits)
       })
       .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, deposits: cause.message })) })
-      .finally(() => { if (current()) onSummarySettled('deposits') })
-    const accountsRequest = api.accounts(userID)
+      .finally(() => {
+        if (!current()) return
+        setDepositsLoading(false)
+        onSummarySettled('deposits')
+      })
+    api.accounts(userID)
       .then(accountResponse => {
         if (!current()) return
         setAccounts(accountResponse.items)
       })
       .catch((cause: Error) => { if (current()) setLoadErrors(previous => ({ ...previous, accounts: cause.message })) })
-    Promise.allSettled([portfolioRequest, depositsRequest, accountsRequest]).then(() => { if (current()) setLoading(false) })
   }
 
   useEffect(() => {
     if (active) load()
   }, [active, userID, today, revision, onSummarySettled])
+
+  useEffect(() => {
+    if (active) loadPortfolio()
+  }, [active, userID, today, revision, quoteRevision, onSummarySettled])
 
   useEffect(() => {
     if (!requestedDeposit) return
@@ -152,13 +170,10 @@ export function Investments({ users, today, localToday, userID, revision, active
   return (
     <>
       {error && <p className="error">{error}</p>}
-      {loadErrors.portfolio && <p className="error" role="alert">{t('Не удалось загрузить портфель:')} {loadErrors.portfolio} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
       {loadErrors.deposits && <p className="error" role="alert">{t('Не удалось загрузить вклады:')} {loadErrors.deposits} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
       {loadErrors.accounts && <p className="error" role="alert">{t('Не удалось загрузить счета:')} {loadErrors.accounts} <button type="button" className="text" onClick={load}>{t('Повторить')}</button></p>}
-      {portfolio?.warning && !portfolio.stale_prices && <p className="error">{portfolio.warning}</p>}
-      {portfolio?.stale_prices && <p className="hint">{t('Часть котировок ещё не обновилась. Пока показаны сохранённые цены.')}</p>}
       <WorkspaceSection group="capital" id="deposits" title={t('Вклады')} description={t('Сроки, проценты и накопительные счета')} icon={<NavigationIcon name="credits" />} amount={depositSummary} headerAction={!loadErrors.deposits && <SectionAddButton label={t('Добавить вклад')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: 'deposit' }) }} />} open={isOpen('deposits')} onToggle={onSectionToggle}>
-      {loading && !portfolio && <p role="status">{t('Загрузка…')}</p>}
+      {depositsLoading && !deposits.length && <p role="status">{t('Загрузка…')}</p>}
       {depositEvents.length > 1 && <section className="deposit-events" aria-label={t('Ближайшие события по вкладам')}>
         <h2>{t('Ближайшее по вкладам')}</h2>
         {depositEvents.map(event => <button type="button" className={`deposit-notice${event.days <= 1 ? ' urgent' : ''}`} key={`${event.deposit.id}-${event.kind}`} onClick={() => { setNotice(''); setEditing(event.deposit) }}>
@@ -201,8 +216,10 @@ export function Investments({ users, today, localToday, userID, revision, active
             : positions.length || closed.length ? formatMoney(value) : <small className="hint">{t('Пока нет')}</small>
         const chartTicker = chartSelection[type]
         const addPurchase = <SectionAddButton label={t(type === 'crypto' ? 'Покупка крипты' : 'Покупка акций')} disabled={!users.length} onClick={() => { setNotice(''); setAdding({ kind: type }) }} />
-        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? t('Криптовалюта и доходность') : t('Акции и доходность')} icon={<NavigationIcon name="investments" />} amount={amount} headerAction={!positions.length && !loadErrors.portfolio && (!loading || portfolio) ? addPurchase : undefined} open={isOpen(type)} onToggle={onSectionToggle}>
-          {loading && !portfolio ? <p role="status">{t('Загрузка…')}</p> : <>
+        return <WorkspaceSection key={type} group="capital" id={type} title={title} description={type === 'crypto' ? t('Криптовалюта и доходность') : t('Акции и доходность')} icon={<NavigationIcon name="investments" />} amount={amount} headerAction={!positions.length && !loadErrors.portfolio && (!portfolioLoading || portfolio) ? addPurchase : undefined} open={isOpen(type)} onToggle={onSectionToggle}>
+          {loadErrors.portfolio && <p className="error" role="alert">{t('Не удалось загрузить портфель:')} {loadErrors.portfolio} <button type="button" className="text" onClick={loadPortfolio}>{t('Повторить')}</button></p>}
+          {portfolio?.warning && !portfolio.stale_prices && <p className="error">{portfolio.warning}</p>}
+          {portfolioLoading && !portfolio ? <p role="status">{t('Загрузка…')}</p> : <>
             {!!positions.length && (
               <>
                 <div className="portfolio-chart-controls">

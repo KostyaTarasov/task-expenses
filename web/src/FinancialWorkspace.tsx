@@ -33,6 +33,7 @@ const capitalSummarySources = ['netWorth', 'accounts', 'portfolio', 'deposits']
 export function Finances({ users, today, localToday, active, investmentRevision = 0 }: Props & { active: boolean; investmentRevision?: number }) {
   const userID = String(users[0]?.telegram_id ?? '')
   const [localRevision, setRevision] = useState(0)
+  const [quoteRevision, setQuoteRevision] = useState(0)
   const revision = localRevision + investmentRevision
   const { isOpen, toggleSection, showSection } = useWorkspaceSections<CapitalSectionID>('capital')
   const [accounts, setAccounts] = useState<AccountList>()
@@ -45,6 +46,7 @@ export function Finances({ users, today, localToday, active, investmentRevision 
   const { visible: summariesVisible, isSettled: summarySettled, markSettled } = useSummaryReveal(summaryScope, capitalSummarySources)
   const settleAccountsSummary = useCallback(() => markSettled('accounts'), [markSettled])
   const refresh = useCallback(() => setRevision(value => value + 1), [])
+  const refreshQuotes = () => setQuoteRevision(value => value + 1)
   const depositOpened = useCallback(() => setRequestedDeposit(null), [])
   const beginRequest = useRequestGuard(userID)
   useEffect(() => {
@@ -66,7 +68,7 @@ export function Finances({ users, today, localToday, active, investmentRevision 
           markSettled('netWorth')
         }
       })
-  }, [active, beginRequest, markSettled, revision, today])
+  }, [active, beginRequest, markSettled, revision, quoteRevision, today])
   const nextEvent = upcomingDepositEvents(deposits, localToday)[0]
   return (
     <section className="workspace section-workspace capital-workspace" aria-labelledby="page-title">
@@ -80,7 +82,7 @@ export function Finances({ users, today, localToday, active, investmentRevision 
       </WorkspaceToolbar>
       {error && <p className="error">{error}</p>}
       {worth?.warning && <p className="error">{worth.warning}</p>}
-      {worth?.stale_prices && <p className="hint">{t('Часть котировок ещё не обновилась. Пока показаны сохранённые цены.')} <button type="button" className="text" onClick={refresh} disabled={worthLoading}>{t('Повторить')}</button></p>}
+      {worth?.stale_prices && <p className="hint">{t('Часть котировок ещё не обновилась. Пока показаны сохранённые цены.')} <button type="button" className="text" onClick={refreshQuotes} disabled={worthLoading}>{t('Повторить')}</button></p>}
       {nextEvent && <section className="capital-upcoming" aria-label={t('Ближайшее событие по вкладам')}>
         <button type="button" className={`deposit-notice${nextEvent.days <= 1 ? ' urgent' : ''}`} onClick={() => setRequestedDeposit(nextEvent.deposit)}>
           <span><strong>{depositEventTitle(nextEvent)}</strong><small>{nextEvent.deposit.bank || t('Вклад')} · {formatMoney(nextEvent.deposit.balance, nextEvent.deposit.currency)}</small></span><span aria-hidden="true">›</span>
@@ -90,7 +92,7 @@ export function Finances({ users, today, localToday, active, investmentRevision 
         <WorkspaceSection group="capital" id="accounts" title={t('На счетах')} description={t('Карты, наличные и переводы')} icon={<NavigationIcon name="finances" />} amount={!summariesVisible || !summarySettled('accounts') ? <SummaryPlaceholder /> : accounts && !accounts.warning ? formatMoney(accounts.total_rub) : '—'} open={isOpen('accounts')} onToggle={toggleSection}>
           <Accounts users={users} today={today} userID={userID} revision={revision} screenActive={active} onRefresh={refresh} onLoaded={setAccounts} onSummarySettled={settleAccountsSummary} />
         </WorkspaceSection>
-        <Investments users={users} today={today} localToday={localToday} userID={userID} revision={revision} active={active} onRefresh={refresh} isOpen={isOpen} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />
+        <Investments users={users} today={today} localToday={localToday} userID={userID} revision={revision} quoteRevision={quoteRevision} active={active} onRefresh={refresh} isOpen={isOpen} onSectionToggle={toggleSection} onDepositsLoaded={setDeposits} requestedDeposit={requestedDeposit} onDepositOpened={depositOpened} summariesVisible={summariesVisible} isSummarySettled={summarySettled} onSummarySettled={markSettled} />
       </div>
     </section>
   )
